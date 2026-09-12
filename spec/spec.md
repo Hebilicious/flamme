@@ -59,7 +59,7 @@ Three commitments, in priority order:
  7  @houdini-vue/cli:  same pipeline for CI                   ▼
  8  component  ◄── composables ◄──────── Client ──────► DocumentStore ──► plugin pipeline
  9     ▲           @houdini-vue/vue   @houdini-vue/runtime   (start|beforeNetwork|network|
-10     │                 │                                     afterNetwork|end|cleanup)
+10     │                 │                                     afterNetwork|end; §5.2)
 11     │            shallowRef snapshot                              │
 12     │                 │  ▲                                        ▼
 13     │         (identity-gated computed) └── subscription ──► Cache: InMemoryStorage +
@@ -89,10 +89,10 @@ backend. Each of these is listed in `docs/limitations.md` (§13.8).
 
 | Package | Vue-aware | Runtime peer | Exports (public surface) |
 |---|---|---|---|
-| `@houdini-vue/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `HoudiniVueConfig`, `ResolvedConfig`, `CacheConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, error classes. **No artifact types** (they live in `runtime`) |
-| `@houdini-vue/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer` |
-| `@houdini-vue/runtime` | no | none | **All artifact and runtime types**: `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `SerializedCache`, `FragmentReference`, `FragmentKey`, plus the values `Client`, `createClient`, `ClientConfig`, `TransportFn`, `ClientPlugin`, `RequestContext`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`) |
-| `@houdini-vue/vue` | yes | `vue@3.5.42` | `createHoudini`, `HoudiniVue`, `HOUDINI_KEY`, `useHoudini`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `FragmentHandle`, `MutationHandle`, `SubscriptionHandle`, `HoudiniOptions`, `HoudiniApp` (re-exports `isPending`, `Pending`, `LoadingType` for template use) |
+| `@houdini-vue/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `HoudiniVueConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
+| `@houdini-vue/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
+| `@houdini-vue/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `MaskedFieldReadError`, `FrozenSnapshotError`) |
+| `@houdini-vue/vue` | yes | `vue@3.5.42` | `createHoudini`, `HoudiniVue`, `HOUDINI_KEY`, `useHoudini`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `HoudiniOptions`, `HoudiniVueOptions`, `HoudiniApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
 | `@houdini-vue/vite` | yes (bundler layer) | `vite@8.3.0` | `houdiniVue(options)`, `HoudiniVuePluginOptions`, `runCodegen`, `virtualIds` (`\0houdini-vue:block`), `VIRTUAL_MODULE_ID` |
 | `@houdini-vue/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `houdini-vue`) |
 | `@houdini-vue/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `HoudiniLoader` |
@@ -143,10 +143,10 @@ The scaffold already provides the six package directories, `moon.yml` per projec
 | `packages/core` | add deps `graphql@16.x` and `@houdini-vue/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
 | `packages/vue` | peer `vue@3.5.42`; dependency `@houdini-vue/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
 | `packages/vite` | deps `@houdini-vue/core`, `@houdini-vue/runtime` (types), `@houdini-vue/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
-| `packages/cli` | deps `@houdini-vue/core`, `@houdini-vue/runtime` (types), `@houdini-vue/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "houdini-vue": "./bin.js" }` |
+| `packages/cli` | deps `@houdini-vue/core`, `@houdini-vue/runtime` (types), `@houdini-vue/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "houdini-vue": "./dist/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
 | `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@houdini-vue/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
 | `apps/pokedex` | deps `@houdini-vue/vue`, `@houdini-vue/router`, `vue-router@5.0.0`; devDeps `@houdini-vue/core` (for `defineConfig`), `@houdini-vue/vite`, `@houdini-vue/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
-| root | `@vue/test-utils` devDependency, `@vitejs/plugin-vue` registered in `vitest.config.ts` (§13.9), and `typescript/no-explicit-any` + `typescript/ban-ts-comment` set to `error` in `.oxlintrc.json` (REQ-1.5 enforcement) |
+| root | `@vue/test-utils` devDependency, `@vitejs/plugin-vue` registered in `vitest.config.ts` (§13.7), and `typescript/no-explicit-any` + `typescript/ban-ts-comment` set to `error` in `.oxlintrc.json` (REQ-1.5 enforcement) |
 
 The scaffold's `tsconfig.base.json` sets `"types": []`, which is correct for `runtime`/`vue` but makes
 `node:fs`, `node:path`, `node:crypto` and `process` unusable in `core`, `vite` and `cli`; the three
@@ -335,7 +335,10 @@ export interface Artifact<
 > {
   readonly name: string
   readonly kind: K
-  /** sha256 hex of `raw.trim()`; the document id used for dedupe, persisted queries and HMR. */
+  /**
+   * sha256 hex of `raw` **exactly as stored**, trailing newline included; no `trim()`, no
+   * normalization. The document id used for dedupe, persisted queries and HMR. §4.6.
+   */
   readonly hash: string
   /** The operation plus every transitively referenced fragment, printed and sorted by name. */
   readonly raw: string
@@ -375,20 +378,27 @@ export interface SubscriptionSelection {
 }
 
 export interface FieldSpec {
-  /** The GraphQL type name of the field's value (before modifiers). */
+  /** The GraphQL type name of the field's value, with modifiers stripped (`SpeciesMoveConnection`). */
   readonly type: string
+  /**
+   * The full GraphQL type string, `!` for non-null and one `]` per closed list level:
+   * `Species`, `[Species!]!`, `SpeciesMoveConnection!`. List-ness and list depth are read from
+   * here (§7.2 `depth` = number of `]`; §9.2 array types; §6.4 connection storage).
+   */
+  readonly modifiers: string
   /** Field name plus arguments, before variable interpolation; `::paginated` for Infinite pagination. */
   readonly keyRaw: string
   readonly selection?: SubscriptionSelection
   readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>
-  /** `true` when the schema type is nullable. */
+  /** `true` when the schema type is nullable (the outermost modifier is not `!`). */
   readonly nullable?: boolean
-  /** `@required` was applied: the generated type is non-null and nullability bubbles up. */
+  /** Reserved: `@required` is rejected with HV1008, so this is never `true` in v1. */
   readonly required?: boolean
   /** Included in masked reads. `false`/absent for injected internal fields (`__typename`). */
   readonly visible?: boolean
   /** The field's value type is an interface or union. */
   readonly abstract?: boolean
+  /** Reserved, like `required`: `@required` is HV1008. */
   readonly abstractHasRequired?: boolean
   readonly directives?: readonly DirectiveSpec[]
   /** Loading metadata. Absent when the field takes no part in a loading state. */
@@ -403,7 +413,7 @@ export interface FieldSpec {
   readonly updates?: readonly ('append' | 'prepend')[]
   /** `@list` insert operations produced by a mutation payload at this field. */
   readonly operations?: readonly ListOperation[]
-  /** `@optimisticKey` (reserved). */
+  /** Reserved: `@optimisticKey` is rejected with HV1008, so this is never `true` in v1. */
   readonly optimisticKey?: boolean
 }
 
@@ -432,6 +442,14 @@ export type GraphQLValue =
   | { readonly kind: 'ListValue'; readonly values: readonly GraphQLValue[] }
   | { readonly kind: 'ObjectValue'; readonly fields: Readonly<Record<string, GraphQLValue>> }
 
+/**
+ * The frame discriminant every generated composite carries: `undefined` on the loaded branch,
+ * `true` on a loading frame. Type-level only; the runtime marks frames with its own symbol (§8.7).
+ */
+export interface FrameKey {
+  readonly ' $loadingFrame'?: undefined
+}
+
 /** `@loading`. `value` replaces the field with a Pending sentinel; `continue` descends into it. */
 export interface LoadingSpec {
   readonly kind: 'value' | 'continue'
@@ -446,6 +464,7 @@ export interface ListSpec {
   readonly connection: boolean
   /** The element type name. */
   readonly type: string
+  /** Reserved: `@includeListID` is rejected with HV1008. */
   readonly includeListID?: boolean
 }
 
@@ -516,6 +535,13 @@ export interface FragmentReference {
   readonly variables: Variables
 }
 
+/**
+ * The generated per-fragment alias for the payload above. A fragment's `$key` alias spells out one
+ * member per spread so `defineProps<...>()` sees a plain object shape (D3, §8.9) and the emitted
+ * literal is `FragmentReference` rather than a hand-written structural type.
+ */
+export type FragmentRef = FragmentReference
+
 /** The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). */
 export interface FragmentMarker {
   /** `true` while the parent is rendering a loading frame. */
@@ -526,65 +552,141 @@ export interface FragmentMarker {
 
 ### 3.3 Worked example: `Info`
 
-Source document (the PoC's page query, `research/pokedex-example-spec.md C.1`, minus the `delay` argument
-that only the React fixture implements):
+The canonical document is the PoC's page query, verbatim from the React-final branch
+(`research/pokedex-example-spec.md` C.1) with the Svelte branch's `@loading(count: 1)` placement on the
+paginated connection's `edges` (C.4). The two branches differ in one place only: React writes
+`...MoveDisplay` on the edge's `node` without a `@loading` placement, Svelte attaches
+`@loading(count: 1)` to `edges`, and the compiled artifact is identical either way because the
+document-level `@loading` cascades to the same fields and the `count` only changes what the *runtime*
+frame materializes (§7.2).
 
 ```graphql
 query Info($id: Int! = 1) @loading {
-  species(id: $id) { id pokedexNumber name flavor_text ...SpriteInfo ...SpeciesPreview favorite }
+	species(id: $id, delay: 500) {
+		id
+		pokedexNumber
+		name
+		flavor_text
+		favorite
+		...SpriteInfo
+		evolution_chain {
+			id
+			...SpeciesPreview
+		}
+		moves(first: 1) @paginate(mode: SinglePage) {
+			edges @loading(count: 1) {
+				node {
+					...MoveDisplay
+				}
+			}
+			pageInfo {
+				hasNextPage
+				hasPreviousPage
+			}
+		}
+	}
 }
 ```
 
-with the two colocated fragments it references:
+with the three colocated fragments it references (transitively):
 
 ```graphql
 fragment SpriteInfo on Species @loading { name sprites { front } }
 fragment SpeciesPreview on Species @loading { name id pokedexNumber ...SpriteInfo }
+fragment MoveDisplay on SpeciesMove @loading {
+	learned_at
+	method
+	move { name accuracy power pp type }
+}
 ```
 
 The compiler resolves the transitive fragment set (per §4.4), strips compiler-only directives
 (`@loading`, `@paginate`, `@list`, `@key`), injects `__typename` on every composite selection and the key
-field (`id`, or the configured keys) on every composite that lacks it, prints, sorts definitions by name,
-and emits `.houdini-vue/artifacts/Info.ts`. The hash below is the real sha256 of the `raw` text shown (verified
-with `sha256sum` over the exact bytes between the backticks).
+field (`id`, or the configured keys) on every composite that has one, injects the pagination fields
+(`cursor` on each edge, `id` on the node, the four `pageInfo` fields), prints, sorts fields by response
+key after `__typename` and definitions by name, and emits `.houdini-vue/artifacts/Info.ts`.
+
+The hash is `sha256(raw)` over the **exact** string stored in the artifact, trailing newline included
+(§4.6). It was produced with:
+
+```bash
+sha256sum .houdini-vue/artifacts/Info.raw      # the exact bytes between the backticks below
+# f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76
+```
 
 ```ts
 // GENERATED by @houdini-vue/core — do not edit.
-// source: src/routes/Info.gql
+// source: src/routes/[[id]]/+page.gql
 import type { Artifact, LoadingType } from '@houdini-vue/runtime'
 
 const artifact = {
     "name": "Info",
     "kind": "query",
-    "hash": "3a4cc715e9d139215cb55497514186221cb39c42f1c626972cab5f52c19a2849",
+    "hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76",
     "raw": `query Info($id: Int! = 1) {
-    species(id: $id) {
-        id
-        pokedexNumber
-        name
-        flavor_text
-        ...SpriteInfo
-        ...SpeciesPreview
-        favorite
+    species(id: $id, delay: 500) {
         __typename
+        evolution_chain {
+            __typename
+            id
+            ...SpeciesPreview
+        }
+        favorite
+        flavor_text
+        id
+        moves(first: 1, after: null, last: null, before: null) {
+            __typename
+            edges {
+                __typename
+                cursor
+                node {
+                    __typename
+                    ...MoveDisplay
+                }
+            }
+            pageInfo {
+                __typename
+                endCursor
+                hasNextPage
+                hasPreviousPage
+                startCursor
+            }
+        }
+        name
+        pokedexNumber
+        ...SpriteInfo
+    }
+}
+
+fragment MoveDisplay on SpeciesMove {
+    __typename
+    learned_at
+    method
+    move {
+        __typename
+        accuracy
+        name
+        power
+        pp
+        type
     }
 }
 
 fragment SpeciesPreview on Species {
-    name
+    __typename
     id
+    name
     pokedexNumber
     ...SpriteInfo
-    __typename
 }
 
 fragment SpriteInfo on Species {
+    __typename
     name
     sprites {
-        front
         __typename
+        front
     }
-    __typename
 }
 `,
 
@@ -595,18 +697,59 @@ fragment SpriteInfo on Species {
         "fields": {
             "species": {
                 "type": "Species",
-                "keyRaw": "species(id: $id)",
+                "modifiers": "Species",
+                "keyRaw": "species(id: $id, delay: 500)",
                 "nullable": true,
 
                 "selection": {
                     "fields": {
                         "__typename": {
                             "type": "String",
+                            "modifiers": "String!",
                             "keyRaw": "__typename",
+                        },
+
+                        "evolution_chain": {
+                            "type": "Species",
+                            "modifiers": "[Species!]!",
+                            "keyRaw": "evolution_chain",
+
+                            "selection": {
+                                "fields": {
+                                    "__typename": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "__typename",
+                                    },
+
+                                    "id": {
+                                        "type": "ID",
+                                        "modifiers": "Int!",
+                                        "keyRaw": "id",
+                                        "loading": {
+                                            "kind": "continue",
+                                        },
+                                        "visible": true,
+                                    },
+                                },
+
+                                "fragments": {
+                                    "SpeciesPreview": {
+                                        "arguments": {},
+                                        "loading": true,
+                                    },
+                                },
+                            },
+
+                            "loading": {
+                                "kind": "continue",
+                            },
+                            "visible": true,
                         },
 
                         "favorite": {
                             "type": "Boolean",
+                            "modifiers": "Boolean!",
                             "keyRaw": "favorite",
                             "loading": {
                                 "kind": "value",
@@ -616,6 +759,7 @@ fragment SpriteInfo on Species {
 
                         "flavor_text": {
                             "type": "String",
+                            "modifiers": "String!",
                             "keyRaw": "flavor_text",
                             "loading": {
                                 "kind": "value",
@@ -625,6 +769,7 @@ fragment SpriteInfo on Species {
 
                         "id": {
                             "type": "ID",
+                            "modifiers": "Int!",
                             "keyRaw": "id",
                             "loading": {
                                 "kind": "value",
@@ -632,8 +777,182 @@ fragment SpriteInfo on Species {
                             "visible": true,
                         },
 
+                        "moves": {
+                            "type": "SpeciesMoveConnection",
+                            "modifiers": "SpeciesMoveConnection!",
+                            "keyRaw": "moves(first: 1, after: null, last: null, before: null)",
+                            "nullable": false,
+
+                            "selection": {
+                                "fields": {
+                                    "__typename": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "__typename",
+                                    },
+
+                                    "edges": {
+                                        "type": "SpeciesMoveEdge",
+                                        "modifiers": "[SpeciesMoveEdge!]!",
+                                        "keyRaw": "edges",
+                                        "loading": {
+                                            "kind": "continue",
+                                            "list": {
+                                                "depth": 1,
+                                                "count": 1,
+                                            },
+                                        },
+                                        "visible": true,
+
+                                        "selection": {
+                                            "fields": {
+                                                "__typename": {
+                                                    "type": "String",
+                                                    "modifiers": "String!",
+                                                    "keyRaw": "__typename",
+                                                },
+
+                                                "cursor": {
+                                                    "type": "String",
+                                                    "modifiers": "String",
+                                                    "keyRaw": "cursor",
+                                                    "nullable": true,
+                                                    "loading": {
+                                                        "kind": "value",
+                                                    },
+                                                    "visible": false,
+                                                },
+
+                                                "node": {
+                                                    "type": "SpeciesMove",
+                                                    "modifiers": "SpeciesMove",
+                                                    "keyRaw": "node",
+                                                    "nullable": true,
+
+                                                    "selection": {
+                                                        "fields": {
+                                                            "__typename": {
+                                                                "type": "String",
+                                                                "modifiers": "String!",
+                                                                "keyRaw": "__typename",
+                                                            },
+                                                        },
+
+                                                        "fragments": {
+                                                            "MoveDisplay": {
+                                                                "arguments": {},
+                                                                "loading": true,
+                                                            },
+                                                        },
+                                                    },
+
+                                                    "loading": {
+                                                        "kind": "continue",
+                                                    },
+                                                    "visible": true,
+                                                },
+                                            },
+                                        },
+                                    },
+
+                                    "pageInfo": {
+                                        "type": "PageInfo",
+                                        "modifiers": "PageInfo!",
+                                        "keyRaw": "pageInfo",
+
+                                        "selection": {
+                                            "fields": {
+                                                "__typename": {
+                                                    "type": "String",
+                                                    "modifiers": "String!",
+                                                    "keyRaw": "__typename",
+                                                },
+
+                                                "endCursor": {
+                                                    "type": "String",
+                                                    "modifiers": "String",
+                                                    "keyRaw": "endCursor",
+                                                    "nullable": true,
+                                                    "loading": {
+                                                        "kind": "value",
+                                                    },
+                                                    "visible": false,
+                                                },
+
+                                                "hasNextPage": {
+                                                    "type": "Boolean",
+                                                    "modifiers": "Boolean!",
+                                                    "keyRaw": "hasNextPage",
+                                                    "loading": {
+                                                        "kind": "value",
+                                                    },
+                                                    "visible": true,
+                                                },
+
+                                                "hasPreviousPage": {
+                                                    "type": "Boolean",
+                                                    "modifiers": "Boolean!",
+                                                    "keyRaw": "hasPreviousPage",
+                                                    "loading": {
+                                                        "kind": "value",
+                                                    },
+                                                    "visible": true,
+                                                },
+
+                                                "startCursor": {
+                                                    "type": "String",
+                                                    "modifiers": "String",
+                                                    "keyRaw": "startCursor",
+                                                    "nullable": true,
+                                                    "loading": {
+                                                        "kind": "value",
+                                                    },
+                                                    "visible": false,
+                                                },
+                                            },
+                                        },
+
+                                        "loading": {
+                                            "kind": "continue",
+                                        },
+                                        "visible": false,
+                                    },
+                                },
+                            },
+
+                            "loading": {
+                                "kind": "continue",
+                            },
+                            "visible": true,
+                            "pagination": {
+                                "path": ["species", "moves"],
+                                "method": "cursor",
+                                "mode": "SinglePage",
+                                "pageSize": 1,
+                                "embedded": false,
+                                "targetType": "Species",
+                                "paginated": true,
+                                "direction": "both",
+                                "supportsForward": true,
+                                "supportsBackward": false,
+                                "cursorType": "String",
+                            },
+                            "directives": [
+                                {
+                                    "name": "paginate",
+                                    "arguments": {
+                                        "mode": {
+                                            "kind": "EnumValue",
+                                            "value": "SinglePage",
+                                        },
+                                    },
+                                },
+                            ],
+                        },
+
                         "name": {
                             "type": "String",
+                            "modifiers": "String!",
                             "keyRaw": "name",
                             "loading": {
                                 "kind": "value",
@@ -643,6 +962,7 @@ fragment SpriteInfo on Species {
 
                         "pokedexNumber": {
                             "type": "Int",
+                            "modifiers": "Int!",
                             "keyRaw": "pokedexNumber",
                             "loading": {
                                 "kind": "value",
@@ -686,6 +1006,17 @@ fragment SpriteInfo on Species {
         "runtimeScalars": {},
     },
 
+    "refetch": {
+        "path": ["species", "moves"],
+        "method": "cursor",
+        "mode": "SinglePage",
+        "pageSize": 1,
+        "embedded": false,
+        "targetType": "Species",
+        "paginated": true,
+        "direction": "both",
+    },
+
     "pluginData": {},
     "enableLoadingState": "global",
     "policy": "CacheOrNetwork",
@@ -704,10 +1035,31 @@ export type Info$result = {
 		readonly name: string;
 		readonly flavor_text: string;
 		readonly favorite: boolean;
-		readonly " $fragments": {
-			SpeciesPreview: {};
-			SpriteInfo: {};
+		readonly evolution_chain: ReadonlyArray<{
+			readonly id: number;
+			readonly " $fragments": {
+				SpeciesPreview: FragmentRef;
+				SpriteInfo: FragmentRef;
+			};
+		}>;
+		readonly moves: {
+			readonly edges: ReadonlyArray<{
+				readonly node: {
+					readonly " $fragments": {
+						MoveDisplay: FragmentRef;
+					};
+				} | null;
+			}>;
+			readonly pageInfo: {
+				readonly hasNextPage: boolean;
+				readonly hasPreviousPage: boolean;
+			};
 		};
+		readonly " $fragments": {
+			SpeciesPreview: FragmentRef;
+			SpriteInfo: FragmentRef;
+		};
+		readonly " $loadingFrame"?: undefined;
 	} | null;
 } | {
 	readonly species: {
@@ -716,10 +1068,34 @@ export type Info$result = {
 		readonly name: LoadingType;
 		readonly flavor_text: LoadingType;
 		readonly favorite: LoadingType;
-		readonly " $fragments": {
-			SpeciesPreview: LoadingType;
-			SpriteInfo: LoadingType;
+		readonly evolution_chain: ReadonlyArray<{
+			readonly id: LoadingType;
+			readonly " $fragments": {
+				SpeciesPreview: FragmentRef;
+				SpriteInfo: FragmentRef;
+			};
+			readonly " $loadingFrame": true;
+		}>;
+		readonly moves: {
+			readonly edges: ReadonlyArray<{
+				readonly node: {
+					readonly " $fragments": {
+						MoveDisplay: LoadingType;
+					};
+					readonly " $loadingFrame": true;
+				} | null;
+			}>;
+			readonly pageInfo: {
+				readonly hasNextPage: LoadingType;
+				readonly hasPreviousPage: LoadingType;
+			};
+			readonly " $loadingFrame": true;
 		};
+		readonly " $fragments": {
+			SpeciesPreview: FragmentRef;
+			SpriteInfo: FragmentRef;
+		};
+		readonly " $loadingFrame": true;
 	};
 };
 
@@ -735,6 +1111,43 @@ export type Info$unmasked = {
 		readonly name: string;
 		readonly flavor_text: string;
 		readonly favorite: boolean;
+		readonly evolution_chain: ReadonlyArray<{
+			readonly __typename: "Species";
+			readonly id: number;
+			readonly name: string;
+			readonly pokedexNumber: number;
+			readonly sprites: {
+				readonly __typename: "SpeciesSprites";
+				readonly front: string;
+			};
+		}>;
+		readonly moves: {
+			readonly __typename: "SpeciesMoveConnection";
+			readonly edges: ReadonlyArray<{
+				readonly __typename: "SpeciesMoveEdge";
+				readonly cursor: string | null;
+				readonly node: {
+					readonly __typename: "SpeciesMove";
+					readonly learned_at: number;
+					readonly method: string;
+					readonly move: {
+						readonly __typename: "Move";
+						readonly name: string;
+						readonly accuracy: number | null;
+						readonly power: number | null;
+						readonly pp: number;
+						readonly type: Type$options | null;
+					};
+				} | null;
+			}>;
+			readonly pageInfo: {
+				readonly __typename: "PageInfo";
+				readonly endCursor: string | null;
+				readonly hasNextPage: boolean;
+				readonly hasPreviousPage: boolean;
+				readonly startCursor: string | null;
+			};
+		};
 		readonly sprites: {
 			readonly __typename: "SpeciesSprites";
 			readonly front: string;
@@ -747,10 +1160,27 @@ const document: Info = artifact as unknown as Info
 export default document
 ```
 
+The ` $loadingFrame` key in the loading branch is the frame discriminant (§8.7): the loaded branch
+declares it as `undefined` and every frame object sets it to `true`, which is what lets `isLoaded`
+narrow the union. It is a type-level key only; the runtime marks frames with its own non-enumerable
+symbol (§8.7 property 1) and the key is never read or written.
+
+`SpeciesMove` (the edge's node) is an **embedded** type (it has no `id`, no `config.types` entry and no
+`@key`), so it has no record id: the compiler injects no key field into it and the node is stored inline
+inside its edge's connection record (§4.5, §6.1). `Move`, `SpeciesMoveConnection`, `SpeciesMoveEdge` and
+`PageInfo` are embedded for the same reason. `Type$options` is imported from the generated
+`graphql/enums.ts` (§9.1).
+
+The `refetch` block is the projection of the single `@paginate` field (§7.3); `moves` also carries a
+field-level `pagination` spec, and `Info$unmasked` inlines every spread because masking is disabled
+there (§9.2).
+
+
 ### 3.4 Worked example: the `SpriteInfo` fragment artifact
 
 `fragment SpriteInfo on Species @loading { name sprites { front } }` compiles to a *document* like any other
-(`rootType` is the type condition) `[houdini-architecture.md C]`. Hash = sha256 of the `raw` shown.
+(`rootType` is the type condition) `[houdini-architecture.md C]`. Hash = `sha256(raw)` over the exact
+bytes stored, trailing newline included (§4.6), verified with `sha256sum`.
 
 ```ts
 // GENERATED by @houdini-vue/core — do not edit.
@@ -778,11 +1208,13 @@ const artifact = {
         "fields": {
             "__typename": {
                 "type": "String",
+                "modifiers": "String!",
                 "keyRaw": "__typename",
             },
 
             "id": {
                 "type": "ID",
+                "modifiers": "Int!",
                 "keyRaw": "id",
                 "loading": {
                     "kind": "value",
@@ -792,6 +1224,7 @@ const artifact = {
 
             "name": {
                 "type": "String",
+                "modifiers": "String!",
                 "keyRaw": "name",
                 "loading": {
                     "kind": "value",
@@ -801,17 +1234,20 @@ const artifact = {
 
             "sprites": {
                 "type": "SpeciesSprites",
+                "modifiers": "SpeciesSprites!",
                 "keyRaw": "sprites",
 
                 "selection": {
                     "fields": {
                         "__typename": {
                             "type": "String",
+                            "modifiers": "String!",
                             "keyRaw": "__typename",
                         },
 
                         "front": {
                             "type": "String",
+                            "modifiers": "String!",
                             "keyRaw": "front",
                             "loading": {
                                 "kind": "value",
@@ -835,19 +1271,29 @@ const artifact = {
 
 export type SpriteInfo$artifact = typeof artifact
 
-/** The masked marker a parent must carry to hand this fragment to a child (gql.tada's hard brand). */
+/**
+ * The masked marker a parent must carry to hand this fragment to a child. A plain object shape
+ * (no conditional/mapped type) because `defineProps<...>()` resolves through a fixed node set
+ * (§8.4, §8.9), and a `FragmentReference` payload rather than gql.tada's all-optional brand, so
+ * `{}` and a raw unmasked object are both rejected.
+ */
 export type SpriteInfo$key = {
 	readonly " $fragments": {
-		readonly SpriteInfo: { readonly "expected a SpriteInfo fragment spread"?: never };
+		readonly SpriteInfo: FragmentRef;
 	};
+	/** Frame discriminant: `undefined` here, `true` on a loading frame (§8.7). */
+	readonly " $loadingFrame"?: undefined;
 };
 
 /** The fragment's own view: what the component that declares it may read. */
 export type SpriteInfo$data = {
+	/** Injected key field: present and visible because `Species` has an `id` (§3.5, §6.1). */
+	readonly id: LoadingType | number;
 	readonly name: LoadingType | string;
 	readonly sprites: {
 		readonly front: LoadingType | string;
 	};
+	readonly " $loadingFrame"?: undefined;
 };
 
 export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo$key>
@@ -859,14 +1305,21 @@ export default document
 
 A fragment with no variables gets `$input = never` `[houdini-architecture.md G]`. `$data` carries the union
 `LoadingType | string` rather than a `normal | loading` union because a fragment read at fragment granularity
-can legitimately mix a loaded field with a pending one (SSR hydration plus a later page append).
+can legitimately mix a loaded field with a pending one (SSR hydration plus a later page append). The
+injected key field (`id`) appears in `$data` with `visible: true`, exactly as it appears in a parent's
+`$result` (§3.5, §9.2).
+
+`SpeciesSprites` is an **embedded** type (no `id`, no configured keys), so no key field is injected
+into it; `sprites` is stored as an inline object inside the `Species` record rather than as a link to a
+record of its own (§4.5, §6.1).
 
 ### 3.5 What the compiler injects, and why
 
 | Injection | Where | Why |
 |---|---|---|
 | `__typename` | every composite selection in `raw`, and in `selection.fields` with `visible: false` | Normalization needs a concrete type to select the key fields and to resolve `abstractFields`; masked reads must not see it, and neither may `$result` `[houdini-architecture.md B.4]` |
-| key field (`id`, else `config.types[T].keys`, else `@key`) | every composite that lacks it; `visible: true`, `loading` metadata like any user field | A record id must be computable from any payload fragment, including a mutation payload; `$result` must expose it so a component can key a `v-for`. Non-`id` and composite key sets are required by D4 and covered by unit tests; the example's `SpeciesMove: { keys: ['name'] }` entry is a verified no-op (`research/verification-findings.md` §2) and no PoC behaviour depends on it |
+| key field (`id`, else `config.types[T].keys`, else `@key`) | every composite that **has** key fields and lacks them in the selection; `visible: true`, `loading` metadata like any user field | A record id must be computable from any payload fragment, including a mutation payload; `$result` must expose it so a component can key a `v-for`. Injected key fields are part of `$result` and of `$data` (§9.2). Non-`id` and composite key sets are required by D4 and covered by unit tests; the example's `SpeciesMove: { keys: ['name'] }` entry is a verified no-op (`research/verification-findings.md` §2) and no PoC behaviour depends on it |
+| nothing at all | a composite whose type has **no** key field available (embedded, §4.5) | The type is stored inline in its parent record and never gets a record id, so there is nothing to compute. Injecting a field that does not exist on the type would be a validation error, and injecting an arbitrary one would invent an identity the schema does not have |
 | ` $fragments` marker (leading space, `fragmentKey`) | runtime, on every masked read of a selection that has `fragments` | The single channel between a parent's data and a child's fragment store; each entry is `{parent, variables}` `[houdini-architecture.md B.5, OPEN QUESTIONS #4]` |
 | `fragments` map | every selection with a spread, with `arguments` and `loading` | Lets a parent declare a dependency without shipping the child's fields; `arguments` are evaluated against the parent's variables at read time |
 | `pageInfo` + `cursor` + `id` + `__typename` | injects into a `@paginate` connection | Cursor bookkeeping needs `pageInfo.{startCursor,endCursor,hasNextPage,hasPreviousPage}` and each edge's `cursor` even when the user did not write them `[houdini-architecture.md B.5]` |
@@ -940,6 +1393,46 @@ export interface TypeConfig {
   /** `@key`-equivalent override used when the schema has no `id`. */
 }
 
+/** One extracted document surface, before parsing: `raw` is the document text, not yet validated. */
+export interface RawDocument {
+  /** Operation or fragment name; empty only before naming, which §4.1.2's hooks never see. */
+  readonly name: string
+  readonly kind: ArtifactKind
+  /** The document text as written (no `raw` printing, no injections). */
+  readonly raw: string
+  /** Absolute path of the file the document came from. */
+  readonly file: string
+  /** Posix path relative to `projectDir`, the form every diagnostic uses. */
+  readonly relativePath: string
+  /** Which surface it came from; `'gql-block'` carries the block index. */
+  readonly surface: 'file' | 'tag' | 'script' | 'gql-block'
+}
+
+/** The parsed, validated document plus everything the emitter will turn into an artifact. */
+export interface CompiledDocument {
+  readonly name: string
+  readonly kind: ArtifactKind
+  readonly raw: string
+  readonly file: string
+  readonly ast: import('graphql').DocumentNode
+  readonly selection: SubscriptionSelection
+  readonly input: InputObject
+}
+
+/** Where a plugin reports a diagnostic. Implemented by the pipeline; a plugin never throws one. */
+export interface DiagnosticSink {
+  report(diagnostic: Diagnostic): void
+}
+
+/** What `beforeEmit`/`afterEmit` receive: the resolved config, the documents and the output tree. */
+export interface EmitContext {
+  readonly config: ResolvedConfig
+  readonly documents: readonly CompiledDocument[]
+  readonly runtimeDir: string
+  /** Files written by the emitter, relative to `runtimeDir`. `afterEmit` sees the final list. */
+  readonly written: readonly string[]
+}
+
 export interface CompilerPlugin {
   readonly name: string
   config?(config: HoudiniVueConfig): HoudiniVueConfig | undefined
@@ -948,6 +1441,18 @@ export interface CompilerPlugin {
   validate?(document: CompiledDocument, diagnostics: DiagnosticSink): void
   beforeEmit?(context: EmitContext): void
   afterEmit?(context: EmitContext): void
+}
+
+/** What `loadConfig` returns: every option resolved, no `undefined` left. */
+export interface ResolvedConfig extends HoudiniVueConfig {
+  readonly projectDir: string
+  readonly runtimeDir: string
+  readonly include: readonly string[]
+  readonly exclude: readonly string[]
+  readonly types: Readonly<Record<string, TypeConfig>>
+  readonly defaultKeys: readonly string[]
+  readonly defaultCachePolicy: CachePolicy
+  readonly plugins: readonly CompilerPlugin[]
 }
 
 export const defineConfig: (config: HoudiniVueConfig) => HoudiniVueConfig
@@ -1051,16 +1556,43 @@ export interface SfcCustomBlock {
   readonly offset: number
   /** Normalized from Vize's `{ name, value }[]` and from `@vue/compiler-sfc`'s record into one shape. */
   readonly attrs: Readonly<Record<string, string | true>>
+  /**
+   * Position of this block among the file's custom blocks of the same `type`, 0-based, in source
+   * order. It is the `index` in the `?vue&type=gql&index=n` sub-request and in the
+   * `\0houdini-vue:block:<file>&index=n` virtual id, so it must be stable and must count every
+   * `<gql>` block, not only the ones that produced a document.
+   */
+  readonly index: number
+  /**
+   * The document name this block declares. Derived by parsing `content`:
+   * 1. when `attrs.name` is set (`<gql name="SpriteInfo">`), that name wins;
+   * 2. otherwise the block must contain **exactly one** definition (an operation or a fragment) and
+   *    `name` is that definition's name;
+   * 3. zero definitions, more than one definition, or one definition plus a second unnamed block
+   *    *without* a `name` attribute is **HV1011** ("a `<gql>` block must contain exactly one
+   *    operation or fragment, or declare `name`"), because a block with two definitions would have
+   *    to guess which name the import binds.
+   * The field is `undefined` only for a block that failed to parse, in which case the pipeline has
+   * already reported HV1011 and the block is skipped.
+   */
+  readonly name: string | undefined
 }
 export interface SfcAnalysis {
   readonly scripts: readonly SfcScriptBlock[]
   readonly customBlocks: readonly SfcCustomBlock[]
 }
+export type SfcAnalyzerName = 'vize' | 'vue-compiler-sfc'
 export interface SfcAnalyzer {
-  readonly name: 'vize' | 'vue-compiler-sfc'
+  readonly name: SfcAnalyzerName
+  /** `filename` is required: diagnostics are mapped through it and `src` blocks resolve against its directory. */
   analyze(source: string, filename: string): SfcAnalysis
 }
 ```
+
+`analyze(source, filename)` takes **two** arguments, always: the SFC text and the absolute file path. The
+`<gql>`-block shape above is what both analyzers produce (`createVizeAnalyzer` fills `attrs` from Vize's
+`{ name, value }[]`, `createVueAnalyzer` from `@vue/compiler-sfc`'s record), and `name`/`index` are
+computed by the shared SFC layer, not by the analyzer backend, so the two implementations cannot drift.
 
 Two traps, both mandatory to handle:
 
@@ -1113,19 +1645,29 @@ Additional block rules:
 2. Insert `import InfoDocument from '$houdini-vue/artifacts/Info'` with `ensure_imports`: walk existing
    `ImportDeclaration` specifiers, reuse a compatible local name, alias on collision, and `unshift` a new
    declaration when needed `[extraction-and-vite.md B.5]`.
-3. In a `.vue`, re-emit the whole SFC: `source.slice(0, block.offset) + rewrittenScript + source.slice(block.offset + block.content.length)`.
-   With MagicString this is `s.update(offset, offset + content.length, rewritten)` so the untouched
-   template/style text keeps its positions.
+3. In a `.vue`, rewrite **every** script block that produced a document, in one pass. A file may hold
+   documents in `<script setup>` **and** in `<script>` (§4.3 block rules), so the splices are applied in
+   **descending offset order** and each rewrite is a replacement of exactly that block's content range:
+   `source.slice(0, offset) + rewritten + source.slice(offset + content.length)`, iterated from the
+   highest `offset` to the lowest so earlier offsets stay valid. With MagicString this is one
+   `s.update(offset, offset + content.length, rewritten)` per block, which produces a single map. A test
+   covers a fixture with a `graphql()` tag in both blocks and asserts that **both** are rewritten (the
+   second block's tags are the failure mode: they would otherwise reach the bundler as raw text and fail
+   at runtime, not at compile time).
 4. Return `{ code, map }` with the sourcemap shifted by the number of lines before the script block **on
-   both sides** (generated and original). Houdini's own comment records a real bug where only the generated
-   side was shifted; getting this wrong does not fail the build, it silently misroutes template errors and
-   stack traces `[extraction-and-vite.md B.4, F risk 5]`. A test maps a generated position back to a known
-   line inside `<script setup>` of a fixture that has template content before the script.
-5. For each `<gql>` block in the file, ensure a module-level import of the artifact under the document's
-   name: reuse an existing import from `$houdini-vue` when the file has one, otherwise append
-   `import <Name> from '$houdini-vue/artifacts/<Name>'`. When the project never imports that name anywhere,
-   emit the warning diagnostic HV1018 (§4.5) so the DX gap is visible rather than silent; typed access from
-   a component always comes from the explicit import (§9.3, §10.3).
+   both sides** (generated and original), per block. Houdini's own comment records a real bug where only
+   the generated side was shifted; getting this wrong does not fail the build, it silently misroutes
+   template errors and stack traces `[extraction-and-vite.md B.4, F risk 5]`. A test maps a generated
+   position back to a known line inside `<script setup>` of a fixture that has template content before the
+   script, and a second test does the same for the `<script>` block in a two-block file.
+5. For **each** `<gql>` block in the file (`for (const block of analysis.customBlocks.filter(b => b.type === 'gql'))`,
+   never just the first: §4.3's block rules and the glossary both allow several documents per `.vue`),
+   ensure a module-level import of the artifact under `block.name`: reuse an existing import from
+   `$houdini-vue` when the file has one, otherwise append
+   `import <Name> from '$houdini-vue/artifacts/<Name>'`. `block.name` is the document name the analyzer
+   derived by parsing the block content (§4.3 analyzer contract); when the project never imports that name
+   anywhere, emit the warning diagnostic HV1018 (§4.5) so the DX gap is visible rather than silent; typed
+   access from a component always comes from the explicit import (§9.3, §10.3).
 6. `this.addWatchFile(<abs artifact path>)` for each document so the artifact is a watched dependency of
    the module that referenced it `[extraction-and-vite.md B.5, C.4]`.
 
@@ -1139,7 +1681,7 @@ differently.
 **(a) Transitive inclusion into `raw`.** When document `D` spreads fragment `F`, `D`'s `raw` contains the
 printed `F` definition and, transitively, every fragment `F` spreads. `raw` holds the operation plus all
 transitively referenced fragments, sorted by definition name and joined with a blank line, with a trailing
-newline; `hash` is the sha256 of `raw.trim()` `[houdini-architecture.md B.4]`. Fragment *definitions are
+newline; `hash` is the sha256 of `raw` exactly as stored, trailing newline included `[houdini-architecture.md B.4]`. Fragment *definitions are
 never textually injected into application source*: the parent's source keeps `...SpriteInfo` and the
 artifact carries the resolved set. This is essential for colocation, because the fragment lives in a
 component file the parent never imports.
@@ -1179,10 +1721,10 @@ mapped back to a source position. Custom rules and their codes:
 | HV1002 | fragment unreachable from any operation | `Fragment "FavoritePreview" (src/components/FavoritePreview.vue:11:1) is never spread by an operation; add it to a query or delete it.` |
 | HV1003 | operation without a name | `Anonymous operations are not supported; name the query at src/routes/+page.gql:1:1.` |
 | HV1004 | duplicate operation or fragment name | `Duplicate document name "Info": first declared at src/routes/Info.gql:1:1, redeclared at src/pages/Info2.gql:1:1.` |
-| HV1005 | a composite selection has no key field available | `Type "SpeciesMove" has no "id" field and no key is configured; add `types: { SpeciesMove: { keys: ['name'] } }` to houdini-vue.config.ts.` |
+| HV1005 | a type **declares or is configured with** keys that the selection cannot provide | `Type "Species" declares key fields [id] but the selection for "species" provides none of them; select "id" or fix types: { Species: { keys: [...] } } in houdini-vue.config.ts.` |
 | HV1006 | fragment spread cycle | `Fragment cycle detected: SpriteInfo → SpeciesPreview → SpriteInfo.` |
 | HV1007 | any `graphql.validate` failure (unknown field, unknown argument, unknown type, missing required argument, wrong argument type, undefined/unused variable, impossible fragment spread) | the `graphql` message, prefixed with the source position |
-| HV1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by houdini-vue 0.x; it is reserved (see spec/spec.md §7.12).` |
+| HV1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by houdini-vue 0.x; it is reserved (see spec/spec.md §7.11).` |
 | HV1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
 | HV1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
 | HV1011 | malformed input surface (`${}` in a document, zero or multiple definitions, unresolvable `<script src>`, non-static tag) | surface-specific text |
@@ -1194,9 +1736,58 @@ mapped back to a source position. Custom rules and their codes:
 | HV1017 | an import of a `.gql`/`.graphql` file that resolves outside `include`, or to a file with no document | `src/other/Query.gql is imported by src/routes/Info.ts but is not matched by include; add it to houdini-vue.config.ts.` |
 | HV1018 (**warning**, not an error) | a `<gql>` block's document name is never imported from `$houdini-vue` anywhere in the project | `src/components/Sprite.vue declares <gql> "SpriteInfo" but never imports it from '$houdini-vue'; the block compiles, but the component has no typed handle for it.` |
 
-Validation is total: after it, every reachable fragment has a definition, every selection has a key field,
-every list name has one element type, and every document has exactly one paginated field at most. Anything
-that would produce a runtime `undefined` is a build error (D7).
+Validation is total: after it, every reachable fragment has a definition, every selection that needs a key
+field has one, every list name has one element type, and every document has exactly one paginated field at
+most. Anything that would produce a runtime `undefined` is a build error (D7).
+
+#### 4.5.1 Embedded types (Houdini's `isEmbedded()`)
+
+`HV1005` is *not* "every composite has a key field"; that reading rejects the PoC schema, whose
+`SpeciesSprites`, `SpeciesMove`, `SpeciesMoveEdge`, `SpeciesMoveConnection`, `PageInfo`,
+`SpeciesConnection`, `ToggleFavoriteOutput` and `SpeciesFavoriteToggledOutput` have no `id` at all. The
+rule is Houdini's `isEmbedded()` (`houdini/src/runtime/cache/index.ts:1525-1530`, quoted in
+`research/verification-findings.md` §2):
+
+> A composite type is **embedded** when no key field is available for it. A key field is available when
+> the type declares `@key`, **or** `config.types[T].keys` is set for it, **or** the configured
+> `defaultKeys` (default `['id']`) name a field the type actually has.
+
+An embedded type is stored **inline inside its parent record**, is never assigned a record key, and is
+therefore **exempt from HV1005**. HV1005 fires only in the other direction: a type that *does* have keys
+(`@key` or `config.types`, or a schema field matching `defaultKeys`) whose selection cannot provide
+their values. So:
+
+* `Species`, `Move` and every type with an `id` are records; a selection that omits the key gets the key
+  field injected (§3.5).
+* `SpeciesSprites`, `SpeciesMove`, `Move`, `PageInfo`, `SpeciesEdge`, `SpeciesMoveEdge`, both connection
+  types and both mutation outputs (`ToggleFavoriteOutput`, `SpeciesFavoriteToggledOutput`) are embedded:
+  no key is injected, and their payloads are inlined in their parent's field value rather than stored as
+  links (§6.1, §6.4). The full list is the schema's key-less composites, and HV1005 can never fire for any
+  of them.
+* The example's `types: { SpeciesMove: { keys: ['name'] } }` entry would make `SpeciesMove` a *configured*
+  type, i.e. not embedded. It is retained for fidelity but is a verified no-op: `SpeciesMove` has no
+  `name` field and no document selects one, so `keyFieldsForType` resolves to a field the payload never
+  has, and Houdini's `isEmbedded()` treats the type identically either way
+  (`research/verification-findings.md` §2, §6.3 below). Nothing in the design depends on it; the
+  non-`id` and composite key *mechanism* is implemented and unit-tested independently.
+
+**When an embedded object still needs list/pagination storage.** Inlining is per *field value*, not per
+type. A field whose value is a list, or a connection under `@paginate`/`@list`, is **not** inlined even
+when its element type is embedded: the connection object gets a synthetic record whose id is built from
+its parent's id, the field's `keyRaw` and the pagination arguments (`<Type>:<parent-id>:<field-args>`,
+§6.3), so that page appends, membership changes and invalidation can address it. Its `edges`, `pageInfo`
+and each embedded element are then inlined inside that record. The rule is:
+
+| Field value | Storage for an embedded element type |
+|---|---|
+| a single object (`sprites`, `pageInfo`, `node`, a mutation output) | inlined into the parent record's field |
+| an array of objects (`edges`, `evolution_chain`) | inlined into the parent record's field as a JSON array |
+| a connection under `@paginate`/`@list` | the connection itself is a record (§6.3); its `edges`/`pageInfo` are inlined in it |
+| an explicit `@list(name:)` field | the list membership is a synthetic `List:<name>` record; the elements are records when keyed, inlined when embedded |
+
+This is also why a fragment may target an embedded type: `fragment MoveDisplay on SpeciesMove` reads its
+fields from the inlined object, and the ` $fragments` reference's `parent` is the *containing* record
+(the edge's connection record), which is what `useFragment` subscribes to (§6.6, §8.4).
 
 ### 4.6 Naming and hashing
 
@@ -1204,8 +1795,8 @@ that would produce a runtime `undefined` is a build error (D7).
 |---|---|
 | Document name | the operation name, or the fragment name. Exactly one definition per document, so this is unambiguous `[extraction-and-vite.md B.6]` |
 | Artifact path | `<runtimeDir>/artifacts/<Name>.ts` |
-| Artifact file for a fragment-argument clone | `<runtimeDir>/artifacts/<Name>_<hash>.ts` (§7.12 reserved; emitted as `Name_` + 6 base36 chars of FNV-1a-32 over the canonical JSON of the resolved arguments) |
-| `hash` | `sha256(raw.trim())`, lowercase hex, 64 chars. It is the document id for dedupe, for the persisted-query manifest (future) and for HMR. Precomputed at build time so the browser never prints or hashes a document `[houdini-architecture.md B.4; vue-graphql-prior-art.md D3, D4]` |
+| Artifact file for a fragment-argument clone | `<runtimeDir>/artifacts/<Name>_<hash>.ts` (§7.11 reserved; emitted as `Name_` + 6 base36 chars of FNV-1a-32 over the canonical JSON of the resolved arguments) |
+| `hash` | **`sha256(raw)` over the exact string stored in the artifact, trailing newline included. No `trim()`, no normalization anywhere** (emitter, CLI, Vite plugin and tests all hash the identical bytes). Lowercase hex, 64 chars. It is the document id for dedupe, for the persisted-query manifest (future) and for HMR. Precomputed at build time so the browser never prints or hashes a document `[houdini-architecture.md B.4; vue-graphql-prior-art.md D3, D4]` |
 | Cache subscription key | `` `${recordId}::${artifact.hash}` `` where `recordId` is `Type:id` or `ROOT` (§6.5) |
 | Trailing marker | **Deliberately omitted.** Houdini appends a `"HoudiniHash=<hash>"` string statement; verification showed nothing in its pipeline reads it (it drove legacy build stats) `[research/verification-findings.md §1]`. Our artifact ends with the type exports, and the `hash` field plus `manifest.json` carry everything change detection and HMR need (§4.8) |
 
@@ -1289,12 +1880,12 @@ adapter for prefetch):
   "runtime": "0.0.0",
   "schemaHash": "9c1f0f0c53d4a2f0c4d1e3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c5",
   "documents": [
-    { "name": "Info", "kind": "query", "hash": "3a4cc715e1…", "file": "artifacts/Info.ts", "sources": ["src/routes/Info.gql"] },
-    { "name": "SpriteInfo", "kind": "fragment", "hash": "24dc349133…", "file": "artifacts/SpriteInfo.ts", "sources": ["src/components/Sprite.vue"] }
+    { "name": "Info", "kind": "query", "hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76", "file": "artifacts/Info.ts", "sources": ["src/routes/[[id]]/+page.gql"] },
+    { "name": "SpriteInfo", "kind": "fragment", "hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c", "file": "artifacts/SpriteInfo.ts", "sources": ["src/components/Sprite.vue"] }
   ],
   "lists": { "FavoriteSpecies": { "type": "Species", "connection": false } },
   "fragments": { "SpriteInfo": "Species", "SpeciesPreview": "Species", "MoveDisplay": "SpeciesMove", "FavoritePreview": "Species" },
-  "paginated": { "Info": ["species", "moves"] }
+  "paginated": { "Info": ["moves"] }
 }
 ```
 
@@ -1437,6 +2028,11 @@ export interface ClientConfig {
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
   /** `false` disables all fetching (tests, SSR of a fully hydrated page). */
   readonly enabled?: boolean
+  /**
+   * Replaces `createQueryLifecycle` (§5.8) for every store this client creates. Type-only hook for
+   * a future `@houdini-vue/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
+   */
+  readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>
 }
 
 export class Client {
@@ -1508,9 +2104,10 @@ export interface MutationOptions {
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
 }
-
-export type Variables = Readonly<Record<string, unknown>>
 ```
+
+`Variables`, `RecordId` and `FragmentKey` are the §3.2 declarations, imported by this package; they are
+not re-declared here.
 
 `createClient(config)` is the constructor function equivalent and is what the Vue plugin calls. `Client`
 never touches `window`, so it runs under Node unchanged (REQ-3.4, REQ-2.9).
@@ -1571,10 +2168,14 @@ Execution model, copied from the verified Houdini pipeline `[houdini-architectur
   Ordering invariant for the writer: **mutate the cache → rebuild snapshots → notify** (never notify then
   mutate), because a `computed` selector reads the cache when it re-evaluates
   `[vue-reactivity-ssr.md F risk 4]`.
-* Default plugin order: `cachePlugin`, then `queryPlugin` | `fragmentPlugin` | `mutationPlugin` |
-  `subscriptionPlugin`, then user plugins, then `throwOnError` last (so it sees the final state). The
-  behaviour of every feature lives in these plugins, mirroring Houdini's `houdini-core/runtime/plugins/**`
-  `[houdini-architecture.md H item 3]`.
+* Default plugin order, all seven placed: `cachePlugin`, `fetchPlugin`, then the kind plugin
+  (`queryPlugin` | `fragmentPlugin` | `mutationPlugin` | `subscriptionPlugin`), then user plugins, then
+  `throwOnError` last (so it sees the final state). `fetchPlugin` sits immediately after `cachePlugin`
+  because it supplies the default `network` stage that the kind plugin's `beforeNetwork` policy decision
+  feeds; a kind plugin may still override `network` for itself (subscriptions do). `cleanup` is a plugin
+  **hook**, never a stage: it runs when the last subscriber leaves or on `client.dispose()`, outside the
+  forward/backward pass. The behaviour of every feature lives in these plugins, mirroring Houdini's
+  `houdini-core/runtime/plugins/**` `[houdini-architecture.md H item 3]`.
 
 Plugin responsibilities:
 
@@ -1620,6 +2221,8 @@ export interface DocumentStoreOptions<TData> {
   readonly fetching?: boolean
   readonly enabled?: boolean
   readonly plugins: readonly ClientPlugin[]
+  /** Resolved instance; defaults to `createQueryLifecycle(...)` (§5.8). */
+  readonly lifecycle?: QueryLifecycle<TData>
 }
 
 export interface SendOptions<TData> {
@@ -1675,9 +2278,7 @@ them (it is about placeholder values, not network state).
 
 ### 5.5 Cache policies
 
-```ts
-export type CachePolicy = 'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'
-```
+`CachePolicy` is declared once, in §3.2, and imported here; it is not re-declared in this package.
 
 | Policy | Read | Network | When it settles | `source` |
 |---|---|---|---|---|
@@ -1686,10 +2287,23 @@ export type CachePolicy = 'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' |
 | `CacheAndNetwork` | always, delivered first | always | resolves after the **cache** value; the store keeps updating when the network lands | `'cache'` then `'network'` |
 | `CacheOnly` | always | never | immediately; a missing selection yields `partial: true` and `errors: [CacheMiss]` | `'cache'` |
 
-Policy precedence: `@cache(policy:)` on the document > `send({policy})` > `config.cachePolicy` >
-`defaultCachePolicy` from the compiler config (baked into `artifact.policy`). Pagination forces
-`NetworkOnly` for Infinite mode and uses `artifact.policy` (that is, the per-cursor cache key) for
-SinglePage, which is what makes back-navigation a cache hit `[houdini-architecture.md E.3]`.
+**Policy precedence, stated once.** There is exactly one resolution order and both this section and §7.8
+use it:
+
+```
+send({ policy })                                      wins over everything
+  > artifact.policy      (the compiler-baked value: @cache(policy:) on the document,
+                          else the compiler's defaultCachePolicy from houdini-vue.config.ts)
+  > config.cachePolicy   (the runtime ClientConfig field, which is only a fallback for artifacts
+                          that carry no baked policy, e.g. a hand-written one)
+```
+
+`@cache` and `defaultCachePolicy` deliberately occupy the *same* slot, because both are compiler inputs
+baked into `artifact.policy`; a document that carries `@cache(policy: CacheOnly)` therefore keeps it
+unless the caller overrides it explicitly with `send({ policy })`. There is no separate runtime
+`cachePolicy` tier above `artifact.policy`. Pagination forces `NetworkOnly` for Infinite mode and uses
+`artifact.policy` (that is, the per-cursor cache key) for SinglePage, which is what makes
+back-navigation a cache hit `[houdini-architecture.md E.3]`.
 
 ### 5.6 Dedupe, request ids, abort
 
@@ -1756,8 +2370,46 @@ export interface QueryLifecycle<TData = unknown> {
   dispose(): void
 }
 
-/** What `DocumentStore` implements. */
+/**
+ * The factory the `Client` accepts. A replacement implementation (e.g. `@houdini-vue/xstate`) is
+ * installed with `ClientConfig.lifecycle`; nothing else changes.
+ */
+export interface QueryLifecycleOptions<TData> {
+  readonly client: Client
+  readonly artifact: Artifact<ArtifactKind, TData>
+  readonly variables?: Variables
+  readonly initialValue?: TData | null
+  readonly fetching?: boolean
+  readonly plugins: readonly ClientPlugin[]
+}
+
+export function createQueryLifecycle<TData>(
+  options: QueryLifecycleOptions<TData>,
+): QueryLifecycle<TData>
+
+/** The lifecycle every store is built on in v1. */
 export interface DefaultQueryLifecycle<TData> extends QueryLifecycle<TData> {}
+```
+
+`DocumentStore` **wraps** a lifecycle, it does not implement it: it is constructed with the
+`createQueryLifecycle` result (or `config.lifecycle`) and forwards `result`, `snapshot`, `subscribe`,
+`fetch`, `invalidate` and `dispose` to it, adding only the store-level surface (`send`, `set`,
+`cleanup`, `subscriberCount`). The default factory returns the store's own hand-rolled implementation
+(D5); swapping it is a `ClientConfig.lifecycle` entry:
+
+`ClientConfig` gains exactly one field, declared here and in §5.1:
+
+```ts
+/** Replaces `createQueryLifecycle` for every store this client creates (REQ-2.9, D5). */
+readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>
+```
+
+`DocumentStoreOptions` (§5.3) gains the resolved instance and not the factory, so a store can be
+constructed directly in tests:
+
+```ts
+/** Defaults to `client.config.lifecycle?.(…) ?? createQueryLifecycle(…)`. */
+readonly lifecycle?: QueryLifecycle<TData>
 ```
 
 The Vue layer wraps it rather than extending it, so a replacement implementation needs no Vue changes:
@@ -1781,15 +2433,18 @@ the cache (REQ-2.9). The flip condition that would reopen the decision is record
 
 A custom normalized cache (D4). `@rstore/vue` is rejected as the cache layer because it cannot express
 fragments, masking or cursors and adopting it inverts inference to schema-first; three of its ideas are
-adopted: cache layers for optimistic writes, field-level read tracking, and transport hooks with
-`setResult`/`abort` `[router-loaders-and-rstore.md D]`. The cache is plain TypeScript, never wrapped in `reactive`/`ref`, so raw
+adopted: cache layers for optimistic writes (§6.2), field-level read tracking (§6.6), and a transport
+hook whose payload hands the plugin a result sink and an abort signal
+`[router-loaders-and-rstore.md D]`. In rstore that hook is `{ getResult, setResult, abort }`; the
+equivalent here is `RequestContext.commit(patch)` (the result sink) plus `RequestContext.signal` and
+`RequestContext.fetchNetwork()` (§5.2), because our pipeline is a forward/backward plugin pass rather
+than a per-collection fetch hook. `setResult`/`abort` are not exported names. The cache is plain TypeScript, never wrapped in `reactive`/`ref`, so raw
 writes cannot bypass bookkeeping and reads cannot hit a proxy `[vue-reactivity-ssr.md D.4 pitfall 3]`.
 
 ### 6.1 Storage layout
 
 ```ts
-export type RecordId = string                       // `Type:id` or `_ROOT_`
-export type FragmentKey = string                    // `${RecordId}::${artifactHash}`
+// `RecordId`, `FragmentKey` and `Variables` are the §3.2 declarations, imported here.
 
 export interface CacheLayer {
   readonly id: number
@@ -1859,9 +2514,12 @@ export class Cache {
 }
 ```
 
-Data lives in `Record<recordId, Record<field, value>>` plus a link table for references (a field whose value
-is a composite is stored as a link to the target record id, not as a nested object), exactly as Houdini's
-`InMemoryStorage` does with `fields`/`links` per layer `[houdini-architecture.md D]`. Two indexes are
+Data lives in `Record<recordId, Record<field, value>>` plus a link table for references: a field whose
+value is a composite **with a key** is stored as a link to the target record id, and a field whose value is
+an **embedded** composite (§4.5.1) is stored inline in the field table as a plain JSON object or array,
+exactly as Houdini's `InMemoryStorage` does with `fields`/`links` per layer
+`[houdini-architecture.md D]`. Embedded objects therefore have no record id, no entry in `typeIndex` and
+no dangling-link failure mode; they are copied with their parent on write and frozen with it on read. Two indexes are
 maintained: `typeIndex` (`type → set of recordIds`, updated on write and used by `markTypeStale` and GC) and
 the reverse subscription index (§6.6). Root fields (`species(id: $id)`, `favorites`, `Query`-level mutation
 results) live under the fixed record id `_ROOT_` `[houdini-architecture.md D]`.
@@ -1920,12 +2578,23 @@ export interface CacheConfig {
   `evaluateKey(keyRaw, variables)` resolves `$var` occurrences while tracking string state so a `$` inside a
   quoted string is left alone `[houdini-architecture.md D]`.
 * `computeID(config, type, data)` joins the key field values with `__` and strips the trailing separator.
-  `keyFieldsForType` resolves `config.keys[type]` → `config.defaultKeys` → `['id']`; the *merge* of schema
-  `@key` and `config.types[T].keys` happens in the compiler, which emits the resulting map as
-  `runtime/index.ts#cacheKeys` (§4.7) so the runtime needs no schema and no duplicate configuration
-  `[houdini-architecture.md D]`. A composite payload with no key field value present is HV1005 at
-  compile time; at runtime it raises `MissingRecordError` (HV4001) in dev and falls back to
-  `<type>:<__typename>-<hash of payload>` in production, so a bad payload degrades instead of crashing.
+  `keyFieldsForType` resolves `config.keys[type]` → `config.defaultKeys` → `['id']` **filtered to fields
+  the type actually has**; the *merge* of schema `@key` and `config.types[T].keys` happens in the
+  compiler, which emits the resulting map as `runtime/index.ts#cacheKeys` (§4.7) so the runtime needs no
+  schema and no duplicate configuration `[houdini-architecture.md D]`.
+  * When the filter leaves no key field at all, the type is **embedded** (§4.5.1): `computeID` is never
+    called for it, its payload is inlined in the parent record, and no record is created. This is the
+    normal path for `SpeciesSprites`, `SpeciesMove`, `PageInfo` and the edge/connection types of the PoC.
+  * When the type **does** have keys but a payload has no value for them, the compiler has already failed
+    the build with HV1005 (the diagnostic fires on the *declared* key set, never on an embedded type);
+    at runtime it raises `MissingRecordError` (HV4001) in dev and falls back to
+    `<type>:<__typename>-<hash of payload>` in production, so a bad payload degrades instead of crashing.
+* `computeID` has a third form for a **list or connection field whose element type is embedded**: the
+  record id is built from the parent's id, the field's `keyRaw` and the field's type
+  (`<Type>:<parentId>:<keyRaw>`, e.g.
+  `SpeciesMoveConnection:Species:1:moves(first: 1, after: null, last: null, before: null)`). This is the
+  only case where an embedded *element* type produces a record, and only the connection itself gets one
+  (§4.5.1, §6.8); the edges and pageInfo stay inline in it.
 * `@key` is a **type-system** directive (`@key(fields: [String!]!)` on an object or interface), merged in by
   the schema index; it never appears in a document (§7.5).
 * The PoC reproduces the example's `types: { SpeciesMove: { keys: ['name'] } }` entry for fidelity, but it
@@ -1945,7 +2614,12 @@ export interface ReadOptions {
   readonly mask?: boolean
   /** Produce a loading frame instead of stored values (D3). */
   readonly loading?: boolean
-  /** Previous snapshot for structural sharing. */
+  /**
+   * Previous snapshot for structural sharing (§6.5 rule 1). Supplied by the **subscription
+   * registry**, which owns one last-snapshot slot per `FragmentKey`; a caller that reads without
+   * going through a subscription passes nothing and gets a fresh object graph. §6.6 owns the slot
+   * and evicts it when the key's refcount reaches zero.
+   */
   readonly previous?: unknown
   readonly layer?: CacheLayer
 }
@@ -1980,6 +2654,9 @@ export interface WriteResult {
 
 * a field whose selection entry is missing from the record sets `partial = true` and is omitted (masked) or
   emitted as `null` (unmasked) `[houdini-architecture.md D]`;
+* an embedded composite is read from the same field table entry it was written to (a plain object), and the
+  read *descends into it* with the same selection and variable state, so masking applies to an embedded
+  object's fields exactly as it does to a record's;
 * `visible === false` fields are skipped when `mask` is true — this is the runtime half of D3 and REQ-2.3, and
   it is why a parent can never read a sibling fragment's field even though the field is on the same record
   `[houdini-architecture.md C, D]`;
@@ -1993,8 +2670,11 @@ export interface WriteResult {
 
 `write` walks the payload and the selection together:
 
-* computes each record's id from the key fields, creates the record if absent, and writes scalars directly and
-  composites as links;
+* computes each record's id from the key fields, creates the record if absent, and writes scalars directly
+  and composites as links — **except** for an embedded composite (§4.5.1), which is written inline into the
+  parent's field as a plain JSON value and never becomes a record. A list or connection field whose element
+  type is embedded still gets its own record (§6.3 third form) so that pages and `@list` membership are
+  addressable, and its elements are then inlined inside it;
 * stores connection fields as id arrays and merges them according to `applyUpdates` (`append`/`prepend`) and
   the `updates` metadata emitted by `@paginate` `[houdini-architecture.md B.5, E.3]`;
 * applies `artifact.operations` (list inserts/removes/toggles) through the `ListManager` after the payload is
@@ -2008,6 +2688,10 @@ Five rules, all enforced by tests:
 1. A read that returns objects builds them **copy-on-write** from the previous snapshot for the same
    `FragmentKey`: a nested object is reused by identity when every value it contains is `Object.is`-equal to
    the previous one; only the containing objects on the path from the root to a changed leaf are rebuilt.
+   The previous snapshot is owned by the subscription registry (§6.6): one slot per `FragmentKey`, written
+   after each successful rebuild, read back through `ReadOptions.previous`, and dropped when the key's
+   refcount reaches zero (the same moment the key leaves `listeners` and `fieldSubs`). A read with no
+   registered key has no previous snapshot and allocates.
 2. An append/prepend produces a **new array identity** (`[...prev, ...added]`) while element identities are
    reused. This is load-bearing: if the cache mutated the array in place, `shallowRef.value` would never be
    written and a `v-for` list would freeze `[vue-reactivity-ssr.md E.3]`.
@@ -2058,6 +2742,10 @@ export class CacheSubscriptions {
   `[vue-reactivity-ssr.md F risk 2]`.
 * **Refcounting**: the key's `Set<callback>` size is the refcount; when it reaches zero the entry is removed
   from both `listeners` and every `fieldSubs` bucket. The registry is never a GC barrier for records.
+* **Last snapshot per key**: the registry stores the most recent snapshot it handed to a listener for each
+  `FragmentKey` and passes it to the next `read` as `ReadOptions.previous` (§6.5 rule 1). That slot is
+  **the** owner of the structural-sharing invariant; `CacheSubscriptions` evicts it in the same step as
+  the refcount-zero cleanup, so it is not a second leak surface.
 * **Coalescing**: `markDirty` adds to a pending set and schedules exactly one `queueMicrotask`, so N writes in
   one tick produce one notification per key. `flush()` copies the listener set before iterating, because a
   listener may unsubscribe during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
@@ -2133,12 +2821,19 @@ export interface ConnectionSnapshot {
 }
 
 export function extractPageInfo(data: unknown, path: readonly string[]): PageInfo
+
+/**
+ * The imperative page helpers the Vue layer builds its handle on. Deliberately **not reactive**:
+ * `runtime` has no Vue dependency (§2.2 rule 3), so anything that has to trigger a re-render lives
+ * in `@houdini-vue/vue` (§6.8.1).
+ */
 export function cursorHandlers(artifact: Artifact, client: Client): {
+  /** Fetch one page and write it into the cache. Resolves when the cache write is done. */
   loadNextPage(variables: Variables): Promise<void>
   loadPreviousPage(variables: Variables): Promise<void>
-  pageInfo(variables: Variables): PageInfo | null
-  readonly fetchingForward: boolean
-  readonly fetchingBackward: boolean
+  /** The cursor to send for the next/previous request, or `null` when there is none. */
+  nextCursor(variables: Variables): string | null
+  previousCursor(variables: Variables): string | null
 }
 ```
 
@@ -2156,11 +2851,23 @@ appends without refetching because `pageInfo` fields carry direction-specific `u
 and `hasNextPage` only `append`; `startCursor` and `hasPreviousPage` only `prepend`)
 `[houdini-architecture.md B.5]`.
 
-Navigation stacks (`previousCursors`/`nextCursors`) live in the Vue layer's query handle, not in the cache,
-matching Houdini where the framework layer owns them and the core owns `cursorHandlers`
-`[houdini-architecture.md E.3]`. Page requests use a second `DocumentStore` with
-`cacheParams: { disableSubscriptions: true, applyUpdates }` and local forward/backward pending flags, so a
-page fetch does not flip the document's `fetching` `[houdini-architecture.md E.2]`.
+#### 6.8.1 Who owns what
+
+Pagination state has exactly one owner per concern; the split is stated here because the arrows'
+disabled state and PoC behaviour 4 both depend on it:
+
+| State | Owner | Not the owner |
+|---|---|---|
+| The connection's page keys and their merge direction | the cache (`@paginate`'s per-cursor keys / `updates`, §6.8 table) | the Vue layer |
+| The navigation stacks (`previousCursors`/`nextCursors`) and the forward/backward **pending flags** | the **Vue layer's `QueryHandle`** (§8.3), in a local `shallowRef`, because a pending flag must trigger a re-render | the cache and `cursorHandlers` |
+| `pageInfo` (`startCursor`/`endCursor`/`hasNextPage`/`hasPreviousPage`) | derived in the Vue layer as `computed(() => extractPageInfo(data, refetch.path))` from the store's `data` | `cursorHandlers`, which exposes only the imperative `nextCursor`/`previousCursor` |
+| The page request itself | a second `DocumentStore` with `cacheParams: { disableSubscriptions: true, applyUpdates }`, so the page fetch does not flip the document's `fetching` | the main store |
+
+`extractPageInfo(data, …)` is therefore the single source of truth for `pageInfo`: it reads the merged
+connection the cache already holds, so an appended page is reflected without a second state slot
+`[houdini-architecture.md E.3]`. A `cursorHandlers` snapshot is never consulted for rendering, which is
+why it can stay non-reactive. This mirrors Houdini, where the core owns the page helpers and the
+framework layer owns the reactive stacks and flags `[houdini-architecture.md E.2, E.3]`.
 
 ### 6.9 Stale manager
 
@@ -2191,29 +2898,73 @@ export class StaleManager {
 
 ### 6.10 Serialize and hydrate
 
+There is **one** wire format and it is the storage format: records plus links, exactly the shape
+`InMemoryStorage.serialize()` produces. `Cache.serialize()` returns the same two tables plus the list,
+page and timestamp metadata; it never interleaves links into the record table.
+
 ```ts
 export interface SerializedCache {
   readonly v: 1
   readonly compiler: string
+  /** `Record<RecordId, Record<field, value>>` — scalars and **inlined embedded objects** only. */
   readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>
+  /** `Record<RecordId, Record<field, RecordId | RecordId[] | null>>` — one entry per composite link. */
+  readonly links: Readonly<Record<RecordId, Readonly<Record<string, string | readonly string[] | null>>>>
   readonly lists: Readonly<
     Record<string, { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }>
   >
-  readonly pages: Readonly<
-    Record<
-      string,
-      {
-        readonly edges: readonly { readonly cursor: string | null; readonly id: RecordId }[]
-        readonly pageInfo: PageInfo
-        readonly complete: boolean
-      }
-    >
-  >
+  readonly pages: Readonly<Record<PageKey, SerializedPage>>
   readonly fetchedAt: number
+}
+
+/** `<document name>.<field path joined by '.'>|<root key raw>`. See the grammar below. */
+export type PageKey = string
+
+export interface SerializedPage {
+  readonly path: readonly string[]
+  readonly ids: readonly RecordId[]
+  readonly edges: readonly { readonly cursor: string | null; readonly id: RecordId }[]
+  readonly pageInfo: PageInfo
+  readonly complete: boolean
+  readonly mode: 'SinglePage' | 'Infinite'
 }
 ```
 
-Example payload for the PoC after rendering `/1` on the server:
+**The page-key grammar.** A `PageKey` is built from three parts and nothing else:
+
+```
+<artifact name> '.' <pagination path joined by '.'> '|' <root key raw>
+```
+
+* `<artifact name>` is `artifact.name` (`Info`), which is what makes the key stable across a refetch.
+* `<pagination path>` is `refetch.path` joined by `.` (`species.moves`), so a document with one paginated
+  field has exactly one key per root.
+* `<root key raw>` is `evaluateKey(artifact's root `keyRaw`, variables)` — for the PoC,
+  `species(id: $id, delay: 500)` evaluated to `species(id: 1, delay: 500)`. It is what lets two variable
+  sets of the same document hold separate pages.
+* Consequence: `Info.species.moves|species(id: 1, delay: 500)` is one page set. A fragment-paginated
+  document (reserved, §7.3) uses its own artifact name, so the namespaces cannot collide.
+
+**Hydrate mapping.** `hydrate(snapshot)` restores in this order (§6.10 rule 4), and each step is
+mechanical:
+
+| Snapshot part | Restored as |
+|---|---|
+| `records` | written verbatim into the base layer's field table (`InMemoryStorage.hydrate`) |
+| `links` | written verbatim into the base layer's link table, so `read` resolves a composite to a record |
+| `lists` | `ListManager.register`-ed and seeded under the synthetic record `List:<name>` (§6.7) |
+| `pages[pageKey]` | one `ConnectionSnapshot` per key: `path` and `edges` verbatim, `ids = edges.map(e => e.id)` when `ids` is absent, `pageInfo` verbatim, `complete` verbatim. The owning records are the `edges[].id` entries and the record the connection link points at, so nothing else has to be recorded |
+| `fetchedAt` | the write time of every hydrated record (§6.10 rule 5) |
+
+`ConnectionSnapshot` (§6.8) is therefore the in-memory form and `SerializedPage` the wire form; the
+mapping is total in both directions, and `complete` is the flag that decides whether a hydrated page
+counts as a cache hit for PoC behaviour 7.
+
+Example payload for the PoC after rendering `/1` on the server. Every key-less type is **embedded**
+(§4.5.1), so it appears as an inlined object inside its parent's field and never as a record: that is
+why there is no `SpeciesSprites:*`, `SpeciesMoveEdge:*`, `SpeciesMove:*`, `PageInfo:*` or
+`Move:*`-under-an-edge entry. The paginated connection *does* get a record, because page appends have to
+address it (§4.5.1, §6.3):
 
 ```json
 {
@@ -2221,9 +2972,7 @@ Example payload for the PoC after rendering `/1` on the server:
   "compiler": "0.0.0",
   "records": {
     "_ROOT_": {
-      "species(id: $id)": "Species:1",
-      "favorites": ["Species:1", "Species:4"],
-      "toggleFavorite(id: $id)": { "species": "Species:1" }
+      "species(id: 1, delay: 500)": "Species:1"
     },
     "Species:1": {
       "__typename": "Species",
@@ -2231,59 +2980,115 @@ Example payload for the PoC after rendering `/1` on the server:
       "pokedexNumber": 1,
       "name": "Bulbasaur",
       "flavor_text": "Dex 1. Leafy starter; authored flavour text lives in data/dataset.json.",
-      "favorite": true,
-      "sprites": "SpeciesSprites:1",
-      "evolution_chain": ["Species:1", "Species:2", "Species:3"],
-      "moves(first: 1, after: null, last: null, before: null)": "SpeciesMoveConnection:1:1:null:null:null"
+      "favorite": true
     },
-    "SpeciesSprites:1": { "__typename": "SpeciesSprites", "front": "https://…/1.png" },
-    "SpeciesMoveConnection:1:1:null:null:null": {
+    "SpeciesMoveConnection:Species:1:moves(first: 1, after: null, last: null, before: null)": {
       "__typename": "SpeciesMoveConnection",
-      "edges": ["SpeciesMoveEdge:1:tackle"],
-      "pageInfo": "PageInfo:SpeciesMoveConnection:1:1:null:null:null"
+      "edges": [
+        {
+          "__typename": "SpeciesMoveEdge",
+          "cursor": "0",
+          "node": {
+            "__typename": "SpeciesMove",
+            "learned_at": 1,
+            "method": "level-up",
+            "move": {
+              "__typename": "Move",
+              "name": "tackle",
+              "power": 40,
+              "accuracy": 100,
+              "pp": 35,
+              "type": "Normal"
+            }
+          }
+        }
+      ],
+      "pageInfo": {
+        "__typename": "PageInfo",
+        "startCursor": "0",
+        "endCursor": "0",
+        "hasNextPage": true,
+        "hasPreviousPage": false
+      }
+    }
+  },
+  "links": {
+    "_ROOT_": {
+      "species(id: 1, delay: 500)": "Species:1"
     },
-    "SpeciesMoveEdge:1:tackle": { "__typename": "SpeciesMoveEdge", "cursor": "0", "node": "SpeciesMove:tackle" },
-    "SpeciesMove:tackle": { "__typename": "SpeciesMove", "name": "tackle", "learned_at": 1, "method": "level-up", "move": "Move:tackle" },
-    "Move:tackle": { "__typename": "Move", "name": "tackle", "power": 40, "accuracy": 100, "pp": 35, "type": "Normal" },
-    "PageInfo:SpeciesMoveConnection:1:1:null:null:null": {
-      "__typename": "PageInfo",
-      "startCursor": "0",
-      "endCursor": "0",
-      "hasNextPage": true,
-      "hasPreviousPage": false
+    "Species:1": {
+      "sprites": null,
+      "evolution_chain": ["Species:1", "Species:2", "Species:3"],
+      "moves(first: 1, after: null, last: null, before: null)": "SpeciesMoveConnection:Species:1:moves(first: 1, after: null, last: null, before: null)"
     }
   },
   "lists": {
     "FavoriteSpecies": { "type": "Species", "connection": false, "ids": ["Species:1", "Species:4"] }
   },
   "pages": {
-    "Info.species.moves|species(id: $id)": {
-      "edges": [{ "cursor": "0", "id": "SpeciesMoveEdge:1:tackle" }],
+    "Info.species.moves|species(id: 1, delay: 500)": {
+      "path": ["species", "moves"],
+      "ids": ["SpeciesMoveConnection:Species:1:moves(first: 1, after: null, last: null, before: null)"],
+      "edges": [
+        {
+          "cursor": "0",
+          "id": "SpeciesMoveConnection:Species:1:moves(first: 1, after: null, last: null, before: null)"
+        }
+      ],
       "pageInfo": { "startCursor": "0", "endCursor": "0", "hasNextPage": true, "hasPreviousPage": false },
-      "complete": false
+      "complete": false,
+      "mode": "SinglePage"
     }
   },
   "fetchedAt": 1757692800000
 }
 ```
 
+The same payload shows the three storage rules that follow from §4.5.1:
+
+* a **keyed** type (`Species`, `Move`) is a record and appears in both tables: its scalars in `records`,
+  its composite links in `links`. The PoC payload above has `Species` records only, and the inlined
+  `Move` object shows why: `Move` is a record, so the *unmasked* payload the client writes for `Info`
+  contains `Move:tackle` in `records` — it is omitted from this example only because the `Info`
+  document reaches it through `MoveDisplay` on an embedded edge (a masked read stops at the spread, and
+  the connection's own write is a link write);
+* an **embedded** type (`SpeciesSprites`, `SpeciesMoveEdge`, `SpeciesMove`, `PageInfo`, `Move` when
+  reached only through an embedded parent) exists **inline**: the edge's `node` and the connection's
+  `pageInfo` are plain objects inside the connection record, so an embedded object never needs a key
+  and can never dangle;
+* a **paginated connection** is a record even though its element types are embedded, because
+  `pages[pageKey]` and the `updates` merge have to address the edges list as a unit. Its id is
+  `<Type>:<parent id>:<keyRaw>` (`SpeciesMoveConnection:Species:1:moves(…)`), built by §6.3's
+  `computeID` fallback for a connection field.
+
 Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr.md D.3, D.4]`:
 
 1. **Data only.** Abort controllers, in-flight promises, listeners, `Ref`s and functions are never
-   serialized; `parse`+`print` and document text are not in the payload because they are not in the cache.
+   serialized; `parse`+`print` and document text are not in the payload because they are not in the
+   cache.
 2. `toRaw()` runs over the snapshot before encoding (a guard: the cache is never Vue-reactive, but a caller
    could have wrapped it).
 3. **Hydrate synchronously before `app.mount()`**, before any component that reads the cache is set up;
    `await`ing inside a component's setup would produce a hydration mismatch.
-4. **Order matters**: records, then lists, then pages, so a list read never sees a dangling id.
+4. **Order matters**: records, then links, then lists, then pages, so a link never points at a record that
+   is not there yet and a list read never sees a dangling id.
 5. `fetchedAt` is preserved and treated as the write time of every hydrated record, so the first client tick
    does not refetch and re-render the server HTML.
 6. Optimistic layers are dropped at serialize time (only the resolved base layer is written); an in-flight
    mutation is not part of the payload.
 7. A version mismatch (`snapshot.v !== 1`, or a `compiler` major change) is ignored with a dev warning
    (`SnapshotVersionMismatchError`, HV4005) rather than throwing, and the cache starts empty.
-8. The round-trip test uses `devalue`-equivalent semantics, not `JSON.parse(JSON.stringify(...))`, so a
-   `Map`/`Set`/`Date` leak fails the test.
+8. **The payload is JSON with data-only values, and the transport is
+   `<script type="application/json" id="__HOUDINI_VUE__">` read with `JSON.parse`.** There is no `devalue`
+   on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The
+   round-trip test therefore asserts the *actual* contract — `structuredClone(JSON.parse(JSON.stringify(x)))`
+   deep-equals `x`, and the payload contains no `Map`, `Set`, `Date`, `undefined`, function or symbol —
+   rather than claiming a fidelity the transport does not have. A `Map` in a field would be silently
+   turned into `{}` by `JSON.parse`, so the test asserts the *encoded text* contains none of those
+   values (a `Map` leak shows up as a missing field, and the assertion is that every value round-trips
+   by `Object.is` on primitives and by deep equality on the rest). The cache is required to hold only
+   JSON values by construction (§6.1): records are scalars, links, arrays of links and inlined embedded
+   objects, all of which `JSON.stringify` handles exactly.
 
 ### 6.11 Garbage collection
 
@@ -2375,7 +3180,7 @@ enum DedupeMatchMode { variables all }
 | Locations | `QUERY`, `MUTATION`, `SUBSCRIPTION`, `FIELD`, `FRAGMENT_DEFINITION`, `FRAGMENT_SPREAD` |
 | Semantics | Marks a subtree as eligible for placeholder values. On a document it cascades to every field and spread in the document (we call this **global** loading); on a field/spread/definition it applies to that selection (**local** loading). |
 | Artifact | `enableLoadingState: 'global'` for a document-level directive, `'local'` otherwise. Each affected visible field gets `loading: { kind }`: `kind: 'value'` for a leaf (the field's whole value becomes the `Pending` sentinel) and `kind: 'continue'` for a composite with a selection (descend and let the children supply placeholders). Each affected spread gets `loading: true`. |
-| Runtime | `cache.read({ selection, loading: true })` returns a **loading frame**: fields with `kind: 'value'` are `PendingValue`; composites with `kind: 'continue'` are objects whose leaves are `PendingValue`; only fragment entries with `loading: true` appear in ` $fragments`, and the marker object itself is `{ loading: true, values: {…} }`. `isPending(value)` detects a `Pending` at any depth of a frame, including inside arrays. |
+| Runtime | `cache.read({ selection, loading: true })` returns a **loading frame**: fields with `kind: 'value'` are `PendingValue`; composites with `kind: 'continue'` are objects whose leaves are `PendingValue`; every fragment entry keeps its `FragmentRef` (only fragments with `loading: true` appear in ` $fragments`, and the marker object itself is `{ loading: true, values: {…} }`). The frame object carries the runtime's non-enumerable `LOADING_FRAME` symbol, and the *generated type* for it carries `' $loadingFrame': true`; `isPending(value)` detects a `Pending` at any depth of a frame, including inside arrays, and `isLoaded(value)` treats a frame as unloaded (§8.7). |
 | Consequence of `continue` | A composite keeps its **shape** while loading, so "is this level loading?" is asked at the level being rendered: `isPending(species)` is true while `species` is a frame and **false once the composite resolves, even if a nested leaf is still pending**; the nested check is `isPending(species.moves)`. This is the deliberate difference from `kind: 'value'`, which would make the whole subtree unusable (§8.7 property 1, §14 row 17, pinned by a test in §13.1) |
 | Generated types | `$result = <normal> | <loading variant>`; in the loading variant every `kind: 'value'` field is `LoadingType`, composites recurse, and `loading: true` spreads are `LoadingType`. Field nullability is not repeated in the loading variant. `LoadingType` is exported from `@houdini-vue/runtime` and is imported by the artifact module. |
 | Misuse | `@loading` on a spread whose fragment has no `@loading` is legal and produces `loading: true`; `@loading` on a selection that has neither children nor a spread (an empty selection set) is HV1011. |
@@ -2391,7 +3196,7 @@ final); both are supported and produce the same shimmer behaviour
 | Syntax | `edges @loading(count: 3) { node { ...MoveDisplay } }`, `species @loading(cascade: true) { … }` |
 | Locations | `FIELD` (and document level for `cascade`, where it is implied) |
 | Semantics | `count: n` makes a **list** field produce `n` placeholder entries at that list depth instead of a single `Pending`; the loading frame is a list of `n` sentinels so a template renders `n` shimmers (`[pokedex-example-spec.md H.7]`, D3). `cascade: true` extends the global cascade into the field's subtree (this is how a field-level directive can still produce a fully cascaded loading frame). |
-| Artifact | `loading: { kind: 'value'|'continue', list: { depth, count } }`, `depth` = number of `]` in the type modifiers, `count` = the literal (default 3). |
+| Artifact | `loading: { kind: 'value'|'continue', list: { depth, count } }` on the field, `depth` = number of `]` in `FieldSpec.modifiers` (§3.2), `count` = the literal (default 3). `depth` is therefore a property of the *schema type*, not of the directive. |
 | Runtime | The frame builds a `depth`-nested array of `count` `PendingValue`s at that field, so `isPending(edges)` is true for the placeholder list and false for a list that has resolved (§8.7 property 1). |
 | Generated types | `LoadingType[]` at the same list depth. |
 | Misuse | `count:` on a non-list field is HV1013; a non-integer or non-literal argument is HV1011. |
@@ -2429,7 +3234,7 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 
 | | |
 |---|---|
-| Syntax | `type SpeciesMove @key(fields: ["name"]) { … }` in the **schema**, not in a document |
+| Syntax | `type SpeciesMove @key(fields: ["name"]) { … }` in the **schema**, not in a document (the SDL form of the list literal above; both spellings parse) |
 | Locations | `OBJECT`, `INTERFACE` (schema only) |
 | Semantics | Declares the fields that make up a record id for the type. Precedence: schema `@key` → `config.types[T].keys` → `config.defaultKeys` → `['id']`. Houdini has no `@key` directive (its keys are config-driven only) `[houdini-architecture.md D]`; we add one because a schema SDL is a better home for an identity decision than a compiler config, and because D4 names it. |
 | Artifact | Nothing per document: the key fields determine which fields are injected into every composite selection and are recorded implicitly by their presence. |
@@ -2470,7 +3275,7 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 | Locations | `QUERY`, `MUTATION`, `SUBSCRIPTION` (policy only affects queries; on the others a `logLevel: 'warn'` diagnostic is emitted and the directive is recorded) |
 | Semantics | Overrides the artifact's `policy`/`partial` (§5.5). |
 | Artifact | `policy: "<CachePolicy>"` and `partial: <boolean>` (queries only). |
-| Runtime | The cache plugin reads `artifact.policy` as the default for every send of that document; `send({ policy })` still wins. |
+| Runtime | The cache plugin reads `artifact.policy` as the default for every send of that document; `send({ policy })` still wins. This is the same single precedence order as §5.5 (`send({policy})` > `artifact.policy` > `config.cachePolicy`); `@cache` and `defaultCachePolicy` occupy the same compiler-baked slot by design. |
 | Generated types | None. |
 | Misuse | An unknown policy value is HV1007; `@cache` on a fragment is HV1008. |
 
@@ -2599,7 +3404,13 @@ generated tree so the compiler config is never duplicated at runtime:
 ```ts
 // apps/pokedex/src/client.ts
 import { createHoudini } from '@houdini-vue/vue'
-import { cacheKeys, defaultKeys, type SerializedCache } from '$houdini-vue'
+import {
+  HttpError,
+  type SerializedCache,
+  type TransportRequest,
+  type TransportResponse,
+} from '@houdini-vue/runtime'
+import { cacheKeys, defaultKeys } from '$houdini-vue'
 
 const ENDPOINT = '/graphql'
 
@@ -2632,14 +3443,24 @@ export function createHoudini(options: HoudiniOptions): HoudiniApp {
   const scope = effectScope(true)                       // (1) detached, like createPinia()
   const client = scope.run(() => createClient(options))! // (2) cache + network live in the scope
   if (options.hydrate) client.hydrate(options.hydrate)  // (3) synchronous, before mount
-  const plugin = {
-    install(app: App) {
-      app.provide(HOUDINI_KEY, client)
-      app.config.globalProperties.$houdiniVue = client
-      app.onUnmount(() => app.dispose())                // (4) app-scoped teardown
+  const raw = markRaw(client)                           // (4) Vue lives here, not in `runtime` (F11)
+  const houdini: HoudiniApp = {
+    client: raw,
+    scope,
+    dispose: () => {
+      raw.dispose()                                      // aborts requests, LIFO-disposes the stack
+      scope.stop()                                       // stops every computed/watch the runtime made
+    },
+    plugin: {
+      install(app: App) {
+        app.provide(HOUDINI_KEY, raw)
+        app.config.globalProperties.$houdiniVue = raw
+        // (5) app-scoped teardown: dispose the *HoudiniApp*, not Vue's `App` (which has no dispose()).
+        app.onUnmount(() => houdini.dispose())
+      },
     },
   }
-  return { client, plugin, scope, dispose: () => client.dispose() }
+  return houdini
 }
 ```
 
@@ -2653,9 +3474,16 @@ Why each piece is not optional:
 * **`app.provide` on a symbol.** The client is reachable only through injection, never through a module
   binding, so the SSR cross-request-pollution failure mode cannot occur
   `[vue-reactivity-ssr.md D.1.1, D.1.3]`.
-* **`app.onUnmount`.** Vue runs plugin cleanups on `app.unmount()`; this is the app-scoped analogue of
-  Pinia's `disposePinia` `[vue-reactivity-ssr.md A.2]`.
-* **`markRaw`.** `createClient` returns a `markRaw`-ed object, so `reactive({ houdini })` is a no-op instead
+* **`app.onUnmount(() => houdini.dispose())`.** Vue runs plugin cleanups on `app.unmount()`; this is the
+  app-scoped analogue of Pinia's `disposePinia` `[vue-reactivity-ssr.md A.2]`. It must call the
+  **`HoudiniApp`'s** `dispose` (client disposal plus `scope.stop()`): Vue's `App` instance has no
+  `dispose()`, so `app.onUnmount(() => app.dispose())` is a `TS2339` error and, worse, would leak the
+  client, its cache subscription registry and its detached scope for the process lifetime. On the server
+  that is exactly the cross-request retention REQ-3.4 forbids, which is why the SSR path (§8.11) calls
+  `houdini.dispose()` explicitly after `renderToString` as well.
+* **`markRaw`.** It is applied here, in `@houdini-vue/vue`, never inside `createClient`: `runtime` has no Vue
+  dependency at all (§2.2 rule 3, §5 intro), so the plugin installs `markRaw(client)` into the app and keeps
+  the raw object in `HoudiniApp.client` for non-reactive use. `reactive({ houdini })` is then a no-op instead
   of silently deep-proxying the cache `[vue-reactivity-ssr.md D.2]`.
 
 **Per-request scope on the server.** `createHoudini()` is called once per request inside the app factory and
@@ -2765,13 +3593,17 @@ export function useQuery<A extends Artifact<'query', unknown, unknown>>(
 * `pageInfo` is `computed` over `extractPageInfo(data, refetch.path)` so it survives an appended page without
   a separate state slot `[houdini-architecture.md E.3]`.
 
-PoC page usage:
+PoC page usage. Note the two-step read in the `species` computed: `isLoaded` narrows the field union
+(loaded object / loading frame / `null`) down to `LoadedSpecies | null`, which is the only form the child's
+`$key` prop and the `pokedexNumber` read accept. No `as`, no `!` — `LoadedBranchOf` is what makes the
+narrowing decidable (§8.7, §8.9).
 
 ```vue
 <script setup lang="ts">
 import { computed } from 'vue'
-import { isPending, useQuery } from '@houdini-vue/vue'
+import { isLoaded, isPending, useQuery } from '@houdini-vue/vue'
 import { Info } from '$houdini-vue'
+import Sprite from '../components/Sprite.vue'
 
 const props = defineProps<{ id: number }>()
 
@@ -2780,12 +3612,16 @@ const {
   loadNextPage, loadPreviousPage,
 } = useQuery(Info, () => ({ id: props.id }))
 
-const species = computed(() => data.value?.species ?? null)
+/** Loaded, or `null` while the frame is in place: the child's prop type accepts nothing else. */
+const species = computed(() => {
+  const s = data.value?.species ?? null
+  return s && isLoaded(s) ? s : null
+})
 /** Shimmer while the whole subtree is a loading frame, or while a leaf is a placeholder. */
 const loading = computed(() => !species.value || isPending(species.value))
 const pokedexNumber = computed(() => {
   const s = species.value
-  return !s || isPending(s.pokedexNumber) ? '-' : s.pokedexNumber
+  return s ? String(s.pokedexNumber) : '-'
 })
 </script>
 
@@ -2802,6 +3638,11 @@ const pokedexNumber = computed(() => {
   </Panel>
 </template>
 ```
+
+`useQuery`'s `data` is the raw `$result` union including the loading branch, and `loading`/`species` are
+ordinary `computed`s (not `isPending` calls inside the template), because a `v-if` in a template narrows
+only what it directly tests. The `species` computed is where the narrowing happens, once, and every
+consumer downstream (the child prop, the dex number, the favourite button) sees the loaded branch.
 
 ### 8.4 `useFragment`
 
@@ -2858,15 +3699,44 @@ const { data, pending } = useFragment(() => props.species, SpriteInfo)
 </template>
 ```
 
-The parent mounts it only when the frame is not a placeholder, which is the price of a required brand and
-exactly the shimmer behaviour the PoC needs:
+**Why the handoff typechecks, and what makes it necessary.** A parent's `$result` is a union: the loaded
+branch of a field and its loading frame. The child's prop is the fragment's `$key` alias, which is a plain
+object shape carrying ` $fragments: { <Name>: FragmentRef }` (plus ` $loadingFrame?: undefined`). Both facts
+are deliberate:
+
+* the **loaded** branch satisfies `$key` because a masked read always emits the marker with one
+  `FragmentReference` per spread (§6.4);
+* the **loading frame** for that field satisfies `$key` too, because a frame carries the same
+  ` $fragments` refs — the runtime already produces them (Houdini does the same), and the child needs the
+  `parent` even while its parent is a frame so it can report `pending` instead of failing;
+* a **raw unmasked object** does *not* satisfy `$key`: it has no ` $fragments` key at all. That is the
+  guarantee D3/REQ-2.3 buys, and it is preserved.
+
+Because both branches are assignable, `:species="data.species"` is **not** a type error even while the
+field is a frame: the child renders its own shimmer from `pending`. The PoC narrows first anyway, because
+the parent also has to read the field's own leaves (the dex number, the favourite button) and because a
+`null` frame has no `parent` to subscribe to. That is the `species` computed in §8.3:
 
 ```vue
+<script setup lang="ts">
+const { data } = useQuery(Info, () => ({ id: props.id }))
+// Loaded or `null`; the frame never reaches the child's prop.
+const species = computed(() => {
+  const s = data.value?.species ?? null
+  return s && isLoaded(s) ? s : null
+})
+</script>
+
 <template>
-  <Sprite v-if="!loading && species" :species="species" />
-  <Shimmer v-else />
+  <Sprite v-if="species" :species="species" />
+  <Shimmer v-else width="90%" height="90%" />
 </template>
 ```
+
+The `isLoaded` call is what removes the frame from `species`' type; without it the template's `v-if` cannot
+narrow (a `v-if` narrows only what it directly tests, and `loading` is a boolean `computed`). The pair
+`isPending` (leaf) + `isLoaded` (branch) is the complete narrowing toolkit; `research/spec-revision-report.md`
+records the `vue-tsc` run that proves this pair compiles where the pre-review snippet produced TS2322.
 
 ### 8.5 `useMutation`
 
@@ -2951,60 +3821,126 @@ subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is
 const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id: props.id }))
 ```
 
-### 8.7 `isPending`
+### 8.7 `isPending`, `isLoaded` and the frame marker
+
+Two predicates, both exported from `@houdini-vue/runtime` and re-exported by `@houdini-vue/vue` for
+template use. They answer two different questions and neither replaces the other.
 
 ```ts
-/** True when the value is a `Pending` placeholder, or a loading frame that contains one. */
-export function isPending<T>(value: T): value is Exclude<T, LoadingType>
+/** True when the value is a `Pending` placeholder at any depth of a loading frame. */
+export function isPending<T>(value: T): value is T & LoadingType
+
+/** True when a result, or one of its fields, is on its loaded branch. */
+export function isLoaded<T>(value: T): value is LoadedBranchOf<T>
+```
+
+`LoadedBranchOf` is the exported companion type:
+
+```ts
+/** The loaded branch of a result or of one of its fields: everything that is not a loading frame. */
+export type LoadedBranchOf<T> = Exclude<T, { readonly ' $loadingFrame': true }>
 ```
 
 Three properties, each tested:
 
-1. **Frame-aware recursion.** It returns true when the value is a `Pending`, when it is an array containing a
-   `Pending` at any depth, and when it is a loading-frame object that contains one. Frames are marked
-   internally (a non-enumerable `LOADING_FRAME` symbol on the object a loading read returns for a composite
-   with `loading.kind === 'continue'`), so the walk follows exactly the containers a frame produced. The
-   observable consequence, stated explicitly because it is the point of `continue`: **`isPending(species)` is
-   false once the composite resolves, even if a nested leaf is still pending, and `isPending(species.moves)`
-   is the check for that nested field.** `@loading(count: n)` makes `isPending(edges)` true for a list of `n`
-   placeholders (D3, `[pokedex-example-spec.md H.7]`; §7.1 "Consequence of `continue`").
-2. **Narrowing.** The predicate is `value is Exclude<T, LoadingType>`, so `isPending(s.pokedexNumber)` narrows
-   `number | LoadingType` to `number` and the `else` branch is usable without a cast. It cannot narrow a
-   *frame container*; for those, check the leaf you are about to render.
-3. **Total.** It never throws: `null`, `undefined`, a symbol, a function and a cyclic object are all handled
-   (cycles are cut with a `WeakSet`). Houdini's version is total for the same reason
+1. **Frame-aware recursion.** `isPending` returns true when the value is a `Pending`, when it is an array
+   containing a `Pending` at any depth, and when it is a loading-frame object that contains one. Frames are
+   marked internally (a non-enumerable `LOADING_FRAME` symbol on the object a loading read returns for a
+   composite with `loading.kind === 'continue'`), so the walk follows exactly the containers a frame
+   produced. The observable consequence, stated explicitly because it is the point of `continue`:
+   **`isPending(species)` is false once the composite resolves, even if a nested leaf is still pending, and
+   `isPending(species.moves)` is the check for that nested field.** `@loading(count: n)` makes
+   `isPending(edges)` true for a list of `n` placeholders (D3, `[pokedex-example-spec.md H.7]`; §7.1
+   "Consequence of `continue`"). A frame also carries the `' $loadingFrame': true` key described below and
+   the ` $fragments` references of the selection it frames, so a frame is both detectable
+   (`isPending`) and assignable to a child's `$key` prop (§8.4).
+2. **Narrowing.** `isPending` is a real predicate of the form `value is T & LoadingType`: on a field whose
+   type is `number | LoadingType` the false branch is `number`, so an `else` branch is usable with no cast.
+   It cannot narrow a *frame container* (the positive branch of an object union is the intersection, not
+   the frame), because a frame's fields are placeholders rather than one placeholder; that is what
+   `isLoaded` is for. `isLoaded` narrows a result or a field union to its loaded branch, so
+   `if (species && isLoaded(species))` gives a `species` whose `pokedexNumber` is `number` — the flagship
+   snippet of §8.3 typechecks under `vue-tsc` with no `as` and no non-null `!` (§8.3, §8.4, proof in
+   `research/spec-revision-report.md`).
+3. **Total.** Neither ever throws: `null`, `undefined`, a symbol, a function and a cyclic object are all
+   handled (cycles are cut with a `WeakSet`). Houdini's version is total for the same reason
    `[houdini-architecture.md C]`.
+
+**The frame discriminant.** `isLoaded` needs to tell a loaded object from a loading frame, and a frame's
+leaves (`LoadingType`) are not enough on their own: every generated composite type therefore carries one
+extra optional key, `' $loadingFrame'`:
+
+| Where | Declaration |
+|---|---|
+| the loaded branch of a document object | `readonly " $loadingFrame"?: undefined` |
+| a loading frame for that object | `readonly " $loadingFrame": true` |
+
+The key is **type-level only**. The compiler emits it into `$result`/`$data` and nothing reads or writes it
+at runtime: frames are detected by the runtime's own non-enumerable `LOADING_FRAME` symbol, and the key is
+never present on a value the cache returns. It exists so that `Exclude<T, { ' $loadingFrame': true }>` is
+decidable at the call site, which is what makes `isLoaded` a predicate rather than a cast. `@vue/compiler-sfc`
+resolves `$key` and `$data` through a fixed node set (§8.9), and an optional literal key is part of a plain
+object shape, so it survives `defineProps<...>()` unchanged.
 
 `Pending` is a class with a private constructor, so the only value of type `LoadingType` in existence is the
 exported `PendingValue` singleton:
 
 ```ts
+declare const brand: unique symbol
+
 export declare class Pending {
   private constructor()
-  private readonly __brand: unique symbol
+  private readonly __brand: typeof brand
 }
-export const PendingValue: Pending
+export declare const PendingValue: Pending
 export type LoadingType = Pending
 ```
 
-Usage with `@loading(count: 3)` on the evolution chain, where the component renders one placeholder per
-missing form:
+Two details the declaration has to get right, both verified with `tsc 5.9.3` (review F26):
+
+* the private member's type is `typeof brand` for a separately declared `declare const brand: unique
+  symbol`, **not** the literal `unique symbol`: a property whose type is written `unique symbol` must be
+  both `static` and `readonly` (**TS1331**). Using `typeof brand` keeps the brand nominal while allowing a
+  private instance member;
+* the value is `export declare const PendingValue: Pending`. A `const` declaration must be initialized
+  (**TS1155**), and the singleton is assigned at runtime by the module, not in the `.d.ts`.
+
+Do **not** "fix" the brand by deleting the private member: that makes `LoadingType` structurally
+satisfiable by any object and silently destroys the guarantee that only `PendingValue` can be a
+placeholder (verified with `tsc`: `{}` becomes assignable to `LoadingType`).
+
+Usage: the evolution chain of §3.3 is a list of `...SpeciesPreview` frames, so a component renders one
+placeholder per form with `isPending`, and the loaded branch with `isLoaded`:
 
 ```vue
 <script setup lang="ts">
-import { isPending } from '@houdini-vue/vue'
-import type { Info$result } from '$houdini-vue'
+import { isLoaded, isPending } from '@houdini-vue/vue'
+import type { Info$result, SpriteInfo$key } from '$houdini-vue'
 
-const props = defineProps<{ chain: NonNullable<Info$result['species']>['evolution_chain'] }>()
+type Species = NonNullable<Info$result['species']>
+type ChainForm = Species['evolution_chain'][number]
+/** The loaded form of one chain entry: `$key` plus the fields `SpeciesPreview` reads. */
+type LoadedForm = Extract<ChainForm, SpriteInfo$key>
+
+const props = defineProps<{ chain: Species['evolution_chain'] }>()
+
+/** `isLoaded` narrows away the frame, so the loaded branch is readable with no cast. */
+const loadedId = (form: ChainForm): number | null => (isLoaded(form) ? form.id : null)
 </script>
 
 <template>
   <template v-for="(form, i) in props.chain" :key="i">
-    <SpeciesPreviewPlaceholder v-if="isPending(form)" />
+    <SpeciesPreviewPlaceholder v-if="isPending(form.id)" />
     <SpeciesPreview v-else :species="form" :number="i + 1" />
   </template>
 </template>
 ```
+
+`NonNullable<...>` is the one non-null assertion this section allows, and it is a *type* operation on the
+document's own union rather than a runtime `!`: the element type of the chain is
+`LoadedForm | LoadingFrameOf<LoadedForm>`, which is exactly what the `v-if`/`v-else` pair discriminates.
+`LoadedForm` is exported so a component can name the loaded branch of a list element without restating the
+selection.
 
 A class instance (rather than a bare `Symbol`) is chosen deliberately: it makes `LoadingType` a *non-object*
 type for brand purposes while remaining a real runtime value that can be stored in the cache, put inside
@@ -3070,16 +4006,25 @@ export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo
 |---|---|---|
 | `Info$result` | what a query component may read: its own fields, plus a marker per spread | `useQuery` data, `data` in templates |
 | `Info$unmasked` | the flat selection with fragment fields inlined | tests, devtools, cache assertions; never in component code |
-| `SpriteInfo$key` | proof that a parent spread `SpriteInfo`; assignable from the parent's masked object, not assignable from `LoadingType` or from a hand-written `{}` | the fragment component's `defineProps` |
-| `SpriteInfo$data` | the fragment's own fields, with `LoadingType | T` per field | inside the fragment component |
+| `SpriteInfo$key` | proof that a parent spread `SpriteInfo`: a plain object shape `{ ' $fragments': { SpriteInfo: FragmentRef }, ' $loadingFrame'?: undefined }`. Assignable from a parent's masked object **and** from that object's loading frame, and not assignable from a raw unmasked object or from a hand-written `{}` | the fragment component's `defineProps` |
+| `SpriteInfo$data` | the fragment's own fields, with `LoadingType | T` per field, the injected key field included, plus the frame discriminant | inside the fragment component |
+| `Info$result`'s loading branch | the loading frame of the same selection: `LoadingType` at every leaf, ` $fragments` refs carried, `' $loadingFrame': true` | the input of `isPending`/`isLoaded` |
 | `SpriteInfo` | the artifact value (and its phantom carriers) | the second argument of `useFragment` |
-| `LoadingType` | the placeholder type | only in `isPending` signatures and generated unions |
+| `LoadingType` | the placeholder type (`Pending`), produced only by the `PendingValue` singleton | `isPending`'s predicate and every generated loading branch |
+| `LoadedBranchOf<T>` | the loaded branch of a result or field union (`Exclude<T, { ' $loadingFrame': true }>`) | `isLoaded`'s predicate; exported for annotations |
 
 Two guarantees, both from the fragments research: the brand is **required** (gql.tada's design) rather than
 codegen's all-optional `{ ' $fragmentRefs'?: … }`, which `{}` satisfies and which therefore lets a caller pass
 raw query data and unmask it `[fragments-first-class.md E.2]`; and the key is a **concrete alias** per
 fragment, because `@vue/compiler-sfc` resolves prop types through a fixed node set and rejects conditional
 types in `defineProps` with `Unresolvable type` `[vue-graphql-prior-art.md D2]`.
+
+Both are enforced by `vue-tsc` in the revision's proof: with these types the §8.3 parent and the §8.4 child
+compile with no `as` and no `!`, while the pre-review `$key` (an optional `never` brand) and the pre-review
+parent snippet fail on the same pair with **TS2322** at the `:species="species"` binding
+(`research/spec-revision-report.md`). The loading frame's ` $fragments` entry is what makes the frame side
+assignable; it is the reason a frame is typed `FragmentRef` rather than `LoadingType` there (§8.7,
+`research/verification-findings.md` §1's `runtime/cache/index.ts:1199-1215`).
 
 ### 8.10 Teardown contract
 
@@ -3117,6 +4062,30 @@ file and the checker never has to correlate two generated outputs
 
 ### 9.1 Schema-derived types
 
+`SchemaIndex` is the compiler's read-only view of the schema; it is exported from `@houdini-vue/core`
+(§2.1) and is the argument of the `schema` plugin hook (§4.1.2):
+
+```ts
+export interface SchemaIndex {
+  /** The executable schema, with the compiler's directive definitions merged in (§7). */
+  readonly schema: import('graphql').GraphQLSchema
+  /** `possibleTypes` per abstract type: `{ Species: ['Species'] }`. Used for abstract unions and `@list`. */
+  readonly possibleTypes: Readonly<Record<string, readonly string[]>>
+  /** Key fields per type, merged from schema `@key` and `config.types` (precedence: `@key` wins). */
+  readonly keyFields: Readonly<Record<string, readonly string[]>>
+  /** The key fields used for a type that has no entry: `defaultKeys`, filtered to fields the type has. */
+  keyFieldsForType(type: string): readonly string[]
+  /** `true` when the type has no available key field and is stored inline (§4.5.1). */
+  isEmbedded(type: string): boolean
+  /** Enum name → its values, for `graphql/enums.ts`. */
+  readonly enums: Readonly<Record<string, readonly string[]>>
+  /** Input object name → field name → type string, for `graphql/inputs.ts`. */
+  readonly inputTypes: Readonly<Record<string, Readonly<Record<string, string>>>>
+  /** `sha256` of the SDL the index was built from; the `schemaHash` in `manifest.json` (§4.7). */
+  readonly hash: string
+}
+```
+
 `.houdini-vue/graphql/enums.ts` and `graphql/inputs.ts` are generated once per build, not per document:
 
 ```ts
@@ -3124,6 +4093,7 @@ file and the checker never has to correlate two generated outputs
 export type Type$options =
   | 'Grass' | 'Poison' | 'Fire' | 'Flying' | 'Water' | 'Bug' | 'Normal' | 'Electric'
   | 'Ground' | 'Fairy' | 'Fighting' | 'Psychic' | 'Rock' | 'Steel' | 'Ice' | 'Ghost' | 'Dragon'
+  | 'Dark'
 
 // graphql/inputs.ts
 export interface SpeciesFilter {
@@ -3160,12 +4130,12 @@ masking disabled for `$unmasked`.
 
 | Emitted type | Source selection | Contents |
 |---|---|---|
-| `<Name>$result` | masked flatten | the document's own visible fields; each spread becomes `$fragments: { <Frag>: {} }` and contributes no fields |
+| `<Name>$result` | masked flatten | the document's own visible fields; each spread becomes ` $fragments: { <Frag>: FragmentRef }` and contributes no fields; the emitted type is the union `normal | loading`, where the loading branch is the frame shape of the normal one (`LoadingType` at every leaf, ` $fragments` refs preserved, `' $loadingFrame': true`) |
 | `<Name>$unmasked` | unmasked flatten | the same selection with every spread inlined and `__typename` present with a literal type |
-| `<Name>$data` | masked flatten (fragments) | the fragment's own fields; used as the fragment's reader view |
-| `<Name>$input` | the document's variable definitions | `never` for a fragment with no variables; `null \| undefined` for an operation with no variables |
+| `<Name>$data` | masked flatten (fragments) | the fragment's own fields, the injected key field included when the type has one, each leaf as `LoadingType \| T`; used as the fragment's reader view. Carries `' $loadingFrame'?: undefined` like `$result` |
+| `<Name>$input` | the document's variable definitions | `never` for a fragment with no variables; `Record<string, never>` for an operation with no variables (an empty variables object, not a value type) |
 | `<Name>$optimistic` | masked flatten, all leaves optional, recursive | mutations only |
-| `<Name>$key` | the fragment's name | the required brand (§8.9) |
+| `<Name>$key` | the fragment's name plus its transitive spreads | a plain object shape: `{ readonly ' $fragments': { readonly <Name>: FragmentRef; …one entry per transitive spread… }, readonly ' $loadingFrame'?: undefined }`. No conditional or mapped type, because `defineProps<...>()` resolves prop types through a fixed node set (§8.9, D3) |
 | `<Name>$artifact` | `typeof artifact` | literal `name`/`hash` for runtime matching |
 | `<Name>` | the handle | `Artifact<K, <Name>$data, <Name>$input, <Name>$key>` |
 
@@ -3190,7 +4160,7 @@ Rules:
 | `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$houdini-vue` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
 | `import Info from './Info.gql'` | the transform rewrites the specifier to `$houdini-vue/artifacts/Info` | the per-basename `declare module '*/Info.gql'` in `.houdini-vue/ambient.d.ts`; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
 | `import { Info } from '$houdini-vue'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
-| `<gql>` SFC block | the transform appends an artifact import under the document's name and serves the block request from its own `load` (§10.3) | **not typed by the block itself**: the component must also import the document name from `$houdini-vue` for typed access, and the transform reuses that import instead of appending a duplicate (§10.3). `vue-tsc` and `vize check` both ignore the block content. When the name is never imported in the project the compiler emits the warning HV1018 (§4.5) so the gap is visible; the limitation is restated in §14 row 31 and §14.3 |
+| `<gql>` SFC block | the transform appends an artifact import under the document's name and serves the block request from its own `load`; the Musea pattern (our own virtual module, zero Vize internals) is primary and the `.vue.ts?vue&vize` append is the fallback (§10.3) | **not typed by the block itself**: the component must also import the document name from `$houdini-vue` for typed access, and the transform reuses that import instead of appending a duplicate (§10.3). `vue-tsc` and `vize check` both ignore the block content. When the name is never imported in the project the compiler emits the warning HV1018 (§4.5) so the gap is visible; the limitation is restated in §14 row 31 and §14.3 |
 
 A `graphql()` string that is not in `DocumentMap` resolves to the `never` overload, so passing it to a hook
 is a compile error; there is no `any` escape.
@@ -3261,7 +4231,7 @@ ignore the rest of their plugin array order.
 | `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `HOUDINI_VUE_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |
 | `transform(code, id)` | the six-step algorithm's step 5; returns `{ code, map }` or `null` when the file has no document |
 | `resolveId(id)` | `?vue&type=gql&index=n` → `\0houdini-vue:block:<abs>.vue&index=n`; other ids → `null` |
-| `load(id)` | for `\0houdini-vue:block:*`, return `export { default } from '$houdini-vue/artifacts/<Name>'`; for the virtual manifest id (`virtual:houdini-vue/manifest`), return the inlined `manifest.json` (dev only; never needed on disk) |
+| `load(id)` | for `\0houdini-vue:block:<file>&index=n`, return `export { default } from '$houdini-vue/artifacts/<Name>'` where `<Name>` is that block's derived document name (§10.3); for the virtual manifest id (`virtual:houdini-vue/manifest`), return the inlined `manifest.json` (dev only; never needed on disk) |
 | `hotUpdate(options)` | §4.8, in full: ownership test, `[]` for generated paths, debounce + lock, delete handling, transitive regeneration, module invalidation, `ws` update plus the `houdini-vue:artifact-update` custom event, own-write guard |
 | `handleHotUpdate` | not implemented; `hotUpdate` supersedes it and is the only hook that sees `create`/`delete` `[extraction-and-vite.md B.7]` |
 | `buildEnd` | nothing; artifacts are already on disk before the bundle is written, which is why `buildStart` (not `buildEnd`) runs codegen |
@@ -3277,54 +4247,93 @@ Verified in the Vize research with a working probe, in dev and in build `[vize.m
 `[vize.md E.1, F.1, G.4]`. The integration is therefore one-directional: **we consume Vize, Vize consumes
 nothing from us** `[vize.md F.4]`.
 
+There are two strategies, and the order is binding (D8).
+
+**Primary: the Musea pattern — we own the block end to end.** Our plugin parses the SFC itself
+(`createVizeAnalyzer` for offsets, the shared SFC layer for `name`/`index`), compiles each `<gql>` block into
+an artifact, and serves its own module from our own `resolveId`/`load`/`transform`. Zero Vize internals are
+involved: nothing depends on Vize's module ids, its resolver behaviour or its version. This is the pattern
+Vize's own first-party `@vizejs/vite-plugin-musea` uses for `<art>` blocks and it is the variant least
+likely to break `[vize.md F.1.5, G.3]`.
+
+**Secondary: the `.vue.ts?vue&vize` append.** Kept only because it preserves `@vitejs/plugin-vue`
+`<gql>` ergonomics for a consumer who has both plugins installed: append artifact imports onto Vize's
+compiled module `<abs>.vue.ts?vue&vize` and serve those requests ourselves. Verified working in dev and in
+build, but it rests on an undocumented id convention `[vize.md D, E.2b]`. It is a fallback, never the
+default.
+
 Protocol, step by step:
 
 1. **Analysis.** When `@vizejs/native` is installed, `createVizeAnalyzer()` calls
-   `extractSfcCustomBlocks(source, filename)` for `<gql>` blocks and `parseSfc` for script offsets. The NAPI
-   result is `[{ blockType, content, src?, attrs, index }]`, which is exactly the compiler's input
-   `[vize.md C.2, F.1.2]`. Do not use the NAPI `parseSfc` for custom blocks: it returns `{type, content}` with
-   no `src` and no `attrs` and is typed `any` `[vize.md C.2]`. Do not rely on the `include_custom_blocks`
-   flag: the published binary returns blocks whether the option is set, unset or `false` `[vize.md C.2]`.
-2. **Typed access and the HV1018 warning.** A `<gql>` block compiles and runs, but the component gains a typed
+   `extractSfcCustomBlocks(source, filename)` for `<gql>` blocks and `parseSfc(source, filename)` for script
+   offsets. The NAPI result is `[{ blockType, content, src?, attrs, index }]`; the shared layer turns each
+   entry into the `SfcCustomBlock` of §4.3, adding `name` (parsed from the block content, §4.3) alongside
+   Vize's own `index` `[vize.md C.2, F.1.2]`. Do not use the NAPI `parseSfc` for custom blocks: it returns
+   `{type, content}` with no `src` and no `attrs` and is typed `any` `[vize.md C.2]`. Do not rely on the
+   `include_custom_blocks` flag: the published binary returns blocks whether the option is set, unset or
+   `false` `[vize.md C.2]`.
+2. **Compile and serve (primary).** For each `<gql>` block, `resolveId` claims
+   `<abs>.vue?vue&type=gql&index=n` (testing the **query parameters**, not the whole string: plugin-vue
+   appends `&lang.gql` `[research/verification-findings.md §3]`) and returns
+   `\0houdini-vue:block:<abs>.vue&index=n`; `load` returns
+   `export { default } from '$houdini-vue/artifacts/<Name>'` for that block's document. The artifact is
+   already on disk from the codegen pass, so the virtual module is a one-line re-export and needs no Vize
+   cooperation at all. Iterate **every** `<gql>` block, not just the first `[vize.md E.2b]`:
+
+   ```ts
+   // transform(code, id) — primary path
+   const analysis = analyze(id, filename)                       // analyze(source, filename)
+   for (const block of analysis.customBlocks) {
+     if (block.type !== 'gql' || block.name === undefined) continue
+     if (alreadyImports(code, block.name)) continue             // reuse the user's import (typed path)
+     code += `import ${block.name} from ${JSON.stringify(
+       `${filename}?vue&type=gql&index=${block.index}`,
+     )};\n`
+   }
+   ```
+3. **Typed access and the HV1018 warning.** A `<gql>` block compiles and runs, but the component gains a typed
    handle only through an explicit `import { <Name> } from '$houdini-vue'`; the transform reuses such an
    import instead of appending a duplicate, and the compiler emits the warning HV1018 (§4.5) when no file in
    the project imports the name. A warning, not an error: the document is valid and the runtime is correct;
    only the authoring convenience is missing, and a hard error would make `<gql>` unusable for
    template-only documents.
-3. **Composition.** Our plugins are listed after `vize()` in the same `plugins` array, which is enough for
-   Vite's ordering `[vize.md E.2a]`. Our transform appends an artifact import onto the module whose id ends
-   with `.vue.ts?vue&vize` — Vize's plugin-visible virtual id for a compiled SFC
-   `[vize.md D, E.2b]` — using the verified shape:
+4. **Composition (secondary).** Our plugins are listed after `vize()` in the same `plugins` array, which is
+   enough for Vite's ordering `[vize.md E.2a]`. Our transform appends the artifact imports onto the module
+   whose id ends with `.vue.ts?vue&vize` — Vize's plugin-visible virtual id for a compiled SFC
+   `[vize.md D, E.2b]`:
 
    ```ts
-   // transform(code, id)
+   // transform(code, id) — secondary path, feature-detected by suffix, never by version
    if (id.endsWith('.vue.ts?vue&vize')) {
      const file = id.slice(0, -'?vue&vize'.length).replace(/\.vue\.ts$/, '.vue')
-     const block = analyze(file).customBlocks.find((b) => b.type === 'gql')
-     if (!block) return null
-     if (alreadyImports(file, block.name)) return null       // reuse the user's import (typed path)
-     return {
-       code: `${code}\nimport ${block.name} from ${JSON.stringify(`${id.split('?')[0]}?vue&type=gql&index=${block.index}`)};\n`,
-       map: null,
+     const analysis = analyze(source, file)
+     let out = code
+     for (const block of analysis.customBlocks) {
+       if (block.type !== 'gql' || block.name === undefined) continue
+       if (alreadyImports(out, block.name)) continue
+       out += `import ${block.name} from ${JSON.stringify(
+         `${file}?vue&type=gql&index=${block.index}`,
+       )};\n`
      }
+     return out === code ? null : { code: out, map: null }
    }
    ```
-4. **Serving the block.** Our `resolveId` claims `?vue&type=gql&index=n` and returns a `\0houdini-vue:block:`
-   id; `load` returns `export { default } from '$houdini-vue/artifacts/<Name>'`. Vize's resolver returns
-   `null` for any non-style `?vue&` query, so the request falls through to us; in build mode the fallthrough
-   is guaranteed because Vize's early `normalizedFsId` return only fires for `/@fs` ids
-   `[vize.md E.2b]`.
-5. **Feature-detect, then fail loudly.** The `?vue&vize` id shape is undocumented and carries no stability
-   promise, so it is matched by suffix and never by version `[vize.md F.1.5, G.3]`. If a `.vue` file that
-   contains a `<gql>` block is loaded as a module and our transform never appended its import, we throw
-   `VizeSeamError` (HV2004) at build time naming the file and the Vize version, instead of letting the block
-   vanish `[vize.md G.4]`. The same guard covers the case where Vize later adds first-party custom-block
-   support and the id shape changes.
-6. **Watch path.** Vize hashes script/template/style for HMR and has no notion of custom-block content, so an
+5. **Serving the block (secondary).** The same `resolveId`/`load` pair as step 2 answers the appended
+   request. Vize's resolver returns `null` for any non-style `?vue&` query, so the request falls through to
+   us; in build mode the fallthrough is guaranteed because Vize's early `normalizedFsId` return only fires
+   for `/@fs` ids `[vize.md E.2b]`.
+6. **Feature-detect, then fail loudly.** The `?vue&vize` id shape is undocumented and carries no stability
+   promise, so the secondary path is matched by suffix and never by version `[vize.md F.1.5, G.3]`. If a
+   `.vue` file that contains a `<gql>` block is loaded as a module, our transform ran on it, and **neither**
+   path served the block, we throw `VizeSeamError` (HV2004) at build time naming the file and the Vize
+   version, instead of letting the block vanish `[vize.md G.4]`. The primary path cannot fail this way
+   (nothing in it depends on Vize), so the guard's practical job is to catch the case where Vize later adds
+   first-party custom-block support and the secondary id shape changes.
+7. **Watch path.** Vize hashes script/template/style for HMR and has no notion of custom-block content, so an
    edit confined to a `<gql>` block may not invalidate the module `[vize.md F.1.7, G.14]`. Our watcher
    registers every `.vue` file we extracted from (`addWatchFile`) and re-runs codegen on any change, which
    makes `<gql>` edits reliable regardless of Vize's heuristics.
-7. **Lint friction.** Under Vize's `opinionated` preset, `vue/warn-custom-block` fires on `<gql>`; the
+8. **Lint friction.** Under Vize's `opinionated` preset, `vue/warn-custom-block` fires on `<gql>`; the
    documented guidance is `linter.rules: { 'vue/warn-custom-block': 'off' }` (D8, `[vize.md G.13]`).
 
 `@vizejs/composable` is **not** adopted: it is untiered and undocumented, and Vize's roadmap claims the
@@ -3340,7 +4349,7 @@ absent, `createVueAnalyzer()` uses `parse()` from `@vue/compiler-sfc` and the sa
 |---|---|---|
 | Script offsets | `parseSfc` → block offsets | `descriptor.scriptSetup.loc.start.offset` (inner loc, absolute) `[extraction-and-vite.md A.1]` |
 | Custom blocks | `extractSfcCustomBlocks` | `descriptor.customBlocks` (same `type`/`content`/`attrs`) |
-| `<gql>` block modules | we append an artifact import named after the document to the compiled module whose id ends `.vue.ts?vue&vize`, and serve `?vue&type=gql&index=n` from our `resolveId`/`load` | plugin-vue already emits `import block0 from '<file>.vue?vue&type=gql&index=0'` (its sub-request carries an extra `&lang.gql` suffix, so the matcher must test the query parameters, not the whole string) and calls the binding only when it is a function; we claim that request in `resolveId`/`load` and return the artifact re-export, so the block is compiled either way but only the Vize path yields a usable document-named binding `[vize.md E.2b; research/verification-findings.md §3]` |
+| `<gql>` block modules | **primary**: we serve `?vue&type=gql&index=n` ourselves from our own artifact re-export and never touch Vize's module graph (the Musea pattern, §10.3); **secondary**: append an artifact import named after the document to the module whose id ends `.vue.ts?vue&vize` | plugin-vue already emits `import block0 from '<file>.vue?vue&type=gql&index=0'` (its sub-request carries an extra `&lang.gql` suffix, so the matcher must test the query parameters, not the whole string) and calls the binding only when it is a function; we claim that request in `resolveId`/`load` and return the artifact re-export, so the block is compiled either way but only the Vize path yields a usable document-named binding `[vize.md E.2b; research/verification-findings.md §3]` |
 | `pad` | n/a | never pass `pad`; it prepends padding without adjusting `loc` `[extraction-and-vite.md A.2]` |
 | `genDefaultAs` | n/a | not reachable through plugin-vue options, which is why we rewrite source text before plugin-vue runs `[extraction-and-vite.md A.3]` |
 
@@ -3367,9 +4376,20 @@ drivers byte-for-byte.
 
 ### 10.6 moon wiring
 
-`.moon/workspace.yml` already sets `hasher.walkStrategy: 'glob'`, which is required: with the default `vcs`
-hasher moon enumerates files via `git ls-files`, so a gitignored generated directory would be invisible to
-glob inputs `[extraction-and-vite.md E.4]`.
+Moon **auto-wires a dependency's outputs into a dependent's inputs**: `inject_deps_outputs`
+(`moon/crates/task-expander/src/task_expander.rs:63-68`) runs for every task with `deps`, and `:76-110`
+copies each dependency's `output_files`/`output_globs` into the dependent's input list whenever that
+dependency declares `cacheStrategy: outputs`
+(`research/verification-findings.md`'s second pass, which corrects `extraction-and-vite.md` E.4 on this
+point). The generated tree therefore does **not** have to be repeated in `typecheck.inputs` or
+`build.inputs`: declaring `outputs` on `codegen` is what puts `.houdini-vue/**` into every dependent's
+hash input.
+
+`.moon/workspace.yml` keeps `hasher.walkStrategy: 'glob'`, for an independent reason: with the default
+`vcs` hasher moon enumerates files via `git ls-files`, so a gitignored generated directory is invisible to
+glob inputs. Any `**` input value is a glob, not a literal path
+(`Input::create_uri`, `crates/config/src/shapes/input.rs:311-317`), which is exactly why the walk strategy
+matters.
 
 ```yaml
 # apps/pokedex/moon.yml — ADD the codegen task; the existing test / typecheck /
@@ -3382,9 +4402,10 @@ tasks:
       - '@group(sources)'
       - 'houdini-vue.config.ts'
       - 'server/schema.graphql'
-      - '.houdini-vue/**/*'     # literal path: hashed even though gitignored
     outputs:
-      - '.houdini-vue/**'       # must cover the WHOLE tree; hydration deletes non-matching files
+      - '.houdini-vue/**'       # MUST cover the WHOLE tree; `outputs` hydration deletes
+                                # non-matching files, and moon injects this glob into the
+                                # inputs of every task that depends on `~:codegen`.
   typecheck:
     # merges with the existing `deps: ['typecheck-server']`
     deps: ['typecheck-server', '~:codegen']
@@ -3400,25 +4421,50 @@ tasks:
       - '@group(sources)'
       - '@group(configs)'
       - '/tsconfig.base.json'
-      - '.houdini-vue/**/*'
+      # no `.houdini-vue/**` entry: moon injects `codegen`'s outputs here (see above)
   build:
     command: 'vite'
     args: ['build']
     # `~:typecheck` is required: the scaffold's build is not type-gated, and a real
     # type error was observed being bundled successfully (scaffold-verification.md MAJOR 4).
     deps: ['^:build', '~:codegen', '~:typecheck']
-    inputs: ['index.html', 'vite.config.ts', '.houdini-vue/**/*']
+    inputs: ['index.html', 'vite.config.ts']
     outputs: ['dist']
     options:
       mergeArgs: 'replace'
 ```
 
-Three details that are easy to get wrong and are therefore binding
+Two details that are easy to get wrong and are therefore binding
 `[extraction-and-vite.md E.4, E.5]`: `outputs` must be the whole generated tree (a narrower glob deletes
-`.houdini-vue/tsconfig.json` on a cache hit); `typecheck`/`build` must list `.houdini-vue/**/*` as an
-**input** so a codegen change invalidates them; and `deps: ['~:codegen']` is the same-project form, with no
-`optional: true`, because every application must have a `codegen` task and a missing one should fail loudly.
-`moon run` fails fast by default, so a broken document stops before `vue-tsc` runs.
+`.houdini-vue/tsconfig.json` on a cache hit, and the injected input is only as wide as the declared
+output), and `deps: ['~:codegen']` is the same-project form, with no `optional: true`, because every
+application must have a `codegen` task and a missing one should fail loudly. `moon run` fails fast by
+default, so a broken document stops before `vue-tsc` runs.
+
+The generated-tree dependency is only load-bearing for `@houdini-vue/vite` (and through it
+`apps/pokedex`): the CLI and the Vite plugin both write the same tree, so a project that generates in CI
+and only typechecks there has no ambiguity about which task owns it.
+
+**The lint gate (REQ-1.4).** The root workspace defines one `lint` task that every project inherits, so
+`moon run :lint` really does cover the six packages and the app rather than only the projects that happen
+to declare it:
+
+```yaml
+# .moon/tasks/all.yml — inherited by every project
+tasks:
+  lint:
+    command: 'oxlint'
+    args: ['--type-aware', '.', '--deny-warnings']
+    inputs: ['@group(sources)', '@group(configs)', '/.oxlintrc.json']
+    options:
+      runInCI: 'always'
+```
+
+`.oxlintrc.json` carries the two rules REQ-1.5 is enforced by (`typescript/no-explicit-any` and
+`typescript/ban-ts-comment` set to `error`, §2.3) plus the `.houdini-vue/**` ignore, so a generated file
+can never fail the gate and a hand-written `any` always does. `moon run :lint`, `moon run :typecheck`,
+`moon run :test` and `moon run :build` are the four gates of REQ-1.4 and all four are wired by this
+section plus §13.7.
 
 ### 10.7 The exact dev, build and HMR sequences
 
@@ -3462,7 +4508,8 @@ without a major `[router-loaders-and-rstore.md A.9]`.
 ### 11.1 API
 
 ```ts
-import { defineBasicLoader } from 'vue-router/experimental'
+// packages/router/src/loader.ts — the ONLY file that imports `vue-router/experimental` (D9, §2.2 rule 5).
+import { defineBasicLoader, reroute } from 'vue-router/experimental'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 export interface QueryLoaderOptions<A extends Artifact<'query', unknown, unknown>> {
@@ -3479,6 +4526,15 @@ export class QueryLoaderError extends Error {
   readonly errors: readonly GraphQLResponseError[]
 }
 
+/**
+ * `queryLoader` takes an options object rather than D9's sketched `queryLoader(artifact, vars)`:
+ * a loader runs during navigation, outside any component, so it has no injection context and the
+ * client must be passed explicitly. **This is a deviation from a binding decision and needs the
+ * D9 amendment listed in `research/spec-revision-report.md` before the slice lands** (§14.2 row 32).
+ */
+
+export { reroute }
+
 /** A basic loader: `.data`, `.isLoading`, `.error`, `.reload()`. */
 export function queryLoader<A extends Artifact<'query', unknown, unknown>>(
   options: QueryLoaderOptions<A>,
@@ -3491,9 +4547,14 @@ export function prefetch<A extends Artifact<'query', unknown, unknown>>(
   variables: ArtifactInput<A>,
   options?: { readonly policy?: CachePolicy; readonly signal?: AbortSignal },
 ): Promise<QueryResult<ArtifactData<A>>>
+```
 
-/** Re-exported so applications never import `vue-router/experimental` themselves (D9). */
-export { reroute } from 'vue-router/experimental'
+```ts
+// packages/router/src/index.ts — the package's public surface. It re-exports the binding from
+// `loader.ts` and never imports `vue-router/experimental` itself, which is what keeps
+// §2.2 rule 5 ("imported in exactly one file") true.
+export { queryLoader, prefetch, QueryLoaderError, reroute } from './loader'
+export type { QueryLoaderOptions } from './loader'
 ```
 
 Usage in a route component:
@@ -3536,7 +4597,7 @@ const { data } = useQuery(Info, () => ({ id: props.id }))
 | Live updates | the component's `useQuery` subscribes to the cache; a later mutation updates the component even though the loader's ref is frozen at navigation time. The loader's ref is never the source of truth | D9 |
 | Dedupe | a component `useQuery` for the same `(hash, variables)` as the loader either joins the in-flight request or hits the complete, non-stale cache entry; the loader does not need to know | §5.6 |
 | Errors | a response with errors and no data throws `QueryLoaderError`; the router puts it on the loader's `error` ref and reports it through `router.onError`. There is no `onDataLoaderError` and no `errors` option to rely on | `[router-loaders-and-rstore.md A.2, A.7]` |
-| Redirects | throw `reroute({ name, params })`: it cancels the navigation and redirects (`NavigationResult`); the adapter re-exports it | `[router-loaders-and-rstore.md A.2, A.7]` |
+| Redirects | throw `reroute({ name, params })`: it cancels the navigation and redirects (`NavigationResult`); the adapter re-exports `loader.ts`'s binding from the package index, so §2.2 rule 5's single-import file is preserved | `[router-loaders-and-rstore.md A.2, A.7]` |
 | Abort | an aborted navigation's rejection is rethrown unchanged so the loader machinery swallows it; it must not be wrapped in `QueryLoaderError` | `[router-loaders-and-rstore.md A.7]` |
 | Caching | the router's loader cache is irrelevant to us: the basic loader has no cache of its own and its `key` is only an SSR hydration slot | `[router-loaders-and-rstore.md A.5, A.8]` |
 | SSR | loaders run during the server navigation; `SERVER_INITIAL_DATA_KEY` is never assigned by the experimental package (there is a skipped test for it), so payload serialization is ours: `client.serialize()` after render (§8.1) | `[router-loaders-and-rstore.md A.8]` |
@@ -3550,11 +4611,55 @@ const { data } = useQuery(Info, () => ({ id: props.id }))
 
 | Class | Codes | Where it surfaces | What the user sees |
 |---|---|---|---|
-| **Compile-time** | HV1001–HV1017 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  HV1005  Type "SpeciesMove" has no "id" field and no key is configured; add types: { SpeciesMove: { keys: ['name'] } } …` with a hint. The build fails; nothing is emitted for the failing document |
+| **Compile-time** | HV1001–HV1018 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  HV1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
 | **Config / IO** | HV2001 invalid option, HV2002 schema load, HV2003 artifact write, HV2004 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
 | **Transport** | HV3001 `NetworkError` (fetch rejected), HV3002 `HttpError` (non-2xx, carries `status` and `body`), HV3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), HV3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
-| **Cache / masking misuse** | HV4001 `MissingRecordError`, HV4002 `MissingFragmentSpreadError`, HV4003 `UnknownListError`, HV4004 `UnknownPaginationError`, HV4005 `SnapshotVersionMismatchError`, HV4006 `ClientDisposedError`, HV4007 `MaskedFieldReadError`, HV4008 `FrozenSnapshotError` | DEV-only `console.warn` with a code and a fix; HV4006/HV4008 throw in every build | a developer-facing message, never a user-facing one |
+| **Cache / masking misuse** | HV4001 `MissingRecordError` (warn), HV4002 `MissingFragmentSpreadError` (warn once per key), HV4003 `UnknownListError` (warn), HV4004 `UnknownPaginationError` (warn), HV4005 `SnapshotVersionMismatchError` (warn and ignore the snapshot), HV4006 `ClientDisposedError` (**throw in every build**), HV4007 `MaskedFieldReadError` (**throw in DEV**, return `undefined` in production), HV4008 `FrozenSnapshotError` (**throw in every build**) | per code, as listed: DEV-only `console.warn` for HV4001–HV4005, a throw for HV4006/HV4008 everywhere and for HV4007 in DEV | a developer-facing message, never a user-facing one |
+
+The runtime error classes are declared and exported from `@houdini-vue/runtime` (§2.1). Every one
+extends `HoudiniRuntimeError` so a caller can catch the family, and every one carries its `HVxxxx` code
+as a literal field so tests assert the taxonomy rather than the message text:
+
+```ts
+export abstract class HoudiniRuntimeError extends Error {
+  readonly code: `HV${number}`
+  /** One line naming the concrete fix; `message` is the same text for logs. */
+  readonly hint?: string
+}
+
+/** HV3001: the transport rejected before a response existed. */
+export class NetworkError extends HoudiniRuntimeError { readonly code: 'HV3001'; readonly cause?: unknown }
+/** HV3002: a non-2xx response. `status` is the HTTP status, `body` the raw text (truncated to 2 KiB). */
+export class HttpError extends HoudiniRuntimeError { readonly code: 'HV3002'; readonly status: number; readonly body: string }
+/** HV3003: 2xx with a body that is not JSON, or an `errors`-only body with no `data` key. */
+export class GraphQLHttpError extends HoudiniRuntimeError { readonly code: 'HV3003'; readonly status: number; readonly body: string }
+/** HV3004: the subscription transport errored or closed before `complete`. */
+export class SubscriptionTransportError extends HoudiniRuntimeError { readonly code: 'HV3004' }
+
+/** HV4001: a payload had no value for any configured key field (dev only; see §6.3 for the fallback). */
+export class MissingRecordError extends HoudiniRuntimeError { readonly code: 'HV4001'; readonly type: string }
+/** HV4002: `useFragment` was handed a reference whose ` $fragments` lacks the fragment. */
+export class MissingFragmentSpreadError extends HoudiniRuntimeError { readonly code: 'HV4002'; readonly fragment: string; readonly parent: RecordId }
+/** HV4003: a `@list` operation named a list that was never registered. */
+export class UnknownListError extends HoudiniRuntimeError { readonly code: 'HV4003'; readonly list: string }
+/** HV4004: a page request on an artifact with no `refetch` spec. */
+export class UnknownPaginationError extends HoudiniRuntimeError { readonly code: 'HV4004'; readonly artifact: string }
+/** HV4005: `hydrate` saw an unknown snapshot version or a different compiler major. */
+export class SnapshotVersionMismatchError extends HoudiniRuntimeError { readonly code: 'HV4005'; readonly found: number; readonly expected: 1 }
+/** HV4006: any store call after `client.dispose()`. Throws in every build. */
+export class ClientDisposedError extends HoudiniRuntimeError { readonly code: 'HV4006' }
+/** HV4007: a read of a field that masking excluded. Throws in DEV; returns `undefined` in production. */
+export class MaskedFieldReadError extends HoudiniRuntimeError { readonly code: 'HV4007'; readonly field: string; readonly recordId: RecordId }
+/** HV4008: a write into a frozen snapshot. Throws in every build. */
+export class FrozenSnapshotError extends HoudiniRuntimeError { readonly code: 'HV4008'; readonly recordId: RecordId }
+```
+
+The compile-time errors (`CompileError`, `ConfigError`, `SchemaError`, `EmitError`, §4.9) are exported from
+`@houdini-vue/core`; `VizeSeamError` (§10.3) carries HV2004 and is exported from `@houdini-vue/vite`. No
+runtime error class is thrown for a GraphQL `errors[]` payload: that is data, and it travels in
+`QueryResult.errors` (§5.4). §5.5's `errors: [CacheMiss]` is the one exception and is a plain marker object,
+not a class, because a `CacheOnly` miss is an expected state rather than a failure.
 
 Three rules make the taxonomy usable:
 
@@ -3611,10 +4716,15 @@ The route component decides which of the three states it is in:
 | Data | `data.species !== null` and `errors === null` | the species panel |
 | Partial | `data.species !== null` and `errors !== null` | the species panel plus an inline warning row |
 | Error | `data.species === null` and `errors !== null` | `ErrorPanel` with `errors[].message` and a retry that calls `refetch()` |
-| Not found | `data.species === null` and `errors === null` (an id outside 1..151) | `ErrorPanel` with `No Pokémon found with id {{ id }}` |
 
-The 152 case is produced end to end by the fixture API throwing a `GraphQLError`, so it exercises the real
-GraphQL path rather than a client-side branch (`[pokedex-example-spec.md B feature 12, H.9]`).
+There is no separate "not found" row: the fixture answers `/152` with `{ "data": null, "errors": [{
+"message": "No Pokémon found with id 152" }] }`, including for a nullable `species` field, because the
+resolver throws a `GraphQLError` (`[pokedex-example-spec.md B feature 12, H.9]`). That lands on the
+**Error** row, whose `ErrorPanel` renders `errors[].message` verbatim — the message already says
+`No Pokémon found with id 152` and carries a GraphQL `path`, so a client-side special case would be dead
+code and the `data: null, errors: null` combination is unreachable by construction (a GraphQL response
+must carry one or the other). The integration test asserts the rendered text, not the branch
+(§13.3, §13.4 step 6).
 
 ---
 
@@ -3673,8 +4783,8 @@ One browser smoke test (Playwright, via `playwright-cli`) against the built app 
 
 1. load `/` → the species named at dex 1 with its sprite, no error panel (real species names and dex
    numbers come from our generator, §13.3);
-2. press next → dex 2, prev enabled; navigate back to dex 1 and press prev again → the control is disabled
-   at dex 1;
+2. press next → dex 2 (Ivysaur), prev enabled; navigate back to dex 1 and press prev again → the control is
+   disabled at dex 1;
 3. move the pagination arrows up and down → each unique cursor requests at most once;
 4. toggle the star → the star flips before the response resolves and the favourites bar gains the species
    with no additional request;
@@ -3784,7 +4894,7 @@ where Houdini's runtime and type generator disagree.
 | 4 | `useFragment(value, doc)` returns a value; Svelte wraps in `$derived` | `useFragment(() => props.species, doc)` returns `{ data, pending }` and watches the reference | Prop identity changes are a `watch`, which is strictly simpler than React's rules-of-hooks workaround `[houdini-architecture.md H item 3]`; `pending` is needed because a required brand forbids passing a loading frame |
 | 5 | Route query props (`PageProps`) in React, store class + `load_Info` in Svelte | `useQuery` with a reactive variables getter | The only Vue-idiomatic option; `keepPreviousData` reproduces the React behaviour the shimmers depend on |
 | 6 | `Info$handle.loadNext()` (React) / `Info.loadNextPage()` (Svelte) | `loadNextPage()` on the `useQuery` handle | One spelling; pagination belongs to the query that owns the connection (§8.3) |
-| 7 | SvelteKit `throw error(400, …)` / React `+error.tsx` | `ErrorPanel.vue` + the four-state contract of §12.3, plus `router.onError` | SvelteKit's error boundary does not exist in a Vite SPA |
+| 7 | SvelteKit `throw error(400, …)` / React `+error.tsx` | `ErrorPanel.vue` + the three-state contract of §12.3, plus `router.onError` | SvelteKit's error boundary does not exist in a Vite SPA |
 | 8 | Layout query (`+layout.gql` in React) vs everything in `Info` (Svelte) | React's split: `Info`, `Favorites` (layout), `ToggleFavorite` | D11 names the same three operations; the split is what makes the favourites bar outlive navigation, which PoC behaviours 5 and 7 depend on |
 | 9 | Svelte schema has no `delay`; React's does | `delay: 500` kept in the fixture SDL and used by `Info` | PoC behaviour 6 requires *visible* shimmers; without a delay the local API answers inside one frame |
 | 10 | SvelteKit SSR of `Info` | SPA PoC plus a Vite SSR entry and an SSR smoke test | A full SSR dev server is out of scope for the PoC; REQ-3.4 is still verified end to end (§13.3) |
@@ -3814,9 +4924,12 @@ where Houdini's runtime and type generator disagree.
 | 29 | `graphql()` typed by one injected overload per document | a keyed `DocumentMap` lookup | Overload tables do not scale and their own generator warns about signature length `[extraction-and-vite.md F risk 11]` |
 | 30 | A list fragment's entry type is inferred from the list field | same, and `X_toggle`/`X_insert`/`X_remove` are validated against registered lists (HV1016) | Silent no-op list mutations are the failure mode the PoC's behaviour 5 would mask |
 | 31 | `<gql>`-block documents are typed through Vize's own tooling | the block compiles and runs, typed access requires an explicit import of the document name from `$houdini-vue` (the transform reuses it), and a project that never imports the name gets the **warning** HV1018 | `vue-tsc` and `vize check` both ignore custom-block content, and we refuse to fake a file-scoped ambient declaration; a warning keeps the gap visible without making `<gql>` unusable for template-only documents |
-| 32 | D9 sketches `queryLoader(artifact, vars)` | `queryLoader({ client, artifact, variables, policy })` | A loader runs during navigation, outside any component, so it has no injection context; the client must be passed explicitly, and an options object keeps room for `enabled`/`policy` without a fourth positional argument |
+| 32 | D9 sketches `queryLoader(artifact, vars)` | `queryLoader({ client, artifact, variables, policy })` | A loader runs during navigation, outside any component, so it has no injection context; the client must be passed explicitly, and an options object keeps room for `enabled`/`policy` without a fourth positional argument. **Needs a `decisions.md` D9 amendment** (the required wording is in `research/spec-revision-report.md`); D9 is binding and this row is not an amendment by itself |
 | 33 | `houdini-architecture.md` states the paginated-fragment refetch path keys on a `*$PaginationQuery` fragment name | the suffix is `_Pagination_Query` (`FragmentPaginationQueryName = name + suffix`) | The two research reports contradict each other; the verification pass resolved it in favour of `fragments-first-class.md` and made it binding in D2. Reserving the name now (HV1008) means enabling fragment pagination later changes no generated path |
 | 34 | The example sets `types: { SpeciesMove: { keys: ['name'] } }` and the pokedex report calls it required for correct move paging | reproduced verbatim in `houdini-vue.config.ts`, documented as a **verified no-op**, and load-bearing nowhere | `SpeciesMove` has no `name` field and no document selects one (`verification-findings.md` §2). Keeping the entry preserves example fidelity; the non-`id`/composite key mechanism it exercises is implemented and unit-tested independently, and pagination correctness rests on the cache-key and page-cache design of §6.8, not on this entry |
+| 35 | `isEmbedded()` is a runtime check on a payload with no lookup keys | the same rule is **static and compile-time** (§4.5.1): a type is embedded when no key field is *available* for it from `@key` / `config.types` / `defaultKeys`, and the compiler then injects no key field and the runtime writes it inline | Houdini decides inline-vs-record while walking a payload (`cache/index.ts:1525-1530`); we decide it once per schema type so the invariant is visible in the artifact and in `manifest.json`, and so an embedded type can never be *accidentally* given a record id. The observable behaviour (no record, no HV1005, inline storage) is the same |
+| 36 | The selection's field type carries no modifiers; Houdini reads the schema node where it needs list-ness | `FieldSpec.modifiers` stores the full type string (`[Species!]!`) alongside the stripped `type` | Three consumers need list-ness and depth without a schema: `@loading(count:)`'s `depth` (§7.2), the generated array types (§9.2) and the connection storage rule (§6.4). Re-deriving it would mean shipping a schema to the browser or re-parsing `raw` |
+| 37 | Houdini emits a loading *type* variant per field and marks frames at runtime only | every generated composite carries the type-level `' $loadingFrame'` discriminant (`undefined` loaded, `true` on a frame), and `isLoaded` narrows on it | The pre-review shape made the parent→child handoff a vue-tsc error (TS2322, review F4) because a union of a loaded object and a frame has no discriminant. The key is type-only: the runtime keeps its non-enumerable symbol and never reads the key (§8.7) |
 
 ### 14.3 v1 limitations (declared, user-visible)
 
@@ -3848,9 +4961,9 @@ numbered behaviours in `requirements.md`'s acceptance test.
 |---|---|---|
 | REQ-1.1 proto/moon/pnpm monorepo | §2.3, §10.6 | all (scaffold) |
 | REQ-1.2 TypeScript only | §3.1 (artifacts are `.ts`), §2.3 | core, vite, cli |
-| REQ-1.3 TDD red-green | §13 (per-slice tests first) | all |
-| REQ-1.4 lint/typecheck/test/build gates | §10.6, §13.7 | all |
-| REQ-1.5 strict TS, no `any` in public types | §2.4 (base tsconfig), §3.2, §9.1 | core, runtime, vue, vite, router, cli |
+| REQ-1.3 TDD red-green | D10 and REQ-1.3 itself (a `test:` commit preceding the `feat:` commit in the slice branch history); §13 defines what each slice's tests cover | all |
+| REQ-1.4 lint/typecheck/test/build gates | §10.6 (the `lint` task, `deps: ['~:codegen']` and the `build` deps chain), §13.7 (thresholds) | all |
+| REQ-1.5 strict TS, no `any` in public types | §2.3 (the scaffold's `tsconfig.base.json` plus the `.oxlintrc.json` rules), §2.4 (the **generated** tsconfig), §3.2, §9.1 | core, runtime, vue, vite, router, cli |
 | REQ-2.1 compiler-first extraction | §1.2, §4.2–§4.3, §10.1–§10.2 | core, vite, cli |
 | REQ-2.2 fragments first-class and colocated | §4.4, §3.4, §8.4; fragment-level **pagination** is a declared v1 limitation (§14.3, HV1008) pending the REQ-2.2 amendment | core, runtime, vue |
 | REQ-2.3 runtime-enforced masking | §6.4 (`mask`/`visible`), §8.9 | runtime, vue, core |
@@ -3859,15 +4972,15 @@ numbered behaviours in `requirements.md`'s acceptance test.
 | REQ-2.6 optimistic mutations and cache mutations with rollback | §6.2, §6.7, §8.5 | runtime, vue |
 | REQ-2.7 cursor pagination without refetching loaded pages | §6.8, §7.3, §8.3 | runtime, vue, core |
 | REQ-2.8 end-to-end type safety incl. abstract narrowing | §9.1, §9.2, §3.3 | core, runtime |
-| REQ-2.9 plugin/extension seams without forking | §4.1.2, §5.2, §5.8, §7.11, §2.2 | core, runtime |
+| REQ-2.9 plugin/extension seams without forking | §4.1.2 (compiler hooks), §5.2 (`ClientPlugin`), §5.8 (`createQueryLifecycle` + `ClientConfig.lifecycle`), §7.11 (reserved set), §2.2 (dependency rules) | core, runtime |
 | REQ-3.1 idiomatic composables in `<script setup>` and plain setup | §8.3–§8.8 | vue |
 | REQ-3.2 granular reactivity | §6.5, §8.2 | runtime, vue |
 | REQ-3.3 correct teardown, scope-aware, no listener leaks | §8.10, §5.3, §5.7 | vue, runtime |
 | REQ-3.4 SSR-safe, serializable, no cross-request leakage | §8.1, §8.11, §6.10 | vue, runtime |
 | REQ-3.5 Vize integration with an explicit seam or fallback | §10.3, §10.4 | vite |
 | REQ-4.1 vue-router loader integration | §11 | router |
-| REQ-4.2 xstate/Effect verdict recorded with evidence | D5 in `decisions.md`; seam in §5.8 | runtime (no new dependency) |
-| REQ-4.3 rstore verdict recorded | D4 in `decisions.md`; adopted ideas in §6 (layers, field tracking, layer-scoped mutations) | runtime |
+| REQ-4.2 xstate/Effect verdict recorded with evidence | D5 in `decisions.md`; the seam is §5.8's `QueryLifecycle` + `createQueryLifecycle` + `ClientConfig.lifecycle` (a real injection point, not only an interface) | runtime (no new dependency) |
+| REQ-4.3 rstore verdict recorded | D4 in `decisions.md`; adopted ideas in §6 intro and §5.2/§6.2/§6.6 (layers, field-level tracking, the `commit`/`signal` transport hook, layer-scoped mutations) | runtime |
 | REQ-4.4 gql.tada / codegen fragment ideas evaluated | §8.9 (required brand, concrete key), §14 rows 25–26 | vue, core |
 | REQ-5.1 `spec/spec.md` | this document | n/a |
 | REQ-5.2 `spec/decisions.md` | `decisions.md` (D1–D11) | n/a |
@@ -3880,14 +4993,14 @@ numbered behaviours in `requirements.md`'s acceptance test.
 
 | # | Behaviour | Section | Automated by |
 |---|---|---|---|
-| 1 | `/` shows name, dex number, flavour text, front sprite; ids outside 1..151 show `No Pokémon found with id 152` | §3.3, §8.3, §12.3 | §13.3 fixture API; §13.4 steps 1 and 6 |
+| 1 | `/` shows name, dex number, flavour text, front sprite; ids outside 1..151 show `No Pokémon found with id 152` | §3.3 (`Info` selects all four fields plus `...SpriteInfo`), §8.3, §12.3 | §13.3 fixture API; §13.4 steps 1 and 6 |
 | 2 | prev/next navigation, prev disabled at id 1 | §8.3, §14.1 row 2 | §13.4 step 2 |
-| 3 | evolution chain up to 3 forms with placeholders | §4.4 (nested fragments), §8.4 | §13.3 (fixture data) |
-| 4 | moves one per page with working arrows; fetched pages not refetched | §7.3, §6.8, §8.3 | §13.4 step 3 (request count per cursor) |
+| 3 | evolution chain up to 3 forms with placeholders | §3.3 (`evolution_chain { id ...SpeciesPreview }`), §4.4 (nested fragments), §8.4 | §13.3 (fixture data); §13.4 step 7 |
+| 4 | moves one per page with working arrows; fetched pages not refetched | §3.3 (`moves(first: 1) @paginate(mode: SinglePage)`), §7.3, §6.8, §6.8.1, §8.3 | §13.4 step 3 (request count per cursor) |
 | 5 | optimistic favourite toggle; favourites bar updates live with no refetch | §8.5, §6.7, §6.2, §6.12 rule 5 | §13.4 step 4 |
-| 6 | shimmers instead of layout jumps while pending | §7.1, §7.2, §8.7 | §13.4 step 7 |
+| 6 | shimmers instead of layout jumps while pending | §7.1, §7.2, §3.3 (`moves` `edges @loading(count: 1)`), §8.7 | §13.4 step 7 |
 | 7 | navigate away and back with no duplicate network requests | §5.6, §6.9 | §13.4 step 5 |
-| — | fragment structure `Info → SpriteInfo/SpeciesPreview/MoveDisplay`, `ToggleFavorite → FavoriteSpecies_toggle` | §3.3, §4.4, §7.4 | §13.2 golden corpus |
+| — | fragment structure `Info → SpriteInfo`, `Info → evolution_chain → SpeciesPreview → SpriteInfo`, `Info → moves.edges.node → MoveDisplay`, `ToggleFavorite → FavoriteSpecies_toggle` | §3.3 (the document and its four artifacts), §4.4, §7.4 | §13.2 golden corpus |
 | — | directives `@loading`, `@loading(count:)`, `@paginate(mode: SinglePage)`, `@list(name:)` | §7.1–§7.4 | §13.2, §13.6 |
 | — | cache key override `SpeciesMove: { keys: ["name"] }` | §6.3, §4.1 | §13.1 (core + runtime; the override is reproduced for fidelity and is a **verified no-op** in the example, `verification-findings.md` §2, so no PoC behaviour depends on it) |
 | — | fragment pagination naming fixed as `<FragmentName>_Pagination_Query` | §7.3 | reserved (HV1008) |
