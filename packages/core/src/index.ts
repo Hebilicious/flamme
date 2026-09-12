@@ -1,5 +1,5 @@
 /**
- * `@houdini-vue/core` — the framework-agnostic GraphQL compiler: config, schema,
+ * `@flamme/core` — the framework-agnostic GraphQL compiler: config, schema,
  * extraction, validation, IR and the generated tree (`spec/spec.md` §2.1).
  */
 
@@ -18,7 +18,7 @@ export {
   type CompilerPlugin,
   type DiagnosticSink,
   type EmitContext,
-  type HoudiniVueConfig,
+  type FlammeConfig,
   type LoadConfigOptions,
   type ResolvedConfig,
   type ScalarConfig,

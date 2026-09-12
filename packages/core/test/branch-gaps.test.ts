@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type HoudiniVueConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { emitArtifact } from '../src/emit.js';
 import { extractProject } from '../src/extract.js';
@@ -57,7 +57,7 @@ interface Compiled {
 /** Compiles `documents` (path → text) against `GAP_SCHEMA`. */
 async function compile(
   documents: Readonly<Record<string, string>>,
-  extra: HoudiniVueConfig = {},
+  extra: FlammeConfig = {},
 ): Promise<Compiled> {
   const fixture = await createFixtureProject({ 'schema.graphql': GAP_SCHEMA, ...documents });
   open.push(fixture);
@@ -99,7 +99,7 @@ describe('remaining branches', () => {
   it('skips entries whose stat fails and follows absolute src paths', async () => {
     const fixture = await createFixtureProject({
       'schema.graphql': SCHEMA,
-      'src/real.ts': "import { graphql } from '$houdini-vue'\nexport const q = graphql`query Abs { favorites { id } }`\n",
+      'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
       'src/dangling.ts': '',
     });
     open.push(fixture);
@@ -135,7 +135,7 @@ describe('remaining branches', () => {
   it('reports a non-template GraphQL type instead of ignoring it', async () => {
     const fixture = await createFixtureProject({
       'schema.graphql': SCHEMA,
-      'src/Types.ts': `import { graphql } from '$houdini-vue'
+      'src/Types.ts': `import { graphql } from '$flamme'
 export interface Props { count: number; doc: GraphQL; nested: { deep: string } }
 export type Alias = string
 export const q = graphql\`query Typed { favorites { id } }\`
@@ -294,7 +294,7 @@ export const q = graphql\`query Typed { favorites { id } }\`
     const nonConnection = await compile({
       'src/M.gql': 'mutation M { toggle(id: 1) @paginate(mode: Infinite) { id } }',
     });
-    expect(nonConnection.diagnostics.map((entry) => entry.code)).toEqual(['HV1007']);
+    expect(nonConnection.diagnostics.map((entry) => entry.code)).toEqual(['FLM1007']);
     expect(nonConnection.diagnostics[0]?.message).toContain('requires a connection field');
 
     const bare = await compile({

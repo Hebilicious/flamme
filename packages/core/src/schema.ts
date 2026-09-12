@@ -57,7 +57,7 @@ export const SCHEMA_DIRECTIVE_DEFINITIONS: readonly string[] = [
 
 /**
  * The `@key` declaration used while *indexing*. It is `repeatable` so a schema
- * with two `@key` directives still builds and the compiler can report HV1015
+ * with two `@key` directives still builds and the compiler can report FLM1015
  * ("declare the key fields once") instead of a generic SDL error. The emitted
  * `schema.graphql` uses the spec's non-repeatable declaration (§7.5).
  */
@@ -90,7 +90,7 @@ export interface SchemaIndex {
   readonly schemaKeyFields: Readonly<Record<string, readonly string[]>>;
   /** `true` when the user's schema already defines `@key`, so it is not re-declared. */
   readonly hasKeyDirective: boolean;
-  /** Schema-level diagnostics (`HV1015`, and `HV2002` reported as an error). */
+  /** Schema-level diagnostics (`FLM1015`, and `FLM2002` reported as an error). */
   readonly diagnostics: readonly Diagnostic[];
   /** The named GraphQL type, or `undefined` when the schema has no such type. */
   namedType(name: string): GraphQLNamedType | undefined;
@@ -173,7 +173,7 @@ function schemaKeysOf(
   if (directives.length > 1) {
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1015',
+        code: 'FLM1015',
         severity: 'error',
         message: `Type "${type.name}" has more than one @key directive; declare the key fields once.`,
         location: { file, line, column, length: type.name.length },
@@ -191,7 +191,7 @@ function schemaKeysOf(
   }
   throw new SchemaError(
     `@key on type "${type.name}" must take a list of field names or a whitespace-separated ` +
-      `string; use \`types: { ${type.name}: { keys: [...] } }\` in houdini-vue.config.ts instead.`,
+      `string; use \`types: { ${type.name}: { keys: [...] } }\` in flamme.config.ts instead.`,
   );
 }
 
@@ -232,14 +232,14 @@ export function buildSchemaIndex(
       const field = fields[name];
       return field !== undefined && isLeafType(getNamedType(field.type));
     };
-    // A schema `@key` naming a field the type cannot offer is HV1015 and is dropped;
+    // A schema `@key` naming a field the type cannot offer is FLM1015 and is dropped;
     // a configured key naming a composite field stays, so a selection can report
-    // HV1005 ("configured with keys the selection cannot provide"). Default keys
+    // FLM1005 ("configured with keys the selection cannot provide"). Default keys
     // are always filtered to leaf fields, which is what keeps a type embedded.
     if (fromSchema.some((name) => !leaf(name))) {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1015',
+          code: 'FLM1015',
           severity: 'error',
           message: `@key on type "${type.name}" names ${fromSchema
             .filter((name) => !leaf(name))
@@ -324,7 +324,7 @@ export function buildSchemaIndex(
 
 /**
  * The SDL the index is built from: the user's schema plus the compiler's
- * definitions, with `@key` declared repeatable so HV1015 can be reported.
+ * definitions, with `@key` declared repeatable so FLM1015 can be reported.
  */
 export function indexSdlFor(sdl: string): string {
   if (hasDirectiveDefinition(sdl, 'key')) {

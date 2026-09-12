@@ -1,6 +1,6 @@
 # Fragments
 
-Fragments are the unit of colocation in houdini-vue. A component declares the data it needs as a
+Fragments are the unit of colocation in flamme. A component declares the data it needs as a
 fragment in its own file, and any parent operation that renders that component spreads the fragment.
 The compiler wires the selection into the parent document, and the runtime hands the child a reference
 that can only read the fragment's own fields.
@@ -32,8 +32,8 @@ query Info($id: Int!) {
 
 The compiler treats the spread as a dependency of the operation. `Info`'s selection includes
 `SpriteInfo`'s fields under a `visible: false` mark, and the generated `Info$result` carries a
-` $fragments` marker entry for it. Every fragment that no operation reaches is an error (`HV1002`), and
-a spread with no matching definition is `HV1001`.
+` $fragments` marker entry for it. Every fragment that no operation reaches is an error (`FLM1002`), and
+a spread with no matching definition is `FLM1001`.
 
 Fragments can spread other fragments. The generated `$key` alias lists the fragment's own name plus every
 transitively spread name, sorted, so one masked object can be handed one level down at a time.
@@ -43,7 +43,7 @@ transitively spread name, sorted, so one masked object can be handed one level d
 For a fragment `SpriteInfo`, the generated artifact module exports:
 
 ```ts
-import type { Artifact, FragmentRef } from '@houdini-vue/runtime';
+import type { Artifact, FragmentRef } from '@flamme/runtime';
 
 export type SpriteInfo$key = {
   readonly ' $fragments': {
@@ -68,9 +68,9 @@ A child component declares the prop with the `$key` alias:
 
 ```vue
 <script setup lang="ts">
-import { useFragment } from '@houdini-vue/vue';
-import { SpriteInfo } from '$houdini-vue';
-import type { SpriteInfo$key } from '$houdini-vue';
+import { useFragment } from '@flamme/vue';
+import { SpriteInfo } from '$flamme';
+import type { SpriteInfo$key } from '$flamme';
 
 const props = defineProps<{ species: SpriteInfo$key }>();
 
@@ -87,8 +87,8 @@ The parent passes its own masked object, not a copy:
 
 ```vue
 <script setup lang="ts">
-import { useQuery } from '@houdini-vue/vue';
-import { Info } from '$houdini-vue';
+import { useQuery } from '@flamme/vue';
+import { Info } from '$flamme';
 import Sprite from './Sprite.vue';
 
 const { data } = useQuery(Info, { id: 1 });
@@ -107,8 +107,8 @@ conditional type, `vue-tsc` checks it precisely.
 
 ```ts
 import type { MaybeRefOrGetter } from 'vue';
-import type { Artifact, ArtifactData, ArtifactKey } from '@houdini-vue/runtime';
-import type { FragmentHandle } from '@houdini-vue/vue';
+import type { Artifact, ArtifactData, ArtifactKey } from '@flamme/runtime';
+import type { FragmentHandle } from '@flamme/vue';
 
 declare function useFragment<A extends Artifact<'fragment'>>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
@@ -131,7 +131,7 @@ updates just this component.
 
 When the reference is `null` or `undefined` the handle returns `null` data and `pending: false`. When the
 parent did not spread the fragment, the data is still `null` and a warning is emitted once per fragment
-name (`HV4002`), naming the missing spread.
+name (`FLM4002`), naming the missing spread.
 
 `useFragment` may be called outside a component scope (a test, a route loader). The subscription is then
 retained by the client and disposed with it, and a `detached-use` warning is emitted once.
@@ -163,7 +163,7 @@ Rules from the runtime:
   which is part of structural sharing.
 
 `isFragmentRef(value)` is the runtime guard for one entry. `fragmentKey` is the exported constant holding
-`' $fragments'`. Both come from `@houdini-vue/runtime` and are re-exported from `@houdini-vue/vue` for
+`' $fragments'`. Both come from `@flamme/runtime` and are re-exported from `@flamme/vue` for
 template use.
 
 ## What a parent can and cannot read
@@ -204,8 +204,8 @@ query Info($id: Int!) {
 - `@mask_enable` forces a masked spread when the project default is `disable`.
 - `@mask_disable` inlines the spread's fields as the parent's own and produces no ` $fragments` entry.
   The parent can read them, but a child cannot call `useFragment` with that object: the data is `null`
-  and `HV4002` warns.
-- Both on one spread is `HV1014`.
+  and `FLM4002` warns.
+- Both on one spread is `FLM1014`.
 
 See [directives.md](directives.md) for the full directive table.
 
@@ -213,7 +213,7 @@ See [directives.md](directives.md) for the full directive table.
 
 Fragment arguments are not implemented in v1. Standard GraphQL does not allow arguments on a fragment
 spread, and the compiler rejects the directives that would carry them (`@arguments`, `@with`) with
-`HV1008`. The artifact field `FragmentSpec.arguments` exists and is documented, but the compiler always
+`FLM1008`. The artifact field `FragmentSpec.arguments` exists and is documented, but the compiler always
 writes `{}` into it, and although `naming.ts` exports `cloneFragmentName(name, args)` and
 `canonicalJson(value)` for a future clone-naming scheme, no compiler path calls them. See
 [limitations.md](limitations.md).

@@ -28,11 +28,11 @@ export default defineConfig({
   resolve: {
     alias: {
       // Tests run against sources, so no build is required first.
-      '@houdini-vue/core': fromHere('../../../packages/core/src/index.ts'),
-      '@houdini-vue/runtime': fromHere('../../../packages/runtime/src/index.ts'),
-      '@houdini-vue/vue': fromHere('../../../packages/vue/src/index.ts'),
-      '@houdini-vue/vite': fromHere('../../../packages/vite/src/index.ts'),
-      '@houdini-vue/cli': fromHere('../../../packages/cli/src/index.ts'),
+      '@flamme/core': fromHere('../../../packages/core/src/index.ts'),
+      '@flamme/runtime': fromHere('../../../packages/runtime/src/index.ts'),
+      '@flamme/vue': fromHere('../../../packages/vue/src/index.ts'),
+      '@flamme/vite': fromHere('../../../packages/vite/src/index.ts'),
+      '@flamme/cli': fromHere('../../../packages/cli/src/index.ts'),
     },
   },
   test: {

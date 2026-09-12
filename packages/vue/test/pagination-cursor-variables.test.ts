@@ -20,9 +20,9 @@ import {
   type SubscriptionSelection,
   type TransportRequest,
   type Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
-import { HoudiniVue, useQuery } from '../src/index.js';
+import { FlammePlugin, useQuery } from '../src/index.js';
 import {
   DEFAULT_KEYS,
   INFO_VARIABLES,
@@ -96,7 +96,7 @@ function mountPanel(): Harness {
     },
   });
   const app = createApp(App);
-  app.use(HoudiniVue, { client });
+  app.use(FlammePlugin, { client });
   app.mount(document.createElement('div'));
   return {
     recorded,

@@ -5,11 +5,11 @@ reviewed amendment here.
 
 ## D1. Scope and naming
 
-- Package scope `@houdini-vue/*`. Packages: `core` (compiler + IR + artifact emitter), `runtime`
+- Package scope `@flamme/*`. Packages: `core` (compiler + IR + artifact emitter), `runtime`
   (client, cache, stores, plugins), `vue` (composables + app plugin), `vite` (plugin/codegen),
   `cli` (`generate`), `router` (vue-router data-loader adapter). App: `apps/pokedex`.
-- Generated tree lives in `.houdini-vue/` at the app root; the public document alias is
-  `$houdini-vue`, wired by a `paths` entry in the generated `.houdini-vue/tsconfig.json` (which the
+- Generated tree lives in `.flamme/` at the app root; the public document alias is
+  `$flamme`, wired by a `paths` entry in the generated `.flamme/tsconfig.json` (which the
   app's tsconfig extends) plus a Vite resolve alias. `$graphql`/`.graphql/` are rejected: they
   collide with the ubiquitous local `graphql` import and the `.graphql` document extension.
 - Dependency direction: `runtime` owns the artifact/runtime **types**; `core` imports them
@@ -105,7 +105,7 @@ gets its own record (`<Type>:<parentId>:<keyRaw>`) so pages and list membership 
   superseded response is dropped; a LIFO disposal stack; result **flags** (`fetching`, `partial`,
   `stale`, `errors`, `data`) rather than a state enum; path-based test helpers for the pagination
   and optimistic-mutation state space.
-- The lifecycle sits behind an interface (`QueryLifecycle`) so an `@houdini-vue/xstate` package can
+- The lifecycle sits behind an interface (`QueryLifecycle`) so an `@flamme/xstate` package can
   be added later without touching the cache (REQ-2.9). `fetch` stays injectable as
   `(vars, signal) => Promise<TData>`.
 - Pipeline: `start | beforeNetwork | network | afterNetwork | end` in a forward/backward pass over
@@ -125,7 +125,7 @@ Adopt the hybrid (design c) from `research/vue-reactivity-ssr.md` E:
 - Granularity comes from `computed` selectors gated on identity, plus structural sharing.
 - Teardown via `onScopeDispose`; detached use registers with `client.retain` and is disposed with
   the client.
-- SSR: `createHoudini()` per request → detached scope → `app.provide` + `app.onUnmount(dispose)` →
+- SSR: `createFlamme()` per request → detached scope → `app.provide` + `app.onUnmount(dispose)` →
   `client.serialize()` into the payload after render → client hydrates synchronously before
   `app.mount()`. `toRaw` before serializing; never a module-level cache (pitfall 1).
 
@@ -177,7 +177,7 @@ One-directional, per `research/vize.md` F:
 
 ## D9. Router integration
 
-- Use vue-router's experimental data loaders **through one thin adapter package** (`@houdini-vue/router`),
+- Use vue-router's experimental data loaders **through one thin adapter package** (`@flamme/router`),
   pinning `vue-router >= 5.0.0` and keeping every `vue-router/experimental` import in a single file
   (`research/router-loaders-and-rstore.md` A.9). Loader context is only `{ signal }`; there is no
   `onDataLoaderError`/`useDataLoader`/`createDataLoader` in the published API.
@@ -211,9 +211,9 @@ SvelteKit/React specifics; each must be listed in `spec/spec.md` under "Deviatio
 
 ## D12. Web-platform types in the runtime surface (added during integration)
 
-`@houdini-vue/runtime` types its transport against web-platform names (`fetch`, `RequestInit`,
+`@flamme/runtime` types its transport against web-platform names (`fetch`, `RequestInit`,
 `Response`, `RequestCredentials`, `AbortSignal`) because that is the only portable request abstraction
-across Node 22 and the browser. Workspace typechecking resolves `@houdini-vue/runtime` to its **source**
+across Node 22 and the browser. Workspace typechecking resolves `@flamme/runtime` to its **source**
 through the `tsconfig.base.json` paths map (fast iteration, cross-package edits caught immediately), so
 the runtime's source is part of every dependent package's program and its web-platform types must be
 satisfied there too.
@@ -226,3 +226,41 @@ and relying on `skipLibCheck`) was rejected for now because it would hide cross-
 until a rebuild and would oblige every typecheck to depend on a build.
 
 Recorded because it is a deliberate, reviewable trade-off, not an accident.
+
+## D13. The library is called Flamme (rename)
+
+The library is named **Flamme**, after the Frieren character. It was previously called `houdini-vue`,
+which read as a Houdini product rather than as an independent implementation of the model. The rename
+is mechanical and behaviour-free: the mapping below was applied to every one of our own identifiers,
+and nothing else changed.
+
+| From | To |
+| --- | --- |
+| npm scope `@houdini-vue/{core,runtime,vue,vite,cli,router}` | `@flamme/{core,runtime,vue,vite,cli,router}` |
+| root package `houdini-vue` | `flamme` |
+| generated directory `.houdini-vue/` | `.flamme/` |
+| import alias `$houdini-vue` | `$flamme` |
+| CLI bin `houdini-vue` | `flamme` |
+| config file `houdini-vue.config.ts` | `flamme.config.ts` (`graphql.config.ts` stays an accepted alias) |
+| Vite factory `houdiniVue()` | `flamme()` |
+| plugin names `vite:houdini-vue[:transform]` | `vite:flamme[:transform]` |
+| `createHoudini`, `HoudiniVue`, `useHoudini`, `HOUDINI_KEY`, `HoudiniRuntimeError`, `HoudiniVuePluginOptions`, `HOUDINI_VUE_ALIAS`, `__HOUDINI_VUE_CONFIG__`, `houdini-vue:artifact-update` | `createFlamme`, `FlammePlugin`, `useFlamme`, `FLAMME_KEY`, `FlammeRuntimeError`, `FlammePluginOptions`, `FLAMME_ALIAS`, `__FLAMME_CONFIG__`, `flamme:artifact-update` |
+| error codes `HV1001`…`HV4009` and the `` `HV${number}` `` code type | the same numbers with `FLM`, and `` `FLM${number}` `` |
+| `HOUDINI_VUE_SKIP_GENERATE` and every other `HOUDINI_*` | the `FLAMME_*` equivalent |
+
+Two boundaries are deliberate and must not be "fixed" by a later cleanup:
+
+- **`research/**` keeps the old name and every reference to the real Houdini project.** Those files are
+  historical evidence about `HoudiniGraphql/houdini` and `HoudiniGraphql/intro`: their filenames
+  (`houdini-architecture.md`), their citations (`[houdini-architecture.md B.4]`) and their contents are
+  the record of what was studied, so rewriting them would destroy the provenance the spec relies on.
+  Prose elsewhere that points at Houdini ("modeled on Houdini", "the Houdini example",
+  `.houdini/` + `$houdini` in the §14 deviations table, `HoudiniHash`, `isEmbedded()`, real Houdini
+  source paths and the `**/*.houdini_tmp` watcher glob copied from its Vite plugin) is a pointer to a
+  real design decision and survives for the same reason.
+- **The workspace directory is still `/home/heb/GitHub/houdini-vue`.** The directory name is historical;
+  moving it would invalidate checkouts, absolute paths in the research reports and local tooling state,
+  and buys nothing that the package names do not already say.
+
+Recorded because a future reader will find the old name in `research/`, in citations and in this
+repository's path, and needs to know that the mixture is intentional rather than an incomplete rename.

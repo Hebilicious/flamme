@@ -84,7 +84,7 @@ export interface RequestState<TData = unknown> {
   /** The policy resolved this request to a transport call. */
   shouldFetch: boolean;
   fetched: boolean;
-  /** A classified transport failure (a `HoudiniRuntimeError`), or `undefined`. */
+  /** A classified transport failure (a `FlammeRuntimeError`), or `undefined`. */
   error: unknown;
   aborted: boolean;
   abortReason: unknown;
@@ -107,7 +107,7 @@ export interface RequestState<TData = unknown> {
 }
 
 /** The symbol the request state is stored under; `Symbol.for` keeps two copies agreeing. */
-export const REQUEST_STATE: unique symbol = Symbol.for('houdini-vue.requestState');
+export const REQUEST_STATE: unique symbol = Symbol.for('flamme.requestState');
 
 export interface RequestContextInit<TData = unknown> {
   readonly client: Client;

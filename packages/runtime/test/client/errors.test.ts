@@ -9,7 +9,7 @@ import {
   createFetchTransport,
   GraphQLHttpError,
   HttpError,
-  HoudiniRuntimeError,
+  FlammeRuntimeError,
   NetworkError,
   type Client,
   type TransportRequest,
@@ -59,10 +59,10 @@ describe('behaviour 10 — errors', () => {
     const { error, result } = await settled(pending, target);
 
     expect(error).toBeInstanceOf(NetworkError);
-    if (!(error instanceof HoudiniRuntimeError)) {
-      throw new Error('the transport failure did not reject with a HoudiniRuntimeError');
+    if (!(error instanceof FlammeRuntimeError)) {
+      throw new Error('the transport failure did not reject with a FlammeRuntimeError');
     }
-    expect(error.code).toBe('HV3001');
+    expect(error.code).toBe('FLM3001');
     expect(result.errors?.[0]).toBeInstanceOf(NetworkError);
     expect(result.data).toBeNull();
     expect(result.fetching).toBe(false);
@@ -84,7 +84,7 @@ describe('behaviour 10 — errors', () => {
       throw new Error('the failed response did not surface an HttpError');
     }
     expect(error.status).toBe(503);
-    expect(error.code).toBe('HV3002');
+    expect(error.code).toBe('FLM3002');
     expect(result.data).toBeNull();
     expect(result.fetching).toBe(false);
   });
@@ -103,7 +103,7 @@ describe('behaviour 10 — errors', () => {
     expect(result.errors).toHaveLength(1);
     expect(result.errors?.[0]?.message).toBe('No Pokémon found with id 152');
     expect(result.errors?.[0]?.path).toEqual(['species']);
-    expect(result.errors?.[0]).not.toBeInstanceOf(HoudiniRuntimeError);
+    expect(result.errors?.[0]).not.toBeInstanceOf(FlammeRuntimeError);
     expect(result.data).toBeNull();
     expect(result.fetching).toBe(false);
   });

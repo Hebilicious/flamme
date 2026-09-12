@@ -1,6 +1,6 @@
 /**
  * The option and edge paths of the composables: `enabled` pausing, a variables getter that resolves to
- * `null`, `createHoudini`'s guards on the builder path, the dev-only gating of the warnings, the
+ * `null`, `createFlamme`'s guards on the builder path, the dev-only gating of the warnings, the
  * fragment diagnostics for each shape of parent, detached fragment use, and the mutation and
  * subscription error carriers.
  */
@@ -8,8 +8,8 @@ import { mount } from '@vue/test-utils';
 import { createApp, defineComponent, effectScope, h, type PropType } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createHoudini, isPending, useFragment, useMutation, useSubscription } from '../src/index.js';
-import type { Client, ClientConfig, GraphQLResponseError, SubscribeFn } from '@houdini-vue/runtime';
+import { createFlamme, isPending, useFragment, useMutation, useSubscription } from '../src/index.js';
+import type { Client, ClientConfig, GraphQLResponseError, SubscribeFn } from '@flamme/runtime';
 import { resetWarnings, warnOnce } from '../src/dev.js';
 import {
   Info,
@@ -27,7 +27,7 @@ import OptionPanel from './fixtures/OptionPanel.vue';
 /** A subscription transport that never emits; hoisted because it captures nothing. */
 const noopSubscribe: SubscribeFn = () => () => undefined;
 
-/** Builds a double from the config `createHoudini` was given; hoisted because it captures nothing. */
+/** Builds a double from the config `createFlamme` was given; hoisted because it captures nothing. */
 function buildClient(config: ClientConfig): Client {
   return asClient(new FakeClient({ fetch: config.fetch }));
 }
@@ -46,7 +46,7 @@ function harness(options: { subscribe?: SubscribeFn } = {}): {
   const client = new FakeClient(options.subscribe === undefined ? {} : { subscribe: options.subscribe });
   registerFragments(client.cache);
   const app = createApp(defineComponent({ render: () => h('div') }));
-  app.use(createHoudini({ client: asClient(client) }).plugin);
+  app.use(createFlamme({ client: asClient(client) }).plugin);
   return { client, app, scope: effectScope(true) };
 }
 
@@ -54,7 +54,7 @@ describe('useQuery options', () => {
   it('pauses without unsubscribing while `enabled` is false, then fetches once it flips', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(OptionPanel, {
       props: { variables: { id: 1 }, enabled: false },
       global: { plugins: [plugin] },
@@ -75,7 +75,7 @@ describe('useQuery options', () => {
   it('treats a variables getter that resolves to null as no variables yet', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(OptionPanel, {
       props: { variables: null, enabled: true },
       global: { plugins: [plugin] },
@@ -95,7 +95,7 @@ describe('useQuery options', () => {
   it('reports `variables: null` when the artifact is called without variables', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(NoVariablesPanel, { global: { plugins: [plugin] } });
 
     expect(wrapper.vm.handle.variables.value).toBeNull();
@@ -106,7 +106,7 @@ describe('useQuery options', () => {
   it('does not refetch when the variables getter returns an equal object', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(OptionPanel, {
       props: { variables: { id: 1 }, enabled: true },
       global: { plugins: [plugin] },
@@ -124,7 +124,7 @@ describe('useQuery options', () => {
   it('creates a fresh store after a remount', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
 
     const first = mount(NoVariablesPanel, { global: { plugins: [plugin] } });
     first.unmount();
@@ -137,12 +137,12 @@ describe('useQuery options', () => {
   });
 });
 
-describe('createHoudini guards', () => {
+describe('createFlamme guards', () => {
   it('forwards every configured field to the client factory', () => {
     const seen: ClientConfig[] = [];
     const cache = new FakeClient().cache;
     const subscribe = noopSubscribe;
-    const houdini = createHoudini({
+    const flamme = createFlamme({
       createClient: (config) => {
         seen.push(config);
         return asClient(new FakeClient({ fetch: config.fetch }));
@@ -167,18 +167,18 @@ describe('createHoudini guards', () => {
       defaultKeys: ['id'],
     });
     expect(seen[0]?.scalars?.['DateTime']).toBeDefined();
-    expect(houdini.client).toBeDefined();
-    houdini.dispose();
+    expect(flamme.client).toBeDefined();
+    flamme.dispose();
   });
 
   it('needs a transport to build a client through a factory', () => {
-    expect(() => createHoudini({ createClient: buildClient })).toThrow(/needs \{ fetch \}/);
+    expect(() => createFlamme({ createClient: buildClient })).toThrow(/needs \{ fetch \}/);
   });
 
   it('rejects a factory that produces nothing', () => {
     const client = new FakeClient();
     expect(() =>
-      createHoudini({
+      createFlamme({
         fetch: client.config.fetch,
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: the guard under test is what a factory returning nothing hits
       createClient: () => undefined as unknown as Client,
@@ -218,7 +218,7 @@ describe('useFragment diagnostics', () => {
 
     // one warning per fragment, not per call (warnOnce), and no subscription was left behind
     expect(warnings).toHaveBeenCalledTimes(1);
-    expect(String(warnings.mock.calls[0]?.[0])).toMatch(/HV4002/);
+    expect(String(warnings.mock.calls[0]?.[0])).toMatch(/FLM4002/);
     expect(client.cache.subscriptions.size).toBe(0);
   });
 
@@ -226,7 +226,7 @@ describe('useFragment diagnostics', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
 
     const parent = client.readMasked<{ species?: SpriteInfo$key }>(Info.selection, '_ROOT_', { id: 1 })
       ?.species;

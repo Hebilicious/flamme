@@ -1,8 +1,8 @@
 /**
  * The public runtime error taxonomy (§12.1, §12.2).
  *
- * Every class extends `HoudiniRuntimeError` so a caller can catch the family, sets its own `name`,
- * and carries its `HVxxxx` code as a literal field so tests and callers assert the taxonomy rather
+ * Every class extends `FlammeRuntimeError` so a caller can catch the family, sets its own `name`,
+ * and carries its `FLMxxxx` code as a literal field so tests and callers assert the taxonomy rather
  * than the message text. `hint` is the one line naming the concrete fix and is supplied by the
  * throwing site; it is absent (not `undefined`) when there is none, so `'hint' in error` is a
  * meaningful check.
@@ -12,21 +12,21 @@
  */
 import type { RecordId } from './artifact.js';
 
-export interface HoudiniRuntimeErrorOptions {
+export interface FlammeRuntimeErrorOptions {
   /** One line naming the concrete fix. */
   readonly hint?: string;
   /** The underlying failure, kept for logs; never serialized into a `QueryResult`. */
   readonly cause?: unknown;
 }
 
-export abstract class HoudiniRuntimeError extends Error {
-  /** The `HVxxxx` code of this error family, as a literal type on every concrete class. */
-  abstract readonly code: `HV${number}`;
+export abstract class FlammeRuntimeError extends Error {
+  /** The `FLMxxxx` code of this error family, as a literal type on every concrete class. */
+  abstract readonly code: `FLM${number}`;
 
   /** One line naming the concrete fix; absent when the throwing site has none. */
   declare readonly hint?: string;
 
-  protected constructor(message: string, options: HoudiniRuntimeErrorOptions) {
+  protected constructor(message: string, options: FlammeRuntimeErrorOptions) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     if (options.hint !== undefined) {
       this.hint = options.hint;
@@ -34,24 +34,24 @@ export abstract class HoudiniRuntimeError extends Error {
   }
 }
 
-/** HV3001: the transport rejected before a response existed. */
-export class NetworkError extends HoudiniRuntimeError {
-  readonly code = 'HV3001';
+/** FLM3001: the transport rejected before a response existed. */
+export class NetworkError extends FlammeRuntimeError {
+  readonly code = 'FLM3001';
   declare readonly cause?: unknown;
 
-  constructor(message: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'NetworkError';
   }
 }
 
-/** HV3002: a non-2xx response. `status` is the HTTP status, `body` the raw text. */
-export class HttpError extends HoudiniRuntimeError {
-  readonly code = 'HV3002';
+/** FLM3002: a non-2xx response. `status` is the HTTP status, `body` the raw text. */
+export class HttpError extends FlammeRuntimeError {
+  readonly code = 'FLM3002';
   readonly status: number;
   readonly body: string;
 
-  constructor(message: string, status: number, body: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'HttpError';
     this.status = status;
@@ -59,13 +59,13 @@ export class HttpError extends HoudiniRuntimeError {
   }
 }
 
-/** HV3003: 2xx with a body that is not JSON, or an `errors`-only body with no `data` key. */
-export class GraphQLHttpError extends HoudiniRuntimeError {
-  readonly code = 'HV3003';
+/** FLM3003: 2xx with a body that is not JSON, or an `errors`-only body with no `data` key. */
+export class GraphQLHttpError extends FlammeRuntimeError {
+  readonly code = 'FLM3003';
   readonly status: number;
   readonly body: string;
 
-  constructor(message: string, status: number, body: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'GraphQLHttpError';
     this.status = status;
@@ -73,35 +73,35 @@ export class GraphQLHttpError extends HoudiniRuntimeError {
   }
 }
 
-/** HV3004: the subscription transport errored or closed before `complete`. */
-export class SubscriptionTransportError extends HoudiniRuntimeError {
-  readonly code = 'HV3004';
+/** FLM3004: the subscription transport errored or closed before `complete`. */
+export class SubscriptionTransportError extends FlammeRuntimeError {
+  readonly code = 'FLM3004';
 
-  constructor(message: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'SubscriptionTransportError';
   }
 }
 
-/** HV4001: a payload had no value for any configured key field (dev only; see §6.3 for the fallback). */
-export class MissingRecordError extends HoudiniRuntimeError {
-  readonly code = 'HV4001';
+/** FLM4001: a payload had no value for any configured key field (dev only; see §6.3 for the fallback). */
+export class MissingRecordError extends FlammeRuntimeError {
+  readonly code = 'FLM4001';
   readonly type: string;
 
-  constructor(message: string, type: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, type: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'MissingRecordError';
     this.type = type;
   }
 }
 
-/** HV4002: `useFragment` was handed a reference whose ` $fragments` lacks the fragment. */
-export class MissingFragmentSpreadError extends HoudiniRuntimeError {
-  readonly code = 'HV4002';
+/** FLM4002: `useFragment` was handed a reference whose ` $fragments` lacks the fragment. */
+export class MissingFragmentSpreadError extends FlammeRuntimeError {
+  readonly code = 'FLM4002';
   readonly fragment: string;
   readonly parent: RecordId;
 
-  constructor(message: string, fragment: string, parent: RecordId, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, fragment: string, parent: RecordId, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'MissingFragmentSpreadError';
     this.fragment = fragment;
@@ -109,60 +109,60 @@ export class MissingFragmentSpreadError extends HoudiniRuntimeError {
   }
 }
 
-/** HV4003: a `@list` operation named a list that was never registered. */
-export class UnknownListError extends HoudiniRuntimeError {
-  readonly code = 'HV4003';
+/** FLM4003: a `@list` operation named a list that was never registered. */
+export class UnknownListError extends FlammeRuntimeError {
+  readonly code = 'FLM4003';
   readonly list: string;
 
-  constructor(message: string, list: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, list: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'UnknownListError';
     this.list = list;
   }
 }
 
-/** HV4004: a page request on an artifact with no `refetch` spec. */
-export class UnknownPaginationError extends HoudiniRuntimeError {
-  readonly code = 'HV4004';
+/** FLM4004: a page request on an artifact with no `refetch` spec. */
+export class UnknownPaginationError extends FlammeRuntimeError {
+  readonly code = 'FLM4004';
   readonly artifact: string;
 
-  constructor(message: string, artifact: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, artifact: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'UnknownPaginationError';
     this.artifact = artifact;
   }
 }
 
-/** HV4005: `hydrate` saw an unknown snapshot version or a different compiler major. */
-export class SnapshotVersionMismatchError extends HoudiniRuntimeError {
-  readonly code = 'HV4005';
+/** FLM4005: `hydrate` saw an unknown snapshot version or a different compiler major. */
+export class SnapshotVersionMismatchError extends FlammeRuntimeError {
+  readonly code = 'FLM4005';
   readonly found: number;
   readonly expected = 1;
 
-  constructor(message: string, found: number, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, found: number, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'SnapshotVersionMismatchError';
     this.found = found;
   }
 }
 
-/** HV4006: any store call after `client.dispose()`. Throws in every build. */
-export class ClientDisposedError extends HoudiniRuntimeError {
-  readonly code = 'HV4006';
+/** FLM4006: any store call after `client.dispose()`. Throws in every build. */
+export class ClientDisposedError extends FlammeRuntimeError {
+  readonly code = 'FLM4006';
 
-  constructor(message: string, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'ClientDisposedError';
   }
 }
 
-/** HV4007: a read of a field that masking excluded. Throws in DEV; returns `undefined` in production. */
-export class MaskedFieldReadError extends HoudiniRuntimeError {
-  readonly code = 'HV4007';
+/** FLM4007: a read of a field that masking excluded. Throws in DEV; returns `undefined` in production. */
+export class MaskedFieldReadError extends FlammeRuntimeError {
+  readonly code = 'FLM4007';
   readonly field: string;
   readonly recordId: RecordId;
 
-  constructor(message: string, field: string, recordId: RecordId, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, field: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'MaskedFieldReadError';
     this.field = field;
@@ -170,12 +170,12 @@ export class MaskedFieldReadError extends HoudiniRuntimeError {
   }
 }
 
-/** HV4008: a write into a frozen snapshot. Throws in every build. */
-export class FrozenSnapshotError extends HoudiniRuntimeError {
-  readonly code = 'HV4008';
+/** FLM4008: a write into a frozen snapshot. Throws in every build. */
+export class FrozenSnapshotError extends FlammeRuntimeError {
+  readonly code = 'FLM4008';
   readonly recordId: RecordId;
 
-  constructor(message: string, recordId: RecordId, options: HoudiniRuntimeErrorOptions = {}) {
+  constructor(message: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
     this.name = 'FrozenSnapshotError';
     this.recordId = recordId;

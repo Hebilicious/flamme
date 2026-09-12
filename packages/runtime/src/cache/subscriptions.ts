@@ -181,7 +181,7 @@ export class CacheSubscriptions {
       return;
     }
     console.error(
-      `[houdini-vue] ${failures.length} cache listener${failures.length === 1 ? '' : 's'} threw during a flush; every other listener was still notified.`,
+      `[flamme] ${failures.length} cache listener${failures.length === 1 ? '' : 's'} threw during a flush; every other listener was still notified.`,
       failures,
     );
   }

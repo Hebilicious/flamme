@@ -39,8 +39,8 @@ import {
   type GraphQLHttpError,
   type GraphQLResponseError,
   type GraphQLValue,
-  type HoudiniRuntimeError,
-  type HoudiniRuntimeErrorOptions,
+  type FlammeRuntimeError,
+  type FlammeRuntimeErrorOptions,
   type HttpError,
   type InMemoryStorage,
   type InputObject,
@@ -509,23 +509,23 @@ test('the lifecycle seam is a factory of QueryLifecycle (REQ-2.9)', () => {
  * 6. The error taxonomy (§12.1)
  * ----------------------------------------------------------------------------------------------- */
 
-test('every runtime error carries its HV code as a literal type', () => {
-  expectTypeOf<NetworkError['code']>().toEqualTypeOf<'HV3001'>();
-  expectTypeOf<HttpError['code']>().toEqualTypeOf<'HV3002'>();
-  expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
-  expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV3004'>();
-  expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
-  expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV4002'>();
-  expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
-  expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004'>();
-  expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'HV4005'>();
-  expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>();
-  expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'HV4007'>();
-  expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'HV4008'>();
-  // the family is catchable as one type, and the base code is the open `HV${number}` shape
-  expectTypeOf<HoudiniRuntimeError['code']>().toEqualTypeOf<`HV${number}`>();
-  expectTypeOf<NetworkError>().toExtend<HoudiniRuntimeError>();
-  expectTypeOf<HttpError>().toExtend<HoudiniRuntimeError>();
+test('every runtime error carries its FLM code as a literal type', () => {
+  expectTypeOf<NetworkError['code']>().toEqualTypeOf<'FLM3001'>();
+  expectTypeOf<HttpError['code']>().toEqualTypeOf<'FLM3002'>();
+  expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'FLM3003'>();
+  expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'FLM3004'>();
+  expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'FLM4001'>();
+  expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'FLM4002'>();
+  expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'FLM4003'>();
+  expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004'>();
+  expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'FLM4005'>();
+  expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>();
+  expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>();
+  expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'FLM4008'>();
+  // the family is catchable as one type, and the base code is the open `FLM${number}` shape
+  expectTypeOf<FlammeRuntimeError['code']>().toEqualTypeOf<`FLM${number}`>();
+  expectTypeOf<NetworkError>().toExtend<FlammeRuntimeError>();
+  expectTypeOf<HttpError>().toExtend<FlammeRuntimeError>();
 });
 
 test('the error fields have the declared types', () => {
@@ -539,25 +539,25 @@ test('the error fields have the declared types', () => {
   expectTypeOf<FrozenSnapshotError['recordId']>().toEqualTypeOf<RecordId>();
   expectTypeOf<SnapshotVersionMismatchError['found']>().toEqualTypeOf<number>();
   expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<1>();
-  expectTypeOf<NonNullable<HoudiniRuntimeError['hint']>>().toEqualTypeOf<string>();
+  expectTypeOf<NonNullable<FlammeRuntimeError['hint']>>().toEqualTypeOf<string>();
   expectTypeOf<NetworkError['cause']>().toEqualTypeOf<unknown>();
 });
 
 test('the error constructors take the message first, the code fields, then options', () => {
   expectTypeOf<ConstructorParameters<typeof HttpError>>().toEqualTypeOf<
-    [message: string, status: number, body: string, options?: HoudiniRuntimeErrorOptions | undefined]
+    [message: string, status: number, body: string, options?: FlammeRuntimeErrorOptions | undefined]
   >();
   expectTypeOf<ConstructorParameters<typeof MissingFragmentSpreadError>>().toEqualTypeOf<
-    [message: string, fragment: string, parent: RecordId, options?: HoudiniRuntimeErrorOptions | undefined]
+    [message: string, fragment: string, parent: RecordId, options?: FlammeRuntimeErrorOptions | undefined]
   >();
   expectTypeOf<ConstructorParameters<typeof SnapshotVersionMismatchError>>().toEqualTypeOf<
-    [message: string, found: number, options?: HoudiniRuntimeErrorOptions | undefined]
+    [message: string, found: number, options?: FlammeRuntimeErrorOptions | undefined]
   >();
   expectTypeOf<ConstructorParameters<typeof ClientDisposedError>>().toEqualTypeOf<
-    [message: string, options?: HoudiniRuntimeErrorOptions | undefined]
+    [message: string, options?: FlammeRuntimeErrorOptions | undefined]
   >();
   expectTypeOf<ConstructorParameters<typeof MaskedFieldReadError>>().toEqualTypeOf<
-    [message: string, field: string, recordId: RecordId, options?: HoudiniRuntimeErrorOptions | undefined]
+    [message: string, field: string, recordId: RecordId, options?: FlammeRuntimeErrorOptions | undefined]
   >();
 });
 

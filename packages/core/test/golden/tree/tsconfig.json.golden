@@ -2,10 +2,10 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "$houdini-vue": [
+      "$flamme": [
         "./index.ts"
       ],
-      "$houdini-vue/*": [
+      "$flamme/*": [
         "./*"
       ]
     },

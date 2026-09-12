@@ -11,10 +11,10 @@
  * same router instance in `main.ts`; without it the loader is ignored, which is why the page keeps
  * `useQuery` as its render source rather than the loader's own `data`.
  */
-import { QueryLoaderError, queryLoader } from '@houdini-vue/router';
-import type { DataLoaderPlugin } from '@houdini-vue/router';
-import type { Client } from '@houdini-vue/runtime';
-import { Info } from '$houdini-vue';
+import { QueryLoaderError, queryLoader } from '@flamme/router';
+import type { DataLoaderPlugin } from '@flamme/router';
+import type { Client } from '@flamme/runtime';
+import { Info } from '$flamme';
 import { createRouter, createWebHistory, type Router, type RouterHistory } from 'vue-router';
 
 import SpeciesPage from './pages/SpeciesPage.vue';

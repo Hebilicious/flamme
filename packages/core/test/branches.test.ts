@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { emitArtifact, emitManifest } from '../src/emit.js';
 import { extractProject, scanCode, unescapeTemplate, walkAst } from '../src/extract.js';
@@ -42,7 +42,7 @@ afterAll(async () => {
 
 async function compile(
   files: Readonly<Record<string, string>>,
-  extra: HoudiniVueConfig = {},
+  extra: FlammeConfig = {},
 ): Promise<Compiled> {
   const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
   open.push(fixture);
@@ -79,7 +79,7 @@ describe('extraction branches', () => {
   it('reads <script src> and <gql src> targets inside the project', async () => {
     const result = await compile({
       'src/Block.vue': `<script setup lang="ts" src="./Block.ts"></script>\n<gql src="./query.graphql" />\n<template><div /></template>\n`,
-      'src/Block.ts': "import { graphql } from '$houdini-vue'\nexport const q = graphql`query FromSrc { favorites { id } }`\n",
+      'src/Block.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query FromSrc { favorites { id } }`\n",
       'src/query.graphql': 'fragment FromGqlSrc on Species { name }',
     });
     const names = result.artifacts.map((artifact) => artifact.name);
@@ -89,7 +89,7 @@ describe('extraction branches', () => {
 
   it('follows a require() binding and the GraphQL<``> type signature', async () => {
     const result = await compile({
-      'src/Types.tsx': `const { graphql } = require('$houdini-vue')
+      'src/Types.tsx': `const { graphql } = require('$flamme')
 
 export interface Vars {
   query: GraphQL<\`query FromType { favorites { id } }\`>
@@ -106,14 +106,14 @@ export const doc = graphql\`query FromRequire { favorites { id } }\`
     const source = 'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }';
     const scanned = scanCode(source, '/a.tsx', 'a.tsx', 0, source, 'tsx');
     expect(scanned.candidates).toEqual([]);
-    expect(scanned.diagnostics.map((entry) => entry.code)).toEqual(['HV1022']);
+    expect(scanned.diagnostics.map((entry) => entry.code)).toEqual(['FLM1022']);
     expect(scanned.diagnostics[0]?.message).toContain('not a supported document surface');
   });
 
   it('counts several <gql> blocks and rejects malformed ones', async () => {
     const result = await compile({
       'src/Many.vue': `<script setup lang="ts">
-import { One, Two } from '$houdini-vue'
+import { One, Two } from '$flamme'
 </script>
 
 <gql name="One">
@@ -136,12 +136,12 @@ fragment Four on Species { id }
     const two = result.artifacts.find((artifact) => artifact.name === 'Two');
     expect(one?.document.blockIndex).toBe(0);
     expect(two?.document.blockIndex).toBe(1);
-    expect(codes(result.diagnostics)).toContain('HV1011');
+    expect(codes(result.diagnostics)).toContain('FLM1011');
   });
 
   it('reports non-static and malformed script surfaces', async () => {
     const result = await compile({
-      'src/Bad.ts': `import { graphql } from '$houdini-vue'
+      'src/Bad.ts': `import { graphql } from '$flamme'
 const id = 1
 export const a = graphql\`query A { species(id: \${id}) { id } }\`
 export const b = graphql('query B { favorites { id } }', 'extra')
@@ -151,7 +151,7 @@ export const c = graphql(variable)
       'src/Empty.vue': '<template><div /></template>\n',
     });
     expect(
-      codes(result.diagnostics).filter((code) => code === 'HV1011').length,
+      codes(result.diagnostics).filter((code) => code === 'FLM1011').length,
     ).toBeGreaterThanOrEqual(3);
   });
 
@@ -174,10 +174,10 @@ export const c = graphql(variable)
 
   it('turns an unparsable script block and an invalid SFC into diagnostics', async () => {
     const result = await compile({
-      'src/Broken.ts': 'import { graphql } from "$houdini-vue"\nexport const x = graphql`query X {`\n',
+      'src/Broken.ts': 'import { graphql } from "$flamme"\nexport const x = graphql`query X {`\n',
       'src/Invalid.vue': '<gql>\n',
     });
-    expect(codes(result.diagnostics).filter((code) => code === 'HV1011').length).toBeGreaterThan(0);
+    expect(codes(result.diagnostics).filter((code) => code === 'FLM1011').length).toBeGreaterThan(0);
   });
 
   it('walks an AST structurally', () => {
@@ -240,8 +240,8 @@ describe('validation branches', () => {
 }`,
       'src/B.gql': 'query B { species(id: 1) { name @loading(count: nope) } }',
     });
-    expect(codes(result.diagnostics)).toContain('HV1007');
-    expect(codes(result.diagnostics)).toContain('HV1011');
+    expect(codes(result.diagnostics)).toContain('FLM1007');
+    expect(codes(result.diagnostics)).toContain('FLM1011');
   });
 
   it('reports @cache misuse, reserved directives on spreads and duplicate operations', async () => {
@@ -253,8 +253,8 @@ describe('validation branches', () => {
       'src/E.gql': 'query E { favorites { id ...C @when } }',
     });
     const found = codes(result.diagnostics);
-    expect(found).toContain('HV1004');
-    expect(found).toContain('HV1008');
+    expect(found).toContain('FLM1004');
+    expect(found).toContain('FLM1008');
     expect(result.artifacts.find((artifact) => artifact.name === 'A')?.policy).toBe('CacheOnly');
     expect(result.artifacts.find((artifact) => artifact.name === 'B')?.kind).toBe('mutation');
   });
@@ -305,8 +305,8 @@ describe('validation branches', () => {
       'src/use.ts': "import X from '../outside.gql'\nexport default X\n",
     });
     const found = codes(result.diagnostics);
-    expect(found).toContain('HV1017');
-    expect(found.filter((code) => code === 'HV1006').length).toBeLessThanOrEqual(2);
+    expect(found).toContain('FLM1017');
+    expect(found.filter((code) => code === 'FLM1006').length).toBeLessThanOrEqual(2);
   });
 });
 
@@ -319,7 +319,7 @@ describe('IR and emitter branches', () => {
     });
     const query = result.artifacts.find((artifact) => artifact.name === 'A');
     expect(JSON.stringify(query?.selection)).toContain('"filters"');
-    expect(codes(result.diagnostics)).toContain('HV1008');
+    expect(codes(result.diagnostics)).toContain('FLM1008');
     const cascade = result.artifacts.find((artifact) => artifact.name === 'C');
     expect(cascade?.enableLoadingState).toBe('local');
     expect(result.sources.get('C') ?? '').toContain('LoadingType');

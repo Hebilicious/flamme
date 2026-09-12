@@ -8,8 +8,8 @@
  */
 import { computed, defineComponent, h, type ComputedRef } from 'vue';
 
-import { isLoaded, useQuery } from '@houdini-vue/vue';
-import { Favorites, Info } from '$houdini-vue';
+import { isLoaded, useQuery } from '@flamme/vue';
+import { Favorites, Info } from '$flamme';
 
 import FavoritePreview from '../../src/components/FavoritePreview.vue';
 import MoveBrowser from '../../src/components/MoveBrowser.vue';

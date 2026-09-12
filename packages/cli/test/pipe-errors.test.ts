@@ -90,7 +90,7 @@ describe('broken output pipes', () => {
 
       expect(stderr).not.toContain('EPIPE');
       expect(code).toBe(0);
-      expect(await project.exists('.houdini-vue/artifacts/Info.ts')).toBe(true);
+      expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
     },
   );
 });

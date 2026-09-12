@@ -3,10 +3,10 @@
  *
  * The runtime never assumes a DOM and never imports `graphql`: a `TransportRequest` is a document
  * string plus variables, so this module is the only place that knows how to turn one into an HTTP
- * call. Every failure it maps to the §12.1 taxonomy: a non-2xx response is `HttpError` (HV3002) and
+ * call. Every failure it maps to the §12.1 taxonomy: a non-2xx response is `HttpError` (FLM3002) and
  * a 2xx body that is not JSON, or an `errors`-only body with no `data` key, is `GraphQLHttpError`
- * (HV3003). A transport rejection with no response (a socket failure) is left to the client, which
- * wraps it in `NetworkError` (HV3001).
+ * (FLM3003). A transport rejection with no response (a socket failure) is left to the client, which
+ * wraps it in `NetworkError` (FLM3001).
  */
 import type {
   GraphQLResponseError,

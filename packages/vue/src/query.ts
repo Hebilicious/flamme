@@ -32,9 +32,9 @@ import {
   type PageInfo,
   type QueryResult,
   type Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
-import { useHoudini } from './client.js';
+import { useFlamme } from './client.js';
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
@@ -108,7 +108,7 @@ export function useQuery<A extends Artifact<'query'>>(
 ): QueryHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useHoudini();
+  const client = useFlamme();
   const fetchOnMount = options?.fetchOnMount ?? true;
   const keepPreviousData = options?.keepPreviousData ?? true;
   const resolvedVariables = readVariables(variables);

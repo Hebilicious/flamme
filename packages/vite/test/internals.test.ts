@@ -6,7 +6,7 @@
 
 import { join } from 'node:path';
 
-import { analyzeVueSfc } from '@houdini-vue/core';
+import { analyzeVueSfc } from '@flamme/core';
 import { describe, expect, it } from 'vitest';
 
 import { asVizeNativeApi, readVizeVersion } from '../src/analyzer.js';
@@ -56,7 +56,7 @@ describe('scan primitives', () => {
 
 describe('config path helpers', () => {
   it('resolves the runtime directory against the root', () => {
-    expect(defaultRuntimeDir('/app', {})).toBe(join('/app', '.houdini-vue'));
+    expect(defaultRuntimeDir('/app', {})).toBe(join('/app', '.flamme'));
     expect(defaultRuntimeDir('/app', { config: { runtimeDir: 'generated' } })).toBe(
       join('/app', 'generated'),
     );
@@ -75,7 +75,7 @@ describe('config path helpers', () => {
   it('builds a clear missing-config error for any cause', () => {
     expect(missingConfigError('/app', new Error('boom')).message).toContain('boom');
     expect(missingConfigError('/app', 'plain string').message).toContain('plain string');
-    expect(missingConfigError('/app', new Error('boom')).code).toBe('HV2004');
+    expect(missingConfigError('/app', new Error('boom')).code).toBe('FLM2004');
   });
 
   it('falls back to the default include globs without a config', () => {
@@ -87,7 +87,7 @@ describe('collectGqlBlocks', () => {
   it('skips unreadable files, failing analyzers and files without a block', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Plain.vue', content: '<script setup>const a = 1</script>\n' },
       { path: 'src/WithGql.vue', content: '<script setup>const a = 1</script>\n<gql>query Info { species(id: 1) { id } }</gql>\n' },
       {
@@ -159,7 +159,7 @@ describe('artifact indexes', () => {
   it('reads what a manifest has and defaults what it lacks', async () => {
     const project = await createTempProject([
       {
-        path: '.houdini-vue/manifest.json',
+        path: '.flamme/manifest.json',
         content: JSON.stringify({
           documents: [
             { name: 'Bare' },
@@ -170,7 +170,7 @@ describe('artifact indexes', () => {
       },
     ]);
     try {
-      const index = await indexFromManifest(project.dir, join(project.dir, '.houdini-vue'));
+      const index = await indexFromManifest(project.dir, join(project.dir, '.flamme'));
 
       expect(index.byName('Bare')?.artifactFile).toBe('artifacts/Bare.ts');
       expect(index.byName('Bare')?.source).toBeUndefined();
@@ -184,8 +184,8 @@ describe('artifact indexes', () => {
 
 describe('small utilities', () => {
   it('rejects a block virtual id without a numeric index', () => {
-    expect(parseBlockVirtualId('\0houdini-vue:block:/app/src/App.vue')).toBeUndefined();
-    expect(parseBlockVirtualId('\0houdini-vue:block:/app/src/App.vue&index=x')).toBeUndefined();
+    expect(parseBlockVirtualId('\0flamme:block:/app/src/App.vue')).toBeUndefined();
+    expect(parseBlockVirtualId('\0flamme:block:/app/src/App.vue&index=x')).toBeUndefined();
   });
 
   it('keeps the cause of a VizeSeamError', () => {
@@ -193,7 +193,7 @@ describe('small utilities', () => {
     const error = new VizeSeamError('outer', { cause });
 
     expect(error.cause).toBe(cause);
-    expect(error.code).toBe('HV2004');
+    expect(error.code).toBe('FLM2004');
   });
 
   it('reads the installed Vize version and survives a failed lookup', async () => {
@@ -214,10 +214,10 @@ describe('small utilities', () => {
   it('classifies a .gql file outside include by its content', async () => {
     const runner = createHmrRunner({
       projectDir: '/app',
-      runtimeDir: '/app/.houdini-vue',
+      runtimeDir: '/app/.flamme',
       include: ['src/**/*.gql'],
       regenerate: async () => [],
-      readFile: async (file) => (file === '/app/other/x.gql' ? "import '$houdini-vue'\n" : undefined),
+      readFile: async (file) => (file === '/app/other/x.gql' ? "import '$flamme'\n" : undefined),
       isKnownDocumentFile: () => false,
       isOwnWrite: () => false,
       onDelete: () => undefined,

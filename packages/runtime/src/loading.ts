@@ -2,7 +2,7 @@
  * The `Pending` sentinel, the loading-frame marker and the two predicates (§8.7, D3).
  *
  * This is the whole framework-agnostic half of the loading state: `cache.read({ loading: true })`
- * builds frames with these primitives, and `@houdini-vue/vue` re-exports the predicates for
+ * builds frames with these primitives, and `@flamme/vue` re-exports the predicates for
  * template use. Nothing here imports `vue`.
  */
 
@@ -51,7 +51,7 @@ export type LoadedBranchOf<T> = Exclude<T, { readonly ' $loadingFrame': true }>;
  * in one bundle agreeing on the marker identity. It is written by the cache's loading read and read
  * only by `isPending`/`isLoaded`; the generated type-level twin is `' $loadingFrame'` (§3.2).
  */
-export const LOADING_FRAME: unique symbol = Symbol.for('houdini-vue.loadingFrame');
+export const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');
 
 /**
  * Marks `frame` as a loading frame and returns it. The frame must be marked *before* it is frozen

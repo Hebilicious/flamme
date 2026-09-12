@@ -504,7 +504,7 @@ function buildSelection(
       }
       // The spread's fields are inlined into this selection; masking is a
       // read-time concern expressed by the `visible` flag (D3, §3.5). A cycle is
-      // HV1006 and never reaches here for a valid project, but the reference
+      // FLM1006 and never reaches here for a valid project, but the reference
       // stays in `fragments` rather than recursing forever.
       if (context.inlining?.includes(fragment.name) !== true) {
         inlineFragment(

@@ -45,7 +45,7 @@ export const FIXTURE_QUERY = 'query Info { species(id: 1) { id name } }\n';
 /** Files written into a fresh fixture unless the test overrides them. */
 export const DEFAULT_FIXTURE_FILES: Readonly<Record<string, string>> = {
   'server/schema.graphql': FIXTURE_SCHEMA,
-  'houdini-vue.config.ts': FIXTURE_CONFIG,
+  'flamme.config.ts': FIXTURE_CONFIG,
   'src/Info.gql': FIXTURE_QUERY,
 };
 
@@ -60,7 +60,7 @@ export const CORE_ROOT = fileURLToPath(new URL('../../core', import.meta.url));
 
 /**
  * True when core has been built. A temp project can only import the config file
- * `init` writes (which imports `@houdini-vue/core`) once core's `dist` exists.
+ * `init` writes (which imports `@flamme/core`) once core's `dist` exists.
  */
 export function coreIsBuilt(): boolean {
   return existsSync(join(CORE_ROOT, 'dist', 'index.js'));
@@ -91,7 +91,7 @@ export interface CliFixture {
   tree(relativeDirectory?: string): Promise<string[]>;
   /** Every file below `relativeDirectory` with its exact bytes. */
   snapshot(relativeDirectory?: string): Promise<Record<string, string>>;
-  /** Makes `@houdini-vue/core` resolvable inside the fixture, as a real install would. */
+  /** Makes `@flamme/core` resolvable inside the fixture, as a real install would. */
   linkCore(): Promise<void>;
   /** Forgets the output recorded so far. */
   clear(): void;
@@ -117,7 +117,7 @@ async function walk(root: string, directory: string): Promise<string[]> {
 
 /** Creates a temp project with the default fixture files plus `overrides`. */
 export async function createFixture(overrides: FixtureOverrides = {}): Promise<CliFixture> {
-  const root = await mkdtemp(join(tmpdir(), 'houdini-vue-cli-'));
+  const root = await mkdtemp(join(tmpdir(), 'flamme-cli-'));
   const out: string[] = [];
   const err: string[] = [];
 
@@ -162,8 +162,8 @@ export async function createFixture(overrides: FixtureOverrides = {}): Promise<C
       return Object.fromEntries(contents);
     },
     linkCore: async () => {
-      await mkdir(join(root, 'node_modules/@houdini-vue'), { recursive: true });
-      await symlink(CORE_ROOT, join(root, 'node_modules/@houdini-vue/core'), 'dir');
+      await mkdir(join(root, 'node_modules/@flamme'), { recursive: true });
+      await symlink(CORE_ROOT, join(root, 'node_modules/@flamme/core'), 'dir');
     },
     clear: () => {
       out.length = 0;

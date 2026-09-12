@@ -1,5 +1,5 @@
 /**
- * `@houdini-vue/router`'s vue-router data-loader adapter. **The only file in this package that
+ * `@flamme/router`'s vue-router data-loader adapter. **The only file in this package that
  * imports `vue-router/experimental`** (D9, §2.2 rule 5).
  *
  * Level 1 integration (`research/router-loaders-and-rstore.md` A.9): we wrap `defineBasicLoader`,
@@ -26,7 +26,7 @@ import {
   isCacheMiss,
   marshalInputs,
   stableStringify,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 import type {
   Artifact,
   ArtifactData,
@@ -37,7 +37,7 @@ import type {
   QueryOptions,
   QueryResult,
   Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
 import { createCacheView } from './view.js';
 

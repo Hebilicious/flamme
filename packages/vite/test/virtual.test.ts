@@ -91,7 +91,7 @@ describe('block module ids', () => {
 
   it('does not confuse the manifest id with a block id', () => {
     expect(parseBlockVirtualId(MANIFEST_RESOLVED_ID)).toBeUndefined();
-    expect(MANIFEST_VIRTUAL_ID).toBe('virtual:houdini-vue/manifest');
+    expect(MANIFEST_VIRTUAL_ID).toBe('virtual:flamme/manifest');
     expect(MANIFEST_RESOLVED_ID.startsWith('\0')).toBe(true);
   });
 });
@@ -111,7 +111,7 @@ describe('vizeCompiledFile', () => {
     expect(vizeCompiledFile('/app/src/App.vue')).toBeUndefined();
     expect(vizeCompiledFile('/app/src/tool.vue.ts')).toBeUndefined();
     expect(vizeCompiledFile('/app/src/App.vue?vue&type=script')).toBeUndefined();
-    expect(vizeCompiledFile(`\0houdini-vue:block:/app/src/App.vue&index=0`)).toBeUndefined();
+    expect(vizeCompiledFile(`\0flamme:block:/app/src/App.vue&index=0`)).toBeUndefined();
     expect(vizeCompiledFile('/app/src/App.vue?vue&type=gql&index=0')).toBeUndefined();
   });
 });

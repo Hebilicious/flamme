@@ -21,7 +21,7 @@ describe('glob matching', () => {
     expect(matchesGlob('src/**/*.{graphql,gql}', 'src/routes/+page.gql')).toBe(true);
     expect(matchesGlob('**/node_modules/**', 'node_modules/x.js')).toBe(true);
     expect(matchesGlob('**/*.d.ts', 'a/b/c.d.ts')).toBe(true);
-    expect(matchesGlob('.houdini-vue/**', '.houdini-vue/artifacts/Info.ts')).toBe(true);
+    expect(matchesGlob('.flamme/**', '.flamme/artifacts/Info.ts')).toBe(true);
     expect(matchesGlob('src/a?.gql', 'src/ab.gql')).toBe(true);
     expect(matchesGlob('src/a?.gql', 'src/a/b.gql')).toBe(false);
   });
@@ -43,16 +43,16 @@ describe('walkFiles', () => {
   let root = '';
 
   beforeAll(async () => {
-    root = await mkdtemp(join(tmpdir(), 'houdini-vue-glob-'));
+    root = await mkdtemp(join(tmpdir(), 'flamme-glob-'));
     await mkdir(join(root, 'src/routes'), { recursive: true });
     await mkdir(join(root, 'node_modules/pkg'), { recursive: true });
-    await mkdir(join(root, '.houdini-vue/artifacts'), { recursive: true });
+    await mkdir(join(root, '.flamme/artifacts'), { recursive: true });
     await writeFile(join(root, 'src/App.vue'), '<template />');
     await writeFile(join(root, 'src/routes/+page.gql'), 'query Info { species { id } }');
     await writeFile(join(root, 'src/types.d.ts'), 'declare const x: number');
     await writeFile(join(root, 'README.md'), '# no');
     await writeFile(join(root, 'node_modules/pkg/index.ts'), 'export {}');
-    await writeFile(join(root, '.houdini-vue/artifacts/Info.ts'), 'export default {}');
+    await writeFile(join(root, '.flamme/artifacts/Info.ts'), 'export default {}');
   });
 
   afterAll(async () => {
@@ -63,7 +63,7 @@ describe('walkFiles', () => {
     const files = await walkFiles(
       root,
       ['src/**/*.{vue,ts,tsx,graphql,gql}'],
-      ['**/*.d.ts', '**/node_modules/**', '.houdini-vue/**'],
+      ['**/*.d.ts', '**/node_modules/**', '.flamme/**'],
     );
     expect(files.map((file) => file.relative)).toEqual(['src/App.vue', 'src/routes/+page.gql']);
     expect(files[0]?.absolute).toBe(join(root, 'src/App.vue'));
@@ -76,11 +76,11 @@ describe('walkFiles', () => {
       ['**/*'],
       [],
       diagnostics,
-      'houdini-vue.config.ts',
+      'flamme.config.ts',
     );
     expect(files).toEqual([]);
     expect(diagnostics).toHaveLength(1);
-    expect(diagnostics?.[0]?.code).toBe('HV2001');
+    expect(diagnostics?.[0]?.code).toBe('FLM2001');
   });
 
   it('ignores dot directories and node_modules even when included', async () => {

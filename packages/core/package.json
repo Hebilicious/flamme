@@ -1,5 +1,5 @@
 {
-  "name": "@houdini-vue/core",
+  "name": "@flamme/core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -22,7 +22,7 @@
   ],
   "dependencies": {
     "@babel/parser": "7.29.8",
-    "@houdini-vue/runtime": "workspace:*",
+    "@flamme/runtime": "workspace:*",
     "@vue/compiler-sfc": "3.5.42",
     "graphql": "16.14.2"
   },

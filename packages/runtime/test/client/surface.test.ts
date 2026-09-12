@@ -120,7 +120,7 @@ describe('the fragment store path (§5.2 fragmentPlugin)', () => {
     expect(sprites?.['front']).toBe('new.png');
   });
 
-  it('warns and installs nothing for a fragment store with no reference (HV4002)', async () => {
+  it('warns and installs nothing for a fragment store with no reference (FLM4002)', async () => {
     const { client } = subject();
     const warnings: string[] = [];
     const original = console.warn;
@@ -132,7 +132,7 @@ describe('the fragment store path (§5.2 fragmentPlugin)', () => {
       fragment.subscribe(() => {});
       await flush();
       expect(client.cache.subscriptions.size).toBe(0);
-      expect(warnings.join('\n')).toContain('HV4002');
+      expect(warnings.join('\n')).toContain('FLM4002');
     } finally {
       console.warn = original;
     }
@@ -347,7 +347,7 @@ describe('the client surface', () => {
       const malformed = { parent: SPECIES_1 } as unknown as FragmentReference;
       const result = client.readFragment(spriteInfoArtifact(), malformed);
       expect(result.data).toBeNull();
-      expect(warnings.join('\n')).toContain('HV4002');
+      expect(warnings.join('\n')).toContain('FLM4002');
     } finally {
       console.warn = original;
     }

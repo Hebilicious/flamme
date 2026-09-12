@@ -117,9 +117,9 @@ describe('computeID (§6.3)', () => {
     );
   });
 
-  it('raises MissingRecordError (HV4001) when a configured key field has no value', () => {
+  it('raises MissingRecordError (FLM4001) when a configured key field has no value', () => {
     const error = thrownBy(() => computeID(CONFIG, 'Species', { id: undefined }), MissingRecordError);
-    expect(error.code).toBe('HV4001');
+    expect(error.code).toBe('FLM4001');
     expect(error.type).toBe('Species');
   });
 

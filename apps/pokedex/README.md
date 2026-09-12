@@ -1,6 +1,6 @@
 # Pokédex — the Houdini example, ported to Vue
 
-The acceptance app for `@houdini-vue`: Houdini's Pokédex example
+The acceptance app for `@flamme`: Houdini's Pokédex example
 (`HoudiniGraphql/intro`, branches `svelte-final` / `react-final`) rebuilt with this
 library. One route (`/[[id]]`, the optional id defaulting to `1`), the same three
 operations (`Info`, `Favorites`, `ToggleFavorite`), the same fragment graph
@@ -11,7 +11,7 @@ operations (`Info`, `Favorites`, `ToggleFavorite`), the same fragment graph
 
 ```bash
 pnpm install                       # workspace root
-moon run pokedex:codegen           # writes apps/pokedex/.houdini-vue (gitignored)
+moon run pokedex:codegen           # writes apps/pokedex/.flamme (gitignored)
 moon run pokedex:dev               # or: cd apps/pokedex && pnpm dev
 ```
 
@@ -22,7 +22,7 @@ Useful tasks (all runnable from the repository root):
 
 | Task | What it does |
 |---|---|
-| `moon run pokedex:codegen` | `houdini-vue generate`; writes `.houdini-vue/**` |
+| `moon run pokedex:codegen` | `flamme generate`; writes `.flamme/**` |
 | `moon run pokedex:typecheck` | `vue-tsc -p tsconfig.json` + the fixture's `tsc -p server/tsconfig.json` (depends on `codegen`) |
 | `moon run pokedex:test` | the app suite (jsdom) and the fixture suite (node) with coverage |
 | `moon run pokedex:build` | `vite build` → `dist/` (depends on `codegen` and `typecheck`) |
@@ -37,7 +37,7 @@ Useful tasks (all runnable from the repository root):
 |---|---|
 | `.gql` file imported by a component | `src/documents/Favorites.gql` → `src/components/FavoritesContainer.vue` |
 | `graphql()` tagged template | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `ToggleFavorite` mutation in `SpeciesPage.vue` |
-| SFC gql block | the `Info` query in `src/pages/SpeciesPage.vue` (typed access through the explicit `import { Info } from '$houdini-vue'`, spec §9.3) |
+| SFC gql block | the `Info` query in `src/pages/SpeciesPage.vue` (typed access through the explicit `import { Info } from '$flamme'`, spec §9.3) |
 
 `Info` writes `moves(first: 1) @paginate(mode: SinglePage)` and lets the compiler bind the cursor
 arguments: the wire document declares `$first: Int = 1, $after: String, $last: Int, $before: String`
@@ -58,10 +58,10 @@ the page's read share one wire request, and an aborted navigation aborts the req
 ## Layout
 
 ```
-houdini-vue.config.ts     schemaPath server/schema.graphql, include src/**/*.{vue,ts,gql},
+flamme.config.ts     schemaPath server/schema.graphql, include src/**/*.{vue,ts,gql},
                           types.SpeciesMove.keys (the example's verified no-op)
-vite.config.ts            houdiniVue() + @vitejs/plugin-vue + the fixture API
-vite.config.vize.ts       houdiniVue() + vize() + the fixture API
+vite.config.ts            flamme() + @vitejs/plugin-vue + the fixture API
+vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
 vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
 src/client.ts             createTransport('/graphql') + createAppClient()
@@ -79,10 +79,10 @@ test/                     component, page and integration specs (mock transport,
 
 `vite.config.vize.ts` compiles the same app with `vize()` instead of `@vitejs/plugin-vue`
 (`moon run pokedex:build-vize`, `pnpm dev:vize`). Vize's plugin is also `enforce: 'pre'` and resolves
-every `.vue` request to its own compiled module `<abs>.vue.ts?vue&vize`, so `houdiniVue()`'s primary
+every `.vue` request to its own compiled module `<abs>.vue.ts?vue&vize`, so `flamme()`'s primary
 SFC rewrite never sees the file. Its transform instead recognises that id (`vizeCompiledFile`),
 rewrites the `graphql()` tags and `.gql` imports that survive in the compiled module, appends the
-artifact import each `<gql>` block needs, and throws `HV2004` if any `graphql()` document is still
+artifact import each `<gql>` block needs, and throws `FLM2004` if any `graphql()` document is still
 uncompiled. The bundle runs: `vite preview --config vite.config.vize.ts` serves `dist-vize/` with the
 same fixture API mounted. `FavoritesContainer`'s `Array.isArray` guard is still required: a bare list
 loading frame is a `LoadingType`, not an array.

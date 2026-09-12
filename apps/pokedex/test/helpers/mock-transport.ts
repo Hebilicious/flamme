@@ -2,7 +2,7 @@
  * A recording mock transport for the app's component and page tests. It answers the three operations
  * the app issues with fixture data, so no test touches the network (D10, spec §13.5).
  */
-import type { TransportFn, TransportRequest, TransportResponse } from '@houdini-vue/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
 
 /** One move of a fixture species. */
 export interface MoveFixture {

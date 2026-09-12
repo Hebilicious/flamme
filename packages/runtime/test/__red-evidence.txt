@@ -1,14 +1,14 @@
 RED capture — REQ-1.3 (tests written first, placeholder module implementations).
 Command: moon run runtime:test   (packages/runtime, branch slice/contracts)
 Placeholders at this point: src/loading.ts, src/mask.ts, src/errors.ts carried shapes
-only (no sentinel, no frame marker, no key spelling, no HV codes), so every failure below
+only (no sentinel, no frame marker, no key spelling, no FLM codes), so every failure below
 is an assertion or a type-predicate failure, not a missing-module error.
 
 ▮▮▮▮ runtime:test (07bffe48)
 Testing types with tsc and vue-tsc is an experimental feature.
 Breaking changes might not follow SemVer, please pin Vitest's version when using it.
 
- RUN  v5.0.0 /home/heb/GitHub/houdini-vue
+ RUN  v5.0.0 /home/heb/GitHub/flamme
       Coverage enabled with v8
 
  ✓ |runtime| packages/runtime/test/exports.test.ts (2 tests) 12ms
@@ -35,7 +35,7 @@ Breaking changes might not follow SemVer, please pin Vitest's version when using
      × MaskedFieldReadError carries its name, code and message 1ms
      × FrozenSnapshotError carries its name, code and message 2ms
      ✓ uses each code exactly once 1ms
-     × is catchable as HoudiniRuntimeError 3ms
+     × is catchable as FlammeRuntimeError 3ms
      ✓ is catchable by class 1ms
    ✓ error fields (9)
      ✓ HttpError carries status and the raw body 1ms
@@ -88,7 +88,7 @@ Breaking changes might not follow SemVer, please pin Vitest's version when using
    ✓ the list and mutation-payload metadata are part of the artifact surface
    ✓ the transport seam and the client config are the declared shapes
    ✓ the lifecycle seam is a factory of QueryLifecycle (REQ-2.9)
-   × every runtime error carries its HV code as a literal type
+   × every runtime error carries its FLM code as a literal type
    × the error fields have the declared types
    × the error constructors take the message first, the code fields, then options
 
@@ -102,7 +102,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -118,7 +118,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -134,7 +134,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -150,7 +150,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -166,7 +166,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -182,7 +182,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -198,7 +198,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -214,7 +214,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -230,7 +230,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -246,7 +246,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -262,7 +262,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -278,7 +278,7 @@ Received: "Error"
 
  ❯ packages/runtime/test/errors.test.ts:81:24
      79|     expect(error).toBeInstanceOf(Error);
-     80|     expect(error).toBeInstanceOf(HoudiniRuntimeError);
+     80|     expect(error).toBeInstanceOf(FlammeRuntimeError);
      81|     expect(error.name).toBe(name);
        |                        ^
      82|     expect(error.code).toBe(code);
@@ -286,16 +286,16 @@ Received: "Error"
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/59]⎯
 
- FAIL  |runtime| packages/runtime/test/errors.test.ts > the runtime error taxonomy (§12.1) > is catchable as HoudiniRuntimeError
-AssertionError: expected 'HV0000' to be 'HV4001' // Object.is equality
+ FAIL  |runtime| packages/runtime/test/errors.test.ts > the runtime error taxonomy (§12.1) > is catchable as FlammeRuntimeError
+AssertionError: expected 'FLM0000' to be 'FLM4001' // Object.is equality
 
-Expected: "HV4001"
-Received: "HV0000"
+Expected: "FLM4001"
+Received: "FLM0000"
 
  ❯ packages/runtime/test/errors.test.ts:97:51
      95|     } catch (error) {
-     96|       expect(error).toBeInstanceOf(HoudiniRuntimeError);
-     97|       expect((error as HoudiniRuntimeError).code).toBe('HV4001');
+     96|       expect(error).toBeInstanceOf(FlammeRuntimeError);
+     97|       expect((error as FlammeRuntimeError).code).toBe('FLM4001');
        |                                                   ^
      98|     }
      99|   });
@@ -662,147 +662,147 @@ TypeCheckError: Type '"CacheOrNetwork"' does not satisfy the constraint '"Expect
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[36/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV3001"' does not satisfy the constraint '`Expected literal string HV3001, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM3001"' does not satisfy the constraint '`Expected literal string FLM3001, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:455:54
     453|
-    454| test('every runtime error carries its HV code as a literal type', () =…
-    455|   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'HV3001'>();
+    454| test('every runtime error carries its FLM code as a literal type', () =…
+    455|   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'FLM3001'>();
        |                                                      ^
-    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'HV3002'>();
-    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
+    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'FLM3002'>();
+    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'FLM3003'>();
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[37/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV3002"' does not satisfy the constraint '`Expected literal string HV3002, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM3002"' does not satisfy the constraint '`Expected literal string FLM3002, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:456:51
-    454| test('every runtime error carries its HV code as a literal type', () =…
-    455|   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'HV3001'>();
-    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'HV3002'>();
+    454| test('every runtime error carries its FLM code as a literal type', () =…
+    455|   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'FLM3001'>();
+    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'FLM3002'>();
        |                                                   ^
-    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
-    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV…
+    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'FLM3003'>();
+    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'FLM…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[38/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV3003"' does not satisfy the constraint '`Expected literal string HV3003, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM3003"' does not satisfy the constraint '`Expected literal string FLM3003, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:457:58
-    455|   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'HV3001'>();
-    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'HV3002'>();
-    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
+    455|   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'FLM3001'>();
+    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'FLM3002'>();
+    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'FLM3003'>();
        |                                                          ^
-    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV…
-    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
+    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'FLM…
+    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'FLM4001'>();
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV3004"' does not satisfy the constraint '`Expected literal string HV3004, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM3004"' does not satisfy the constraint '`Expected literal string FLM3004, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:458:68
-    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'HV3002'>();
-    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
-    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV…
+    456|   expectTypeOf<HttpError['code']>().toEqualTypeOf<'FLM3002'>();
+    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'FLM3003'>();
+    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'FLM…
        |                                                                    ^
-    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
-    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV…
+    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'FLM4001'>();
+    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'FLM…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[40/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4001"' does not satisfy the constraint '`Expected literal string HV4001, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4001"' does not satisfy the constraint '`Expected literal string FLM4001, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:459:60
-    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
-    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV…
-    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
+    457|   expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'FLM3003'>();
+    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'FLM…
+    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'FLM4001'>();
        |                                                            ^
-    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV…
-    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
+    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'FLM…
+    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'FLM4003'>();
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[41/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4002"' does not satisfy the constraint '`Expected literal string HV4002, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4002"' does not satisfy the constraint '`Expected literal string FLM4002, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:460:68
-    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV…
-    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
-    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV…
+    458|   expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'FLM…
+    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'FLM4001'>();
+    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'FLM…
        |                                                                    ^
-    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
-    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004…
+    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'FLM4003'>();
+    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[42/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4003"' does not satisfy the constraint '`Expected literal string HV4003, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4003"' does not satisfy the constraint '`Expected literal string FLM4003, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:461:58
-    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
-    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV…
-    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
+    459|   expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'FLM4001'>();
+    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'FLM…
+    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'FLM4003'>();
        |                                                          ^
-    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004…
+    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004…
     463|   expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[43/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4004"' does not satisfy the constraint '`Expected literal string HV4004, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4004"' does not satisfy the constraint '`Expected literal string FLM4004, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:462:64
-    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV…
-    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
-    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004…
+    460|   expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'FLM…
+    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'FLM4003'>();
+    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004…
        |                                                                ^
     463|   expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'…
-    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>(…
+    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>(…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[44/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4005"' does not satisfy the constraint '`Expected literal string HV4005, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4005"' does not satisfy the constraint '`Expected literal string FLM4005, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:463:70
-    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
-    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004…
+    461|   expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'FLM4003'>();
+    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004…
     463|   expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'…
        |                                                                      ^
-    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>(…
-    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'HV4007'>…
+    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>(…
+    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[45/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4006"' does not satisfy the constraint '`Expected literal string HV4006, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4006"' does not satisfy the constraint '`Expected literal string FLM4006, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:464:61
-    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004…
+    462|   expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'FLM4004…
     463|   expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'…
-    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>(…
+    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>(…
        |                                                             ^
-    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'HV4007'>…
-    466|   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'HV4008'>(…
+    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>…
+    466|   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'FLM4008'>(…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[46/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4007"' does not satisfy the constraint '`Expected literal string HV4007, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4007"' does not satisfy the constraint '`Expected literal string FLM4007, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:465:62
     463|   expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'…
-    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>(…
-    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'HV4007'>…
+    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>(…
+    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>…
        |                                                              ^
-    466|   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'HV4008'>(…
+    466|   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'FLM4008'>(…
     467|   // the family is catchable as one type, and the base code is the ope…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[47/59]⎯
 
- FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its HV code as a literal type
-TypeCheckError: Type '"HV4008"' does not satisfy the constraint '`Expected literal string HV4008, Actual literal string HV${number}`'.
+ FAIL  |runtime| packages/runtime/test/types.test-d.ts:454 > every runtime error carries its FLM code as a literal type
+TypeCheckError: Type '"FLM4008"' does not satisfy the constraint '`Expected literal string FLM4008, Actual literal string FLM${number}`'.
  ❯ packages/runtime/test/types.test-d.ts:466:61
-    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>(…
-    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'HV4007'>…
-    466|   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'HV4008'>(…
+    464|   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>(…
+    465|   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>…
+    466|   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'FLM4008'>(…
        |                                                             ^
     467|   // the family is catchable as one type, and the base code is the ope…
-    468|   expectTypeOf<HoudiniRuntimeError['code']>().toEqualTypeOf<`HV${numbe…
+    468|   expectTypeOf<FlammeRuntimeError['code']>().toEqualTypeOf<`FLM${numbe…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[48/59]⎯
 
@@ -810,7 +810,7 @@ TypeCheckError: Type '"HV4008"' does not satisfy the constraint '`Expected liter
 TypeCheckError: This expression is not callable. Type 'ExpectUnknown<{}>' has no call signatures.
  ❯ packages/runtime/test/types.test-d.ts:485:54
     483|   expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualType…
-    484|   expectTypeOf<NonNullable<HoudiniRuntimeError['hint']>>().toEqualType…
+    484|   expectTypeOf<NonNullable<FlammeRuntimeError['hint']>>().toEqualType…
     485|   expectTypeOf<NonNullable<NetworkError['cause']>>().toBeUnknown();
        |                                                      ^
     486| });
@@ -826,17 +826,17 @@ TypeCheckError: Type 'typeof HttpError' does not satisfy the constraint '(...arg
     488| test('the error constructors take the message first, the code fields, …
     489|   expectTypeOf<Parameters<typeof HttpError>>().toEqualTypeOf<
        |                           ^
-    490|     [message: string, status: number, body: string, options?: HoudiniR…
+    490|     [message: string, status: number, body: string, options?: FlammeR…
     491|   >();
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[50/59]⎯
 
  FAIL  |runtime| packages/runtime/test/types.test-d.ts:488 > the error constructors take the message first, the code fields, then options
-TypeCheckError: Type '[message string, status number, body string, options? HoudiniRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
+TypeCheckError: Type '[message string, status number, body string, options? FlammeRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
  ❯ packages/runtime/test/types.test-d.ts:490:5
     488| test('the error constructors take the message first, the code fields, …
     489|   expectTypeOf<Parameters<typeof HttpError>>().toEqualTypeOf<
-    490|     [message: string, status: number, body: string, options?: HoudiniR…
+    490|     [message: string, status: number, body: string, options?: FlammeR…
        |     ^
     491|   >();
     492|   expectTypeOf<Parameters<typeof MissingFragmentSpreadError>>().toEqua…
@@ -847,7 +847,7 @@ TypeCheckError: Type '[message string, status number, body string, options? Houd
 TypeCheckError: Type 'typeof MissingFragmentSpreadError' does not satisfy the constraint '(...args any) => any'.
   Type 'typeof MissingFragmentSpreadError' provides no match for the signature '(...args any) any'.
  ❯ packages/runtime/test/types.test-d.ts:492:27
-    490|     [message: string, status: number, body: string, options?: HoudiniR…
+    490|     [message: string, status: number, body: string, options?: FlammeR…
     491|   >();
     492|   expectTypeOf<Parameters<typeof MissingFragmentSpreadError>>().toEqua…
        |                           ^
@@ -857,7 +857,7 @@ TypeCheckError: Type 'typeof MissingFragmentSpreadError' does not satisfy the co
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[52/59]⎯
 
  FAIL  |runtime| packages/runtime/test/types.test-d.ts:488 > the error constructors take the message first, the code fields, then options
-TypeCheckError: Type '[message string, fragment string, parent string, options? HoudiniRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
+TypeCheckError: Type '[message string, fragment string, parent string, options? FlammeRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
  ❯ packages/runtime/test/types.test-d.ts:493:5
     491|   >();
     492|   expectTypeOf<Parameters<typeof MissingFragmentSpreadError>>().toEqua…
@@ -876,17 +876,17 @@ TypeCheckError: Type 'typeof SnapshotVersionMismatchError' does not satisfy the 
     494|   >();
     495|   expectTypeOf<Parameters<typeof SnapshotVersionMismatchError>>().toEq…
        |                           ^
-    496|     [message: string, found: number, options?: HoudiniRuntimeErrorOpti…
+    496|     [message: string, found: number, options?: FlammeRuntimeErrorOpti…
     497|   >();
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[54/59]⎯
 
  FAIL  |runtime| packages/runtime/test/types.test-d.ts:488 > the error constructors take the message first, the code fields, then options
-TypeCheckError: Type '[message string, found number, options? HoudiniRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
+TypeCheckError: Type '[message string, found number, options? FlammeRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
  ❯ packages/runtime/test/types.test-d.ts:496:5
     494|   >();
     495|   expectTypeOf<Parameters<typeof SnapshotVersionMismatchError>>().toEq…
-    496|     [message: string, found: number, options?: HoudiniRuntimeErrorOpti…
+    496|     [message: string, found: number, options?: FlammeRuntimeErrorOpti…
        |     ^
     497|   >();
     498|   expectTypeOf<Parameters<typeof ClientDisposedError>>().toEqualTypeOf<
@@ -897,21 +897,21 @@ TypeCheckError: Type '[message string, found number, options? HoudiniRuntimeErro
 TypeCheckError: Type 'typeof ClientDisposedError' does not satisfy the constraint '(...args any) => any'.
   Type 'typeof ClientDisposedError' provides no match for the signature '(...args any) any'.
  ❯ packages/runtime/test/types.test-d.ts:498:27
-    496|     [message: string, found: number, options?: HoudiniRuntimeErrorOpti…
+    496|     [message: string, found: number, options?: FlammeRuntimeErrorOpti…
     497|   >();
     498|   expectTypeOf<Parameters<typeof ClientDisposedError>>().toEqualTypeOf<
        |                           ^
-    499|     [message: string, options?: HoudiniRuntimeErrorOptions]
+    499|     [message: string, options?: FlammeRuntimeErrorOptions]
     500|   >();
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[56/59]⎯
 
  FAIL  |runtime| packages/runtime/test/types.test-d.ts:488 > the error constructors take the message first, the code fields, then options
-TypeCheckError: Type '[message string, options? HoudiniRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
+TypeCheckError: Type '[message string, options? FlammeRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
  ❯ packages/runtime/test/types.test-d.ts:499:5
     497|   >();
     498|   expectTypeOf<Parameters<typeof ClientDisposedError>>().toEqualTypeOf<
-    499|     [message: string, options?: HoudiniRuntimeErrorOptions]
+    499|     [message: string, options?: FlammeRuntimeErrorOptions]
        |     ^
     500|   >();
     501|   expectTypeOf<Parameters<typeof MaskedFieldReadError>>().toEqualTypeO…
@@ -922,7 +922,7 @@ TypeCheckError: Type '[message string, options? HoudiniRuntimeErrorOptions]' doe
 TypeCheckError: Type 'typeof MaskedFieldReadError' does not satisfy the constraint '(...args any) => any'.
   Type 'typeof MaskedFieldReadError' provides no match for the signature '(...args any) any'.
  ❯ packages/runtime/test/types.test-d.ts:501:27
-    499|     [message: string, options?: HoudiniRuntimeErrorOptions]
+    499|     [message: string, options?: FlammeRuntimeErrorOptions]
     500|   >();
     501|   expectTypeOf<Parameters<typeof MaskedFieldReadError>>().toEqualTypeO…
        |                           ^
@@ -932,7 +932,7 @@ TypeCheckError: Type 'typeof MaskedFieldReadError' does not satisfy the constrai
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[58/59]⎯
 
  FAIL  |runtime| packages/runtime/test/types.test-d.ts:488 > the error constructors take the message first, the code fields, then options
-TypeCheckError: Type '[message string, field string, recordId string, options? HoudiniRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
+TypeCheckError: Type '[message string, field string, recordId string, options? FlammeRuntimeErrorOptions]' does not satisfy the constraint '"Expected ..., Actual never"'.
  ❯ packages/runtime/test/types.test-d.ts:502:5
     500|   >();
     501|   expectTypeOf<Parameters<typeof MaskedFieldReadError>>().toEqualTypeO…

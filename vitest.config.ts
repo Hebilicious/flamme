@@ -57,7 +57,7 @@ const project = (
     // spawns are slow when all projects run in parallel, and the default 5s
     // budget produced intermittent failures under load (they pass in isolation).
     // A process-spawning suite is worth a longer budget than a unit suite.
-    ...(name === 'cli' ? { testTimeout: 30_000, hookTimeout: 30_000 } : {}),
+    ...(name === 'cli' ? { testTimeout: 60_000, hookTimeout: 60_000 } : {}),
     include: [`${dir}/test/**/*.test.ts`],
     typecheck: {
       enabled: true,
@@ -78,16 +78,25 @@ export default defineConfig({
       // Tests and the example app run against sources, so no build is required
       // before `moon run :test`. Production builds resolve through the
       // `exports` field of each package manifest instead.
-      '@houdini-vue/core': fromRoot('./packages/core/src/index.ts'),
-      '@houdini-vue/runtime': fromRoot('./packages/runtime/src/index.ts'),
-      '@houdini-vue/vue': fromRoot('./packages/vue/src/index.ts'),
-      '@houdini-vue/vite': fromRoot('./packages/vite/src/index.ts'),
-      '@houdini-vue/cli': fromRoot('./packages/cli/src/index.ts'),
-      '@houdini-vue/router': fromRoot('./packages/router/src/index.ts'),
+      '@flamme/core': fromRoot('./packages/core/src/index.ts'),
+      '@flamme/runtime': fromRoot('./packages/runtime/src/index.ts'),
+      '@flamme/vue': fromRoot('./packages/vue/src/index.ts'),
+      '@flamme/vite': fromRoot('./packages/vite/src/index.ts'),
+      '@flamme/cli': fromRoot('./packages/cli/src/index.ts'),
+      '@flamme/router': fromRoot('./packages/router/src/index.ts'),
     },
   },
   test: {
     passWithNoTests: false,
+    // Bound the process fan-out. `moon run :test` starts all seven projects at
+    // once, and each project spawns its own worker pool plus, for `cli`, real
+    // `dist/bin.js` child processes. Unbounded, that oversubscribes the machine
+    // and vitest fails with worker-start timeouts that have nothing to do with
+    // the code under test (observed on a busy host, and on an idle one only
+    // after raising the parallelism). Two workers per project keeps every suite
+    // comfortably above its timeout without changing what is tested.
+    maxWorkers: 2,
+    minWorkers: 1,
     projects: [
       project('core', 'packages/core', 'node'),
       project('runtime', 'packages/runtime', 'node'),

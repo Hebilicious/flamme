@@ -1,4 +1,4 @@
-import { loadConfig, generate } from '@houdini-vue/core';
+import { loadConfig, generate } from '@flamme/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildProject, countOccurrences, hashOf, readBundle } from './helpers/build.js';
@@ -13,7 +13,7 @@ import {
 async function buildFixtureProject(): Promise<TempProject> {
   const project = await createTempProject([
     { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-    { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+    { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
     { path: 'index.html', content: '<div id="app"></div>\n' },
     { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id name } }\n' },
     {
@@ -24,7 +24,7 @@ async function buildFixtureProject(): Promise<TempProject> {
         '</template>',
         '',
         '<script setup lang="ts">',
-        "import { graphql } from '$houdini-vue'",
+        "import { graphql } from '$flamme'",
         "const inline = graphql`query Inline { species(id: 1) { id } }`",
         'const label = inline.name',
         '</script>',
@@ -43,7 +43,7 @@ async function buildFixtureProject(): Promise<TempProject> {
       path: 'src/main.ts',
       content: [
         "import { createApp } from 'vue'",
-        "import { graphql } from '$houdini-vue'",
+        "import { graphql } from '$flamme'",
         "import Info from './Info.gql'",
         "import App from './App.vue'",
         'const other = graphql`query Other { species(id: 1) { name } }`',
@@ -64,15 +64,15 @@ describe('a real vite build', () => {
     const project = await buildFixtureProject();
     try {
       const bundle = await readBundle(project);
-      const info = await project.read('.houdini-vue/artifacts/Info.ts');
-      const second = await project.read('.houdini-vue/artifacts/Second.ts');
-      const inline = await project.read('.houdini-vue/artifacts/Inline.ts');
-      const other = await project.read('.houdini-vue/artifacts/Other.ts');
+      const info = await project.read('.flamme/artifacts/Info.ts');
+      const second = await project.read('.flamme/artifacts/Second.ts');
+      const inline = await project.read('.flamme/artifacts/Inline.ts');
+      const other = await project.read('.flamme/artifacts/Other.ts');
 
       // The artifacts are real files written next to the source, not emitted
       // through `this.emitFile` (which is a warned no-op in the dev server).
-      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(true);
-      await expect(project.exists('.houdini-vue/manifest.json')).resolves.toBe(true);
+      await expect(project.exists('.flamme/artifacts/Info.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/manifest.json')).resolves.toBe(true);
 
       // Every surface ended up in the bundle as the artifact module.
       expect(bundle).toContain(hashOf(info));

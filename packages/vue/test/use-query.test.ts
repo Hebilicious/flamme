@@ -9,7 +9,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { createHoudini, isPending } from '../src/index.js';
+import { createFlamme, isPending } from '../src/index.js';
 import {
   MovesQuery,
   infoPayload,
@@ -21,10 +21,10 @@ import MovesPanel from './fixtures/MovesPanel.vue';
 import SpeciesPanel from './fixtures/SpeciesPanel.vue';
 
 /** A client with the fixture fragments registered and a plugin to mount a component with. */
-function harness(): { client: FakeClient; plugin: ReturnType<typeof createHoudini>['plugin'] } {
+function harness(): { client: FakeClient; plugin: ReturnType<typeof createFlamme>['plugin'] } {
   const client = new FakeClient();
   registerFragments(client.cache);
-  return { client, plugin: createHoudini({ client: asClient(client) }).plugin };
+  return { client, plugin: createFlamme({ client: asClient(client) }).plugin };
 }
 
 /** The second species payload, so a variables change has something distinct to resolve with. */
@@ -174,7 +174,7 @@ describe('useQuery pagination', () => {
   it('surfaces pageInfo and appends a page without flipping fetching', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(MovesPanel, { props: { id: 1 }, global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -242,7 +242,7 @@ describe('useQuery pagination', () => {
   it('runs a previous-page request through the same handle', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(MovesPanel, { props: { id: 1 }, global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 

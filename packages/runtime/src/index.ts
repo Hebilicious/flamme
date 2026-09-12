@@ -1,5 +1,5 @@
 /**
- * `@houdini-vue/runtime` — the shared contract module.
+ * `@flamme/runtime` — the shared contract module.
  *
  * This module owns every artifact, result, pipeline, lifecycle and cache **type** the other slices
  * compile against, plus the three pieces of runtime behaviour that are pure and framework-agnostic:
@@ -8,7 +8,7 @@
  *
  * The §5 client (its plugins, the pipeline runner, the document store and the lifecycle) and the
  * §6 cache are real implementations behind those declarations. Dependency direction: this package
- * imports nothing from the workspace, never `vue` and never `@houdini-vue/core` (§2.2 rule 3, D1).
+ * imports nothing from the workspace, never `vue` and never `@flamme/core` (§2.2 rule 3, D1).
  */
 
 /* -------------------------------------------------------------------------- values (§2.1) */
@@ -19,7 +19,7 @@ export {
   ClientDisposedError,
   FrozenSnapshotError,
   GraphQLHttpError,
-  HoudiniRuntimeError,
+  FlammeRuntimeError,
   HttpError,
   MaskedFieldReadError,
   MissingFragmentSpreadError,
@@ -163,4 +163,4 @@ export type { PageKey, SerializedCache, SerializedPage } from './serialize.js';
 
 /* ------------------------------------------------------------------------------------ errors (§12) */
 
-export type { HoudiniRuntimeErrorOptions } from './errors.js';
+export type { FlammeRuntimeErrorOptions } from './errors.js';

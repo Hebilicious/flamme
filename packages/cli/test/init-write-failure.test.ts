@@ -32,7 +32,7 @@ function hasStack(lines: readonly string[]): boolean {
 describe('init when a target cannot be written', () => {
   it('removes the files it created and exits 2 without a stack', async () => {
     const project = await fixture({
-      'houdini-vue.config.ts': null,
+      'flamme.config.ts': null,
       'tsconfig.json': '{\n  "compilerOptions": {}\n}\n',
     });
     const tsconfig = join(project.root, 'tsconfig.json');
@@ -43,7 +43,7 @@ describe('init when a target cannot be written', () => {
       expect(text).toContain('tsconfig.json');
       expect(text).not.toContain('internal error');
       expect(hasStack([...project.out, ...project.err])).toBe(false);
-      expect(await project.exists('houdini-vue.config.ts')).toBe(false);
+      expect(await project.exists('flamme.config.ts')).toBe(false);
       expect(await project.exists('.gitignore')).toBe(false);
     } finally {
       await chmod(tsconfig, 0o644);
@@ -53,7 +53,7 @@ describe('init when a target cannot be written', () => {
   it('restores an updated file when a later write fails', async () => {
     const originalTsconfig = '{\n  "compilerOptions": {\n    "strict": true\n  }\n}\n';
     const project = await fixture({
-      'houdini-vue.config.ts': null,
+      'flamme.config.ts': null,
       'tsconfig.json': originalTsconfig,
       '.gitignore': 'node_modules\n',
     });
@@ -61,7 +61,7 @@ describe('init when a target cannot be written', () => {
     await chmod(gitignore, 0o444);
     try {
       expect(await run(['init'], project.io)).toBe(2);
-      expect(await project.exists('houdini-vue.config.ts')).toBe(false);
+      expect(await project.exists('flamme.config.ts')).toBe(false);
       expect(await readFile(join(project.root, 'tsconfig.json'), 'utf8')).toBe(originalTsconfig);
       expect(await readFile(gitignore, 'utf8')).toBe('node_modules\n');
     } finally {

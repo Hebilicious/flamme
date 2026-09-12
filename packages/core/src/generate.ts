@@ -7,7 +7,7 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import { loadConfig, resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from './config.js';
+import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from './config.js';
 import {
   CompileError,
   EmitError,
@@ -93,10 +93,10 @@ async function run(config: ResolvedConfig): Promise<RunResult> {
   } catch (error) {
     diagnostics.push(
       createDiagnostic({
-        code: 'HV2002',
+        code: 'FLM2002',
         severity: 'error',
         message: errorMessage(error),
-        location: { file: 'houdini-vue.config.ts', line: 1, column: 1, length: 1 },
+        location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
       }),
     );
     return { config, schema: undefined, extracted: undefined, documents: [], diagnostics };
@@ -261,7 +261,7 @@ function isAbandoned(entry: string): boolean {
  * compiles, and writes the tree unless `check`/`update: false`.
  */
 export async function generate(
-  projectDirOrConfig: string | ResolvedConfig | HoudiniVueConfig,
+  projectDirOrConfig: string | ResolvedConfig | FlammeConfig,
   options: GenerateOptions = {},
 ): Promise<CodegenResult> {
   const config =
@@ -304,7 +304,7 @@ export async function generate(
   } catch (error) {
     // A write failure is a diagnostic, not an unhandled rejection with a raw Node
     // stack, and `emitProject` has already rolled back what it wrote (A23).
-    const code = error instanceof EmitError ? error.code : 'HV2003';
+    const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
       artifacts: result.documents.map(toArtifact),
       diagnostics: [
@@ -313,7 +313,7 @@ export async function generate(
           code,
           severity: 'error',
           message: errorMessage(error),
-          location: { file: 'houdini-vue.config.ts', line: 1, column: 1, length: 1 },
+          location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
         }),
       ],
       written: [],
@@ -330,7 +330,7 @@ export async function generate(
 }
 
 /** True when a config object has already been through `resolveConfig`. */
-function isResolvedConfig(value: HoudiniVueConfig | ResolvedConfig): value is ResolvedConfig {
+function isResolvedConfig(value: FlammeConfig | ResolvedConfig): value is ResolvedConfig {
   return (
     'projectDir' in value &&
     typeof value.projectDir === 'string' &&

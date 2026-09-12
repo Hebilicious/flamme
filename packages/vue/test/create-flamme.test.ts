@@ -1,19 +1,19 @@
 /**
  * Behaviour 1 (plugin/entry point) — the §8.1 canonical construction.
  *
- * `createHoudini({ fetch, keys, defaultKeys, hydrate })` is the shape `spec/spec.md` §8.1 and
+ * `createFlamme({ fetch, keys, defaultKeys, hydrate })` is the shape `spec/spec.md` §8.1 and
  * `research/slice4-report.md` §8.1 present, and the shape an app entry point uses. It used to throw
  * because the Vue layer refused to build a client itself: the error claimed
- * `@houdini-vue/runtime` "does not export createClient as a value" although `index.ts` exports it
+ * `@flamme/runtime` "does not export createClient as a value" although `index.ts` exports it
  * (`research/review-slice34-adversarial.md` B3). These tests pin the real entry point and the
  * overrides it must keep supporting.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 
-import { createClient, type TransportRequest } from '@houdini-vue/runtime';
+import { createClient, type TransportRequest } from '@flamme/runtime';
 
-import { HoudiniVue, createHoudini, useQuery } from '../src/index.js';
+import { FlammePlugin, createFlamme, useQuery } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
 import { infoArtifact, infoPayload } from '../../runtime/test/client/fixture.js';
 
@@ -26,9 +26,9 @@ const settle = async (): Promise<void> => {
   );
 };
 
-describe('createHoudini entry point', () => {
+describe('createFlamme entry point', () => {
   it('builds a working client from { fetch } alone (§8.1)', () => {
-    const app = createHoudini({ fetch: () => Promise.resolve({ data: {} }) });
+    const app = createFlamme({ fetch: () => Promise.resolve({ data: {} }) });
     expect(typeof app.client.readQuery).toBe('function');
     expect(typeof app.client.serialize).toBe('function');
     expect(typeof app.client.dispose).toBe('function');
@@ -46,7 +46,7 @@ describe('createHoudini entry point', () => {
     client.dispose();
 
     const requests: TransportRequest[] = [];
-    const app = createHoudini({
+    const app = createFlamme({
       fetch: (request) => {
         requests.push(request);
         return Promise.resolve({ data: infoPayload() });
@@ -77,14 +77,14 @@ describe('createHoudini entry point', () => {
 
   it('keeps { client } and { createClient } as overrides', () => {
     const existing = createClient({ fetch: () => Promise.resolve({ data: {} }) });
-    const withClient = createHoudini({ client: existing });
+    const withClient = createFlamme({ client: existing });
     expect(withClient.client).toBe(existing);
     withClient.dispose();
 
     const factory = vi.fn<(config: Parameters<typeof createClient>[0]) => ReturnType<typeof createClient>>(
       createClient,
     );
-    const withFactory = createHoudini({ createClient: factory, fetch: () => Promise.resolve({ data: {} }) });
+    const withFactory = createFlamme({ createClient: factory, fetch: () => Promise.resolve({ data: {} }) });
     expect(factory).toHaveBeenCalledOnce();
     expect(typeof withFactory.client.readQuery).toBe('function');
     withFactory.dispose();
@@ -99,11 +99,11 @@ describe('createHoudini entry point', () => {
       const client = createClient({ fetch: () => Promise.resolve({ data: {} }) });
       const first = createApp(defineComponent({ setup: () => () => h('div') }));
       const second = createApp(defineComponent({ setup: () => () => h('div') }));
-      first.use(HoudiniVue, { client });
+      first.use(FlammePlugin, { client });
       expect(warn).not.toHaveBeenCalled();
-      second.use(HoudiniVue, { client });
+      second.use(FlammePlugin, { client });
       expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn.mock.calls[0]?.[0]).toMatch(/HV4008/);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/FLM4008/);
       first.unmount();
       second.unmount();
       client.dispose();
@@ -114,8 +114,8 @@ describe('createHoudini entry point', () => {
   });
 
   it('name the real problem when no transport and no factory were given', () => {
-    expect(() => createHoudini({})).toThrowError(
-      'createHoudini() needs { fetch } (or { client } / { createClient }) to build a client',
+    expect(() => createFlamme({})).toThrowError(
+      'createFlamme() needs { fetch } (or { client } / { createClient }) to build a client',
     );
   });
 });

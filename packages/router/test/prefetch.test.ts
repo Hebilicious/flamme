@@ -5,7 +5,7 @@
  * variables)` share one wire request; these tests use the **real** client with a deferred transport
  * to prove it, and to pin the policy, variables, signal and failure behaviour.
  */
-import { createClient } from '@houdini-vue/runtime';
+import { createClient } from '@flamme/runtime';
 import { describe, expect, it } from 'vitest';
 
 import { prefetch } from '../src/loader.js';

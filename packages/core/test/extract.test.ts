@@ -26,13 +26,13 @@ afterEach(async () => {
 describe('SFC block offsets (mutant S1)', () => {
   it('reports absolute line/column and offsets for a <script setup> after <script>', async () => {
     const vue = `<script lang="ts">
-import { graphql } from '$houdini-vue'
+import { graphql } from '$flamme'
 
 export const plain = graphql\`query One { post(id: "1") { id } }\`
 </script>
 
 <script setup lang="ts">
-import { graphql } from '$houdini-vue'
+import { graphql } from '$flamme'
 
 const setup = graphql\`query Two { post(id: "2") { nope } }\`
 </script>
@@ -179,7 +179,7 @@ describe('extraction', () => {
       expect(mutation?.kind).toBe('mutation');
     });
 
-    it('ignores a local graphql binding that is not imported from $houdini-vue', async () => {
+    it('ignores a local graphql binding that is not imported from $flamme', async () => {
       const result = await extractProject(project.config);
       expect(result.documents.some((document) => document.name === 'Local')).toBe(false);
       const warning = result.diagnostics.find((diagnostic) =>

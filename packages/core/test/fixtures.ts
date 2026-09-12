@@ -114,7 +114,7 @@ export const FAVORITE_PREVIEW_FRAGMENT = `fragment FavoritePreview on Species @l
 `;
 
 /** The PoC config, verbatim from `spec/spec.md` §4.1. */
-export const POC_CONFIG = `import { defineConfig } from '@houdini-vue/core'
+export const POC_CONFIG = `import { defineConfig } from '@flamme/core'
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
@@ -129,8 +129,8 @@ export default defineConfig({
 
 function componentWithTag(name: string, document: string): string {
   return `<script setup lang="ts">
-import { graphql } from '$houdini-vue'
-import { ${name} } from '$houdini-vue'
+import { graphql } from '$flamme'
+import { ${name} } from '$flamme'
 
 const document = graphql\`${document}\`
 </script>
@@ -152,7 +152,7 @@ export interface FixtureProject {
 /** Writes `files` (posix relative path → text) into a fresh temporary directory. */
 export async function createFixtureProject(
   files: Readonly<Record<string, string>>,
-  prefix = 'houdini-vue-fixture-',
+  prefix = 'flamme-fixture-',
 ): Promise<FixtureProject> {
   const root = await mkdtemp(join(tmpdir(), prefix));
   await Promise.all(
@@ -173,11 +173,11 @@ export async function createFixtureProject(
 /** Writes the PoC project (config + schema + the seven documents) and resolves its config. */
 export async function createPocProject(): Promise<FixtureProject & { config: ResolvedConfig }> {
   const project = await createFixtureProject({
-    'houdini-vue.config.ts': POC_CONFIG,
+    'flamme.config.ts': POC_CONFIG,
     'server/schema.graphql': await readFixtureSchema(),
     'src/routes/[[id]]/+page.gql': INFO_QUERY,
     'src/routes/+layout.gql': FAVORITES_QUERY,
-    'src/mutations/ToggleFavorite.ts': `import { graphql } from '$houdini-vue'\n\nexport const ToggleFavorite = graphql\`${TOGGLE_FAVORITE_MUTATION}\`\n`,
+    'src/mutations/ToggleFavorite.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql\`${TOGGLE_FAVORITE_MUTATION}\`\n`,
     'src/components/Sprite.vue': componentWithTag('SpriteInfo', SPRITE_INFO_FRAGMENT),
     'src/components/SpeciesPreview.vue': componentWithTag(
       'SpeciesPreview',
@@ -185,7 +185,7 @@ export async function createPocProject(): Promise<FixtureProject & { config: Res
     ),
     'src/components/MoveDisplay.vue': componentWithTag('MoveDisplay', MOVE_DISPLAY_FRAGMENT),
     'src/components/FavoritePreview.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$houdini-vue'
+import { FavoritePreview } from '$flamme'
 
 const fragment = FavoritePreview
 </script>
@@ -219,13 +219,13 @@ export async function createSurfaceProject(): Promise<
     'server/schema.graphql': await readFixtureSchema(),
     'src/routes/+page.gql': INFO_QUERY,
     'src/components/Both.vue': `<script setup lang="ts">
-import { graphql } from '$houdini-vue'
+import { graphql } from '$flamme'
 
 const setup = graphql\`${SPRITE_INFO_FRAGMENT}\`
 </script>
 
 <script lang="ts">
-import { graphql } from '$houdini-vue'
+import { graphql } from '$flamme'
 
 export const plain = graphql\`${SPECIES_PREVIEW_FRAGMENT}\`
 </script>
@@ -235,7 +235,7 @@ export const plain = graphql\`${SPECIES_PREVIEW_FRAGMENT}\`
 </template>
 `,
     'src/components/Block.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$houdini-vue'
+import { FavoritePreview } from '$flamme'
 </script>
 
 <gql name="FavoritePreview">
@@ -245,7 +245,7 @@ ${FAVORITE_PREVIEW_FRAGMENT}</gql>
   <div>{{ FavoritePreview }}</div>
 </template>
 `,
-    'src/mutations/toggle.ts': `import { graphql } from '$houdini-vue'\n\nexport const ToggleFavorite = graphql(${JSON.stringify(TOGGLE_FAVORITE_MUTATION)})\n`,
+    'src/mutations/toggle.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql(${JSON.stringify(TOGGLE_FAVORITE_MUTATION)})\n`,
     'src/other/Outside.gql': MOVE_DISPLAY_FRAGMENT,
     'src/unbound.ts': 'const graphql = (value: string): string => value\n\nexport const notADocument = graphql(`query Local { nope }`)\n',
     'src/outside-import.ts': "import Outside from './outside/Outside.gql'\n\nexport default Outside\n",

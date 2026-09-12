@@ -10,9 +10,9 @@ import { createSSRApp, isReactive, reactive, toRaw } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { describe, expect, it } from 'vitest';
 
-import type { SerializedCache } from '@houdini-vue/runtime';
+import type { SerializedCache } from '@flamme/runtime';
 
-import { createHoudini } from '../src/index.js';
+import { createFlamme } from '../src/index.js';
 import { Info, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import SsrTree from './fixtures/SsrTree.vue';
@@ -28,13 +28,13 @@ function seededClient(): FakeClient {
 /** Renders the tree on the server and returns the HTML plus the payload the entry point would emit. */
 async function renderOnServer(): Promise<{ html: string; payload: SerializedCache; client: FakeClient }> {
   const client = seededClient();
-  const houdini = createHoudini({ client: asClient(client) });
+  const flamme = createFlamme({ client: asClient(client) });
   const app = createSSRApp(SsrTree, { id: 1 });
-  app.use(houdini.plugin);
+  app.use(flamme.plugin);
 
   const html = await renderToString(app);
-  const payload = toRaw(houdini.client).serialize();
-  houdini.dispose();
+  const payload = toRaw(flamme.client).serialize();
+  flamme.dispose();
   return { html, payload, client };
 }
 
@@ -49,8 +49,8 @@ describe('SSR', () => {
     const fresh = new FakeClient();
     registerFragments(fresh.cache);
     fresh.hydrate(payload);
-    const houdini = createHoudini({ client: asClient(fresh) });
-    const wrapper = mount(SsrTree, { props: { id: 1 }, global: { plugins: [houdini.plugin] } });
+    const flamme = createFlamme({ client: asClient(fresh) });
+    const wrapper = mount(SsrTree, { props: { id: 1 }, global: { plugins: [flamme.plugin] } });
 
     // Vue's SSR adds fragment markers around a child component's roots; the markup they wrap is
     // identical, so the comparison drops comments only.
@@ -80,8 +80,8 @@ describe('SSR', () => {
     const fresh = new FakeClient();
     registerFragments(fresh.cache);
     fresh.hydrate(payload);
-    const houdini = createHoudini({ client: asClient(fresh) });
-    const wrapper = mount(SsrTree, { props: { id: 1 }, global: { plugins: [houdini.plugin] } });
+    const flamme = createFlamme({ client: asClient(fresh) });
+    const wrapper = mount(SsrTree, { props: { id: 1 }, global: { plugins: [flamme.plugin] } });
 
     expect(fresh.sentRequests).toHaveLength(0);
     expect(wrapper.get('[data-testid="ssr-name"]').text()).toBe('Bulbasaur');

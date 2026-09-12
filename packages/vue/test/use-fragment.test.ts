@@ -8,7 +8,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHoudini, isPending } from '../src/index.js';
+import { createFlamme, isPending } from '../src/index.js';
 import { Info, SpeciesPreview, SpriteInfo, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import type { SpeciesPreview$key } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
@@ -29,7 +29,7 @@ describe('useFragment', () => {
   it('returns the fragment’s masked selection and nothing else', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
     const wrapper = mount(FragmentInspector, {
@@ -50,7 +50,7 @@ describe('useFragment', () => {
   it('re-reads and re-registers when the prop identity changes', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
     client.writeArtifact(Info, { species: speciesPayload({ id: 2, name: 'Ivysaur', pokedexNumber: 2 }) }, { id: 2 });
 
@@ -95,7 +95,7 @@ describe('useFragment', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
 
     // the type system rejects this shape at compile time (see `types.test-d.ts`); the runtime
     // warning is the only signal a JavaScript caller gets, which is what this test pins
@@ -106,7 +106,7 @@ describe('useFragment', () => {
     expect(wrapper.vm.snapshot()).toBeNull();
     expect(wrapper.vm.isPending()).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toMatch(/without a `SpeciesPreview` spread.*HV4002/);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/without a `SpeciesPreview` spread.*FLM4002/);
 
     // a `null` reference is the ordinary "no frame yet" case and warns about nothing
     warn.mockClear();
@@ -121,7 +121,7 @@ describe('useFragment', () => {
   it('reads through a parent loading frame and reports it as pending', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
     // a cold cache read for id 2: the parent's frame carries the ` $fragments` refs (D3)
@@ -145,7 +145,7 @@ describe('useFragment', () => {
   it('composes nested fragments through the marker', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
     const wrapper = mount(NestedPreview, {

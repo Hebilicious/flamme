@@ -65,7 +65,7 @@ export interface RawDocument {
   readonly source: string;
 }
 
-/** A `.gql`/`.graphql` import found in a code file, used for HV1017. */
+/** A `.gql`/`.graphql` import found in a code file, used for FLM1017. */
 export interface GqlImport {
   /** Absolute path of the importing file. */
   readonly file: string;
@@ -85,11 +85,11 @@ export interface GqlImport {
 export interface ExtractResult {
   /** Every document found, sorted by `(relativePath, offset)`. */
   readonly documents: readonly RawDocument[];
-  /** Extraction diagnostics (HV1011, HV1017 and the unbound-tag warning). */
+  /** Extraction diagnostics (FLM1011, FLM1017 and the unbound-tag warning). */
   readonly diagnostics: readonly Diagnostic[];
   /** Every `.gql`/`.graphql` import found in a code file. */
   readonly imports: readonly GqlImport[];
-  /** Every name imported from `$houdini-vue` anywhere in the project (for HV1018). */
+  /** Every name imported from `$flamme` anywhere in the project (for FLM1018). */
   readonly importedNames: readonly string[];
   /** The files the walk discovered, sorted by relative path. */
   readonly files: readonly DiscoveredFile[];
@@ -280,14 +280,14 @@ export interface ScanResult {
   readonly diagnostics: readonly Diagnostic[];
   readonly imports: readonly GqlImport[];
   readonly importedNames: readonly string[];
-  /** Offsets of `graphql` identifiers seen but not bound to a `$houdini-vue` import. */
+  /** Offsets of `graphql` identifiers seen but not bound to a `$flamme` import. */
   readonly unbound: readonly number[];
 }
 
 /**
  * Scans one code block for `graphql` tagged templates, `graphql(…)` calls and
  * `GraphQL<\`…\`>` type signatures. The tag is ours only when the identifier
- * resolves to an import from `$houdini-vue` (§4.3 step 3, §14.2 row 20).
+ * resolves to an import from `$flamme` (§4.3 step 3, §14.2 row 20).
  */
 export function scanCode(
   code: string,
@@ -315,7 +315,7 @@ export function scanCode(
   } catch (error) {
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${relativePath}: cannot parse the script block: ${errorMessage(error)}`,
         location: locationAt(source, relativePath, offset),
@@ -324,7 +324,7 @@ export function scanCode(
     return { candidates, diagnostics, imports, importedNames, unbound };
   }
 
-  // Pass 1: bindings. Which local names are `graphql` imported from `$houdini-vue`?
+  // Pass 1: bindings. Which local names are `graphql` imported from `$flamme`?
   walkAst(ast, (node) => {
     if (node.type === 'ImportDeclaration') {
       const specifier = stringField(childNode(node, 'source'), 'value');
@@ -336,7 +336,7 @@ export function scanCode(
               ? 'default'
               : '*';
         const localName = stringField(childNode(entry, 'local'), 'name');
-        if (specifier === '$houdini-vue') {
+        if (specifier === '$flamme') {
           for (const name of [importedName, localName]) {
             if (name.length > 0) {
               importedNames.push(name);
@@ -359,7 +359,7 @@ export function scanCode(
       }
       return;
     }
-    // `const { graphql } = require('$houdini-vue')`
+    // `const { graphql } = require('$flamme')`
     if (node.type !== 'VariableDeclarator') {
       return;
     }
@@ -372,7 +372,7 @@ export function scanCode(
     if (stringField(childNode(init, 'callee'), 'name') !== 'require') {
       return;
     }
-    if (stringField(args[0], 'value') !== '$houdini-vue') {
+    if (stringField(args[0], 'value') !== '$flamme') {
       return;
     }
     for (const property of childNodes(id, 'properties')) {
@@ -440,7 +440,7 @@ export function scanCode(
       }
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1011',
+          code: 'FLM1011',
           severity: 'error',
           message: `${relativePath}: graphql(…) must be called with exactly one static string.`,
           location: locationAt(source, relativePath, offset + numberField(node, 'start')),
@@ -470,7 +470,7 @@ export function scanCode(
     const where = locationAt(source, relativePath, offset + numberField(node, 'start'));
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1022',
+        code: 'FLM1022',
         severity: 'error',
         message: `${where.file}:${where.line}:${where.column} GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql\`…\` template, or a <gql> block.`,
         location: where,
@@ -497,7 +497,7 @@ function readTemplate(
   if (quasis.length !== 1 || expressions.length > 0 || first === undefined) {
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${relativePath}: graphql\`…\` must be a static string; interpolation is not supported.`,
         location: locationAt(source, relativePath, offset + numberField(quasi, 'start')),
@@ -541,7 +541,7 @@ function nameOf(definition: DocumentNode['definitions'][number]): string {
   return '';
 }
 
-/** Parses one candidate into a `RawDocument`, reporting HV1011 when malformed. */
+/** Parses one candidate into a `RawDocument`, reporting FLM1011 when malformed. */
 function documentFromCandidate(
   candidate: Candidate,
   file: string,
@@ -563,7 +563,7 @@ function documentFromCandidate(
     const where = locationAt(source, relativePath, absoluteAt(candidate, local));
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${where.file}:${where.line}:${where.column} cannot parse the document: ${errorMessage(error)}`,
         location: where,
@@ -575,7 +575,7 @@ function documentFromCandidate(
     const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${where.file}:${where.line}:${where.column} a document must contain exactly one operation or fragment, found ${ast.definitions.length}.`,
         location: where,
@@ -589,7 +589,7 @@ function documentFromCandidate(
     const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${where.file}:${where.line}:${where.column} only operations and fragments can be compiled into artifacts.`,
         location: where,
@@ -682,7 +682,7 @@ export async function extractProject(
     config.include,
     config.exclude,
     diagnostics,
-    'houdini-vue.config.ts',
+    'flamme.config.ts',
   );
   const wanted =
     options.files === undefined
@@ -711,7 +711,7 @@ export async function extractProject(
     if (fileSource === undefined) {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1011',
+          code: 'FLM1011',
           severity: 'error',
           message:
             parseError === undefined
@@ -752,7 +752,7 @@ export async function extractProject(
       } catch (error) {
         diagnostics.push(
           createDiagnostic({
-            code: 'HV1011',
+            code: 'FLM1011',
             severity: 'error',
             message: `${entry.relative}: ${errorMessage(error)}`,
             location: { file: entry.relative, line: 1, column: 1, length: 1 },
@@ -801,7 +801,7 @@ export async function extractProject(
         const where = locationAt(source, entry.relative, at);
         diagnostics.push(
           createDiagnostic({
-            code: 'HV1011',
+            code: 'FLM1011',
             severity: 'error',
             message: `${where.file}:${where.line}:${where.column} an empty <gql> block declares no document; give it a body, a src attribute, or delete it.`,
             location: where,
@@ -818,7 +818,7 @@ export async function extractProject(
             const where = locationAt(source, entry.relative, block.offset);
             diagnostics.push(
               createDiagnostic({
-                code: 'HV1011',
+                code: 'FLM1011',
                 severity: 'error',
                 message: `${where.file}:${where.line}:${where.column} a <gql src="…"> block must be empty; its content is read from the file it points at.`,
                 location: where,
@@ -835,7 +835,7 @@ export async function extractProject(
           if (preparedBlock === undefined || 'error' in preparedBlock) {
             diagnostics.push(
               createDiagnostic({
-                code: 'HV1011',
+                code: 'FLM1011',
                 severity: 'error',
                 message: `<gql src="${block.src}"> cannot be read: ${preparedBlock?.error ?? 'unresolved'}`,
                 location: locationAt(source, entry.relative, block.offset),
@@ -868,7 +868,7 @@ export async function extractProject(
           const where = locationAt(source, entry.relative, block.offset);
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1011',
+              code: 'FLM1011',
               severity: 'error',
               message: `${where.file}:${where.line}:${where.column} ${describeBlockFailure(block.content, block.attrs)}`,
               location: where,
@@ -916,7 +916,7 @@ export async function extractProject(
     }
   }
 
-  // HV1017: an imported `.gql` file that `include` does not match, or that has no document.
+  // FLM1017: an imported `.gql` file that `include` does not match, or that has no document.
   for (const entry of imports) {
     const relativeTarget =
       entry.resolved === undefined ? entry.specifier : toPosix(relative(config.projectDir, entry.resolved));
@@ -928,9 +928,9 @@ export async function extractProject(
     }
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1017',
+        code: 'FLM1017',
         severity: 'error',
-        message: `${relativeTarget} is imported by ${entry.relativePath} but is not matched by include; add it to houdini-vue.config.ts.`,
+        message: `${relativeTarget} is imported by ${entry.relativePath} but is not matched by include; add it to flamme.config.ts.`,
         location: locationAt(entry.source, entry.relativePath, entry.offset),
       }),
     );
@@ -966,11 +966,11 @@ export function rawGqlBlockOffsets(source: string): readonly number[] {
 
 function unboundTagDiagnostic(relativePath: string, source: string, offset: number): Diagnostic {
   return createDiagnostic({
-    code: 'HV1011',
+    code: 'FLM1011',
     severity: 'warning',
-    message: `${relativePath}: a graphql\`…\` tag is not bound to an import from '$houdini-vue' and was ignored.`,
+    message: `${relativePath}: a graphql\`…\` tag is not bound to an import from '$flamme' and was ignored.`,
     location: locationAt(source, relativePath, offset),
-    hint: "import { graphql } from '$houdini-vue'",
+    hint: "import { graphql } from '$flamme'",
   });
 }
 
@@ -1073,7 +1073,7 @@ function resolveBlockSource(
   if (prepared === undefined || 'error' in prepared) {
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${entry.relative}: cannot read <script src="${block.src}">: ${prepared?.error ?? 'unresolved'}`,
         location: locationAt(source, entry.relative, block.offset),
@@ -1103,7 +1103,7 @@ function resolveBlockTarget(
   if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1011',
+        code: 'FLM1011',
         severity: 'error',
         message: `${entry.relative}: src="${src}" resolves outside the project.`,
         location: locationAt(source, entry.relative, offset),

@@ -1,7 +1,7 @@
 /**
- * `houdini-vue init`: idempotently create `houdini-vue.config.ts`, add the
- * generated `.houdini-vue/tsconfig.json` to the app's `extends` array and ignore
- * `.houdini-vue/`. `--dry-run` prints a diff and writes nothing.
+ * `flamme init`: idempotently create `flamme.config.ts`, add the
+ * generated `.flamme/tsconfig.json` to the app's `extends` array and ignore
+ * `.flamme/`. `--dry-run` prints a diff and writes nothing.
  *
  * The tsconfig and .gitignore edits are text edits, not `JSON.parse` round
  * trips: tsconfig.json is JSONC (comments and trailing commas are legal) and
@@ -11,7 +11,7 @@
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { ConfigError } from '@houdini-vue/core';
+import { ConfigError } from '@flamme/core';
 
 import { errorText } from '../errors.js';
 
@@ -19,19 +19,19 @@ import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
 
 /** The config file `init` writes when there is none. */
-export const INIT_CONFIG_FILE = 'houdini-vue.config.ts';
+export const INIT_CONFIG_FILE = 'flamme.config.ts';
 
 /** The app tsconfig file `init` edits. */
 export const INIT_TSCONFIG_FILE = 'tsconfig.json';
 
 /** The generated tsconfig every app tsconfig should extend. */
-export const INIT_TSCONFIG_EXTENDS = './.houdini-vue/tsconfig.json';
+export const INIT_TSCONFIG_EXTENDS = './.flamme/tsconfig.json';
 
 /** The `.gitignore` entry `init` adds. */
-export const INIT_GITIGNORE_ENTRY = '.houdini-vue/';
+export const INIT_GITIGNORE_ENTRY = '.flamme/';
 
 /** The default config file contents, with the schema source left to the user. */
-export const INIT_CONFIG_TEMPLATE = `import { defineConfig } from '@houdini-vue/core';
+export const INIT_CONFIG_TEMPLATE = `import { defineConfig } from '@flamme/core';
 
 export default defineConfig({
   // Point at your schema: an SDL file, an introspection JSON file, or a URL.
@@ -116,7 +116,7 @@ function extendArray(value: string, entry: string, indent: string): string {
 function insertExtendsProperty(text: string, entry: string): string {
   const brace = text.indexOf('{');
   if (brace < 0) {
-    throw new ConfigError('HV2001', 'tsconfig.json must contain a JSON object to add "extends".');
+    throw new ConfigError('FLM2001', 'tsconfig.json must contain a JSON object to add "extends".');
   }
   const indent = detectedIndent(text);
   const rest = text.slice(brace + 1);
@@ -135,7 +135,7 @@ export function addExtendsEntry(text: string, entry: string): string {
   const match = EXTENDS_PATTERN.exec(text);
   if (match === null) {
     if (!text.trimStart().startsWith('{')) {
-      throw new ConfigError('HV2001', 'tsconfig.json must contain a JSON object to add "extends".');
+      throw new ConfigError('FLM2001', 'tsconfig.json must contain a JSON object to add "extends".');
     }
     return insertExtendsProperty(text, entry);
   }
@@ -154,7 +154,7 @@ export function addExtendsEntry(text: string, entry: string): string {
 /** Appends the generated-directory entry to a `.gitignore`, keeping the rest. */
 export function addGitignoreEntry(text: string): string {
   const lines = new Set(text.split('\n').map((line) => line.trim()));
-  if (lines.has(INIT_GITIGNORE_ENTRY) || lines.has('.houdini-vue')) {
+  if (lines.has(INIT_GITIGNORE_ENTRY) || lines.has('.flamme')) {
     return text;
   }
   const base = text.length === 0 || text.endsWith('\n') ? text : `${text}\n`;
@@ -251,14 +251,14 @@ async function revertChange(root: string, change: InitChange): Promise<boolean> 
   }
 }
 
-/** Runs `houdini-vue init` and returns its exit code. */
+/** Runs `flamme init` and returns its exit code. */
 export async function runInit(context: InitContext): Promise<ExitCode> {
   const root = context.io.cwd;
   const planned = await Promise.all([planConfig(root), planTsconfig(root), planGitignore(root)]);
   const changes = planned.filter((change): change is InitChange => change !== undefined);
 
   if (changes.length === 0) {
-    context.io.stdout('houdini-vue: already initialized; nothing to write.');
+    context.io.stdout('flamme: already initialized; nothing to write.');
     return EXIT_CODES.success;
   }
   if (context.dryRun) {
@@ -267,7 +267,7 @@ export async function runInit(context: InitContext): Promise<ExitCode> {
         context.io.stdout(line);
       }
     }
-    context.io.stdout('houdini-vue: dry run; nothing was written.');
+    context.io.stdout('flamme: dry run; nothing was written.');
     return EXIT_CODES.success;
   }
 
@@ -297,14 +297,14 @@ export async function runInit(context: InitContext): Promise<ExitCode> {
       suffix = 'the files this run changed were restored';
     }
     throw new ConfigError(
-      'HV2001',
+      'FLM2001',
       `cannot write "${failed.change.path}": ${errorText(failed.error)} (${suffix})`,
     );
   }
 
   for (const change of changes) {
     const verb = change.kind === 'create' ? 'created' : 'updated';
-    context.io.stdout(`houdini-vue: ${verb} ${change.path}`);
+    context.io.stdout(`flamme: ${verb} ${change.path}`);
   }
   return EXIT_CODES.success;
 }

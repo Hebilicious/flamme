@@ -1,12 +1,12 @@
 /**
- * Behaviour 1 and the app plugin (§8.1, §8.8): `createHoudini`/`HoudiniVue` provide the client, the
- * detached scope owns the client's effects, disposal is idempotent and `useHoudini()` is loud.
+ * Behaviour 1 and the app plugin (§8.1, §8.8): `createFlamme`/`FlammePlugin` provide the client, the
+ * detached scope owns the client's effects, disposal is idempotent and `useFlamme()` is loud.
  */
 import { mount } from '@vue/test-utils';
 import { createApp, defineComponent, h, type App } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { HOUDINI_KEY, HoudiniVue, createHoudini, useHoudini } from '../src/index.js';
+import { FLAMME_KEY, FlammePlugin, createFlamme, useFlamme } from '../src/index.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import ClientProbe from './fixtures/ClientProbe.vue';
 import MissingProvider from './fixtures/MissingProvider.vue';
@@ -20,30 +20,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('useHoudini', () => {
+describe('useFlamme', () => {
   it('throws outside an app instead of returning undefined', () => {
-    expect(() => useHoudini()).toThrow(/must be called inside setup\(\) or a plugin install/);
+    expect(() => useFlamme()).toThrow(/must be called inside setup\(\) or a plugin install/);
   });
 
   it('throws with the install hint when the app has no client', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => mount(MissingProvider)).toThrow(
-      /no houdini-vue client found; call app\.use\(createHoudini\(\{ … \}\)\.plugin\)/,
+      /no flamme client found; call app\.use\(createFlamme\(\{ … \}\)\.plugin\)/,
     );
     errors.mockRestore();
   });
 });
 
-describe('createHoudini', () => {
-  it('provides an existing client and exposes it as $houdiniVue', () => {
+describe('createFlamme', () => {
+  it('provides an existing client and exposes it as $flamme', () => {
     const client = new FakeClient();
-    const houdini = createHoudini({ client: asClient(client) });
+    const flamme = createFlamme({ client: asClient(client) });
 
-    const wrapper = mount(ClientProbe, { global: { plugins: [houdini.plugin] } });
+    const wrapper = mount(ClientProbe, { global: { plugins: [flamme.plugin] } });
 
     expect(wrapper.get('[data-testid="probe"]').text()).toBe('CacheOrNetwork');
     expect(wrapper.vm.client).toBe(client);
-    expect(wrapper.vm.$houdiniVue).toBe(client);
+    expect(wrapper.vm.$flamme).toBe(client);
     wrapper.unmount();
   });
 
@@ -51,7 +51,7 @@ describe('createHoudini', () => {
     const source = new FakeClient();
     const payload = source.serialize();
     const built: FakeClient[] = [];
-    const houdini = createHoudini({
+    const flamme = createFlamme({
       fetch: source.config.fetch,
       hydrate: payload,
       createClient: (config) => {
@@ -62,56 +62,56 @@ describe('createHoudini', () => {
     });
 
     expect(built).toHaveLength(1);
-    expect(houdini.scope.active).toBe(true);
-    expect(houdini.client).toBe(built[0]);
+    expect(flamme.scope.active).toBe(true);
+    expect(flamme.client).toBe(built[0]);
     // hydration happened before any component could mount
-    expect(houdini.client.serialize()).toEqual(payload);
+    expect(flamme.client.serialize()).toEqual(payload);
   });
 
   it('disposes the client and stops the scope on app unmount, idempotently', () => {
     const client = new FakeClient();
     const dispose = vi.spyOn(client, 'dispose');
-    const houdini = createHoudini({ client: asClient(client) });
+    const flamme = createFlamme({ client: asClient(client) });
     const app = createAppStub();
-    app.use(houdini.plugin);
+    app.use(flamme.plugin);
     app.mount(document.createElement('div'));
 
     app.unmount();
 
     expect(dispose).toHaveBeenCalledTimes(1);
-    expect(houdini.scope.active).toBe(false);
-    houdini.dispose();
+    expect(flamme.scope.active).toBe(false);
+    flamme.dispose();
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it('builds the client from { fetch } alone (§8.1, review B3)', () => {
     // the entry point every app uses: no explicit factory, the runtime's `createClient` is used
-    const app = createHoudini({ fetch: new FakeClient().config.fetch });
+    const app = createFlamme({ fetch: new FakeClient().config.fetch });
     expect(typeof app.client.readQuery).toBe('function');
     app.dispose();
   });
 });
 
-describe('HoudiniVue', () => {
+describe('FlammePlugin', () => {
   it('installs an existing client into any app', () => {
     const client = new FakeClient();
     const app = createAppStub();
-    app.use(HoudiniVue, { client: asClient(client) });
+    app.use(FlammePlugin, { client: asClient(client) });
 
     const wrapper = mount(ClientProbe, {
-      global: { plugins: [[HoudiniVue, { client: asClient(client) }]] },
+      global: { plugins: [[FlammePlugin, { client: asClient(client) }]] },
     });
 
     expect(wrapper.vm.client).toBe(client);
-    expect(app.config.globalProperties.$houdiniVue).toBe(client);
+    expect(app.config.globalProperties.$flamme).toBe(client);
     wrapper.unmount();
   });
 
   it('provides under the documented symbol key', () => {
     const client = new FakeClient();
     const app = createAppStub();
-    app.use(HoudiniVue, { client: asClient(client) });
+    app.use(FlammePlugin, { client: asClient(client) });
 
-    expect(Symbol.keyFor(HOUDINI_KEY)).toBe('houdini-vue');
+    expect(Symbol.keyFor(FLAMME_KEY)).toBe('flamme');
   });
 });

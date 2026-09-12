@@ -1,18 +1,18 @@
 /**
  * Project setup shared by the commands: finding and loading
- * `houdini-vue.config.ts` through `@houdini-vue/core`.
+ * `flamme.config.ts` through `@flamme/core`.
  */
 
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
-import { ConfigError, loadConfig, type ResolvedConfig } from '@houdini-vue/core';
+import { ConfigError, loadConfig, type ResolvedConfig } from '@flamme/core';
 
 import type { ResolvedIo } from '../io.js';
 
 /**
  * Loads the project config for `io.cwd`. An explicit `--config` path that does
- * not exist is reported as `HV2001` naming that path, rather than as a generic
+ * not exist is reported as `FLM2001` naming that path, rather than as a generic
  * "no config file found".
  *
  * The project directory is the directory of the **resolved config file**, not
@@ -20,9 +20,9 @@ import type { ResolvedIo } from '../io.js';
  * file belongs to, with every relative `schemaPath`, `include` and `runtimeDir`
  * resolved beside it. `io.cwd` only decides how a relative `--config` is found.
  *
- * Every config-file failure is reported as `HV2001`: `spec/spec.md` §10.5 makes
- * exit code 2 a config/usage error and names `HV2001` for it, while core's
- * internal `HV2004` covers the Vize seam (§10.3). A schema failure (`HV2002`,
+ * Every config-file failure is reported as `FLM2001`: `spec/spec.md` §10.5 makes
+ * exit code 2 a config/usage error and names `FLM2001` for it, while core's
+ * internal `FLM2004` covers the Vize seam (§10.3). A schema failure (`FLM2002`,
  * exit 3) passes through untouched.
  */
 export async function loadProjectConfig(
@@ -32,8 +32,8 @@ export async function loadProjectConfig(
   try {
     return await loadConfigFor(io, configFile);
   } catch (error) {
-    if (error instanceof ConfigError && error.code !== 'HV2002') {
-      throw new ConfigError('HV2001', error.message);
+    if (error instanceof ConfigError && error.code !== 'FLM2002') {
+      throw new ConfigError('FLM2001', error.message);
     }
     throw error;
   }
@@ -49,7 +49,7 @@ async function loadConfigFor(
   }
   const absolute = isAbsolute(configFile) ? configFile : resolve(io.cwd, configFile);
   if (!existsSync(absolute)) {
-    throw new ConfigError('HV2001', `config file not found: ${configFile}`);
+    throw new ConfigError('FLM2001', `config file not found: ${configFile}`);
   }
   return loadConfig(dirname(absolute), { configFile: absolute });
 }

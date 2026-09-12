@@ -1,4 +1,4 @@
-# @houdini-vue/router
+# @flamme/router
 
 The bridge between a route and a GraphQL query, built on vue-router's experimental data loaders.
 It wires a route's navigation to `client.query`, so a page's `useQuery` finds the cache already
@@ -7,7 +7,7 @@ warm when it renders.
 ## Install
 
 ```sh
-pnpm add @houdini-vue/router vue-router
+pnpm add @flamme/router vue-router
 ```
 
 `vue-router` is pinned to the 5.x line that ships the loaders (`>= 5.0.0`; this package is built
@@ -24,7 +24,7 @@ renders itself as `errors`, so a failed query does not cancel the navigation (se
 ```ts
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
-import { DataLoaderPlugin, QueryLoaderError } from '@houdini-vue/router'
+import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router'
 import { App } from './App'
 import { routes } from './routes'
 
@@ -44,8 +44,8 @@ reactive object backed by the client's cache.
 
 ```ts
 // src/routes/[id]/+page.ts
-import { queryLoader } from '@houdini-vue/router'
-import { Info } from '$houdini-vue'
+import { queryLoader } from '@flamme/router'
+import { Info } from '$flamme'
 import { client } from '../../client'
 
 export const useInfo = queryLoader({
@@ -64,9 +64,9 @@ component is imported statically).
 
 ```ts
 // src/router.ts
-import { queryLoader } from '@houdini-vue/router'
+import { queryLoader } from '@flamme/router'
 import { createRouter, createWebHistory } from 'vue-router'
-import { Info } from '$houdini-vue'
+import { Info } from '$flamme'
 import { client } from './client'
 import SpeciesPage from './pages/SpeciesPage.vue'
 
@@ -85,8 +85,8 @@ export const router = createRouter({
 ```vue
 <!-- src/pages/SpeciesPage.vue -->
 <script setup lang="ts">
-import { useQuery } from '@houdini-vue/vue'
-import { Info } from '$houdini-vue'
+import { useQuery } from '@flamme/vue'
+import { Info } from '$flamme'
 
 // The loader's request marked the shared store started during navigation, so this read renders that
 // request and issues none of its own.
@@ -104,8 +104,8 @@ of the same artifact and variables share one request: deduplication is the clien
 table, so a prefetch that races a component's `useQuery` also joins it.
 
 ```ts
-import { prefetch } from '@houdini-vue/router'
-import { Info } from '$houdini-vue'
+import { prefetch } from '@flamme/router'
+import { Info } from '$flamme'
 import { client } from './client'
 
 await prefetch(client, Info, { id: 25 })
@@ -125,7 +125,7 @@ By default a thrown loader error also cancels the navigation. An app that render
 missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:
 
 ```ts
-import { DataLoaderPlugin, QueryLoaderError } from '@houdini-vue/router'
+import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router'
 
 app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] })
 ```
@@ -137,7 +137,7 @@ render it: a loader's request is the store's first send, and the page's `useQuer
 second one to discover the failure itself.
 
 ```ts
-import { QueryLoaderError, reroute } from '@houdini-vue/router'
+import { QueryLoaderError, reroute } from '@flamme/router'
 
 export const useInfo = queryLoader({
   client,

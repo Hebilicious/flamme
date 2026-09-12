@@ -40,11 +40,11 @@ describe('bin', () => {
     expect(shim).toBeDefined();
   });
 
-  it('is published as the houdini-vue executable', async () => {
+  it('is published as the flamme executable', async () => {
     const manifest: unknown = JSON.parse(
       await readFile(new URL('../package.json', import.meta.url), 'utf8'),
     );
-    expect(manifest).toMatchObject({ bin: { 'houdini-vue': './dist/bin.js' } });
+    expect(manifest).toMatchObject({ bin: { 'flamme': './dist/bin.js' } });
   });
 
   it.skipIf(!existsSync(distBin))(
@@ -65,7 +65,7 @@ describe('runBin', () => {
   it('returns the exit code and prints its message on failure', async () => {
     const project = await fixture();
     expect(await runBin(['frobnicate'], project.io)).toBe(2);
-    expect(project.err.at(-1)).toBe('houdini-vue: config or usage error');
+    expect(project.err.at(-1)).toBe('flamme: config or usage error');
   });
 
   it('prints nothing extra on success', async () => {

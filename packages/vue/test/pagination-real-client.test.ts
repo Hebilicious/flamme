@@ -12,9 +12,9 @@
 import { describe, expect, it } from 'vitest';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 
-import { createClient, type TransportRequest, type Variables } from '@houdini-vue/runtime';
+import { createClient, type TransportRequest, type Variables } from '@flamme/runtime';
 
-import { HoudiniVue, useQuery } from '../src/index.js';
+import { FlammePlugin, useQuery } from '../src/index.js';
 import {
   DEFAULT_KEYS,
   INFO_VARIABLES,
@@ -72,7 +72,7 @@ function mountPanel(): Harness {
     },
   });
   const app = createApp(App);
-  app.use(HoudiniVue, { client });
+  app.use(FlammePlugin, { client });
   app.mount(document.createElement('div'));
   return {
     client,
@@ -167,7 +167,7 @@ describe('useQuery pagination against the real Client', () => {
       },
     });
     const app = createApp(App);
-    app.use(HoudiniVue, { client });
+    app.use(FlammePlugin, { client });
     app.mount(document.createElement('div'));
     await settle();
 
@@ -236,7 +236,7 @@ describe('useQuery pagination against the real Client', () => {
       },
     });
     const app = createApp(App);
-    app.use(HoudiniVue, { client });
+    app.use(FlammePlugin, { client });
     app.mount(document.createElement('div'));
     await settle();
 
@@ -293,7 +293,7 @@ describe('useQuery pagination against the real Client', () => {
       },
     });
     const app = createApp(App);
-    app.use(HoudiniVue, { client });
+    app.use(FlammePlugin, { client });
     app.mount(document.createElement('div'));
     await settle();
 

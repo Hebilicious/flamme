@@ -157,11 +157,11 @@ function queryOptionsOf(options: SendOptions, policy: CachePolicy | undefined): 
   };
 }
 
-/** Throws HV4006 when the client is gone; the store's two entry points share it. */
+/** Throws FLM4006 when the client is gone; the store's two entry points share it. */
 function assertAlive(client: Client): void {
   if (isClientDisposed(client)) {
     throw new ClientDisposedError(
-      'This store belongs to a client that has been disposed, so it can never be delivered (HV4006).',
+      'This store belongs to a client that has been disposed, so it can never be delivered (FLM4006).',
       { hint: 'create one client per app (or per SSR request) and keep it alive for that request' },
     );
   }

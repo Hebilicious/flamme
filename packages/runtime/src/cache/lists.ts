@@ -70,7 +70,7 @@ export class ListManager {
     this.#onRecordsChanged = options.onRecordsChanged;
   }
 
-  /** Registers a list by name; the first registration's element type wins (HV1012 is a build error). */
+  /** Registers a list by name; the first registration's element type wins (FLM1012 is a build error). */
   register(name: string, spec: ListSpec): void {
     const existing = this.#lists.get(name);
     if (existing !== undefined && existing.type !== spec.type) {
@@ -89,7 +89,7 @@ export class ListManager {
     return this.#lists.get(name) ?? null;
   }
 
-  /** The imperative handle for a registered list; an unknown name is HV4003. */
+  /** The imperative handle for a registered list; an unknown name is FLM4003. */
   list(name: string): ListHandle {
     const spec = this.#lists.get(name);
     if (spec === undefined) {

@@ -10,7 +10,7 @@ import { ignoreBrokenPipes } from './pipe.js';
 // true when the executable is reached through a `node_modules/.bin` symlink.
 const invoked = process.argv[1];
 if (invoked !== undefined && realpathSync(invoked) === fileURLToPath(import.meta.url)) {
-  // `houdini-vue generate | head -1` closes stdout early; that must end the
+  // `flamme generate | head -1` closes stdout early; that must end the
   // pipeline at exit 0, not as an unhandled EPIPE with a stack (A5).
   ignoreBrokenPipes();
   process.exitCode = await runBin(process.argv.slice(2));

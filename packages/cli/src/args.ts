@@ -7,7 +7,7 @@
 /** Commands the CLI accepts. */
 export type CommandName = 'generate' | 'check' | 'init';
 
-/** Parsed `houdini-vue generate` invocation. */
+/** Parsed `flamme generate` invocation. */
 export interface GenerateArgs {
   /** Discriminant. */
   readonly command: 'generate';
@@ -21,7 +21,7 @@ export interface GenerateArgs {
   readonly silent: boolean;
 }
 
-/** Parsed `houdini-vue check` invocation. */
+/** Parsed `flamme check` invocation. */
 export interface CheckArgs {
   /** Discriminant. */
   readonly command: 'check';
@@ -29,7 +29,7 @@ export interface CheckArgs {
   readonly configFile: string | undefined;
 }
 
-/** Parsed `houdini-vue init` invocation. */
+/** Parsed `flamme init` invocation. */
 export interface InitArgs {
   /** Discriminant. */
   readonly command: 'init';
@@ -154,7 +154,7 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
     } else if (COMMAND_FLAGS[command].includes(flag)) {
       seen.add(flag);
     } else {
-      return usageError(command, `unknown option "${flag}" for "houdini-vue ${command}".`);
+      return usageError(command, `unknown option "${flag}" for "flamme ${command}".`);
     }
     flag = queue.shift();
   }
@@ -193,10 +193,10 @@ export function usageLines(command?: CommandName): readonly string[] {
       entry.commands.length === 0 || command === undefined || entry.commands.includes(command),
   );
   return [
-    'houdini-vue — GraphQL codegen for Vue',
+    'flamme — GraphQL codegen for Vue',
     '',
     'Usage:',
-    ...commands.map((entry) => `  houdini-vue ${entry.usage}`),
+    ...commands.map((entry) => `  flamme ${entry.usage}`),
     '',
     'Options:',
     ...options.map((entry) => `  ${entry.flag.padEnd(16)}${entry.description}`),

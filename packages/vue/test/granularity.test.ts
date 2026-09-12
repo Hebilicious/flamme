@@ -9,7 +9,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { createHoudini } from '../src/index.js';
+import { createFlamme } from '../src/index.js';
 import { Info, SpeciesPreview, SpriteInfo, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import type { SpeciesPreview$key } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
@@ -29,7 +29,7 @@ describe('reactivity granularity', () => {
   it('re-renders only the component whose rendered field changed', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
     client.writeArtifact(Info, { species: speciesPayload({ id: 2, name: 'Ivysaur' }) }, { id: 2 });
 
@@ -74,7 +74,7 @@ describe('reactivity granularity', () => {
   it('does not re-render a computed selector whose output is unchanged', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
     const counter = { count: 0 };
@@ -103,7 +103,7 @@ describe('reactivity granularity', () => {
   it('keeps a nested subtree identity and wakes only the fragment that reads it', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
     const counter = { count: 0 };

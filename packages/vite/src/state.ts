@@ -1,17 +1,17 @@
 /**
  * The mutable state the two plugins share (`spec/spec.md` §10.1). One factory
- * call owns one state, so two `houdiniVue()` plugins in one config never share a
+ * call owns one state, so two `flamme()` plugins in one config never share a
  * config, an index or an HMR queue.
  */
 
-import { DEFAULT_INCLUDE, type ResolvedConfig, type SfcAnalyzer } from '@houdini-vue/core';
+import { DEFAULT_INCLUDE, type ResolvedConfig, type SfcAnalyzer } from '@flamme/core';
 
 import { createVueAnalyzer } from './analyzer.js';
 import type { AnalyzerReason } from './analyzer.js';
 import type { DevServerLike } from './context.js';
 import type { HmrRunner } from './hmr.js';
 import { createArtifactIndex, type ArtifactIndex } from './indexes.js';
-import type { HoudiniVuePluginOptions } from './options.js';
+import type { FlammePluginOptions } from './options.js';
 
 /** The `<gql>` block names of one `.vue` file, per request index. */
 export interface BlockNames {
@@ -24,7 +24,7 @@ export interface BlockNames {
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
   /** The user's plugin options. */
-  readonly options: HoudiniVuePluginOptions;
+  readonly options: FlammePluginOptions;
   /** Project root, known after `config`/`configResolved`. */
   root: string;
   /** Whether Vite is building or serving. */
@@ -63,8 +63,8 @@ export interface PluginState {
   runner: HmrRunner | undefined;
 }
 
-/** Creates the shared state for one `houdiniVue()` call. */
-export function createPluginState(options: HoudiniVuePluginOptions = {}): PluginState {
+/** Creates the shared state for one `flamme()` call. */
+export function createPluginState(options: FlammePluginOptions = {}): PluginState {
   return {
     options,
     root: process.cwd(),

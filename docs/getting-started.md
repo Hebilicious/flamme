@@ -7,24 +7,24 @@ This page takes you from an empty Vue project to a first compiled query. Every s
 Inside this monorepo, add the packages to your app with workspace protocol dependencies:
 
 ```sh
-pnpm --filter ./apps/pokedex add @houdini-vue/vue @houdini-vue/runtime
-pnpm --filter ./apps/pokedex add -D @houdini-vue/vite @houdini-vue/cli @houdini-vue/core
+pnpm --filter ./apps/pokedex add @flamme/vue @flamme/runtime
+pnpm --filter ./apps/pokedex add -D @flamme/vite @flamme/cli @flamme/core
 ```
 
-For a compiler-only setup (`npx houdini-vue generate` in CI, no Vite integration) you need only
-`@houdini-vue/cli` and `@houdini-vue/vue`; the CLI pulls in `@houdini-vue/core`.
+For a compiler-only setup (`npx flamme generate` in CI, no Vite integration) you need only
+`@flamme/cli` and `@flamme/vue`; the CLI pulls in `@flamme/core`.
 
-All packages are currently `"private": true` at version `0.0.0`, so `pnpm add @houdini-vue/vue` from a
+All packages are currently `"private": true` at version `0.0.0`, so `pnpm add @flamme/vue` from a
 registry does not resolve on this branch. Use the workspace form above, or `link:`/`file:` dependencies.
 
-## 2. Write `houdini-vue.config.ts`
+## 2. Write `flamme.config.ts`
 
 The config file is a TypeScript module with a default export. `defineConfig` is an identity helper that
 gives you completion and full type checking. It is the only thing you need to import from
-`@houdini-vue/core`.
+`@flamme/core`.
 
 ```ts
-import { defineConfig } from '@houdini-vue/core';
+import { defineConfig } from '@flamme/core';
 
 export default defineConfig({
   schemaPath: './schema.graphql',
@@ -33,7 +33,7 @@ export default defineConfig({
 ```
 
 The file is imported directly by the compiler. Node 22.18 and newer strip the types, so no build step is
-needed. `houdini-vue.config.ts` and `graphql.config.ts` are searched in that order; pass `--config <path>`
+needed. `flamme.config.ts` and `graphql.config.ts` are searched in that order; pass `--config <path>`
 to the CLI or `configFile` to the Vite plugin to override.
 
 ### Every option
@@ -47,7 +47,7 @@ to the CLI or `configFile` to the Vite plugin to override.
 | `include` | `readonly string[]` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Globs to discover documents in. |
 | `exclude` | `readonly string[]` | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Globs excluded from discovery. `<runtimeDir>` is replaced with the resolved directory name. |
 | `projectDir` | `string` | the config file's directory | App root. |
-| `runtimeDir` | `string` | `.houdini-vue` | Generated directory, resolved against the project root. Absolute paths are kept. |
+| `runtimeDir` | `string` | `.flamme` | Generated directory, resolved against the project root. Absolute paths are kept. |
 | `scalars` | `Readonly<Record<string, ScalarConfig>>` | `{}` | Custom scalar mapping. |
 | `types` | `Readonly<Record<string, TypeConfig>>` | `{}` | Per-type cache-key configuration. |
 | `defaultKeys` | `readonly string[]` | `['id']` | Fallback key fields for every type. |
@@ -72,14 +72,14 @@ to the CLI or `configFile` to the Vite plugin to override.
 2. Otherwise `schema`: a path to an introspection JSON file, an introspection object, or SDL text.
 3. Otherwise `url`, which is introspected with `headers`.
 4. Otherwise `./schema.graphql` when it exists.
-5. Otherwise a config error (`HV2001`).
+5. Otherwise a config error (`FLM2001`).
 
 ### Validation rules worth knowing
 
 - `runtimeDir` must not be inside `include`. The default `exclude` hides the generated directory from
   discovery, so allowing the overlap would make every document under it invisible while the emitter
-  overwrote your barrel. The config throws `HV2001` instead.
-- An async config (a default export that is a Promise) is rejected with `HV2004` rather than silently
+  overwrote your barrel. The config throws `FLM2001` instead.
+- An async config (a default export that is a Promise) is rejected with `FLM2004` rather than silently
   falling back to defaults.
 - Every enum-like option is checked against its literal set at load time.
 
@@ -88,21 +88,21 @@ to the CLI or `configFile` to the Vite plugin to override.
 ```ts
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
-import { houdiniVue } from '@houdini-vue/vite';
+import { flamme } from '@flamme/vite';
 
 export default defineConfig({
-  plugins: [houdiniVue(), vue()],
+  plugins: [flamme(), vue()],
 });
 ```
 
-`houdiniVue()` returns two plugins, in this order:
+`flamme()` returns two plugins, in this order:
 
-1. `vite:houdini-vue:transform`, with `enforce: 'pre'`, which rewrites documents in `.vue` and script
+1. `vite:flamme:transform`, with `enforce: 'pre'`, which rewrites documents in `.vue` and script
    files before the Vue compiler sees them.
-2. `vite:houdini-vue`, which owns the `config`, `configResolved`, `buildStart`, `configureServer`,
+2. `vite:flamme`, which owns the `config`, `configResolved`, `buildStart`, `configureServer`,
    `resolveId`, `load`, `hotUpdate` and `buildEnd` hooks.
 
-`houdiniVue()` must come first. If a Vue compiler plugin is listed before it, the rewrite would see
+`flamme()` must come first. If a Vue compiler plugin is listed before it, the rewrite would see
 compiled JavaScript instead of SFC source, so the plugin warns once via `configResolved`. When a `<gql>`
 block cannot be served, `buildEnd` fails the build rather than dropping the block.
 
@@ -110,27 +110,27 @@ block cannot be served, `buildEnd` fails the build rather than dropping the bloc
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `config` | `HoudiniVueConfig` | `undefined` | Inline config overrides. Merged over the config file and used as the fallback when no file exists. |
-| `configFile` | `string` | `<root>/houdini-vue.config.ts` | Explicit config file path. |
+| `config` | `FlammeConfig` | `undefined` | Inline config overrides. Merged over the config file and used as the fallback when no file exists. |
+| `configFile` | `string` | `<root>/flamme.config.ts` | Explicit config file path. |
 | `sfc` | `'auto' \| 'vize' \| 'vue-compiler'` | `'auto'` | SFC analyzer. `'auto'` picks Vize when `@vizejs/native` is installed and a `vize()` plugin is present, otherwise `@vue/compiler-sfc`. |
-| `skipCodegen` | `boolean` | falsy | Skip codegen entirely, for example when CI already ran the CLI. The plugin then reads `.houdini-vue/manifest.json` instead. |
+| `skipCodegen` | `boolean` | falsy | Skip codegen entirely, for example when CI already ran the CLI. The plugin then reads `.flamme/manifest.json` instead. |
 
 ### Environment escape hatch
 
-Set `HOUDINI_VUE_SKIP_GENERATE=1` (or `=true`) to skip codegen without changing the config. Only those
-two exact strings count. The plugin then loads the artifact index from `.houdini-vue/manifest.json`.
+Set `FLAMME_SKIP_GENERATE=1` (or `=true`) to skip codegen without changing the config. Only those
+two exact strings count. The plugin then loads the artifact index from `.flamme/manifest.json`.
 
 ### Vite behavior summary
 
-- The `config` hook injects the `$houdini-vue` alias, writes `.houdini-vue/tsconfig.json`, and adds
-  `**/.houdini-vue/**` and `**/*.houdini_tmp` to `server.watch.ignored`, keeping any ignores you set.
+- The `config` hook injects the `$flamme` alias, writes `.flamme/tsconfig.json`, and adds
+  `**/.flamme/**` and `**/*.houdini_tmp` to `server.watch.ignored`, keeping any ignores you set.
 - The `configResolved` hook loads the config, chooses the SFC analyzer, logs
-  `houdini-vue: SFC analyzer: <name> (<reason>)` at info level, and checks plugin order.
+  `flamme: SFC analyzer: <name> (<reason>)` at info level, and checks plugin order.
 - In a dev server (`serve`), codegen runs in `configureServer`, then the HMR runner is wired.
 - In a build, codegen runs in `buildStart`; a `CompileError` is reported through Vite's error overlay.
-- Files whose content contains `$houdini-vue` are watched. On change, the plugin regenerates, invalidates
+- Files whose content contains `$flamme` are watched. On change, the plugin regenerates, invalidates
   changed artifact modules, and sends two websocket messages: a `js-update` for each artifact and a
-  custom `houdini-vue:artifact-update` event. Debounce is 50 ms.
+  custom `flamme:artifact-update` event. Debounce is 50 ms.
 
 ## 4. Generate
 
@@ -138,44 +138,44 @@ With the Vite plugin, codegen runs on `vite dev` and `vite build`; you do not ne
 normal development. To generate on its own:
 
 ```sh
-npx houdini-vue generate
+npx flamme generate
 ```
 
 From the workspace you can also run the CLI through its project task, or directly:
 
 ```sh
 moon run pokedex:typecheck
-pnpm --filter @houdini-vue/cli exec houdini-vue generate
+pnpm --filter @flamme/cli exec flamme generate
 ```
 
 ### CLI commands
 
 ```text
-houdini-vue generate [--config <path>] [--watch] [--force] [--silent]
-houdini-vue check    [--config <path>]
-houdini-vue init     [--dry-run]
+flamme generate [--config <path>] [--watch] [--force] [--silent]
+flamme check    [--config <path>]
+flamme init     [--dry-run]
 ```
 
 | Command | What it does |
 | --- | --- |
 | `generate` | Compiles and writes the tree. `--watch` rebuilds on change. `--force` clears the runtime directory first. `--silent` prints nothing on success. |
 | `check` | Compiles without writing. Warnings are allowed; any error diagnostic exits 1. |
-| `init` | Creates `houdini-vue.config.ts` when absent, adds `./.houdini-vue/tsconfig.json` to the project `tsconfig.json` `extends`, and appends `.houdini-vue/` to `.gitignore`. `--dry-run` prints the diff and writes nothing. |
+| `init` | Creates `flamme.config.ts` when absent, adds `./.flamme/tsconfig.json` to the project `tsconfig.json` `extends`, and appends `.flamme/` to `.gitignore`. `--dry-run` prints the diff and writes nothing. |
 
 Exit codes: `0` success, `1` compile errors, `2` config or usage error, `3` schema load failure,
-`4` internal error. Diagnostics are printed as `file:line:col  HVxxxx  message` (two spaces between
+`4` internal error. Diagnostics are printed as `file:line:col  FLMxxxx  message` (two spaces between
 fields). `check` writes diagnostics to stdout; `generate` writes them to stderr.
 
 ## 5. The generated tree
 
-Everything lands in `.houdini-vue/` (`runtimeDir`). With documents `Info`, `SpriteInfo` and a
+Everything lands in `.flamme/` (`runtimeDir`). With documents `Info`, `SpriteInfo` and a
 `Favorites` query, the tree is:
 
 | Path | Contents |
 | --- | --- |
 | `artifacts/<Name>.ts` | One module per document: the artifact literal, `<Name>$result`, `<Name>$input`, `<Name>$unmasked`, `<Name>$artifact`, and for fragments `<Name>$data`, `<Name>$key` and the default document. |
 | `index.ts` | The barrel you import documents from, plus the `DocumentMap` type and the `graphql()` overloads. |
-| `runtime/index.ts` | `export * from '@houdini-vue/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`. |
+| `runtime/index.ts` | `export * from '@flamme/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`. |
 | `graphql/enums.ts` | `<Enum>$options` unions for every schema enum. |
 | `graphql/inputs.ts` | An interface per input object type. |
 | `ambient.d.ts` | `declare module '*/<Name>.gql'` per non-fragment document. Only `.gql` is declared, not `.graphql`. |
@@ -192,9 +192,9 @@ Pass the generated `cacheKeys` and `defaultKeys` to your client so the runtime c
 same way the compiler did:
 
 ```ts
-import { createClient } from '@houdini-vue/runtime';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
-import { createFetchTransport } from '@houdini-vue/runtime';
+import { createClient } from '@flamme/runtime';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
+import { createFetchTransport } from '@flamme/runtime';
 
 export const client = createClient({
   fetch: createFetchTransport({ url: '/graphql' }),
@@ -203,14 +203,14 @@ export const client = createClient({
 });
 ```
 
-## 6. The `$houdini-vue` alias
+## 6. The `$flamme` alias
 
 The Vite plugin injects two aliases into `resolve.alias`:
 
 | Find | Replacement |
 | --- | --- |
-| `$houdini-vue` | the absolute `runtimeDir` |
-| `$houdini-vue/*` | `<runtimeDir>/*` |
+| `$flamme` | the absolute `runtimeDir` |
+| `$flamme/*` | `<runtimeDir>/*` |
 
 The alias is merged into whatever shape you already use: array form appends, object form merges with the
 plugin's entries winning on a key collision. If you do not use the Vite plugin, add the same aliases
@@ -219,34 +219,34 @@ yourself, or rely on the generated `tsconfig.json` paths for type checking only.
 Documents are imported from the barrel:
 
 ```ts
-import { Info, SpriteInfo } from '$houdini-vue';
-import type { Info$result, SpriteInfo$key } from '$houdini-vue';
+import { Info, SpriteInfo } from '$flamme';
+import type { Info$result, SpriteInfo$key } from '$flamme';
 ```
 
-Artifact modules are also reachable individually as `$houdini-vue/artifacts/Info`.
+Artifact modules are also reachable individually as `$flamme/artifacts/Info`.
 
 ## 7. The generated `tsconfig.json` and `vue-tsc`
 
-`.houdini-vue/tsconfig.json` is written with `baseUrl: "."`, `rootDirs: ["..", "."]`, the two
-`$houdini-vue` paths, and `include` entries for the generated files plus `../src/**/*.ts`,
+`.flamme/tsconfig.json` is written with `baseUrl: "."`, `rootDirs: ["..", "."]`, the two
+`$flamme` paths, and `include` entries for the generated files plus `../src/**/*.ts`,
 `../src/**/*.vue`, `../test/**/*.ts` and `../vite.config.ts`. It has `noEmit: true`, the same strictness
 as the repository base config, and a trailing newline.
 
-`houdini-vue init` adds one line to your project `tsconfig.json`:
+`flamme init` adds one line to your project `tsconfig.json`:
 
 ```json
 {
-  "extends": "./.houdini-vue/tsconfig.json"
+  "extends": "./.flamme/tsconfig.json"
 }
 ```
 
-Because the `paths` are declared in the generated config, `$houdini-vue` resolves to
-`.houdini-vue/index.ts` for both `tsc` and `vue-tsc`. This is the whole type-checking story: there is no
+Because the `paths` are declared in the generated config, `$flamme` resolves to
+`.flamme/index.ts` for both `tsc` and `vue-tsc`. This is the whole type-checking story: there is no
 editor language-service plugin in v1 and no `compilerOptions.plugins` entry. `vue-tsc` and `vize check`
 are the authorities. Run `vue-tsc -p tsconfig.json` after codegen; the generated config also covers
 `../src/**/*.vue`, so components are type checked against the artifacts in the same project.
 
-If you do not extend the generated config, `vue-tsc` will not see the artifacts and `$houdini-vue`
+If you do not extend the generated config, `vue-tsc` will not see the artifacts and `$flamme`
 imports will fail to resolve.
 
 ## 8. A first query in a `.vue` component
@@ -266,8 +266,8 @@ query Species($id: Int!) {
 
 ```vue
 <script setup lang="ts">
-import { useQuery } from '@houdini-vue/vue';
-import { Species } from '$houdini-vue';
+import { useQuery } from '@flamme/vue';
+import { Species } from '$flamme';
 
 const props = defineProps<{ id: number }>();
 
@@ -284,7 +284,7 @@ const { data, fetching, errors } = useQuery(Species, () => ({ id: props.id }));
 The same document can live in a `graphql()` template in a normal `.ts` file:
 
 ```ts
-import { graphql } from '$houdini-vue';
+import { graphql } from '$flamme';
 
 export const SpeciesDoc = graphql(`
   query Species($id: Int!) {
@@ -296,9 +296,9 @@ export const SpeciesDoc = graphql(`
 `);
 ```
 
-The tag is only recognised when `graphql` resolves to an import from `$houdini-vue`. A `graphql` tag
-bound to anything else is ignored with a warning (`HV1011`). A `<gql>` block also works, but typed access
-requires importing the document name explicitly, otherwise you get `HV1018` (warning). See
+The tag is only recognised when `graphql` resolves to an import from `$flamme`. A `graphql` tag
+bound to anything else is ignored with a warning (`FLM1011`). A `<gql>` block also works, but typed access
+requires importing the document name explicitly, otherwise you get `FLM1018` (warning). See
 [limitations.md](limitations.md).
 
 ## 9. Install the client
@@ -307,23 +307,23 @@ requires importing the document name explicitly, otherwise you get `HV1018` (war
 
 ```ts
 import { createApp } from 'vue';
-import { createFetchTransport } from '@houdini-vue/runtime';
-import { createHoudini } from '@houdini-vue/vue';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
+import { createFetchTransport } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
 import App from './App.vue';
 
-const houdini = createHoudini({
+const flamme = createFlamme({
   fetch: createFetchTransport({ url: '/graphql' }),
   keys: cacheKeys,
   defaultKeys,
 });
 
-createApp(App).use(houdini.plugin).mount('#app');
+createApp(App).use(flamme.plugin).mount('#app');
 ```
 
-`createHoudini` accepts either `{ client }` (an existing client it takes ownership of) or a client
+`createFlamme` accepts either `{ client }` (an existing client it takes ownership of) or a client
 factory plus config. It creates the client inside a detached `effectScope`, marks it raw so no
-`reactive()` wrapper can deep-proxy the cache, provides it under `HOUDINI_KEY` and as `$houdiniVue`, and
+`reactive()` wrapper can deep-proxy the cache, provides it under `FLAMME_KEY` and as `$flamme`, and
 disposes client and scope together on app unmount.
 
 Then run the dev server:

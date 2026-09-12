@@ -79,7 +79,7 @@ describe('emitter', () => {
   it('emits a compiling artifact for a plain query, with only the used imports', async () => {
     const result = await compile({ 'src/A.gql': 'query A { species(id: 1) { id name } }' });
     const source = emitArtifact(artifactOf(result), result.schema, result.config);
-    expect(source).toContain("import type { Artifact } from '@houdini-vue/runtime'");
+    expect(source).toContain("import type { Artifact } from '@flamme/runtime'");
     expect(source).not.toContain('LoadingType');
     expect(source).toContain('query A {');
     expect(source).toContain('export type A$result = {');
@@ -98,7 +98,7 @@ describe('emitter', () => {
       SPECIES_SCHEMA,
     );
     const source = emitArtifact(artifactOf(result), result.schema, result.config);
-    expect(source).toContain("import type { Artifact } from '@houdini-vue/runtime'");
+    expect(source).toContain("import type { Artifact } from '@flamme/runtime'");
     expect(emitEnums(result.schema)).toContain("export type Type$options =");
     expect(emitEnums(result.schema)).toContain("| \"Grass\"");
     expect(emitInputs(result.schema)).toContain('export interface SpeciesFilter');

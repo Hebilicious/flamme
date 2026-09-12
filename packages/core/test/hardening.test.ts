@@ -23,9 +23,9 @@ import {
 } from 'graphql';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Cache } from '@houdini-vue/runtime';
+import { Cache } from '@flamme/runtime';
 
-import { resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { emitArtifact, emitInputs } from '../src/emit.js';
 import { extractProject, type RawDocument } from '../src/extract.js';
@@ -85,7 +85,7 @@ interface Compiled {
 
 async function compile(
   files: Readonly<Record<string, string>>,
-  extra: HoudiniVueConfig = {},
+  extra: FlammeConfig = {},
 ): Promise<Compiled> {
   const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
   open.push(fixture);
@@ -171,7 +171,7 @@ describe('P0: escaping, collisions and masking shape', () => {
       'src/FragThing.gql': 'fragment Thing on Post { title }',
       'src/Uses.gql': 'query Uses { post(id: "1") { ...Thing } }',
     });
-    const collision = result.diagnostics.filter((entry) => entry.code === 'HV1020');
+    const collision = result.diagnostics.filter((entry) => entry.code === 'FLM1020');
     expect(collision).toHaveLength(1);
     expect(collision[0]?.message).toContain('"Thing"');
     expect(collision[0]?.severity).toBe('error');
@@ -179,7 +179,7 @@ describe('P0: escaping, collisions and masking shape', () => {
 
   it('A11: a reserved-word document name is rejected, not mangled', async () => {
     const result = await compile({ 'src/class.gql': 'query class { post(id: "1") { id } }' });
-    const reserved = result.diagnostics.filter((entry) => entry.code === 'HV1019');
+    const reserved = result.diagnostics.filter((entry) => entry.code === 'FLM1019');
     expect(reserved).toHaveLength(1);
     expect(reserved[0]?.message).toContain('class');
     expect(reserved[0]?.location.file).toBe('src/class.gql');
@@ -191,7 +191,7 @@ describe('P0: escaping, collisions and masking shape', () => {
   it('A13/F4: the <gql> block name names the document', async () => {
     const result = await compile({
       'src/App.vue': `<script setup lang="ts">
-import { X } from '$houdini-vue'
+import { X } from '$flamme'
 </script>
 <gql name="X">
 query Y { post(id: "1") { id } }
@@ -205,20 +205,20 @@ query Y { post(id: "1") { id } }
   it('A13/F4: an anonymous operation inside a named block is named by the block', async () => {
     const result = await compile({
       'src/Anon.vue': `<script setup lang="ts">
-import { Queryish } from '$houdini-vue'
+import { Queryish } from '$flamme'
 </script>
 <gql name="Queryish">
 query { post(id: "1") { id } }
 </gql>
 `,
     });
-    expect(result.diagnostics.filter((entry) => entry.code === 'HV1003')).toEqual([]);
+    expect(result.diagnostics.filter((entry) => entry.code === 'FLM1003')).toEqual([]);
     expect(result.artifacts.map((entry) => entry.name)).toEqual(['Queryish']);
   });
 
-  it('A13: an anonymous operation with no block name is still HV1003', async () => {
+  it('A13: an anonymous operation with no block name is still FLM1003', async () => {
     const result = await compile({ 'src/Anon.gql': 'query { post(id: "1") { id } }' });
-    expect(result.diagnostics.map((entry) => entry.code)).toContain('HV1003');
+    expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1003');
   });
 });
 
@@ -298,9 +298,9 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     expect(aliasResult).toContain('readonly __typename: string;');
   });
 
-  it('E5: aliasing another field to a key field is HV1021', async () => {
+  it('E5: aliasing another field to a key field is FLM1021', async () => {
     const result = await compile({ 'src/Q.gql': 'query Q { favorites { id: name favorite } }' });
-    const found = result.diagnostics.filter((entry) => entry.code === 'HV1021');
+    const found = result.diagnostics.filter((entry) => entry.code === 'FLM1021');
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toContain('"id"');
   });
@@ -358,7 +358,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
         'src/Q.gql': 'query Q { favorites { id ...Bits } }',
         'src/Bits.gql': 'fragment Bits on Species { name }',
       },
-      { defaultFragmentMasking: 'disable' } satisfies HoudiniVueConfig,
+      { defaultFragmentMasking: 'disable' } satisfies FlammeConfig,
     );
     const element = fieldOf(artifactOf(result, 'Q').selection, 'favorites').selection;
     expect(element?.fragments?.['Bits']).toBeUndefined();
@@ -372,7 +372,7 @@ describe('P2: spans, positions and inputs', () => {
       'schema.graphql': SCHEMA,
       'src/Crlf.gql': 'query Crlf {\r\n  post(id: "1") {\r\n    id\r\n  }\r\n}\r\n',
       'src/App.vue': `<script setup lang="ts">
-import { graphql } from '$houdini-vue'
+import { graphql } from '$flamme'
 
 const doc = graphql\`query Ticked { post(id: "a\\\`b") { id } }\`
 </script>
@@ -403,7 +403,7 @@ const doc = graphql\`query Ticked { post(id: "a\\\`b") { id } }\`
     const project = await createFixtureProject({
       'schema.graphql': SCHEMA,
       'src/App.vue': `<script setup lang="ts">
-import { graphql } from '$houdini-vue'
+import { graphql } from '$flamme'
 
 const doc = graphql\`query Bad {
   nope
@@ -423,7 +423,7 @@ const doc = graphql\`query Bad {
     });
     const extracted = await extractProject(config);
     const diagnostics = validateProject({ config, schema, documents: extracted.documents });
-    const unknown = diagnostics.find((entry) => entry.code === 'HV1007');
+    const unknown = diagnostics.find((entry) => entry.code === 'FLM1007');
     expect(unknown).toBeDefined();
     // `nope` is on line 5 (1-based) of the CRLF file, at column 3.
     expect(unknown?.location.line).toBe(5);
@@ -433,7 +433,7 @@ const doc = graphql\`query Bad {
   });
 
   it('A12/F2: a lone-CR file reports the line that contains the token', async () => {
-    const source = `<script setup lang="ts">\rimport { graphql } from '$houdini-vue'\r\rconst doc = graphql\`query Lone {\r  post(id: "1") {\r    nope\r  }\r}\`\r</script>\r`;
+    const source = `<script setup lang="ts">\rimport { graphql } from '$flamme'\r\rconst doc = graphql\`query Lone {\r  post(id: "1") {\r    nope\r  }\r}\`\r</script>\r`;
     const project = await createFixtureProject({
       'schema.graphql': SCHEMA,
       'src/Lone.vue': source,
@@ -450,7 +450,7 @@ const doc = graphql\`query Bad {
     });
     const extracted = await extractProject(config);
     const diagnostics = validateProject({ config, schema, documents: extracted.documents });
-    const unknown = diagnostics.find((entry) => entry.code === 'HV1007');
+    const unknown = diagnostics.find((entry) => entry.code === 'FLM1007');
     // `nope` sits on the sixth CR-separated line, at column 5 (4 spaces of indent).
     expect(unknown?.location.line).toBe(6);
     expect(unknown?.location.column).toBe(5);
@@ -483,7 +483,7 @@ describe('coverage of the extraction and emission branches', () => {
   it('resolves every JS escape form in a template and reports a bad document at the token', async () => {
     const template = 'query Esc { post(id: "a\\x41b\\u0042c\\u{43}d\\q") { id } }';
     const result = await compile({
-      'src/Esc.ts': `import { graphql } from '$houdini-vue'\nexport const d = graphql\`${template}\`\n`,
+      'src/Esc.ts': `import { graphql } from '$flamme'\nexport const d = graphql\`${template}\`\n`,
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(result.documents[0]?.raw).toContain('aAbBcCdq');
@@ -492,19 +492,19 @@ describe('coverage of the extraction and emission branches', () => {
     );
     // A syntax error is reported at the offending character, not the document start.
     const bad = await compile({ 'src/Bad.gql': 'query Bad {\n  post(id: "1") {\n    id!\n  }\n}\n' });
-    const diagnostic = bad.diagnostics.find((entry) => entry.code === 'HV1011');
+    const diagnostic = bad.diagnostics.find((entry) => entry.code === 'FLM1011');
     expect(diagnostic?.location.line).toBe(3);
   });
 
   it('does not report an empty <gql> inside an HTML comment, but does for a real one', async () => {
     const commented = await compile({
       'src/Comment.vue': `<script setup lang="ts">
-import { Q } from '$houdini-vue'
+import { Q } from '$flamme'
 </script>
 <!-- <gql></gql> -->
 `,
     });
-    expect(commented.diagnostics.filter((entry) => entry.code === 'HV1011')).toEqual([]);
+    expect(commented.diagnostics.filter((entry) => entry.code === 'FLM1011')).toEqual([]);
     const empty = await compile({
       'src/Empty.vue': `<script setup lang="ts">
 const nothing = 1
@@ -512,23 +512,23 @@ const nothing = 1
 <gql></gql>
 `,
     });
-    const found = empty.diagnostics.filter((entry) => entry.code === 'HV1011');
+    const found = empty.diagnostics.filter((entry) => entry.code === 'FLM1011');
     expect(found.length).toBe(1);
     expect(found[0]?.message).toContain('empty <gql> block');
   });
 
   it('extracts from .tsx/.js/.graphql files and <script src>/<gql src> targets', async () => {
     const result = await compile({
-      'src/App.vue.tsx': "import { graphql } from '$houdini-vue'\nexport const q = graphql`query Tsx { post(id: \"1\") { id } }`\n",
-      'src/plain.js': "import { graphql } from '$houdini-vue'\nexport const q = graphql`query Js { post(id: \"1\") { id } }`\n",
+      'src/App.vue.tsx': "import { graphql } from '$flamme'\nexport const q = graphql`query Tsx { post(id: \"1\") { id } }`\n",
+      'src/plain.js': "import { graphql } from '$flamme'\nexport const q = graphql`query Js { post(id: \"1\") { id } }`\n",
       'src/Other.graphql': 'query GraphqlFile { post(id: "1") { id } }',
-      'src/script-target.ts': "import { graphql } from '$houdini-vue'\nexport const q = graphql`query Sourced { post(id: \"1\") { id } }`\n",
+      'src/script-target.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Sourced { post(id: \"1\") { id } }`\n",
       'src/Sourced.vue': `<script setup lang="ts" src="./script-target.ts"></script>
 <template><div /></template>
 `,
       'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
       'src/Src.vue': `<script setup lang="ts">
-import { FromSrc } from '$houdini-vue'
+import { FromSrc } from '$flamme'
 </script>
 <gql src="./doc.gql" />
 `,
@@ -545,14 +545,14 @@ import { FromSrc } from '$houdini-vue'
     const result = await compile({
       'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
       'src/Both.vue': `<script setup lang="ts">
-import { FromSrc } from '$houdini-vue'
+import { FromSrc } from '$flamme'
 </script>
 <gql name="Inline" src="./doc.gql">
 query Inline { post(id: "1") { id } }
 </gql>
 `,
     });
-    const found = result.diagnostics.filter((entry) => entry.code === 'HV1011');
+    const found = result.diagnostics.filter((entry) => entry.code === 'FLM1011');
     expect(found.some((entry) => entry.message.includes('must be empty'))).toBe(true);
   });
 
@@ -611,16 +611,16 @@ describe('P3: project-wide rules', () => {
       index,
     });
     expect(index.lists.has('Favs')).toBe(true);
-    expect(diagnostics.filter((entry) => entry.code === 'HV1016')).toEqual([]);
+    expect(diagnostics.filter((entry) => entry.code === 'FLM1016')).toEqual([]);
   });
 
-  it('M6: a fragment cycle reports HV1006 once, with no duplicate-definition noise', async () => {
+  it('M6: a fragment cycle reports FLM1006 once, with no duplicate-definition noise', async () => {
     const result = await compile({
       'src/Q.gql': 'query Q { post(id: "1") { ...A } }',
       'src/A.gql': 'fragment A on Post { id ...B }',
       'src/B.gql': 'fragment B on Post { id ...A }',
     });
-    const cycles = result.diagnostics.filter((entry) => entry.code === 'HV1006');
+    const cycles = result.diagnostics.filter((entry) => entry.code === 'FLM1006');
     expect(cycles.length).toBeGreaterThanOrEqual(1);
     const messages = result.diagnostics.map((entry) => entry.message);
     expect(messages.filter((message) => message.includes('There can be only one fragment named'))).toEqual([]);
@@ -654,7 +654,7 @@ describe('P3: writing', () => {
     await writeFile(join(target, 'blocker'), 'occupied\n', 'utf8');
     const failed = await generate(result.config);
     expect(failed.written).toEqual([]);
-    const diagnostic = failed.diagnostics.find((entry) => entry.code === 'HV2003');
+    const diagnostic = failed.diagnostics.find((entry) => entry.code === 'FLM2003');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.severity).toBe('error');
     // No half-written artifact and no temporary left behind.

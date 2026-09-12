@@ -1,5 +1,5 @@
 /**
- * `houdini-vue generate`: load config → compile → write the tree, once or on
+ * `flamme generate`: load config → compile → write the tree, once or on
  * every change in `--watch` mode.
  */
 
@@ -13,7 +13,7 @@ import {
   generate,
   toPosix,
   type ResolvedConfig,
-} from '@houdini-vue/core';
+} from '@flamme/core';
 
 import { errorText } from '../errors.js';
 
@@ -49,13 +49,13 @@ export function isIgnoredWatchPath(file: string, runtimeDir: string): boolean {
  * Deletes the generated directory for `--force`, so the next emit rewrites every
  * file. Refuses to touch anything outside the project directory. A directory
  * that cannot be cleared (a read-only tree, a full disk) is reported as the same
- * `HV2003` write diagnostic the emitter uses, never as an internal error (A3).
+ * `FLM2003` write diagnostic the emitter uses, never as an internal error (A3).
  */
 async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   const relativeDir = toPosix(relative(config.projectDir, config.runtimeDir));
   if (relativeDir === '' || relativeDir.startsWith('..')) {
     throw new ConfigError(
-      'HV2001',
+      'FLM2001',
       `refusing to --force a runtimeDir outside the project directory: "${config.runtimeDir}"`,
     );
   }
@@ -64,10 +64,10 @@ async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   } catch (error) {
     throw new CompileError([
       createDiagnostic({
-        code: 'HV2003',
+        code: 'FLM2003',
         severity: 'error',
         message: `cannot clear ${relativeDir}: ${errorText(error)}`,
-        location: { file: 'houdini-vue.config.ts', line: 1, column: 1, length: 1 },
+        location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
       }),
     ]);
   }
@@ -82,7 +82,7 @@ async function compileOnce(config: ResolvedConfig, context: GenerateContext): Pr
   return reportResult(result, config, context.io, 'generate', context.silent);
 }
 
-/** Runs `houdini-vue generate`, including the `--watch` loop. */
+/** Runs `flamme generate`, including the `--watch` loop. */
 export async function runGenerate(context: GenerateContext): Promise<ExitCode> {
   const config = await loadProjectConfig(context.io, context.configFile);
   let code = await compileOnce(config, context);
@@ -107,7 +107,7 @@ export async function runGenerate(context: GenerateContext): Promise<ExitCode> {
       }),
   });
   if (!context.silent) {
-    context.io.stdout(`houdini-vue: watching ${toPosix(config.projectDir)} for changes.`);
+    context.io.stdout(`flamme: watching ${toPosix(config.projectDir)} for changes.`);
   }
   await session.closed;
   return code;

@@ -4,16 +4,16 @@
  * The transport is the only I/O the app owns: a POST of `{ query, variables, operationName }` to the
  * bundled fixture at `/graphql`. `createAppClient()` builds the per-app container (one client per
  * page load, per request on the server) with the cache-key map the compiler generated, so the
- * `houdini-vue.config.ts` key configuration is never duplicated at runtime.
+ * `flamme.config.ts` key configuration is never duplicated at runtime.
  */
 import {
   HttpError,
   type SerializedCache,
   type TransportFn,
   type TransportResponse,
-} from '@houdini-vue/runtime';
-import { createHoudini, type HoudiniApp } from '@houdini-vue/vue';
-import { cacheKeys, defaultKeys } from '$houdini-vue';
+} from '@flamme/runtime';
+import { createFlamme, type FlammeApp } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme';
 
 /** The fixture endpoint `vite.config.ts` mounts from `server/handler.ts`. */
 export const ENDPOINT = '/graphql';
@@ -70,12 +70,12 @@ export interface AppClientOptions {
 }
 
 /**
- * Builds the app's Houdini container with the spec §8.1 entry point: `createHoudini` builds the
+ * Builds the app's Flamme container with the spec §8.1 entry point: `createFlamme` builds the
  * runtime's `createClient` inside its detached scope. Called once per page load (never at module
  * scope, §8.11) so the cache and its subscriptions cannot leak between requests or tests.
  */
-export function createAppClient(options: AppClientOptions = {}): HoudiniApp {
-  return createHoudini({
+export function createAppClient(options: AppClientOptions = {}): FlammeApp {
+  return createFlamme({
     fetch: options.fetch ?? transport,
     keys: cacheKeys,
     defaultKeys,

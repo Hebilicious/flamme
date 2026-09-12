@@ -105,7 +105,7 @@ describe('public API', () => {
 
   it('exposes working naming helpers', () => {
     expect(core.fnv1a32('')).toBe(2_166_136_261);
-    expect(core.fnv1a32('houdini-vue')).toBe(core.fnv1a32('houdini-vue'));
+    expect(core.fnv1a32('flamme')).toBe(core.fnv1a32('flamme'));
     expect(core.fnv1a32('a')).not.toBe(core.fnv1a32('b'));
     expect(core.base36(35, 2)).toBe('0z');
     expect(core.base36(1, 6)).toBe('000001');
@@ -137,7 +137,7 @@ describe('public API', () => {
   it('exposes working diagnostics helpers', () => {
     const location = { file: 'b.gql', line: 2, column: 1, length: 1 };
     const diagnostic = core.createDiagnostic({
-      code: 'HV1001',
+      code: 'FLM1001',
       severity: 'error',
       message: 'boom',
       location,
@@ -146,24 +146,24 @@ describe('public API', () => {
     });
     expect(core.hasErrors([diagnostic])).toBe(true);
     expect(core.hasErrors([{ ...diagnostic, severity: 'warning' }])).toBe(false);
-    expect(core.formatDiagnostic(diagnostic)).toContain('b.gql:2:1 error HV1001: boom');
+    expect(core.formatDiagnostic(diagnostic)).toContain('b.gql:2:1 error FLM1001: boom');
     expect(core.formatDiagnostic(diagnostic)).toContain('hint: do this');
     expect(core.formatDiagnostic(diagnostic)).toContain('see here');
     const sorted = core.sortDiagnostics([
       diagnostic,
-      { ...diagnostic, code: 'HV1002', location: { ...location, file: 'a.gql' } },
+      { ...diagnostic, code: 'FLM1002', location: { ...location, file: 'a.gql' } },
     ]);
-    expect(sorted.map((entry) => entry.code)).toEqual(['HV1002', 'HV1001']);
-    expect(core.formatDiagnostics(sorted)).toContain('HV1002');
+    expect(sorted.map((entry) => entry.code)).toEqual(['FLM1002', 'FLM1001']);
+    expect(core.formatDiagnostics(sorted)).toContain('FLM1002');
 
     const compileError = new core.CompileError([diagnostic]);
     expect(compileError.name).toBe('CompileError');
     expect(compileError.diagnostics).toHaveLength(1);
     expect(compileError.message).toContain('boom');
-    expect(new core.ConfigError('HV2001', 'bad config').code).toBe('HV2001');
-    expect(new core.ConfigError('HV2004', 'missing').code).toBe('HV2004');
-    expect(new core.SchemaError('bad schema').code).toBe('HV2002');
-    expect(new core.EmitError('bad write').code).toBe('HV2003');
+    expect(new core.ConfigError('FLM2001', 'bad config').code).toBe('FLM2001');
+    expect(new core.ConfigError('FLM2004', 'missing').code).toBe('FLM2004');
+    expect(new core.SchemaError('bad schema').code).toBe('FLM2002');
+    expect(new core.EmitError('bad write').code).toBe('FLM2003');
   });
 
   it('exposes working offset, glob and directive helpers', () => {
@@ -189,8 +189,8 @@ describe('public API', () => {
     expect(core.BUILT_IN_SCALARS['Int']).toBe('number');
     expect(core.DEFAULT_INCLUDE[0]).toContain('src/**/*');
     expect(core.DEFAULT_EXCLUDE).toContain('<runtimeDir>/**');
-    expect(core.CONFIG_FILE_NAMES).toEqual(['houdini-vue.config.ts', 'graphql.config.ts']);
-    expect(core.DEFAULT_RUNTIME_DIR).toBe('.houdini-vue');
+    expect(core.CONFIG_FILE_NAMES).toEqual(['flamme.config.ts', 'graphql.config.ts']);
+    expect(core.DEFAULT_RUNTIME_DIR).toBe('.flamme');
     expect(core.version).toBe(core.COMPILER_VERSION);
     expect(core.RUNTIME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
@@ -220,7 +220,7 @@ describe('public API', () => {
     expect(fieldType === undefined ? 'missing' : core.namedTypeOf(fieldType).name).toBe('Int');
     expect(core.emitEnums(index)).toContain('GENERATED');
     expect(core.emitInputs(index)).toContain('GENERATED');
-    expect(core.emitTsconfig()).toContain('$houdini-vue/*');
+    expect(core.emitTsconfig()).toContain('$flamme/*');
     expect(core.emitSchemaFile(index)).toContain('directive @loading');
   });
 });

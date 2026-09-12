@@ -5,7 +5,7 @@
  * frame and `NonNullable` removes `null`, which is exactly the shape a panel can read
  * (`spec/spec.md` §8.3, §8.9).
  */
-import type { Info$result, LoadedBranchOf } from '$houdini-vue';
+import type { Info$result, LoadedBranchOf } from '$flamme';
 
 /** The loaded form of `Info.species`. */
 export type InfoSpecies = NonNullable<LoadedBranchOf<Info$result['species']>>;

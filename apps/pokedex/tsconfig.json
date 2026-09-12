@@ -4,22 +4,22 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "node"],
     "paths": {
-      "$houdini-vue": ["./.houdini-vue/index.ts"],
-      "$houdini-vue/*": ["./.houdini-vue/*"],
-      "@houdini-vue/core": ["../../packages/core/src/index.ts"],
-      "@houdini-vue/runtime": ["../../packages/runtime/src/index.ts"],
-      "@houdini-vue/vue": ["../../packages/vue/src/index.ts"],
-      "@houdini-vue/vite": ["../../packages/vite/src/index.ts"],
-      "@houdini-vue/cli": ["../../packages/cli/src/index.ts"],
-      "@houdini-vue/router": ["../../packages/router/src/index.ts"]
+      "$flamme": ["./.flamme/index.ts"],
+      "$flamme/*": ["./.flamme/*"],
+      "@flamme/core": ["../../packages/core/src/index.ts"],
+      "@flamme/runtime": ["../../packages/runtime/src/index.ts"],
+      "@flamme/vue": ["../../packages/vue/src/index.ts"],
+      "@flamme/vite": ["../../packages/vite/src/index.ts"],
+      "@flamme/cli": ["../../packages/cli/src/index.ts"],
+      "@flamme/router": ["../../packages/router/src/index.ts"]
     }
   },
   "include": [
-    ".houdini-vue/ambient.d.ts",
-    ".houdini-vue/index.ts",
-    ".houdini-vue/runtime/index.ts",
-    ".houdini-vue/artifacts/**/*.ts",
-    ".houdini-vue/graphql/**/*.ts",
+    ".flamme/ambient.d.ts",
+    ".flamme/index.ts",
+    ".flamme/runtime/index.ts",
+    ".flamme/artifacts/**/*.ts",
+    ".flamme/graphql/**/*.ts",
     "src/**/*.ts",
     "src/**/*.vue",
     "test/**/*.ts",
@@ -27,6 +27,6 @@
     "vite.config.vize.ts",
     "vite.fixture-api.ts",
     "vitest.config.ts",
-    "houdini-vue.config.ts"
+    "flamme.config.ts"
   ]
 }

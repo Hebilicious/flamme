@@ -16,7 +16,7 @@ import {
   type Diagnostic,
   type ResolvedConfig,
   type SfcAnalysis,
-} from '@houdini-vue/core';
+} from '@flamme/core';
 import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
@@ -60,9 +60,9 @@ export { createPluginState };
 
 
 /** The env escape hatch that skips codegen (`spec/spec.md` §10.2 `buildStart`). */
-export const SKIP_GENERATE_ENV = 'HOUDINI_VUE_SKIP_GENERATE';
+export const SKIP_GENERATE_ENV = 'FLAMME_SKIP_GENERATE';
 
-/** `true` when `HOUDINI_VUE_SKIP_GENERATE` is set to a truthy value. */
+/** `true` when `FLAMME_SKIP_GENERATE` is set to a truthy value. */
 export function skipGenerateEnv(): boolean {
   const value = process.env[SKIP_GENERATE_ENV];
   return value === '1' || value === 'true';
@@ -85,10 +85,10 @@ function userIgnored(userConfig: UserConfigLike): string[] {
 
 /** The ignore globs Vite's watcher gets, merged with the user's. */
 function ignoredGlobs(userConfig: UserConfigLike): string[] {
-  return [...new Set(['**/.houdini-vue/**', '**/*.houdini_tmp', ...userIgnored(userConfig)])];
+  return [...new Set(['**/.flamme/**', '**/*.houdini_tmp', ...userIgnored(userConfig)])];
 }
 
-/** Writes `.houdini-vue/tsconfig.json` when it is absent or stale (§10.2 `config`). */
+/** Writes `.flamme/tsconfig.json` when it is absent or stale (§10.2 `config`). */
 async function writeTsconfig(runtimeDir: string): Promise<boolean> {
   const content = emitTsconfig();
   const target = join(runtimeDir, 'tsconfig.json');
@@ -146,7 +146,7 @@ export async function runConfigResolved(
   if (state.config === undefined || state.configError !== undefined || resolve(config.root) !== state.root) {
     await resolveConfigForRoot(state, config.root);
   }
-  warnOnPluginOrder(config.plugins, (message) => config.logger.warn(`houdini-vue: ${message}`));
+  warnOnPluginOrder(config.plugins, (message) => config.logger.warn(`flamme: ${message}`));
   const choice = await selectAnalyzer({
     ...(state.options.sfc === undefined ? {} : { sfc: state.options.sfc }),
     hasVizePlugin: state.hasVizePlugin,
@@ -154,7 +154,7 @@ export async function runConfigResolved(
   state.analyzer = choice.analyzer;
   state.vizeVersion = choice.vizeVersion;
   state.analyzerReason = choice.reason;
-  config.logger.info(`houdini-vue: SFC analyzer: ${choice.analyzer.name} (${choice.reason})`);
+  config.logger.info(`flamme: SFC analyzer: ${choice.analyzer.name} (${choice.reason})`);
 }
 
 /** Applies one codegen run to the shared state. */
@@ -180,7 +180,7 @@ function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): 
   }
 }
 
-/** Prints every warning diagnostic through the state's logger (HV1018 etc.). */
+/** Prints every warning diagnostic through the state's logger (FLM1018 etc.). */
 function reportWarnings(state: PluginState, diagnostics: readonly Diagnostic[]): void {
   const warn = state.warn;
   if (warn === undefined) {
@@ -691,7 +691,7 @@ async function serveBlock(
     throw new VizeSeamError(`No <gql> block with index ${index} exists in "${file}".`, {
       hint:
         'A plugin requested a custom block that is not there; check the SFC and the ' +
-        'houdiniVue() plugin order.',
+        'flamme() plugin order.',
     });
   }
   const name = names.get(index);
@@ -738,7 +738,7 @@ async function serveSrcBlock(
         {
           hint:
             'A src block must point at a file inside the project directory; codegen reports ' +
-            'HV1011 for a target that escapes it.',
+            'FLM1011 for a target that escapes it.',
         },
       );
     }
@@ -814,7 +814,7 @@ export function assertBlocksServed(input: {
       `(SFC rewrite) nor the secondary (.vue.ts?vue&vize) strategy served it: ${missing.join(', ')}.`,
     {
       hint:
-        `The block would have been dropped silently. List houdiniVue() before the Vue ` +
+        `The block would have been dropped silently. List flamme() before the Vue ` +
         `compiler plugin (vize@${version}), or set the sfc option to 'vue-compiler'.`,
     },
   );

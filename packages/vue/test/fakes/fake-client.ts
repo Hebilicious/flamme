@@ -2,7 +2,7 @@
  * The fake client the Vue layer is unit-tested against.
  *
  * `FakeClient` implements the frozen `Client` contract (`packages/runtime/src/client.ts`) and nothing
- * more: the *store* is the real normalized `Cache` (a value export of `@houdini-vue/runtime`), so
+ * more: the *store* is the real normalized `Cache` (a value export of `@flamme/runtime`), so
  * masking, fragment granularity, structural sharing, loading frames, optimistic layers and
  * serialize/hydrate all behave exactly as the runtime specifies. What is faked is the network (a
  * queue of requests the test resolves by hand), the store lifecycle (`DocumentStore`, whose value
@@ -37,7 +37,7 @@ import {
   type TransportRequest,
   type TransportResponse,
   type Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
 /** One recorded network request, with the signal the fake never aborts on its own. */
 export interface RecordedRequest {
@@ -65,7 +65,7 @@ interface PendingRequest {
  * of the package agree, and §8.7 documents the symbol as the mechanism. The fake needs it to mark a
  * *merged* container as a frame; the runtime does not export `markLoadingFrame`.
  */
-const LOADING_FRAME: unique symbol = Symbol.for('houdini-vue.loadingFrame');
+const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');
 
 /** Marks a merged container as a loading frame, non-enumerably, exactly as the cache does. */
 function markLoadingFrame<T extends object>(frame: T): T {

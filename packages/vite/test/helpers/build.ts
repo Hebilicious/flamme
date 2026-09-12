@@ -1,6 +1,6 @@
 /**
  * Real-build helpers for the fixture projects: `mkdtemp` + `vite.build()` with
- * `plugins: [houdiniVue({ config }), vue()]`, the shape the adversarial review
+ * `plugins: [flamme({ config }), vue()]`, the shape the adversarial review
  * used for its Vite probes (`research/review-slice25-adversarial.md` §1.3).
  */
 
@@ -12,7 +12,7 @@ import { TraceMap } from '@jridgewell/trace-mapping';
 import vue from '@vitejs/plugin-vue';
 import { build, type Plugin } from 'vite';
 
-import { houdiniVue, type HoudiniVuePluginOptions } from '../../src/index.js';
+import { flamme, type FlammePluginOptions } from '../../src/index.js';
 
 import type { TempProject } from './fixtures.js';
 
@@ -36,8 +36,8 @@ export interface BuildProjectOptions {
   readonly input?: string;
   /** Emit source maps, so {@link readBundleWithMap} can read them. */
   readonly sourcemap?: boolean;
-  /** Options handed to `houdiniVue()`; the fixture project config by default. */
-  readonly pluginOptions?: HoudiniVuePluginOptions;
+  /** Options handed to `flamme()`; the fixture project config by default. */
+  readonly pluginOptions?: FlammePluginOptions;
 }
 
 /**
@@ -53,12 +53,12 @@ export async function buildProject(
   const ids: string[] = [];
   const code = new Map<string, string>();
   const recorder: Plugin = {
-    name: 'houdini-vue:test-recorder',
+    name: 'flamme:test-recorder',
     generateBundle() {
       for (const id of this.getModuleIds()) {
         // Vite's own resolver usually claims the `?vue&type=gql` request first
         // and keeps the file-with-query id, so both id shapes are recorded.
-        if (!id.includes('houdini-vue:block:') && !/[?&]type=gql(?:&|$)/.test(id)) {
+        if (!id.includes('flamme:block:') && !/[?&]type=gql(?:&|$)/.test(id)) {
           continue;
         }
         ids.push(id);
@@ -75,7 +75,7 @@ export async function buildProject(
     configFile: false,
     logLevel: 'silent',
     plugins: [
-      houdiniVue(options.pluginOptions ?? { config: { schema: './schema.graphql' } }),
+      flamme(options.pluginOptions ?? { config: { schema: './schema.graphql' } }),
       vue(),
       recorder,
     ],

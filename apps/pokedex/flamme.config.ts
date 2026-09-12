@@ -11,12 +11,12 @@
  * has no `name` field and no document selects one, so nothing in the app depends on
  * it (D4, `verification-findings.md` §2, spec §14.2 row 34). It is kept for fidelity.
  */
-import { defineConfig } from '@houdini-vue/core';
+import { defineConfig } from '@flamme/core';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
   include: ['src/**/*.{vue,ts,gql}'],
-  runtimeDir: '.houdini-vue',
+  runtimeDir: '.flamme',
   types: {
     SpeciesMove: {
       keys: ['name'],

@@ -4,7 +4,7 @@
  * (an internal error) is allowed to print a stack trace.
  */
 
-import { CompileError, ConfigError, SchemaError } from '@houdini-vue/core';
+import { CompileError, ConfigError, SchemaError } from '@flamme/core';
 
 import { parseArgs, usageLines, type CommandName, type ParsedArgs } from './args.js';
 import { runCheck } from './commands/check.js';
@@ -39,18 +39,18 @@ export function reportFailure(error: unknown, io: ResolvedIo): ExitCode {
       io.stderr(line);
     }
     const errors = error.diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
-    io.stderr(`houdini-vue: ${errors} error diagnostic(s); nothing was written.`);
+    io.stderr(`flamme: ${errors} error diagnostic(s); nothing was written.`);
     return EXIT_CODES.compileError;
   }
   if (error instanceof ConfigError) {
-    io.stderr(`houdini-vue: ${error.code}: ${error.message}`);
-    return error.code === 'HV2002' ? EXIT_CODES.schemaError : EXIT_CODES.configError;
+    io.stderr(`flamme: ${error.code}: ${error.message}`);
+    return error.code === 'FLM2002' ? EXIT_CODES.schemaError : EXIT_CODES.configError;
   }
   if (error instanceof SchemaError) {
-    io.stderr(`houdini-vue: HV2002: ${error.message}`);
+    io.stderr(`flamme: FLM2002: ${error.message}`);
     return EXIT_CODES.schemaError;
   }
-  io.stderr(`houdini-vue: internal error: ${errorText(error)}`);
+  io.stderr(`flamme: internal error: ${errorText(error)}`);
   io.stderr(error instanceof Error && error.stack !== undefined ? error.stack : String(error));
   return EXIT_CODES.internalError;
 }

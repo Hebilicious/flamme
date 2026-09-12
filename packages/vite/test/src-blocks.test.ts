@@ -85,13 +85,13 @@ interface SrcTarget {
  * An app whose `.vue` surface is a `<gql src="…">` block. The document is
  * reached through the block (or through an ordinary `.gql` import, for the
  * case where the target is inside `include`), never through the typed
- * `$houdini-vue` binding: a temp project has no `node_modules` for the
- * generated runtime index to resolve `@houdini-vue/runtime` from.
+ * `$flamme` binding: a temp project has no `node_modules` for the
+ * generated runtime index to resolve `@flamme/runtime` from.
  */
 async function srcProject(target: SrcTarget): Promise<TempProject> {
   return createTempProject([
     { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-    { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+    { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
     { path: 'index.html', content: '<div id="app"></div>\n' },
     { path: target.path, content: target.content },
     {
@@ -144,13 +144,13 @@ describe('<gql src> blocks', () => {
     try {
       const record = await buildProject(project);
 
-      const artifact = await project.read('.houdini-vue/artifacts/Something.ts');
+      const artifact = await project.read('.flamme/artifacts/Something.ts');
       const bundle = await readBundle(project);
 
       // The block's own module is the target document's artifact re-export:
       // no SFC parse, no `export default null`, no second copy of the document.
       expect(servedSrcModule(record)).toBe(
-        "export { default } from '$houdini-vue/artifacts/Something'",
+        "export { default } from '$flamme/artifacts/Something'",
       );
       expect(bundle).toContain(hashOf(artifact));
       expect(bundle).toContain('"name": "Something"');
@@ -164,7 +164,7 @@ describe('<gql src> blocks', () => {
 
   it('follows a src target that include does not match', async () => {
     // §4.2/§4.3 gate `src` targets on the project directory only: `include`
-    // decides which files are *discovered*, and HV1017 applies to `.gql`
+    // decides which files are *discovered*, and FLM1017 applies to `.gql`
     // imports, not to a `<gql src>` block, so the target still compiles and the
     // block still resolves to its artifact.
     const project = await srcProject({
@@ -177,9 +177,9 @@ describe('<gql src> blocks', () => {
         pluginOptions: { config: { schema: './schema.graphql', include: ['src/**/*.{vue,ts}'] } },
       });
 
-      await expect(project.exists('.houdini-vue/artifacts/Something.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/artifacts/Something.ts')).resolves.toBe(true);
       expect(servedSrcModule(record)).toBe(
-        "export { default } from '$houdini-vue/artifacts/Something'",
+        "export { default } from '$flamme/artifacts/Something'",
       );
     } finally {
       await project.cleanup();
@@ -199,7 +199,7 @@ describe('<gql src> blocks', () => {
       );
       const message = messageOf(error);
 
-      expect(message).toContain('HV1011');
+      expect(message).toContain('FLM1011');
       expect(message).toContain('Missing.gql');
       expect(message).toContain('cannot be read');
       expect(message).not.toContain('SFC could not be analyzed');
@@ -211,7 +211,7 @@ describe('<gql src> blocks', () => {
   it('reports a target with no artifact instead of SFC-parsing the .gql text', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Something.gql', content: 'query Something { species(id: 1) { id name } }\n' },
     ]);
     try {
@@ -244,11 +244,11 @@ describe('<gql src> blocks', () => {
   it('refuses a src target outside the project directory', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
     ]);
     try {
       const state = await stateFor(project.dir);
-      const outside = resolve(project.dir, '..', 'houdini-vue-outside.gql');
+      const outside = resolve(project.dir, '..', 'flamme-outside.gql');
       state.analyzer = {
         name: 'vue-compiler-sfc',
         analyze: () => {

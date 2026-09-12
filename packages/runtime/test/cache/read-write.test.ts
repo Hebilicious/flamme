@@ -460,11 +460,11 @@ describe('§6.4 — loading reads build frames (D3, §7.1)', () => {
 describe('MaskedFieldReadError / FrozenSnapshotError are part of the cache contract', () => {
   it('the two errors are exported and constructible with their code fields', () => {
     const masked = new MaskedFieldReadError('masked', 'sprites', SPECIES);
-    expect(masked.code).toBe('HV4007');
+    expect(masked.code).toBe('FLM4007');
     expect(masked.field).toBe('sprites');
     expect(masked.recordId).toBe(SPECIES);
     const frozen = new FrozenSnapshotError('frozen', SPECIES);
-    expect(frozen.code).toBe('HV4008');
+    expect(frozen.code).toBe('FLM4008');
     expect(frozen.recordId).toBe(SPECIES);
   });
 });

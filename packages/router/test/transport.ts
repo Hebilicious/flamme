@@ -3,7 +3,7 @@
  * two calls can be proved to share one wire request. It honours the abort contract the runtime
  * documents for `TransportFn` (reject with the signal's reason when aborted).
  */
-import type { TransportFn, TransportRequest, TransportResponse } from '@houdini-vue/runtime';
+import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
 
 export interface DeferredTransport {
   readonly fetch: TransportFn;

@@ -12,7 +12,7 @@
 import { Kind } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
-import { Client, cursorHandlers, type Artifact, type TransportRequest } from '@houdini-vue/runtime';
+import { Client, cursorHandlers, type Artifact, type TransportRequest } from '@flamme/runtime';
 
 import { resolveConfig } from '../src/config.js';
 import { extractProject } from '../src/extract.js';

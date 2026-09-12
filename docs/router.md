@@ -1,13 +1,13 @@
 # Router integration
 
-`@houdini-vue/router` is one thin adapter package over `vue-router`'s experimental data loaders. It
+`@flamme/router` is one thin adapter package over `vue-router`'s experimental data loaders. It
 uses level 1 integration (`defineBasicLoader`), whose only contract is "return the data", rather than
 reimplementing the loader internals (`LOADER_ENTRIES_KEY`, `STAGED_NO_VALUE`, `entry.commit`,
 `IS_USE_DATA_LOADER_KEY`), none of which are public API.
 
 `packages/router/src/loader.ts` is the only file in the repository that imports
 `vue-router/experimental`; the package index re-exports from it, so an app installs the plugin and
-defines a loader from `@houdini-vue/router` and never touches the experimental subpath.
+defines a loader from `@flamme/router` and never touches the experimental subpath.
 
 ## API
 
@@ -78,8 +78,8 @@ app.use(router);
 
 ```vue
 <script setup lang="ts">
-import { useQuery } from '@houdini-vue/vue';
-import { Info } from '$houdini-vue';
+import { useQuery } from '@flamme/vue';
+import { Info } from '$flamme';
 
 const props = defineProps<{ id: number }>();
 

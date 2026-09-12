@@ -8,9 +8,9 @@
  * can mix a loaded field with a pending one, §9.2). `isPending` is the predicate that narrows a leaf
  * to its loaded branch, so the computed below is where the narrowing happens once (§8.7).
  */
-import { isPending, useFragment } from '@houdini-vue/vue';
-import { graphql } from '$houdini-vue';
-import type { SpriteInfo$key } from '$houdini-vue';
+import { isPending, useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { SpriteInfo$key } from '$flamme';
 import { computed } from 'vue';
 
 import Shimmer from './Shimmer.vue';

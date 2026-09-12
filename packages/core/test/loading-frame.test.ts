@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Cache, isLoaded, isPending, PendingValue } from '@houdini-vue/runtime';
+import { Cache, isLoaded, isPending, PendingValue } from '@flamme/runtime';
 
 import { resolveConfig } from '../src/config.js';
 import { emitArtifact } from '../src/emit.js';

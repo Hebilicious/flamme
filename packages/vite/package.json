@@ -1,5 +1,5 @@
 {
-  "name": "@houdini-vue/vite",
+  "name": "@flamme/vite",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -17,8 +17,8 @@
     "dist"
   ],
   "dependencies": {
-    "@houdini-vue/core": "workspace:*",
-    "@houdini-vue/runtime": "workspace:*",
+    "@flamme/core": "workspace:*",
+    "@flamme/runtime": "workspace:*",
     "magic-string": "1.3.1"
   },
   "peerDependencies": {

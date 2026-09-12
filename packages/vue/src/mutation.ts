@@ -12,9 +12,9 @@ import type {
   ArtifactData,
   ArtifactInput,
   GraphQLResponseError,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
-import { useHoudini } from './client.js';
+import { useFlamme } from './client.js';
 import { asVariables, isRecord } from './keys.js';
 
 /** The recursive optional form of a mutation result, used for `optimistic` (§8.5). */
@@ -80,7 +80,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useHoudini();
+  const client = useFlamme();
   // The generated document is `Artifact<'mutation', TData, TInput>`; the generic `A` only guarantees
   // the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)

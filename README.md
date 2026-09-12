@@ -1,8 +1,11 @@
-# houdini-vue
+# flamme
 
-TypeScript monorepo scaffolding for Houdini bindings for Vue. No GraphQL or
-Houdini logic exists yet: every package exports a trivial placeholder symbol so
-the toolchain, quality gates and build graph can be verified end to end.
+Flamme is GraphQL for Vue, in the shape of [Houdini](https://houdini.dev): documents live next to the
+components that use them and are compiled into typed artifact modules at build time. The design is
+modeled on Houdini, and `spec/spec.md` cites `research/*.md` for every semantic it copies.
+
+The workspace directory is still named `houdini-vue`. The name is historical: it predates the rename
+to Flamme, and the path is left alone so existing checkouts, scripts and editor state keep working.
 
 ## Requirements
 
@@ -27,10 +30,11 @@ pnpm install
 ```
 packages/core     compiler, IR and artifacts
 packages/runtime  network layer, normalized cache and stores
-packages/vue      Vue composables
+packages/vue      Vue composables and app plugin
+packages/router   vue-router data-loader adapter
 packages/vite     Vite plugin and codegen integration
 packages/cli      codegen CLI
-apps/pokedex      example Vite + Vue application shell
+apps/pokedex      example Vite + Vue Pokédex app
 ```
 
 ## Commands
