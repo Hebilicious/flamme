@@ -4,7 +4,7 @@ The compiler recognises three groups of directives:
 
 - **Compiler directives**, which it consumes and strips from the artifact's `raw`:
   `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`,
-  `@append`.
+  `@append`, `@required`, `@when`, `@when_not`.
 - **Pass-through directives**, which stay in `raw` and are evaluated at read time: `@include`, `@skip`.
 - **Reserved directives**, which are always rejected with `FLM1008`. Silently ignoring one would change
   what data is fetched or written.
@@ -30,6 +30,9 @@ directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SU
 directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION
 directive @prepend on FRAGMENT_SPREAD
 directive @append on FRAGMENT_SPREAD
+directive @required on FIELD | FRAGMENT_SPREAD
+directive @when(argument: String!) on FRAGMENT_SPREAD
+directive @when_not(argument: String!) on FRAGMENT_SPREAD
 enum PaginateMode { SinglePage Infinite }
 enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }
 enum DedupeMatchMode { variables all }
@@ -48,6 +51,9 @@ enum DedupeMatchMode { variables all }
 | `@dedupe` | `cancelFirst: Boolean`, `match: DedupeMatchMode` | query, mutation | Writes `pluginData.dedupe`. `match: 'variables'` (the default) keys requests by hash plus stable variables; `match: 'all'` keys by hash alone. `cancelFirst: true` aborts an in-flight request instead of joining it. | `FLM1007` |
 | `@prepend` | none | fragment spread | Sets the generated list operation's position to `'first'`. | none |
 | `@append` | none | fragment spread | Declared, but the compiler has no distinct branch for it: the position falls back to `defaultListPosition` (default `'last'`), which `@prepend` overrides. | none |
+| `@required` | none | field, fragment spread | Makes a nullable field non-null in the generated types and writes `FieldSpec.required: true`. The field whose selection directly holds a required field is written `nullable: true` (plus `abstractHasRequired: true` when it is abstract), so the null a missing value produces lands on a nullable parent instead of inside a non-null type. On a spread, every field the spread contributes is marked. At read time a null or missing required field nulls that parent, reports `partial: true` and warns in DEV. | `FLM1011` (warning), `FLM1008`, `FLM1007` |
+| `@when` | `argument: String!` | fragment spread (operations only) | The spread's fields are in the selection only when the named boolean variable is `true`. Recorded as `when: [{ variable, polarity: true }]` on the spread's `fragments` entry and as a `when` directive on every field it contributes; those fields are emitted optional (`?`). The writer stores them only when the condition holds and the reader returns them absent rather than null. `raw` prints the equivalent `@include(if: $<variable>)`, so the server fetches the same selection. | `FLM1011`, `FLM1008`, `FLM1007` |
+| `@when_not` | `argument: String!` | fragment spread (operations only) | The inverse of `@when`: the fields are in the selection when the variable is not `true` (an omitted variable counts as false). `raw` prints `@skip(if: $<variable>)`. | `FLM1011`, `FLM1008`, `FLM1007` |
 | `@include` | `if: Boolean!` | field, fragment spread, inline fragment | Pass-through. Evaluated at read time against the read's variables; a field whose `if` is false is skipped. Recorded in `FieldSpec.directives`. | `FLM1007` |
 | `@skip` | `if: Boolean!` | field, fragment spread, inline fragment | Pass-through. The inverse of `@include`: a field whose `if` is true is skipped. | `FLM1007` |
 | `@key` | `fields: [String!]!` | object, interface (schema) | Declares a type's cache key fields. On a document or definition it is rejected. | `FLM1015`, `FLM1008` |
@@ -196,6 +202,231 @@ mutation AddFavorite($id: Int!) {
 - The operation's target comes from `defaultListTarget`, which is always `'single'` in v1 because
   `@listTarget` is reserved.
 
+### `@required`
+
+`@required` is the directive for the field the schema allows to be null and the component cannot
+work without: a move's `power`, a species' sprite URL, anything the template would have to guard
+with `v-if`. It removes the `| null` from the generated type, so the guard disappears, and it makes
+the runtime loud when the server breaks that promise.
+
+```graphql:MoveStats.gql
+query MoveStats($id: Int!) {
+  species(id: $id) {
+    id
+    name
+    moves(first: 1) {
+      edges {
+        node {
+          move {
+            name
+            power @required
+            accuracy @required
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+`Move.power` and `Move.accuracy` are `Int` (nullable) in the schema and `Move.name` is `String!`.
+The generated result types the first two non-null, and because the null a missing value produces has
+to land somewhere, the compiler marks the field whose selection directly holds them nullable:
+
+```ts:.flamme/artifacts/MoveStats.ts (excerpt)
+export type MoveStats$result = {
+  readonly species: {
+    readonly id: number;
+    readonly name: string;
+    readonly moves: {
+      readonly edges: ReadonlyArray<{
+        readonly node: {
+          readonly move: {
+            readonly name: string;
+            readonly power: number;      // was `number | null`; @required removed it
+            readonly accuracy: number;   // same
+          } | null;                      // `Move!` in the schema, nullable because of the two above
+        } | null;
+      }>;
+    };
+  } | null;
+};
+```
+
+So `move.power` needs no null check, and `move` is the value that can be null. That is the rule to
+remember: **a null bubbles up to the nearest nullable ancestor, and the compiler makes the direct
+parent that ancestor.** The directive does not reach list elements: `[T] @required` makes the list
+non-null, not its elements.
+
+What happens at read time when the value is missing:
+
+- `move` reads as `null` (`move.power` is never a lone `null` inside a non-null type).
+- The read reports **`partial: true`** on the handle's `partial` ref. That is the machine-readable
+  signal, and it is the one to branch on.
+- In development a warning names the field and the record:
+  `@required field "power" is null or missing on "Move:1", so the value the type promises is not
+  there; the read reports partial: true.` It is DEV-only, it never throws, and it does not dedupe.
+- On an **abstract** parent with `abstractHasRequired`, the value is not nulled: it reads as
+  `{ __typename: "@required field missing; don't match this" }` (`REQUIRED_MISSING_TYPENAME`, exported
+  from `@flamme/runtime`). That `__typename` matches no generated union branch, so a `switch` on it
+  falls through to its `default` instead of rendering a branch whose data is absent.
+- `@cache(partial: true)` (or `config.defaultPartial`) still suppresses the `partial` flag, exactly
+  as it does for a cache-miss read.
+
+On a spread, every field the spread contributes is marked, which is how a fragment asserts its own
+non-null requirements:
+
+```graphql
+query Q($id: Int!) {
+  species(id: $id) {
+    moves(first: 1) {
+      edges {
+        ...EdgeStats @required
+      }
+    }
+  }
+}
+```
+
+Misuse cases, all reported at codegen time:
+
+| Situation | Result |
+| --- | --- |
+| `name @required` where the schema already says `String!` | `FLM1011` warning: `@required has no effect on "name": Species.name is already non-null.` The directive only ever removes nullability, so this is a no-op rather than a mistake worth failing a build over. |
+| `...FavoriteSpecies_insert @required` | `FLM1008`. A generated list pseudo-fragment is a list operation, not a selection with fields to make non-null. |
+| `@required` on an operation, a fragment definition or an inline fragment | `FLM1007` from `graphql.validate`: the declared locations are `FIELD | FRAGMENT_SPREAD`. |
+
+### `@when` and `@when_not`
+
+`@when` gates a fragment spread's fields on a boolean variable. It is the directive for data that is
+part of the same document but only sometimes in the same shape: a favourite flag that only exists
+once the user is signed in, an admin block, a per-plan field.
+
+```graphql:TrainerNotes.gql
+fragment TrainerNotes on Species {
+  favorite
+}
+```
+
+```graphql:Info.gql
+query Info($id: Int!, $isLoggedIn: Boolean!) {
+  species(id: $id) {
+    id
+    name
+    ...TrainerNotes @when(argument: "isLoggedIn")
+  }
+}
+```
+
+`argument` is a **string naming a variable**, not a variable reference:
+`@when(argument: "isLoggedIn")` means "include when `$isLoggedIn` is `true`". The compiler checks
+that the operation declares it and that it is a `Boolean`/`Boolean!` (`FLM1011` otherwise), and
+`@when_not` inverts the test.
+
+The subtle part is what "excluded" means. An excluded field is **absent, not null**:
+
+```ts:.flamme/artifacts/Info.ts (excerpt)
+export type Info$unmasked = {
+  readonly species: {
+    readonly __typename: "Species";
+    readonly id: number;
+    readonly name: string;
+    readonly favorite?: boolean;   // `?`, not `boolean | null`
+  } | null;
+};
+```
+
+```ts
+// $isLoggedIn: true                       // $isLoggedIn: false
+{ id: 1, name: 'Bulbasaur', favorite: true }   { id: 1, name: 'Bulbasaur' }
+//                                             //  'favorite' is not a key at all
+//                                             //  'favorite' in data.species === false
+```
+
+That difference is visible in the generated types as well: the field carries `?` (like a field under
+`@include`/`@skip`), and never `| null`. A `v-if="'favorite' in species"` distinguishes the two
+cases; `species.favorite === null` never does, because it is `undefined` in both an excluded read
+and a missing one.
+
+The mechanism, which is worth knowing because it explains several behaviours at once:
+
+- The condition is evaluated **at read time** against the read's variables, so one artifact serves
+  every variable set. The writer applies the same gate, so a payload that still carries the fields
+  (a different variable set, an optimistic layer, or a server that ignored the printed condition)
+  cannot store them.
+- `raw` cannot keep the directive: GraphQL does not know `@when`. The printer emits the equivalent
+  standard condition, so the wire document is valid and the server fetches exactly the selection the
+  client keeps:
+
+  ```graphql:the wire document for the example above
+  query Info($id: Int!, $isLoggedIn: Boolean!) {
+    species(id: $id) {
+      __typename
+      id
+      name
+      ...TrainerNotes @include(if: $isLoggedIn)
+    }
+  }
+  ```
+
+  `@when_not(argument: "x")` prints as `@skip(if: $x)`.
+- The condition is recorded on a **masked** spread. `@mask_disable` writes no `fragments` entry by
+  design, so a conditional spread that is also unmasked has nothing the read can gate: put the
+  condition on a masked spread, or select the fields conditionally with `@include`/`@skip`.
+- The **` $fragments` marker stays unconditional** even when the spread's fields are excluded. The
+  reference points at the parent record, which exists either way, and a child's `$key` is a
+  required-property shape; making the entry optional would break
+  `useFragment(Child, parent)` whenever the condition held. A child read through an excluded
+  spread's reference therefore reports `partial: true` with its fields absent.
+- Because the field is absent rather than null, an excluded field is also **not subscribed to**: the
+  read adds no `(record, field)` pair for it, so a later write to that field does not notify.
+
+A realistic use: the favourite star exists only for a signed-in user, and the same page must serve
+both.
+
+```vue:SpeciesPanel.vue
+<script setup lang="ts">
+import { computed } from 'vue';
+import { isLoaded, useQuery } from '@flamme/vue';
+import { Info } from '$flamme';
+
+const props = defineProps<{ readonly id: number; readonly isLoggedIn: boolean }>();
+
+const { data } = useQuery(Info, () => ({ id: props.id, isLoggedIn: props.isLoggedIn }));
+
+const species = computed(() => {
+  const value = data.value?.species ?? null;
+  return value !== null && isLoaded(value) ? value : null;
+});
+
+/** `'favorite' in species` is the honest test: false means the spread was excluded, not null. */
+const canFavourite = computed(() => species.value !== null && 'favorite' in species.value);
+const isFavourite = computed(() =>
+  species.value !== null && 'favorite' in species.value ? species.value.favorite === true : false,
+);
+</script>
+
+<template>
+  <button v-if="canFavourite" type="button" :aria-pressed="isFavourite">Favourite</button>
+</template>
+```
+
+`isLoggedIn` participates in the request key, so the two variable sets are two documents' worth of
+cache entries: flipping it refetches rather than re-reading, and the excluded shape is never mixed
+with the included one.
+
+Misuse cases:
+
+| Situation | Result |
+| --- | --- |
+| `argument:` missing, or not a string literal | `FLM1011`: the message shows the `@when(argument: "isLoggedIn")` form. |
+| `argument: "userId"` where `$userId` is `Int!` | `FLM1011`: the named variable must be a `Boolean`. |
+| `argument: "isLoggedIn"` where the operation does not declare it | `FLM1011`, with the hint to declare `$isLoggedIn: Boolean!`. |
+| `@when` and `@when_not` on one spread | `FLM1008`: `Conflicting "@when" and "@when_not" on the spread of "X"; a spread is included under one condition.` |
+| `@when` inside a fragment definition | `FLM1008`: a fragment's own read has no operation variables, so the condition could not be evaluated. Put the spread in the operation. |
+| `...FavoriteSpecies_insert @when(argument: "x")` | `FLM1008`: conditional list operations are reserved. |
+| `name @when(argument: "x")` | `FLM1007`: the declared location is `FRAGMENT_SPREAD` only. |
+
 ### `@include` and `@skip`
 
 ```graphql
@@ -237,12 +468,14 @@ type Species @key(fields: ["id"]) {
 These are parsed and rejected with `FLM1008`. Each would change what is fetched or written if it were
 silently ignored.
 
-`@required`, `@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@optimisticKey`, `@listID`,
-`@parentID`, `@includeListID`, `@when`, `@when_not`, `@allLists`, `@listTarget`, `@endpoint`, `@session`,
+`@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@optimisticKey`, `@listID`,
+`@parentID`, `@includeListID`, `@allLists`, `@listTarget`, `@endpoint`, `@session`,
 `@componentField`, `@__runtimeScalar`.
 
 The reserved set is checked on field directives, fragment-spread directives and definition directives.
-`@key` is added to the definition-level check.
+`@key` is added to the definition-level check. It is exactly `RESERVED_DIRECTIVES` in
+`packages/core/src/validate.ts`; [limitations.md](limitations.md) records why each one is still
+reserved.
 
 ## Related pages
 
