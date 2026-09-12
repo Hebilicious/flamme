@@ -22,7 +22,12 @@ what "done" means.
   time and compiled into artifact modules, exactly as Houdini does for Svelte.
 - **REQ-2.2** Fragments are first-class: a fragment is a unit of data dependency declared next to the
   component that consumes it, it is colocated, reusable across parents, and can carry its own
-  arguments, pagination, and cache directives.
+  arguments, cache directives, and nested fragments.
+  - *v1 limitation (orchestrator decision):* pagination **on a fragment** (`@paginate` inside a
+    fragment body) is rejected at compile time with a documented diagnostic, and the
+    `<Name>_Pagination_Query` artifact naming is reserved for it. Pagination on query fields is fully
+    supported (REQ-2.7). The example paginates in the query in both of its branches, so PoC fidelity
+    is unaffected. Recorded in `spec/spec.md` §14.
 - **REQ-2.3** Fragment masking is enforced at **runtime**, not only in the type system: a parent
   cannot read fields it did not select, even if the field is present in the cache payload.
 - **REQ-2.4** Normalized cache keyed by type + id, with a `@key` escape hatch, fragment-granular

@@ -8,6 +8,13 @@ reviewed amendment here.
 - Package scope `@houdini-vue/*`. Packages: `core` (compiler + IR + artifact emitter), `runtime`
   (client, cache, stores, plugins), `vue` (composables + app plugin), `vite` (plugin/codegen),
   `cli` (`generate`), `router` (vue-router data-loader adapter). App: `apps/pokedex`.
+- Generated tree lives in `.houdini-vue/` at the app root; the public document alias is
+  `$houdini-vue`, wired by a `paths` entry in the generated `.houdini-vue/tsconfig.json` (which the
+  app's tsconfig extends) plus a Vite resolve alias. `$graphql`/`.graphql/` are rejected: they
+  collide with the ubiquitous local `graphql` import and the `.graphql` document extension.
+- Dependency direction: `runtime` owns the artifact/runtime **types**; `core` imports them
+  **type-only**; `vue`/`router` depend on `runtime`; `vite`/`cli` depend on `core`. `runtime` never
+  imports `core`, and `vue` never imports `core`.
 - The library is a **from-scratch TypeScript implementation** of the Houdini model. Houdini's own
   compiler is ~57k LOC of Go with a SQLite DB and a child process (`research/houdini-architecture.md`,
   OPEN QUESTIONS #1); porting it is out of scope, and depending on it contradicts REQ-1.2 and REQ-2.9.
@@ -29,6 +36,8 @@ our artifacts against Houdini's golden files.
 - Artifacts are emitted as **`.ts`** (not `.js` + `.d.ts`): the repo is TypeScript-only (REQ-1.2) and
   a single file per artifact keeps the generated tsconfig wiring simple.
 - Every composite selection gets `__typename` and the key field injected, exactly as Houdini does.
+- Paginated-fragment clones use Houdini's `_Pagination_Query` suffix
+  (`research/verification-findings.md` corrects the `$PaginationQuery` form).
 
 ## D3. Fragment masking
 
@@ -42,6 +51,25 @@ our artifacts against Houdini's golden files.
   recursively at any depth, including inside arrays (`@loading(count: n)` produces `n` sentinels).
   The type-level brand from Houdini (`{ readonly "expected a X fragment spread"?: never }`) is
   reproduced in the generated types.
+- **Vue-specific type requirement** (measured, `research/vue-graphql-prior-art.md` C): every fragment
+  artifact additionally emits a `$key` alias whose type is a plain object shape, not a
+  conditional/mapped type. `@vue/compiler-sfc` silently degrades
+  `defineProps<{ species: FragmentType<X> }>()` to `{ type: null }`, and a top-level conditional type
+  in `defineProps<...>()` hard-fails; a `$key` alias compiles to `{ type: Object }`. Components
+  declare `defineProps<{ species: SpriteInfo$key }>()`.
+- **Loading frames carry the brand** (added after the spec review's F4): a `@loading` frame for a
+  spread field also carries that field's ` $fragments` refs, so both branches of a loading union are
+  assignable to the child's `$key` prop while a raw unmasked object (which has no ` $fragments`) is
+  still rejected. `isPending` stays a non-narrowing, total predicate; an exported `isLoaded` helper
+  narrows a field to its loaded branch so the PoC snippet typechecks under `vue-tsc` with no cast.
+  This is a *type-level* exception only; the runtime masking rule above is unchanged.
+- **Embedded types** (added after the spec review's F1): a composite type with no key field available
+  (no `id`, no config `types[...]` entry, no `@key`) is **embedded**. It is stored inline in its
+  parent record, is never given a record key, and is exempt from the "no key field" diagnostic;
+  that diagnostic fires only when a type declares or is configured with keys the selection cannot
+  provide. This is Houdini's `isEmbedded()` rule and it is what makes the PoC schema (which has
+  `SpeciesSprites`, `SpeciesMove`, `PageInfo`, the connection and edge types, and the mutation
+  outputs without ids) representable at all.
 
 ## D4. Cache
 
@@ -54,9 +82,12 @@ our artifacts against Houdini's golden files.
   `StaleManager` for `@cache`/invalidation; subscription registry keyed by canonical fragment key
   with refcounting and microtask-coalesced notification; copy-on-write structural sharing so
   unchanged subtrees keep identity (`research/vue-reactivity-ssr.md` B.4, E.1).
-- Keys: `Type:id` by default, `id` on the type, overridable per type via config
-  (`types: { SpeciesMove: { keys: ['name'] } }`) or the `@key` directive. The Pokedex example
-  requires the config override because `SpeciesMove` has no `id`.
+- Keys: `Type:id` by default, `id` on the type, overridable per type via config or the `@key`
+  directive. The compiler must support non-`id` key fields and composite keys. Note the verified
+  correction (`research/verification-findings.md`): the example's
+  `types: { SpeciesMove: { keys: ['name'] } }` config is a **no-op** there, because `SpeciesMove` has
+  no `name` field and no document selects one. We reproduce the config in the PoC for fidelity but
+  must not claim it changes behaviour, and must not build the pagination story on it.
 
 ## D5. Query lifecycle
 
