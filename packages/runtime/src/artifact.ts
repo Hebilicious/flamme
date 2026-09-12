@@ -91,13 +91,20 @@ export interface FieldSpec {
   readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>;
   /** `true` when the schema type is nullable (the outermost modifier is not `!`). */
   readonly nullable?: boolean;
-  /** Reserved: `@required` is rejected with FLM1008, so this is never `true` in v1. */
+  /**
+   * `@required` on the field: non-null in the generated types, so a null or missing value at read
+   * time nulls the enclosing object instead of producing a `null` where the type promises a value.
+   */
   readonly required?: boolean;
   /** Included in masked reads. `false`/absent for injected internal fields (`__typename`). */
   readonly visible?: boolean;
   /** The field's value type is an interface or union. */
   readonly abstract?: boolean;
-  /** Reserved, like `required`: `@required` is FLM1008. */
+  /**
+   * An abstract field with at least one direct child made non-null by `@required`: the one child
+   * that is null lives in a single branch, so the read poisons the value with
+   * `REQUIRED_MISSING_TYPENAME` instead of nulling every branch's data.
+   */
   readonly abstractHasRequired?: boolean;
   readonly directives?: readonly DirectiveSpec[];
   /** Loading metadata. Absent when the field takes no part in a loading state. */
@@ -121,6 +128,22 @@ export interface FragmentSpec {
   readonly arguments: Readonly<Record<string, GraphQLValue>>;
   /** The spread sits under a loading state: the reference is a placeholder while loading. */
   readonly loading?: boolean;
+  /**
+   * `@when` / `@when_not`: the conditions under which the spread's fields are part of the
+   * selection. Absent means unconditional; several entries are a disjunction (the fields are in
+   * the selection when any one condition holds). The writer uses this to keep the conditionally
+   * spread fragment's fields out of the cache; the read drops the fields through the `when`
+   * directives on the fields themselves.
+   */
+  readonly when?: readonly WhenCondition[];
+}
+
+/** One `@when(argument: "x")` / `@when_not(argument: "x")` condition on a spread. */
+export interface WhenCondition {
+  /** The variable the directive's `argument:` names. */
+  readonly variable: string;
+  /** `true` for `@when`, `false` for `@when_not`. */
+  readonly polarity: boolean;
 }
 
 export interface DirectiveSpec {

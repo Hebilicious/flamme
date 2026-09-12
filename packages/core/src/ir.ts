@@ -42,6 +42,7 @@ import type {
   PaginationSpec,
   RefetchSpec,
   SubscriptionSelection,
+  WhenCondition,
 } from './contract.js';
 import type { ResolvedConfig } from './config.js';
 import type { RawDocument } from './extract.js';
@@ -55,6 +56,7 @@ import {
 } from './paginate.js';
 import { listDepth, typeRefString, type SchemaIndex } from './schema.js';
 import {
+  directiveStringArgument,
   findDirective,
   listFragmentAction,
   PASS_THROUGH_DIRECTIVES,
@@ -493,14 +495,17 @@ function buildSelection(
       }
       const loading = context.cascade || findDirective(selection, 'loading') !== undefined;
       const masked = spreadIsMasked(selection, state);
+      const when = whenDirectivesOf(selection);
+      const required = findDirective(selection, 'required') !== undefined;
       // §7.12: an unmasked spread contributes its fields as the parent's own and
       // gets **no** ` $fragments` entry: the child composable cannot be used with
       // the parent's data, which is the point of `@mask_disable`.
       if (masked) {
-        fragments[selection.name.value] = {
+        fragments[selection.name.value] = mergeFragmentSpec(fragments[selection.name.value], {
           arguments: {},
           ...(loading ? { loading: true } : {}),
-        };
+          ...(when.length === 0 ? {} : { when: whenConditions(when) }),
+        });
       }
       // The spread's fields are inlined into this selection; masking is a
       // read-time concern expressed by the `visible` flag (D3, §3.5). A cycle is
@@ -522,6 +527,8 @@ function buildSelection(
             inlining: [...(context.inlining ?? []), fragment.name],
           },
           masked,
+          when,
+          required,
         );
       }
       continue;
@@ -630,21 +637,115 @@ function withoutTypename(selection: SubscriptionSelection): SubscriptionSelectio
  * Visibility is a union, not a race: a field selected directly (visible) and again
  * through a masked spread (invisible) is the parent's own visible field, and losing
  * that would drop it from `$result` entirely.
+ *
+ * `@when`/`@when_not` entries merge as a disjunction: a field contributed by several conditional
+ * spreads is in the selection when any one of their conditions holds, and a field that is also
+ * selected without a condition stays unconditional (so all `when` entries are dropped).
  */
 function mergeFieldSpec(existing: FieldSpec | undefined, spec: FieldSpec): FieldSpec {
   if (existing === undefined) {
     return spec;
   }
   const base = existing.visible === true || spec.visible !== true ? existing : spec;
+  const directives = mergeFieldDirectives(existing, spec);
+  let merged: FieldSpec = directives === undefined ? withoutDirectives(base) : { ...base, directives };
+  // `@required` is a claim about the response key, so it survives a merge with a nullable
+  // occurrence of the same key: the user asserted the field is always there.
+  if (existing.required === true || spec.required === true) {
+    merged = asRequired(merged);
+  }
   const left = existing.selection;
   const right = spec.selection;
   if (left === undefined && right === undefined) {
-    return base;
+    return merged;
   }
   if (left === undefined || right === undefined) {
-    return { ...base, selection: left ?? right ?? { fields: {} } };
+    return { ...merged, selection: left ?? right ?? { fields: {} } };
   }
-  return { ...base, selection: mergeSelection(left, right) };
+  return { ...merged, selection: mergeSelection(left, right) };
+}
+
+/** A copy of `spec` marked `@required`: non-null, so the artifact carries no `nullable` flag. */
+function asRequired(spec: FieldSpec): FieldSpec {
+  const { nullable, ...rest } = spec;
+  void nullable;
+  return { ...rest, required: true };
+}
+
+/** `true` for the compiler-only conditional-selection directives. */
+function isWhenDirective(directive: DirectiveSpec): boolean {
+  return directive.name === 'when' || directive.name === 'when_not';
+}
+
+/** The identity of one condition, so two spreads with the same one merge to a single entry. */
+function whenDirectiveKey(directive: DirectiveSpec): string {
+  const argument = directive.arguments['argument'];
+  return `${directive.name}:${argument?.kind === 'StringValue' ? argument.value : ''}`;
+}
+
+/**
+ * The directive list of a merged field: the conditional entries are the union of both sides
+ * (deduplicated, because they are a disjunction), the pass-through ones come from the winning
+ * visibility spec as before. A side with no conditional entry is an unconditional selection, which
+ * clears them all.
+ */
+function mergeFieldDirectives(
+  existing: FieldSpec,
+  spec: FieldSpec,
+): readonly DirectiveSpec[] | undefined {
+  const left = existing.directives ?? [];
+  const right = spec.directives ?? [];
+  const base = existing.visible === true || spec.visible !== true ? left : right;
+  const passthrough = base.filter((directive) => !isWhenDirective(directive));
+  const leftWhen = left.filter(isWhenDirective);
+  const rightWhen = right.filter(isWhenDirective);
+  const when =
+    leftWhen.length === 0 || rightWhen.length === 0
+      ? []
+      : [
+          ...new Map(
+            [...leftWhen, ...rightWhen].map((directive) => [whenDirectiveKey(directive), directive]),
+          ).values(),
+        ];
+  if (passthrough.length === 0 && when.length === 0) {
+    return undefined;
+  }
+  return [...passthrough, ...when];
+}
+
+/** A copy of `spec` without its `directives` member (used when a merge clears them). */
+function withoutDirectives(spec: FieldSpec): FieldSpec {
+  const { directives, ...rest } = spec;
+  void directives;
+  return rest;
+}
+
+/**
+ * Merges two `fragments` map entries for one fragment name. `arguments` follow the caller's
+ * overwrite/first-wins rule; `loading` and the conditions are unions, and an occurrence without a
+ * condition (or with `@loading`) makes the entry unconditional.
+ */
+function mergeFragmentSpec(existing: FragmentSpec | undefined, spec: FragmentSpec): FragmentSpec {
+  if (existing === undefined) {
+    return spec;
+  }
+  const loading = existing.loading === true || spec.loading === true;
+  const when =
+    existing.when === undefined || spec.when === undefined
+      ? undefined
+      : [
+          ...new Map(
+            [...existing.when, ...spec.when].map((condition) => [
+              `${condition.polarity}:${condition.variable}`,
+              condition,
+            ]),
+          ).values(),
+        ];
+  return {
+    arguments: spec.arguments,
+    ...(loading ? { loading: true } : {}),
+    ...(when === undefined ? {} : { when }),
+  };
 }
 
 function withInjections(
@@ -772,6 +873,11 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   const abstract =
     state.schema.possibleTypes[named.name] !== undefined &&
     (state.schema.possibleTypes[named.name]?.length ?? 0) > 0;
+  // `@required` on this field makes it non-null; a required *child* makes this field the nearest
+  // nullable ancestor the child's null bubbles to, so the compiler marks it nullable even when the
+  // schema calls it non-null (that is what keeps the generated type honest).
+  const required = findDirective(node, 'required') !== undefined;
+  const childHasRequired = child !== undefined && selectionHasRequiredChild(child);
 
   return {
     type: named.name,
@@ -786,11 +892,14 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
       ? { visible: false }
       : {}),
     ...(child === undefined ? {} : { selection: child }),
-    ...(isNonNullType(fieldType)
-      ? pagination === undefined
-        ? {}
-        : { nullable: false }
-      : { nullable: true }),
+    ...(required
+      ? {}
+      : isNonNullType(fieldType) && !childHasRequired
+        ? pagination === undefined
+          ? {}
+          : { nullable: false }
+        : { nullable: true }),
+    ...(required ? { required: true } : {}),
     ...(loading === undefined ? {} : { loading }),
     // A field the user selected is visible; only compiler-injected fields
     // (`__typename`, injected keys, injected `pageInfo`/`edges`) are not.
@@ -804,9 +913,28 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     ...(directives.length === 0 ? {} : { directives }),
     ...(operations === undefined ? {} : { operations }),
     ...(abstract && child?.abstractFields !== undefined
-      ? { abstract: true, abstractFields: child.abstractFields }
+      ? {
+          abstract: true,
+          abstractFields: child.abstractFields,
+          ...(childHasRequired ? { abstractHasRequired: true } : {}),
+        }
       : {}),
   };
+}
+
+/**
+ * `true` when one of the selection's own fields (or one of its abstract branches' own fields)
+ * carries `@required`. Only the direct children count: the required field's null bubbles exactly
+ * one level, to the field that holds the selection, and that field is the one marked nullable.
+ */
+function selectionHasRequiredChild(selection: SubscriptionSelection): boolean {
+  const direct = Object.values(selection.fields ?? {}).some((spec) => spec.required === true);
+  if (direct) {
+    return true;
+  }
+  return Object.values(selection.abstractFields ?? {}).some((branch) =>
+    Object.values(branch.fields ?? {}).some((spec) => spec.required === true),
+  );
 }
 
 /** Injects the key field of a composite type right after `__typename` (§3.5). */
@@ -857,6 +985,12 @@ function spreadIsMasked(node: FragmentSpreadNode, state: State): boolean {
  * while the cache still writes them; `@mask_disable` keeps them visible. Nested
  * spreads recurse through `buildSelection`, which emits their own `fragments`
  * entry at the depth they occur (§3.5, §7.7).
+ *
+ * `when` carries the spread's `@when`/`@when_not` conditions: they are attached to every field the
+ * spread contributes, so the read and the write can drop exactly those fields, and `mergeFieldSpec`
+ * keeps a field selected unconditionally free of them. `required` is `@required` on the spread: it
+ * marks every field the spread contributes non-null, which is the spread-level form of the
+ * directive.
  */
 function inlineFragment(
   fields: Record<string, FieldSpec>,
@@ -866,22 +1000,69 @@ function inlineFragment(
   state: State,
   context: Context,
   masked: boolean,
+  when: readonly DirectiveSpec[] = [],
+  required = false,
 ): void {
   const raw = buildSelection(fragment.ast.selectionSet, state, context);
   // Masking is recursive: every field the spread contributes, at every depth,
   // stays out of the parent's own result.
   const built = masked ? hideSelection(raw) : raw;
   for (const [name, spec] of Object.entries(built.fields ?? {})) {
+    const contributed = markSpread(spec, when, required);
     if (name === '__typename') {
-      fields[name] ??= spec;
+      fields[name] ??= contributed;
       continue;
     }
-    fields[name] = mergeFieldSpec(fields[name], spec);
-    common[name] = mergeFieldSpec(common[name], spec);
+    fields[name] = mergeFieldSpec(fields[name], contributed);
+    common[name] = mergeFieldSpec(common[name], contributed);
   }
   for (const [name, spec] of Object.entries(built.fragments ?? {})) {
-    fragments[name] ??= spec;
+    fragments[name] = mergeFragmentSpec(fragments[name], spec);
   }
+}
+
+/** The marks one spread puts on the fields it contributes: its conditions, and `@required`. */
+function markSpread(
+  spec: FieldSpec,
+  when: readonly DirectiveSpec[],
+  required: boolean,
+): FieldSpec {
+  const withWhen =
+    when.length === 0 ? spec : { ...spec, directives: [...(spec.directives ?? []), ...when] };
+  return required ? asRequired(withWhen) : withWhen;
+}
+
+/** The `@when`/`@when_not` directives of a spread, as the artifact records them on its fields. */
+function whenDirectivesOf(node: FragmentSpreadNode): readonly DirectiveSpec[] {
+  const result: DirectiveSpec[] = [];
+  for (const directive of node.directives ?? []) {
+    const name = directive.name.value;
+    if (name !== 'when' && name !== 'when_not') {
+      continue;
+    }
+    const argument = directive.arguments?.find((entry) => entry.name.value === 'argument')?.value;
+    if (argument?.kind !== Kind.STRING) {
+      continue; // FLM1011 already reported it; the IR records nothing it cannot evaluate
+    }
+    result.push({
+      name,
+      arguments: { argument: { kind: 'StringValue', value: argument.value } },
+    });
+  }
+  return result;
+}
+
+/** The `when` metadata of a spread's `fragments` entry: the same conditions, variable + polarity. */
+function whenConditions(directives: readonly DirectiveSpec[]): readonly WhenCondition[] {
+  const conditions: WhenCondition[] = [];
+  for (const directive of directives) {
+    const argument = directive.arguments['argument'];
+    if (argument?.kind !== 'StringValue') {
+      continue;
+    }
+    conditions.push({ variable: argument.value, polarity: directive.name === 'when' });
+  }
+  return conditions;
 }
 
 /** A copy of `selection` with every field hidden from the parent's masked read. */
@@ -1360,14 +1541,37 @@ function printField(
 }
 
 /**
- * Prints a fragment spread without its directives; the caller appends the
+ * Prints a fragment spread without its compiler-only directives; the caller appends the
  * pass-through ones. `raw` is the document that goes over the wire, so a
  * compiler-only directive left on a spread makes a real server reject the
  * request with `Unknown directive "@…"` (F2). The IR still sees the directive,
  * so `visible`/`fragments` decisions are unaffected (§7 intro, §7.7).
+ *
+ * `@when`/`@when_not` are the exception that proves the rule: their *name* never reaches the wire,
+ * but the variable they name has to be used by the document (GraphQL's "all variables used" rule
+ * rejects a declaration the document never mentions, and a directive's string argument is not a
+ * use). The compiler therefore prints the equivalent standard condition, which is also what makes
+ * the server fetch exactly the selection the client keeps.
  */
 function printSpread(node: FragmentSpreadNode): string {
-  return `...${node.name.value}${printPassThroughDirectives(node)}`;
+  return `...${node.name.value}${printPassThroughDirectives(node)}${printWhenCondition(node)}`;
+}
+
+/** `@when(argument: "x")` → `@include(if: $x)`, `@when_not(argument: "x")` → `@skip(if: $x)`. */
+function printWhenCondition(node: FragmentSpreadNode): string {
+  const parts: string[] = [];
+  for (const directive of node.directives ?? []) {
+    const name = directive.name.value;
+    if (name !== 'when' && name !== 'when_not') {
+      continue;
+    }
+    const variable = directiveStringArgument(directive, 'argument');
+    if (variable === undefined) {
+      continue;
+    }
+    parts.push(name === 'when' ? ` @include(if: $${variable})` : ` @skip(if: $${variable})`);
+  }
+  return parts.join('');
 }
 
 /**

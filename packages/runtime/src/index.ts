@@ -15,6 +15,7 @@
 
 export { isLoaded, isLoadingFrame, isPending, LOADING_FRAME, markLoadingFrame, Pending, PendingValue } from './loading.js';
 export { fragmentKey, isFragmentRef } from './mask.js';
+export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
   ClientDisposedError,
   FrozenSnapshotError,
@@ -59,6 +60,7 @@ export type {
   RefetchSpec,
   SubscriptionSelection,
   Variables,
+  WhenCondition,
 } from './artifact.js';
 
 /* ------------------------------------------------------------------ the sentinel and predicates */

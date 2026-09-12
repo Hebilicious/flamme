@@ -250,7 +250,7 @@ describe('validation branches', () => {
       'src/B.gql': 'mutation B @cache(policy: CacheOnly) { toggleFavorite(id: 1) { id } }',
       'src/C.gql': 'fragment C on Species @cache(policy: CacheOnly) { id }',
       'src/D.gql': 'query A { favorites { id } }',
-      'src/E.gql': 'query E { favorites { id ...C @when } }',
+      'src/E.gql': 'query E { favorites { id ...C @allLists } }',
     });
     const found = codes(result.diagnostics);
     expect(found).toContain('FLM1004');

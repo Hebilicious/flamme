@@ -193,6 +193,59 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       },
     },
     {
+      directive: '@required on a field',
+      documents: { 'src/Q.gql': 'query Q { pokemon(first: 1) { edges { cursor @required } } }' },
+      markers: ['@required'],
+      ir: (artifact) => {
+        const cursor = artifact.selection.fields?.['pokemon']?.selection?.fields?.['edges']
+          ?.selection?.fields?.['cursor'];
+        expect(cursor?.required).toBe(true);
+        expect(cursor?.nullable).toBeUndefined();
+      },
+    },
+    {
+      directive: '@required on a spread',
+      documents: {
+        'src/Q.gql': 'query Q { pokemon(first: 1) { edges { ...EdgeFields @required } } }',
+        'src/F.gql': 'fragment EdgeFields on SpeciesEdge { cursor }\n',
+      },
+      markers: ['@required'],
+      ir: (artifact) => {
+        const cursor = artifact.selection.fields?.['pokemon']?.selection?.fields?.['edges']
+          ?.selection?.fields?.['cursor'];
+        expect(cursor?.required).toBe(true);
+      },
+    },
+    {
+      directive: '@when on a spread',
+      documents: {
+        'src/Q.gql':
+          'query Q($isLoggedIn: Boolean!) { species(id: 1) { id ...SpriteInfo @when(argument: "isLoggedIn") } }',
+        'src/F.gql': SPRITE_INFO,
+      },
+      markers: ['@when'],
+      ir: (artifact) => {
+        expect(JSON.stringify(artifact.selection)).toContain(
+          '"when":[{"variable":"isLoggedIn","polarity":true}]',
+        );
+        expect(JSON.stringify(artifact.selection)).toContain('"name":"when"');
+      },
+    },
+    {
+      directive: '@when_not on a spread',
+      documents: {
+        'src/Q.gql':
+          'query Q($isLoggedIn: Boolean!) { species(id: 1) { id ...SpriteInfo @when_not(argument: "isLoggedIn") } }',
+        'src/F.gql': SPRITE_INFO,
+      },
+      markers: ['@when_not'],
+      ir: (artifact) => {
+        expect(JSON.stringify(artifact.selection)).toContain(
+          '"when":[{"variable":"isLoggedIn","polarity":false}]',
+        );
+      },
+    },
+    {
       directive: '@key in a document (schema-only)',
       documents: { 'src/Q.gql': 'query Q @key(fields: ["id"]) { species(id: 1) { id } }' },
       markers: ['@key'],
