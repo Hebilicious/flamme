@@ -1,4 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The CLI is a Node program: it reads/writes files and inspects `process`.
+    // `@types/node` is a devDependency of this package, so the types resolve
+    // under pnpm's strict layout. Every other package keeps the base `types: []`.
+    "types": ["node"]
+  },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

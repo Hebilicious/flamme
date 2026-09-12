@@ -18,5 +18,8 @@
   ],
   "dependencies": {
     "@houdini-vue/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.2"
   }
 }

@@ -15,5 +15,8 @@
   },
   "files": [
     "dist"
-  ]
+  ],
+  "dependencies": {
+    "graphql": "16.14.2"
+  }
 }

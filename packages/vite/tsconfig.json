@@ -1,4 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // A Vite plugin is Node-side build tooling: it resolves paths and inspects
+    // `process`. `@types/node` is a devDependency of this package, so the types
+    // resolve under pnpm's strict layout.
+    "types": ["node"]
+  },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

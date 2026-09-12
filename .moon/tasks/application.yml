@@ -13,8 +13,13 @@ tasks:
     command: 'vite'
     args:
       - 'build'
+    # `vite build` transpiles and bundles; it does not typecheck. Without this
+    # dependency a type error in app code (or in a `server/**` tsconfig) still
+    # produced a green bundle. `~:typecheck` is the app's own typecheck task,
+    # which the `application` layer resolves to `vue-tsc` above.
     deps:
       - '^:build'
+      - '~:typecheck'
     inputs:
       - 'index.html'
       - 'vite.config.ts'
