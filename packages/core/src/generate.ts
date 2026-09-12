@@ -10,14 +10,16 @@ import { dirname, join, relative } from 'node:path';
 import { loadConfig, resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from './config.js';
 import {
   CompileError,
+  EmitError,
   createDiagnostic,
   errorMessage,
   hasErrors,
   type Diagnostic,
 } from './diagnostics.js';
 import { emitTree } from './emit.js';
-import { extractProject, type ExtractOptions, type ExtractResult, type RawDocument } from './extract.js';
+import { extractProject, type ExtractResult, type RawDocument } from './extract.js';
 import { buildIr, type IrDocument } from './ir.js';
+import { compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
 import { loadSchema, type SchemaIndex } from './schema.js';
 import { prepareProject, validateProject } from './validate.js';
@@ -79,7 +81,7 @@ function toArtifact(document: IrDocument): CompiledArtifact {
 }
 
 /** Runs extraction, validation and IR building; never writes anything. */
-async function run(config: ResolvedConfig, options: GenerateOptions): Promise<RunResult> {
+async function run(config: ResolvedConfig): Promise<RunResult> {
   const diagnostics: Diagnostic[] = [];
   let schema: SchemaIndex;
   try {
@@ -104,8 +106,13 @@ async function run(config: ResolvedConfig, options: GenerateOptions): Promise<Ru
     plugin.schema?.(schema, config.projectDir);
   }
 
-  const extractOptions: ExtractOptions = options.files === undefined ? {} : { files: options.files };
-  const extracted = await extractProject(config, extractOptions);
+  // A partial run (`files:`) must still resolve the **complete** document set: the
+  // generated tree is one index/barrel/manifest over every document, so compiling a
+  // batch alone would rewrite those files from the batch and delete every other
+  // artifact. `files` therefore selects which sources triggered this run, while the
+  // emitted tree always describes the whole project (a file that disappeared from
+  // disk is not discovered and its artifact is stale, which is the only deletion).
+  const extracted = await extractProject(config, {});
   diagnostics.push(...extracted.diagnostics);
   const rawDocuments: RawDocument[] = [...extracted.documents];
   for (const plugin of config.plugins) {
@@ -146,7 +153,8 @@ export async function compileProject(
   config: ResolvedConfig,
   options: GenerateOptions = {},
 ): Promise<CodegenResult> {
-  const result = await run(config, options);
+  void options;
+  const result = await run(config);
   if (hasErrors(result.diagnostics)) {
     throw new CompileError(result.diagnostics);
   }
@@ -166,37 +174,86 @@ export async function emitProject(
     return [];
   }
   const files = emitTree(result.documents, result.schema, result.config);
-  const entries = [...files].toSorted((a, b) => a[0].localeCompare(b[0]));
-  const outcomes = await Promise.all(
-    entries.map(async ([file, content]): Promise<string | undefined> => {
-      const absolute = join(result.config.runtimeDir, file);
-      await mkdir(dirname(absolute), { recursive: true });
-      const existing = await readFile(absolute, 'utf8').catch(() => undefined);
-      if (existing === content) {
-        return undefined;
-      }
-      const temporary = `${absolute}.tmp`;
-      await writeFile(temporary, content, 'utf8');
-      await rename(temporary, absolute);
-      return file;
-    }),
-  );
-  const written = outcomes.filter((entry): entry is string => entry !== undefined);
+  const entries = [...files].toSorted((a, b) => compareNames(a[0], b[0]));
+  const written: string[] = [];
+  let counter = 0;
+  try {
+    const outcomes = await Promise.all(
+      entries.map(async ([file, content]): Promise<string | undefined> => {
+        const absolute = join(result.config.runtimeDir, file);
+        await mkdir(dirname(absolute), { recursive: true });
+        const existing = await readFile(absolute, 'utf8').catch(() => undefined);
+        if (existing === content) {
+          return undefined;
+        }
+        // A per-process temp name, so two concurrent `generate` runs cannot rename
+        // each other's temporary out from under themselves (E2).
+        counter += 1;
+        const temporary = `${absolute}.${process.pid}-${counter}.tmp`;
+        try {
+          await writeFile(temporary, content, 'utf8');
+          await rename(temporary, absolute);
+        } catch (error) {
+          await rm(temporary, { force: true }).catch(() => undefined);
+          throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
+        }
+        return file;
+      }),
+    );
+    written.push(...outcomes.filter((entry): entry is string => entry !== undefined));
+  } catch (error) {
+    // No partial tree: a failure removes everything this run already wrote, so a
+    // read-only or full disk leaves the previous generation intact (A23).
+    await Promise.all(written.map((file) => rm(join(result.config.runtimeDir, file), { force: true })));
+    throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
+  }
   await removeStaleArtifacts(result.config, new Set(result.documents.map((entry) => entry.name)));
   void options;
   return written;
 }
 
+/**
+ * Deletes artifact files whose document is gone, plus `.tmp` litter. A temporary
+ * whose base name is still live is kept only while the process that created it is
+ * alive: a crashed run must not leave a permanent `.tmp` beside a live artifact (A24).
+ */
 async function removeStaleArtifacts(config: ResolvedConfig, keep: ReadonlySet<string>): Promise<void> {
   const directory = join(config.runtimeDir, 'artifacts');
   const entries = await readdir(directory).catch(() => [] as string[]);
   const stale = entries.filter((entry) => {
-    if (!entry.endsWith('.ts') && !entry.endsWith('.ts.tmp')) {
+    if (!entry.endsWith('.ts') && !entry.endsWith('.tmp')) {
       return false;
     }
-    return !keep.has(entry.replace(/\.ts(\.tmp)?$/, ''));
+    if (keep.has(baseNameOf(entry))) {
+      return entry.endsWith('.tmp') && isAbandoned(entry);
+    }
+    return true;
   });
   await Promise.all(stale.map((entry) => rm(join(directory, entry), { force: true })));
+}
+
+/** The artifact name a file in `artifacts/` belongs to (`Q.ts`, `Q.ts.1-1.tmp` → `Q`). */
+function baseNameOf(entry: string): string {
+  const match = /^(.*?)\.ts(?:\..*\.tmp)?$/.exec(entry);
+  return match?.[1] ?? entry.replace(/\.tmp$/, '');
+}
+
+/** True when a temporary belongs to no live process (a crashed run's litter). */
+function isAbandoned(entry: string): boolean {
+  const pid = /\.ts\.(\d+)-\d+\.tmp$/.exec(entry)?.[1];
+  if (pid === undefined) {
+    return true;
+  }
+  const value = Number.parseInt(pid, 10);
+  if (value === process.pid) {
+    return true;
+  }
+  try {
+    process.kill(value, 0);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -214,7 +271,7 @@ export async function generate(
         ? projectDirOrConfig
         : resolveConfig(projectDirOrConfig, projectDirOrConfig.projectDir ?? process.cwd());
 
-  const result = await run(config, options);
+  const result = await run(config);
   const check = options.check === true || options.update === false;
   if (hasErrors(result.diagnostics) || check) {
     for (const plugin of config.plugins) {
@@ -241,7 +298,27 @@ export async function generate(
   for (const plugin of config.plugins) {
     plugin.beforeEmit?.(context);
   }
-  const written = await emitProject(result, options);
+  let written: readonly string[];
+  try {
+    written = await emitProject(result, options);
+  } catch (error) {
+    // A write failure is a diagnostic, not an unhandled rejection with a raw Node
+    // stack, and `emitProject` has already rolled back what it wrote (A23).
+    const code = error instanceof EmitError ? error.code : 'HV2003';
+    return {
+      artifacts: result.documents.map(toArtifact),
+      diagnostics: [
+        ...result.diagnostics,
+        createDiagnostic({
+          code,
+          severity: 'error',
+          message: errorMessage(error),
+          location: { file: 'houdini-vue.config.ts', line: 1, column: 1, length: 1 },
+        }),
+      ],
+      written: [],
+    };
+  }
   for (const plugin of config.plugins) {
     plugin.afterEmit?.({ ...context, written });
   }
@@ -269,4 +346,4 @@ export function relativePath(config: ResolvedConfig, absolute: string): string {
   return toPosix(relative(config.projectDir, absolute));
 }
 
-export { CompileError };
+export { CompileError, EmitError };

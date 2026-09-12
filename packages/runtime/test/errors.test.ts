@@ -88,12 +88,23 @@ describe('the runtime error taxonomy (§12.1)', () => {
     expect(error.stack).toContain(message);
   });
 
-  it('uses each code exactly once', () => {
+  it('assigns exactly the documented codes, once each', () => {
+    // The literal list is the spec's taxonomy (§12.1); the table above must not drift
+    // from it in either direction. Asserting only "the table has no duplicates"
+    // passed against a placeholder implementation, so this pins the codes themselves.
     const codes = TAXONOMY.map((entry) => entry.code);
-    expect(new Set(codes).size).toBe(codes.length);
+    expect(codes.toSorted()).toEqual([
+      'HV3001', 'HV3002', 'HV3003', 'HV3004',
+      'HV4001', 'HV4002', 'HV4003', 'HV4004', 'HV4005', 'HV4006', 'HV4007', 'HV4008',
+    ]);
+    // …and every instance really carries its code (not just the table entry).
+    for (const entry of TAXONOMY) {
+      expect(entry.error.code).toBe(entry.code);
+      expect(entry.error.name).toBe(entry.name);
+    }
   });
 
-  it('is catchable as HoudiniRuntimeError', () => {
+  it('is catchable as HoudiniRuntimeError, and only the thrown class narrows', () => {
     let caught: unknown;
     try {
       throw new MissingRecordError('no key', 'Species');
@@ -102,16 +113,40 @@ describe('the runtime error taxonomy (§12.1)', () => {
     }
 
     expect(caught).toBeInstanceOf(HoudiniRuntimeError);
+    expect(caught).toBeInstanceOf(MissingRecordError);
     expect(codeOf(caught)).toBe('HV4001');
+    // A different subclass must not match: the taxonomy discriminates.
+    expect(caught instanceof UnknownListError).toBe(false);
+    expect(caught instanceof HttpError).toBe(false);
   });
 
-  it('is catchable by class', () => {
-    expect(() => {
+  it('is catchable by class, with the fields of that class', () => {
+    let disposed: unknown;
+    try {
       throw new ClientDisposedError('disposed');
-    }).toThrow(ClientDisposedError);
-    expect(() => {
+    } catch (error) {
+      disposed = error;
+    }
+    expect(disposed).toBeInstanceOf(ClientDisposedError);
+    expect(codeOf(disposed)).toBe('HV4006');
+    expect(disposed instanceof FrozenSnapshotError).toBe(false);
+
+    let frozen: unknown;
+    try {
       throw new FrozenSnapshotError('frozen', 'Species:1');
-    }).toThrow(FrozenSnapshotError);
+    } catch (error) {
+      frozen = error;
+    }
+    expect(frozen).toBeInstanceOf(FrozenSnapshotError);
+    // `FrozenSnapshotError` carries the record it belongs to (§12.2).
+    expect(frozen).toMatchObject({ recordId: 'Species:1' });
+    expect(codeOf(frozen)).toBe('HV4008');
+    expect(() => {
+      throw new HttpError('bad status', 500, '<html>');
+    }).toThrow(HttpError);
+    expect(() => {
+      throw new HttpError('bad status', 500, '<html>');
+    }).toThrow('bad status');
   });
 });
 

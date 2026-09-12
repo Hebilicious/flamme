@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   Cache,
   FrozenSnapshotError,
+  isFragmentRef,
   isPending,
   MaskedFieldReadError,
   PendingValue,
@@ -87,14 +88,14 @@ describe('property 1 — a masked read returns the parent fields plus the marker
   });
 
   it('carries the ` $fragments` marker with one evaluated reference per spread', () => {
+    // Flat refs, no `{loading, values}` wrapper: `reference[' $fragments'][Name]` is the
+    // documented access path (§8.4) and the generated `{ Name: FragmentRef }` type (§3.2).
     const marker = read(cache).data?.[' $fragments'];
     expect(marker).toEqual({
-      loading: false,
-      values: {
-        SpriteInfo: { parent: SPECIES, variables: {} },
-        SpeciesPreview: { parent: SPECIES, variables: {} },
-      },
+      SpriteInfo: { parent: SPECIES, variables: {} },
+      SpeciesPreview: { parent: SPECIES, variables: {} },
     });
+    expect(isFragmentRef(asRecord(marker)['SpriteInfo'])).toBe(true);
   });
 
   it('evaluates fragment arguments from the parent’s variables', () => {
@@ -119,8 +120,7 @@ describe('property 1 — a masked read returns the parent fields plus the marker
     });
     const species = asRecord(data?.['species']);
     const marker = asRecord(species[' $fragments']);
-    const values = asRecord(marker['values']);
-    expect(asRecord(values['SpriteInfo'])['variables']).toEqual({ id: 1 });
+    expect(asRecord(marker['SpriteInfo'])['variables']).toEqual({ id: 1 });
   });
 
   it('an unmasked read adds the selection’s invisible fields, not another selection’s', () => {
@@ -450,8 +450,7 @@ describe('§6.4 — loading reads build frames (D3, §7.1)', () => {
     expect(Object.keys(species).toSorted()).toEqual([' $fragments', 'id', 'name']);
     expect(species['name']).toBe(PendingValue);
     expect(species[' $fragments']).toEqual({
-      loading: true,
-      values: { SpriteInfo: { parent: 'Species:1', variables: {} } },
+      SpriteInfo: { parent: 'Species:1', variables: {} },
     });
     // the frame is marked with the runtime symbol, so `isPending` sees a placeholder at depth
     expect(isPending(species)).toBe(true);

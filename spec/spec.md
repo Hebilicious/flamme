@@ -552,6 +552,13 @@ export interface FragmentMarker {
 
 ### 3.3 Worked example: `Info`
 
+> **Reading the `selection` below.** The printed selection shows the result of the inlining and
+> visibility rules of §3.5: every spread's fields appear at the position of the spread, marked
+> `"visible": false` (they belong to the child fragment and a masked read must not return them),
+> while the parent's own fields are `"visible": true`. The `raw` text keeps the spread. The
+> abbreviated excerpts in this section show the rule rather than every inlined leaf; the byte-exact
+> golden with all of them lives in `packages/core/test/golden/tree/artifacts/Info.ts.golden`.
+
 The canonical document is the PoC's page query, verbatim from the React-final branch
 (`research/pokedex-example-spec.md` C.1) with the Svelte branch's `@loading(count: 1)` placement on the
 paginated connection's `edges` (C.4). The two branches differ in one place only: React writes
@@ -1321,7 +1328,9 @@ record of its own (§4.5, §6.1).
 | key field (`id`, else `config.types[T].keys`, else `@key`) | every composite that **has** key fields and lacks them in the selection; `visible: true`, `loading` metadata like any user field | A record id must be computable from any payload fragment, including a mutation payload; `$result` must expose it so a component can key a `v-for`. Injected key fields are part of `$result` and of `$data` (§9.2). Non-`id` and composite key sets are required by D4 and covered by unit tests; the example's `SpeciesMove: { keys: ['name'] }` entry is a verified no-op (`research/verification-findings.md` §2) and no PoC behaviour depends on it |
 | nothing at all | a composite whose type has **no** key field available (embedded, §4.5) | The type is stored inline in its parent record and never gets a record id, so there is nothing to compute. Injecting a field that does not exist on the type would be a validation error, and injecting an arbitrary one would invent an identity the schema does not have |
 | ` $fragments` marker (leading space, `fragmentKey`) | runtime, on every masked read of a selection that has `fragments` | The single channel between a parent's data and a child's fragment store; each entry is `{parent, variables}` `[houdini-architecture.md B.5, OPEN QUESTIONS #4]` |
-| `fragments` map | every selection with a spread, with `arguments` and `loading` | Lets a parent declare a dependency without shipping the child's fields; `arguments` are evaluated against the parent's variables at read time |
+| `fragments` map | every selection with a spread, with `arguments` and `loading` | The parent's side of the fragment reference: at read time it becomes the ` $fragments` marker whose entries are `{parent, variables}`, the only channel a child fragment needs. It does **not** carry the child's fields |
+| **spread inlining** | every spread, recursively: the fragment's fields are merged into the enclosing selection at the position of the spread | The wire document (`raw`) prints the spread, but the cache must be able to *write* what the server returns, and a masked read must still hide it. Inlining makes both true: the fields are stored, and `visible` decides whether a masked read returns them. Nested spreads inline at their own depth and emit their own `fragments` entry there; a fragment spread twice at different depths inlines and masks independently at each position |
+| **`visible` flags** | every field: `true` for the parent's own selection and for the injected key field; `false`, recursively, for fields that arrived through a masked spread, for the injected `__typename`, and for injected `pageInfo`/`edges`/`cursor`; `true` for a spread carrying `@mask_disable` (or under `defaultFragmentMasking: 'disable'`), whose `fragments` entry is then omitted | `visible` is the entire runtime masking mechanism (§6.4): writes ignore it, masked reads honour it, `$result` excludes what it hides and `$unmasked` includes it. A user-selected `pageInfo` with its `hasNextPage`/`hasPreviousPage` is the user's own field and stays `visible: true`; only a `pageInfo` the compiler injected is invisible |
 | `pageInfo` + `cursor` + `id` + `__typename` | injects into a `@paginate` connection | Cursor bookkeeping needs `pageInfo.{startCursor,endCursor,hasNextPage,hasPreviousPage}` and each edge's `cursor` even when the user did not write them `[houdini-architecture.md B.5]` |
 | `::paginated` on `keyRaw` + `updates` | Infinite pagination only | All pages accumulate under one stable cache key; SinglePage keeps per-cursor keys so back-navigation is a cache hit (D4, `[houdini-architecture.md E.3]`) |
 | `loading` metadata | every `visible` field (and every spread) under a loading state | Drives `getSelection({loading:true})` (which fields become `Pending`) and the generated loading variant (D3) |
@@ -1619,8 +1628,16 @@ Additional block rules:
   `innerLoc` gives the bounds directly `[extraction-and-vite.md B.3]`).
 
 **Step 3 — scan.** Babel-parse the block with the block's own `lang` and walk the AST for
-`TaggedTemplateExpression` whose tag is the `graphql` identifier, `graphql(...)` calls, and
-`GraphQL<\`...\`>` TS property signatures `[extraction-and-vite.md Appendix step 3]`.
+`TaggedTemplateExpression` whose tag is the `graphql` identifier and `graphql(...)` calls
+`[extraction-and-vite.md Appendix step 3]`.
+
+* **Not supported (v1):** the `GraphQL<\`...\`>` type-level property signature that Houdini's extractor
+  also accepts. The build-integration slice verified that it is never extracted, no artifact is
+  produced and no diagnostic fires, so it is removed from the supported surfaces rather than left as a
+  silent gap. A `GraphQL<...>` reference that resolves to our `$houdini-vue` import is now a diagnostic
+  (see §4.5), because a document that produces no artifact must fail loudly (D8's argument applied to
+  documents). `.graphql`/`.gql` files, `graphql()` templates and `<gql>` blocks are the supported
+  surfaces; see §14.3.
 
 * **Binding resolution is required.** Houdini matches the identifier *text* `graphql` in both its regex and
   its Babel walker, so any local variable named `graphql` is picked up; its own corpus asserts that matching

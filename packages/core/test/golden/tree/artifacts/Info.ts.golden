@@ -107,7 +107,7 @@ fragment SpriteInfo on Species {
                                     },
 
                                     "id": {
-                                        "type": "ID",
+                                        "type": "Int",
                                         "modifiers": "Int!",
                                         "keyRaw": "id",
                                         "loading": {
@@ -115,10 +115,66 @@ fragment SpriteInfo on Species {
                                         },
                                         "visible": true,
                                     },
+
+                                    "name": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "name",
+                                        "loading": {
+                                            "kind": "value",
+                                        },
+                                        "visible": false,
+                                    },
+
+                                    "pokedexNumber": {
+                                        "type": "Int",
+                                        "modifiers": "Int!",
+                                        "keyRaw": "pokedexNumber",
+                                        "loading": {
+                                            "kind": "value",
+                                        },
+                                        "visible": false,
+                                    },
+
+                                    "sprites": {
+                                        "type": "SpeciesSprites",
+                                        "modifiers": "SpeciesSprites!",
+                                        "keyRaw": "sprites",
+
+                                        "selection": {
+                                            "fields": {
+                                                "__typename": {
+                                                    "type": "String",
+                                                    "modifiers": "String!",
+                                                    "keyRaw": "__typename",
+                                                },
+
+                                                "front": {
+                                                    "type": "String",
+                                                    "modifiers": "String!",
+                                                    "keyRaw": "front",
+                                                    "loading": {
+                                                        "kind": "value",
+                                                    },
+                                                    "visible": false,
+                                                },
+                                            },
+                                        },
+
+                                        "loading": {
+                                            "kind": "continue",
+                                        },
+                                        "visible": false,
+                                    },
                                 },
 
                                 "fragments": {
                                     "SpeciesPreview": {
+                                        "arguments": {},
+                                        "loading": true,
+                                    },
+
+                                    "SpriteInfo": {
                                         "arguments": {},
                                         "loading": true,
                                     },
@@ -152,7 +208,7 @@ fragment SpriteInfo on Species {
                         },
 
                         "id": {
-                            "type": "ID",
+                            "type": "Int",
                             "modifiers": "Int!",
                             "keyRaw": "id",
                             "loading": {
@@ -219,6 +275,100 @@ fragment SpriteInfo on Species {
                                                                 "type": "String",
                                                                 "modifiers": "String!",
                                                                 "keyRaw": "__typename",
+                                                            },
+
+                                                            "learned_at": {
+                                                                "type": "Int",
+                                                                "modifiers": "Int!",
+                                                                "keyRaw": "learned_at",
+                                                                "loading": {
+                                                                    "kind": "value",
+                                                                },
+                                                                "visible": false,
+                                                            },
+
+                                                            "method": {
+                                                                "type": "String",
+                                                                "modifiers": "String!",
+                                                                "keyRaw": "method",
+                                                                "loading": {
+                                                                    "kind": "value",
+                                                                },
+                                                                "visible": false,
+                                                            },
+
+                                                            "move": {
+                                                                "type": "Move",
+                                                                "modifiers": "Move!",
+                                                                "keyRaw": "move",
+
+                                                                "selection": {
+                                                                    "fields": {
+                                                                        "__typename": {
+                                                                            "type": "String",
+                                                                            "modifiers": "String!",
+                                                                            "keyRaw": "__typename",
+                                                                        },
+
+                                                                        "accuracy": {
+                                                                            "type": "Int",
+                                                                            "modifiers": "Int",
+                                                                            "keyRaw": "accuracy",
+                                                                            "nullable": true,
+                                                                            "loading": {
+                                                                                "kind": "value",
+                                                                            },
+                                                                            "visible": false,
+                                                                        },
+
+                                                                        "name": {
+                                                                            "type": "String",
+                                                                            "modifiers": "String!",
+                                                                            "keyRaw": "name",
+                                                                            "loading": {
+                                                                                "kind": "value",
+                                                                            },
+                                                                            "visible": false,
+                                                                        },
+
+                                                                        "power": {
+                                                                            "type": "Int",
+                                                                            "modifiers": "Int",
+                                                                            "keyRaw": "power",
+                                                                            "nullable": true,
+                                                                            "loading": {
+                                                                                "kind": "value",
+                                                                            },
+                                                                            "visible": false,
+                                                                        },
+
+                                                                        "pp": {
+                                                                            "type": "Int",
+                                                                            "modifiers": "Int!",
+                                                                            "keyRaw": "pp",
+                                                                            "loading": {
+                                                                                "kind": "value",
+                                                                            },
+                                                                            "visible": false,
+                                                                        },
+
+                                                                        "type": {
+                                                                            "type": "Type",
+                                                                            "modifiers": "Type",
+                                                                            "keyRaw": "type",
+                                                                            "nullable": true,
+                                                                            "loading": {
+                                                                                "kind": "value",
+                                                                            },
+                                                                            "visible": false,
+                                                                        },
+                                                                    },
+                                                                },
+
+                                                                "loading": {
+                                                                    "kind": "continue",
+                                                                },
+                                                                "visible": false,
                                                             },
                                                         },
 
@@ -299,7 +449,7 @@ fragment SpriteInfo on Species {
                                         "loading": {
                                             "kind": "continue",
                                         },
-                                        "visible": false,
+                                        "visible": true,
                                     },
                                 },
                             },
@@ -353,14 +503,40 @@ fragment SpriteInfo on Species {
                             },
                             "visible": true,
                         },
+
+                        "sprites": {
+                            "type": "SpeciesSprites",
+                            "modifiers": "SpeciesSprites!",
+                            "keyRaw": "sprites",
+
+                            "selection": {
+                                "fields": {
+                                    "__typename": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "__typename",
+                                    },
+
+                                    "front": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "front",
+                                        "loading": {
+                                            "kind": "value",
+                                        },
+                                        "visible": false,
+                                    },
+                                },
+                            },
+
+                            "loading": {
+                                "kind": "continue",
+                            },
+                            "visible": false,
+                        },
                     },
 
                     "fragments": {
-                        "SpeciesPreview": {
-                            "arguments": {},
-                            "loading": true,
-                        },
-
                         "SpriteInfo": {
                             "arguments": {},
                             "loading": true,
@@ -440,11 +616,10 @@ export type Info$result = {
 			};
 		};
 		readonly " $fragments": {
-			SpeciesPreview: FragmentRef;
 			SpriteInfo: FragmentRef;
 		};
 		readonly " $loadingFrame"?: undefined;
-	};
+	} | null;
 } | {
 	readonly species: {
 		readonly id: LoadingType;
@@ -472,11 +647,11 @@ export type Info$result = {
 			readonly pageInfo: {
 				readonly hasNextPage: LoadingType;
 				readonly hasPreviousPage: LoadingType;
+				readonly " $loadingFrame": true;
 			};
 			readonly " $loadingFrame": true;
 		};
 		readonly " $fragments": {
-			SpeciesPreview: FragmentRef;
 			SpriteInfo: FragmentRef;
 		};
 		readonly " $loadingFrame": true;
@@ -489,50 +664,54 @@ export type Info$input = {
 
 export type Info$unmasked = {
 	readonly species: {
-		readonly __typename: string;
+		readonly __typename: "Species";
 		readonly id: number;
 		readonly pokedexNumber: number;
 		readonly name: string;
 		readonly flavor_text: string;
 		readonly favorite: boolean;
+		readonly sprites: {
+			readonly __typename: "SpeciesSprites";
+			readonly front: string;
+		};
 		readonly evolution_chain: ReadonlyArray<{
-			readonly __typename: string;
+			readonly __typename: "Species";
 			readonly id: number;
 			readonly name: string;
 			readonly pokedexNumber: number;
+			readonly sprites: {
+				readonly __typename: "SpeciesSprites";
+				readonly front: string;
+			};
 		}>;
 		readonly moves: {
-			readonly __typename: string;
+			readonly __typename: "SpeciesMoveConnection";
 			readonly edges: ReadonlyArray<{
-				readonly __typename: string;
+				readonly __typename: "SpeciesMoveEdge";
 				readonly cursor: string | null;
 				readonly node: {
-					readonly __typename: string;
+					readonly __typename: "SpeciesMove";
 					readonly learned_at: number;
 					readonly method: string;
 					readonly move: {
-						readonly __typename: string;
+						readonly __typename: "Move";
 						readonly name: string;
 						readonly accuracy: number | null;
 						readonly power: number | null;
 						readonly pp: number;
 						readonly type: Type$options | null;
 					};
-				};
+				} | null;
 			}>;
 			readonly pageInfo: {
-				readonly __typename: string;
+				readonly __typename: "PageInfo";
 				readonly endCursor: string | null;
 				readonly hasNextPage: boolean;
 				readonly hasPreviousPage: boolean;
 				readonly startCursor: string | null;
 			};
 		};
-		readonly sprites: {
-			readonly __typename: string;
-			readonly front: string;
-		};
-	};
+	} | null;
 };
 
 const document: Info = artifact as unknown as Info

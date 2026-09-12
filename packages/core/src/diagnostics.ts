@@ -3,6 +3,8 @@
  * the compiler reports through (spec §4.9).
  */
 
+import { compareNames } from './naming.js';
+
 /** Severity of a compiler diagnostic (`spec/spec.md` §4.9). */
 export type DiagnosticSeverity = 'error' | 'warning' | 'info';
 
@@ -122,10 +124,10 @@ export function hasErrors(diagnostics: readonly Diagnostic[]): boolean {
 export function sortDiagnostics(diagnostics: readonly Diagnostic[]): readonly Diagnostic[] {
   return [...diagnostics].toSorted(
     (a, b) =>
-      a.location.file.localeCompare(b.location.file) ||
+      compareNames(a.location.file, b.location.file) ||
       a.location.line - b.location.line ||
       a.location.column - b.location.column ||
-      a.code.localeCompare(b.code),
+      compareNames(a.code, b.code),
   );
 }
 

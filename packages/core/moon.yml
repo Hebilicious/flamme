@@ -6,6 +6,14 @@ tags: ['typescript', 'library']
 
 tasks:
   test:
+    # The golden suite writes the generated tree and type-checks it against the
+    # real runtime package, and `core:build` compiles `@houdini-vue/runtime`
+    # imports. Both resolve through `packages/runtime/dist`, which is gitignored,
+    # so without this dependency a clean checkout fails with `TS2307: Cannot find
+    # module '@houdini-vue/runtime'` (B3). `^:build` is the build task of every
+    # dependency in the workspace graph (moon's `^` target) — here, the runtime.
+    deps:
+      - '^:build'
     args:
       [
         '--project',
@@ -13,3 +21,6 @@ tasks:
         '--coverage.include=packages/core/src/**/*.ts',
         '--coverage.reportsDirectory=coverage/core',
       ]
+  build:
+    deps:
+      - '^:build'

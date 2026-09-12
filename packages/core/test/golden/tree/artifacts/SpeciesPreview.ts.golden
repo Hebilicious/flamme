@@ -36,7 +36,7 @@ fragment SpriteInfo on Species {
             },
 
             "id": {
-                "type": "ID",
+                "type": "Int",
                 "modifiers": "Int!",
                 "keyRaw": "id",
                 "loading": {
@@ -63,6 +63,37 @@ fragment SpriteInfo on Species {
                     "kind": "value",
                 },
                 "visible": true,
+            },
+
+            "sprites": {
+                "type": "SpeciesSprites",
+                "modifiers": "SpeciesSprites!",
+                "keyRaw": "sprites",
+
+                "selection": {
+                    "fields": {
+                        "__typename": {
+                            "type": "String",
+                            "modifiers": "String!",
+                            "keyRaw": "__typename",
+                        },
+
+                        "front": {
+                            "type": "String",
+                            "modifiers": "String!",
+                            "keyRaw": "front",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": false,
+                        },
+                    },
+                },
+
+                "loading": {
+                    "kind": "continue",
+                },
+                "visible": false,
             },
         },
 

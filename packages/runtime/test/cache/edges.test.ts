@@ -64,11 +64,11 @@ function fields(entries: Record<string, string>): Record<string, ReturnType<type
 
 /** The `evolution_chain` field spec of the fixture, which is a keyed list. */
 function evolutionChainField() {
-  const field = speciesSelection.fields?.['evolution_chain'];
-  if (field === undefined) {
+  const spec = speciesSelection.fields?.['evolution_chain'];
+  if (spec === undefined) {
     throw new Error('fixture: speciesSelection has no evolution_chain field');
   }
-  return field;
+  return spec;
 }
 
 function seeded(): Cache {
@@ -289,8 +289,7 @@ describe('read edges (§6.4)', () => {
       variables: VARIABLES,
     });
     const marker = asRecord(asRecord(data?.['species'])[' $fragments']);
-    const values = asRecord(marker['values']);
-    expect(asRecord(values['SpriteInfo'])['variables']).toEqual({
+    expect(asRecord(marker['SpriteInfo'])['variables']).toEqual({
       i: 1,
       f: 1.5,
       s: 'x',
@@ -415,7 +414,7 @@ describe('read edges (§6.4)', () => {
       previous: first.data,
     });
     const marker = asRecord(asRecord(second.data?.['species'])[' $fragments']);
-    expect(asRecord(asRecord(marker['values'])['SpriteInfo'])['variables']).toEqual({ page: 2 });
+    expect(asRecord(marker['SpriteInfo'])['variables']).toEqual({ page: 2 });
   });
 });
 
@@ -1003,7 +1002,7 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     expect(cache.serialize().fetchedAt).toBe(6);
   });
 
-  it('gc eviction dirties the keys that read the evicted record', () => {
+  it('gc keeps a record a live subscription reads', () => {
     const cache = new Cache({ ...CONFIG, gc: { maxRecords: 2 } });
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
     let calls = 0;
@@ -1020,8 +1019,13 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     cache.write({ selection: infoSelection, data: { species: speciesPayload({ id: 5 }) }, variables: VARIABLES });
     cache.gc.collect();
     cache.flush();
+    // The record budget is 2, so `collect()` has work to do, but the subscribed key
+    // pins `Species:1`: GC must keep it (the previous `>= 0` assertion proved nothing
+    // either way).
     expect(cache.storage.records().has(SPECIES)).toBe(true);
-    expect(calls).toBeGreaterThanOrEqual(0);
+    // Pinned records survive eviction, so the subscriber is notified at most once for
+    // the write itself and never for a rollback of its own record.
+    expect(calls).toBe(1);
   });
 });
 
@@ -1353,10 +1357,7 @@ describe('branch edges: writer, lists, pages, reader', () => {
       parent: SPECIES,
       variables: {},
     });
-    expect(asRecord(asRecord(data?.['sprites'])[' $fragments'])).toEqual({
-      loading: false,
-      values: {},
-    });
+    expect(asRecord(asRecord(data?.['sprites'])[' $fragments'])).toEqual({});
   });
 
   it('a frame read does not require the record to exist: the values are placeholders anyway', () => {

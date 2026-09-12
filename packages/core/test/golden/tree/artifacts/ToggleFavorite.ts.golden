@@ -59,7 +59,7 @@ const artifact = {
                                     },
 
                                     "id": {
-                                        "type": "ID",
+                                        "type": "Int",
                                         "modifiers": "Int!",
                                         "keyRaw": "id",
                                         "visible": true,
@@ -67,6 +67,14 @@ const artifact = {
                                 },
                             },
                             "visible": true,
+                            "operations": [
+                                {
+                                    "action": "toggle",
+                                    "list": "FavoriteSpecies",
+                                    "position": "last",
+                                    "target": "single",
+                                },
+                            ],
                         },
                     },
                 },
@@ -102,7 +110,7 @@ export type ToggleFavorite$result = {
 			readonly favorite: boolean;
 		} | null;
 		readonly " $loadingFrame"?: undefined;
-	};
+	} | null;
 };
 
 export type ToggleFavorite$input = {
@@ -111,13 +119,13 @@ export type ToggleFavorite$input = {
 
 export type ToggleFavorite$unmasked = {
 	readonly toggleFavorite: {
-		readonly __typename: string;
+		readonly __typename: "ToggleFavoriteOutput";
 		readonly species: {
-			readonly __typename: string;
+			readonly __typename: "Species";
 			readonly id: number;
 			readonly favorite: boolean;
 		} | null;
-	};
+	} | null;
 };
 
 export type ToggleFavorite$optimistic = {
@@ -126,7 +134,7 @@ export type ToggleFavorite$optimistic = {
 			readonly id?: number;
 			readonly favorite?: boolean;
 		} | null;
-	};
+	} | null;
 };
 
 const document: ToggleFavorite = artifact as unknown as ToggleFavorite

@@ -90,3 +90,33 @@ export function artifactModulePath(name: string): string {
 export function isIdentifier(name: string): boolean {
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name);
 }
+
+/**
+ * A locale-independent string comparison (code-unit order). Every sort in the
+ * compiler uses this: `localeCompare` without a locale argument makes the emitted
+ * bytes depend on `LANG`/`LC_ALL` (Turkish collation reorders `i`/`I`), which
+ * breaks the reproducibility guarantee of §4.6.
+ */
+export function compareNames(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Names that cannot be used verbatim as the exported type alias and the barrel
+ * binding of an artifact: reserved words, `true`/`false`/`null`, and contextual
+ * names a `export type X` / `export { default as X }` rejects. Emitting them
+ * produces a syntactically invalid module, so the compiler rejects the document
+ * with HV1019 instead (A11).
+ */
+const RESERVED_TYPE_NAMES = new Set([
+  'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do',
+  'else', 'enum', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'import', 'in',
+  'instanceof', 'new', 'null', 'return', 'super', 'switch', 'this', 'throw', 'true', 'try',
+  'typeof', 'var', 'void', 'while', 'with', 'let', 'static', 'yield', 'await', 'implements',
+  'interface', 'package', 'private', 'protected', 'public', 'arguments', 'eval',
+]);
+
+/** True when `name` is safe to emit verbatim as an exported type alias and binding. */
+export function isUsableDocumentName(name: string): boolean {
+  return isIdentifier(name) && !RESERVED_TYPE_NAMES.has(name);
+}

@@ -360,14 +360,20 @@ function placeholder(state: ReadState, spec: FieldSpec, recordId: RecordId | nul
   return typeof nested === 'function' ? nested() : nested;
 }
 
-/** ` $fragments`: one `{ parent, variables }` reference per spread, from the artifact arguments. */
+/**
+ * ` $fragments`: one `{ parent, variables }` reference per spread, **flat**, keyed by
+ * fragment name. This is the shape the generated types declare (`{ Name: FragmentRef }`,
+ * §3.2/§9.2) and the path `useFragment` reads: `reference[' $fragments'][Name]` (§8.4).
+ * A loading frame signals itself with `' $loadingFrame': true` on the composite, not
+ * with a wrapper object here.
+ */
 function buildMarker(
   selection: SubscriptionSelection,
   recordId: RecordId | null,
   variables: Variables,
   loading: boolean,
-): { loading: boolean; values: Record<string, FragmentReference> } {
-  const values: Record<string, FragmentReference> = {};
+): Record<string, FragmentReference> {
+  const refs: Record<string, FragmentReference> = {};
   for (const [name, spec] of Object.entries(selection.fragments ?? {})) {
     if (loading && spec.loading !== true) {
       continue;
@@ -375,36 +381,39 @@ function buildMarker(
     if (recordId === null) {
       continue;
     }
-    values[name] = { parent: recordId, variables: evaluateArguments(spec.arguments, variables) };
+    refs[name] = { parent: recordId, variables: evaluateArguments(spec.arguments, variables) };
   }
-  return { loading, values };
+  return refs;
 }
 
-/** A marker shape: `{ loading, values }` with one reference per spread (§3.2). */
-interface Marker {
-  readonly loading: boolean;
-  readonly values: Record<string, FragmentReference>;
+/** `true` when a value is a flat marker previously built by this module. */
+function isMarker(value: unknown): value is Record<string, FragmentReference> {
+  return isRecord(value) && Object.values(value).every((entry) => isFragmentRefLike(entry));
 }
 
-/** `true` when a value is a marker previously built by this module. */
-function isMarker(value: unknown): value is Marker {
-  return isRecord(value) && typeof value['loading'] === 'boolean' && isRecord(value['values']);
+/** Structural check for one `{ parent, variables }` entry of a flat marker. */
+function isFragmentRefLike(value: unknown): boolean {
+  return (
+    isRecord(value) && typeof value['parent'] === 'string' && isRecord(value['variables'])
+  );
 }
 
 /** Reuses the previous marker when its references are unchanged, so parents keep identity. */
-function reuseMarker(previous: unknown, next: Marker): Marker {
-  if (!isMarker(previous) || previous.loading !== next.loading) {
+function reuseMarker(
+  previous: unknown,
+  next: Record<string, FragmentReference>,
+): Record<string, FragmentReference> {
+  if (!isMarker(previous)) {
     return freeze(next);
   }
-  const before = previous.values;
-  const beforeNames = Object.keys(before);
-  const nextNames = Object.keys(next.values);
+  const beforeNames = Object.keys(previous);
+  const nextNames = Object.keys(next);
   if (beforeNames.length !== nextNames.length) {
     return freeze(next);
   }
   for (const name of nextNames) {
-    const left = before[name];
-    const right = next.values[name];
+    const left = previous[name];
+    const right = next[name];
     if (
       left === undefined ||
       right === undefined ||

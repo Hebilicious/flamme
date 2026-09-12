@@ -101,15 +101,13 @@ export const doc = graphql\`query FromRequire { favorites { id } }\`
     });
     const names = result.artifacts.map((artifact) => artifact.name);
     expect(names).toContain('FromRequire');
-    const scanned = scanCode(
-      'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }',
-      '/a.tsx',
-      'a.tsx',
-      0,
-      'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }',
-      'tsx',
-    );
-    expect(scanned.diagnostics).toEqual([]);
+    // `GraphQL<\`…\`>` is not a document surface (orchestrator ruling): it is reported
+    // instead of being silently ignored, and it never produces a candidate.
+    const source = 'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }';
+    const scanned = scanCode(source, '/a.tsx', 'a.tsx', 0, source, 'tsx');
+    expect(scanned.candidates).toEqual([]);
+    expect(scanned.diagnostics.map((entry) => entry.code)).toEqual(['HV1022']);
+    expect(scanned.diagnostics[0]?.message).toContain('not a supported document surface');
   });
 
   it('counts several <gql> blocks and rejects malformed ones', async () => {

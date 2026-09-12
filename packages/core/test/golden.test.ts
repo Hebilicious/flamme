@@ -55,6 +55,25 @@ export const handle: Artifact = loaded as never
 
 const UPDATE = process.env['UPDATE_GOLDENS'] === '1' || process.argv.includes('--update');
 
+/** The default export of an imported artifact module, read without an assertion. */
+function moduleArtifact(module: unknown): { readonly raw: string; readonly hash: string } {
+  if (typeof module !== 'object' || module === null || !('default' in module)) {
+    throw new Error('the emitted module has no default export');
+  }
+  const value = module.default;
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('raw' in value) ||
+    !('hash' in value) ||
+    typeof value.raw !== 'string' ||
+    typeof value.hash !== 'string'
+  ) {
+    throw new Error('the emitted module default export is not an artifact');
+  }
+  return { raw: value.raw, hash: value.hash };
+}
+
 describe('the generated tree', () => {
   let project: FixtureProject & { config: ResolvedConfig };
   let schema: SchemaIndex;
@@ -153,8 +172,23 @@ describe('the generated tree', () => {
     expect(hashDocument(sprite)).toBe(
       '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
     );
-    expect(hashDocument(info)).toBe(hashDocument(info.trimEnd() + '\n'));
-    expect(hashDocument(info)).not.toBe(hashDocument(info.trimEnd()));
+    // The hash is over the untrimmed bytes: this is a *literal* pin, not a
+    // self-comparison, so a normalising `hashDocument` fails here.
+    expect(info.endsWith('\n')).toBe(true);
+    expect(info.endsWith('\n\n')).toBe(false);
+    expect(hashDocument(info.trimEnd())).not.toBe(
+      'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76',
+    );
+    expect(hashDocument(sprite.trimEnd())).not.toBe(
+      '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
+    );
+    // sha256('\n') and sha256('') pin the digest itself, not just its stability.
+    expect(hashDocument('\n')).toBe(
+      '01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b',
+    );
+    expect(hashDocument('')).toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    );
     const infoArtifact = files.get('artifacts/Info.ts') ?? '';
     expect(infoArtifact).toContain('"hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76"');
     const spriteArtifact = files.get('artifacts/SpriteInfo.ts') ?? '';
@@ -225,14 +259,64 @@ describe('the generated tree', () => {
       TSC,
       '-p',
       join(runtimeDir, 'tsconfig.check.json'),
-    ]).catch(
-      (error: { readonly stdout?: string; readonly stderr?: string }) => ({
-        stdout: error.stdout ?? '',
-        stderr: error.stderr ?? '',
-      }),
-    );
+    ]).catch((error: { readonly stdout?: string; readonly stderr?: string; readonly status?: number | null; readonly code?: string | number; readonly signal?: string | null }) => {
+      // A launch failure (ENOENT, killed, no exit status) is not a compiler
+      // failure: it must fail the test, not satisfy `expect('').toBe('')`.
+      if (typeof error.status !== 'number' && (error.signal === null || error.signal === undefined)) {
+        throw new Error(`tsc did not run: ${String(error.code)} ${String(error.signal)}`);
+      }
+      return { stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
+    });
     expect(`${result.stdout}${result.stderr}`.trim()).toBe('');
   }, 120_000);
+
+  it('emits the §9.2 rules the golden would otherwise enshrine', () => {
+    const result88 = (files.get('artifacts/Info.ts') ?? '').slice(
+      (files.get('artifacts/Info.ts') ?? '').indexOf('export type Info$result'),
+      (files.get('artifacts/Info.ts') ?? '').indexOf('export type Info$input'),
+    );
+    const unmasked = (files.get('artifacts/Info.ts') ?? '').slice(
+      (files.get('artifacts/Info.ts') ?? '').indexOf('export type Info$unmasked'),
+    );
+    // B1: a literal `__typename` for a known concrete type, in `$unmasked`.
+    expect(unmasked).toContain('readonly __typename: "Species";');
+    expect(unmasked).toContain('readonly __typename: "SpeciesMoveConnection";');
+    expect(unmasked).not.toContain('readonly __typename: string;');
+    // B1: the transitive spread closure is inlined (`SpriteInfo` through `SpeciesPreview`).
+    expect(unmasked).toMatch(/readonly evolution_chain: ReadonlyArray<\{[\s\S]*readonly sprites: \{/);
+    // B2: `species` is nullable, so every flatten of it carries `| null`.
+    expect(result88).toMatch(/readonly species: \{[\s\S]*?\} \| null;/);
+    expect(unmasked).toMatch(/readonly species: \{[\s\S]*?\} \| null;/);
+    // B2: a nullable list element keeps its own `| null`.
+    expect(result88).toContain('readonly node: {');
+    expect(result88).toMatch(/readonly node: \{[\s\S]*?\} \| null;/);
+    // A4: the mutation payload carries its list operations.
+    const toggle = files.get('artifacts/ToggleFavorite.ts') ?? '';
+    expect(toggle).toContain('"operations": [');
+    expect(toggle).toContain('"action": "toggle"');
+    expect(toggle).toContain('"list": "FavoriteSpecies"');
+  });
+
+  it('F1: every emitted artifact module evaluates to its own raw and hash', async () => {
+    const ts = await import('typescript');
+    const artifacts = [...files].filter(([relative]) => relative.startsWith('artifacts/'));
+    const checked = await Promise.all(
+      artifacts.map(async ([relative, content]) => {
+        const js = ts.default.transpileModule(content, {
+          compilerOptions: {
+            module: ts.default.ModuleKind.ESNext,
+            target: ts.default.ScriptTarget.ES2022,
+          },
+        }).outputText;
+        const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
+        const module: unknown = await import(/* @vite-ignore */ url);
+        const artifact = moduleArtifact(module);
+        return { relative, ok: hashDocument(artifact.raw) === artifact.hash };
+      }),
+    );
+    expect(checked.filter((entry) => !entry.ok).map((entry) => entry.relative)).toEqual([]);
+    expect(checked.length).toBeGreaterThanOrEqual(7);
+  }, 60_000);
 
   it('compiles twice into identical bytes', async () => {
     const second = await generate(project.root, { check: true });

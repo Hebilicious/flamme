@@ -12,6 +12,7 @@ import { ConfigError, errorMessage } from './diagnostics.js';
 import type { Diagnostic } from './diagnostics.js';
 
 export { ConfigError };
+import { matchesAny } from './glob.js';
 import type { SchemaIndex } from './schema.js';
 import { toPosix } from './offsets.js';
 
@@ -150,6 +151,14 @@ function isConfigObject(value: unknown): value is HoudiniVueConfig {
   return typeof value === 'object' && value !== null;
 }
 
+/** True for a thenable (a Promise default export), which is rejected as a config (A22). */
+function isPromiseLike(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || !('then' in value)) {
+    return false;
+  }
+  return typeof value.then === 'function';
+}
+
 /** Identity helper that gives the config file full type checking and completion. */
 export function defineConfig(config: HoudiniVueConfig): HoudiniVueConfig {
   return config;
@@ -262,6 +271,16 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
     : resolve(root, runtimeDirOption);
   const runtimeDirName = toPosix(relative(root, runtimeDir)) || DEFAULT_RUNTIME_DIR;
 
+  const include = config.include ?? DEFAULT_INCLUDE;
+  // A `runtimeDir` inside `include` is self-defeating: `DEFAULT_EXCLUDE` hides it
+  // from discovery, so every document under it is invisible, while the emitter
+  // still writes the barrel over the user's own file (A21). Reject it loudly.
+  if (!isAbsolute(runtimeDirOption) && overlapsInclude(include, runtimeDirName)) {
+    throw new ConfigError(
+      'HV2001',
+      `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
+    );
+  }
   const exclude = (config.exclude ?? DEFAULT_EXCLUDE).map((pattern) =>
     pattern.replaceAll('<runtimeDir>', runtimeDirName),
   );
@@ -284,7 +303,7 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
     ...(schemaPath === undefined ? {} : { schemaPath }),
     projectDir: root,
     runtimeDir,
-    include: config.include ?? DEFAULT_INCLUDE,
+    include,
     exclude,
     scalars: config.scalars ?? {},
     types: config.types ?? {},
@@ -298,6 +317,17 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
     logLevel: config.logLevel ?? 'info',
     plugins: config.plugins ?? [],
   };
+}
+
+/** True when any include glob could match a source file inside `directory`. */
+function overlapsInclude(include: readonly string[], directory: string): boolean {
+  if (directory === '.' || directory.length === 0) {
+    return true;
+  }
+  const probes = ['', '/probe.ts', '/probe.gql', '/probe.graphql', '/probe.vue', '/probe.js'];
+  return include.some((pattern) =>
+    probes.some((probe) => matchesAny([pattern], `${directory}${probe}`)),
+  );
 }
 
 /** The generated directory as a project-relative posix path (`.houdini-vue`). */
@@ -347,6 +377,12 @@ export async function loadConfig(
     try {
       const loaded: unknown = await import(pathToFileURL(file).href);
       const exported: unknown = Reflect.get(Object(loaded), 'default');
+      if (isPromiseLike(exported)) {
+        throw new ConfigError(
+          'HV2004',
+          `"${toPosix(file)}" exports a Promise; export the config object itself (an async config is not awaited, so every option would silently fall back to its default).`,
+        );
+      }
       if (!isConfigObject(exported)) {
         throw new ConfigError('HV2004', `"${toPosix(file)}" has no default export.`);
       }

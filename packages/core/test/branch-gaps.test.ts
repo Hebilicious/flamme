@@ -132,7 +132,7 @@ describe('remaining branches', () => {
     expect(result.documents.find((document) => document.name === 'Nested')?.raw).toContain('nested');
   });
 
-  it('ignores non-GraphQL type signatures and a non-template GraphQL type', async () => {
+  it('reports a non-template GraphQL type instead of ignoring it', async () => {
     const fixture = await createFixtureProject({
       'schema.graphql': SCHEMA,
       'src/Types.ts': `import { graphql } from '$houdini-vue'

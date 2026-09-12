@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { Cache, type CacheMessage, type FragmentKey, type Variables } from '../../src/index.js';
+import {
+  Cache,
+  type CacheMessage,
+  type FragmentKey,
+  type SubscriptionSpec,
+  type Variables,
+} from '../../src/index.js';
 import {
   CONFIG,
   infoSelection,
@@ -175,21 +181,29 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
     expect(seen[1]).not.toBe(seen[0]);
   });
 
-  it('delivers a `refetch` message unchanged', () => {
+  it('delivers a `refetch` message unchanged', async () => {
     const seen: CacheMessage[] = [];
-    cache.subscribe({
+    const spec: SubscriptionSpec = {
       key: KEY,
       rootType: 'Species',
       selection: spriteInfoSelection,
       parentID: SPECIES,
       variables: () => VARIABLES,
       onMessage: (message) => seen.push(message),
-    });
-    // the registry is the only caller of a spec’s onMessage for updates; the client may push a
-    // refetch message through the same callback shape (the type is part of the contract).
+    };
+    cache.subscribe(spec);
+    // The registry is the only caller of a spec's `onMessage` for updates; the client
+    // pushes a refetch message through the same callback shape (the type is part of
+    // the contract). Deliver one and assert it arrives by identity, unchanged, and
+    // that a dirty write in the same tick does not replace it with another message.
     const refetch: CacheMessage = { kind: 'refetch', session: { token: 'x' } };
-    expect(refetch.kind).toBe('refetch');
-    expect(seen).toEqual([]);
+    spec.onMessage(refetch);
+    cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
+    cache.flush();
+    await Promise.resolve();
+    expect(seen[0]).toBe(refetch);
+    expect(seen.filter((message) => message.kind === 'refetch')).toHaveLength(1);
+    expect(seen.length).toBeGreaterThan(0);
   });
 });
 

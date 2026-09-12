@@ -8,6 +8,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
 import { errorMessage, type Diagnostic } from './diagnostics.js';
 
@@ -155,5 +156,5 @@ export async function walkFiles(
   };
 
   const found = await visit(root);
-  return found.toSorted((a, b) => a.relative.localeCompare(b.relative));
+  return found.toSorted((a, b) => compareNames(a.relative, b.relative));
 }

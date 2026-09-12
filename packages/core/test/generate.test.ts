@@ -71,10 +71,18 @@ describe('generate', () => {
     ]);
   });
 
-  it('limits extraction to the given files', async () => {
+  it('a partial run still emits the complete document set', async () => {
+    // An incremental run must merge with the documents it did not touch: compiling
+    // the batch alone would delete `artifacts/Other.ts` and rewrite the barrel from
+    // the batch (slice5 finding 1).
     const config = await makeProject({ 'src/Other.gql': 'query Other { species(id: 1) { id } }' });
+    await generate(config);
+    const barrel = await readFile(join(config.runtimeDir, 'index.ts'), 'utf8');
+    const other = await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8');
     const limited = await generate(config, { files: ['src/Info.gql'] });
-    expect(limited.artifacts.map((artifact) => artifact.name)).toEqual(['Info']);
+    expect(limited.artifacts.map((artifact) => artifact.name).toSorted()).toEqual(['Info', 'Other']);
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8')).toBe(other);
+    expect(await readFile(join(config.runtimeDir, 'index.ts'), 'utf8')).toBe(barrel);
   });
 
   it('runs every plugin hook in order, including emit hooks', async () => {
