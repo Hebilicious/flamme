@@ -1,0 +1,357 @@
+/**
+ * The PoC acceptance test: the real app driven against the real fixture handler.
+ *
+ * `createGraphqlHandler()` is mounted on a loopback HTTP server (the same handler `vite.config.ts`
+ * mounts at `/graphql`), and the app's own `createTransport` talks to it, so the requests under test
+ * are the app's, over real HTTP, against the vendored schema and dataset (spec §13.3, §13.4).
+ *
+ * Each acceptance behaviour asserts both what is rendered and how many requests it took.
+ */
+import { createServer, type Server } from 'node:http';
+
+import { flushPromises } from '@vue/test-utils';
+import { nextTick } from 'vue';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import type { TransportFn, TransportRequest } from '@houdini-vue/runtime';
+
+import { createTransport } from '../src/client.js';
+import { createGraphqlHandler, type GraphQLHandler } from '../server/handler.js';
+import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
+
+/** One recorded request. */
+interface Call {
+  readonly operationName: string;
+  readonly variables: Readonly<Record<string, unknown>>;
+}
+
+/** A recording transport that proxies to the real handler and can delay the mutation. */
+interface FixtureTransport {
+  readonly transport: TransportFn;
+  count(operationName: string): number;
+  countCursor(cursor: string | null): number;
+  countSpecies(id: number): number;
+  /** How many requests for this operation are still in flight. */
+  pending(operationName: string): number;
+}
+
+let current: GraphQLHandler;
+let server: Server;
+let endpoint: string;
+
+beforeAll(async () => {
+  current = createGraphqlHandler();
+  server = createServer((request, response) => {
+    void current(request, response);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('the fixture server did not report a port');
+  }
+  endpoint = `http://127.0.0.1:${address.port}/graphql`;
+});
+
+beforeEach(() => {
+  // a fresh context per test, so the in-memory favourites start empty
+  current = createGraphqlHandler();
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+});
+
+/** The cursor a recorded `Info` request asked for, or `null` for the first page. */
+function cursorOf(variables: Readonly<Record<string, unknown>>): string | null {
+  const after = variables['after'];
+  return typeof after === 'string' ? after : null;
+}
+
+/** Builds the counting transport. `mutationDelayMs` makes the optimistic write observable. */
+function fixtureTransport(mutationDelayMs = 0): FixtureTransport {
+  const inner = createTransport(endpoint);
+  const calls: Call[] = [];
+  const inFlight = new Map<string, number>();
+  const transport: TransportFn = async (request: TransportRequest, signal) => {
+    calls.push({ operationName: request.operationName, variables: request.variables });
+    inFlight.set(request.operationName, (inFlight.get(request.operationName) ?? 0) + 1);
+    try {
+      if (request.operationName === 'ToggleFavorite' && mutationDelayMs > 0) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, mutationDelayMs);
+        });
+      }
+      return await inner(request, signal);
+    } finally {
+      inFlight.set(request.operationName, (inFlight.get(request.operationName) ?? 1) - 1);
+    }
+  };
+
+  return {
+    transport,
+    count(operationName) {
+      return calls.filter((call) => call.operationName === operationName).length;
+    },
+    countCursor(cursor) {
+      return calls.filter(
+        (call) => call.operationName === 'Info' && cursorOf(call.variables) === cursor,
+      ).length;
+    },
+    countSpecies(id) {
+      return calls.filter(
+        (call) => call.operationName === 'Info' && call.variables['id'] === id,
+      ).length;
+    },
+    pending(operationName) {
+      return inFlight.get(operationName) ?? 0;
+    },
+  };
+}
+
+/** Mounts the app and waits for the first species to render (the fixture delays it by 500 ms). */
+async function open(path: string, options: { mutationDelayMs?: number } = {}): Promise<{
+  readonly app: MountedApp;
+  readonly fixture: FixtureTransport;
+}> {
+  const fixture = fixtureTransport(options.mutationDelayMs ?? 0);
+  const app = await mountApp({ transport: fixture.transport, path });
+  return { app, fixture };
+}
+
+/** The slow fixture needs a longer wait than the mock-transport tests use. */
+const SLOW = 8000;
+
+/**
+ * Waits for the dex number to show `id`. The species *name* is not a usable signal: an evolution
+ * chain contains the next forms' names, so `text().includes('Ivysaur')` is true while dex 1 is
+ * still on screen.
+ */
+async function waitForDex(app: MountedApp, id: number): Promise<void> {
+  await waitFor(
+    () => app.wrapper.find('[data-testid="dex-number"]').text() === String(id),
+    app.client,
+    `dex ${id}`,
+    SLOW,
+  );
+}
+
+/**
+ * Clicks the nav link whose text is `label`. The disabled previous control is a `span`, so the
+ * anchors' indices shift: the label is the only stable selector.
+ */
+async function clickNav(app: MountedApp, label: string): Promise<void> {
+  const link = app.wrapper.findAll('nav a').find((candidate) => candidate.text() === label);
+  if (link === undefined) {
+    throw new Error(`no enabled nav link labelled "${label}"`);
+  }
+  await link.trigger('click');
+}
+
+describe('behaviour 1: the first species renders, and an unknown id shows the error view', () => {
+  it('shows name, dex number, flavour text and the front sprite at /', async () => {
+    const { app } = await open('/');
+    await waitForDex(app, 1);
+
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('1');
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+    expect(app.wrapper.find('#species-sprite img').attributes('src')).toContain('http');
+    expect(app.wrapper.find('[data-testid="error-panel"]').exists()).toBe(false);
+    app.dispose();
+  });
+
+  it('shows `No Pokémon found with id 152` for an out-of-range id', async () => {
+    const { app } = await open('/152');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="error-panel"]').exists(),
+      app.client,
+      'error panel',
+      SLOW,
+    );
+    expect(app.wrapper.text()).toContain('No Pokémon found with id 152');
+    app.dispose();
+  });
+});
+
+describe('behaviour 2: prev/next navigation with prev disabled at dex 1', () => {
+  it('navigates to dex 2 and back, disabling previous only at dex 1', async () => {
+    const { app } = await open('/');
+    await waitForDex(app, 1);
+
+    // dex 1: the previous control is rendered but cannot navigate
+    expect(app.wrapper.find('nav [data-disabled="true"]').text()).toBe('previous');
+
+    await clickNav(app, 'next');
+    await waitForDex(app, 2);
+    expect(app.wrapper.find('nav a').attributes('href')).toBe('/1');
+
+    await clickNav(app, 'previous');
+    await waitForDex(app, 1);
+    expect(app.wrapper.find('nav [data-disabled="true"]').text()).toBe('previous');
+    app.dispose();
+  });
+});
+
+describe('behaviour 3: the evolution chain and its placeholders', () => {
+  it('renders three forms for a three-stage chain', async () => {
+    const { app } = await open('/1');
+    await waitForDex(app, 1);
+
+    expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(3);
+    expect(
+      app.wrapper.find('[data-testid="evolution-chain"]').findAll('img'),
+    ).toHaveLength(3);
+    app.dispose();
+  });
+
+  it('pads a two-stage chain with a placeholder', async () => {
+    const { app } = await open('/10');
+    await waitForDex(app, 10);
+
+    const chain = app.wrapper.find('[data-testid="evolution-chain"]');
+    expect(chain.findAll('a')).toHaveLength(2);
+    expect(chain.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(1);
+    app.dispose();
+  });
+});
+
+describe('behaviour 4: one move per page, and no page is fetched twice', () => {
+  it('walks a two-move species and disables the arrows at both ends', async () => {
+    const { app, fixture } = await open('/4');
+    await waitForDex(app, 4);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Flare Crown',
+      app.client,
+      'move 1',
+      SLOW,
+    );
+
+    const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
+    expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
+    expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
+
+    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
+    await waitFor(() => moveName() === 'Ember Nip', app.client, 'move 2', SLOW);
+
+    // last page: the down arrow is disabled and the up arrow is live
+    expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
+    expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeUndefined();
+
+    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
+    await waitFor(() => moveName() === 'Flare Crown', app.client, 'move 1 again', SLOW);
+    // the first page came back from the page cache, not the network
+    expect(fixture.count('Info')).toBe(2);
+    expect(fixture.countCursor(null)).toBe(1);
+    app.dispose();
+  });
+
+  it('does not refetch a page when walking back through a longer list', async () => {
+    const { app, fixture } = await open('/1');
+    await waitForDex(app, 1);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Toxin Drip',
+      app.client,
+      'move 1',
+      SLOW,
+    );
+    const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
+
+    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
+    await waitFor(() => moveName() === 'Venom Cloud', app.client, 'move 2', SLOW);
+    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
+    await waitFor(() => moveName() === 'Leaf Flick', app.client, 'move 3', SLOW);
+    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
+    await waitFor(() => moveName() === 'Bloom Wave', app.client, 'move 4', SLOW);
+
+    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
+    await waitFor(() => moveName() === 'Leaf Flick', app.client, 'move 3 again', SLOW);
+    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
+    await waitFor(() => moveName() === 'Venom Cloud', app.client, 'move 2 again', SLOW);
+    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
+    await waitFor(() => moveName() === 'Toxin Drip', app.client, 'move 1 again', SLOW);
+
+    // four forward requests total (the first page plus three cursors); the way back is free
+    expect(fixture.countSpecies(1)).toBe(4);
+    expect(fixture.countCursor(null)).toBe(1);
+    app.dispose();
+  });
+});
+
+describe('behaviour 5: the favourite toggle updates the star and the bar with no refetch', () => {
+  it('flips the star optimistically and appends to the bar without another query', async () => {
+    const { app, fixture } = await open('/', { mutationDelayMs: 300 });
+    await waitForDex(app, 1);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="favorites-empty"]').exists(),
+      app.client,
+      'the empty favourites bar',
+      SLOW,
+    );
+
+    await app.wrapper.find('#favorite').trigger('click');
+
+    // One microtask turn only, while the mutation response is still 300 ms away: both the star and the
+    // bar entry can only come from the optimistic layer, not from the server's answer.
+    await nextTick();
+    await flushPromises();
+    app.client.flushNow();
+    await nextTick();
+    expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
+    expect(fixture.count('ToggleFavorite')).toBe(1);
+    expect(app.wrapper.findAll('[data-testid="favorites-list"] img')).toHaveLength(1);
+
+    // the response confirms it; neither `Favorites` nor `Info` is re-requested
+    await waitFor(
+      () => fixture.pending('ToggleFavorite') === 0,
+      app.client,
+      'the mutation response',
+      SLOW,
+    );
+    await waitFor(
+      () => app.wrapper.findAll('[data-testid="favorites-list"] img').length === 1,
+      app.client,
+      'the confirmed bar',
+      SLOW,
+    );
+    expect(fixture.count('Favorites')).toBe(1);
+    expect(fixture.count('Info')).toBe(1);
+    app.dispose();
+  });
+});
+
+describe('behaviour 6: shimmers while a read is pending', () => {
+  it('renders placeholders instead of a blank panel before the species arrives', async () => {
+    const { app } = await open('/1');
+    // the fixture delays `species` by 500 ms, so the first paint is the loading state
+    expect(app.wrapper.findAll('[data-testid="shimmer"]').length).toBeGreaterThan(0);
+    expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
+
+    await waitForDex(app, 1);
+    app.dispose();
+  });
+});
+
+describe('behaviour 7: navigating away and back sends no duplicate request', () => {
+  it('serves the return to dex 1 from the cache', async () => {
+    const { app, fixture } = await open('/1');
+    await waitForDex(app, 1);
+
+    await clickNav(app, 'next');
+    await waitForDex(app, 2);
+    await clickNav(app, 'previous');
+    await waitForDex(app, 1);
+
+    expect(fixture.countSpecies(1)).toBe(1);
+    expect(fixture.countSpecies(2)).toBe(1);
+    app.dispose();
+  });
+});

@@ -1,3 +1,15 @@
 packages:
   - 'packages/*'
   - 'apps/*'
+minimumReleaseAgeExclude:
+  - '@vizejs/native-darwin-arm64@0.419.0'
+  - '@vizejs/native-darwin-x64@0.419.0'
+  - '@vizejs/native-linux-arm64-gnu@0.419.0'
+  - '@vizejs/native-linux-arm64-musl@0.419.0'
+  - '@vizejs/native-linux-x64-gnu@0.419.0'
+  - '@vizejs/native-linux-x64-musl@0.419.0'
+  - '@vizejs/native-win32-arm64-msvc@0.419.0'
+  - '@vizejs/native-win32-x64-msvc@0.419.0'
+  - '@vizejs/native@0.419.0'
+  - '@vizejs/vite-plugin@0.419.0'
+  - vize@0.419.0

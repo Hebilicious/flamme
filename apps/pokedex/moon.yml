@@ -21,28 +21,80 @@ fileGroups:
     - 'tsconfig*.json'
     - 'server/tsconfig.json'
     - 'server/vitest.config.ts'
+    - 'vite.config*.ts'
+    - 'vitest.config.ts'
+    - 'houdini-vue.config.ts'
 
 tasks:
+  codegen:
+    # The CLI writes `.houdini-vue/**`, the same tree the Vite plugin's
+    # `buildStart` writes (`spec/spec.md` §10.5, §10.6). `outputs` covers the
+    # WHOLE tree: `outputs` hydration deletes non-matching files and moon injects
+    # this glob into the inputs of every task that depends on `~:codegen`.
+    command: 'houdini-vue'
+    args:
+      - 'generate'
+    inputs:
+      - '@group(sources)'
+      - '@group(configs)'
+      - 'houdini-vue.config.ts'
+      - 'server/schema.graphql'
+    outputs:
+      - '.houdini-vue/**'
   test:
-    # `server/vitest.config.ts` declares both suites: the app (jsdom, `test/`)
-    # and the fixture API (node, `server/test/`), so one run covers the project.
+    # `vitest.config.ts` declares both suites: the app (jsdom, `test/`) and the
+    # fixture API (node, `server/test/`), so one run covers the project. It also
+    # mounts `houdiniVue()`, which the app's `graphql()`/`.gql` sources need.
+    deps:
+      - '~:codegen'
     options:
       mergeArgs: 'replace'
     args:
       - 'run'
       - '--config'
-      - 'server/vitest.config.ts'
+      - 'vitest.config.ts'
       - '--coverage'
+      - '--coverage.thresholds.lines=90'
+      - '--coverage.thresholds.functions=90'
+      - '--coverage.thresholds.branches=85'
+      - '--coverage.thresholds.statements=90'
   typecheck:
-    # The inherited task type-checks the Vue app (`vue-tsc -p tsconfig.json`);
-    # the fixture API is a strict Node project with its own tsconfig.
+    # The inherited task type-checks the Vue app (`vue-tsc -p tsconfig.json`),
+    # which extends the generated tsconfig; the fixture API is a strict Node
+    # project with its own tsconfig.
     deps:
       - 'typecheck-server'
+      - '~:codegen'
   typecheck-server:
     command: 'tsc'
     args:
       - '-p'
       - 'server/tsconfig.json'
+  build:
+    # Two bundles are produced: the default `@vitejs/plugin-vue` one (`build`)
+    # and the Vize one (`build-vize`). Both are type-gated on the generated tree.
+    deps:
+      - '^:build'
+      - '~:codegen'
+      - '~:typecheck'
+  build-vize:
+    command: 'vite'
+    args:
+      - 'build'
+      - '--config'
+      - 'vite.config.vize.ts'
+      - '--outDir'
+      - 'dist-vize'
+    deps:
+      - '^:build'
+      - '~:codegen'
+      - '~:typecheck'
+    inputs:
+      - 'index.html'
+      - 'vite.config.vize.ts'
+      - '@group(sources)'
+    outputs:
+      - 'dist-vize'
   lint:
     options:
       mergeArgs: 'replace'
