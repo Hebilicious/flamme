@@ -438,3 +438,102 @@ of the current files.
 One number in that commit message is now stale: it recorded "104/109 code blocks highlighted, 145
 search entries" from the build that ran before the last `agents-and-ci.md` expansion. The current
 build reports 105/110 and 146.
+
+---
+
+# Follow-up 2: filesystem routing and generated runtime prop descriptors
+
+Scope `docs/**` (plus `docs/site/**` and `pnpm docs:site`). Sources: `research/routing-report.md`
+(§1 conventions, §2 generated modules, §3.1, §4 request counts, §9 docs contract) and
+`research/fragment-props-report.md`. Every signature, code excerpt, diagnostic code and count below
+was checked against `packages/router/src`, `packages/core/src`, `apps/pokedex/.flamme/**` or a live
+`flamme generate --persisted` run before it was written down.
+
+## Pages changed
+
+| Page | Change |
+| --- | --- |
+| `docs/route-loading-and-fragments.md` → **`docs/routing.md`** | Renamed and rewritten. Title is now "Routing and route loaders"; the page leads with the convention (`src/pages/**` is the route table, the page's query loads itself, `usePageQuery()` takes no argument), carries the conventions table verbatim, the coercion table, the generated-module table, the request-count table, an "escape hatch" section that delegates to `router.md`, and an edge-case table (param change with no remount, abort, back/forward, `FLM4010`, `FLM3001`, `FLM3004`, mutations never becoming loaders, components outside `src/pages/`). The route-loading figure keeps its place but now reads "GENERATED LOADER" and "usePageQuery() renders from the cache". |
+| `docs/router.md` | Retitled "Router integration (explicit API)" and reframed as the escape hatch: a "When to use which" table first, an explicit statement that most apps never need the page, and the usage section relabelled as a hand-written route table. The prefetch example now matches the app's real `src/prefetch.ts` (`prefetchFragment` + `useFlamme()`; the old `useAppLoaders` module no longer exists). |
+| `docs/getting-started.md` | New step 8 "Routing and data loading" (create a page, the two-line `main.ts`, the three conventions, a note that adding routing to an existing project is optional), with steps 9 and 10 renumbered. The generated-tree table gained `props.ts`, `routes.ts` and `auto-routes.ts` rows; the config table gained the `routing` option and a note that `flammeRoutesPlugin()` exists for the CLI path. |
+| `docs/fragments.md` | The old "`defineProps<{…}>()` compiles to `{ type: Object }`" warning became a section, "Two ways to declare the prop": the type-argument form for pure type safety (with the honest statement that this is a Vue compiler property, not a Flamme limitation), the `$flamme/props` descriptor form, a four-row "what checks it" table, the `hasFragment` semantics table, and a warning naming the two cases no honest validator can accept (`@mask_disable`, non-addressable embedded types). The `$key` contract section now cross-references the descriptor module. |
+| `docs/limitations.md` | Four new declared limitations (one query per page, no lazy route components, catch-alls are top-level, a root layout with no index page redirects `/`) and one residual for the descriptors ("No validator for an unmarked value"). Two new Landed rows (filesystem routing, runtime prop descriptors). The `@flamme/router` and Pokedex rows were rewritten for the migrated app, and the deep-import row now lists the `./auto` and `./codegen` entries. |
+| `docs/tutorial-pokedex.md` | The route section now shows the two generated page files and the four-line `src/routes.ts` instead of the deleted `src/router.ts` + `src/loaders.ts`; every `SpeciesPage.vue` snippet is labelled `src/pages/[[id]].vue`; the error-view wiring shows `dataLoader()`'s built-in `QueryLoaderError` handling. |
+| `docs/ssr.md` | Corrected a stale claim ("the router loader … is not implemented on this branch"). It now shows the memory-history server router with `DataLoaderPlugin` and states which cases still need a manual `client.query`. |
+| `docs/README.md` | The before/after example uses `usePageQuery()`; the router card and the "where to go next" row point at `routing.md`; the quickstart mentions the two-line routing setup. |
+| `docs/api-reference.md` | Regenerated. `api-rows.mjs` now also walks the **subpath entries**, so `@flamme/router/auto` (18), `@flamme/router/codegen` (38) and `@flamme/core/sfc` (9) have their own sections: 543 rows, 9 tables, export counts core 157, runtime 159, vue 40, vite 86, cli 31, router 18, plus the three subpath sections. |
+| `docs/site/figures.mjs` | The route-loading figure's lane is "GENERATED LOADER", the self-call reads `variables = coerce(params) → { id: 2 }`, the mount box reads `usePageQuery() renders from the cache — no request`, and a new caption line states that `src/pages/**` is the route table. |
+| `docs/site/build.mjs` | `PAGES` renamed the page and relabelled the nav entries ("Routing and route loaders", "Router integration (explicit API)"). |
+| `docs/site/checks.mjs` | The figure needles follow the new labels, and four new blocks assert the new content: the routing conventions table (six file rows), the usage snippet (`createFlammeRouter`, `usePageQuery()`, `@flamme/router/auto`), the coercion table, the request counts, the escape hatch and the `FLM3001`/`FLM3003`/`FLM4010` codes; the two prop paths on `fragments.html`; the routing step and the `props.ts`/`routes.ts`/`routing` rows on `getting-started.html`; the new limitations rows. |
+
+## What the reports said that the code did not
+
+1. **`@flamme/router/auto` is not the only new export surface.** The routing report §9.1 lists the new
+   names as router exports, but `createFlammeRouter`, `usePageQuery`, `defineFlammeRoutes`,
+   `createPageLoader` and the types live on the `./auto` subpath, and the generator lives on
+   `./codegen`. They would not have appeared in the API reference from the package root alone, which
+   is why `api-rows.mjs` was extended to walk declared subpath entries (including the pre-existing
+   `@flamme/core/sfc`, which had been missing from the page all along).
+2. **The routing report's `docs/router.md` brief and its `docs/route-loading-and-fragments.md` brief
+   overlap.** Both asked for the convention and the escape hatch. Splitting them (one guide, one
+   explicit-API reference) keeps each page single-purpose; `router.md` opens with a table that says
+   which to use.
+3. **`docs/ssr.md` still claimed route loaders were unimplemented** (from the loader-fragments slice,
+   which is now two features old). Nothing in either report mentioned it; the SSR page is the one
+   place where the new default changes the server entry, so it was corrected.
+4. The prop-descriptor report's §"Docs text to change" listed the `props.ts` tree row but not the
+   `routes.ts`/`auto-routes.ts` rows that the routing feature adds to the same table; all three are
+   there now.
+5. Everything else matched: the conventions and their aliases, the four document surfaces, the
+   coercion table, `FLM3003`/`FLM3004`/`FLM3001`/`FLM4010`, the generated module shapes (checked
+   against `apps/pokedex/.flamme/routes.ts`), the request counts, the descriptor naming and semantics,
+   `hasFragment`, and the two cases a validator cannot accept.
+
+## Verification
+
+`pnpm docs:site` exits 0, with the build, `verify.mjs` and `checks.mjs` all green:
+
+```
+  getting-started.html            5 tables   46 rows  19 toc  16/ 17 highlighted bash,graphql,json,ts,vue
+  fragments.html                  4 tables   23 rows  11 toc  10/ 10 highlighted graphql,ts,vue
+  routing.html                    6 tables   49 rows  10 toc   8/  8 highlighted bash,ts,vue
+  router.html                     2 tables   21 rows   8 toc   6/  6 highlighted ts,vue
+  tutorial-pokedex.html           3 tables   13 rows  10 toc  18/ 18 highlighted bash,graphql,ts,vue
+  api-reference.html              9 tables  543 rows  10 toc   0/  0 highlighted
+  limitations.html                4 tables   46 rows   6 toc   0/  0 highlighted
+  13 pages, 884 table rows, 112/117 code blocks highlighted, 152 search entries
+docs site verified: 13 pages, 152 search entries, all assets local
+ALL CHECKS PASSED
+```
+
+HTTP from `node docs/site/serve.mjs 4178`: all 13 pages and all 3 assets return 200, including
+`routing.html` and `router.html`; the retired `route-loading-and-fragments.html` returns 404 (nothing
+links to it).
+
+Playwright, 1440x1000, both themes:
+
+- `routing.html`: sidebar marks "Routing and route loaders", the nav shows "Router integration
+  (explicit API)", 6 real tables, 8 code blocks all Shiki-highlighted, the figure renders. The
+  conventions table shows all ten file rows; the usage snippet shows `src/main.ts`,
+  `src/pages/[[id]].vue` and `flamme.config.ts` with captions and highlighting; the request-count
+  table shows `0 extra` and `exactly 1 new request`.
+- `fragments.html`: the "Two ways to declare the prop" section shows the `$flamme/props` excerpt and
+  the four-row comparison table. In dark theme the body is `rgb(18, 18, 18)`, the first token is
+  `rgb(249, 117, 131)` and the choice persists in `localStorage`.
+- `router.html`: title "Router integration (explicit API) · Flamme", and the page opens with the
+  "When to use which" table.
+
+Screenshots: `/tmp/flamme-docs-v4-routing.png` (full page), `-routing-conventions.png`,
+`-routing-setup.png`, `-routing-dark.png`, `-routing-dark-full.png`,
+`-fragments-props.png`, `-fragments-props-dark.png`.
+
+## Caveats
+
+- The old URL `/route-loading-and-fragments.html` is gone with the rename. The site is a local
+  static build with no external inbound links, so no redirect was added; if the page is ever
+  published, add one.
+- `docs/site/checks.mjs` asserts the facts on the changed pages, not every claim on every page. It is
+  a targeted regression net, not a proof of prose accuracy.
+- `flamme explain`/`flamme check --json` were not asked to cover the route table; a page's generated
+  loader is visible in `.flamme/routes.ts` and in `explain`'s document output, but there is no
+  `explain --routes` surface to document.
