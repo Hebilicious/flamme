@@ -9,7 +9,16 @@
  */
 import type { Artifact, CachePolicy, DataSource } from '../artifact.js';
 import { isLoadingFrame } from '../loading.js';
-import { NetworkError } from '../errors.js';
+import { devWarn } from '../dev.js';
+import { FlammeRuntimeError, NetworkError } from '../errors.js';
+import {
+  advanceDeferredState,
+  applyIncrementalPatch,
+  initialDeferredState,
+  matchDeferred,
+  type IncrementalPatch,
+} from '../incremental.js';
+import { isAbortError } from './fetch.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
@@ -25,6 +34,21 @@ export const CACHE_MISS: GraphQLResponseError = Object.freeze({ message: 'CacheM
 /** `true` when this error is the `CacheMiss` marker rather than a real failure. */
 export function isCacheMiss(error: GraphQLResponseError): boolean {
   return error === CACHE_MISS;
+}
+
+/**
+ * The incremental state a request that will *not* fetch leaves behind (§7.13): nothing is coming, so
+ * no target stays pending. The fields either are in the cache (`partial`/the fragment read says so)
+ * or they are not, and a boundary that waited would wait forever.
+ */
+function settledIncremental(artifact: Artifact): {
+  readonly hasNext: false;
+  readonly deferred: ReturnType<typeof initialDeferredState>;
+} {
+  return {
+    hasNext: false,
+    deferred: initialDeferredState(artifact, {}, false),
+  };
 }
 
 /** `true` when the policy needs a transport call, given what the cache just answered (§5.5). */
@@ -59,21 +83,36 @@ export function cachePlugin(): ClientPlugin {
         // a page request writes the page and leaves the document state alone
         const shouldFetch = enabled && ctx.policy !== 'CacheOnly';
         state.shouldFetch = shouldFetch;
-        ctx.commit({ fetching: shouldFetch, variables: state.storeVariables, errors: null });
+        ctx.commit({
+          fetching: shouldFetch,
+          variables: state.storeVariables,
+          errors: null,
+          ...(shouldFetch ? {} : settledIncremental(ctx.artifact)),
+        });
         return;
       }
 
       if (state.optimistic !== undefined) {
         // the mutation plugin already committed the layer's read; the cache read would clobber it
         state.shouldFetch = enabled && requiresNetwork(ctx.policy, null);
-        ctx.commit({ fetching: state.shouldFetch, variables: ctx.variables, errors: null });
+        ctx.commit({
+          fetching: state.shouldFetch,
+          variables: ctx.variables,
+          errors: null,
+          ...(state.shouldFetch ? {} : settledIncremental(ctx.artifact)),
+        });
         return;
       }
 
       if (ctx.policy === 'NetworkOnly') {
         // the read is skipped for the result but the write below still uses the selection
         state.shouldFetch = enabled;
-        ctx.commit({ fetching: enabled, variables: ctx.variables, errors: null });
+        ctx.commit({
+          fetching: enabled,
+          variables: ctx.variables,
+          errors: null,
+          ...(enabled ? {} : settledIncremental(ctx.artifact)),
+        });
         return;
       }
 
@@ -118,9 +157,10 @@ export function cachePlugin(): ClientPlugin {
         fetching: state.shouldFetch,
         variables: ctx.variables,
         errors: null,
+        ...(state.shouldFetch ? {} : settledIncremental(ctx.artifact)),
       });
     },
-    afterNetwork: (ctx: RequestContext) => {
+    afterNetwork: async (ctx: RequestContext): Promise<void> => {
       const state = requestStateOf(ctx);
       if (!state.fetched || state.aborted) {
         return;
@@ -135,6 +175,9 @@ export function cachePlugin(): ClientPlugin {
         ctx.commit({
           errors: [failure],
           fetching: false,
+          // the stream is over: a target that never arrived stays pending, which the boundary reads
+          // as failed because `hasNext` is now false (§7.13)
+          hasNext: false,
           ...frameCleared(ctx.result.data),
         });
         return;
@@ -147,7 +190,7 @@ export function cachePlugin(): ClientPlugin {
       if (response.data === undefined || response.data === null) {
         // an errors-only response is data: the store keeps the data it already had (§12.1), except
         // for a loading frame, which stands for a request that has now failed
-        ctx.commit({ errors, fetching: false, ...frameCleared(ctx.result.data) });
+        ctx.commit({ errors, fetching: false, hasNext: false, ...frameCleared(ctx.result.data) });
         return;
       }
 
@@ -172,6 +215,12 @@ export function cachePlugin(): ClientPlugin {
           ...(layer === undefined ? {} : { layer }),
         },
       );
+      // §7.13: `hasNext` announces that this is the first of several payloads. The result says so,
+      // and every declared `@defer`/`@stream` target whose `if:` holds is `pending` until its patch
+      // lands; a server that ignored the directives answers with no `hasNext` and everything is
+      // already `ready`.
+      const incremental = response.hasNext === true;
+      state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
       ctx.commit({
         data: read.data,
         partial: reportPartial(read.partial, partialOk),
@@ -179,11 +228,115 @@ export function cachePlugin(): ClientPlugin {
         source: 'network',
         errors,
         extensions: response.extensions ?? null,
-        fetching: false,
+        fetching: incremental || ctx.result.fetching,
+        hasNext: incremental,
+        deferred: state.deferred,
         variables: state.pageRequest ? state.storeVariables : ctx.variables,
       });
+
+      if (incremental && response.patches !== undefined) {
+        await consumePatches(ctx, response.patches);
+      }
     },
   };
+}
+
+/**
+ * Merges the incremental patches of one response as they arrive (§7.13).
+ *
+ * Each patch is written into the normalized cache and the document is re-read, so a subscriber at
+ * fragment granularity renders the moment its own fields land — the parent's result is only replaced
+ * when the read produced something new. The four behaviours this function is responsible for:
+ *
+ * * **Out of order.** Patches are applied one at a time and each names its own path, so two targets
+ *   (and two elements of one target under a list) do not depend on each other's order.
+ * * **A patch with `errors`.** The data member is still merged when there is one, and the errors are
+ *   appended to the result's `errors`; an errors-only patch changes nothing but the errors.
+ * * **A path the cache no longer holds** (a reset, or an evicted record). The write is skipped, a DEV
+ *   warning names the label and path, the target still completes, and `partial` reports the absent
+ *   fields. No exception reaches the caller: a patch for data nobody asked for any more is not a
+ *   failure of the request.
+ * * **A stream that is torn down** (the transport rejects mid-body, or the client is disposed). The
+ *   patches already merged stay, the error is recorded, `hasNext` becomes `false`, and every target
+ *   that never arrived stays `pending` — which, with `hasNext: false`, is how a boundary tells
+ *   "failed" from "still coming" (§8.7, the `Deferred` component).
+ */
+async function consumePatches(
+  ctx: RequestContext,
+  patches: AsyncIterable<IncrementalPatch>,
+): Promise<void> {
+  const state = requestStateOf(ctx);
+  const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
+  const initialErrors = ctx.result.errors ?? [];
+  const collected: GraphQLResponseError[] = [];
+  let hasNext = true;
+
+  const commitPatch = (): void => {
+    const read = readDocument<unknown>(
+      ctx.client.cache,
+      ctx.artifact,
+      state.pageRequest ? state.storeVariables : ctx.variables,
+      { previous: ctx.result.data },
+    );
+    ctx.commit({
+      data: read.data,
+      partial: reportPartial(read.partial, partialOk),
+      stale: read.stale,
+      source: 'network',
+      errors: collected.length === 0 ? ctx.result.errors : [...initialErrors, ...collected],
+      hasNext,
+      deferred: state.deferred,
+      variables: state.pageRequest ? state.storeVariables : ctx.variables,
+    });
+  };
+
+  try {
+    for await (const patch of patches) {
+      if (ctx.signal.aborted) {
+        break;
+      }
+      const outcome = applyIncrementalPatch(
+        ctx.client.cache,
+        ctx.artifact,
+        state.pageRequest ? state.storeVariables : ctx.variables,
+        patch,
+      );
+      if (outcome.missingPath) {
+        devWarn(
+          `The incremental patch at [${patch.path.join(', ')}] (label "${patch.label ?? matchDeferred(ctx.artifact.deferred ?? [], patch)?.label ?? '?'}") found no record to write, so its fields stay absent.`,
+          'the cache no longer holds that path: a reset or an eviction happened while the response was streaming',
+        );
+      }
+      if (patch.errors !== undefined) {
+        collected.push(...patch.errors);
+      }
+      state.deferred = advanceDeferredState(state.deferred, ctx.artifact, patch);
+      hasNext = patch.hasNext;
+      if (!state.pageRequest) {
+        commitPatch();
+      }
+      if (!hasNext) {
+        break;
+      }
+    }
+  } catch (error) {
+    if (isAbortError(error, ctx.signal)) {
+      ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
+      return;
+    }
+    const failure =
+      error instanceof FlammeRuntimeError
+        ? error
+        : new NetworkError('The incremental response ended before its last patch.', { cause: error });
+    ctx.commit({
+      errors: [...initialErrors, ...collected, failure],
+      hasNext: false,
+      fetching: false,
+      deferred: state.deferred,
+    });
+    return;
+  }
+  ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
 }
 
 /** The patch that replaces a loading frame with `null` once its request has failed. */

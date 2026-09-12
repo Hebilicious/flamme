@@ -30,6 +30,8 @@ export function emptyResult(): QueryResult {
     source: null,
     variables: null,
     extensions: null,
+    hasNext: false,
+    deferred: {},
   };
 }
 

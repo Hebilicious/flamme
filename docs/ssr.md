@@ -1,3 +1,11 @@
+---
+title: "Server rendering"
+---
+
+---
+title: "Server rendering"
+---
+
 # Server-side rendering
 
 The runtime holds no module-level state. One `Client` belongs to one app instance, and on the server that
@@ -64,7 +72,7 @@ An open optimistic layer and any page that exists only in it are excluded.
 number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched. That makes a stale
 payload from an old deployment a loud failure rather than a corrupt cache.
 
-See [cache.md](cache.md) for the exact `SerializedCache` shape.
+See [cache.md](/cache) for the exact `SerializedCache` shape.
 
 ## A worked Vite SSR example
 
@@ -224,11 +232,11 @@ const payload = flamme.client.serialize();
 ```
 
 A route with no query, and a component-level `useQuery`, still need `client.query(...)` in the server
-entry as above: nothing generates a loader for them. See [routing.md](routing.md) for the convention
-and [router.md](router.md) for the explicit API.
+entry as above: nothing generates a loader for them. See [routing.md](/routing) for the convention
+and [router.md](/router) for the explicit API.
 
 ## Related pages
 
-- [cache.md](cache.md) for `serialize`/`hydrate` semantics and the `SerializedCache` shape.
-- [errors.md](errors.md) for `SnapshotVersionMismatchError`.
-- [getting-started.md](getting-started.md) for the client and plugin setup.
+- [cache.md](/cache) for `serialize`/`hydrate` semantics and the `SerializedCache` shape.
+- [errors.md](/errors) for `SnapshotVersionMismatchError`.
+- [getting-started.md](/getting-started) for the client and plugin setup.

@@ -1,5 +1,7 @@
 export * from './runtime/index'
 
+export { default as Deferred } from './artifacts/Deferred'
+export type { Deferred$result, Deferred$input, Deferred$unmasked, Deferred$artifact } from './artifacts/Deferred'
 export { default as FavoritePreview } from './artifacts/FavoritePreview'
 export type { FavoritePreview$data, FavoritePreview$key, FavoritePreview$artifact } from './artifacts/FavoritePreview'
 export { default as Favorites } from './artifacts/Favorites'
@@ -17,6 +19,7 @@ export type { ToggleFavorite$result, ToggleFavorite$input, ToggleFavorite$unmask
 
 /** Typed `graphql()`: a keyed lookup, not an overload table. */
 export interface DocumentMap {
+  "query Deferred($id: Int! = 1) {\n\tspecies(id: $id) {\n\t\tid\n\t\tname\n\t\t...SpeciesPreview @defer(label: \"preview\")\n\t\t... @defer(label: \"flavor\") {\n\t\t\tflavor_text\n\t\t}\n\t\tevolution_chain @stream(initialCount: 1, label: \"chain\") {\n\t\t\tid\n\t\t}\n\t}\n}\n": typeof import('./artifacts/Deferred').default
   "\nfragment FavoritePreview on Species @loading {\n\tid\n\tpokedexNumber\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n": typeof import('./artifacts/FavoritePreview').default
   "query Favorites @loading {\n\tfavorites @list(name: \"FavoriteSpecies\") {\n\t\tid\n\t\t...FavoritePreview\n\t}\n}\n": typeof import('./artifacts/Favorites').default
   "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tpokedexNumber\n\t\tname\n\t\tflavor_text\n\t\tfavorite\n\t\t...SpriteInfo\n\t\tevolution_chain {\n\t\t\tid\n\t\t\t...SpeciesPreview\n\t\t}\n\t\tmoves(first: 1) @paginate(mode: SinglePage) {\n\t\t\tedges @loading(count: 1) {\n\t\t\t\tnode {\n\t\t\t\t\t...MoveDisplay @mask_enable\n\t\t\t\t}\n\t\t\t}\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\thasPreviousPage\n\t\t\t}\n\t\t}\n\t}\n}\n": typeof import('./artifacts/Info').default

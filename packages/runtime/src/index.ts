@@ -14,6 +14,29 @@
 /* -------------------------------------------------------------------------- values (§2.1) */
 
 export { isLoaded, isLoadingFrame, isPending, LOADING_FRAME, markLoadingFrame, Pending, PendingValue } from './loading.js';
+export {
+  advanceDeferredState,
+  applyIncrementalPatch,
+  cacheDeferredState,
+  deferKeys,
+  deferredLabels,
+  initialDeferredState,
+  insertItems,
+  isDeferred,
+  matchDeferred,
+  NO_DEFERRED,
+} from './incremental.js';
+export type { IncrementalPatch, PatchOutcome } from './incremental.js';
+export {
+  boundaryOf,
+  INCREMENTAL_ACCEPT,
+  isMultipart,
+  normalizePart,
+  parseMultipart,
+  readMultipartResponse,
+  readTransportResponse,
+} from './network/incremental.js';
+export type { IncrementalPart } from './network/incremental.js';
 export { fragmentKey, hasFragment, isFragmentRef } from './mask.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
@@ -42,6 +65,9 @@ export type {
   ArtifactKind,
   CachePolicy,
   DataSource,
+  DeferredSpec,
+  DeferredState,
+  DeferredStatus,
   DirectiveSpec,
   FieldSpec,
   FragmentKey,
@@ -51,6 +77,7 @@ export type {
   FragmentSpec,
   FrameKey,
   GraphQLValue,
+  Incremental,
   InputObject,
   ListOperation,
   ListSpec,

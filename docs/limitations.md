@@ -1,3 +1,11 @@
+---
+title: "Limitations"
+---
+
+---
+title: "Limitations"
+---
+
 # Limitations
 
 This page lists what v1 does not do. Every item is either a declared design gap or something found in the
@@ -19,7 +27,7 @@ no row on this page is stale.
 | Catch-alls are top-level | `404.vue` and `[...rest].vue` always produce a **top-level** record with the route's own absolute path, so they match every path in the app rather than the subtree they sit in. | vue-router only matches a `*` parameter at the end of a path, so nesting a catch-all under a layout produces a record that never matches, which is worse than a flat one. A subtree's not-found page needs an explicit guard or the explicit API. |
 | A root layout with no index page redirects `/` | `/` redirects to the root page that owns a static spelling: a static sibling, a sibling layout, or a dynamic page at its variable default (`[[id]].vue` with `$id: Int! = 1` is `/1`). A root page whose only spelling is dynamic **and** has no default leaves the layout with no record: the page becomes top-level and renders the layout through `meta.layout`, and the generator warns `FLM3001`. | Both are consequences of vue-router's own matching. A pathless layout with no index child cannot be the record for `/` on its own, and `meta.layout` is the escape that keeps the page rendering its layout. Give the root either an `index.vue` or a defaulted dynamic page to avoid the warning. |
 | No validator for an unmarked value | A `@mask_disable` spread and a fragment on a non-addressable embedded type write no ` $fragments` marker, so `<Name>Prop`'s validator rejects them and the generated `$key` type rejects them too. A child of such a parent takes the parent's own type (`$unmasked`). | The validator checks that a real `{ parent, variables }` reference exists, which is exactly what `useFragment` needs. Accepting an unmarked value would mean accepting an object that cannot resolve to a record. This is a property of masking rather than of the descriptors, and it is stated in the emitted module's own JSDoc. |
-| Reserved directives | The set in [directives.md](directives.md) is rejected with `FLM1008`. | Each one changes what is fetched or written. Silently ignoring one would under-fetch. |
+| Reserved directives | The set in [directives.md](/directives) is rejected with `FLM1008`. | Each one changes what is fetched or written. Silently ignoring one would under-fetch. |
 | Second cache backend | None. `InMemoryStorage` only. | The storage interface is internal, so a backend can be added without touching the cache facade. |
 | Devtools | No Vue DevTools panel. | The data a panel needs (record, fragment key, subscribers) already exists in the subscription registry. |
 
@@ -32,14 +40,14 @@ one, so they are replaced by what the code now does:
 
 | Area | State | What exists |
 | --- | --- | --- |
-| `@flamme/router` | Implemented. | Filesystem routing with automatic loaders (`createFlammeRouter`, `usePageQuery`, `defineFlammeRoutes`, `createPageLoader` from `@flamme/router/auto`; the conventions and emitters from `@flamme/router/codegen`) plus the explicit `createRouteLoaders`, `queryLoader`, `useRouteQuery`, `prefetch`, `prefetchFragment`, `QueryLoaderError`, `reroute` and a re-exported `DataLoaderPlugin`. `apps/pokedex` has no hand-written route table: `src/pages/**` is the route table and `src/main.ts` is one `createFlammeRouter` call. See [routing.md](routing.md) and [router.md](router.md). |
-| `apps/pokedex` UI | Implemented, 122 tests. | The full app: `flamme.config.ts`, `src/client.ts`, `src/pages/+layout.vue`, `src/pages/[[id]].vue` (its `<gql>` block is the page's query), `src/documents/Favorites.gql`, 18 components under `src/components/`, and the generated route table carrying the `Info` loader. The seven acceptance behaviours in `spec/spec.md` §14.1 are exercised by `test/integration.test.ts`. See [tutorial-pokedex.md](tutorial-pokedex.md). |
+| `@flamme/router` | Implemented. | Filesystem routing with automatic loaders (`createFlammeRouter`, `usePageQuery`, `defineFlammeRoutes`, `createPageLoader` from `@flamme/router/auto`; the conventions and emitters from `@flamme/router/codegen`) plus the explicit `createRouteLoaders`, `queryLoader`, `useRouteQuery`, `prefetch`, `prefetchFragment`, `QueryLoaderError`, `reroute` and a re-exported `DataLoaderPlugin`. `apps/pokedex` has no hand-written route table: `src/pages/**` is the route table and `src/main.ts` is one `createFlammeRouter` call. See [routing.md](/routing) and [router.md](/router). |
+| `apps/pokedex` UI | Implemented, 122 tests. | The full app: `flamme.config.ts`, `src/client.ts`, `src/pages/+layout.vue`, `src/pages/[[id]].vue` (its `<gql>` block is the page's query), `src/documents/Favorites.gql`, 18 components under `src/components/`, and the generated route table carrying the `Info` loader. The seven acceptance behaviours in `spec/spec.md` §14.1 are exercised by `test/integration.test.ts`. See [tutorial-pokedex.md](/tutorial-pokedex). |
 | Pokedex codegen wiring | Implemented. | `apps/pokedex/package.json` has a `codegen` script (`flamme generate`) whose output is `.flamme/**`; `test`, `typecheck` and `build` in this repository run it first. `.flamme/` is generated and gitignored. |
 | Persisted-query manifest | Emitted. | `flamme generate --persisted` writes `.flamme/persisted.json` (`format`, `version`, `idRule: "sha256(raw)"`, `operations: [{ id, name, type, body }]`) and `flamme check --persisted` fails when it is missing or stale. The runtime's APQ mode is `createClient({ persistedQueries: true })`. |
-| Agent-facing compiler queries | Implemented. | `flamme check --json`, `flamme explain <Document>` (or `--fragment <Name>`) and `flamme refs <Fragment>`; `@flamme/core` exports the underlying `explainDocument`, `explainDocumentOf`, `findReferences`, `findFragmentReferences` and the persisted-manifest helpers. See [agents-and-ci.md](agents-and-ci.md). |
-| Filesystem routing | Implemented. | `src/pages/**` is the route table; a page's loader is generated from its `+page.gql`, `graphql()` tag or `<gql>` block, attached to the route in `meta.loaders`, and read with `usePageQuery()`. Params become variables by name, coerced from the document's own variable types. The CLI path is covered by `flammeRoutesPlugin()`. See [routing.md](routing.md). |
-| Runtime prop descriptors | Emitted. | `.flamme/props.ts` carries `is<Name>Key(value)` and `<Name>Prop` per fragment for `defineProps(...)`, backed by `hasFragment` from `@flamme/runtime`. See [fragments.md](fragments.md). |
-| `@required`, `@when` / `@when_not` | Implemented. | `@required` makes a nullable field non-null in the generated types and writes `FieldSpec.required`; the null a missing value produces bubbles to the marked-nullable parent, with `partial: true` and a DEV warning (an abstract parent reads `REQUIRED_MISSING_TYPENAME` instead). `@when`/`@when_not` gate a spread's fields on a boolean variable at read time, and `raw` prints the equivalent `@include`/`@skip`. See [directives.md](directives.md). |
+| Agent-facing compiler queries | Implemented. | `flamme check --json`, `flamme explain <Document>` (or `--fragment <Name>`) and `flamme refs <Fragment>`; `@flamme/core` exports the underlying `explainDocument`, `explainDocumentOf`, `findReferences`, `findFragmentReferences` and the persisted-manifest helpers. See [agents-and-ci.md](/agents-and-ci). |
+| Filesystem routing | Implemented. | `src/pages/**` is the route table; a page's loader is generated from its `+page.gql`, `graphql()` tag or `<gql>` block, attached to the route in `meta.loaders`, and read with `usePageQuery()`. Params become variables by name, coerced from the document's own variable types. The CLI path is covered by `flammeRoutesPlugin()`. See [routing.md](/routing). |
+| Runtime prop descriptors | Emitted. | `.flamme/props.ts` carries `is<Name>Key(value)` and `<Name>Prop` per fragment for `defineProps(...)`, backed by `hasFragment` from `@flamme/runtime`. See [fragments.md](/fragments). |
+| `@required`, `@when` / `@when_not` | Implemented. | `@required` makes a nullable field non-null in the generated types and writes `FieldSpec.required`; the null a missing value produces bubbles to the marked-nullable parent, with `partial: true` and a DEV warning (an abstract parent reads `REQUIRED_MISSING_TYPENAME` instead). `@when`/`@when_not` gate a spread's fields on a boolean variable at read time, and `raw` prints the equivalent `@include`/`@skip`. See [directives.md](/directives). |
 
 ## Declared but not wired
 
@@ -88,6 +96,6 @@ in the spec rather than the code). They are safe to rely on only after they are 
 
 ## Related pages
 
-- [errors.md](errors.md) for the codes and classes named here.
-- [router.md](router.md) for the adapter's API and its install order.
-- [tutorial-pokedex.md](tutorial-pokedex.md) for the app these behaviours are verified against.
+- [errors.md](/errors) for the codes and classes named here.
+- [router.md](/router) for the adapter's API and its install order.
+- [tutorial-pokedex.md](/tutorial-pokedex) for the app these behaviours are verified against.

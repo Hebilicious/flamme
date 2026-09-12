@@ -9,10 +9,12 @@ import type {
   Artifact,
   ArtifactKind,
   CachePolicy,
+  DeferredState,
   FragmentReference,
   Variables,
 } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
+import { NO_DEFERRED } from './incremental.js';
 import type { Client, TransportFn, TransportResponse } from './client.js';
 // the runner is generic over the store's data; nothing here narrows it
 import type { QueryResult } from './result.js';
@@ -80,6 +82,8 @@ export interface RequestState<TData = unknown> {
   beforeData: TData | null | undefined;
   /** The last masked cache read, for the loading-frame decision. */
   read: { readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean } | null;
+  /** The incremental-delivery state of every `@defer`/`@stream` target (§7.13). */
+  deferred: DeferredState;
   response: TransportResponse | null;
   /** The policy resolved this request to a transport call. */
   shouldFetch: boolean;
@@ -166,6 +170,7 @@ export function createRequestContext<TData>(
     commitBackground: init.commitBackground,
     layer: null,
     read: null,
+    deferred: NO_DEFERRED,
     response: null,
     shouldFetch: false,
     fetched: false,

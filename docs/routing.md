@@ -1,3 +1,11 @@
+---
+title: "Routing and route loaders"
+---
+
+---
+title: "Routing and route loaders"
+---
+
 # Routing and route loaders
 
 `src/pages/**` is the route table, and every page's query loads itself. You do not write a route
@@ -7,7 +15,7 @@ with `usePageQuery()`, which takes no argument.
 
 This is the default path. The explicit API (`createRouteLoaders`, `queryLoader`, `useRouteQuery`,
 `prefetchFragment`) still exists for routes that do not follow the convention, and it is documented
-as the escape hatch on [router.md](router.md).
+as the escape hatch on [router.md](/router).
 
 ## The problem: a page that fetches after it is shown
 
@@ -256,7 +264,7 @@ keeps a failed read on the page's error view instead of cancelling the navigatio
 
 Everything above is a convention, so every part of it is replaceable. Reach for the explicit API
 when a route does not follow the convention at all, and read
-[router.md](router.md) for the full reference:
+[router.md](/router) for the full reference:
 
 - **A route outside the pages tree.** `createRouteLoaders(client)` plus `queryLoader`, attached to a
   hand-written `meta.loaders`.
@@ -330,7 +338,7 @@ next species.
 
 ## Related pages
 
-- [router.md](router.md) for the explicit API, the semantics table and when to use it.
-- [fragments.md](fragments.md) for masking, `$key`, the ` $fragments` marker and `$flamme/props`.
-- [cache.md](cache.md) for record ids, subscription granularity and the in-flight table.
-- [tutorial-pokedex.md](tutorial-pokedex.md) for the app these numbers come from.
+- [router.md](/router) for the explicit API, the semantics table and when to use it.
+- [fragments.md](/fragments) for masking, `$key`, the ` $fragments` marker and `$flamme/props`.
+- [cache.md](/cache) for record ids, subscription granularity and the in-flight table.
+- [tutorial-pokedex.md](/tutorial-pokedex) for the app these numbers come from.

@@ -15,6 +15,9 @@ export type { QueryHandle, UseQueryOptions } from './query.js';
 export { useFragment } from './fragment.js';
 export type { FragmentHandle } from './fragment.js';
 
+export { Deferred, useDeferred } from './deferred.js';
+export type { DeferredBoundary, DeferredInput, DeferredSource } from './deferred.js';
+
 export { useMutation } from './mutation.js';
 export type { DeepPartial, MutateOptions, MutationHandle } from './mutation.js';
 
@@ -34,6 +37,8 @@ export type {
   CachePolicy,
   Client,
   DataSource,
+  DeferredState,
+  DeferredStatus,
   FragmentRef,
   FragmentReference,
   GraphQLResponseError,

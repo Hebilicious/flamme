@@ -25,14 +25,25 @@ import { Buffer } from 'node:buffer';
 
 import {
   execute,
+  Kind,
   parse,
   validate,
   type DocumentNode,
   type ExecutionArgs,
   type GraphQLSchema,
+  type OperationDefinitionNode,
 } from 'graphql';
 
 import { createContext, type PokedexContext } from './context.js';
+import {
+  hasIncrementalDirectives,
+  planIncremental,
+  streamPatches,
+  trimStreamedLists,
+  valueAtPath,
+  wantsIncremental,
+  type IncrementalPlan,
+} from './incremental.js';
 import { createSchema } from './schema.js';
 
 export interface GraphQLHandlerOptions {
@@ -40,6 +51,11 @@ export interface GraphQLHandlerOptions {
   schema?: GraphQLSchema;
   /** Context the schema's resolvers read; defaults to a fresh one. */
   context?: PokedexContext;
+  /**
+   * Milliseconds to wait before writing each `@defer` patch, so a browser (or a test driving a real
+   * socket) can observe the initial payload before the deferred data. `0` writes them back to back.
+   */
+  deferDelayMs?: number;
 }
 
 export type GraphQLHandler = (
@@ -156,7 +172,110 @@ function writeErrors(response: ServerResponse, status: number, messages: string[
   writeJson(response, status, { errors: messages.map((message) => ({ message })) });
 }
 
+/** The multipart boundary the specification's own example uses. */
+const BOUNDARY = '-';
+
+/** Writes one `multipart/mixed` part: delimiter, headers, blank line, JSON body. */
+function writePart(response: ServerResponse, body: unknown): void {
+  response.write(
+    `\r\n--${BOUNDARY}\r\ncontent-type: application/json; charset=utf-8\r\n\r\n${JSON.stringify(body)}\r\n`,
+  );
+}
+
+/** Resolves after `ms`, or immediately when `ms` is 0. */
+async function delay(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return;
+  }
+  await new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Answers one incremental request (§7.13): the initial payload, then one part per patch, then the
+ * terminating boundary. The initial payload carries `hasNext: true` and every patch carries the
+ * `hasNext` of the part that follows it, so the client always knows whether more is coming.
+ */
+async function writeIncremental(
+  response: ServerResponse,
+  plan: IncrementalPlan,
+  args: {
+    readonly schema: GraphQLSchema;
+    readonly contextValue: unknown;
+    readonly variableValues: Readonly<Record<string, unknown>> | undefined;
+    readonly deferDelayMs: number;
+  },
+): Promise<void> {
+  const initial = await execute({
+    schema: args.schema,
+    document: plan.initial,
+    contextValue: args.contextValue,
+    variableValues: args.variableValues,
+  });
+  const streamed = plan.streams.flatMap((target) => streamPatches(initial.data, target));
+  const total = streamed.length + plan.defers.length;
+  const trimmed = trimStreamedLists(initial.data, plan.streams);
+
+  response.writeHead(200, {
+    'content-type': `multipart/mixed; boundary="${BOUNDARY}"`,
+    'cache-control': 'no-cache',
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'content-type',
+  });
+
+  writePart(response, {
+    ...initial,
+    ...(trimmed === undefined ? {} : { data: trimmed }),
+    // A plan with no patch at all (a stream whose list was already complete) answers in one part.
+    ...(total === 0 ? {} : { hasNext: true }),
+  });
+
+  let sent = 0;
+  for (const patch of streamed) {
+    sent += 1;
+    writePart(response, { incremental: [patch], hasNext: sent < total });
+  }
+  for (const target of plan.defers) {
+    // eslint-disable-next-line no-await-in-loop -- the patches are written in order, with a delay
+    await delay(args.deferDelayMs);
+    // eslint-disable-next-line no-await-in-loop -- one follow-up execution per deferred selection
+    const value = await execute({
+      schema: args.schema,
+      document: target.query,
+      contextValue: args.contextValue,
+      variableValues: args.variableValues,
+    });
+    const atPath = valueAtPath(value.data, target.path);
+    // A deferred selection under a list field applies to every element: one patch per element, with
+    // the index in the path (the specification's "one label, several payloads" case). Everywhere
+    // else the patch carries the object the deferred fields belong to.
+    const entries = Array.isArray(atPath)
+      ? atPath.map((element, index) => ({
+          data: element,
+          path: [...target.path, index],
+          ...(target.label === undefined ? {} : { label: target.label }),
+        }))
+      : [
+          {
+            ...(atPath === undefined ? { data: value.data } : { data: atPath }),
+            path: target.path,
+            ...(target.label === undefined ? {} : { label: target.label }),
+          },
+        ];
+    sent += 1;
+    writePart(response, {
+      incremental: entries,
+      hasNext: sent < total,
+      ...(value.errors === undefined ? {} : { errors: value.errors }),
+    });
+  }
+
+  response.end(`\r\n--${BOUNDARY}--\r\n`);
+}
+
 export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): GraphQLHandler {
+  const deferDelayMs = options.deferDelayMs ?? 0;
   const context = options.context ?? createContext();
   const schema = options.schema ?? createSchema(context);
   // With an externally supplied schema, its own context stays authoritative
@@ -211,6 +330,26 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
         return;
       }
 
+      // §7.13: only a request that advertised 20220824 incremental delivery *and* a document that
+      // uses the directives switches the response to multipart/mixed. Everything else, including a
+      // `@defer` document from a client that did not ask, keeps the single JSON part byte for byte.
+      if (wantsIncremental(request.headers['accept']) && hasIncrementalDirectives(document)) {
+        const operation = operationOf(document, operationName);
+        const plan =
+          operation === undefined
+            ? null
+            : planIncremental(operation, document, variables ?? {});
+        if (plan !== null) {
+          await writeIncremental(response, plan, {
+            schema,
+            contextValue,
+            variableValues: variables,
+            deferDelayMs,
+          });
+          return;
+        }
+      }
+
       const executionArgs: ExecutionArgs = {
         schema,
         document,
@@ -226,6 +365,21 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
       ]);
     }
   };
+}
+
+/** The operation a request names, or the document's only one. */
+function operationOf(
+  document: DocumentNode,
+  operationName: string | undefined,
+): OperationDefinitionNode | undefined {
+  const operations = document.definitions.filter(
+    (definition): definition is OperationDefinitionNode =>
+      definition.kind === Kind.OPERATION_DEFINITION,
+  );
+  if (operationName === undefined) {
+    return operations[0];
+  }
+  return operations.find((operation) => operation.name?.value === operationName);
 }
 
 let sharedHandler: GraphQLHandler | undefined;

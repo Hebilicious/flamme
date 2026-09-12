@@ -1,3 +1,11 @@
+---
+title: "Getting started"
+---
+
+---
+title: "Getting started"
+---
+
 # Getting started
 
 This page takes an empty Vue project to a first compiled query, then explains what the compiler
@@ -85,7 +93,7 @@ to the CLI or `configFile` to the Vite plugin to override.
 | `defaultListPosition` | `'first' \| 'last'` | `'last'` | Position of a generated list insert without `@prepend`. |
 | `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation. `@listTarget` is reserved, so this is currently always the value used. |
 | `defaultFragmentMasking` | `'enable' \| 'disable'` | `'enable'` | Project-wide fragment-masking default. |
-| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](routing.md). |
+| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](/routing). |
 | `logLevel` | `'error' \| 'warn' \| 'info' \| 'debug'` | `'info'` | Verbosity of the compiler's own reporting. |
 | `plugins` | `readonly CompilerPlugin[]` | `[]` | Compiler plugin hooks. Node only. `flammeRoutesPlugin()` from `@flamme/vite` makes the CLI write the same route table the Vite plugin writes. |
 
@@ -93,7 +101,7 @@ to the CLI or `configFile` to the Vite plugin to override.
 `{ keys?: readonly string[] }`.
 
 `CachePolicy` is `'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'`. See
-[cache.md](cache.md).
+[cache.md](/cache).
 
 ### Schema source precedence
 
@@ -202,7 +210,7 @@ flamme init     [--dry-run]
 Exit codes: `0` success, `1` compile errors, `2` config or usage error, `3` schema load failure,
 `4` internal error. Diagnostics are printed as `file:line:col  FLMxxxx  message` (two spaces between
 fields). `check` writes diagnostics to stdout; `generate` writes them to stderr. The
-[agents and CI page](agents-and-ci.md) has the scriptable surface.
+[agents and CI page](/agents-and-ci) has the scriptable surface.
 
 ## 5. The generated tree
 
@@ -218,7 +226,7 @@ Everything lands in `.flamme/` (`runtimeDir`). With documents `Info`, `SpriteInf
 | `graphql/inputs.ts` | An interface per input object type. |
 | `ambient.d.ts` | `declare module '*/<Name>.gql'` per non-fragment document. Only `.gql` is declared, not `.graphql`. |
 | `props.ts` | One runtime prop descriptor and validator per fragment for `defineProps(...)`; import from `$flamme/props`. Deliberately not re-exported from `index.ts`, so a project that never uses it pulls no `vue` type dependency. |
-| `routes.ts` | The filesystem route table, written when a `src/pages/` tree exists (or `routing.pagesDir` points at one): `records` (flat), `routes` (nested), `pages` (file, path, params, documents), `pageQueries` and the `FlammeGeneratedRoutes` augmentation. See [routing.md](routing.md). |
+| `routes.ts` | The filesystem route table, written when a `src/pages/` tree exists (or `routing.pagesDir` points at one): `records` (flat), `routes` (nested), `pages` (file, path, params, documents), `pageQueries` and the `FlammeGeneratedRoutes` augmentation. See [routing.md](/routing). |
 | `auto-routes.ts` | The three-line shim `createFlammeRouter()` imports when nothing has installed the generated table yet. |
 | `schema.graphql` | Your SDL plus the compiler's directive and enum definitions. |
 | `manifest.json` | Machine-readable index: `version`, `compiler`, `runtime`, `schemaHash`, `documents`, `lists`, `fragments`, `paginated`, `defaultKeys`. |
@@ -287,7 +295,7 @@ export const SpeciesDoc = graphql(`
 The tag is only recognised when `graphql` resolves to an import from `$flamme`. A `graphql` tag
 bound to anything else is ignored with a warning (`FLM1011`). A `<gql>` block also works, but typed access
 requires importing the document name explicitly, otherwise you get `FLM1018` (warning). See
-[limitations.md](limitations.md).
+[limitations.md](/limitations).
 
 ## 7. Install the client
 
@@ -373,10 +381,10 @@ Three conventions do the wiring:
 ::: tip Adding routing to an existing project
 Nothing in the pages convention is required. A project with a hand-written route table keeps it: the
 explicit `createRouteLoaders` / `queryLoader` / `useRouteQuery` API is documented on
-[router.md](router.md), and `prefetchFragment` is still how a hover warms a second document.
+[router.md](/router), and `prefetchFragment` is still how a hover warms a second document.
 :::
 
-[routing.md](routing.md) has the conventions table, the coercion rules, the generated module shapes
+[routing.md](/routing) has the conventions table, the coercion rules, the generated module shapes
 and the request counts.
 
 ## 9. The `$flamme` alias
@@ -428,14 +436,14 @@ imports will fail to resolve.
 ::: note Why there is no editor plugin
 `vue-tsc` ignores `compilerOptions.plugins`, so an editor-only language service would be invisible
 to CI: the same document could pass in the editor and fail the build. The generated artifacts plus
-`vue-tsc` are the single source of truth instead. See [limitations.md](limitations.md) for the LSP
+`vue-tsc` are the single source of truth instead. See [limitations.md](/limitations) for the LSP
 decision.
 :::
 
 ## Where to go next
 
-- [fragments.md](fragments.md) for the concept the rest of the library is built on.
-- [routing.md](routing.md) for the conventions, the generated route table and the request counts.
-- [tutorial-pokedex.md](tutorial-pokedex.md) for the same setup inside a worked application.
-- [cache.md](cache.md) for record keys, layers and the four result flags.
-- [errors.md](errors.md) for the diagnostic table and CLI exit codes.
+- [fragments.md](/fragments) for the concept the rest of the library is built on.
+- [routing.md](/routing) for the conventions, the generated route table and the request counts.
+- [tutorial-pokedex.md](/tutorial-pokedex) for the same setup inside a worked application.
+- [cache.md](/cache) for record keys, layers and the four result flags.
+- [errors.md](/errors) for the diagnostic table and CLI exit codes.

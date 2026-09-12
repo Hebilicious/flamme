@@ -1,3 +1,7 @@
+---
+title: "Fragments"
+---
+
 # Fragments
 
 A fragment is a named set of fields on one GraphQL type, declared next to the component that reads
@@ -363,15 +367,15 @@ query Info($id: Int!) {
 | --- | --- |
 | Two fragments on the same record with overlapping fields | The compiler merges the selections; the record is read once and both ` $fragments` entries point at the same parent id. |
 | A fragment spread under `@include(if: false)` | The field is optional in the generated type, and the mask behaves the same: a field that was not selected reads as absent. |
-| A mutation payload spreading a generated list fragment | The list operation runs against the cache, which is how a list updates with no refetch. See [cache.md](cache.md). |
+| A mutation payload spreading a generated list fragment | The list operation runs against the cache, which is how a list updates with no refetch. See [cache.md](/cache). |
 | A fragment on an embedded type | There is no record id to use as `parent`, so a spread on an embedded selection cannot produce a marker. |
-| `@paginate` inside a fragment definition | Rejected with `FLM1008`; see [limitations.md](limitations.md). |
+| `@paginate` inside a fragment definition | Rejected with `FLM1008`; see [limitations.md](/limitations). |
 | Fragment arguments | Not implemented in v1. `@arguments` and `@with` are reserved (`FLM1008`), and `FragmentSpec.arguments` is always `{}`. |
 
 ## Related pages
 
-- [api-reference.md](api-reference.md) for the exact signatures of `useFragment`, `isFragmentRef`
+- [api-reference.md](/api-reference) for the exact signatures of `useFragment`, `isFragmentRef`
   and `fragmentKey`.
-- [cache.md](cache.md) for record ids, subscription granularity and structural sharing.
-- [directives.md](directives.md) for `@mask_enable`, `@mask_disable` and `@loading` on a spread.
-- [routing.md](routing.md) for a generated route loader warming several fragments with one request.
+- [cache.md](/cache) for record ids, subscription granularity and structural sharing.
+- [directives.md](/directives) for `@mask_enable`, `@mask_disable` and `@loading` on a spread.
+- [routing.md](/routing) for a generated route loader warming several fragments with one request.

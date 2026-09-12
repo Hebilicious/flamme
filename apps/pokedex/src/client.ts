@@ -8,6 +8,9 @@
  */
 import {
   HttpError,
+  INCREMENTAL_ACCEPT,
+  isMultipart,
+  readMultipartResponse,
   type SerializedCache,
   type TransportFn,
   type TransportResponse,
@@ -29,9 +32,16 @@ function isTransportResponse(value: unknown): value is TransportResponse {
  */
 export function createTransport(endpoint: string): TransportFn {
   return async (request, signal) => {
+    // §7.13: only a document that declares `@defer`/`@stream` asks for incremental delivery, so
+    // every other request keeps the exact header set (and the exact JSON path) it had before.
+    const incremental =
+      request.artifact.deferred !== undefined && request.artifact.deferred.length > 0;
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(incremental ? { accept: INCREMENTAL_ACCEPT } : {}),
+      },
       body: JSON.stringify({
         query: request.query,
         variables: request.variables,
@@ -45,6 +55,9 @@ export function createTransport(endpoint: string): TransportFn {
         response.status,
         await response.text(),
       );
+    }
+    if (isMultipart(response)) {
+      return readMultipartResponse(response);
     }
     const body: unknown = await response.json();
     if (!isTransportResponse(body)) {

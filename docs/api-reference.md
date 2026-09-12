@@ -1,3 +1,11 @@
+---
+title: "API reference"
+---
+
+---
+title: "API reference"
+---
+
 # API reference
 
 Every symbol re-exported by each package root and subpath entry, with the declaration as written
@@ -12,7 +20,7 @@ Notes:
 - A symbol whose owning package is another package is counted once, in that package's section.
   The `@flamme/vue` and `@flamme/router` sections list the bindings they republish as "re-exported".
 - A symbol exported from a module but not re-exported by an entry point is not public; the
-  [limitations page](limitations.md) explains why other deep imports are unsupported.
+  [limitations page](/limitations) explains why other deep imports are unsupported.
 - The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)
   have their own sections: an app imports `@flamme/router/auto`, not the package root.
 
@@ -621,6 +629,6 @@ The vue-router data-loader adapter and the loader-backed query handle.
 
 ## Related pages
 
-- [getting-started.md](getting-started.md) for usage.
-- [errors.md](errors.md) for the diagnostic and error taxonomy.
-- [limitations.md](limitations.md) for what is declared but not wired.
+- [getting-started.md](/getting-started) for usage.
+- [errors.md](/errors) for the diagnostic and error taxonomy.
+- [limitations.md](/limitations) for what is declared but not wired.

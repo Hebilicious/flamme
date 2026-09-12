@@ -41,6 +41,7 @@ import { isUsableDocumentName } from './naming.js';
 import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
 import { cursorArgumentPlan, cursorTypeCompatible } from './paginate.js';
 import type { SchemaIndex } from './schema.js';
+import { typeRefString } from './schema.js';
 
 /** Directives the compiler implements and strips from `raw` (§7.1–§7.13). */
 export const SUPPORTED_DIRECTIVES: readonly string[] = [
@@ -58,8 +59,8 @@ export const SUPPORTED_DIRECTIVES: readonly string[] = [
   'when_not',
 ];
 
-/** Directives that stay in `raw` and are recorded for read-time evaluation (§7.6). */
-export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];
+/** Directives that stay in `raw` and are recorded for read-time evaluation (§7.6, §7.13). */
+export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip', 'defer', 'stream'];
 
 /** Directives the parser recognizes and rejects with FLM1008 (§7.11). */
 export const RESERVED_DIRECTIVES: readonly string[] = [
@@ -413,6 +414,61 @@ function documentLocation(document: RawDocument, node: ASTNode | undefined): Sou
   return locationAt(document.source, document.relativePath, fileOffsetOf(document, node?.loc?.start ?? 0));
 }
 
+/**
+ * `@defer`/`@stream` inside a **fragment definition** is FLM1008 (§7.13): a fragment has no request
+ * of its own, so the compiler cannot know which operation's response would carry the patch. The
+ * spread site in the operation is where the directive belongs.
+ */
+function checkDeferSupported(
+  document: RawDocument,
+  directive: DirectiveNode,
+  diagnostics: Diagnostic[],
+): void {
+  if (document.kind !== 'fragment') {
+    return;
+  }
+  diagnostics.push(
+    createDiagnostic({
+      code: 'FLM1008',
+      severity: 'error',
+      message: `Directive "@${directive.name.value}" is not supported inside a fragment definition; the directive belongs on the spread in the operation that requests the data (spec/spec.md §7.13).`,
+      location: documentLocation(document, directive),
+    }),
+  );
+}
+
+/**
+ * FLM1026: a `@defer`/`@stream` label must be unique within one document, because a patch is
+ * attributed to the target by its label (§7.13). Unlabelled targets are legal and get a derived
+ * label from their path.
+ */
+function checkDeferLabel(
+  directive: DirectiveNode,
+  document: RawDocument,
+  diagnostics: Diagnostic[],
+  labels: Map<string, SourceLocation>,
+): void {
+  const label = directiveStringArgument(directive, 'label');
+  if (label === undefined) {
+    return;
+  }
+  const location = documentLocation(document, directive);
+  const first = labels.get(label);
+  if (first !== undefined) {
+    diagnostics.push(
+      createDiagnostic({
+        code: 'FLM1026',
+        severity: 'error',
+        message: `The @${directive.name.value} label "${label}" is used twice in "${document.name}"; labels must be unique across a document so a patch can be attributed (spec/spec.md §7.13).`,
+        location,
+        related: [{ message: 'the first use of this label', location: first }],
+      }),
+    );
+    return;
+  }
+  labels.set(label, location);
+}
+
 function localOffset(document: RawDocument, line: number, column: number): number {
   const index = buildLineIndex(document.raw);
   const start = index[line - 1] ?? 0;
@@ -484,6 +540,8 @@ function validateDocument(
   if (definition === undefined) {
     return;
   }
+  /** `@defer`/`@stream` labels already seen, for FLM1026 (§7.13). */
+  const deferLabels = new Map<string, SourceLocation>();
   // FLM1019: a document name that cannot be a TypeScript type alias or a barrel
   // binding would emit a module that does not parse, with no other diagnostic (A11).
   if (document.name.length > 0 && !isUsableDocumentName(document.name)) {
@@ -688,6 +746,48 @@ function validateDocument(
           );
         }
       }
+      if (name === 'stream') {
+        // §7.13: `@stream` is real GraphQL the server must see, so it stays in `raw` and the
+        // artifact records it. The checks here are the ones the schema definition cannot express:
+        // the field has to be a list, and `initialCount:` has to be a non-negative integer literal
+        // (the compiler writes it into the artifact and the runtime compares it with what arrived).
+        if (document.kind === 'fragment') {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'FLM1008',
+              severity: 'error',
+              message: `Directive "@stream" is not supported inside a fragment definition; a fragment has no request of its own, so the stream cannot be delivered. Put the field and its @stream in the operation (spec/spec.md §7.13).`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+        const initialCount = directiveIntArgument(directive, 'initialCount');
+        if (
+          directiveHasArgument(directive, 'initialCount') &&
+          (initialCount === undefined || !Number.isInteger(initialCount) || initialCount < 0)
+        ) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'FLM1026',
+              severity: 'error',
+              message: `@stream(initialCount:) requires a non-negative integer literal; "${responseKey}" has ${initialCount === undefined ? 'a non-literal value' : initialCount}.`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+        if (fieldType !== undefined && !hasList(fieldType)) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'FLM1026',
+              severity: 'error',
+              message: `@stream is only supported on list fields; "${responseKey}" is ${parentType?.name ?? '?'}.${field.name.value}, whose type is ${typeRefString(fieldType)}.`,
+              location: documentLocation(document, directive),
+              hint: 'wrap the field in an inline fragment with @defer instead, or remove @stream',
+            }),
+          );
+        }
+        checkDeferLabel(directive, document, diagnostics, deferLabels);
+      }
       if (name === 'list' && fieldType !== undefined) {
         const named2 = getNamedType(fieldType);
         const element = listElementType(fieldType, schema);
@@ -786,6 +886,10 @@ function validateDocument(
                 location: documentLocation(document, directive),
               }),
             );
+          }
+          if (directive.name.value === 'defer') {
+            checkDeferSupported(document, directive, diagnostics);
+            checkDeferLabel(directive, document, diagnostics, deferLabels);
           }
         }
         if (reserved !== null) {
@@ -914,6 +1018,12 @@ function validateDocument(
         continue;
       }
       if (selection.kind === Kind.INLINE_FRAGMENT) {
+        for (const directive of selection.directives ?? []) {
+          if (directive.name.value === 'defer') {
+            checkDeferSupported(document, directive, diagnostics);
+            checkDeferLabel(directive, document, diagnostics, deferLabels);
+          }
+        }
         const condition = selection.typeCondition?.name.value;
         const conditionType = condition === undefined ? parentType : schema.namedType(condition);
         visitSelectionSet(selection.selectionSet, conditionType ?? parentType, loadingState);

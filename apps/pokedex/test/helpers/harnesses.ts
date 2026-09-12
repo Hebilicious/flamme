@@ -45,7 +45,11 @@ export const SpeciesPreviewHarness = defineComponent({
   props: { id: { type: Number, required: true } },
   setup(props) {
     const species = useSpecies(() => props.id);
-    const form = computed<EvolutionForm | null>(() => species.value?.evolution_chain[0] ?? null);
+    // The chain is deferred (`@defer(label: "evolutionChain")`), so the generated field is optional;
+    // this harness reads a species that already has it.
+    const form = computed<EvolutionForm | null>(
+      () => species.value?.evolution_chain?.[0] ?? null,
+    );
     return () =>
       form.value === null
         ? h('div', { 'data-testid': 'no-form' })
@@ -98,6 +102,12 @@ export const SpeciesPanelHarness = defineComponent({
         species: species.value,
         loading: species.value === null,
         favoritePending: props.favoritePending,
+        // The harness has no `Info` handle of its own: the mock transport answers in one part, so
+        // the page's store would report every `@defer` label as `ready`. This is that state.
+        result: {
+          deferred: { evolutionChain: 'ready' as const },
+          hasNext: false,
+        },
       });
   },
 });

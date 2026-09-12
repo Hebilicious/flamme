@@ -10,8 +10,14 @@ import type { Info$result, LoadedBranchOf } from '$flamme';
 /** The loaded form of `Info.species`. */
 export type InfoSpecies = NonNullable<LoadedBranchOf<Info$result['species']>>;
 
-/** One loaded evolution-chain entry, as `...SpeciesPreview` sees it. */
-export type EvolutionForm = InfoSpecies['evolution_chain'][number];
+/**
+ * One loaded evolution-chain entry, as `...SpeciesPreview` sees it.
+ *
+ * The chain lives in a deferred inline fragment (`@defer(label: "evolutionChain")`), so the field is
+ * optional in the generated type until the patch lands; `NonNullable` names the entry the boundary
+ * renders once `Deferred` says the label is ready.
+ */
+export type EvolutionForm = NonNullable<InfoSpecies['evolution_chain']>[number];
 
 /**
  * One loaded move node, as the `MoveDisplay` fragment selects it.

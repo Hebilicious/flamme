@@ -39,6 +39,12 @@ export interface FragmentHandle<TData> {
   readonly data: ComputedRef<TData | null>;
   /** The parent's frame for this fragment is a placeholder, or the read produced a loading frame. */
   readonly pending: ComputedRef<boolean>;
+  /**
+   * Some of the fragment's fields are absent from the cache (§5.4). This is the signal a
+   * `@defer`ed fragment reports before its patch lands: the reference exists, the fields do not, and
+   * `data` is an object with them missing rather than `null`.
+   */
+  readonly partial: ComputedRef<boolean>;
 }
 
 /** Reads the ` $fragments` entry a masked parent carries for one fragment (§3.2, D3). */
@@ -154,5 +160,5 @@ export function useFragment<A extends Artifact<'fragment'>>(
     return data.value !== null && isPending(data.value);
   });
 
-  return { data, pending };
+  return { data, pending, partial: computed(() => result.value?.partial ?? false) };
 }

@@ -25,6 +25,7 @@ import type {
   TransportResponse,
 } from '../client.js';
 import { GraphQLHttpError, HttpError } from '../errors.js';
+import { INCREMENTAL_ACCEPT, readTransportResponse } from './incremental.js';
 
 /** The `fetch` shape this transport needs; injected so tests never touch the network. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -58,7 +59,7 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
       }
       return classify(first, limit, text);
     }
-    return classify(first, limit, await safeText(first));
+    return readTransportResponse(first, (response, text) => classify(response, limit, text));
   };
 }
 
@@ -93,7 +94,15 @@ function post(
         };
   return impl(options.url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...options.headers },
+    headers: {
+      'content-type': 'application/json',
+      // §7.13: a document with `@defer`/`@stream` asks for incremental delivery, and only such a
+      // document does — every other request keeps the exact header set it had before.
+      ...(request.artifact.deferred === undefined || request.artifact.deferred.length === 0
+        ? {}
+        : { accept: INCREMENTAL_ACCEPT }),
+      ...options.headers,
+    },
     body: JSON.stringify(body),
     signal,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),

@@ -1,8 +1,16 @@
+---
+title: "Router integration (explicit API)"
+---
+
+---
+title: "Router integration (explicit API)"
+---
+
 # Router integration (explicit API)
 
 `@flamme/router` ships two layers. The default one is the filesystem convention: `src/pages/**` is
 the route table, the loaders are generated, and a page reads its own query with `usePageQuery()`. It
-is documented on [Routing and route loaders](routing.md), and **most apps never need this page**.
+is documented on [Routing and route loaders](/routing), and **most apps never need this page**.
 
 This page is the other layer: the explicit API you reach for when a route does not follow the
 convention. It is supported, tested and unchanged, and the Pokedex uses one of its pieces on purpose.
@@ -229,7 +237,7 @@ vue-router.
 | Redirects | Throw `reroute({ name, params })` from inside the loader. |
 | Abort | A canceled navigation's rejection is rethrown unchanged, so the loader machinery swallows it and it never becomes a `QueryLoaderError`. |
 | Caching | The router's loader cache is irrelevant: a basic loader has none, and its `key` is only an SSR hydration slot. |
-| SSR | Loaders run during the server navigation. The experimental package never assigns `SERVER_INITIAL_DATA_KEY`, so payload serialization is ours: `client.serialize()` after render. See [ssr.md](ssr.md). |
+| SSR | Loaders run during the server navigation. The experimental package never assigns `SERVER_INITIAL_DATA_KEY`, so payload serialization is ours: `client.serialize()` after render. See [ssr.md](/ssr). |
 
 ## Prefetching
 
@@ -265,8 +273,8 @@ routes that cannot satisfy a precondition.
 
 ## Related pages
 
-- [Routing and route loaders](routing.md) for the convention, the conventions table and the
+- [Routing and route loaders](/routing) for the convention, the conventions table and the
   request-count evidence.
-- [getting-started.md](getting-started.md) for the client the loaders are constructed with.
-- [ssr.md](ssr.md) for the per-request client and the serialize/hydrate contract.
-- [api-reference.md](api-reference.md) for every export with its declaration site.
+- [getting-started.md](/getting-started) for the client the loaders are constructed with.
+- [ssr.md](/ssr) for the per-request client and the serialize/hydrate contract.
+- [api-reference.md](/api-reference) for every export with its declaration site.

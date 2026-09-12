@@ -24,6 +24,7 @@ import {
   type RequestRegistry,
 } from './requests.js';
 import { isLoadingFrame } from './loading.js';
+import { cacheDeferredState } from './incremental.js';
 import { ROOT_RECORD, readDocument, reportPartial } from './reader.js';
 import { marshalInputs } from './variables.js';
 import { isClientDisposed } from './client.js';
@@ -102,6 +103,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionOpen = options.onSubscriptionOpen;
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#variables = marshalInputs(options.artifact, options.variables ?? {});
+    // §7.13: a document that declares `@defer`/`@stream` starts *pending* — the very first render
+    // must show the boundary's fallback rather than flash the content and then take it away when
+    // the initial payload announces `hasNext`. `hasNext` is `true` for exactly that window; a
+    // response that ignored the directives flips every label to `ready` in one commit.
+    const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
     this.#result = freezeResult<TData>({
       data: options.initialValue ?? null,
       errors: null,
@@ -111,6 +117,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       source: null,
       variables: Object.keys(this.#variables).length === 0 ? null : this.#variables,
       extensions: null,
+      hasNext: Object.values(deferred).includes('pending'),
+      deferred,
     });
   }
 
@@ -372,6 +380,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
           stale: shared.stale,
           source: shared.source,
           extensions: shared.extensions,
+          // §7.13: a store that joined an in-flight request shares the leader's whole result,
+          // incremental state included — otherwise its `@defer` labels would stay pending forever
+          // while the data they gate is already on screen.
+          hasNext: shared.hasNext,
+          deferred: shared.deferred,
           fetching: false,
           variables: resolved,
         });
@@ -539,6 +552,8 @@ const RESULT_KEYS = [
   'source',
   'variables',
   'extensions',
+  'hasNext',
+  'deferred',
 ] as const satisfies readonly (keyof QueryResult)[];
 
 /** Merges a patch into a result, returning the same object when nothing observable changed. */

@@ -1,0 +1,329 @@
+/*
+ * The palette, mapped onto VitePress.
+ *
+ * The documentation had a deliberate look before VitePress: warm paper and ink, a burnished
+ * orange accent with a cool teal counter-accent, a 1.2 type scale, and a 72ch measure on prose
+ * only. None of that is lost by moving to the default theme: the token set is declared on
+ * `:root` and re-declared under `html.dark`, and mapped onto VitePress's own `--vp-*` variables
+ * so its components (nav, sidebar, outline, pager, search, appearance switch, code blocks)
+ * inherit this palette instead of a second, parallel one.
+ *
+ * The mapping, token by token:
+ *
+ *   legacy token      light      dark       VitePress variable
+ *   --bg              #fbfaf8    #121212    --vp-c-bg
+ *   --bg-raised       #ffffff    #191919    --vp-c-bg-elv
+ *   --bg-sunken       #f4f1ec    #1d1d1d    --vp-c-bg-alt
+ *   --bg-hover        #f1ede6    #232323    --vp-c-bg-soft
+ *   --text            #1b1a18    #e8e6e3    --vp-c-text-1
+ *   --text-soft       #6a655d    #a49e94    --vp-c-text-2
+ *   --text-faint      #918a80    #7d786f    --vp-c-text-3
+ *   --border          #e5e0d6    #2e2d2b    --vp-c-divider
+ *   --border-strong   #d3ccbe    #403e3a    --vp-c-border
+ *   --accent          #b4520f    #f59d5c    --vp-c-brand-1
+ *   --accent-hover    #8f3f0a    #ffb77f    --vp-c-brand-2
+ *   --accent-soft     #fbeade    #2c1e12    --vp-c-brand-soft
+ *   --accent-2        #0f6b6b    #5fd0c8    (no VitePress equivalent: figures, landing page)
+ *
+ * `--accent-2` is kept as its own token because VitePress has no counter-accent variable and the
+ * figures depend on it. Everything else is one of VitePress's knobs, which is what lets the
+ * default theme's components change palette without a single selector being rewritten.
+ *
+ * CONTRAST. Measured with the WCAG 2.1 relative-luminance formula against `--bg`, and recomputed
+ * from this file on every `pnpm docs:site` run by `docs/site/checks.mjs`, so the numbers below
+ * cannot drift from the values:
+ *
+ *                              light      dark     target
+ *   body text                 16.67:1    15.04:1   >= 4.5:1  AA normal text
+ *   body text on code paper   15.85:1    14.11:1   >= 4.5:1
+ *   soft text (secondary)      5.54:1     7.04:1   >= 4.5:1
+ *   faint text (labels)        3.27:1     4.27:1   >= 3:1    AA non-text / large text only
+ *   accent (links, buttons)    4.85:1     8.80:1   >= 4.5:1
+ *   accent-2 (figures)         6.04:1    10.12:1   >= 4.5:1
+ *   callout note               4.04:1     6.52:1   title is 18px bold: >= 3:1
+ *   callout tip                4.76:1     8.20:1   >= 4.5:1
+ *   callout warning            4.82:1     8.07:1   >= 4.5:1
+ *   callout danger             5.59:1     7.23:1   >= 4.5:1
+ *
+ * Two honest gaps, both inherited from the palette rather than introduced by the port. Faint text
+ * (language badges, the outline's nesting) is below 4.5:1 in both themes, so it is only used for
+ * labels that repeat information available elsewhere, never for prose. `--border-strong` is
+ * 1.53:1 (light) and 1.76:1 (dark): it draws frames and figure boxes, never text, and every
+ * control that has a border also has a label, so it is not the only carrier of meaning.
+ *
+ * Code tokens are the Shiki `github-light` and `github-dark` palettes, selected per theme through
+ * `--shiki-light` / `--shiki-dark` with `defaultColor: false`. Measured on the code paper above,
+ * every token clears 4.5:1 except two, both in the light theme's comment and constant colours
+ * (4.39:1 and 3.18:1) and one dark-theme comment colour (3.65:1); those are AA for large text.
+ * Keywords, strings, functions and types are 5.74:1 or better in both themes.
+ */
+
+:root {
+  /* Surfaces, from the page up to raised panels. */
+  --bg: #fbfaf8;
+  --bg-raised: #ffffff;
+  --bg-sunken: #f4f1ec;
+  --bg-code: #f7f4ef;
+  --bg-code-head: #efeae1;
+  --bg-hover: #f1ede6;
+
+  /* Ink. */
+  --text: #1b1a18;
+  --text-strong: #0d0c0b;
+  --text-soft: #6a655d;
+  --text-faint: #918a80;
+
+  /* Lines. */
+  --border: #e5e0d6;
+  --border-strong: #d3ccbe;
+
+  /* Brand: a burnished orange, kept away from the diff reds and greens. */
+  --accent: #b4520f;
+  --accent-hover: #8f3f0a;
+  --accent-soft: #fbeade;
+  --accent-border: #eec9ac;
+
+  /* A cool counter-accent for figures and for the landing page's second colour. */
+  --accent-2: #0f6b6b;
+  --accent-2-soft: #e0f0ef;
+
+  /* Callouts. */
+  --note: #1f6feb;
+  --note-soft: #e8f0fe;
+  --note-border: #bcd4fb;
+  --tip: #0f7a4a;
+  --tip-soft: #e4f5ec;
+  --tip-border: #b3e0c8;
+  --warning: #9a5b00;
+  --warning-soft: #fdf0dc;
+  --warning-border: #f0d3a4;
+  --danger: #b3261e;
+  --danger-soft: #fce9e7;
+  --danger-border: #f3c3bf;
+
+  /* Shape. */
+  --radius-sm: 5px;
+  --radius: 9px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgb(28 25 20 / 6%), 0 1px 1px rgb(28 25 20 / 4%);
+  --shadow: 0 2px 4px rgb(28 25 20 / 6%), 0 8px 24px -12px rgb(28 25 20 / 18%);
+  --shadow-lg: 0 4px 8px rgb(28 25 20 / 6%), 0 24px 48px -24px rgb(28 25 20 / 26%);
+
+  /* Type scale, 1.2-ish, tuned for the 72ch measure. */
+  --step--2: 0.75rem;
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.3125rem;
+  --step-3: 1.625rem;
+  --step-4: 2.125rem;
+  --step-5: 2.75rem;
+
+  --measure: 72ch;
+
+  /* System font stacks only: the site loads no font file and no remote stylesheet. */
+  --vp-font-family-base:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
+  --vp-font-family-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono',
+    monospace;
+
+  color-scheme: light;
+
+  /* --- VitePress surfaces ------------------------------------------------------------- */
+  --vp-c-bg: var(--bg);
+  --vp-c-bg-alt: var(--bg-sunken);
+  --vp-c-bg-elv: var(--bg-raised);
+  --vp-c-bg-soft: var(--bg-hover);
+
+  /* --- VitePress ink ------------------------------------------------------------------ */
+  --vp-c-text-1: var(--text);
+  --vp-c-text-2: var(--text-soft);
+  --vp-c-text-3: var(--text-faint);
+
+  /* --- VitePress lines ---------------------------------------------------------------- */
+  --vp-c-divider: var(--border);
+  --vp-c-border: var(--border-strong);
+  --vp-c-gutter: var(--border);
+
+  /* --- Brand -------------------------------------------------------------------------- */
+  --vp-c-brand-1: var(--accent);
+  --vp-c-brand-2: var(--accent-hover);
+  --vp-c-brand-3: var(--accent);
+  --vp-c-brand-soft: var(--accent-soft);
+  --vp-c-default-1: var(--text-soft);
+  --vp-c-default-2: var(--text);
+  --vp-c-default-3: var(--text-strong);
+  --vp-c-default-soft: var(--bg-hover);
+
+  /* --- Code --------------------------------------------------------------------------- */
+  --vp-code-block-bg: var(--bg-code);
+  --vp-code-block-divider-color: var(--border);
+  --vp-code-block-color: var(--text);
+  --vp-code-color: var(--text-strong);
+  --vp-code-bg: var(--bg-sunken);
+  --vp-code-lang-color: var(--text-faint);
+  --vp-code-line-highlight-color: var(--accent-soft);
+  --vp-code-line-number-color: var(--text-faint);
+  --vp-code-copy-code-bg: var(--bg-raised);
+  --vp-code-copy-code-hover-bg: var(--bg-hover);
+  --vp-code-copy-code-border-color: var(--border-strong);
+  --vp-code-copy-code-hover-border-color: var(--accent-border);
+  --vp-code-copy-code-active-text: var(--tip);
+  --vp-code-tab-bg: var(--bg-code-head);
+  --vp-code-tab-text-color: var(--text-soft);
+  --vp-code-tab-active-text-color: var(--text-strong);
+  --vp-code-tab-hover-text-color: var(--text);
+  --vp-code-tab-active-bar-color: var(--accent);
+  --vp-code-tab-divider: var(--border);
+
+  /* --- Custom blocks VitePress renders itself (GitHub alerts, `> [!NOTE]`) ------------ */
+  --vp-c-tip-1: var(--tip);
+  --vp-c-tip-soft: var(--tip-soft);
+  --vp-c-note-1: var(--note);
+  --vp-c-note-soft: var(--note-soft);
+  --vp-c-important-1: var(--accent);
+  --vp-c-important-soft: var(--accent-soft);
+  --vp-c-warning-1: var(--warning);
+  --vp-c-warning-soft: var(--warning-soft);
+  --vp-c-danger-1: var(--danger);
+  --vp-c-danger-soft: var(--danger-soft);
+  --vp-c-caution-1: var(--danger);
+  --vp-c-caution-soft: var(--danger-soft);
+  --vp-c-success-1: var(--tip);
+  --vp-c-success-soft: var(--tip-soft);
+
+  /* --- Shape, type and layout --------------------------------------------------------- */
+  --vp-border-radius: var(--radius);
+  --vp-custom-block-border-radius: var(--radius);
+  --vp-sidebar-width: 15rem;
+  --vp-nav-height: 3.5rem;
+  --vp-code-font-size: var(--step--1);
+  --vp-code-line-height: 1.62;
+}
+
+html.dark {
+  --bg: #121212;
+  --bg-raised: #191919;
+  --bg-sunken: #1d1d1d;
+  --bg-code: #191919;
+  --bg-code-head: #232323;
+  --bg-hover: #232323;
+
+  --text: #e8e6e3;
+  --text-strong: #fbfaf9;
+  --text-soft: #a49e94;
+  --text-faint: #7d786f;
+
+  --border: #2e2d2b;
+  --border-strong: #403e3a;
+
+  --accent: #f59d5c;
+  --accent-hover: #ffb77f;
+  --accent-soft: #2c1e12;
+  --accent-border: #4a3220;
+
+  --accent-2: #5fd0c8;
+  --accent-2-soft: #12302f;
+
+  --note: #6ea8ff;
+  --note-soft: #16233a;
+  --note-border: #2b4570;
+  --tip: #56d39a;
+  --tip-soft: #12291f;
+  --tip-border: #245139;
+  --warning: #e8b45f;
+  --warning-soft: #2e2415;
+  --warning-border: #56431f;
+  --danger: #ff8b82;
+  --danger-soft: #2f1a19;
+  --danger-border: #5c2c29;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow: 0 2px 4px rgb(0 0 0 / 30%), 0 8px 24px -12px rgb(0 0 0 / 60%);
+  --shadow-lg: 0 4px 8px rgb(0 0 0 / 30%), 0 24px 48px -24px rgb(0 0 0 / 70%);
+
+  color-scheme: dark;
+}
+
+/*
+ * VitePress's Shiki output: both themes on every token, one selected per theme.
+ *
+ * `markdown.theme` is the `{ light, dark }` pair, so Shiki writes `--shiki-light` and
+ * `--shiki-dark` custom properties on every token and leaves the background to the stylesheet
+ * (`defaultColor: false`). The colour is set on the `<pre>` as well as on the spans, because a
+ * token Shiki leaves unstyled would otherwise fall back to VitePress's code colour instead of
+ * the site's ink.
+ */
+:root .vp-doc .shiki,
+:root .vp-doc .shiki span {
+  color: var(--shiki-light);
+}
+
+html.dark .vp-doc .shiki,
+html.dark .vp-doc .shiki span {
+  color: var(--shiki-dark);
+}
+
+:root .vp-doc .shiki {
+  background: transparent;
+}
+
+/*
+ * The code block frame.
+ *
+ * `plugins/shiki.mjs` writes the block, and VitePress's own fence wrapper (`preWrapperPlugin`)
+ * wraps the result in `<div class="language-ts">` with a copy button and a language badge of its
+ * own. Rather than ship two of each, that wrapper is made transparent and its injected copy
+ * button and badge are hidden, so the block the documentation's stylesheet owns is the only one
+ * a reader sees. This is the one place the two renderers meet.
+ */
+:root .vp-doc .code-block > [class*='language-'] {
+  margin: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+:root .vp-doc .code-block > [class*='language-']::before,
+:root .vp-doc .code-block > [class*='language-'] > .copy,
+:root .vp-doc .code-block > [class*='language-'] > .lang {
+  display: none;
+}
+
+:root .vp-doc .code-block > [class*='language-'] > pre {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+
+/* Headings: the anchor VitePress renders is its own; it keeps the site's colour. */
+:root .vp-doc .header-anchor {
+  font-weight: 400;
+}
+
+:root .vp-doc h1 .header-anchor,
+:root .vp-doc h2 .header-anchor,
+:root .vp-doc h3 .header-anchor,
+:root .vp-doc h4 .header-anchor {
+  color: var(--border-strong);
+}
+
+:root .vp-doc h2 .header-anchor:hover,
+:root .vp-doc h3 .header-anchor:hover,
+:root .vp-doc h4 .header-anchor:hover {
+  color: var(--accent);
+}
+
+/* The nav's site title carries the version badge the old topbar had. */
+:root .VPNavBarTitle .site-version {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  vertical-align: middle;
+}

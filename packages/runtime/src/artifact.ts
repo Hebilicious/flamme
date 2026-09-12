@@ -52,6 +52,11 @@ export interface Artifact<
   /** Present when the document or any selection carries `@loading`. */
   readonly enableLoadingState?: 'local' | 'global';
   readonly optimisticKeys?: boolean;
+  /**
+   * Every `@defer`/`@stream` target in the document, sorted by label (§7.13). Absent for a document
+   * that declares none, which is what keeps a non-incremental artifact byte-identical.
+   */
+  readonly deferred?: readonly DeferredSpec[];
 
   /** @internal phantom result carrier — never present at runtime. */
   readonly __data?: TData;
@@ -121,6 +126,12 @@ export interface FieldSpec {
   readonly operations?: readonly ListOperation[];
   /** Reserved: `@optimisticKey` is rejected with FLM1008, so this is never `true` in v1. */
   readonly optimisticKey?: boolean;
+  /**
+   * `@stream` on this list field (§7.13): the initial payload carries `initialCount` items and the
+   * rest arrive as `items` patches. Only `kind: 'list'` is recorded here; a deferred inline
+   * fragment is recorded on the fields it contributes and in the artifact's `deferred` list.
+   */
+  readonly defer?: DeferredSpec;
 }
 
 export interface FragmentSpec {
@@ -136,7 +147,46 @@ export interface FragmentSpec {
    * directives on the fields themselves.
    */
   readonly when?: readonly WhenCondition[];
+  /**
+   * `@defer` on this spread (§7.13): the fragment's fields are not part of the initial payload; they
+   * arrive in a patch whose `path` is the object the spread sits on. The ` $fragments` entry for the
+   * spread is written by the initial read anyway, which is what lets a child read the fragment with
+   * `partial: true` before its fields arrive.
+   */
+  readonly defer?: DeferredSpec;
 }
+
+/**
+ * One `@defer`/`@stream` target (`spec/spec.md` §7.13). The directive stays in `raw` (the server
+ * must see it); this is the artifact's own copy, so the runtime can attribute a patch and answer
+ * "is this part of the response still pending?" without re-parsing the document.
+ */
+export interface DeferredSpec {
+  /** The label a patch carries: `label:` when the document declared one, else a derived name. */
+  readonly label: string;
+  /**
+   * Response-key path from the artifact root: the enclosing object for a `@defer` fragment, the
+   * list field itself for a `@stream` field. `[]` is the document root.
+   */
+  readonly path: readonly string[];
+  /** `fragment` for `@defer` (a spread or an inline fragment), `list` for `@stream`. */
+  readonly kind: 'fragment' | 'list';
+  /**
+   * The `if:` argument as a serialized GraphQL value; absent means `true`. The server evaluates it,
+   * and the runtime evaluates it too so a defer that the document switched off is never awaited.
+   */
+  readonly if?: GraphQLValue;
+  /** `kind: 'fragment'` and the defer is on a named spread: the fragment the patch completes. */
+  readonly fragment?: string;
+  /** `kind: 'list'`: `@stream(initialCount: n)`, the literal or the default (0). */
+  readonly initialCount?: number;
+}
+
+/** The delivery state of one `@defer`/`@stream` target on a result (§7.13). */
+export type DeferredStatus = 'pending' | 'ready';
+
+/** Per-label delivery state: `pending` until the patch that completes the target is merged. */
+export type DeferredState = Readonly<Record<string, DeferredStatus>>;
 
 /** One `@when(argument: "x")` / `@when_not(argument: "x")` condition on a spread. */
 export interface WhenCondition {
@@ -163,6 +213,20 @@ export type GraphQLValue =
   | { readonly kind: 'NullValue' }
   | { readonly kind: 'ListValue'; readonly values: readonly GraphQLValue[] }
   | { readonly kind: 'ObjectValue'; readonly fields: Readonly<Record<string, GraphQLValue>> };
+
+/**
+ * The incremental view of a deferred selection (§7.13), the shape graphql-codegen's `Incremental<T>`
+ * has: the complete type, or a view in which every key but the fragment marker is optional.
+ *
+ * A generated `has<Label>(value: Incremental<T>): value is T & {…}` predicate accepts the view a read
+ * produces while the patch is outstanding and narrows it to the loaded one. Flamme keeps
+ * ` $fragments` required in the partial variant on purpose: the marker is written by the read that
+ * wrote the parent record, so it exists before the deferred fields do — that is what lets
+ * `useFragment` return `partial: true` instead of "no reference".
+ */
+export type Incremental<T> = T | {
+  [P in keyof T]?: P extends ' $fragments' | '__typename' ? T[P] : never;
+};
 
 /**
  * The frame discriminant every generated composite carries: `undefined` on the loaded branch,

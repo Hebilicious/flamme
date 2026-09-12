@@ -1,3 +1,7 @@
+---
+title: "Errors"
+---
+
 # Errors and diagnostics
 
 There are three ways an error reaches you:
@@ -113,7 +117,7 @@ The last two are the fail-loudly seams: under `vize()` the transform receives
 otherwise reach the browser as the runtime's `graphql() must be compiled away` throw and an empty
 `#app`. In a build, `buildEnd` additionally reports any `.vue` file with a `<gql>` block that neither
 the primary rewrite nor the secondary compiled-module rewrite served. See
-[getting-started.md](getting-started.md).
+[getting-started.md](/getting-started).
 
 ## Compiler error classes
 
@@ -125,10 +129,10 @@ the primary rewrite nor the secondary compiled-module rewrite served. See
 | `EmitError` | Writing the generated tree | `code = 'FLM2003'` |
 
 The CLI maps these to exit codes and prints diagnostics to stderr (or stdout for `check`). See
-[api-reference.md](api-reference.md) and the CLI section of [getting-started.md](getting-started.md).
+[api-reference.md](/api-reference) and the CLI section of [getting-started.md](/getting-started).
 
 ## Related pages
 
-- [cache.md](cache.md) for `partial` and `stale`, which are states rather than errors.
-- [fragments.md](fragments.md) for the `FLM4002` masked-read contract.
-- [getting-started.md](getting-started.md) for CLI exit codes and diagnostic formatting.
+- [cache.md](/cache) for `partial` and `stale`, which are states rather than errors.
+- [fragments.md](/fragments) for the `FLM4002` masked-read contract.
+- [getting-started.md](/getting-started) for CLI exit codes and diagnostic formatting.

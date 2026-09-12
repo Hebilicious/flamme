@@ -53,6 +53,11 @@ export const SCHEMA_DIRECTIVE_DEFINITIONS: readonly string[] = [
   'directive @required on FIELD | FRAGMENT_SPREAD',
   'directive @when(argument: String!) on FRAGMENT_SPREAD',
   'directive @when_not(argument: String!) on FRAGMENT_SPREAD',
+  // §7.13: `@defer`/`@stream` are real GraphQL directives, so they stay in `raw` and the server
+  // applies them. Declaring them here is what makes `graphql.validate` accept a document using one
+  // (an unknown directive is FLM1007) and what lets an editor complete their arguments.
+  'directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT',
+  'directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD',
   'enum PaginateMode { SinglePage Infinite }',
   'enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }',
   'enum DedupeMatchMode { variables all }',

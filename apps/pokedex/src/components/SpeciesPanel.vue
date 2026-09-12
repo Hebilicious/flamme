@@ -7,6 +7,8 @@
  */
 import { computed } from 'vue';
 
+import { Deferred, type DeferredSource } from '@flamme/vue';
+
 import { EVOLUTION_SLOTS, type InfoSpecies } from '../species-types.js';
 import Display from './Display.vue';
 import Icon from './Icon.vue';
@@ -21,13 +23,26 @@ const props = defineProps<{
   readonly species: InfoSpecies | null;
   readonly loading: boolean;
   readonly favoritePending: boolean;
+  /**
+   * The page's query handle (or any `{ deferred, hasNext }` source): the boundary reads its
+   * `@defer(label: "evolutionChain")` state, so the chain renders a skeleton until its patch lands
+   * and never invents an empty chain.
+   */
+  readonly result: DeferredSource;
 }>();
 
 const emit = defineEmits<{ readonly toggle: [] }>();
 
-/** The chain padded to `EVOLUTION_SLOTS`; a missing form renders as a placeholder. */
+/**
+ * The chain padded to `EVOLUTION_SLOTS`; a missing form renders as a placeholder. Only the boundary's
+ * default slot calls this, so it reads a chain the defer has already delivered — the optional field
+ * cannot be `undefined` there, and `?? null` keeps the padding honest if a form is genuinely absent.
+ */
 const forms = computed(() =>
-  Array.from({ length: EVOLUTION_SLOTS }, (_, index) => props.species?.evolution_chain[index] ?? null),
+  Array.from(
+    { length: EVOLUTION_SLOTS },
+    (_, index) => props.species?.evolution_chain?.[index] ?? null,
+  ),
 );
 </script>
 
@@ -55,10 +70,22 @@ const forms = computed(() =>
     <p v-else class="flavor-text" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
 
     <div class="evolution" data-testid="evolution-chain">
-      <template v-for="(form, index) in forms" :key="index">
-        <SpeciesPreview v-if="form" :species="form" :number="index + 1" />
-        <SpeciesPreviewPlaceholder v-else :number="index + 1" />
-      </template>
+      <Deferred :result="props.result" label="evolutionChain">
+        <template #default>
+          <template v-for="(form, index) in forms" :key="index">
+            <SpeciesPreview v-if="form" :species="form" :number="index + 1" />
+            <SpeciesPreviewPlaceholder v-else :number="index + 1" />
+          </template>
+        </template>
+        <template #fallback="{ failed }">
+          <span v-if="failed" class="warning" data-testid="evolution-chain-failed">
+            the evolution chain could not be loaded
+          </span>
+          <div v-else class="evolution-fallback" data-testid="evolution-chain-fallback">
+            <SpeciesPreviewPlaceholder v-for="index in EVOLUTION_SLOTS" :key="index" :number="index" />
+          </div>
+        </template>
+      </Deferred>
     </div>
   </Panel>
 </template>

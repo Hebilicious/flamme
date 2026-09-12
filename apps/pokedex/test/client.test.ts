@@ -57,6 +57,40 @@ describe('createTransport', () => {
     expect(response.data).not.toBeNull();
   });
 
+  it('raises an HttpError when the endpoint answers a body that is not a JSON object', async () => {
+    // A 200 whose body is valid JSON but not an object: no transport may hand that on as a result.
+    const odd = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end('null');
+    });
+    await new Promise<void>((resolve) => {
+      odd.listen(0, '127.0.0.1', resolve);
+    });
+    const address = odd.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('the odd server did not report a port');
+    }
+    try {
+      const post = createTransport(`http://127.0.0.1:${address.port}/graphql`);
+      await expect(
+        post(
+          { query: Info.raw, operationName: 'Info', hash: Info.hash, variables: { id: 1 }, artifact: Info },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(/non-object body/);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        odd.close((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      });
+    }
+  });
+
   it('raises an HttpError for a non-2xx answer', async () => {
     const post = createTransport(endpoint);
     const failing = post(

@@ -63,6 +63,8 @@ function stubLifecycle<TData>(options: QueryLifecycleOptions<TData>): QueryLifec
     source: null,
     variables: null,
     extensions: null,
+    hasNext: false,
+    deferred: {},
   };
   return {
     result,
@@ -421,6 +423,8 @@ describe('the client surface', () => {
       source: 'cache',
       variables: INFO_VARIABLES,
       extensions: null,
+      hasNext: false,
+      deferred: {},
     });
     expect(store.state.data?.species?.name).toBe('Set');
     expect(seen.at(-1)?.data?.species?.name).toBe('Set');
