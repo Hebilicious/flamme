@@ -20,7 +20,7 @@
     "format:check": "prettier --check .",
     "check": "moon run :lint :typecheck :test :build --concurrency 2",
     "graph": "moon query projects",
-    "docs:site": "node docs/site/build.mjs && node docs/site/verify.mjs",
+    "docs:site": "node docs/site/build.mjs && node docs/site/verify.mjs && node docs/site/checks.mjs",
     "docs:api": "node docs/site/api-rows.mjs --write",
     "check:all": "moon run :lint :typecheck :test :build"
   },

@@ -271,3 +271,170 @@ Viewport-sized, for reading:
   `--json`, `explain` and `refs` printed `unknown option`/`unknown command` until
   `tsc --build tsconfig.build.json` ran in `packages/cli`. The docs describe the source, which is
   current; the committed `dist` is another agent's concern.
+
+---
+
+# Follow-up: `@required`, `@when` / `@when_not`, and the tooling surfaces
+
+Scope unchanged (`docs/**` plus `pnpm docs:site`). The directives report is
+`research/directives-report.md`; the persisted-query id rule is from `research/tooling-report.md` §1.2
+and was verified against `packages/core/src/emit.ts` and a live `flamme generate --persisted` run.
+
+## Rows changed
+
+`docs/directives.md`:
+
+| # | Change |
+| --- | --- |
+| 4a | The compiler-directive bullet now lists `@required`, `@when`, `@when_not` after `@append`. Verified equal to `SUPPORTED_DIRECTIVES` in `packages/core/src/validate.ts` (12 names, exact). |
+| 4b | The declared-definitions block gained `directive @required on FIELD \| FRAGMENT_SPREAD`, `directive @when(argument: String!) on FRAGMENT_SPREAD` and the `@when_not` twin, after `@append`. |
+| 4c | Three reference rows, inserted after `@append` and before `@include`, pasted verbatim from the report. |
+| 4d | The reserved list replaced verbatim: 15 names, `@required`/`@when`/`@when_not` removed. Compared name by name against `RESERVED_DIRECTIVES`; the two sets are equal in both directions. The paragraph after it now says the list *is* `RESERVED_DIRECTIVES` and points at `limitations.md` for the reasons. |
+| new | Two worked sections, `### @required` and `### @when and @when_not`, before `### @include and @skip`. |
+
+`docs/limitations.md`:
+
+| Change | Detail |
+| --- | --- |
+| Removed the `@required`/`@when` "Reserved" row | It is now in the Landed table. |
+| Landed table | Sixth row: `@required`, `@when` / `@when_not`, Implemented, with the type/runtime/`raw` consequences and a link to `directives.md`. The intro sentence was updated from "Five rows" to "Six rows". |
+| `FieldSpec.required` row rewritten | Now `FieldSpec.optimisticKey`, `ListSpec.includeListID`, with a closing sentence that `FieldSpec.required` and `FieldSpec.abstractHasRequired` are written by `@required`. |
+| CLI command set row | `generate`, `check`, `explain`, `refs` and `init` (it still said "only generate, check and init"). |
+
+`docs/agents-and-ci.md`: the persisted-query section was rewritten and expanded (see below).
+
+The API reference needed no hand edit: it is generated from source and the build's `--check` gate
+picked up `REQUIRED_MISSING_TYPENAME`, the persisted-query types and the CLI exports on the next run
+(455 declaration rows).
+
+## The worked examples
+
+Rather than paste the report's optional snippets, both sections were written against output from a
+throwaway project compiled with the real `@flamme/core` against the Pokedex schema, so every excerpt
+is the emitted text. The probe project lived in `docs/site/.probe-project/` and was deleted.
+
+`@required`: the document (`Move.power` and `Move.accuracy`, both `Int` in the schema) and the
+generated `MoveStats$result`, where both become `number` and `move` becomes `| null` because it is
+the field whose selection directly holds them. It documents the rule ("a null bubbles to the nearest
+nullable ancestor, and the compiler makes the direct parent that ancestor"), the read-time effects
+(`partial: true`, the DEV warning with its exact text, `REQUIRED_MISSING_TYPENAME` on an abstract
+parent, `@cache(partial: true)` suppression), the spread form, and a misuse table with the real
+`FLM1011` message for a field that is already non-null, the `FLM1008` list-operation case and
+`FLM1007` for the wrong locations.
+
+`@when` / `@when_not`: a `TrainerNotes` fragment spread from `Info` gated on `$isLoggedIn`, the
+generated `Info$unmasked` showing `favorite?: boolean`, and a side-by-side block for the two variable
+sets that makes the subtle part explicit: with the condition false the key is **absent**
+(`'favorite' in data.species === false`), not `null`. Then the mechanism (read-time evaluation, the
+writer's matching gate, `raw` printing `@include(if: $isLoggedIn)` / `@skip(if: $x)`, the
+unconditional ` $fragments` marker and why, no subscription for an excluded field), a realistic
+signed-in-only star example with the `'favorite' in species` test, and a seven-row misuse table.
+
+## Where the report's contract did not match the code
+
+1. **A `@when` example in the report is invalid.** The details snippet under 4c hangs `@when` on a
+   field (`evolution_chain @when(argument: "withOperatorNames")` in the report's prose, and the
+   `@include`-style shape generally). The declared location is `FRAGMENT_SPREAD` only, and the
+   compiler says so: compiling that document gives
+   `error FLM1007 ... Directive "@when" may not be used on FIELD`. The example was rewritten as a
+   fragment spread (`...TrainerNotes @when(argument: "isLoggedIn")`), and the misuse table records
+   the `FLM1007`.
+2. **`@when` applies to masked spreads only.** The report's 4c row is right that the directive writes
+   a `when` entry on the spread, but the entry lives on the `fragments` map, which `@mask_disable`
+   does not write. A conditional spread that is also unmasked therefore has nothing for the read to
+   gate. This is now stated in the mechanism list; the report did not call it out.
+3. **`@required` on a list.** The report says the directive "only removes nullability" and does not
+   reach list elements, which is right, but its 4c wording ("Makes a nullable field non-null") reads
+   as though `[T] @required` makes the elements non-null. The page spells out that it makes the
+   *list* non-null.
+4. Everything else matched: the locations, the `FLM1011`/`FLM1008`/`FLM1007` codes and messages, the
+   `FieldSpec.required` / `nullable` / `abstractHasRequired` writes, the bubbling rule, the
+   `partial: true` signal, `REQUIRED_MISSING_TYPENAME` and its exact string, the `@include`/`@skip`
+   printing in `raw`, and the reserved set.
+
+## Persisted queries and the tooling surfaces
+
+All four were already documented from the previous slice, so only the id rule needed work:
+
+- `docs/agents-and-ci.md` had `flamme check --json`, `flamme explain` and `flamme refs` with real
+  output, and the persisted-query flags. The persisted section was thin on the id, so it now carries
+  the real manifest JSON, the `manifest.json` `persisted` member
+  (`{ file, idRule, operations }`), the `FLM1025` stale-manifest behaviour and a dedicated
+  subsection, "The id rule, and why it is not Apollo's", with the three reasons from the tooling
+  report: one id rather than two (`artifact.hash` is already the dedupe, HMR and `TransportRequest`
+  key), the retry body staying coherent (a server that hashes the bytes it received computes the
+  manifest id), and formatting-neutral/semantics-sensitive ids. It also states that the member
+  layout is Apollo's so an Apollo-shaped loader can read the file, and that Apollo's tooling cannot
+  verify the ids.
+- `docs/limitations.md` keeps the honest row: the client half ships, the **server** contract is
+  external.
+- The API reference already covered the exports (`explainDocument`, `explainDocumentOf`,
+  `findReferences`, `findFragmentReferences`, the persisted helpers, `PersistedQueryConfig` and
+  friends, `jsonDiagnostics`), because it is generated.
+
+## Verification
+
+`pnpm docs:site` (build + `verify.mjs` + the new `checks.mjs`) exits 0:
+
+```
+  directives.html                 3 tables   28 rows  16 toc  18/ 18 highlighted graphql,ts,vue
+  limitations.html                4 tables   39 rows   6 toc   0/  0 highlighted
+  agents-and-ci.html              2 tables   11 rows  13 toc  12/ 16 highlighted bash,json,ts
+  api-reference.html              6 tables  461 rows   7 toc   0/  0 highlighted
+  13 pages, 744 table rows, 105/110 code blocks highlighted, 146 search entries
+docs site verified: 13 pages, 146 search entries, all assets local
+ALL CHECKS PASSED
+```
+
+`docs/site/checks.mjs` is new and is now part of `docs:site`. `verify.mjs` checks the shape of every
+page; this file checks that the facts a reader needs reached the served HTML, so an edit that still
+builds cannot silently drop a section. It asserts, against `dist/`:
+
+- `directives.html`: 18 code blocks, all 18 Shiki-highlighted, 3 tables / 28 rows; the `@required` and
+  `@when and @when_not` sections and their TOC entries exist; the generated-type excerpt, the
+  absent-not-null comment, the `@include(if: $isLoggedIn)` wire document, the `partial: true` note,
+  `REQUIRED_MISSING_TYPENAME`, the "already non-null" misuse message, and the reserved list still
+  containing `@plural` and `@includeListID`, and citing `RESERVED_DIRECTIVES`.
+- `limitations.html`: the Landed table names the new row; the unsupported table is *parsed* and its
+  rows checked, so it has no `@required` row and no `@when` row (a substring test would have matched
+  the word "when" in ordinary prose, which is why the check parses rows) and still has its reserved
+  row; the `optimisticKey` row is rewritten; the CLI command row names `explain` and `refs`.
+- `agents-and-ci.html`: the id-rule section, `sha256(raw)`, the Apollo contrast
+  (`sortTopLevelDefinitions`), each of the three reasons, `FLM1025`, the `manifest.json` `persisted`
+  member and the APQ extension shape.
+
+HTTP, from `node docs/site/serve.mjs 4178`: all 13 pages and 3 assets return 200, including
+`directives.html` and `limitations.html`.
+
+Browser (Playwright, 1440x1000, light theme): the `directives.html` TOC lists `@required` and
+`@when and @when_not` with scroll-spy marking the section; the `MoveStats.gql` block shows as
+`GRAPHQL` with highlighted tokens; the generated-type block shows as `TS` with `readonly power:
+number;`; the absent-versus-null block renders both variable sets side by side; `limitations.html`
+shows the six-row Landed table with the new row's inline code intact.
+
+Screenshots: `/tmp/flamme-docs-v2-directives-required.png`,
+`/tmp/flamme-docs-v2-directives-when.png`, `/tmp/flamme-docs-v2-directives-absent.png`,
+`/tmp/flamme-docs-v2-limitations-landed.png`.
+
+## Files changed in this follow-up
+
+- `docs/directives.md` (bullets, declarations, 3 reference rows, 2 worked sections, reserved list)
+- `docs/limitations.md` (one row removed, one row added, two rows rewritten)
+- `docs/agents-and-ci.md` (persisted-query section rewritten and extended)
+- `docs/site/checks.mjs` (new) and `package.json` (`docs:site` runs it)
+- `docs/api-reference.md` and `docs/site/dist/**` regenerate; both are generated
+- `research/docs-overhaul-report.md` (this section)
+
+## Working-tree state
+
+Another agent committed part of this follow-up as `f04ce98` ("docs: @required/@when rows,
+regenerated API reference, rebuilt site") while the edits were in progress. Its tree contains the
+`docs/directives.md`, `docs/limitations.md`, `docs/agents-and-ci.md` and `docs/api-reference.md`
+changes exactly as verified above. Still uncommitted at the time of writing: `package.json` (the
+`docs:site` script now runs `checks.mjs`), the `docs/site/.checks.mjs` -> `docs/site/checks.mjs`
+rename, and this report section. Nothing is lost; the site in `docs/site/dist` is the built output
+of the current files.
+
+One number in that commit message is now stale: it recorded "104/109 code blocks highlighted, 145
+search entries" from the build that ran before the last `agents-and-ci.md` expansion. The current
+build reports 105/110 and 146.
