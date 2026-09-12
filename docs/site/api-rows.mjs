@@ -421,6 +421,12 @@ const signatureCell = (text) => {
 
 const generate = () => {
   const lines = [];
+  // The frontmatter is part of the generated page: VitePress reads it only from the very first
+  // line, and a block left further down is rendered as a visible `title: "..."` heading.
+  lines.push('---');
+  lines.push('title: "API reference"');
+  lines.push('---');
+  lines.push('');
   lines.push('# API reference');
   lines.push('');
   lines.push('Every symbol re-exported by each package root and subpath entry, with the declaration as written');
@@ -435,7 +441,7 @@ const generate = () => {
   lines.push('- A symbol whose owning package is another package is counted once, in that package\'s section.');
   lines.push('  The `@flamme/vue` and `@flamme/router` sections list the bindings they republish as "re-exported".');
   lines.push('- A symbol exported from a module but not re-exported by an entry point is not public; the');
-  lines.push('  [limitations page](limitations.md) explains why other deep imports are unsupported.');
+  lines.push('  [limitations page](/limitations) explains why other deep imports are unsupported.');
   lines.push('- The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)');
   lines.push('  have their own sections: an app imports `@flamme/router/auto`, not the package root.');
   lines.push('');
@@ -485,9 +491,9 @@ const generate = () => {
   }
   lines.push('## Related pages');
   lines.push('');
-  lines.push('- [getting-started.md](getting-started.md) for usage.');
-  lines.push('- [errors.md](errors.md) for the diagnostic and error taxonomy.');
-  lines.push('- [limitations.md](limitations.md) for what is declared but not wired.');
+  lines.push('- [getting-started.md](/getting-started) for usage.');
+  lines.push('- [errors.md](/errors) for the diagnostic and error taxonomy.');
+  lines.push('- [limitations.md](/limitations) for what is declared but not wired.');
   lines.push('');
   return lines.join('\n');
 };

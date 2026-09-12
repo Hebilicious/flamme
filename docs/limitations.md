@@ -2,10 +2,6 @@
 title: "Limitations"
 ---
 
----
-title: "Limitations"
----
-
 # Limitations
 
 This page lists what v1 does not do. Every item is either a declared design gap or something found in the

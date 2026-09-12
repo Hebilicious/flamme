@@ -2,10 +2,6 @@
 title: "Router integration (explicit API)"
 ---
 
----
-title: "Router integration (explicit API)"
----
-
 # Router integration (explicit API)
 
 `@flamme/router` ships two layers. The default one is the filesystem convention: `src/pages/**` is

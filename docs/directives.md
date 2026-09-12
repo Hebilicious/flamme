@@ -2,10 +2,6 @@
 title: "Directives"
 ---
 
----
-title: "Directives"
----
-
 # Directives
 
 The compiler recognises three groups of directives:

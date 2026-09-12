@@ -2,10 +2,6 @@
 title: "Cache"
 ---
 
----
-title: "Cache"
----
-
 # The cache
 
 ## The problem: who owns the data after it arrives

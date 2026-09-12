@@ -25,8 +25,6 @@ import { join } from 'node:path';
 
 import { createHighlighter } from 'shiki';
 
-import { escapeText } from './escape.mjs';
-
 import { SWITCH_CLOSE, controlHTML, panelHTML, switchGroups } from './switch.mjs';
 
 /** Only the languages the documentation actually uses. */
@@ -64,19 +62,14 @@ const escapeHtml = (value) =>
   String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**
- * Escapes a highlighted block's `<` so Vue's template compiler reads it as text.
+ * Escapes an attribute value, `{` included.
  *
- * The fence renderer runs before Vue compiles the page, and VitePress does not escape a fence's
- * content itself: a block that prints a diagnostic template (`<file>:<line>  <message>`) would
- * otherwise reach the compiler as an unclosed element and fail the build. Shiki's own markup is
- * left alone, and a fence that quotes real markup is quoted with backticks, which
- * `code-spans.mjs` has already turned into a reference by the time the block gets here.
+ * A copy button carries the whole block in its `data-copy`, and a `{{ ... }}` in that attribute is
+ * an interpolation to the template compiler just as it is in text. `&#123;` is the same character
+ * to a reader and to `getAttribute`, and nothing to the compiler.
  */
-function escapeBody(html) {
-  return html.replace(/<(?![a-zA-Z/])/g, '&lt;');
-}
-
-const escapeAttr = (value) => escapeHtml(value).replace(/"/g, '&quot;');
+const escapeAttr = (value) =>
+  escapeHtml(value).replace(/"/g, '&quot;').replace(/\{/g, '&#123;');
 
 /**
  * Resolves a fenced block's info string to a loaded language.
@@ -123,30 +116,30 @@ const copyButton = (code) =>
  * `defaultColor: false` is what makes the output theme-aware without a runtime: Shiki writes
  * `--shiki-light` and `--shiki-dark` on every token and leaves the colour to the stylesheet.
  */
-/**
- * A fence's text, with the angle brackets the template compiler would read as an element escaped.
- *
- * Shiki escapes the HTML it highlights, but it cannot know that this page becomes a Vue template:
- * a fence that prints `<file>:<line>  <message>` would reach the compiler as an unclosed element
- * and fail the build. Escaping both brackets here is safe because Shiki treats the escape as
- * source text, so a reader still sees `<message>`.
- */
-const escapeFence = (code) =>
-  code.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&amp;lt;/g, '&lt;').replace(/&amp;gt;/g, '&gt;');
-
 export async function highlightCode(highlighter, code, lang) {
   if (lang === null || lang === 'text') {
-    // A deliberate plain block gets the same treatment: `<file>:<line>` is text a reader copies,
-    // and the template compiler reads it as an element.
-    return `<pre class="code-plain">${escapeFence(code)}</pre>`;
+    // A text block is HTML this module builds itself, so it escapes its own text: without this,
+    // a block that prints `<file>:<line>  <message>` would reach Vue's template parser as an
+    // unclosed element and fail the build. A highlighted block needs none of it: Shiki escapes
+    // the text it emits, and escaping it a second time here is what made every `<script setup>`
+    // in the docs read `&lt;script`.
+    return `<pre class="code-plain" v-pre>${escapeHtml(code)}</pre>`;
   }
-  return highlighter.codeToHtml(escapeFence(code), {
+  return highlighter.codeToHtml(code, {
     lang,
     themes: SHIKI_THEMES,
     defaultColor: false,
     transformers: [
       {
         pre(node) {
+          // `v-pre` is what VitePress's own fence renderer puts on every block it highlights, and
+          // it is what keeps a code block's own Vue syntax a code block's own Vue syntax: the
+          // example component in `docs/switch-demo.md` prints `{{ errors[0]?.message }}`, and
+          // without this the page is compiled as a template that reads `errors` at render time -
+          // an SSR error that empties the page, or a block whose mustaches silently disappear.
+          // Angle brackets are covered by Shiki's own escaping, which keeps them text to the
+          // template parser as well as to the browser.
+          node.properties['v-pre'] = '';
           // Drop Shiki's own inline `--shiki-*-bg`; the stylesheet owns the frame colour.
           if (typeof node.properties['style'] === 'string') {
             node.properties['style'] = node.properties['style']
@@ -327,5 +320,5 @@ export function cachedCode(code) {
     const hit = index.get(form);
     if (hit !== undefined) return hit;
   }
-  return `<pre class="code-plain">${escapeHtml(code)}</pre>`;
+  return `<pre class="code-plain" v-pre>${escapeHtml(code)}</pre>`;
 }

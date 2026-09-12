@@ -1,45 +1,52 @@
 # Flamme documentation site
 
-A small static renderer for the markdown in `docs/`. It is deliberately framework-free: three Node
-scripts, one stylesheet, one script and one syntax highlighter, pinned in the root `package.json`.
+The site is [VitePress](https://vitepress.dev) over the markdown in `docs/`. Nothing here is a
+generator any more: `docs/.vitepress/` is the configuration, the markdown-it plugins and the theme,
+and this directory holds the page list, the figures, the API-reference generator and the checks.
 
-## Build
+## Commands
 
 ```bash
-pnpm docs:site            # build, then verify: node docs/site/build.mjs && node docs/site/verify.mjs
+pnpm docs:site     # node docs/site/api-rows.mjs --check && vitepress build docs && node docs/site/checks.mjs
+pnpm docs:dev      # vitepress dev docs        (http://localhost:5173/)
+pnpm docs:serve    # vitepress preview docs --port 4178
+pnpm docs:api      # node docs/site/api-rows.mjs --write
 ```
 
-The build regenerates `docs/site/dist/` from the markdown in `docs/` (13 pages). It fails rather
-than shipping a page that lost content. Per page it asserts:
+`docs:site` is the gate: it fails when `docs/api-reference.md` and the packages disagree, when
+VitePress cannot render a page, or when a check below fails. The built site is written to
+`docs/site/dist/` (VitePress's `outDir` in `docs/.vitepress/config.ts`), which is gitignored, and
+`docs:serve` serves exactly that directory.
 
-- the table and table-row counts match the markdown source;
-- the fenced code block count matches the source, excluding `::: diagram` figures;
-- a page that should have one has at least one highlighted code block;
-- the `<h1>` and the heading anchor links are present;
-- no `.md` link survived the rewrite;
-- no remote `src`/`href`/`@import`/`url()` reached the page.
+## Layout
 
-Then `verify.mjs` checks the directory that was written: no `[object Promise]`, no unresolved code
-slot, no unrendered `:::` block, the full page chrome on every page, an internal link for every
-internal link target, a copy button per code block, both Shiki themes present, all three assets
-present, and every asset local.
+| Path | What it is |
+| --- | --- |
+| `docs/.vitepress/config.ts` | The VitePress config: nav, sidebar, local search, both Shiki themes, `html: false`, and the plugin list. |
+| `docs/.vitepress/site.mjs` | The page table (`PAGES`), the pages that are not site pages (`UNRENDERED`), and the site's own facts. The sidebar and the checks both read it. |
+| `docs/.vitepress/plugins/containers.mjs` | The `:::` callouts and the figures. |
+| `docs/.vitepress/plugins/switch.mjs` | The per-page syntax switch: which fences form a group, and the markup of the control. |
+| `docs/.vitepress/plugins/shiki.mjs` | The fence renderer: file-path captions, both themes, `v-pre`, the copy button, and the build-time highlight index. |
+| `docs/.vitepress/plugins/escape.mjs` | Raw-HTML handling: `{{` escaping, and the landing page's per-page `html: true`. |
+| `docs/.vitepress/theme/` | The palette remap onto `--vp-*`, the switch's client behaviour and the copy buttons. |
+| `docs/site/figures.mjs` | The hand-written figures, rendered to inline SVG at build time. |
+| `docs/site/api-rows.mjs` | The `docs/api-reference.md` generator and its `--check`. |
+| `docs/site/checks.mjs` | The post-build assertions. |
 
-The build also runs `api-rows.mjs --check` first, so a package export that `docs/api-reference.md`
-does not list fails the build.
-
-## Syntax highlighting
-
-Shiki (`shiki`, pinned exactly) runs at **build** time over `ts`, `tsx`, `vue`, `graphql`, `bash`,
-`json` and `html`. Both themes are rendered at once into `--shiki-light` and `--shiki-dark` custom
-properties on every token, and two rules in `style.css` select one set per `[data-theme]`. The
-served page therefore ships no highlighting runtime and no theme JavaScript beyond the toggle.
-
-A fence's info string is a language, optionally with a caption: ` ```ts:src/main.ts ` highlights as
-TypeScript and shows the path as a caption. An unrecognised language is reported by the build.
+`build.mjs`, `verify.mjs`, `serve.mjs`, `port-content.mjs`, `port-style.mjs` and `assets/` are the
+retired hand-written generator and its one-off port scripts. Nothing loads them; `docs:site`,
+`docs:dev` and `docs:serve` are VitePress. They are kept because the reports in `research/` and the
+repository README refer to them.
 
 ## Authoring
 
-Three additions to plain markdown:
+Everything below is plain markdown plus three additions.
+
+**Fences.** A fence's info string is a language, optionally with a caption after a colon:
+` ```ts:src/main.ts ` highlights as TypeScript and shows the path as a caption. `text` (or an empty
+info string) is a deliberate plain block. An unrecognised language fails the check run.
+
+**Callouts and figures.**
 
 ````markdown
 ::: note A title          <!-- note | tip | warning | danger -->
@@ -51,41 +58,68 @@ compile-pipeline           <!-- the name of a figure in docs/site/figures.mjs --
 :::
 ````
 
-A `::: diagram` body names one figure in `docs/site/figures.mjs`; the directive's title line is the
-caption (`Figure N · Title`). Each figure is a hand-written drawing rendered to **inline SVG** at
-build time: rounded boxes, arrows with arrowheads, nested groupings and real `<text>` (selectable and
-searchable), plus a `<title>`/`<desc>` pair for screen readers. The SVG carries no colour of its own:
-every fill, stroke and label is one of the site's CSS custom properties applied through a class, so a
-figure follows `[data-theme]` the same way the Shiki tokens and callouts do, and the served page
-ships no client JavaScript for a figure.
+A `::: diagram` body names one figure in `docs/site/figures.mjs`; the title line is the caption
+(`Figure N · Title`). Each figure is a hand-written drawing rendered to inline SVG at build time:
+rounded boxes, arrows with arrowheads, real `<text>` (selectable and searchable) and a
+`<title>`/`<desc>` pair for screen readers. The SVG carries no literal colour: every fill, stroke and
+label is a CSS custom property applied through a class, so a figure follows the theme the same way a
+code block does, and no client JavaScript is involved. An unknown figure name fails the build with
+the list of names that do exist.
 
-Adding a figure means adding a builder to `figures.mjs` and naming it from a page. The build fails on
-a body that names an unknown figure and on a label that would draw outside the figure's canvas, and
-it asserts one rendered figure per `::: diagram` block, each with an inline SVG, a `<title>`/`<desc>`
-and at least one `<text>` node.
+**The syntax switch.** Three adjacent fenced blocks, each tagged with the style it shows:
 
-The landing page (`docs/README.md`) uses raw HTML for its hero, comparison rows, step cards and
-package tiles. Those class names are defined in `assets/style.css`.
-
-`docs/plan.md` is intentionally not rendered: it is the internal execution plan, not user
-documentation. It is listed in `UNRENDERED` in the build, which fails when a markdown page is
-neither rendered nor explicitly excluded.
-
-## Serve
-
-```bash
-node docs/site/serve.mjs 4178        # http://127.0.0.1:4178/
+````markdown
+```graphql {style=gql}
+query Species { name }
 ```
 
-`serve.mjs` serves `dist/` only. The site is fully static and offline: no CDN, no remote fonts,
-styles, scripts or images. `dist/` is generated and gitignored.
-
-## Generate the API reference
-
-```bash
-pnpm docs:api             # node docs/site/api-rows.mjs --write
+```ts {style=ts}
+import Species from './Species.gql';
 ```
 
-`api-rows.mjs` walks each package's `src/index.ts` through its re-export graph, transcribes the
-declaration of every public symbol and writes `docs/api-reference.md`. `pnpm docs:site` runs the
-same script with `--check` and fails on any difference, so the page cannot drift from the packages.
+```ts {style=inline}
+const Species = graphql(`query Species { name }`);
+```
+````
+
+Adjacency is the whole syntax: a run of consecutive tagged fences becomes one group, and the control
+is inserted above it. There is no container to open or close. The run ends at the first token that
+is not a tagged fence (prose, a heading, an untagged fence), and a repeated style starts a new group.
+The known styles are `gql`, `ts` and `inline` (with `document`/`graphql`, `module`/`typescript` as
+aliases); an unknown `style=` fails the build. The control is a `role="tablist"`; the first variant
+is visible in the HTML and the others carry `hidden`, so the page reads without JavaScript, and the
+choice is remembered in `localStorage` under `flamme-doc-style`.
+
+**The landing page** (`docs/index.md`) is the one page written as raw HTML. Prose everywhere else
+quotes tag-like tokens (`<Name>`, `<file>:<line>`) without them being parsed as HTML, which is why
+`markdown.html` is `false`; `plugins/escape.mjs` turns it back on for that page's own parse.
+
+## Highlights, themes and search
+
+Shiki runs at **build** time over `ts`, `tsx`, `vue`, `graphql`, `bash`, `json` and `html`. Every
+token carries both themes in `--shiki-light` and `--shiki-dark`, and the stylesheet picks one per
+theme, so a page ships no highlighting runtime and no theme JavaScript beyond VitePress's own
+toggle. Search is VitePress's local provider: a minisearch index built into `assets/chunks/`, with
+no Algolia app id and no third-party request. The site is offline: the only external URL in a built
+page is the repository link in the nav.
+
+## Checks
+
+`node docs/site/checks.mjs` runs after the build and asserts, against `docs/site/dist`:
+
+- the documented facts of `directives.html`, `limitations.html`, `routing.html`, `fragments.html`,
+  `getting-started.html` and `agents-and-ci.html`: the reserved-directive list, the coercion table,
+  the request counts, the prop paths, the persisted-query id rule, the emitted-type excerpt and the
+  landing tables' rows;
+- one inline SVG per `::: diagram`, with a `<desc>`, real text, a themed (never literal) colour and
+  the labels each figure is drawn from;
+- the syntax switch: one tablist, three tabs and three panels in author order, exactly one panel
+  visible, one tab selected, and the hand-written no-JavaScript example;
+- no doubled word in inline code (VitePress restores a mustache's text with `String.replace`), and
+  that every `{{ ... }}` a fence carries is served literally rather than compiled;
+- no renderer artefact (`[object Promise]`, an unrendered `:::`, a `title: "..."` heading, a
+  `./page.md` link), one copy button and one rendered body per code block, no double-escaped
+  character in a code block, and both Shiki themes on every highlighted block;
+- that no page or stylesheet references a remote resource, that every local link and asset resolves
+  under `dist/`, that the local search index exists, and that no page names this repository's task
+  runner outside the paragraph in `agents-and-ci.md` that says plainly it is internal.

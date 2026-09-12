@@ -66,3 +66,33 @@ export function escapeBlocksPlugin(md) {
     }
   });
 }
+
+/**
+ * The one page that is raw HTML.
+ *
+ * `markdown.html` is off so that prose quoting `<Name>` or `<gql src="...">` stays prose. The
+ * landing page is the exception: its hero, comparison grid, step list and package cards are
+ * `<div>` wrappers around markdown, and escaping them would print the markup at the reader. So for
+ * `index.md` and only there, markdown-it's `html` option is turned on for the length of the parse.
+ *
+ * markdown-it reads the option while it parses, so the switch is two core rules around the parse:
+ * one before `block`, which is when html blocks and inline tags are recognised, and one after
+ * `inline`, which is when the last of them has been read. Both rules are synchronous, so the
+ * option cannot be seen in the on state by another page - no page is parsed during that window.
+ */
+export function landingPageHtmlPlugin(md, { page = 'index.md' } = {}) {
+  const isLandingPage = (state) =>
+    (state.env?.relativePath ?? '').replace(/\\/g, '/') === page;
+
+  md.core.ruler.before('block', 'flamme_landing_html_on', (state) => {
+    if (!isLandingPage(state)) return;
+    state.__flammeHtml = md.options.html;
+    md.options.html = true;
+  });
+
+  md.core.ruler.after('inline', 'flamme_landing_html_off', (state) => {
+    if (state.__flammeHtml === undefined) return;
+    md.options.html = state.__flammeHtml;
+    delete state.__flammeHtml;
+  });
+}

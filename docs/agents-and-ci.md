@@ -56,7 +56,7 @@ message. Diagnostics go to stdout in `check` mode and to stderr in `generate` mo
 ### The diagnostic format
 
 ```text
-&lt;file&gt;:&lt;line&gt;:&lt;column&gt;  FLMxxxx  &lt;message&gt;
+<file>:<line>:<column>  FLMxxxx  <message>
 ```
 
 Two spaces separate the fields, which makes `awk` and a regex both work. The codes are listed in
@@ -72,8 +72,8 @@ Everything else the non-interactive story needs is now wired: `flamme check --js
 | Surface | Shape | State |
 | --- | --- | --- |
 | `flamme check --json` | Machine-readable diagnostics instead of the human lines. | Shipped. See below. |
-| `flamme explain &lt;Document&gt;` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment &lt;Name&gt;` does the same for a fragment. | Shipped. |
-| `flamme refs &lt;Fragment&gt;` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
+| `flamme explain <Document>` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment <Name>` does the same for a fragment. | Shipped. |
+| `flamme refs <Fragment>` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
 | `flamme generate --persisted` | Writes `.flamme/persisted.json`; `flamme check --persisted` fails when the committed manifest is missing or stale. | Shipped compiler and CLI side; the runtime's APQ mode is `persistedQueries` on the client. |
 
 ## `flamme check --json`
@@ -188,7 +188,7 @@ never an operation, so fragments have no entry):
 ```
 
 `generate --persisted` also adds a `persisted` member to `.flamme/manifest.json`:
-`{ "file": "persisted.json", "idRule": "sha256(raw)", "operations": { "&lt;Name&gt;": "&lt;id&gt;" } }`, so a
+`{ "file": "persisted.json", "idRule": "sha256(raw)", "operations": { "<Name>": "<id>" } }`, so a
 script can map a document name to its id without reading the second file. Those ids are the same
 values as each document's `hash` in the same manifest.
 

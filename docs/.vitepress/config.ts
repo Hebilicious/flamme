@@ -23,11 +23,10 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vitepress';
 
 import { PAGES, SITE, SRC_EXCLUDE, docsDir, pageDescription, pageTitle } from './site.mjs';
-import { codeSpanEscapePlugin } from './plugins/code-spans.mjs';
 import { containersPlugin, figureNumberPlugin } from './plugins/containers.mjs';
-import { escapeBlocksPlugin } from './plugins/escape.mjs';
+import { escapeBlocksPlugin, landingPageHtmlPlugin } from './plugins/escape.mjs';
 import { fenceRendererPlugin, prepareCodeCache } from './plugins/shiki.mjs';
-import { exampleContainerPlugin, switchPlugin } from './plugins/switch.mjs';
+import { switchPlugin } from './plugins/switch.mjs';
 
 /** The sidebar: the same four groups, in the same order, as the hand-written site had. */
 function sidebar() {
@@ -78,11 +77,13 @@ export default defineConfig({
     emoji: undefined,
 
     // The docs quote tag-like tokens in prose (`<Name>`, `<file>:<line>`, `<gql src="...">`).
-    // With `html: true` markdown-it treats them as inline HTML and hands them to Vue's template
-    // parser, which fails the build with "Element is missing end tag" - and escaping them is not
-    // enough, because the SFC parser decodes entities before parsing. Turning raw HTML off makes
-    // markdown-it escape `<` in text, which is exactly the desired output. The `:::` containers
-    // are unaffected: they emit their HTML from a plugin renderer, not from the source.
+    // With `html: true` markdown-it passes them through as inline HTML and Vue's template parser
+    // reads `<Name>` as an element, failing the build with "Element is missing end tag". Turning
+    // raw HTML off makes markdown-it escape `<` in text, which is exactly the desired output: the
+    // escape is a character reference the parser reads as text, and the browser renders the `<`
+    // the author wrote. The `:::` containers are unaffected: they emit their HTML from a plugin
+    // renderer, not from the source. The one page that IS raw HTML, the landing page, turns the
+    // option back on for its own parse in `plugins/escape.mjs`.
     html: false,
 
     // `docs/` contains no math and no footnotes; leaving them off keeps the bundle and the
@@ -93,11 +94,8 @@ export default defineConfig({
     // documentation's own syntax: nothing else should be interpreting it.
     attrs: { disable: true },
     config(md) {
-      // A `<` inside a code span is escaped before Vue's template parser can read it as an
-      // unclosed element. It runs first because it rewrites the source, and `switchPlugin` runs
-      // last because it groups the fence tokens the other plugins produced.
-      codeSpanEscapePlugin(md);
-      exampleContainerPlugin(md);
+      // The containers first, so their bodies are tokenized by the same instance, then
+      // `switchPlugin`, which groups the fence tokens every other plugin has produced.
       containersPlugin(md);
       figureNumberPlugin(md);
       switchPlugin(md);
@@ -106,6 +104,9 @@ export default defineConfig({
       fenceRendererPlugin(md);
       // Raw HTML blocks are hoisted into the template verbatim, so their `{{` is escaped too.
       escapeBlocksPlugin(md);
+      // The landing page is the one page that is raw HTML; see the plugin for why it is a
+      // per-page switch rather than a second renderer.
+      landingPageHtmlPlugin(md);
     },
   },
   themeConfig: {

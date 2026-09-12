@@ -2,10 +2,6 @@
 title: "Routing and route loaders"
 ---
 
----
-title: "Routing and route loaders"
----
-
 # Routing and route loaders
 
 `src/pages/**` is the route table, and every page's query loads itself. You do not write a route

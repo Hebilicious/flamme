@@ -2,10 +2,6 @@
 title: "Syntax switch"
 ---
 
----
-title: "Syntax switch"
----
-
 # Syntax switch
 
 This page exists to prove one component: the same example, written in the three styles the
@@ -14,10 +10,9 @@ mechanism, not a guide.
 
 ## The same query, three ways
 
-All three variants below are one group. The control at the top of the group shows the style a
-reader has chosen, and the choice is remembered across pages and reloads.
-
-::: example One query, three styles
+The three fences below are adjacent and each is tagged with the style it shows. Adjacency is the
+whole syntax: the build groups a run of tagged fences and inserts the control above them, so there
+is no container to open or close. The choice is remembered across pages and reloads.
 
 ```graphql {style=gql}
 query SpeciesDetail($id: Int!) {
@@ -51,8 +46,6 @@ export const SpeciesDetail = graphql(`
 `);
 ```
 
-:::
-
 ## A component that reads it
 
 The component is the same whichever style the document is written in, which is the point of the
@@ -76,10 +69,28 @@ const { data, errors, fetching } = useQuery(SpeciesDetail, () => ({ id: props.id
 
 ## Without JavaScript
 
-Every variant is in the built HTML. The first one carries no `hidden` attribute and the rest do,
-so with JavaScript disabled a reader sees the first style and the page reads normally. The control
-is a progressive enhancement over that: it moves the `hidden` attribute and remembers the choice
-in `localStorage` under `flamme-doc-style`.
+::: note What a reader with JavaScript off sees
+Nothing is hidden from them. All three variants are in the built HTML, the first carries no `hidden`
+attribute and the other two do, so the page reads as the document-file version with the control
+still there. The script only moves `hidden` and remembers the choice; it never adds a variant.
+:::
+
+The markup a variant group is built from, with the highlighted blocks abbreviated:
+
+```html
+<div class="flamme-switch" data-flamme-switch="flamme-switch-1">
+  <div class="flamme-switch-tabs" role="tablist" aria-label="The same query, three ways">
+    <button class="flamme-switch-tab" type="button" role="tab" aria-selected="true" data-style="gql">Document file</button>
+    <button class="flamme-switch-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-style="ts">TypeScript module</button>
+    <button class="flamme-switch-tab" type="button" role="tab" aria-selected="false" tabindex="-1" data-style="inline">Inline</button>
+  </div>
+  <div class="flamme-switch-panels">
+    <div class="flamme-switch-panel" role="tabpanel" data-style="gql">the highlighted Document file block</div>
+    <div class="flamme-switch-panel" role="tabpanel" data-style="ts" hidden>the highlighted TypeScript module block</div>
+    <div class="flamme-switch-panel" role="tabpanel" data-style="inline" hidden>the highlighted Inline block</div>
+  </div>
+</div>
+```
 
 ## With a keyboard
 

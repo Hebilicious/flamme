@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { generate, loadConfig } from '@flamme/core';
@@ -45,16 +45,20 @@ describe('generate', () => {
     const project = await fixture();
     expect(await run(['generate'], project.io)).toBe(0);
     const artifact = join(project.root, '.flamme/artifacts/Info.ts');
-    const before = await stat(artifact);
+    const generated = await readFile(artifact, 'utf8');
 
     project.clear();
     expect(await run(['generate'], project.io)).toBe(0);
     expect(project.out).toEqual([]);
 
+    // Damage the artifact, so `--force` has to have deleted the tree and rewritten the file for the
+    // content to come back. (An inode comparison was the old check and it flakes: the filesystem is
+    // free to hand the same inode back after the directory is removed.)
+    await writeFile(artifact, '// damaged\n', 'utf8');
     project.clear();
     expect(await run(['generate', '--force'], project.io)).toBe(0);
     expect(project.out).toContain('.flamme/artifacts/Info.ts');
-    expect((await stat(artifact)).ino).not.toBe(before.ino);
+    expect(await readFile(artifact, 'utf8')).toBe(generated);
   });
 
   it('--silent writes the tree but prints nothing', async () => {
