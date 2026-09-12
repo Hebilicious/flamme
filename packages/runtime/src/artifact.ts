@@ -1,0 +1,250 @@
+/**
+ * The artifact format (§3.2, D2).
+ *
+ * This is the canonical site for the artifact types: generated artifact modules import them from
+ * `@houdini-vue/runtime` directly, and `@houdini-vue/core` imports them with `import type` only
+ * (§2.2 rule 2). An artifact is plain data and is never mutated by the runtime.
+ */
+
+/** The four document kinds. Lowercase deliberately (D2); Houdini's literals are `HoudiniQuery`, … */
+export type ArtifactKind = 'query' | 'fragment' | 'mutation' | 'subscription';
+
+/** Cache policies (D5). Declared once; §5.5 and §7.8 reference this declaration. */
+export type CachePolicy = 'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly';
+
+/** Where a cache read's data came from. */
+export type DataSource = 'cache' | 'network' | 'partial' | 'optimistic';
+
+/**
+ * One compiler output. Framework-agnostic and frozen; the runtime never mutates an artifact.
+ *
+ * `__data`, `__input` and `__key` are phantom carriers: they are declared here and added by the
+ * generated cast (`const document: Info = artifact as unknown as Info`), never present on the
+ * runtime object. They exist so `typeof import('./Info').default` is usable as a hook argument
+ * (§3.1, the `TypedDocumentNode` technique).
+ */
+export interface Artifact<
+  K extends ArtifactKind = ArtifactKind,
+  TData = unknown,
+  TInput = unknown,
+  TKey = unknown,
+> {
+  readonly name: string;
+  readonly kind: K;
+  /**
+   * sha256 hex of `raw` **exactly as stored**, trailing newline included; no `trim()`, no
+   * normalization. The document id used for dedupe, persisted queries and HMR (§4.6).
+   */
+  readonly hash: string;
+  /** The operation plus every transitively referenced fragment, printed and sorted by name. */
+  readonly raw: string;
+  readonly rootType: string;
+  readonly selection: SubscriptionSelection;
+  readonly input?: InputObject;
+  /** Variables that survive printing but are unused by the operation. */
+  readonly stripVariables: readonly string[];
+  readonly refetch?: RefetchSpec;
+  readonly operations?: readonly ListOperation[];
+  readonly pluginData: Readonly<Record<string, unknown>>;
+  /** Queries only. */
+  readonly policy?: CachePolicy;
+  readonly partial?: boolean;
+  /** Present when the document or any selection carries `@loading`. */
+  readonly enableLoadingState?: 'local' | 'global';
+  readonly optimisticKeys?: boolean;
+
+  /** @internal phantom result carrier — never present at runtime. */
+  readonly __data?: TData;
+  /** @internal phantom variables carrier — never present at runtime. */
+  readonly __input?: TInput;
+  /** @internal phantom fragment-reference carrier — never present at runtime. */
+  readonly __key?: TKey;
+}
+
+/** The generated handle's result type, read off the phantom carrier. */
+export type ArtifactData<A> = A extends { readonly __data?: infer D } ? D : never;
+/** The generated handle's variables type, read off the phantom carrier. */
+export type ArtifactInput<A> = A extends { readonly __input?: infer I } ? I : never;
+/** The generated handle's fragment-reference type, read off the phantom carrier. */
+export type ArtifactKey<A> = A extends { readonly __key?: infer K } ? K : never;
+
+/** A normalized selection node: fields by response key, fragment spreads by name. */
+export interface SubscriptionSelection {
+  readonly fields?: Readonly<Record<string, FieldSpec>>;
+  readonly fragments?: Readonly<Record<string, FragmentSpec>>;
+  /** Inline fragments on abstract types, keyed by the concrete type condition. */
+  readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>;
+}
+
+export interface FieldSpec {
+  /** The GraphQL type name of the field's value, with modifiers stripped (`SpeciesMoveConnection`). */
+  readonly type: string;
+  /**
+   * The full GraphQL type string, `!` for non-null and one `]` per closed list level:
+   * `Species`, `[Species!]!`, `SpeciesMoveConnection!`. List-ness and list depth are read from
+   * here (§7.2 `depth` = number of `]`; §9.2 array types; §6.4 connection storage).
+   */
+  readonly modifiers: string;
+  /** Field name plus arguments, before variable interpolation; `::paginated` for Infinite pagination. */
+  readonly keyRaw: string;
+  readonly selection?: SubscriptionSelection;
+  readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>;
+  /** `true` when the schema type is nullable (the outermost modifier is not `!`). */
+  readonly nullable?: boolean;
+  /** Reserved: `@required` is rejected with HV1008, so this is never `true` in v1. */
+  readonly required?: boolean;
+  /** Included in masked reads. `false`/absent for injected internal fields (`__typename`). */
+  readonly visible?: boolean;
+  /** The field's value type is an interface or union. */
+  readonly abstract?: boolean;
+  /** Reserved, like `required`: `@required` is HV1008. */
+  readonly abstractHasRequired?: boolean;
+  readonly directives?: readonly DirectiveSpec[];
+  /** Loading metadata. Absent when the field takes no part in a loading state. */
+  readonly loading?: LoadingSpec;
+  /** `@list` specification. */
+  readonly list?: ListSpec;
+  /** Arguments currently applied to a `@list` field, serialized for the list manager. */
+  readonly filters?: Readonly<Record<string, GraphQLValue>>;
+  /** `@paginate` specification (at most one per document, see §7.3). */
+  readonly pagination?: PaginationSpec;
+  /** Merge direction for a connection field under Infinite pagination. */
+  readonly updates?: readonly ('append' | 'prepend')[];
+  /** `@list` insert operations produced by a mutation payload at this field. */
+  readonly operations?: readonly ListOperation[];
+  /** Reserved: `@optimisticKey` is rejected with HV1008, so this is never `true` in v1. */
+  readonly optimisticKey?: boolean;
+}
+
+export interface FragmentSpec {
+  /** Evaluated fragment arguments in GraphQL value form; `{}` when the fragment takes none. */
+  readonly arguments: Readonly<Record<string, GraphQLValue>>;
+  /** The spread sits under a loading state: the reference is a placeholder while loading. */
+  readonly loading?: boolean;
+}
+
+export interface DirectiveSpec {
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, GraphQLValue>>;
+}
+
+/**
+ * A serialized GraphQL value. Deliberately flatter than Houdini's value nodes: a `Variable` carries
+ * its name as a string rather than a nested `{kind:'Name', value}` node (§14).
+ */
+export type GraphQLValue =
+  | { readonly kind: 'Variable'; readonly name: string }
+  | { readonly kind: 'IntValue' | 'FloatValue'; readonly value: string }
+  | { readonly kind: 'StringValue' | 'EnumValue'; readonly value: string }
+  | { readonly kind: 'BooleanValue'; readonly value: boolean }
+  | { readonly kind: 'NullValue' }
+  | { readonly kind: 'ListValue'; readonly values: readonly GraphQLValue[] }
+  | { readonly kind: 'ObjectValue'; readonly fields: Readonly<Record<string, GraphQLValue>> };
+
+/**
+ * The frame discriminant every generated composite carries: `undefined` on the loaded branch,
+ * `true` on a loading frame. Type-level only; the runtime marks frames with its own non-enumerable
+ * symbol (§8.7, `LOADING_FRAME`).
+ */
+export interface FrameKey {
+  readonly ' $loadingFrame'?: undefined;
+}
+
+/** `@loading`. `value` replaces the field with a Pending sentinel; `continue` descends into it. */
+export interface LoadingSpec {
+  readonly kind: 'value' | 'continue';
+  /** Present for list fields under `@loading(count: n)`: `count` placeholders at `depth` list levels. */
+  readonly list?: { readonly depth: number; readonly count: number };
+}
+
+/** `@list(name:)`. */
+export interface ListSpec {
+  readonly name: string;
+  /** `true` when the list field is a connection (edges/pageInfo) rather than a plain list. */
+  readonly connection: boolean;
+  /** The element type name. */
+  readonly type: string;
+  /** Reserved: `@includeListID` is rejected with HV1008. */
+  readonly includeListID?: boolean;
+}
+
+/** A cache mutation carried by a mutation payload for a `@list`. */
+export interface ListOperation {
+  readonly action: 'insert' | 'remove' | 'delete' | 'toggle' | 'modify' | 'upsert';
+  readonly list: string;
+  readonly position?: 'first' | 'last';
+  readonly target?: 'all' | 'single';
+  readonly path?: readonly string[];
+}
+
+/** `@paginate`. Attached to the paginated field; the artifact-level `refetch` is derived from it. */
+export interface PaginationSpec {
+  /** Field path from the artifact root to the connection field. */
+  readonly path: readonly string[];
+  readonly method: 'cursor' | 'offset';
+  readonly mode: 'SinglePage' | 'Infinite';
+  readonly pageSize: number;
+  /** `true` when the paginated field is inside the document's own selection (a fragment). */
+  readonly embedded: boolean;
+  /** The type the page query is rooted at (`Query` for an operation, the owner type for a fragment). */
+  readonly targetType: string;
+  /** The paginated field's value type is a connection. */
+  readonly paginated: boolean;
+  readonly direction: 'forward' | 'backward' | 'both';
+  readonly supportsForward: boolean;
+  readonly supportsBackward: boolean;
+  readonly cursorType?: string;
+}
+
+/** The projection the runtime's page handlers consume; generated from `PaginationSpec`. */
+export interface RefetchSpec {
+  readonly path: readonly string[];
+  readonly method: 'cursor' | 'offset';
+  readonly mode: 'SinglePage' | 'Infinite';
+  readonly pageSize: number;
+  readonly embedded: boolean;
+  readonly targetType: string;
+  readonly paginated: boolean;
+  readonly direction: 'forward' | 'backward' | 'both';
+}
+
+/** Variables spec. `fields` maps a variable name to its GraphQL type string. */
+export interface InputObject {
+  readonly fields: Readonly<Record<string, string>>;
+  /** Input object types reachable from the variables: type name → field name → type string. */
+  readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /** Default values, already marshalled to plain JSON. */
+  readonly defaults: Readonly<Record<string, unknown>>;
+  /** `@__runtimeScalar` variable mappings (reserved; emitted empty in v1). */
+  readonly runtimeScalars: Readonly<Record<string, string>>;
+}
+
+/** A normalized record id: `Type:id` (key fields joined by `__`) or `_ROOT_`. */
+export type RecordId = string;
+/** A document's variables, already marshalled from `$input`. */
+export type Variables = Readonly<Record<string, unknown>>;
+/** A fragment subscription key: `${RecordId}::${Artifact['hash']}` or `List:<name>::<hash>`. */
+export type FragmentKey = string;
+
+/**
+ * The payload stored under one ` $fragments` entry. This object plus its key is the entire coupling
+ * between a parent's data and a child's fragment read (D2).
+ */
+export interface FragmentReference {
+  readonly parent: RecordId;
+  readonly variables: Variables;
+}
+
+/**
+ * The generated per-fragment alias for the payload above. A fragment's `$key` alias spells out one
+ * member per spread so `defineProps<...>()` sees a plain object shape (D3, §8.9) and the emitted
+ * literal is `FragmentReference` rather than a hand-written structural type.
+ */
+export type FragmentRef = FragmentReference;
+
+/** The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). */
+export interface FragmentMarker {
+  /** `true` while the parent is rendering a loading frame. */
+  readonly loading: boolean;
+  readonly values: Readonly<Record<string, FragmentReference>>;
+}

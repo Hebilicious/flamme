@@ -1,0 +1,33 @@
+export * from './runtime/index'
+
+export { default as FavoritePreview } from './artifacts/FavoritePreview'
+export type { FavoritePreview$data, FavoritePreview$key, FavoritePreview$artifact } from './artifacts/FavoritePreview'
+export { default as Favorites } from './artifacts/Favorites'
+export type { Favorites$result, Favorites$input, Favorites$unmasked, Favorites$artifact } from './artifacts/Favorites'
+export { default as Info } from './artifacts/Info'
+export type { Info$result, Info$input, Info$unmasked, Info$artifact } from './artifacts/Info'
+export { default as MoveDisplay } from './artifacts/MoveDisplay'
+export type { MoveDisplay$data, MoveDisplay$key, MoveDisplay$artifact } from './artifacts/MoveDisplay'
+export { default as SpeciesPreview } from './artifacts/SpeciesPreview'
+export type { SpeciesPreview$data, SpeciesPreview$key, SpeciesPreview$artifact } from './artifacts/SpeciesPreview'
+export { default as SpriteInfo } from './artifacts/SpriteInfo'
+export type { SpriteInfo$data, SpriteInfo$key, SpriteInfo$artifact } from './artifacts/SpriteInfo'
+export { default as ToggleFavorite } from './artifacts/ToggleFavorite'
+export type { ToggleFavorite$result, ToggleFavorite$input, ToggleFavorite$unmasked, ToggleFavorite$artifact } from './artifacts/ToggleFavorite'
+
+/** Typed `graphql()`: a keyed lookup, not an overload table. */
+export interface DocumentMap {
+  "\nfragment FavoritePreview on Species @loading {\n\tid\n\tpokedexNumber\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n": typeof import('./artifacts/FavoritePreview').default
+  "query Favorites @loading {\n\tfavorites @list(name: \"FavoriteSpecies\") {\n\t\tid\n\t\t...FavoritePreview\n\t}\n}\n": typeof import('./artifacts/Favorites').default
+  "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id, delay: 500) {\n\t\tid\n\t\tpokedexNumber\n\t\tname\n\t\tflavor_text\n\t\tfavorite\n\t\t...SpriteInfo\n\t\tevolution_chain {\n\t\t\tid\n\t\t\t...SpeciesPreview\n\t\t}\n\t\tmoves(first: 1) @paginate(mode: SinglePage) {\n\t\t\tedges @loading(count: 1) {\n\t\t\t\tnode {\n\t\t\t\t\t...MoveDisplay\n\t\t\t\t}\n\t\t\t}\n\t\t\tpageInfo {\n\t\t\t\thasNextPage\n\t\t\t\thasPreviousPage\n\t\t\t}\n\t\t}\n\t}\n}\n": typeof import('./artifacts/Info').default
+  "fragment MoveDisplay on SpeciesMove @loading {\n\tlearned_at\n\tmethod\n\tmove {\n\t\tname\n\t\taccuracy\n\t\tpower\n\t\tpp\n\t\ttype\n\t}\n}\n": typeof import('./artifacts/MoveDisplay').default
+  "fragment SpeciesPreview on Species @loading {\n\tname\n\tid\n\tpokedexNumber\n\t...SpriteInfo\n}\n": typeof import('./artifacts/SpeciesPreview').default
+  "fragment SpriteInfo on Species @loading {\n\tname\n\tsprites {\n\t\tfront\n\t}\n}\n": typeof import('./artifacts/SpriteInfo').default
+  "mutation ToggleFavorite($id: Int!) {\n\ttoggleFavorite(id: $id) {\n\t\tspecies {\n\t\t\tid\n\t\t\tfavorite\n\t\t\t...FavoriteSpecies_toggle\n\t\t}\n\t}\n}\n": typeof import('./artifacts/ToggleFavorite').default
+}
+
+export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]
+export function graphql(source: string): never
+export function graphql(source: string): never {
+  throw new Error(`graphql() must be compiled away: ${source.slice(0, 40)}`)
+}

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "compiler": "0.0.0",
+  "runtime": "0.0.0",
+  "schemaHash": "f02adcc8bdd0784d12992de37507b0c61669616ab785ccb4851d6ae582ee2d92",
+  "documents": [
+    {
+      "name": "FavoritePreview",
+      "kind": "fragment",
+      "hash": "2a3df680bbc90508f14b3936e44acab364b7b4471748766ce44b68c5398c09c9",
+      "file": "artifacts/FavoritePreview.ts",
+      "sources": [
+        "src/components/FavoritePreview.vue"
+      ]
+    },
+    {
+      "name": "Favorites",
+      "kind": "query",
+      "hash": "f82cf68488ff4d1e838081cd6418923f32df976b896e755b59c35321c6c14fef",
+      "file": "artifacts/Favorites.ts",
+      "sources": [
+        "src/routes/+layout.gql"
+      ]
+    },
+    {
+      "name": "Info",
+      "kind": "query",
+      "hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76",
+      "file": "artifacts/Info.ts",
+      "sources": [
+        "src/routes/[[id]]/+page.gql"
+      ]
+    },
+    {
+      "name": "MoveDisplay",
+      "kind": "fragment",
+      "hash": "909878fb73ae8877b56b7cfa067aa197e73b6977d1792eaeaa041c1681bc3e81",
+      "file": "artifacts/MoveDisplay.ts",
+      "sources": [
+        "src/components/MoveDisplay.vue"
+      ]
+    },
+    {
+      "name": "SpeciesPreview",
+      "kind": "fragment",
+      "hash": "f9b050b773c489b6b6dc65017e22fdd095f76042562f8d5d1a37eebc366551c9",
+      "file": "artifacts/SpeciesPreview.ts",
+      "sources": [
+        "src/components/SpeciesPreview.vue"
+      ]
+    },
+    {
+      "name": "SpriteInfo",
+      "kind": "fragment",
+      "hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c",
+      "file": "artifacts/SpriteInfo.ts",
+      "sources": [
+        "src/components/Sprite.vue"
+      ]
+    },
+    {
+      "name": "ToggleFavorite",
+      "kind": "mutation",
+      "hash": "d11777e5f740f2c1a4566ca389b544b86d22d32e3be5d332d5cd30662bbf1272",
+      "file": "artifacts/ToggleFavorite.ts",
+      "sources": [
+        "src/mutations/ToggleFavorite.ts"
+      ]
+    }
+  ],
+  "lists": {
+    "FavoriteSpecies": {
+      "type": "Species",
+      "connection": false
+    }
+  },
+  "fragments": {
+    "FavoritePreview": "Species",
+    "MoveDisplay": "SpeciesMove",
+    "SpeciesPreview": "Species",
+    "SpriteInfo": "Species"
+  },
+  "paginated": {
+    "Info": [
+      "moves"
+    ]
+  },
+  "defaultKeys": [
+    "id"
+  ]
+}

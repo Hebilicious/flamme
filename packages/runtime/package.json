@@ -15,8 +15,5 @@
   },
   "files": [
     "dist"
-  ],
-  "dependencies": {
-    "@houdini-vue/core": "workspace:*"
-  }
+  ]
 }

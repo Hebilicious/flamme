@@ -1,0 +1,800 @@
+/**
+ * The `Cache` facade (§6): the only cache object the rest of the runtime touches.
+ *
+ * It owns the storage, the subscription registry, the list manager, the stale manager, the garbage
+ * collector and the page table, and wires them together so every mutation funnels through one place:
+ * mutate the storage, then mark the exact keys that changed dirty, then (on the next microtask, or
+ * on `flush()`) rebuild their snapshots and notify.
+ */
+import type {
+  Artifact,
+  FieldSpec,
+  ListSpec,
+  RecordId,
+  SubscriptionSelection,
+  Variables,
+} from '../artifact.js';
+import type {
+  CacheConfig,
+  CacheLayer,
+  ConnectionSnapshot,
+  ListHandle,
+  ReadOptions,
+  ReadResult,
+  SubscriptionSpec,
+  WriteOptions,
+  WriteResult,
+} from '../cache.js';
+import { SnapshotVersionMismatchError } from '../errors.js';
+import type { PageKey, SerializedCache, SerializedPage } from '../serialize.js';
+import { GarbageCollector } from './gc.js';
+import type { ReadContext, WriteContext } from './internal.js';
+import { isRecord } from './keys.js';
+import { ListManager } from './lists.js';
+import {
+  buildConnection,
+  fromSerializedPage,
+  locateConnection,
+  pageKeyFor,
+  readConnection,
+  rewriteCursorArgs,
+  toSerializedPage,
+} from './pages.js';
+import { readForSubscription, readSelection } from './read.js';
+import { StaleManager } from './stale.js';
+import { InMemoryStorage } from './storage.js';
+import { CacheSubscriptions } from './subscriptions.js';
+import { writeSelection } from './write.js';
+
+/** The version stamped into every snapshot; a different major is refused by `hydrate` (§6.10). */
+const COMPILER_VERSION = '0.0.0';
+
+/** The `v` a snapshot must carry. */
+const SNAPSHOT_VERSION = 1;
+
+/** The default clock: only time-based staleness and `fetchedAt` read it. */
+function systemClock(): number {
+  return Date.now();
+}
+
+/** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
+export class Cache {
+  readonly config: CacheConfig;
+  /** The layered record store; exposed so a caller can build a layer and read it back (§6.2). */
+  readonly storage = new InMemoryStorage();
+  /** The named-list manager behind `list(name)` (§6.7). */
+  readonly lists: ListManager;
+  /** The refcounted subscription registry behind `subscribe` (§6.6). */
+  readonly subscriptions: CacheSubscriptions;
+  /** The stale manager behind `markRecordStale`/`refresh`/`getFieldTime` (§6.9). */
+  readonly stale: StaleManager;
+  /** The garbage collector behind the record budget (§6.11). */
+  readonly gc: GarbageCollector;
+
+  /** Fragment name → selection, so a spread's fields can be written (§6.4). */
+  readonly #fragments = new Map<string, SubscriptionSelection>();
+  /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
+  readonly #pages = new Map<PageKey, PageEntry>();
+
+  constructor(config: CacheConfig, clock: () => number = systemClock) {
+    this.config = config;
+    this.stale = new StaleManager({
+      clock,
+      typeIndex: () => this.storage.typeIndex,
+      onRefresh: (records) => {
+        this.#markRecordsDirty(records);
+      },
+    });
+    this.lists = new ListManager(this.storage, {
+      onChange: (refs) => {
+        this.#markDirty(this.subscriptions.keysForChanges(refs));
+      },
+      onRecordsChanged: (records) => {
+        this.#markRecordsDirty(records);
+      },
+    });
+    this.subscriptions = new CacheSubscriptions({
+      read: (spec, previous) =>
+        readForSubscription(this.#readContext(), {
+          selection: spec.selection,
+          parent: spec.parentID,
+          variables: spec.variables(),
+          previous,
+        }),
+      lookup: (recordId, field) => this.storage.getLink(recordId, field),
+    });
+    this.gc = new GarbageCollector({
+      maxRecords: config.gc?.maxRecords ?? 10_000,
+      records: () => this.storage.knownRecords(),
+      pins: () => this.#pins(),
+      onEvict: (records) => {
+        this.#evict(records);
+      },
+    });
+  }
+
+  /** Monotonic; bumped once per notification flush (§6.6). */
+  get epoch(): number {
+    return this.subscriptions.flushes;
+  }
+
+  /** Reads a selection, masked by default, with structural sharing when `previous` is supplied. */
+  read<TData>(options: ReadOptions): ReadResult<TData> {
+    // the one typed boundary of an untyped store: `TData` is the generated `$result` type and the
+    // reader is shape-preserving at runtime (masking and frames only skip or replace values)
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- generated $result types are asserted, never checked, at the read boundary
+    return readSelection(this.#readContext(), options) as ReadResult<TData>;
+  }
+
+  /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
+  write(options: WriteOptions): WriteResult {
+    const outcome = writeSelection(this.#writeContext(), options);
+    const dirty = this.#markDirty(this.subscriptions.keysForChanges(outcome.changes));
+    if (this.gc.recordCount > this.gc.maxRecords) {
+      this.gc.collect();
+    }
+    return { records: outcome.records, fields: outcome.fields, dirty };
+  }
+
+  /** Registers a listener at fragment granularity; the returned function unreferences it. */
+  subscribe(spec: SubscriptionSpec): () => void {
+    return this.subscriptions.subscribe(spec);
+  }
+
+  /** The imperative handle for a registered list; an unknown name is HV4003. */
+  list(name: string): ListHandle {
+    return this.lists.list(name);
+  }
+
+  /** Marks the records and every key that reads them dirty, bypassing the field test (rule 7). */
+  refresh(recordId: RecordId | readonly RecordId[]): void {
+    this.stale.refresh(recordId);
+  }
+
+  /** Marks every field of a record stale (§6.9). */
+  markRecordStale(recordId: RecordId): void {
+    this.stale.markRecordStale(recordId);
+  }
+
+  /** Marks every record of `type` stale and dirties the keys that read them (rule 8). */
+  markTypeStale(type: string): void {
+    this.stale.markTypeStale(type);
+    this.#markRecordsDirty(this.storage.typeIndex.get(type) ?? []);
+  }
+
+  /** The write time of a field, or `null` when the field was never written or hydrated. */
+  getFieldTime(recordId: RecordId, field: string): number | null {
+    return this.stale.getFieldTime(recordId, field);
+  }
+
+  /** Deletes a record: every key touching it becomes dirty, because fields disappeared (rule 3). */
+  delete(recordId: RecordId, options: { layer?: CacheLayer } = {}): void {
+    const layer = options.layer ?? this.storage.topLayer();
+    this.storage.deleteRecord(recordId, layer);
+    this.lists.remove(recordId, layer);
+    this.stale.markRecordStale(recordId);
+    this.#markRecordsDirty([recordId]);
+  }
+
+  /** Pushes an optimistic layer; reads resolve from the top of the stack down (§6.2). */
+  createLayer(optimistic: boolean): CacheLayer {
+    return this.storage.createLayer(optimistic);
+  }
+
+  /**
+   * Merges a layer down (`resolve: true`) or drops it (`resolve: false`, the default). A rollback
+   * marks the layer's records stale so a later `CacheOrNetwork` read refetches, and refuses an
+   * out-of-order rollback so mutation B cannot resurrect mutation A's optimistic values.
+   */
+  clearLayer(layer: CacheLayer, options: { resolve?: boolean } = {}): void {
+    if (options.resolve === true) {
+      this.storage.resolveLayer(layer);
+      this.#markRecordsDirty(recordsOf(layer));
+      return;
+    }
+    for (const [recordId, fields] of layer.fields) {
+      for (const field of fields.keys()) {
+        this.stale.markFieldStale(recordId, field);
+      }
+    }
+    for (const recordId of layer.deleted) {
+      this.stale.markRecordStale(recordId);
+    }
+    const affected = recordsOf(layer);
+    this.storage.removeLayer(layer);
+    this.stale.dropLayer(layer.id);
+    this.#markRecordsDirty(affected);
+  }
+
+  /** The one wire format: the base layer's two tables plus lists, pages and `fetchedAt` (§6.10). */
+  serialize(): SerializedCache {
+    const snapshot = this.storage.serialize(this.storage.baseLayer());
+
+    const lists: Record<
+      string,
+      { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
+    > = {};
+    for (const name of this.lists.names) {
+      const spec = this.lists.spec(name);
+      if (spec === null) {
+        continue;
+      }
+      lists[name] = { type: spec.type, connection: spec.connection, ids: [...this.lists.ids(name)] };
+    }
+
+    const pages: Record<PageKey, SerializedPage> = {};
+    for (const key of [...this.#pages.keys()].toSorted()) {
+      const entry = this.#pages.get(key);
+      if (entry === undefined || entry.current === null) {
+        continue;
+      }
+      pages[key] = toSerializedPage(entry.current, entry.mode);
+    }
+
+    return {
+      v: SNAPSHOT_VERSION,
+      compiler: COMPILER_VERSION,
+      records: snapshot.records,
+      links: snapshot.links,
+      lists,
+      pages,
+      fetchedAt: this.stale.fetchedAt(this.storage.baseLayer().id),
+    };
+  }
+
+  /**
+   * Restores a snapshot: records, then links, then lists, then pages, then the timestamp (§6.10
+   * rule 4). The payload is validated completely before anything is written, so a malformed or
+   * foreign snapshot raises `SnapshotVersionMismatchError` (HV4005) and leaves the cache untouched.
+   */
+  hydrate(snapshot: SerializedCache): void {
+    const validated = validateSnapshot(snapshot);
+    this.storage.hydrate(validated.storage);
+
+    for (const [name, list] of Object.entries(validated.lists)) {
+      const spec: ListSpec = { name, type: list.type, connection: list.connection };
+      this.lists.register(name, spec);
+      this.lists.seed(name, list.ids, this.storage.baseLayer());
+    }
+
+    this.#pages.clear();
+    for (const [key, page] of Object.entries(validated.pages)) {
+      const hydrated = fromSerializedPage(page);
+      const entry = createPageEntry(hydrated, page.mode);
+      // a hydrated page is a known page: back/forward navigation finds it without a request
+      entry.known.set(pageSignature(null, null), {
+        snapshot: hydrated,
+        after: null,
+        before: null,
+      });
+      this.#pages.set(key, entry);
+    }
+
+    this.stale.setSnapshotTime(validated.fetchedAt);
+  }
+
+  /** Delivers pending notifications now instead of on the next microtask (§6.6). */
+  flush(): void {
+    this.subscriptions.flush();
+  }
+
+  /** Registers a fragment selection so a spread's fields are written by `write` (§6.4). */
+  registerFragment(name: string, selection: SubscriptionSelection): void {
+    this.#fragments.set(name, selection);
+  }
+
+  /** `<artifact name>.<path>|<root key raw>` for an artifact's paginated field, or `null` (§6.10). */
+  pageKey(artifact: Artifact, variables: Variables): PageKey | null {
+    return pageKeyFor(artifact, variables);
+  }
+
+  /** The current page snapshot for a page key, or `null`. */
+  page(key: PageKey): ConnectionSnapshot | null {
+    return this.#pages.get(key)?.current ?? null;
+  }
+
+  /** The pagination mode recorded for a page key, or `null`. */
+  pageMode(key: PageKey): 'SinglePage' | 'Infinite' | null {
+    return this.#pages.get(key)?.mode ?? null;
+  }
+
+  /** Every page seen for a page key, in visit order (the SinglePage navigation cache). */
+  knownPages(key: PageKey): readonly ConnectionSnapshot[] {
+    const entry = this.#pages.get(key);
+    return entry === undefined ? [] : [...entry.known.values()].map((page) => page.snapshot);
+  }
+
+  /** Records a page snapshot explicitly (the client's write path calls `capturePage` instead). */
+  setPage(
+    key: PageKey,
+    page: ConnectionSnapshot,
+    mode: 'SinglePage' | 'Infinite',
+    pageVariables?: Variables,
+  ): void {
+    const entry = this.#pageEntry(key, mode);
+    const cursors = cursorsOf(pageVariables ?? {});
+    entry.current = page;
+    entry.after = cursors.after;
+    entry.before = cursors.before;
+    entry.known.set(pageSignature(cursors.after, cursors.before), {
+      snapshot: page,
+      after: cursors.after,
+      before: cursors.before,
+    });
+  }
+
+  /** The current connection snapshot of an artifact's paginated field, read unmasked (§6.8). */
+  connection(artifact: Artifact, variables: Variables): ConnectionSnapshot | null {
+    return buildConnection(this, artifact, variables);
+  }
+
+  /** Rebuilds and stores the current page snapshot for an artifact's paginated field (§6.10). */
+  capturePage(
+    artifact: Artifact,
+    variables: Variables,
+    pageVariables: Variables = variables,
+  ): ConnectionSnapshot | null {
+    const connection = buildConnection(this, artifact, variables);
+    const key = pageKeyFor(artifact, variables);
+    if (connection === null || key === null) {
+      return null;
+    }
+    this.setPage(key, connection, artifact.refetch?.mode ?? 'SinglePage', pageVariables);
+    return connection;
+  }
+
+  /**
+   * Makes the page addressed by `pageVariables` the current page when it is already cached, and
+   * rebuilds the page snapshot. Returns `false` when nothing is cached there, so the caller fetches.
+   *
+   * In `SinglePage` mode each page is its own record, so adopting one *repoints* the parent's
+   * connection link at it: that is what makes a page replace rather than append (§6.8).
+   */
+  adoptPage(
+    artifact: Artifact,
+    variables: Variables,
+    options: { readonly direction: 'forward' | 'backward'; readonly pageVariables?: Variables },
+  ): boolean {
+    const refetch = artifact.refetch;
+    const located = locateConnection(this, artifact, variables);
+    const key = pageKeyFor(artifact, variables);
+    if (refetch === undefined || located === null || key === null) {
+      return false;
+    }
+
+    const entry = this.#pageEntry(key, refetch.mode);
+    const live = buildConnection(this, artifact, variables);
+    if (live !== null && entry.current === null) {
+      // remember the page the document's own write produced, so leaving it is a cache hit
+      entry.current = live;
+      entry.known.set(pageSignature(entry.after, entry.before), {
+        snapshot: live,
+        after: entry.after,
+        before: entry.before,
+      });
+    }
+    if (refetch.mode === 'Infinite') {
+      // every page merged into one record, so there is nothing to adopt: only the snapshot moves
+      const connection = buildConnection(this, artifact, variables);
+      if (connection === null) {
+        return false;
+      }
+      this.setPage(key, connection, refetch.mode, options.pageVariables ?? variables);
+      this.#markRecordsDirty([located.parentId]);
+      return true;
+    }
+
+    const target =
+      this.#pageByVariables(located, entry, options.pageVariables) ??
+      (live === null ? null : neighbourPage(entry, options.direction, live));
+    if (target === null) {
+      return false;
+    }
+
+    // SinglePage: repoint the document's connection link at the adopted page's record
+    const pageId = target.snapshot.ids[0];
+    if (pageId === undefined || !this.storage.hasRecord(pageId)) {
+      return false;
+    }
+    this.storage.setLink(located.parentId, located.fieldKey, pageId, this.storage.topLayer());
+
+    const connection = buildConnection(this, artifact, variables);
+    if (connection === null) {
+      return false;
+    }
+    const installed = this.#pageEntry(key, refetch.mode);
+    installed.current = connection;
+    installed.after = target.after;
+    installed.before = target.before;
+    installed.known.set(pageSignature(target.after, target.before), target);
+    this.#markRecordsDirty([located.parentId, pageId]);
+    return true;
+  }
+
+  /** The cached page whose record the given page variables address, or `null`. */
+  #pageByVariables(
+    located: { readonly parentId: RecordId; readonly field: FieldSpec; readonly fieldKey: string },
+    entry: PageEntry,
+    pageVariables: Variables | undefined,
+  ): KnownPage | null {
+    if (pageVariables === undefined) {
+      return null;
+    }
+    const after = typeof pageVariables['after'] === 'string' ? pageVariables['after'] : null;
+    const before = typeof pageVariables['before'] === 'string' ? pageVariables['before'] : null;
+    const remembered = entry.known.get(pageSignature(after, before));
+    if (remembered !== undefined) {
+      return remembered;
+    }
+
+    const pageFieldKey = rewriteCursorArgs(located.fieldKey, pageVariables);
+    const target = this.storage.resolve(located.parentId, pageFieldKey);
+    if (!target.found || !target.link || typeof target.value !== 'string') {
+      return null;
+    }
+    const name = located.field.keyRaw;
+    void name;
+    const snapshot = readConnection(
+      this,
+      located.parentId,
+      pageKeyName(located.field),
+      { ...located.field, keyRaw: pageFieldKey },
+      pageFieldKey,
+      pageVariables,
+    );
+    return snapshot === null || !snapshot.complete ? null : { snapshot, after, before };
+  }
+  #pageEntry(key: PageKey, mode: 'SinglePage' | 'Infinite'): PageEntry {
+    let entry = this.#pages.get(key);
+    if (entry === undefined) {
+      entry = createPageEntry(null, mode);
+      this.#pages.set(key, entry);
+    }
+    return entry;
+  }
+
+  /** Drops every record, listener, list, page and fragment registration. */
+  reset(): void {
+    this.storage.reset();
+    this.lists.clear();
+    this.subscriptions.clear();
+    this.stale.clear();
+    this.gc.clear();
+    this.#pages.clear();
+    this.#fragments.clear();
+  }
+
+  /** The SSR teardown: `reset()`, leaving the instance empty and reusable (§6.10, D6). */
+  dispose(): void {
+    this.reset();
+  }
+
+  #readContext(): ReadContext {
+    return {
+      config: this.config,
+      storage: this.storage,
+      lists: this.lists,
+      stale: this.stale,
+      fragments: this.#fragments,
+      staleTime: this.config.staleTime ?? 'infinite',
+    };
+  }
+
+  #writeContext(): WriteContext {
+    return { ...this.#readContext(), gc: this.gc };
+  }
+
+  #markDirty(keys: Iterable<string>): string[] {
+    const list = [...keys];
+    this.subscriptions.markDirty(list);
+    return list;
+  }
+
+  #markRecordsDirty(records: Iterable<RecordId>): void {
+    this.#markDirty(this.subscriptions.keysForRecords(records));
+  }
+
+  /** Everything a collection must never evict: roots, live subscriptions, lists and pages. */
+  #pins(): ReadonlySet<RecordId> {
+    const pins = new Set<RecordId>(['_ROOT_']);
+    for (const recordId of this.subscriptions.pinnedRecords()) {
+      pins.add(recordId);
+    }
+    for (const name of this.lists.names) {
+      pins.add(`List:${name}`);
+      for (const id of this.lists.ids(name)) {
+        pins.add(id);
+      }
+    }
+    for (const entry of this.#pages.values()) {
+      for (const page of entry.known.values()) {
+        for (const id of page.snapshot.ids) {
+          pins.add(id);
+        }
+        for (const edge of page.snapshot.edges) {
+          pins.add(edge.id);
+        }
+      }
+    }
+    return pins;
+  }
+
+  /** Drops evicted records from every layer and dirties every key that read them (§6.11). */
+  #evict(records: readonly RecordId[]): void {
+    for (const recordId of records) {
+      for (const layer of this.storage.layers) {
+        this.storage.deleteRecord(recordId, layer);
+      }
+      this.storage.forget(recordId);
+      this.lists.remove(recordId, this.storage.baseLayer());
+      this.stale.forget(recordId);
+    }
+    this.#markRecordsDirty(records);
+  }
+}
+
+/** One page of a page set: the snapshot plus the cursor arguments that produced it. */
+interface KnownPage {
+  readonly snapshot: ConnectionSnapshot;
+  readonly after: string | null;
+  readonly before: string | null;
+}
+
+/** A page set: the current page plus every page seen for it (the SinglePage navigation cache). */
+interface PageEntry {
+  current: ConnectionSnapshot | null;
+  /** The cursor arguments that produced the current page; the SinglePage neighbour relation. */
+  after: string | null;
+  before: string | null;
+  readonly mode: 'SinglePage' | 'Infinite';
+  readonly known: Map<string, KnownPage>;
+}
+
+function createPageEntry(current: ConnectionSnapshot | null, mode: 'SinglePage' | 'Infinite'): PageEntry {
+  return { current, after: null, before: null, mode, known: new Map() };
+}
+
+/** Pages are identified by the cursor arguments that produced them. */
+function pageSignature(after: string | null, before: string | null): string {
+  return `${after ?? ''}|${before ?? ''}`;
+}
+
+/** The cursor arguments a page was loaded with. */
+function cursorsOf(pageVariables: Variables): { after: string | null; before: string | null } {
+  return {
+    after: typeof pageVariables['after'] === 'string' ? pageVariables['after'] : null,
+    before: typeof pageVariables['before'] === 'string' ? pageVariables['before'] : null,
+  };
+}
+
+/**
+ * The page next to the current one in the requested direction (§6.8): a page fetched with
+ * `after: X` follows the page whose `endCursor` is `X`, and precedes the page whose own `after`
+ * is its `endCursor`. That relation is what makes back and forward navigation cache hits with no
+ * request and no navigation stack inside the cache.
+ */
+function neighbourPage(
+  entry: PageEntry,
+  direction: 'forward' | 'backward',
+  current: ConnectionSnapshot,
+): KnownPage | null {
+  const wanted = direction === 'forward' ? current.pageInfo.endCursor : entry.after;
+  if (wanted === null) {
+    return null;
+  }
+  for (const page of entry.known.values()) {
+    if (page.snapshot === current) {
+      continue;
+    }
+    const matches =
+      direction === 'forward'
+        ? page.after === wanted
+        : page.snapshot.pageInfo.endCursor === wanted;
+    if (matches) {
+      return page;
+    }
+  }
+  return null;
+}
+
+/** The response key of a paginated field: the field's own name is not carried on the spec. */
+function pageKeyName(field: FieldSpec): string {
+  return field.keyRaw.slice(0, field.keyRaw.indexOf('(') < 0 ? undefined : field.keyRaw.indexOf('('));
+}
+
+/** Every record a layer wrote or deleted, for record-level invalidation. */
+function recordsOf(layer: CacheLayer): RecordId[] {
+  const records = new Set<RecordId>(layer.deleted);
+  for (const recordId of layer.fields.keys()) {
+    records.add(recordId);
+  }
+  for (const recordId of layer.links.keys()) {
+    records.add(recordId);
+  }
+  return [...records];
+}
+
+/** The validated pieces of a snapshot, ready to be applied. */
+interface ValidatedSnapshot {
+  readonly storage: {
+    readonly records: Record<RecordId, Record<string, unknown>>;
+    readonly links: Record<RecordId, Record<string, string | readonly string[] | null>>;
+  };
+  readonly lists: Record<
+    string,
+    { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
+  >;
+  readonly pages: Record<PageKey, SerializedPage>;
+  readonly fetchedAt: number;
+}
+
+/** Validates a snapshot completely, so hydration is atomic (§6.10). */
+function validateSnapshot(snapshot: unknown): ValidatedSnapshot {
+  const root = asObject(snapshot);
+  if (root === null) {
+    fail(Number.NaN, 'the payload is not an object');
+  }
+  const version = root['v'];
+  if (version !== SNAPSHOT_VERSION) {
+    fail(typeof version === 'number' ? version : Number.NaN, `expected snapshot version ${SNAPSHOT_VERSION}`);
+  }
+  const compiler = root['compiler'];
+  if (typeof compiler !== 'string') {
+    fail(SNAPSHOT_VERSION, 'the payload has no compiler version');
+  }
+  if (major(compiler) !== major(COMPILER_VERSION)) {
+    fail(SNAPSHOT_VERSION, `the payload was built by compiler ${compiler}`);
+  }
+
+  const records = validateRecords(root['records']);
+  const links = validateLinks(root['links']);
+  const lists = validateLists(root['lists']);
+  const pages = validatePages(root['pages']);
+  const fetchedAt = root['fetchedAt'];
+  if (typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt)) {
+    fail(SNAPSHOT_VERSION, 'the payload has no fetchedAt timestamp');
+  }
+
+  return { storage: { records, links }, lists, pages, fetchedAt };
+}
+
+function validateRecords(value: unknown): Record<RecordId, Record<string, unknown>> {
+  const table = asObject(value);
+  if (table === null) {
+    fail(SNAPSHOT_VERSION, 'the records table is not an object');
+  }
+  const out: Record<RecordId, Record<string, unknown>> = {};
+  for (const [recordId, fields] of Object.entries(table)) {
+    const record = asObject(fields);
+    if (record === null) {
+      fail(SNAPSHOT_VERSION, `record "${recordId}" is not an object`);
+    }
+    out[recordId] = { ...record };
+  }
+  return out;
+}
+
+function validateLinks(
+  value: unknown,
+): Record<RecordId, Record<string, string | readonly string[] | null>> {
+  const table = asObject(value);
+  if (table === null) {
+    fail(SNAPSHOT_VERSION, 'the links table is not an object');
+  }
+  const out: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
+  for (const [recordId, fields] of Object.entries(table)) {
+    const record = asObject(fields);
+    if (record === null) {
+      fail(SNAPSHOT_VERSION, `link record "${recordId}" is not an object`);
+    }
+    const links: Record<string, string | readonly string[] | null> = {};
+    for (const [field, target] of Object.entries(record)) {
+      if (typeof target === 'string' || target === null) {
+        links[field] = target;
+      } else if (Array.isArray(target) && target.every((entry) => typeof entry === 'string')) {
+        links[field] = [...target];
+      } else {
+        fail(SNAPSHOT_VERSION, `link "${recordId}.${field}" is not a record id, an id array or null`);
+      }
+    }
+    out[recordId] = links;
+  }
+  return out;
+}
+
+function validateLists(
+  value: unknown,
+): Record<string, { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }> {
+  const table = asObject(value);
+  if (table === null) {
+    fail(SNAPSHOT_VERSION, 'the lists table is not an object');
+  }
+  const out: Record<string, { type: string; connection: boolean; ids: readonly RecordId[] }> = {};
+  for (const [name, list] of Object.entries(table)) {
+    const entry = asObject(list);
+    if (entry === null || typeof entry['type'] !== 'string' || typeof entry['connection'] !== 'boolean') {
+      fail(SNAPSHOT_VERSION, `list "${name}" has no type/connection`);
+    }
+    const ids = entry['ids'];
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      fail(SNAPSHOT_VERSION, `list "${name}" has no id array`);
+    }
+    out[name] = { type: entry['type'], connection: entry['connection'], ids: [...ids] };
+  }
+  return out;
+}
+
+function validatePages(value: unknown): Record<PageKey, SerializedPage> {
+  const table = asObject(value);
+  if (table === null) {
+    fail(SNAPSHOT_VERSION, 'the pages table is not an object');
+  }
+  const out: Record<PageKey, SerializedPage> = {};
+  for (const [key, page] of Object.entries(table)) {
+    const entry = asObject(page);
+    if (entry === null) {
+      fail(SNAPSHOT_VERSION, `page "${key}" is not an object`);
+    }
+    const path = entry['path'];
+    if (!Array.isArray(path) || !path.every((step) => typeof step === 'string')) {
+      fail(SNAPSHOT_VERSION, `page "${key}" has no path`);
+    }
+    const edges = entry['edges'];
+    if (!Array.isArray(edges)) {
+      fail(SNAPSHOT_VERSION, `page "${key}" has no edges`);
+    }
+    const parsedEdges: { cursor: string | null; id: RecordId }[] = [];
+    for (const edge of edges) {
+      const parsed = asObject(edge);
+      if (parsed === null || typeof parsed['id'] !== 'string') {
+        fail(SNAPSHOT_VERSION, `page "${key}" has an edge without an id`);
+      }
+      parsedEdges.push({
+        cursor: typeof parsed['cursor'] === 'string' ? parsed['cursor'] : null,
+        id: parsed['id'],
+      });
+    }
+    const info = asObject(entry['pageInfo']);
+    if (info === null) {
+      fail(SNAPSHOT_VERSION, `page "${key}" has no pageInfo`);
+    }
+    const ids = entry['ids'];
+    const parsedIds =
+      Array.isArray(ids) && ids.every((id) => typeof id === 'string')
+        ? [...ids]
+        : parsedEdges.map((edge) => edge.id);
+    const mode = entry['mode'];
+    out[key] = {
+      path: [...path],
+      ids: parsedIds,
+      edges: parsedEdges,
+      pageInfo: {
+        startCursor: typeof info['startCursor'] === 'string' ? info['startCursor'] : null,
+        endCursor: typeof info['endCursor'] === 'string' ? info['endCursor'] : null,
+        hasNextPage: info['hasNextPage'] === true,
+        hasPreviousPage: info['hasPreviousPage'] === true,
+      },
+      complete: entry['complete'] === true,
+      mode: mode === 'Infinite' ? 'Infinite' : 'SinglePage',
+    };
+  }
+  return out;
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null;
+}
+
+/** The leading `major` of a semver-ish version string, or the whole string when it has none. */
+function major(version: string): string {
+  return version.split('.')[0] ?? version;
+}
+
+/** Raises the one typed error `hydrate` has for a snapshot it cannot trust (§6.10 rule 7). */
+function fail(found: number, problem: string): never {
+  throw new SnapshotVersionMismatchError(
+    `Cannot hydrate the cache: ${problem}. The cache was left untouched.`,
+    found,
+    { hint: 'discard the payload and start from an empty cache, or regenerate it' },
+  );
+}

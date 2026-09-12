@@ -1,0 +1,1188 @@
+/**
+ * The emitter (`spec/spec.md` §3.3, §3.4, §4.7): one `.ts` module per artifact,
+ * byte-compatible with the worked examples, plus the rest of the generated tree.
+ *
+ * The artifact literal is written by a small layout printer rather than
+ * `JSON.stringify` because the golden files specify 4-space indentation, a blank
+ * line between map entries and next to selected sections, and a template literal
+ * for `raw`.
+ */
+
+import { Kind, parseType, type TypeNode } from 'graphql';
+
+import type {
+  FieldSpec,
+  FragmentSpec,
+  GraphQLValue,
+  InputObject,
+  SubscriptionSelection,
+} from './contract.js';
+import { BUILT_IN_SCALARS, type ResolvedConfig } from './config.js';
+import { isIdentifier } from './naming.js';
+import { SCHEMA_DIRECTIVE_DEFINITIONS, type SchemaIndex } from './schema.js';
+import type { IrDocument } from './ir.js';
+
+/** Compiler version stamped into `manifest.json` and `runtime/index.ts`. */
+export const COMPILER_VERSION = '0.0.0';
+/** Runtime version stamped into `manifest.json` and `runtime/index.ts`. */
+export const RUNTIME_VERSION = '0.0.0';
+
+// ---------------------------------------------------------------------------
+// Literal printer
+// ---------------------------------------------------------------------------
+
+type Lit =
+  | { readonly kind: 'raw'; readonly text: string }
+  | { readonly kind: 'str'; readonly value: string }
+  | { readonly kind: 'num'; readonly value: number }
+  | { readonly kind: 'bool'; readonly value: boolean }
+  | { readonly kind: 'obj'; readonly entries: readonly LitEntry[] }
+  | { readonly kind: 'arr'; readonly items: readonly Lit[] };
+
+interface LitEntry {
+  readonly key: string;
+  readonly value: Lit;
+  /** Emit a blank line before this entry (unless it is the first of its object). */
+  readonly sep?: boolean;
+}
+
+const raw = (text: string): Lit => ({ kind: 'raw', text });
+const str = (value: string): Lit => ({ kind: 'str', value });
+const obj = (entries: readonly LitEntry[]): Lit => ({ kind: 'obj', entries });
+const arr = (items: readonly Lit[]): Lit => ({ kind: 'arr', items });
+
+const INDENT = '    ';
+
+function serialize(lit: Lit, depth: number): string {
+  switch (lit.kind) {
+    case 'raw':
+      return lit.text;
+    case 'str':
+      return JSON.stringify(lit.value);
+    case 'num':
+      return String(lit.value);
+    case 'bool':
+      return String(lit.value);
+    case 'arr':
+      if (lit.items.length === 0) {
+        return '[]';
+      }
+      if (lit.items.every((item) => item.kind !== 'obj' && item.kind !== 'arr')) {
+        return `[${lit.items.map((item) => serialize(item, depth)).join(', ')}]`;
+      }
+      return `[\n${lit.items
+        .map((item) => `${INDENT.repeat(depth + 1)}${serialize(item, depth + 1)},`)
+        .join('\n')}\n${INDENT.repeat(depth)}]`;
+    default: {
+      const exhaustive: never = lit;
+      return exhaustive;
+    }
+    case 'obj': {
+      if (lit.entries.length === 0) {
+        return '{}';
+      }
+      const lines: string[] = [];
+      lit.entries.forEach((entry, index) => {
+        if (index > 0 && entry.sep === true) {
+          lines.push('');
+        }
+        lines.push(`${INDENT.repeat(depth + 1)}${JSON.stringify(entry.key)}: ${serialize(entry.value, depth + 1)},`);
+      });
+      return `{\n${lines.join('\n')}\n${INDENT.repeat(depth)}}`;
+    }
+  }
+}
+
+function literalToText(value: unknown, depth: number): Lit {
+  if (typeof value === 'string') {
+    return str(value);
+  }
+  if (typeof value === 'number') {
+    return num(value);
+  }
+  if (typeof value === 'boolean') {
+    return bool(value);
+  }
+  if (value === null || value === undefined) {
+    return raw('null');
+  }
+  if (Array.isArray(value)) {
+    return arr(value.map((item) => literalToText(item, depth)));
+  }
+  if (!isRecord(value)) {
+    return raw('null');
+  }
+  return obj(
+    Object.entries(value).map(([key, entry]) => ({
+      key,
+      value: literalToText(entry, depth + 1),
+    })),
+  );
+}
+
+/** True for a plain object, the only shape `literalToText` recurses into. */
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null;
+}
+
+const num = (value: number): Lit => ({ kind: 'num', value });
+const bool = (value: boolean): Lit => ({ kind: 'bool', value });
+
+/** A GraphQL value in the artifact's flat encoding (§3.2). */
+function graphqlValueLit(value: GraphQLValue): Lit {
+  switch (value.kind) {
+    case 'Variable':
+      return obj([
+        { key: 'kind', value: str('Variable') },
+        { key: 'name', value: str(value.name) },
+      ]);
+    case 'BooleanValue':
+      return obj([
+        { key: 'kind', value: str('BooleanValue') },
+        { key: 'value', value: bool(value.value) },
+      ]);
+    case 'NullValue':
+      return obj([{ key: 'kind', value: str('NullValue') }]);
+    case 'ListValue':
+      return obj([
+        { key: 'kind', value: str('ListValue') },
+        { key: 'values', value: arr(value.values.map(graphqlValueLit)) },
+      ]);
+    case 'ObjectValue':
+      return obj([
+        { key: 'kind', value: str('ObjectValue') },
+        {
+          key: 'fields',
+          value: obj(
+            Object.entries(value.fields)
+              .toSorted(([a], [b]) => a.localeCompare(b))
+              .map(([name, entry]) => ({ key: name, value: graphqlValueLit(entry) })),
+          ),
+        },
+      ]);
+    default:
+      return obj([
+        { key: 'kind', value: str(value.kind) },
+        { key: 'value', value: str(value.value) },
+      ]);
+  }
+}
+
+function selectionLit(selection: SubscriptionSelection): Lit {
+  const fields = Object.entries(selection.fields ?? {}).toSorted(([a], [b]) => a.localeCompare(b));
+  const fragments = Object.entries(selection.fragments ?? {}).toSorted(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  const entries: LitEntry[] = [
+    {
+      key: 'fields',
+      value: obj(
+        fields.map(([name, field], index) =>
+          index === 0
+            ? { key: name, value: fieldLit(field) }
+            : { key: name, value: fieldLit(field), sep: true },
+        ),
+      ),
+    },
+  ];
+  if (fragments.length > 0) {
+    entries.push({
+      key: 'fragments',
+      sep: true,
+      value: obj(
+        fragments.map(([name, fragment], index) =>
+          index === 0
+            ? { key: name, value: fragmentLit(fragment) }
+            : { key: name, value: fragmentLit(fragment), sep: true },
+        ),
+      ),
+    });
+  }
+  return obj(entries);
+}
+
+function fragmentLit(spec: FragmentSpec): Lit {
+  const entries: LitEntry[] = [
+    {
+      key: 'arguments',
+      value: obj(
+        Object.entries(spec.arguments)
+          .toSorted(([a], [b]) => a.localeCompare(b))
+          .map(([name, entry]) => ({ key: name, value: graphqlValueLit(entry) })),
+      ),
+    },
+  ];
+  if (spec.loading === true) {
+    entries.push({ key: 'loading', value: bool(true) });
+  }
+  return obj(entries);
+}
+
+function fieldLit(spec: FieldSpec): Lit {
+  const entries: LitEntry[] = [
+    { key: 'type', value: str(spec.type) },
+    { key: 'modifiers', value: str(spec.modifiers) },
+    { key: 'keyRaw', value: str(spec.keyRaw) },
+  ];
+  if (spec.nullable !== undefined) {
+    entries.push({ key: 'nullable', value: bool(spec.nullable) });
+  }
+  const earlyLoading = spec.loading !== undefined && spec.loading.list !== undefined;
+  if (spec.selection !== undefined && !earlyLoading) {
+    entries.push({ key: 'selection', value: selectionLit(spec.selection), sep: true });
+  }
+  if (spec.loading !== undefined) {
+    entries.push({
+      key: 'loading',
+      sep: spec.selection !== undefined && !earlyLoading,
+      value: obj([
+        { key: 'kind', value: str(spec.loading.kind) },
+        ...(spec.loading.list === undefined
+          ? []
+          : [
+              {
+                key: 'list',
+                value: obj([
+                  { key: 'depth', value: num(spec.loading.list.depth) },
+                  { key: 'count', value: num(spec.loading.list.count) },
+                ]),
+              },
+            ]),
+      ]),
+    });
+  }
+  if (spec.keyRaw !== '__typename') {
+    entries.push({ key: 'visible', value: bool(spec.visible === true) });
+  }
+  if (spec.selection !== undefined && earlyLoading) {
+    entries.push({ key: 'selection', value: selectionLit(spec.selection), sep: true });
+  }
+  if (spec.list !== undefined) {
+    entries.push({
+      key: 'list',
+      value: obj([
+        { key: 'name', value: str(spec.list.name) },
+        { key: 'connection', value: bool(spec.list.connection) },
+        { key: 'type', value: str(spec.list.type) },
+      ]),
+    });
+  }
+  if (spec.filters !== undefined) {
+    entries.push({
+      key: 'filters',
+      value: obj(
+        Object.entries(spec.filters)
+          .toSorted(([a], [b]) => a.localeCompare(b))
+          .map(([name, entry]) => ({ key: name, value: graphqlValueLit(entry) })),
+      ),
+    });
+  }
+  if (spec.pagination !== undefined) {
+    const pagination = spec.pagination;
+    entries.push({
+      key: 'pagination',
+      value: obj([
+        { key: 'path', value: arr(pagination.path.map((part) => str(part))) },
+        { key: 'method', value: str(pagination.method) },
+        { key: 'mode', value: str(pagination.mode) },
+        { key: 'pageSize', value: num(pagination.pageSize) },
+        { key: 'embedded', value: bool(pagination.embedded) },
+        { key: 'targetType', value: str(pagination.targetType) },
+        { key: 'paginated', value: bool(pagination.paginated) },
+        { key: 'direction', value: str(pagination.direction) },
+        { key: 'supportsForward', value: bool(pagination.supportsForward) },
+        { key: 'supportsBackward', value: bool(pagination.supportsBackward) },
+        ...(pagination.cursorType === undefined
+          ? []
+          : [{ key: 'cursorType', value: str(pagination.cursorType) }]),
+      ]),
+    });
+  }
+  if (spec.updates !== undefined) {
+    entries.push({ key: 'updates', value: arr(spec.updates.map((entry) => str(entry))) });
+  }
+  if (spec.directives !== undefined && spec.directives.length > 0) {
+    entries.push({
+      key: 'directives',
+      value: arr(
+        spec.directives.map((directive) =>
+          obj([
+            { key: 'name', value: str(directive.name) },
+            {
+              key: 'arguments',
+              value: obj(
+                Object.entries(directive.arguments)
+                  .toSorted(([a], [b]) => a.localeCompare(b))
+                  .map(([name, entry]) => ({ key: name, value: graphqlValueLit(entry) })),
+              ),
+            },
+          ]),
+        ),
+      ),
+    });
+  }
+  if (spec.operations !== undefined && spec.operations.length > 0) {
+    entries.push({
+      key: 'operations',
+      value: arr(
+        spec.operations.map((operation) =>
+          obj([
+            { key: 'action', value: str(operation.action) },
+            { key: 'list', value: str(operation.list) },
+            ...(operation.position === undefined
+              ? []
+              : [{ key: 'position', value: str(operation.position) }]),
+            ...(operation.target === undefined ? [] : [{ key: 'target', value: str(operation.target) }]),
+          ]),
+        ),
+      ),
+    });
+  }
+  return obj(entries);
+}
+
+function inputLit(input: InputObject): Lit {
+  return obj([
+    {
+      key: 'fields',
+      value: obj(
+        Object.entries(input.fields)
+          .toSorted(([a], [b]) => a.localeCompare(b))
+          .map(([name, type]) => ({ key: name, value: str(type) })),
+      ),
+    },
+    {
+      key: 'types',
+      sep: true,
+      value: obj(
+        Object.entries(input.types)
+          .toSorted(([a], [b]) => a.localeCompare(b))
+          .map(([name, fields]) => ({
+            key: name,
+            value: obj(
+              Object.entries(fields)
+                .toSorted(([a], [b]) => a.localeCompare(b))
+                .map(([field, type]) => ({ key: field, value: str(type) })),
+            ),
+          })),
+      ),
+    },
+    {
+      key: 'defaults',
+      sep: true,
+      value: obj(
+        Object.keys(input.defaults)
+          .toSorted()
+          .map((name) => ({ key: name, value: literalToText(input.defaults[name], 3) })),
+      ),
+    },
+    { key: 'runtimeScalars', sep: true, value: obj([]) },
+  ]);
+}
+
+/** One artifact module, byte-compatible with §3.3/§3.4. */
+export function emitArtifact(
+  document: IrDocument,
+  schema: SchemaIndex,
+  config: ResolvedConfig,
+): string {
+  const name = document.name;
+  const isFragment = document.kind === 'fragment';
+
+  const typeContext: TypeContext = { schema, config, document };
+
+  // Render the type blocks first: the import line depends on which runtime types
+  // the file actually references (ruling: artifacts import what they use).
+  const blocks: string[] = [];
+  const keyBlock = isFragment
+    ? [
+        '/**',
+        ' * The masked marker a parent must carry to hand this fragment to a child. A plain object shape',
+        ' * (no conditional/mapped type) because `defineProps<...>()` resolves through a fixed node set',
+        ' * (§8.4, §8.9), and a `FragmentReference` payload rather than gql.tada\'s all-optional brand, so',
+        ' * `{}` and a raw unmasked object are both rejected.',
+        ' */',
+        `export type ${name}$key = {`,
+        '\treadonly " $fragments": {',
+        ...keyRefs(document).map((ref) => `\t\treadonly ${ref}: FragmentRef;`),
+        '\t};',
+        '};',
+        '',
+        "/** The fragment's own view: what the component that declares it may read. */",
+      ].join('\n')
+    : '';
+  const dataBlock = isFragment
+    ? `export type ${name}$data = ${renderType(document.selection, document.rootType, 'data', typeContext, 0, true)};`
+    : '';
+  const handleBlock = isFragment
+    ? `export type ${name} = Artifact<'fragment', ${name}$data, never, ${name}$key>`
+    : `export type ${name} = Artifact<'${document.kind}', ${name}$result, ${name}$input, never>`;
+  const resultBlock = isFragment
+    ? ''
+    : `export type ${name}$result = ${resultType(document, typeContext)};`;
+  const inputBlock = isFragment ? '' : `export type ${name}$input = ${inputType(document.input)};`;
+  const unmaskedBlock = isFragment
+    ? ''
+    : `export type ${name}$unmasked = ${renderType(document.selection, document.rootType, 'unmasked', typeContext, 0, false)};`;
+  const optimisticBlock =
+    !isFragment && document.kind === 'mutation'
+      ? `export type ${name}$optimistic = ${renderType(document.selection, document.rootType, 'optimistic', typeContext, 0, false)};`
+      : '';
+  blocks.push(keyBlock, dataBlock, resultBlock, inputBlock, unmaskedBlock, optimisticBlock, handleBlock);
+
+  const body = blocks.filter((block) => block.length > 0).join('\n\n');
+  const imports = emittedImports(body, config);
+
+  const lines: string[] = [
+    '// GENERATED by @houdini-vue/core — do not edit.',
+    `// source: ${document.source}`,
+    ...imports,
+    '',
+    'const artifact = {',
+    ...trimLastComma(serialize(artifactLit(document), 0).split('\n').slice(1, -1)),
+    '} as const',
+    '',
+    `export type ${name}$artifact = typeof artifact`,
+    '',
+  ];
+
+  if (isFragment) {
+    lines.push(
+      keyBlock,
+      '',
+      dataBlock,
+      '',
+      handleBlock,
+      '',
+      `const document: ${name} = artifact as unknown as ${name}`,
+      '',
+      'export default document',
+    );
+    return `${lines.join('\n')}\n`;
+  }
+
+  lines.push(
+    `/** Runtime handle for \`${name}\`. This is what a \`.gql\` import or the generated barrel yields. */`,
+    handleBlock,
+    '',
+    resultBlock,
+    '',
+    inputBlock,
+    '',
+    unmaskedBlock,
+  );
+  if (optimisticBlock.length > 0) {
+    lines.push('', optimisticBlock);
+  }
+  lines.push('', `const document: ${name} = artifact as unknown as ${name}`, '', 'export default document');
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * The `import type` lines an artifact needs: the runtime types it references, the
+ * generated enum unions (`../graphql/enums`), and any configured scalar module
+ * (§2.4 rule 3: generated modules import each other by relative path).
+ */
+export function emittedImports(body: string, config: ResolvedConfig): readonly string[] {
+  const runtime = ['Artifact'];
+  if (body.includes('FragmentRef')) {
+    runtime.push('FragmentRef');
+  }
+  if (body.includes('LoadingType')) {
+    runtime.push('LoadingType');
+  }
+  const lines = [`import type { ${runtime.join(', ')} } from '@houdini-vue/runtime'`];
+  const enums = [...body.matchAll(/\b(\w+)\$options\b/g)].map((match) => match[1] ?? '');
+  const uniqueEnums = [...new Set(enums)].toSorted();
+  if (uniqueEnums.length > 0) {
+    lines.push(
+      `import type { ${uniqueEnums.map((entry) => `${entry}$options`).join(', ')} } from '../graphql/enums'`,
+    );
+  }
+  const scalars = Object.values(config.scalars)
+    .filter((scalar) => scalar.module !== undefined && isIdentifier(scalar.type) && body.includes(scalar.type))
+    .toSorted((a, b) => a.type.localeCompare(b.type));
+  for (const scalar of scalars) {
+    lines.push(
+      scalar.default === true
+        ? `import type ${scalar.type} from '${scalar.module ?? ''}'`
+        : `import type { ${scalar.type} } from '${scalar.module ?? ''}'`,
+    );
+  }
+  return lines;
+}
+
+function trimLastComma(lines: readonly string[]): string[] {
+  const copy = [...lines];
+  const last = copy.length - 1;
+  const text = copy[last];
+  if (text !== undefined && text.endsWith(',')) {
+    copy[last] = text.slice(0, -1);
+  }
+  return copy;
+}
+
+function artifactLit(document: IrDocument): Lit {
+  const isQuery = document.kind === 'query';
+  const entries: LitEntry[] = [
+    { key: 'name', value: str(document.name) },
+    { key: 'kind', value: str(document.kind) },
+    { key: 'hash', value: str(document.hash) },
+    { key: 'raw', value: raw(`\`${document.raw.replaceAll('\\', '\\\\').replaceAll('`', '\\`')}\``) },
+    { key: 'rootType', value: str(document.rootType), sep: true },
+    { key: 'stripVariables', value: raw('[] as Array<string>') },
+    { key: 'selection', value: selectionLit(document.selection), sep: true },
+  ];
+  if (document.kind !== 'fragment' || Object.keys(document.input.fields).length > 0) {
+    entries.push({ key: 'input', value: inputLit(document.input), sep: true });
+  }
+  if (document.refetch !== undefined) {
+    const refetch = document.refetch;
+    entries.push({
+      key: 'refetch',
+      sep: true,
+      value: obj([
+        { key: 'path', value: arr(refetch.path.map((part) => str(part))) },
+        { key: 'method', value: str(refetch.method) },
+        { key: 'mode', value: str(refetch.mode) },
+        { key: 'pageSize', value: num(refetch.pageSize) },
+        { key: 'embedded', value: bool(refetch.embedded) },
+        { key: 'targetType', value: str(refetch.targetType) },
+        { key: 'paginated', value: bool(refetch.paginated) },
+        { key: 'direction', value: str(refetch.direction) },
+      ]),
+    });
+  }
+  entries.push({ key: 'pluginData', value: obj([]), sep: true });
+  if (document.enableLoadingState !== undefined) {
+    entries.push({ key: 'enableLoadingState', value: str(document.enableLoadingState) });
+  }
+  if (isQuery) {
+    entries.push({ key: 'policy', value: str(document.policy ?? 'CacheOrNetwork') });
+    entries.push({ key: 'partial', value: bool(document.partial ?? false) });
+  }
+  return obj(entries);
+}
+
+// ---------------------------------------------------------------------------
+// Type generation
+// ---------------------------------------------------------------------------
+
+interface TypeContext {
+  readonly schema: SchemaIndex;
+  readonly config: ResolvedConfig;
+  readonly document: IrDocument;
+}
+
+type Mode = 'masked' | 'frame' | 'data' | 'unmasked' | 'optimistic';
+
+function tab(depth: number): string {
+  return '\t'.repeat(depth);
+}
+
+/** The `$result` alias: the masked flatten, unioned with its loading frame. */
+function resultType(document: IrDocument, context: TypeContext): string {
+  const isFragment = document.kind === 'fragment';
+  const loaded = renderType(
+    document.selection,
+    document.rootType,
+    'masked',
+    context,
+    0,
+    isFragment,
+    false,
+    true,
+  );
+  if (document.enableLoadingState === undefined) {
+    return loaded;
+  }
+  return `${loaded} | ${renderType(document.selection, document.rootType, 'frame', context, 0, false, false, true)}`;
+}
+
+function inputType(input: InputObject): string {
+  const names = Object.keys(input.fields).toSorted();
+  if (names.length === 0) {
+    return 'Record<string, never>';
+  }
+  const lines = names.map((name) => {
+    const type = input.fields[name] ?? 'String';
+    const optional = input.defaults[name] !== undefined || !type.endsWith('!');
+    return `${tab(1)}readonly ${quoteIfNeeded(name)}${optional ? '?' : ''}: ${tsTypeOfTypeString(type, undefined)};`;
+  });
+  return `{\n${lines.join('\n')}\n}`;
+}
+
+function quoteIfNeeded(name: string): string {
+  return isIdentifier(name) ? name : JSON.stringify(name);
+}
+
+/** The immutable fields of the fragment's `$key` alias: own name plus transitive spreads. */
+function keyRefs(document: IrDocument): readonly string[] {
+  const names = new Set<string>([document.name]);
+  const walk = (selection: SubscriptionSelection): void => {
+    for (const spread of Object.keys(selection.fragments ?? {})) {
+      if (!names.has(spread)) {
+        names.add(spread);
+        const nested = document.fragmentSelections.get(spread);
+        if (nested !== undefined) {
+          walk(nested);
+        }
+      }
+    }
+  };
+  walk(document.selection);
+  return [...names].toSorted();
+}
+
+/**
+ * Renders one selection as a TypeScript object type. `root` adds the frame
+ * discriminant to the document's own object (§8.7) and nothing else.
+ */
+function renderType(
+  selection: SubscriptionSelection,
+  typeName: string,
+  mode: Mode,
+  context: TypeContext,
+  depth: number,
+  root: boolean,
+  frameObject = false,
+  topLevel = false,
+): string {
+  const lines: string[] = [];
+  // A frame carries `FragmentRef`s when it has at least one leaf placeholder to
+  // show; a frame whose only content is spreads hands out `LoadingType` instead.
+  const hasLoadingValueLeaf = Object.values(selection.fields ?? {}).some(
+    (field) => field.visible === true && field.loading !== undefined && field.selection === undefined,
+  );
+  for (const [name, field] of Object.entries(selection.fields ?? {})) {
+    if (name === '__typename' && mode !== 'unmasked') {
+      continue;
+    }
+    const rendered = renderField(
+      name,
+      field,
+      mode,
+      context,
+      depth + 1,
+      hasLoadingValueLeaf,
+      topLevel && context.document.kind !== 'fragment',
+    );
+    if (rendered !== undefined) {
+      lines.push(rendered);
+    }
+  }
+  if (mode === 'unmasked') {
+    for (const spread of Object.keys(selection.fragments ?? {})) {
+      const nested = context.document.fragmentSelections.get(spread);
+      const condition = context.document.fragmentTypes.get(spread);
+      if (nested === undefined || condition === undefined) {
+        continue;
+      }
+      const inlined = inlineSelection(nested, new Set(Object.keys(selection.fields ?? {})));
+      for (const [name, field] of Object.entries(inlined.fields ?? {})) {
+        const rendered = renderField(
+      name,
+      field,
+      mode,
+      context,
+      depth + 1,
+      hasLoadingValueLeaf,
+      topLevel && context.document.kind !== 'fragment',
+    );
+        if (rendered !== undefined) {
+          lines.push(rendered);
+        }
+      }
+    }
+  } else {
+    const refs = collectRefs(selection, typeName, context);
+    if (refs.length > 0) {
+      const value = mode === 'frame' && !hasLoadingValueLeaf ? 'LoadingType' : 'FragmentRef';
+      lines.push(`${tab(depth + 1)}readonly " $fragments": {`);
+      for (const ref of refs) {
+        lines.push(`${tab(depth + 2)}${ref}: ${value};`);
+      }
+      lines.push(`${tab(depth + 1)}};`);
+    }
+  }
+  // The discriminant marks the object that can be either a loaded value or a
+  // frame: a fragment's own object, or an operation's root field objects (§8.7).
+  if (root && (mode === 'masked' || mode === 'data')) {
+    lines.push(`${tab(depth + 1)}readonly " $loadingFrame"?: undefined;`);
+  }
+  if (frameObject && mode === 'frame') {
+    lines.push(`${tab(depth + 1)}readonly " $loadingFrame": true;`);
+  }
+  if (lines.length === 0) {
+    return 'Record<string, never>';
+  }
+  return `{\n${lines.join('\n')}\n${tab(depth)}}`;
+}
+
+/** A spread's fields with the parent's keys kept first (the unmasked merge rule). */
+function inlineSelection(
+  selection: SubscriptionSelection,
+  present: ReadonlySet<string>,
+): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = {};
+  for (const [name, field] of Object.entries(selection.fields ?? {})) {
+    if (present.has(name)) {
+      continue;
+    }
+    fields[name] = field;
+  }
+  return { fields };
+}
+
+/** Fragment references visible on a composite of `typeName` (§9.2, `$fragments`). */
+function collectRefs(
+  selection: SubscriptionSelection,
+  typeName: string,
+  context: TypeContext,
+): readonly string[] {
+  const found = new Set<string>();
+  const walk = (current: SubscriptionSelection): void => {
+    for (const spread of Object.keys(current.fragments ?? {})) {
+      const condition = context.document.fragmentTypes.get(spread);
+      if (condition !== undefined && intersects(condition, typeName, context)) {
+        found.add(spread);
+      }
+      const nested = context.document.fragmentSelections.get(spread);
+      if (nested !== undefined) {
+        walk(nested);
+      }
+    }
+    for (const field of Object.values(current.fields ?? {})) {
+      if (field.selection !== undefined) {
+        walk(field.selection);
+      }
+    }
+  };
+  walk(selection);
+  return [...found].toSorted();
+}
+
+/** True when two type conditions can describe the same runtime object. */
+function intersects(a: string, b: string, context: TypeContext): boolean {
+  const left = context.schema.possibleTypes[a] ?? [a];
+  const right = context.schema.possibleTypes[b] ?? [b];
+  return left.some((name) => right.includes(name));
+}
+
+function renderField(
+  name: string,
+  field: FieldSpec,
+  mode: Mode,
+  context: TypeContext,
+  depth: number,
+  frameHasValueLeaf: boolean,
+  rootField = false,
+): string | undefined {
+  const visible = field.visible === true || name === '__typename';
+  const objectType = field.selection !== undefined && !isScalarTypeName(field, context);
+  if (mode !== 'unmasked' && !visible && !objectType) {
+    return undefined;
+  }
+  if (mode === 'masked' || mode === 'data' || mode === 'optimistic') {
+    if (!visible && objectType && (field.selection?.fields === undefined || Object.keys(field.selection.fields).length === 0)) {
+      return undefined;
+    }
+  }
+
+  if (mode === 'frame' && field.loading !== undefined && field.selection === undefined) {
+    return `${tab(depth)}readonly ${quoteIfNeeded(name)}: LoadingType;`;
+  }
+
+  const optional = (field.directives ?? []).some(
+    (directive) => directive.name === 'include' || directive.name === 'skip',
+  );
+  const body = renderFieldType(field, mode, context, depth, frameHasValueLeaf, rootField);
+  const comment = keyComment(name, field, context);
+  const prefix = comment === undefined ? '' : `${tab(depth)}${comment}\n`;
+  return `${prefix}${tab(depth)}readonly ${quoteIfNeeded(name)}${optional || mode === 'optimistic' ? '?' : ''}: ${body};`;
+}
+
+/** The doc comment the injected key field carries in `$data` (§3.5, `SpriteInfo$data`). */
+function keyComment(name: string, _field: FieldSpec, context: TypeContext): string | undefined {
+  if (!context.document.document.kind.startsWith('f')) {
+    return undefined;
+  }
+  if (context.document.injectedKeys.get(name) === undefined) {
+    return undefined;
+  }
+  const typeName = context.document.injectedKeys.get(name) ?? '';
+  return `/** Injected key field: present and visible because \`${typeName}\` has an \`${name}\` (§3.5, §6.1). */`;
+}
+
+function isScalarTypeName(field: FieldSpec, context: TypeContext): boolean {
+  return (
+    BUILT_IN_SCALARS[field.type] !== undefined ||
+    context.schema.enums[field.type] !== undefined ||
+    context.config.scalars[field.type] !== undefined ||
+    (context.schema.namedType(field.type) !== undefined &&
+      context.schema.possibleTypes[field.type] === undefined &&
+      context.schema.enums[field.type] === undefined)
+  );
+}
+
+/** Applies the artifact's type-modifier string to produce the field's TS type. */
+function renderFieldType(
+  field: FieldSpec,
+  mode: Mode,
+  context: TypeContext,
+  depth: number,
+  frameHasValueLeaf: boolean,
+  rootField: boolean,
+): string {
+  const type = safeParseType(field.modifiers);
+  const base = (named: string): string => {
+    if (field.selection !== undefined && context.schema.possibleTypes[named] !== undefined) {
+      return renderType(
+        field.selection,
+        named,
+        mode === 'data' && field.loading !== undefined ? 'data' : mode,
+        context,
+        depth,
+        rootField,
+        mode === 'frame' &&
+          field.visible === true &&
+          field.loading?.kind === 'continue' &&
+          field.loading.list === undefined,
+      );
+    }
+    const leaf = leafTsType(named, context);
+    if (mode === 'data' && field.loading !== undefined && field.selection === undefined) {
+      return `LoadingType | ${leaf}`;
+    }
+    return leaf;
+  };
+  void frameHasValueLeaf;
+  // The frame branch of a document's own root field is the frame itself and drops
+  // nullability; every nested frame keeps `| null` because it can be absent.
+  const keepNullable = !(mode === 'frame' && rootField && context.document.kind !== 'fragment');
+  return applyWrappers(type, base, keepNullable ? 'unmasked' : 'frame');
+}
+
+function safeParseType(text: string): TypeNode {
+  try {
+    return parseType(text);
+  } catch {
+    return { kind: Kind.NAMED_TYPE, name: { kind: Kind.NAME, value: 'Unknown' } };
+  }
+}
+
+function applyWrappers(
+  node: TypeNode,
+  base: (named: string) => string,
+  mode: Mode,
+): string {
+  const walk = (current: TypeNode, nullable: boolean): string => {
+    if (current.kind === Kind.NON_NULL_TYPE) {
+      return walk(current.type, false);
+    }
+    if (current.kind === Kind.LIST_TYPE) {
+      const inner = walk(current.type, true);
+      const list = `ReadonlyArray<${inner}>`;
+      return nullable && mode !== 'frame' ? `${list} | null` : list;
+    }
+    const named = current.name.value;
+    const text = base(named);
+    return nullable && mode !== 'frame' && !text.includes('| null') ? `${text} | null` : text;
+  };
+  return walk(node, true);
+}
+
+/** A named type's TypeScript rendering (§9.1). */
+function leafTsType(name: string, context: TypeContext): string {
+  const configured = context.config.scalars[name];
+  if (configured !== undefined) {
+    return configured.type;
+  }
+  const builtIn = BUILT_IN_SCALARS[name];
+  if (builtIn !== undefined) {
+    return builtIn;
+  }
+  if (context.schema.enums[name] !== undefined) {
+    return `${name}$options`;
+  }
+  return 'unknown';
+}
+
+/** The TS type of a GraphQL type string (`Int!`), used by `$input`. */
+function tsTypeOfTypeString(text: string, context: TypeContext | undefined): string {
+  const node = safeParseType(text);
+  return applyWrappers(
+    node,
+    (named) => {
+      if (context === undefined) {
+        return BUILT_IN_SCALARS[named] ?? 'unknown';
+      }
+      return leafTsType(named, context);
+    },
+    'unmasked',
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The rest of the generated tree
+// ---------------------------------------------------------------------------
+
+/** The generated `tsconfig.json`, verbatim from §2.4. */
+export function emitTsconfig(): string {
+  const config = {
+    compilerOptions: {
+      baseUrl: '.',
+      paths: { '$houdini-vue': ['./index.ts'], '$houdini-vue/*': ['./*'] },
+      rootDirs: ['..', '.'],
+      target: 'ES2023',
+      lib: ['ES2023'],
+      module: 'ESNext',
+      moduleResolution: 'bundler',
+      moduleDetection: 'force',
+      resolveJsonModule: true,
+      types: [],
+      strict: true,
+      noUncheckedIndexedAccess: true,
+      exactOptionalPropertyTypes: true,
+      noImplicitOverride: true,
+      noImplicitReturns: true,
+      noFallthroughCasesInSwitch: true,
+      noUnusedLocals: true,
+      noUnusedParameters: true,
+      useUnknownInCatchVariables: true,
+      verbatimModuleSyntax: true,
+      isolatedModules: true,
+      noEmit: true,
+      skipLibCheck: true,
+      forceConsistentCasingInFileNames: true,
+    },
+    include: [
+      'ambient.d.ts',
+      'index.ts',
+      'runtime/index.ts',
+      'artifacts/**/*.ts',
+      'graphql/**/*.ts',
+      '../src/**/*.ts',
+      '../src/**/*.vue',
+      '../test/**/*.ts',
+      '../vite.config.ts',
+    ],
+  };
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+/** The barrel users import documents from (§4.7). */
+export function emitIndex(documents: readonly IrDocument[]): string {
+  const sorted = [...documents].toSorted((a, b) => a.name.localeCompare(b.name));
+  const lines: string[] = ["export * from './runtime/index'", ''];
+  const keys: string[] = [];
+  for (const document of sorted) {
+    lines.push(`export { default as ${document.name} } from './artifacts/${document.name}'`);
+    const types =
+      document.kind === 'fragment'
+        ? [`${document.name}$data`, `${document.name}$key`, `${document.name}$artifact`]
+        : [`${document.name}$result`, `${document.name}$input`, `${document.name}$unmasked`, `${document.name}$artifact`];
+    lines.push(`export type { ${types.join(', ')} } from './artifacts/${document.name}'`);
+    keys.push(JSON.stringify(document.document.raw));
+  }
+  lines.push(
+    '',
+    '/** Typed `graphql()`: a keyed lookup, not an overload table. */',
+    'export interface DocumentMap {',
+  );
+  const seen = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const name = sorted[keys.indexOf(key)]?.name ?? 'unknown';
+    lines.push(`  ${key}: typeof import('./artifacts/${name}').default`);
+  }
+  lines.push(
+    '}',
+    '',
+    'export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]',
+    'export function graphql(source: string): never',
+    'export function graphql(source: string): never {',
+    "  throw new Error(`graphql() must be compiled away: ${source.slice(0, 40)}`)",
+    '}',
+  );
+  return `${lines.join('\n')}\n`;
+}
+
+/** `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7). */
+export function emitRuntimeIndex(schema: SchemaIndex, config: ResolvedConfig): string {
+  const keys = Object.keys(schema.keyFields).toSorted();
+  const lines = [
+    "export * from '@houdini-vue/runtime'",
+    '',
+    `export const COMPILER_VERSION = '${COMPILER_VERSION}'`,
+    `export const RUNTIME_VERSION = '${RUNTIME_VERSION}'`,
+    '',
+    '/** Key fields per type, as resolved from the schema and the config. */',
+    'export const cacheKeys: Readonly<Record<string, readonly string[]>> = {',
+    ...keys.map((name) => `  ${JSON.stringify(name)}: [${(schema.keyFields[name] ?? []).map((field) => JSON.stringify(field)).join(', ')}],`),
+    '}',
+    '',
+    `export const defaultKeys: readonly string[] = [${config.defaultKeys.map((key) => JSON.stringify(key)).join(', ')}]`,
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+/** The schema this artifact set was compiled against, with the compiler's directives (§7). */
+export function emitSchemaFile(schema: SchemaIndex): string {
+  const base = schema.sdl.endsWith('\n') ? schema.sdl : `${schema.sdl}\n`;
+  if (schema.hasKeyDirective) {
+    return base;
+  }
+  const missing = SCHEMA_DIRECTIVE_DEFINITIONS.filter((definition) => {
+    const name = /(?:directive\s+@|enum\s+)(\w+)/.exec(definition)?.[1] ?? '';
+    return !new RegExp(`(^|\\n)\\s*(?:directive\\s+@|enum\\s+)${name}\\b`).test(base);
+  });
+  return missing.length === 0 ? base : `${base}\n${missing.join('\n')}\n`;
+}
+
+/** Enum unions, one per enum in the schema (§9.1). */
+export function emitEnums(schema: SchemaIndex): string {
+  const lines = ['// GENERATED by @houdini-vue/core — do not edit.', ''];
+  for (const name of Object.keys(schema.enums).toSorted()) {
+    const values = schema.enums[name] ?? [];
+    lines.push(`export type ${name}$options =`);
+    for (const value of values) {
+      lines.push(`  | ${JSON.stringify(value)}`);
+    }
+    lines.push('');
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+/** Input object interfaces for every input type (§9.1). */
+export function emitInputs(schema: SchemaIndex): string {
+  const lines = ['// GENERATED by @houdini-vue/core — do not edit.', ''];
+  for (const name of Object.keys(schema.inputTypes).toSorted()) {
+    lines.push(`export interface ${name} {`);
+    for (const field of Object.keys(schema.inputTypes[name] ?? {}).toSorted()) {
+      const text = (schema.inputTypes[name] ?? {})[field] ?? 'String';
+      const optional = !text.endsWith('!');
+      lines.push(`  readonly ${field}${optional ? '?' : ''}: ${tsInputType(text, schema)};`);
+    }
+    lines.push('}', '');
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+function tsInputType(text: string, schema: SchemaIndex): string {
+  return applyWrappers(
+    safeParseType(text),
+    (named) => (schema.enums[named] === undefined ? (BUILT_IN_SCALARS[named] ?? 'unknown') : `${named}$options`),
+    'unmasked',
+  );
+}
+
+/** Module declarations for `.gql`/`.graphql` imports, one per basename (§4.7). */
+export function emitAmbient(documents: readonly IrDocument[]): string {
+  const lines = ['// GENERATED by @houdini-vue/core — do not edit.', ''];
+  const seen = new Set<string>();
+  for (const document of [...documents].toSorted((a, b) => a.name.localeCompare(b.name))) {
+    if (document.kind === 'fragment' || seen.has(document.name)) {
+      continue;
+    }
+    seen.add(document.name);
+    lines.push(
+      `declare module '*/${document.name}.gql' {`,
+      `\tconst document: typeof import('./artifacts/${document.name}')['default']`,
+      '\texport default document',
+      '}',
+      '',
+    );
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+/** The machine-readable index for the runtime, HMR and the CLI (§4.7). */
+export function emitManifest(
+  documents: readonly IrDocument[],
+  schema: SchemaIndex,
+  config: ResolvedConfig,
+): string {
+  const sorted = [...documents].toSorted((a, b) => a.name.localeCompare(b.name));
+  const lists: Record<string, { type: string; connection: boolean }> = {};
+  for (const [name, list] of [...schemaLists(documents)].toSorted((a, b) => a[0].localeCompare(b[0]))) {
+    lists[name] = { type: list.type, connection: list.connection };
+  }
+  const fragments: Record<string, string> = {};
+  for (const document of sorted) {
+    if (document.kind !== 'fragment') {
+      continue;
+    }
+    fragments[document.name] = document.rootType;
+  }
+  const paginated: Record<string, string[]> = {};
+  for (const document of sorted) {
+    if (document.paginated.length === 0) {
+      continue;
+    }
+    paginated[document.name] = document.paginated.map((path) => path[path.length - 1] ?? '');
+  }
+  const manifest = {
+    version: 1,
+    compiler: COMPILER_VERSION,
+    runtime: RUNTIME_VERSION,
+    schemaHash: schema.hash,
+    documents: sorted.map((document) => ({
+      name: document.name,
+      kind: document.kind,
+      hash: document.hash,
+      file: `artifacts/${document.name}.ts`,
+      sources: [document.source],
+    })),
+    lists,
+    fragments,
+    paginated,
+    defaultKeys: config.defaultKeys,
+  };
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+function schemaLists(documents: readonly IrDocument[]): Map<string, { type: string; connection: boolean }> {
+  const lists = new Map<string, { type: string; connection: boolean }>();
+  for (const document of documents) {
+    for (const field of allFields(document.selection)) {
+      if (field.list !== undefined) {
+        lists.set(field.list.name, { type: field.list.type, connection: field.list.connection });
+      }
+    }
+  }
+  return lists;
+}
+
+function* allFields(selection: SubscriptionSelection): Generator<FieldSpec> {
+  for (const field of Object.values(selection.fields ?? {})) {
+    yield field;
+    if (field.selection !== undefined) {
+      yield* allFields(field.selection);
+    }
+  }
+}
+
+/** Every file of the generated tree, keyed by its path relative to `runtimeDir`. */
+export function emitTree(
+  documents: readonly IrDocument[],
+  schema: SchemaIndex,
+  config: ResolvedConfig,
+): ReadonlyMap<string, string> {
+  const files = new Map<string, string>();
+  for (const document of documents) {
+    files.set(`artifacts/${document.name}.ts`, emitArtifact(document, schema, config));
+  }
+  files.set('tsconfig.json', emitTsconfig());
+  files.set('index.ts', emitIndex(documents));
+  files.set('runtime/index.ts', emitRuntimeIndex(schema, config));
+  files.set('graphql/enums.ts', emitEnums(schema));
+  files.set('graphql/inputs.ts', emitInputs(schema));
+  files.set('ambient.d.ts', emitAmbient(documents));
+  files.set('schema.graphql', emitSchemaFile(schema));
+  files.set('manifest.json', emitManifest(documents, schema, config));
+  return files;
+}

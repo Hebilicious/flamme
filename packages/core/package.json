@@ -11,12 +11,22 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./sfc": {
+      "types": "./dist/sfc.d.ts",
+      "import": "./dist/sfc.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
+    "@babel/parser": "7.29.8",
+    "@houdini-vue/runtime": "workspace:*",
+    "@vue/compiler-sfc": "3.5.42",
     "graphql": "16.14.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.2"
   }
 }
