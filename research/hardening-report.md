@@ -167,8 +167,17 @@ case09: [PASS] message no longer suggests declaring a declared name
 case08: C now reports the inline body beside src with HV1011 (F10)
 ```
 
-E2 (cold-tree concurrency): the shared `.tmp` is gone, so four processes racing on a deleted
-`.houdini-vue` no longer produce `ENOENT` on `rename`; the temp name is `${abs}.${pid}-${n}.tmp`.
+E2 (cold-tree concurrency, `conc.mjs`): `.houdini-vue` deleted before each round, four Node processes
+on the same tree, three rounds:
+
+```
+cold round 1: failures=0 [] tmp-leftovers=[]
+cold round 2: failures=0 [] tmp-leftovers=[]
+cold round 3: failures=0 [] tmp-leftovers=[]
+```
+
+(the pre-fix report was `failures=1 ["ENOENT: … rename '…/F0.ts.tmp' …"]` in round 1 and `failures=2` in
+round 3; the shared `${absolute}.tmp` is now `${absolute}.${pid}-${n}.tmp`).
 
 ## 4. Mutation evidence (each new test kills its fix)
 

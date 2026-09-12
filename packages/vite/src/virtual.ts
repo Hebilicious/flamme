@@ -39,6 +39,28 @@ export function srcBlockRequestId(target: string, index: number): string {
   return `${blockRequestId(target, index)}${SRC_SUFFIX}=true`;
 }
 
+/**
+ * The `.vue` file behind Vize's compiled-module id, or `undefined` for any other
+ * id (`research/vize.md` §D/§E.2: `<abs>.vue.ts?vue&vize`, the module id the
+ * Vize Vite plugin serves a compiled SFC under). The whole secondary strategy
+ * keys off this one shape and nothing else about Vize, so a Vize that serves the
+ * SFC under its own path, or no Vize at all, leaves this `undefined`.
+ *
+ * The `?vue&vize` query is matched as parameters, so an extra flag on the same
+ * request still resolves; a plain `Foo.vue.ts` module never carries it.
+ */
+export function vizeCompiledFile(id: string): string | undefined {
+  const { file, query } = splitId(id);
+  if (query === undefined || !file.endsWith('.vue.ts')) {
+    return undefined;
+  }
+  const params = new URLSearchParams(query);
+  if (!params.has('vue') || !params.has('vize')) {
+    return undefined;
+  }
+  return file.slice(0, -'.ts'.length);
+}
+
 /** One parsed `?vue&type=gql` sub-request. */
 export interface BlockRequest {
   /** The SFC, or the `src` target for a `src` request. */

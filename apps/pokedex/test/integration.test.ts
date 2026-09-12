@@ -119,12 +119,19 @@ function fixtureTransport(mutationDelayMs = 0): FixtureTransport {
 }
 
 /** Mounts the app and waits for the first species to render (the fixture delays it by 500 ms). */
-async function open(path: string, options: { mutationDelayMs?: number } = {}): Promise<{
+async function open(
+  path: string,
+  options: { mutationDelayMs?: number; loaders?: boolean } = {},
+): Promise<{
   readonly app: MountedApp;
   readonly fixture: FixtureTransport;
 }> {
   const fixture = fixtureTransport(options.mutationDelayMs ?? 0);
-  const app = await mountApp({ transport: fixture.transport, path });
+  const app = await mountApp({
+    transport: fixture.transport,
+    path,
+    ...(options.loaders === undefined ? {} : { loaders: options.loaders }),
+  });
   return { app, fixture };
 }
 
@@ -330,7 +337,11 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
 
 describe('behaviour 6: shimmers while a read is pending', () => {
   it('renders placeholders instead of a blank panel before the species arrives', async () => {
-    const { app } = await open('/1');
+    // The route's `Info` loader (REQ-4.1) makes navigation wait for the request, so the page mounts
+    // with data and this first paint is the loading state only when the read is the component's own
+    // (`loaders: false` skips the plugin alone). That is still a real in-app state: the loader writes
+    // nothing when it fails, and the page's own read then shimmers before the error view.
+    const { app } = await open('/1', { loaders: false });
     // the fixture delays `species` by 500 ms, so the first paint is the loading state
     expect(app.wrapper.findAll('[data-testid="shimmer"]').length).toBeGreaterThan(0);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);

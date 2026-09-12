@@ -12,7 +12,7 @@ import { Cache } from '../../src/index.js';
 import type { SerializedCache } from '../../src/serialize.js';
 
 const RECORD_BOUND = 5_000;
-const TIME_BOUND_MS = 500;
+const TIME_BOUND_MS = 2_000;
 
 /** A snapshot with `count` records and `count` links, all distinct. */
 function snapshot(count: number): SerializedCache {

@@ -17,20 +17,21 @@ package is the only place that imports `vue-router/experimental`.
 ## Install the plugin
 
 `DataLoaderPlugin` must be registered on the app before the router is installed; the plugin
-registers the navigation guards that collect and run the loaders.
+registers the navigation guards that collect and run the loaders. Pass the error types the app
+renders itself as `errors`, so a failed query does not cancel the navigation (see
+[Errors and redirects](#errors-and-redirects)).
 
 ```ts
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
-import { DataLoaderPlugin } from '@houdini-vue/router'
+import { DataLoaderPlugin, QueryLoaderError } from '@houdini-vue/router'
 import { App } from './App'
 import { routes } from './routes'
-import { client } from './client'
 
 const app = createApp(App)
 const router = createRouter({ history: createWebHistory(), routes })
 
-app.use(DataLoaderPlugin, { router })
+app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] })
 app.use(router)
 app.mount('#app')
 ```
@@ -57,21 +58,44 @@ export const useInfo = queryLoader({
 })
 ```
 
-Export the loader from the page module (or list it in `meta.loaders`) so the navigation guard
-discovers it.
+Export the loader from the page module, or list it in the route record's `meta.loaders`, so the
+navigation guard discovers it (`meta.loaders` is what the Pokédex app uses, because its route
+component is imported statically).
+
+```ts
+// src/router.ts
+import { queryLoader } from '@houdini-vue/router'
+import { createRouter, createWebHistory } from 'vue-router'
+import { Info } from '$houdini-vue'
+import { client } from './client'
+import SpeciesPage from './pages/SpeciesPage.vue'
+
+const info = queryLoader({
+  client,
+  artifact: Info,
+  variables: (route) => ({ id: Number(route.params.id ?? 1) }),
+})
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [{ path: '/:id?', component: SpeciesPage, meta: { loaders: [info] } }],
+})
+```
 
 ```vue
-<!-- src/routes/[id]/+page.vue -->
+<!-- src/pages/SpeciesPage.vue -->
 <script setup lang="ts">
 import { useQuery } from '@houdini-vue/vue'
 import { Info } from '$houdini-vue'
-import { useInfo } from './+page'
 
-// The loader already seeded the cache during navigation; this is a cache hit, not a request.
+// The loader's request marked the shared store started during navigation, so this read renders that
+// request and issues none of its own.
 const { data } = useQuery(Info, () => ({ id: 1 }))
-const { data: routeData, isLoading, error, reload } = useInfo()
 </script>
 ```
+
+Reading the loader's own `error` is what makes a failed read visible: because the loader's request is
+the store's first send, `useQuery` never issues a second one to discover the failure.
 
 ## Prefetch outside a route
 
@@ -90,10 +114,27 @@ await prefetch(client, Info, { id: 25 }, { policy: 'NetworkOnly' })
 
 ## Errors and redirects
 
-A query that fails with a GraphQL or transport error throws `QueryLoaderError`, which carries the
-`errors` list and the original `cause`. vue-router puts it on the loader's `error` ref and reports it
-through `router.onError`; there is no `onDataLoaderError` in the published API. An aborted navigation
-rethrows the signal's own reason unchanged so the loader machinery swallows it.
+A query that fails with a transport error, or that settles with any non-`CacheOnly`-miss error,
+throws `QueryLoaderError`, which carries the `errors` list and the original `cause`. A `partial`
+artifact accepts errors next to the data it resolved, so only a non-partial artifact turns a partial
+answer into a failure. vue-router puts the error on the loader's `error` ref and reports it through
+`router.onError`; there is no `onDataLoaderError` in the published API. An aborted navigation rethrows
+the signal's own reason unchanged so the loader machinery swallows it.
+
+By default a thrown loader error also cancels the navigation. An app that renders failures itself (a
+missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:
+
+```ts
+import { DataLoaderPlugin, QueryLoaderError } from '@houdini-vue/router'
+
+app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] })
+```
+
+The loader opts into that list with `errors: true` (the adapter's own `defineBasicLoader` call), which
+is what vue-router requires before it consults the plugin-level list; without the list, the navigation
+still fails exactly as it did before. The failure stays on the loader's `error` ref, so the page can
+render it: a loader's request is the store's first send, and the page's `useQuery` will not send a
+second one to discover the failure itself.
 
 ```ts
 import { QueryLoaderError, reroute } from '@houdini-vue/router'

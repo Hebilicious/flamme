@@ -106,9 +106,13 @@ is none, and `cause` is passed to `Error`.
 
 `VizeSeamError` is exported from `@houdini-vue/vite` and carries `code = 'HV2004'`, an optional `hint` and
 a `format()` method. It is thrown when a document surface cannot be served: an unanalyzable SFC, a
-`<gql>` block index that does not exist, a `src` target outside the project, or a `<gql>` block that
-neither the primary rewrite nor the secondary `.vue.ts?vue&vize` append served. In a build,
-`buildEnd` turns the last case into a loud failure rather than a silently dropped block. See
+`<gql>` block index that does not exist, a `src` target outside the project, a `<gql>` block with no
+compiled artifact, or a `graphql()` document still uncompiled in the module Vize's compiler produced.
+The last two are the fail-loudly seams: under `vize()` the transform receives
+`<abs>.vue.ts?vue&vize` rather than the SFC, and both a surviving tag and an unserved block would
+otherwise reach the browser as the runtime's `graphql() must be compiled away` throw and an empty
+`#app`. In a build, `buildEnd` additionally reports any `.vue` file with a `<gql>` block that neither
+the primary rewrite nor the secondary compiled-module rewrite served. See
 [getting-started.md](getting-started.md).
 
 ## Compiler error classes

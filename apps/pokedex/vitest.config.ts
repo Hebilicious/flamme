@@ -38,6 +38,7 @@ export default defineConfig({
     alias: {
       // Tests run against sources, so no build is required first.
       '@houdini-vue/core': fromHere('../../packages/core/src/index.ts'),
+      '@houdini-vue/router': fromHere('../../packages/router/src/index.ts'),
       '@houdini-vue/runtime': fromHere('../../packages/runtime/src/index.ts'),
       '@houdini-vue/vue': fromHere('../../packages/vue/src/index.ts'),
       '@houdini-vue/vite': fromHere('../../packages/vite/src/index.ts'),

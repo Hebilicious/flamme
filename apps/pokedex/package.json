@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@houdini-vue/core": "workspace:*",
+    "@houdini-vue/router": "workspace:*",
     "@houdini-vue/runtime": "workspace:*",
     "@houdini-vue/vue": "workspace:*",
     "graphql": "16.14.2",

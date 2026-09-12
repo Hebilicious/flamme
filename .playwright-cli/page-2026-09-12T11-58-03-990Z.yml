@@ -1,0 +1,19 @@
+- main [ref=f1e3]:
+  - heading "Pokédex" [level=1] [ref=f1e4]
+  - paragraph [ref=f1e6]: No Favorites Selected
+  - generic [ref=f1e7]:
+    - generic [ref=f1e8]:
+      - button [disabled] [ref=f1e9] [cursor=pointer]
+      - text: "-"
+      - generic [ref=f1e16]:
+        - generic [ref=f1e17]: "1"
+        - generic [ref=f1e20]: "2"
+        - generic [ref=f1e23]: "3"
+    - generic [ref=f1e26]:
+      - generic [ref=f1e27]:
+        - button "previous move" [disabled] [ref=f1e28]: ↑
+        - button "next move" [disabled] [ref=f1e29]: ↓
+      - navigation [ref=f1e31]:
+        - generic: previous
+        - link "next" [ref=f1e32] [cursor=pointer]:
+          - /url: /2

@@ -393,6 +393,7 @@ The Vite plugin, the codegen integration and the analysis seams.
 | `parseBlockVirtualId` | function | `export function parseBlockVirtualId(id: string): BlockVirtualId \| undefined` | virtual.ts |
 | `parseBlockRequest` | function | `export function parseBlockRequest(id: string): BlockRequest \| undefined` | virtual.ts |
 | `splitId` | function | `export function splitId(id: string): { readonly file: string; readonly query: string \| undefined }` | virtual.ts |
+| `vizeCompiledFile` | function | `export function vizeCompiledFile(id: string): string \| undefined` (the `.vue` behind Vize's `<abs>.vue.ts?vue&vize` module id) | virtual.ts |
 | `BlockRequest` | interface | `{ readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean }` | virtual.ts |
 | `BlockVirtualId` | interface | `{ readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean }` | virtual.ts |
 | `VIZE_NATIVE_SPECIFIER` | const | `export const VIZE_NATIVE_SPECIFIER = '@vizejs/native'` | analyzer.ts |

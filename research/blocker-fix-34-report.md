@@ -187,7 +187,20 @@ $ moon run :lint :typecheck :test :build
   × Task vite:lint failed to run.   × Task core:lint failed to run.
 ```
 
-Both repo-wide failures are other agents' in-flight files, not this scope:
+The repo-wide `:test` run is fully green across every package:
+
+```
+$ moon run :test
+    runtime:test |  Test Files  33 passed (33)   Tests  393 passed (393)
+        vue:test |  Test Files  15 passed (15)   Tests   87 passed (87)
+      vite:test |  Test Files  13 passed (13)   Tests  148 passed (148)
+       cli:test |  Test Files  15 passed (15)   Tests   93 passed (93)
+    router:test |  Test Files   6 passed  (6)   Tests   44 passed (44)
+     pokedex:test | Test Files  9 passed  (9)   Tests  107 passed (107)
+      core:test |  Test Files  21 passed (21)   Tests  198 passed (198)
+```
+
+The two lint failures in the same repo-wide run are other agents' in-flight files, not this scope:
 
 ```
 vite:lint  x typescript(no-unsafe-type-assertion)  packages/vite/test/vize.test.ts:445,482

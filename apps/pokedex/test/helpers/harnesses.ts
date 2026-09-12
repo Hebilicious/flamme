@@ -57,7 +57,12 @@ export const FavoritePreviewHarness = defineComponent({
   name: 'FavoritePreviewHarness',
   setup() {
     const { data } = useQuery(Favorites);
-    const favorite = computed(() => data.value?.favorites[0] ?? null);
+    // A bare list loading frame is a `LoadingType`, not an array, so the harness narrows like the
+    // component does before indexing the list.
+    const favorite = computed(() => {
+      const list = data.value?.favorites;
+      return Array.isArray(list) ? (list[0] ?? null) : null;
+    });
     return () =>
       favorite.value === null
         ? h('div', { 'data-testid': 'no-favorite' })

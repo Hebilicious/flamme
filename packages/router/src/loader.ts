@@ -17,7 +17,7 @@ import {
   DataLoaderPlugin,
   defineBasicLoader,
   reroute,
-  type UseDataLoaderBasic_DefinedData,
+  type UseDataLoaderBasic_LaxData,
 } from 'vue-router/experimental';
 
 import {
@@ -48,8 +48,11 @@ export { DataLoaderPlugin, reroute };
  * The basic loader `queryLoader` returns: `.data`, `.isLoading`, `.error` and `.reload()`.
  *
  * `TData` is `null` before the cache holds the document, mirroring `QueryResult.data` (§11.2).
+ * `data` is `undefined` as well as `null` because the loader opts into `errors: true`: with an
+ * expected-error list configured, a failed load commits no data at all, and vue-router types the
+ * loader's result as the lax (`Data | undefined`) shape for exactly that reason.
  */
-export type QueryLoader<TData> = UseDataLoaderBasic_DefinedData<TData | null>;
+export type QueryLoader<TData> = UseDataLoaderBasic_LaxData<TData | null>;
 
 /** The options object `queryLoader` takes (a loader has no injection context, so the client is explicit). */
 export interface QueryLoaderOptions<A extends Artifact<'query'>> {
@@ -133,13 +136,12 @@ export function queryLoader<A extends Artifact<'query'>>(
         query,
         requestOptions(variables, options.policy, signal),
       );
-      if (result.data !== null) {
-        view.sync(result.data);
-        return view.value;
-      }
-      const failures = failuresOf(result);
+      const failures = failuresOf(result, query.partial === true);
       if (failures.length > 0) {
         throw new QueryLoaderError(failures);
+      }
+      if (result.data !== null) {
+        view.sync(result.data);
       }
       return view.value;
     } catch (error) {
@@ -155,7 +157,12 @@ export function queryLoader<A extends Artifact<'query'>>(
       }
       throw new QueryLoaderError(errorList(error), { cause: error });
     }
-  });
+    // `errors: true` opts this loader into `DataLoaderPlugin`'s `errors` list. vue-router only
+    // consults that list when the loader's own `options.errors === true`; without the opt-in an
+    // app-level `errors: [QueryLoaderError]` could never keep an expected failure (a missing
+    // species) from cancelling the navigation. With no such list configured, the rejection still
+    // fails the navigation exactly as before.
+  }, { errors: true });
 }
 
 /** A signal that can never abort, so `isAbortError` only inspects the error's own name. */
@@ -219,9 +226,17 @@ function asVariables(value: unknown): Variables {
   return value as Variables;
 }
 
-/** The real errors of a settled result: a `CacheOnly` miss is an expected state, not a failure. */
-function failuresOf<TData>(result: QueryResult<TData>): readonly GraphQLResponseError[] {
-  if (result.data !== null || result.errors === null) {
+/**
+ * The real errors of a settled result: a `CacheOnly` miss is an expected state, not a failure, and a
+ * `partial` artifact accepts errors next to the data it did resolve (§5.2). Any other error is the
+ * query failing, whatever data came back with it, so it reaches the loader's `error` ref; a result
+ * that carries errors and a non-null payload is otherwise indistinguishable from success.
+ */
+function failuresOf<TData>(
+  result: QueryResult<TData>,
+  partial: boolean,
+): readonly GraphQLResponseError[] {
+  if (result.errors === null || partial) {
     return [];
   }
   return result.errors.filter((error) => !isCacheMiss(error));

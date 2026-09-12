@@ -72,7 +72,7 @@ On `CacheSubscriptions`/`pages` internals: `PageCache`, `LocatedConnection`, `NU
 | 1 | Masked read = own visible fields + ` $fragments`; a sibling fragment's fields absent though cached | `read-write.test.ts` → "returns the parent's own visible fields and nothing else", "a sibling fragment's fields are absent even though they are in the cache", "carries the ` $fragments` marker…" |
 | 2 | Field-granular notification; an unrelated record does not wake a key | `invalidation.test.ts` → "a write to `favorite` dirties the document key but not the sibling fragment key", "a change to an unrelated record does not wake a subscription", "only the keys whose fields changed are notified…" |
 | 3 | Structural sharing; untouched subtrees keep identity | `read-write.test.ts` → "reading the same fragment twice without a write returns reference-identical subtrees", "a write to one field keeps the identity of untouched subtrees", "rebuilds only the path to a changed leaf, reusing nested identities", "an append produces a new array identity…" |
-| 4 | Layers: visible to reads, resolve on success, LIFO rollback, byte-identical snapshot | `layers.test.ts` → "writes inside a layer are visible…", "resolving a layer merges it down…", "rolling a layer back leaves the cache byte-identical to before (assert on a snapshot)", "two concurrent layers roll back LIFO…" |
+| 4 | Layers: visible to reads, resolve on success, LIFO rollback | `layers.test.ts` → "writes inside a layer are visible…", "resolving a layer merges it down…", "rolling a layer back leaves the cache byte-identical to before (assert on a snapshot)", "two concurrent layers roll back LIFO…". **Correction (adversarial review R2): the "byte-identical snapshot" step is vacuous as layer-purity evidence — `serialize()` reads only the base layer, so it cannot observe an optimistic layer at all; the real pins are "layers are dropped at serialize time (§6.10 rule 6)" and the C1 base-only list/page tests.** |
 | 5 | List operations layer-scoped and snapshot-safe | `layers.test.ts` → "insert/remove/toggle/upsert/delete/modify…", "an optimistic toggle rolls back with its layer", "membership survives a serialize → hydrate round-trip" |
 | 6 | Cached page = no fetch; `SinglePage` replaces | `pagination.test.ts` → "paging to a cursor already in the page cache performs no fetch and returns that page", "SinglePage replaces the current page rather than appending an edge", "a cached page is adopted and back-navigation is a cache hit" |
 | 7 | Serialize/hydrate round-trips both ways; malformed payload → typed error | `serialize.test.ts` → "round-trips records, links, lists and pages in both directions", "the wire form is JSON data only…", the seven `property 7 — hydrate rejects…` tests |
@@ -118,6 +118,8 @@ GREEN ✓ reading the same fragment twice without a write returns reference-iden
 RED  AssertionError: expected false to be true
        ❯ layers.test.ts:104  expect(readFavorite(cache)).toBe(true)      // after clearLayer(layer, {resolve:false})
 GREEN ✓ rolling a layer back leaves the cache byte-identical to before (assert on a snapshot)
+     correction (adversarial review R2): this snapshot assertion is vacuous for layer purity — serialize()
+     reads only the base layer, so it cannot observe an optimistic layer; it is a determinism check only.
 ```
 
 **Property 5 — list operations** (`layers.test.ts`)
@@ -165,7 +167,8 @@ runtime:test | Test Files  15 passed (15) · Tests 265 passed (265) · Type Erro
 runtime:test | All files  | 95.65 | 87.1 | 99.31 | 95.58 |      (stmts/branch/funcs/lines, gate 90/90/90/85)
 runtime:build | tsc --build tsconfig.build.json, exit 0
 ```
-Per-module lines/branches: `lists 100/90.3 · subscriptions 98.6/93.4 · gc 97.8/91.3 · stale 97.1/94.4 ·
+Per-module statements/branches (correction, correctness review §10 claim 2: the first column is
+Statements, not lines): `lists 100/90.3 · subscriptions 98.6/93.4 · gc 97.8/91.3 · stale 97.1/94.4 ·
 write 97.1/86.2 · pages 96.6/90.1 · storage 95.7/83.3 · keys 94.0/84.5 · read 93.7/86.8 ·
 index 92.5/81.1`. No coverage exclusions were added; the uncovered lines are the defensive guards for
 states the storage constructor makes impossible (`topLayer` with no layers, a resolve with a foreign
@@ -229,9 +232,11 @@ the other packages were green in this run; nothing red is attributable to this s
   `capturePage(artifact, variables, pageVariables?)` after a document write so `pages` reaches the
   wire, honour `refetch.mode` for the page policy (SinglePage = `artifact.policy`, Infinite =
   `NetworkOnly` + `applyUpdates`), and call `cache.lists.apply` for `artifact.operations`.
-* The compiler slice should look at two artifact issues found here: §3.3's `Info` marks the
-  user-selected `pageInfo` field `visible: false` (a masked read then drops `hasNextPage`/
-  `hasPreviousPage`, so `extractPageInfo(data, path)` cannot see them), and `FragmentSpec` carries no
+* The compiler slice should look at two artifact issues found here: **correction (adversarial review
+  R1): the first claim was wrong** — a user-selected `pageInfo` is `visible: true` at `4a873c8` (only
+  the compiler-injected `pageInfo` is `false`, and that `visible:false` branch is dead code overridden
+  by the later `visible: true`), so a masked read keeps `hasNextPage`/`hasPreviousPage` and
+  `extractPageInfo(data, path)` does see them; `FragmentSpec` carries no
   selection, which is why the cache needs a fragment registry.
 * ~~`packages/runtime/package.json` still lists `@houdini-vue/core` as a dependency (slice 0's note);~~
   **superseded (correction, hardening pass): commit `f0400dc` has no `dependencies` block in that

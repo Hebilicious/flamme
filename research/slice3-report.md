@@ -1,7 +1,10 @@
 # Slice 3 report — the runtime client (`@houdini-vue/runtime`)
 
 Scope: `packages/runtime/src/**` except `src/cache/**`, all of `packages/runtime/test/**` except
-`test/cache/**`, and `packages/runtime/moon.yml`. Nothing committed. Branch `slice/contracts`.
+`test/cache/**`, and `packages/runtime/moon.yml`. I committed nothing; a concurrent agent's sweep
+commit `ed86838` ("feat(runtime,docs): runtime client, plugins and the documentation set") swept this
+work and this report into git while I was finishing, as `f0400dc` did for slice 2. Branch
+`slice/contracts`.
 
 I recovered the previous agent's implementation (it compiled but its tests did not), fixed the test
 type errors, completed the `@loading` missing-fill read, added the subscription payload channel,

@@ -47,7 +47,10 @@ function createPublicHarness(routes: RouteRecordRaw[]): { app: App; router: Rout
   return { app, router };
 }
 
-function dataOf(app: App, loader: QueryLoader<HelloData>): { readonly value: HelloData | null } {
+function dataOf(
+  app: App,
+  loader: QueryLoader<HelloData>,
+): { readonly value: HelloData | null | undefined } {
   return app.runWithContext(() => loader()).data;
 }
 

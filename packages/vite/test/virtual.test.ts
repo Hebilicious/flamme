@@ -9,6 +9,7 @@ import {
   parseBlockRequest,
   parseBlockVirtualId,
   srcBlockRequestId,
+  vizeCompiledFile,
 } from '../src/index.js';
 
 describe('block module ids', () => {
@@ -92,5 +93,25 @@ describe('block module ids', () => {
     expect(parseBlockVirtualId(MANIFEST_RESOLVED_ID)).toBeUndefined();
     expect(MANIFEST_VIRTUAL_ID).toBe('virtual:houdini-vue/manifest');
     expect(MANIFEST_RESOLVED_ID.startsWith('\0')).toBe(true);
+  });
+});
+
+describe('vizeCompiledFile', () => {
+  it('maps Vize’s compiled-module id back to the SFC', () => {
+    expect(vizeCompiledFile('/app/src/App.vue.ts?vue&vize')).toBe('/app/src/App.vue');
+  });
+
+  it('tolerates an extra query flag on the same Vize request', () => {
+    expect(vizeCompiledFile('/app/src/App.vue.ts?vue&vize&ssr')).toBe('/app/src/App.vue');
+  });
+
+  it('is undefined for every id that is not Vize’s compiled module', () => {
+    // No Vize: the raw SFC id (the primary strategy's input), a plain module that
+    // happens to end in `.vue.ts`, our own virtual ids and the block requests.
+    expect(vizeCompiledFile('/app/src/App.vue')).toBeUndefined();
+    expect(vizeCompiledFile('/app/src/tool.vue.ts')).toBeUndefined();
+    expect(vizeCompiledFile('/app/src/App.vue?vue&type=script')).toBeUndefined();
+    expect(vizeCompiledFile(`\0houdini-vue:block:/app/src/App.vue&index=0`)).toBeUndefined();
+    expect(vizeCompiledFile('/app/src/App.vue?vue&type=gql&index=0')).toBeUndefined();
   });
 });

@@ -26,12 +26,12 @@ const { data, fetching, source } = useQuery(FavoritesQuery);
 const settled = computed(() => source.value !== null);
 
 /**
- * The masked list elements; both the loaded object and a loading frame satisfy the fragment's `$key`.
+ * The list elements; the loaded objects and a loading frame both satisfy the fragment's `$key`.
  *
- * `Array.isArray` is load-bearing: the runtime materializes a document-level `@loading` frame for a
- * list field without `@loading(count:)` as a single placeholder object rather than an array, and
- * `v-for` over that object would render one child per key. The guard keeps the bar on its shimmer
- * until a real array arrives (see the blocker note in `research/slice7-report.md`).
+ * `Array.isArray` is load-bearing and the compiler's types say so: a bare list loading frame is a
+ * `LoadingType`, not an array (`Favorites$result` is the union of the answered shape and
+ * `{ favorites: LoadingType }`), and `v-for` over the frame object would render one child per key.
+ * The guard keeps the bar on its shimmer until a real array arrives.
  */
 const favorites = computed(() => {
   const value = data.value?.favorites;
