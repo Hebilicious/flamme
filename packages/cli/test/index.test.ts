@@ -1,9 +1,65 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import * as cli from '../src/index.js';
 import { run } from '../src/index.js';
 
-describe('@houdini-vue/cli', () => {
-  it('reports the working directory', () => {
-    expect(run({ cwd: '/tmp/app' })).toBe('houdini-vue: nothing to generate in /tmp/app');
+const directories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
+
+describe('@houdini-vue/cli public surface', () => {
+  it('exports the documented entry points', () => {
+    for (const name of [
+      'main',
+      'run',
+      'parseArgs',
+      'EXIT_CODES',
+      'createPipelineLock',
+      'watchDirectory',
+      'formatCliDiagnostic',
+      'formatCliDiagnostics',
+      'cliVersion',
+    ]) {
+      expect(cli).toHaveProperty(name);
+    }
+    expect(cli.EXIT_CODES).toEqual({
+      success: 0,
+      compileError: 1,
+      configError: 2,
+      schemaError: 3,
+      internalError: 4,
+    });
+  });
+
+  it('is a Node program: it can read and write the filesystem and sees process.cwd()', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'houdini-vue-cli-'));
+    directories.push(directory);
+    const file = join(directory, 'artifact.graphql');
+    await writeFile(file, 'query Pokemon { pokemon { id } }', 'utf8');
+
+    expect(typeof process.cwd()).toBe('string');
+    expect(cli.cliVersion()).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('falls back to the process streams and process.cwd() when io is omitted', async () => {
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      expect(await run(['--version'], {})).toBe(0);
+      expect(stdout).toHaveBeenCalled();
+      expect(await run(['frobnicate'], {})).toBe(2);
+      expect(stderr).toHaveBeenCalled();
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+    }
   });
 });

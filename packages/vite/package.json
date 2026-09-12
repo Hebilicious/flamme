@@ -17,13 +17,27 @@
     "dist"
   ],
   "dependencies": {
-    "@houdini-vue/core": "workspace:*"
+    "@houdini-vue/core": "workspace:*",
+    "@houdini-vue/runtime": "workspace:*",
+    "magic-string": "1.3.1"
   },
   "peerDependencies": {
+    "@vue/compiler-sfc": "3.5.42",
+    "@vizejs/native": "0.419.0",
     "vite": "8.3.0"
   },
+  "peerDependenciesMeta": {
+    "@vue/compiler-sfc": {
+      "optional": true
+    },
+    "@vizejs/native": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
     "@types/node": "22.20.2",
+    "@vitejs/plugin-vue": "6.0.8",
     "vite": "8.3.0"
   }
 }

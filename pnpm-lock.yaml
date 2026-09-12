@@ -124,10 +124,28 @@ importers:
       '@houdini-vue/core':
         specifier: workspace:*
         version: link:../core
+      '@houdini-vue/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@vizejs/native':
+        specifier: 0.419.0
+        version: 0.419.0
+      '@vue/compiler-sfc':
+        specifier: 3.5.42
+        version: 3.5.42
+      magic-string:
+        specifier: 1.3.1
+        version: 1.3.1
     devDependencies:
+      '@jridgewell/trace-mapping':
+        specifier: 0.3.31
+        version: 0.3.31
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
+      '@vitejs/plugin-vue':
+        specifier: 6.0.8
+        version: 6.0.8(vite@8.3.0(@types/node@22.20.2))(vue@3.5.42(typescript@5.9.3))
       vite:
         specifier: 8.3.0
         version: 8.3.0(@types/node@22.20.2)
@@ -541,6 +559,62 @@ packages:
 
   '@vitest/spy@5.0.0':
     resolution: {integrity: sha512-uy+luWBAPw9XfthoHi5AkfHUnuPYEESjl0p/r+meoBnU8bxg5GDQ3Ey8MjcJ6sqahkL4PFyrvfMJJBw7LbU06g==}
+
+  '@vizejs/native-darwin-arm64@0.419.0':
+    resolution: {integrity: sha512-cdNgJbPKn6j/sexkQwQDqjNHaau9v6QWwW9l4bbfvaqobORZcXLTo0TWfCJ7CTiXOkhi5IbX3a4CC67WuqzkBg==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@vizejs/native-darwin-x64@0.419.0':
+    resolution: {integrity: sha512-9oHzCGKN1zQ3YRHC/LbpN8g++QjESNrnoZkB9FZPKBLOKyiWXzdyr8P69SPOY3H/o69hnmst3Xg7LzQunRrOjw==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@vizejs/native-linux-arm64-gnu@0.419.0':
+    resolution: {integrity: sha512-+7bqLCMMVw+b6lPeMdl8rbWtq674SRB8PCwWqAmpX8MmLsL4WmeM2LGpHr7zAJLHPulJzn6hQVQLQJa9IlOSKQ==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@vizejs/native-linux-arm64-musl@0.419.0':
+    resolution: {integrity: sha512-o86W+64m/25PAUzoMhbZqgZXhOoTrmbvCAI47WHrADXbcO790GnQwr2TeanXys5OA9L2lFI7j6Ge9zW+tQsDeQ==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@vizejs/native-linux-x64-gnu@0.419.0':
+    resolution: {integrity: sha512-2jYMDZaokt/GvVLXojVngjsX3ARKnhFFeQNOocRoHeJzZqIc0mFQg+LNdvfmGrtdADgI1/iGvHDiZ/VoG2y8ZQ==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@vizejs/native-linux-x64-musl@0.419.0':
+    resolution: {integrity: sha512-v/JJ0QhwYqK2EGwtpdfHYoNcwtqk3US8SfAZ/X47SH12vj4wexdUcHRDMuHrEwTcqiQYCweCJm2mvUqkS8ZdgQ==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@vizejs/native-win32-arm64-msvc@0.419.0':
+    resolution: {integrity: sha512-b7SfLQDpEx+BjGvw+ga6ftCjTBkYaO9OWUBxM8A+J92vxVoOK+HzpgVpfgnQ6BF1dTAuJr5G04OLdcpmkdWFpg==}
+    engines: {node: '>=22'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@vizejs/native-win32-x64-msvc@0.419.0':
+    resolution: {integrity: sha512-voFB2csTbAIkkttwfPCAtFSmxE1cPGBtdBk2jekn/Oj56iWkMXRbloz8NcLB1ymG5l4ncLhFT5BjYDA/g5OgYA==}
+    engines: {node: '>=22'}
+    cpu: [x64]
+    os: [win32]
+
+  '@vizejs/native@0.419.0':
+    resolution: {integrity: sha512-RWOIv1ivKeKSH1yysQxKHndroIk8CiuUMicig4NCMi69HJIQ+8azGJqvKB75mD7wThQGt9y0xCass3Hp5PNc9Q==}
+    engines: {node: '>=22'}
 
   '@volar/language-core@2.4.28':
     resolution: {integrity: sha512-w4qhIJ8ZSitgLAkVay6AbcnC7gP3glYM3fYwKV3srj8m494E3xtrCv6E+bWviiK/8hs6e6t1ij1s2Endql7vzQ==}
@@ -1345,6 +1419,41 @@ snapshots:
       vite: 8.3.0(@types/node@22.20.2)
 
   '@vitest/spy@5.0.0': {}
+
+  '@vizejs/native-darwin-arm64@0.419.0':
+    optional: true
+
+  '@vizejs/native-darwin-x64@0.419.0':
+    optional: true
+
+  '@vizejs/native-linux-arm64-gnu@0.419.0':
+    optional: true
+
+  '@vizejs/native-linux-arm64-musl@0.419.0':
+    optional: true
+
+  '@vizejs/native-linux-x64-gnu@0.419.0':
+    optional: true
+
+  '@vizejs/native-linux-x64-musl@0.419.0':
+    optional: true
+
+  '@vizejs/native-win32-arm64-msvc@0.419.0':
+    optional: true
+
+  '@vizejs/native-win32-x64-msvc@0.419.0':
+    optional: true
+
+  '@vizejs/native@0.419.0':
+    optionalDependencies:
+      '@vizejs/native-darwin-arm64': 0.419.0
+      '@vizejs/native-darwin-x64': 0.419.0
+      '@vizejs/native-linux-arm64-gnu': 0.419.0
+      '@vizejs/native-linux-arm64-musl': 0.419.0
+      '@vizejs/native-linux-x64-gnu': 0.419.0
+      '@vizejs/native-linux-x64-musl': 0.419.0
+      '@vizejs/native-win32-arm64-msvc': 0.419.0
+      '@vizejs/native-win32-x64-msvc': 0.419.0
 
   '@volar/language-core@2.4.28':
     dependencies:
