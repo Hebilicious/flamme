@@ -1,0 +1,50 @@
+# houdini-vue
+
+TypeScript monorepo scaffolding for Houdini bindings for Vue. No GraphQL or
+Houdini logic exists yet: every package exports a trivial placeholder symbol so
+the toolchain, quality gates and build graph can be verified end to end.
+
+## Requirements
+
+Toolchain versions are pinned in `.prototools` and managed by [proto](https://moonrepo.dev/proto):
+
+| Tool | Version   |
+| ---- | --------- |
+| node | `22.23.2` |
+| pnpm | `11.7.0`  |
+| moon | `2.5.4`   |
+
+Node 22 LTS is required, not Node 25: `vitest@5` declares
+`engines.node: ^22.12.0 || ^24.0.0 || >=26.0.0`.
+
+```sh
+proto install   # installs the pinned toolchain
+pnpm install
+```
+
+## Layout
+
+```
+packages/core     compiler, IR and artifacts
+packages/runtime  network layer, normalized cache and stores
+packages/vue      Vue composables
+packages/vite     Vite plugin and codegen integration
+packages/cli      codegen CLI
+apps/pokedex      example Vite + Vue application shell
+```
+
+## Commands
+
+[moon](https://moonrepo.dev) owns every task; root scripts proxy to it.
+
+| Command             | What it runs                                                            |
+| ------------------- | ----------------------------------------------------------------------- |
+| `pnpm build`        | `moon run :build` (`tsc --build` per library, `vite build` for the app) |
+| `pnpm test`         | `moon run :test` (`vitest run --coverage` per project)                  |
+| `pnpm typecheck`    | `moon run :typecheck` plus the root config project                      |
+| `pnpm lint`         | `moon run :lint` (`oxlint --type-aware`)                                |
+| `pnpm format`       | `prettier --write .`                                                    |
+| `pnpm format:check` | `prettier --check .`                                                    |
+| `pnpm check`        | all four gates in one pipeline                                          |
+
+Scope a single project with moon: `moon run core:test`, `moon run pokedex:build`.

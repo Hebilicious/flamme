@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# moon
+.moon/cache/
+.moon/docker/
+
+# tooling
+.vite/
+*.log
+.DS_Store
