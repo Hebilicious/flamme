@@ -52,3 +52,12 @@ apps/pokedex      example Vite + Vue Pokédex app
 | `pnpm check`        | all four gates in one pipeline                                          |
 
 Scope a single project with moon: `moon run core:test`, `moon run pokedex:build`.
+
+## Documentation site
+
+The markdown in `docs/` renders to a static, offline site (`docs/site/dist`, gitignored):
+
+```sh
+pnpm docs:site                 # regenerate docs/site/dist from docs/*.md
+node docs/site/serve.mjs 4178  # serve it at http://127.0.0.1:4178/
+```

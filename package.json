@@ -19,13 +19,15 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "moon run :lint :typecheck :test :build",
-    "graph": "moon query projects"
+    "graph": "moon query projects",
+    "docs:site": "node docs/site/build.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.0.8",
     "@vitest/coverage-v8": "5.0.0",
     "jsdom": "30.0.1",
+    "marked": "18.0.12",
     "oxlint": "1.82.0",
     "oxlint-tsgolint": "7.0.2001",
     "prettier": "3.9.6",
