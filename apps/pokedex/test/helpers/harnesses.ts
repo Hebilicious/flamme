@@ -1,0 +1,126 @@
+/**
+ * Small query-backed harnesses for the fragment-consuming components.
+ *
+ * A fragment component cannot be mounted with a hand-written prop: its prop is the generated `$key`
+ * brand, and only a real masked read carries one. Each harness therefore issues the same document the
+ * app issues and hands the resulting masked object to the component under test, which is exactly the
+ * parent/child handoff the app performs.
+ */
+import { computed, defineComponent, h, type ComputedRef } from 'vue';
+
+import { isLoaded, useQuery } from '@houdini-vue/vue';
+import { Favorites, Info } from '$houdini-vue';
+
+import FavoritePreview from '../../src/components/FavoritePreview.vue';
+import MoveBrowser from '../../src/components/MoveBrowser.vue';
+import MoveDisplay from '../../src/components/MoveDisplay.vue';
+import SpeciesPanel from '../../src/components/SpeciesPanel.vue';
+import SpeciesPreview from '../../src/components/SpeciesPreview.vue';
+import Sprite from '../../src/components/Sprite.vue';
+import type { EvolutionForm, InfoSpecies, MoveEntry } from '../../src/species-types.js';
+
+/** The loaded `Info.species` of a harness's query, or `null` while it is a loading frame. */
+export function useSpecies(getId: () => number): ComputedRef<InfoSpecies | null> {
+  const { data } = useQuery(Info, () => ({ id: getId() }));
+  return computed<InfoSpecies | null>(() => {
+    const value = data.value?.species ?? null;
+    return value !== null && isLoaded(value) ? value : null;
+  });
+}
+
+/** Mounts `Sprite` with the masked species object. */
+export const SpriteHarness = defineComponent({
+  name: 'SpriteHarness',
+  props: { id: { type: Number, required: true } },
+  setup(props) {
+    const species = useSpecies(() => props.id);
+    return () => h(Sprite, { id: 'species-sprite', species: species.value });
+  },
+});
+
+/** Mounts `SpeciesPreview` with the first evolution-chain entry. */
+export const SpeciesPreviewHarness = defineComponent({
+  name: 'SpeciesPreviewHarness',
+  props: { id: { type: Number, required: true } },
+  setup(props) {
+    const species = useSpecies(() => props.id);
+    const form = computed<EvolutionForm | null>(() => species.value?.evolution_chain[0] ?? null);
+    return () =>
+      form.value === null
+        ? h('div', { 'data-testid': 'no-form' })
+        : h(SpeciesPreview, { species: form.value, number: 1 });
+  },
+});
+
+/** Mounts `FavoritePreview` with the first favourites-list entry. */
+export const FavoritePreviewHarness = defineComponent({
+  name: 'FavoritePreviewHarness',
+  setup() {
+    const { data } = useQuery(Favorites);
+    const favorite = computed(() => data.value?.favorites[0] ?? null);
+    return () =>
+      favorite.value === null
+        ? h('div', { 'data-testid': 'no-favorite' })
+        : h(FavoritePreview, { species: favorite.value });
+  },
+});
+
+/** Mounts `MoveDisplay` with the first edge's move node. */
+export const MoveDisplayHarness = defineComponent({
+  name: 'MoveDisplayHarness',
+  setup() {
+    const species = useSpecies(() => 1);
+    const move = computed<MoveEntry | null>(() => species.value?.moves.edges[0]?.node ?? null);
+    return () =>
+      move.value === null
+        ? h('div', { 'data-testid': 'pending-move' })
+        : h(MoveDisplay, { move: move.value });
+  },
+});
+
+/** Mounts `SpeciesPanel` with the query's species; `favoritePending` is injectable. */
+export const SpeciesPanelHarness = defineComponent({
+  name: 'SpeciesPanelHarness',
+  props: {
+    id: { type: Number, required: true },
+    favoritePending: { type: Boolean, default: false },
+  },
+  setup(props) {
+    const species = useSpecies(() => props.id);
+    return () =>
+      h(SpeciesPanel, {
+        species: species.value,
+        loading: species.value === null,
+        favoritePending: props.favoritePending,
+      });
+  },
+});
+
+/** Mounts `MoveBrowser` with the query's species and the handle's pagination flags. */
+export const MoveBrowserHarness = defineComponent({
+  name: 'MoveBrowserHarness',
+  props: { id: { type: Number, required: true } },
+  setup(props) {
+    const handle = useQuery(Info, () => ({ id: props.id }));
+    const species = computed<InfoSpecies | null>(() => {
+      const value = handle.data.value?.species ?? null;
+      return value !== null && isLoaded(value) ? value : null;
+    });
+    return () =>
+      h(MoveBrowser, {
+        id: props.id,
+        species: species.value,
+        loading: species.value === null && handle.fetching.value,
+        hasNextPage: handle.hasNextPage.value,
+        hasPreviousPage: handle.hasPreviousPage.value,
+        loadingNextPage: handle.loadingNextPage.value,
+        loadingPreviousPage: handle.loadingPreviousPage.value,
+        onNext: () => {
+          void handle.loadNextPage();
+        },
+        onPrevious: () => {
+          void handle.loadPreviousPage();
+        },
+      });
+  },
+});

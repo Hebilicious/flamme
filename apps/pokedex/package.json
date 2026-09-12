@@ -3,13 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Example Vite + Vue application shell.",
+  "description": "Houdini's Pokédex example, ported to Vue with @houdini-vue.",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
+    "dev:vize": "vite --config vite.config.vize.ts",
+    "build:vize": "vite build --config vite.config.vize.ts",
     "preview": "vite preview",
     "generate": "node --experimental-strip-types data/generate.ts",
-    "test": "vitest run --config server/vitest.config.ts --coverage",
+    "codegen": "houdini-vue generate",
+    "test": "vitest run --config vitest.config.ts --coverage",
     "typecheck": "vue-tsc -p tsconfig.json && tsc -p server/tsconfig.json"
   },
   "dependencies": {
@@ -17,12 +20,18 @@
     "@houdini-vue/runtime": "workspace:*",
     "@houdini-vue/vue": "workspace:*",
     "graphql": "16.14.2",
-    "vue": "3.5.42"
+    "vue": "3.5.42",
+    "vue-router": "5.3.1"
   },
   "devDependencies": {
+    "@houdini-vue/cli": "workspace:*",
+    "@houdini-vue/vite": "workspace:*",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.0.8",
     "@vitest/coverage-v8": "5.0.0",
+    "@vue/test-utils": "2.5.0",
+    "@vizejs/native": "0.419.0",
+    "@vizejs/vite-plugin": "0.419.0",
     "vite": "8.3.0",
     "vitest": "5.0.0",
     "vue-tsc": "3.3.11"

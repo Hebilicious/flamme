@@ -1,22 +1,29 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-
-import { formatCount } from './counter.js';
-
 /**
- * Scaffolding placeholder shell: the Pokédex UI, the runtime client and the
- * generated artifacts land with the Pokedex slice. It imports only `vue` and its
- * own module so the shell keeps building while the client packages are
- * implemented.
+ * The layout: the favourites bar above the routed page. It owns the `Favorites` query (through
+ * `FavoritesContainer`), so the bar is not unmounted when the page navigates between species
+ * (`src/routes/[[id]]/+layout.tsx` in the example).
  */
-const count = ref(1);
+import { RouterView } from 'vue-router';
+
+import FavoritesContainer from './components/FavoritesContainer.vue';
 </script>
 
 <template>
-  <main>
-    <h1>Pokedex</h1>
-    <p data-testid="count">{{ formatCount(count) }}</p>
-    <button type="button" data-testid="increment" @click="count += 1">catch one more</button>
-    <footer>Placeholder shell: the real Pokédex UI lands in a later slice.</footer>
+  <main class="app">
+    <h1 class="app-title">Pokédex</h1>
+    <FavoritesContainer />
+    <RouterView />
   </main>
 </template>
+
+<style scoped>
+.app {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.app-title {
+  font-size: 2rem;
+}
+</style>
