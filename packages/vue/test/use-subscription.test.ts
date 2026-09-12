@@ -125,6 +125,22 @@ describe('useSubscription', () => {
     expect(transport.closes).toBe(2);
   });
 
+  it('does not report a connection a transport refused synchronously', () => {
+    const client = new FakeClient({
+      subscribe: (_request, handlers) => {
+        handlers.error(new Error('refused'));
+        return () => undefined;
+      },
+    });
+    registerFragments(client.cache);
+    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
+
+    expect(wrapper.vm.handle.connected.value).toBe(false);
+    expect(wrapper.vm.handle.errors.value?.[0]?.message).toBe('refused');
+    wrapper.unmount();
+  });
+
   it('stays disconnected with one warning when the client has no subscribe transport', () => {
     resetWarnings();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

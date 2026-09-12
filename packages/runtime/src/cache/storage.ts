@@ -439,7 +439,7 @@ export class InMemoryStorage {
 }
 
 /** A fresh layer with its own tables; `operations` is the mutable array the audit log appends to. */
-function emptyLayer(id: number, optimistic: boolean): CacheLayer & { readonly operations: ListOperation[] } {
+function emptyLayer(id: number, optimistic: boolean): CacheLayer {
   const operations: ListOperation[] = [];
   return {
     id,

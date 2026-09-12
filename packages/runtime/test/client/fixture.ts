@@ -505,6 +505,7 @@ export function infoPayload(
     hasPreviousPage?: boolean;
     moveName?: string;
     favorite?: boolean;
+    name?: string;
   } = {},
 ): Record<string, unknown> {
   const {
@@ -514,11 +515,13 @@ export function infoPayload(
     hasPreviousPage = false,
     moveName = 'tackle',
     favorite = false,
+    name = 'Bulbasaur',
   } = options;
   return {
     species: cacheSpeciesPayload({
       id,
       favorite,
+      name,
       moves: movesPayload(cursor, { hasNextPage, hasPreviousPage }, moveName),
     }),
   };

@@ -309,25 +309,30 @@ export function cursorHandlers(
     }
     const forward = direction === 'forward';
     const available = forward ? connection.pageInfo.hasNextPage : connection.pageInfo.hasPreviousPage;
+    // A `null` cursor with `hasNextPage: true` still fetches: the runtime keeps asking, and the
+    // *Vue* handle is what reports the arrows as unusable (a stuck arrow must not look live,
+    // `review-slice34-adversarial.md` M7, and the C5 behaviour below stays pinned).
+    const cursor = forward ? connection.pageInfo.endCursor : connection.pageInfo.startCursor;
     if (!available) {
       return;
     }
 
     const pageVariables = pageRequestVariables(variables, {
       first: forward ? pageSize : null,
-      after: forward ? connection.pageInfo.endCursor : null,
+      after: forward ? cursor : null,
       last: forward ? null : pageSize,
-      before: forward ? null : connection.pageInfo.startCursor,
+      before: forward ? null : cursor,
     });
 
     // SinglePage keys every page by its cursor arguments, so an already-seen page is a cache hit:
     // adopting it performs no request at all (§6.8; back/forward navigation is free). Infinite
-    // mode always fetches: its pages merge into one record and its policy is NetworkOnly.
-    if (
-      (refetch?.mode ?? 'SinglePage') === 'SinglePage' &&
-      cache.adoptPage(artifact, variables, { direction, pageVariables })
-    ) {
-      return;
+    // mode always fetches: its pages merge into one record, and `adoptPage` cannot answer "is this
+    // page already here?" for a connection that is rebuilt in place, so asking it would let a
+    // `true` (the snapshot simply moved) suppress the request the next page still needs.
+    if ((refetch?.mode ?? 'SinglePage') === 'SinglePage') {
+      if (cache.adoptPage(artifact, variables, { direction, pageVariables })) {
+        return;
+      }
     }
 
     if (forward) {

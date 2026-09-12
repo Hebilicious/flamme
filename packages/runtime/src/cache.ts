@@ -23,7 +23,13 @@ export interface CacheLayer {
   /** recordId → field → record id(s) */
   readonly links: Map<string, Map<string, string | string[] | null>>;
   readonly deleted: Set<RecordId>;
-  readonly operations: readonly ListOperation[];
+  /**
+   * Every `@list` operation this layer recorded, in application order. Mutable on purpose: the
+   * runtime appends through `storage.recordOperation`, so a holder (a plugin, `serialize`) sees the
+   * layer's real log rather than a copy frozen at the moment it was read
+   * (`review-slice34-adversarial.md` M10).
+   */
+  readonly operations: ListOperation[];
 }
 
 export interface StorageSnapshot {

@@ -188,6 +188,14 @@ export class Client {
       if (options.signal?.aborted === true) {
         throw abortReasonOf(options.signal);
       }
+      if (isClientDisposed(this)) {
+        // a disposed client aborted this request: resolving would hand the caller a loading frame
+        // it cannot tell apart from data (`review-slice34-adversarial.md` M6)
+        throw new ClientDisposedError(
+          'The client was disposed while this query was in flight (HV4006).',
+          { hint: 'keep one client per app (or per SSR request) alive for the whole request' },
+        );
+      }
       return result;
     } finally {
       lifecycle.dispose();
@@ -425,8 +433,6 @@ export interface MutationOptions {
   readonly variables: Variables;
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>;
-  /** Streamed into the layer when the response arrives with `hasNext`. */
-  readonly stream?: boolean;
 }
 
 /* ------------------------------------------------------------------- the client's own state */

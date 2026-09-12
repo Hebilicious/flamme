@@ -44,6 +44,7 @@ export function subscriptionPlugin(): ClientPlugin {
 
       const close = subscribe(request, {
         next: (response) => {
+          reportOpened(state);
           if (response.data !== undefined && response.data !== null) {
             ctx.client.cache.write({
               selection: ctx.artifact.selection,
@@ -80,7 +81,12 @@ export function subscriptionPlugin(): ClientPlugin {
         },
       });
       state.closeSubscription = close;
-      state.onSubscriptionOpen?.();
+      // `open` means "the transport accepted this subscription", which is the moment
+      // `config.subscribe` returned a closer. A transport that failed synchronously already fired
+      // `close`, so it must not open retroactively (`review-slice34-adversarial.md` M14).
+      if (!state.subscriptionClosed) {
+        reportOpened(state);
+      }
     },
     cleanup: (ctx: RequestContext) => {
       const state = requestStateOf(ctx);
@@ -90,6 +96,15 @@ export function subscriptionPlugin(): ClientPlugin {
       reportClosed(state);
     },
   };
+}
+
+/** Fires the `Client.subscribe` open hook exactly once per request, on the first payload. */
+function reportOpened(state: { onSubscriptionOpen: (() => void) | undefined; subscriptionOpened: boolean }): void {
+  if (state.subscriptionOpened) {
+    return;
+  }
+  state.subscriptionOpened = true;
+  state.onSubscriptionOpen?.();
 }
 
 /** Fires the `Client.subscribe` close hook exactly once per request. */

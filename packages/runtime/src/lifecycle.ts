@@ -23,6 +23,7 @@ import {
   type InFlightRequest,
   type RequestRegistry,
 } from './requests.js';
+import { isLoadingFrame } from './loading.js';
 import { ROOT_RECORD, readDocument, reportPartial } from './reader.js';
 import { marshalInputs } from './variables.js';
 import { isClientDisposed } from './client.js';
@@ -248,9 +249,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     cleanupPlugins(this.#plugins, this.#context);
     this.#context = null;
     this.#listeners.clear();
-    if (this.#result.fetching) {
-      // teardown is not a state change a component should render, so this never notifies
-      this.#result = freezeResult({ ...this.#result, fetching: false });
+    if (this.#result.fetching || isLoadingFrame(this.#result.data)) {
+      // teardown is not a state change a component should render, so this never notifies. A
+      // loading frame is cleared with the request that would have filled it: a torn-down store must
+      // not claim data is still coming (`review-slice34-adversarial.md` M6).
+      this.#result = freezeResult({
+        ...this.#result,
+        fetching: false,
+        ...(isLoadingFrame(this.#result.data) ? { data: null } : {}),
+      });
     }
   }
 

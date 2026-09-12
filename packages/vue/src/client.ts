@@ -11,10 +11,12 @@ import {
   hasInjectionContext,
   inject,
   markRaw,
+  toRaw,
   type App,
   type EffectScope,
   type InjectionKey,
 } from 'vue';
+import { createClient } from '@houdini-vue/runtime';
 import type {
   Cache,
   CachePolicy,
@@ -26,8 +28,18 @@ import type {
   TransportFn,
 } from '@houdini-vue/runtime';
 
+import { warnOnce } from './dev.js';
+
 /** Injection key for the per-app (per-request on the server) client. */
 export const HOUDINI_KEY: InjectionKey<Client> = Symbol.for('houdini-vue');
+
+/**
+ * How many apps each client has been installed into, so a module-scope client reused across SSR
+ * requests is reported. One client per app (per request on the server) is the whole lifecycle
+ * contract (§8.1, D6); a shared one leaks the first request's records into the next request's
+ * `serialize()` with no other symptom (`review-slice34-adversarial.md` M15).
+ */
+const installations = new WeakMap<Client, number>();
 
 /**
  * The configuration `createHoudini` accepts: either a client that already exists, or the factory and
@@ -37,8 +49,9 @@ export interface HoudiniOptions {
   /** A client this app takes ownership of. Mutually exclusive with {@link HoudiniOptions.createClient}. */
   readonly client?: Client;
   /**
-   * Builds the client inside the detached scope. Pass `createClient` from `@houdini-vue/runtime`
-   * once that package exports it as a value; until then a test or an app can pass any factory.
+   * Builds the client inside the detached scope. Defaults to `createClient` from
+   * `@houdini-vue/runtime`, so `createHoudini({ fetch })` is the whole §8.1 entry point; pass a
+   * factory only to substitute a different client implementation.
    */
   readonly createClient?: (config: ClientConfig) => Client;
   /** Transport, forwarded to {@link HoudiniOptions.createClient}. */
@@ -82,6 +95,7 @@ export interface HoudiniVueOptions {
 /** Installs an existing client: `app.use(HoudiniVue, { client })`. */
 export const HoudiniVue: { install(app: App, options: HoudiniVueOptions): void } = {
   install(app: App, options: HoudiniVueOptions): void {
+    reportServerReuse(options.client);
     installClient(app, options.client);
   },
 };
@@ -122,26 +136,43 @@ function clientConfigOf(options: HoudiniOptions, fetch: TransportFn): ClientConf
  * Creates the per-app container: a detached scope, the client inside it, hydration before mount, and
  * one idempotent `dispose()`.
  */
+/** Reports a client that a second app installed on the server, once per client. */
+function reportServerReuse(client: Client): void {
+  if (typeof window !== 'undefined') {
+    return;
+  }
+  const count = (installations.get(client) ?? 0) + 1;
+  installations.set(client, count);
+  if (count > 1) {
+    warnOnce(
+      'shared-server-client',
+      'The same houdini client was installed into a second app on the server. Create one client per ' +
+        'SSR request (createHoudini({ fetch, … }) inside the request), or the previous request\'s ' +
+        'records leak into this request\'s serialize() payload (HV4008, §8.11).',
+    );
+  }
+}
+
 export function createHoudini(options: HoudiniOptions): HoudiniApp {
   const scope = effectScope(true);
-  const build = options.createClient;
+  const build = options.createClient ?? createClient;
   const fetch = options.fetch;
   let created = options.client;
   if (created === undefined) {
-    if (build === undefined) {
-      throw new Error(
-        'createHoudini() needs { client } or { createClient }: @houdini-vue/runtime does not export createClient as a value yet, so this package cannot build one itself',
-      );
-    }
     if (fetch === undefined) {
-      throw new Error('createHoudini() needs { fetch } to build a client through { createClient }');
+      throw new Error(
+        'createHoudini() needs { fetch } (or { client } / { createClient }) to build a client',
+      );
     }
     created = scope.run(() => build(clientConfigOf(options, fetch)));
   }
   if (created === undefined) {
     throw new Error('createHoudini() could not create a client: the detached scope was stopped');
   }
-  const raw = markRaw(created);
+  // `markRaw` keeps the client out of any reactive container the app installs it in; `toRaw`
+  // unwraps a client that a caller already passed through `reactive()`, because marking a proxy
+  // raw does not stop the proxy's invariant checks (`review-slice34-adversarial.md` M5).
+  const raw = markRaw(toRaw(created));
   if (options.hydrate !== undefined) {
     raw.hydrate(options.hydrate);
   }
@@ -160,6 +191,7 @@ export function createHoudini(options: HoudiniOptions): HoudiniApp {
     },
     plugin: {
       install(app: App): void {
+        reportServerReuse(raw);
         installClient(app, raw, () => {
           houdini.dispose();
         });

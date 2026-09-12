@@ -217,7 +217,14 @@ describe('useQuery pagination', () => {
     await nextTick();
     // a page request does not flip the query's own `fetching` flag (§8.3)
     expect(handle.fetching.value).toBe(false);
-    expect(client.sentRequests[1]?.request.variables).toEqual({ id: 1, after: 'c2' });
+    // the forward page request carries all four cursor arguments (§6.8; `refetch.pageSize` is 2)
+    expect(client.sentRequests[1]?.request.variables).toEqual({
+      id: 1,
+      first: 2,
+      after: 'c2',
+      last: null,
+      before: null,
+    });
     expect(wrapper.get('[data-testid="moves"]').attributes('data-loading-next')).toBe('true');
 
     client.resolveNext({ data: movesPagePayload() });
@@ -264,7 +271,14 @@ describe('useQuery pagination', () => {
     const pending = handle.loadPreviousPage();
     expect(handle.loadingPreviousPage.value).toBe(true);
     await nextTick();
-    expect(client.sentRequests[1]?.request.variables).toEqual({ id: 1, before: 'c9' });
+    // the backward page request carries `last`/`before` with `first`/`after` null (§6.8)
+    expect(client.sentRequests[1]?.request.variables).toEqual({
+      id: 1,
+      first: null,
+      after: null,
+      last: 2,
+      before: 'c9',
+    });
     client.resolveNext({ data: movesPagePayload() });
     await pending;
 

@@ -468,3 +468,58 @@ describe('MaskedFieldReadError / FrozenSnapshotError are part of the cache contr
     expect(frozen.recordId).toBe(SPECIES);
   });
 });
+
+describe('the read boundary owns the values it hands out (M8)', () => {
+  it('a caller mutating a selectionless array or object cannot rewrite the cache', () => {
+    const cache = seededCache();
+    const selection = {
+      fields: {
+        evolution_chain: {
+          type: 'Species',
+          modifiers: '[Species!]!',
+          keyRaw: 'evolution_chain',
+          visible: true,
+        },
+      },
+    };
+    const first = read(cache, selection);
+    const chain: unknown = first.data?.['evolution_chain'];
+    expect(Array.isArray(chain)).toBe(true);
+    // the array handed to a component is frozen, so the mutation a real component would attempt
+    // throws instead of silently rewriting the stored value
+    expect(Object.isFrozen(chain)).toBe(true);
+    expect(() => {
+      if (Array.isArray(chain)) {
+        chain.push('Fire');
+      }
+    }).toThrow(TypeError);
+
+    const second = read(cache, selection);
+    expect(second.data?.['evolution_chain']).toHaveLength(2);
+    // structural sharing still works: a read that passes the previous snapshot reuses the
+    // identical value, which is what keeps an unchanged row from re-rendering (§6.5 rule 1)
+    expect(read(cache, selection, SPECIES, { previous: second.data }).data?.['evolution_chain']).toBe(
+      second.data?.['evolution_chain'],
+    );
+  });
+
+  it('a caller mutating a stored inline object cannot rewrite the cache', () => {
+    const cache = seededCache();
+    const selection = {
+      fields: {
+        sprites: {
+          type: 'SpeciesSprites',
+          modifiers: 'SpeciesSprites!',
+          keyRaw: 'sprites',
+          visible: true,
+        },
+      },
+    };
+    const first = read(cache, selection);
+    const sprites: unknown = first.data?.['sprites'];
+    expect(typeof sprites).toBe('object');
+    expect(Object.isFrozen(sprites)).toBe(true);
+    const second = read(cache, selection, SPECIES, { previous: first.data });
+    expect(second.data?.['sprites']).toBe(sprites);
+  });
+});

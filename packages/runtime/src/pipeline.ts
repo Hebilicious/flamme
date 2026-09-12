@@ -96,8 +96,10 @@ export interface RequestState<TData = unknown> {
   readonly commitBackground: (patch: Partial<QueryResult<TData>>) => void;
   /** Re-sends this store with another policy (`kind: 'refetch'` cache messages). */
   readonly resend: (policy: CachePolicy) => void;
-  /** Called when a subscription transport accepts (additive, the `Client.subscribe` payload channel). */
+  /** Called on the first payload of a subscription transport (additive, `Client.subscribe`). */
   readonly onSubscriptionOpen: (() => void) | undefined;
+  /** `true` once the open hook has fired, so it never fires twice for one request (additive). */
+  subscriptionOpened: boolean;
   /** Called once when a subscription transport completes, fails, or is torn down (additive). */
   readonly onSubscriptionClose: (() => void) | undefined;
   /** `true` once the close hook has fired, so it never fires twice for one request (additive). */
@@ -173,6 +175,7 @@ export function createRequestContext<TData>(
     resend: init.resend,
     onSubscriptionOpen: init.onSubscriptionOpen,
     onSubscriptionClose: init.onSubscriptionClose,
+    subscriptionOpened: false,
     subscriptionClosed: false,
   };
 

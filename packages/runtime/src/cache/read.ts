@@ -19,7 +19,7 @@ import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
 import type { FieldRef, ReadContext } from './internal.js';
-import { evaluateKey, isRecord, keyFieldsForType } from './keys.js';
+import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId } from './lists.js';
 
 /** The mutable state of one read; `refs` is the field list the registry indexes. */
@@ -191,7 +191,11 @@ function readField(
     // an inlined embedded value (or a scalar): a plain JSON object, array or primitive
     const value = resolved.value;
     if (spec.selection === undefined) {
-      return { missing: false, value };
+      // A stored array/object is handed out as a frozen copy, never as the cache's own value: a
+      // component that mutates what it was given would otherwise rewrite the cache with no write
+      // and no invalidation (`review-slice34-adversarial.md` M8). Identity is preserved across
+      // reads through `previous`, so structural sharing (§6.5 rule 1) still holds.
+      return { missing: false, value: copyLeaf(value, previous) };
     }
     return { missing: false, value: readInline(state, spec, value, previous) };
   }
@@ -204,8 +208,9 @@ function readField(
     return { missing: false, value: null };
   }
   if (spec.selection === undefined) {
-    // a link to a keyed record read without a sub-selection is a plain reference
-    return { missing: false, value: link };
+    // a link to a keyed record read without a sub-selection is a plain reference; an id *array*
+    // (an inline `[String!]` field) is copied for the same reason as above
+    return { missing: false, value: copyLeaf(link, previous) };
   }
   if (isStringArray(link)) {
     const elements = link.map((target, index) =>
@@ -600,8 +605,7 @@ function reuse(previous: unknown, out: Record<string, unknown>): Record<string, 
 }
 
 /** Reuses the previous array when it has the same shape and every element is identical (§6.5). */
-function reuseArray(previous: unknown, elements: readonly unknown[]): unknown {
-  if (Array.isArray(previous) && previous.length === elements.length) {
+function reuseArray(previous: unknown, elements: readonly unknown[]): unknown {  if (Array.isArray(previous) && previous.length === elements.length) {
     let identical = true;
     for (let index = 0; index < elements.length; index += 1) {
       if (!Object.is(previous[index], elements[index])) {
@@ -662,4 +666,37 @@ function createState(
     partial: false,
     stale: false,
   };
+}
+
+/**
+ * A stored leaf value, copied and frozen when it is an object or an array.
+ *
+ * Scalars pass through. A composite is shared only when the read's `previous` snapshot already
+ * holds an identical one, which is what keeps an unchanged row's identity (and therefore a
+ * component's re-render count) stable across reads while never exposing the cache's own object.
+ */
+function copyLeaf(value: unknown, previous: unknown): unknown {
+  if (Object.is(previous, value)) {
+    return previous;
+  }
+  if (Array.isArray(value)) {
+    return reuseArray(previous, value);
+  }
+  const current = asRecord(value);
+  if (current === null) {
+    // a scalar, a `Pending`, or a value the storage holds as-is: nothing to copy
+    return value;
+  }
+  const previousRecord = asRecord(previous);
+  if (previousRecord !== null) {
+    const keys = Object.keys(current);
+    if (
+      keys.length === Object.keys(previousRecord).length &&
+      keys.every((key) => Object.is(previousRecord[key], current[key]))
+    ) {
+      return previous;
+    }
+  }
+  // a fresh plain record: a caller mutating it can never reach the stored object
+  return freeze({ ...current });
 }

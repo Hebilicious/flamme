@@ -184,9 +184,14 @@ export class Cache {
     return this.stale.getFieldTime(recordId, field);
   }
 
-  /** Deletes a record: every key touching it becomes dirty, because fields disappeared (rule 3). */
+  /**
+   * Deletes a record: every key touching it becomes dirty, because fields disappeared (rule 3).
+   *
+   * With no explicit layer this is a confirmed deletion and lands in the base layer, matching the
+   * writer's rule: only a mutation's optimistic operations belong to `topLayer()`.
+   */
   delete(recordId: RecordId, options: { layer?: CacheLayer } = {}): void {
-    const layer = options.layer ?? this.storage.topLayer();
+    const layer = options.layer ?? this.storage.baseLayer();
     this.storage.deleteRecord(recordId, layer);
     this.lists.remove(recordId, layer);
     this.stale.markRecordStale(recordId);
@@ -444,7 +449,10 @@ export class Cache {
     if (pageId === undefined || !this.storage.hasRecord(pageId)) {
       return false;
     }
-    this.storage.setLink(located.parentId, located.fieldKey, pageId, this.storage.topLayer());
+    // SinglePage repoints the document's connection link at the adopted page's record. An adopted
+    // page is confirmed data, so the repoint belongs to the base layer even while an unrelated
+    // mutation's optimistic layer is open (the writer's rule).
+    this.storage.setLink(located.parentId, located.fieldKey, pageId, this.storage.baseLayer());
 
     const connection = buildConnection(this, artifact, variables);
     if (connection === null) {
