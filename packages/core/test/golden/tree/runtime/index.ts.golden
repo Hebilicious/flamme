@@ -1,0 +1,11 @@
+export * from '@houdini-vue/runtime'
+
+export const COMPILER_VERSION = '0.0.0'
+export const RUNTIME_VERSION = '0.0.0'
+
+/** Key fields per type, as resolved from the schema and the config. */
+export const cacheKeys: Readonly<Record<string, readonly string[]>> = {
+  "Species": ["id"],
+}
+
+export const defaultKeys: readonly string[] = ["id"]

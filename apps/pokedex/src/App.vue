@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import { version } from '@houdini-vue/core';
-import { useStore } from '@houdini-vue/vue';
-import { createStore } from '@houdini-vue/runtime';
 import { ref } from 'vue';
 
 import { formatCount } from './counter.js';
 
+/**
+ * Scaffolding placeholder shell: the Pokédex UI, the runtime client and the
+ * generated artifacts land with the Pokedex slice. It imports only `vue` and its
+ * own module so the shell keeps building while the client packages are
+ * implemented.
+ */
 const count = ref(1);
-const store = useStore(createStore('pokedex'));
 </script>
 
 <template>
   <main>
     <h1>Pokedex</h1>
-    <p>{{ formatCount(count) }}</p>
-    <p>Store: {{ store.name }}</p>
-    <p>Cached keys: {{ store.keys.value.length }}</p>
-    <footer>core v{{ version }}</footer>
+    <p data-testid="count">{{ formatCount(count) }}</p>
+    <button type="button" data-testid="increment" @click="count += 1">catch one more</button>
+    <footer>Placeholder shell: the real Pokédex UI lands in a later slice.</footer>
   </main>
 </template>

@@ -1,21 +1,159 @@
 /**
- * `@houdini-vue/core` — framework-agnostic compiler, IR and artifacts.
- *
- * Scaffolding placeholder: the real compiler pipeline lands here.
+ * `@houdini-vue/core` — the framework-agnostic GraphQL compiler: config, schema,
+ * extraction, validation, IR and the generated tree (`spec/spec.md` §2.1).
  */
 
-/** A single generated artifact (document, fragment, or runtime module). */
-export interface Artifact {
-  /** Stable artifact identifier, used for cache keys and deduplication. */
-  readonly name: string;
-  /** Generated source code. */
-  readonly code: string;
-}
-
-/** Version of the compiler, reported by the CLI and the Vite plugin. */
-export const version: string = '0.0.0';
-
-/** Creates an in-memory artifact. Pure, so it is trivially cacheable. */
-export function createArtifact(name: string, code: string): Artifact {
-  return { name, code };
-}
+export {
+  BUILT_IN_SCALARS,
+  CONFIG_FILE_NAMES,
+  DEFAULT_EXCLUDE,
+  DEFAULT_INCLUDE,
+  DEFAULT_RUNTIME_DIR,
+  ConfigError,
+  defineConfig,
+  findConfigFile,
+  loadConfig,
+  resolveConfig,
+  runtimeDirRelative,
+  type CompilerPlugin,
+  type DiagnosticSink,
+  type EmitContext,
+  type HoudiniVueConfig,
+  type LoadConfigOptions,
+  type ResolvedConfig,
+  type ScalarConfig,
+  type TypeConfig,
+} from './config.js';
+export {
+  CompileError,
+  EmitError,
+  SchemaError,
+  createDiagnostic,
+  formatDiagnostic,
+  formatDiagnostics,
+  hasErrors,
+  sortDiagnostics,
+  type Diagnostic,
+  type DiagnosticSeverity,
+  type RelatedInformation,
+  type SourceLocation,
+} from './diagnostics.js';
+export {
+  buildSchemaIndex,
+  hasDirectiveDefinition,
+  isNullableType,
+  listDepth,
+  loadSchema,
+  mergeDirectiveDefinitions,
+  namedTypeOf,
+  typeRefString,
+  INTROSPECTION_QUERY,
+  SCHEMA_DIRECTIVE_DEFINITIONS,
+  type SchemaIndex,
+  type SchemaIndexOptions,
+  type SchemaSource,
+} from './schema.js';
+export {
+  extractProject,
+  isIncluded,
+  scanCode,
+  unescapeTemplate,
+  walkAst,
+  type DocumentSurface,
+  type ExtractOptions,
+  type ExtractResult,
+  type GqlImport,
+  type RawDocument,
+  type ScanResult,
+} from './extract.js';
+export {
+  analyzeVueSfc,
+  createVueAnalyzer,
+  deriveBlockName,
+  type SfcAnalysis,
+  type SfcAnalyzer,
+  type SfcAnalyzerName,
+  type SfcCustomBlock,
+  type SfcScriptBlock,
+} from './sfc.js';
+export {
+  RESERVED_DIRECTIVES,
+  SUPPORTED_DIRECTIVES,
+  PASS_THROUGH_DIRECTIVES,
+  compilerVersionMajor,
+  directiveArguments,
+  directiveHasArgument,
+  directiveIntArgument,
+  directiveStringArgument,
+  documentWithFragments,
+  findDirective,
+  findFragmentCycle,
+  indexProject,
+  listElementType,
+  listFragmentAction,
+  validateProject,
+  valueNodeToGraphQLValue,
+  type DocumentIndex,
+  type FragmentDefinition,
+  type ListRegistration,
+  type ValidateOptions,
+} from './validate.js';
+export { buildIr, printRaw, transitiveSpreads, type IrDocument } from './ir.js';
+export {
+  COMPILER_VERSION,
+  RUNTIME_VERSION,
+  emitAmbient,
+  emitArtifact,
+  emitEnums,
+  emitIndex,
+  emitInputs,
+  emitManifest,
+  emitRuntimeIndex,
+  emitSchemaFile,
+  emitTree,
+  emitTsconfig,
+} from './emit.js';
+export {
+  compileProject,
+  emitProject,
+  generate,
+  relativePath,
+  type CodegenResult,
+  type CompiledArtifact,
+  type GenerateOptions,
+} from './generate.js';
+export {
+  artifactModulePath,
+  base36,
+  canonicalJson,
+  cloneFragmentName,
+  fnv1a32,
+  isIdentifier,
+} from './naming.js';
+export { hashDocument } from './hash.js';
+export { buildLineIndex, columnAt, lineAt, locationAt, nodeRange, toPosix } from './offsets.js';
+export {
+  expandBraces,
+  globToRegExp,
+  matchesAny,
+  matchesGlob,
+  walkFiles,
+  type DiscoveredFile,
+} from './glob.js';
+export type {
+  Artifact,
+  ArtifactKind,
+  CachePolicy,
+  DirectiveSpec,
+  FieldSpec,
+  FragmentSpec,
+  GraphQLValue,
+  InputObject,
+  ListOperation,
+  ListSpec,
+  LoadingSpec,
+  PaginationSpec,
+  RefetchSpec,
+  SubscriptionSelection,
+} from './contract.js';
+export { COMPILER_VERSION as version } from './emit.js';

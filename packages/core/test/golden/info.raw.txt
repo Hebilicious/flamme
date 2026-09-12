@@ -1,0 +1,65 @@
+query Info($id: Int! = 1) {
+    species(id: $id, delay: 500) {
+        __typename
+        evolution_chain {
+            __typename
+            id
+            ...SpeciesPreview
+        }
+        favorite
+        flavor_text
+        id
+        moves(first: 1, after: null, last: null, before: null) {
+            __typename
+            edges {
+                __typename
+                cursor
+                node {
+                    __typename
+                    ...MoveDisplay
+                }
+            }
+            pageInfo {
+                __typename
+                endCursor
+                hasNextPage
+                hasPreviousPage
+                startCursor
+            }
+        }
+        name
+        pokedexNumber
+        ...SpriteInfo
+    }
+}
+
+fragment MoveDisplay on SpeciesMove {
+    __typename
+    learned_at
+    method
+    move {
+        __typename
+        accuracy
+        name
+        power
+        pp
+        type
+    }
+}
+
+fragment SpeciesPreview on Species {
+    __typename
+    id
+    name
+    pokedexNumber
+    ...SpriteInfo
+}
+
+fragment SpriteInfo on Species {
+    __typename
+    name
+    sprites {
+        __typename
+        front
+    }
+}

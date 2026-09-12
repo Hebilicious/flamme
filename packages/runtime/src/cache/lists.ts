@@ -1,0 +1,220 @@
+/**
+ * The list manager (§6.7).
+ *
+ * A `@list(name:)` field's membership is an ordered id array stored as a link array under the
+ * synthetic record `List:<name>`, keyed by one synthetic field. That choice is what makes every
+ * list operation layer-scoped for free: an optimistic toggle writes the new array into the
+ * mutation's layer, so rolling the layer back restores the previous array without an undo log, and
+ * serialization reads the same table the reads do.
+ */
+import type { ListOperation, ListSpec, RecordId } from '../artifact.js';
+import type { CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
+import { UnknownListError } from '../errors.js';
+import type { FieldRef } from './internal.js';
+import type { InMemoryStorage } from './storage.js';
+
+/** The synthetic record prefix: `List:FavoriteSpecies` (§6.7). */
+const LIST_PREFIX = 'List:';
+
+/** The synthetic field the membership array lives under on `List:<name>`. */
+export const LIST_IDS_FIELD = 'ids';
+
+/** The record id of a named list. */
+export function listRecordId(name: string): RecordId {
+  return `${LIST_PREFIX}${name}`;
+}
+
+/** Callbacks the cache supplies so a list write participates in invalidation and GC. */
+export interface ListManagerOptions {
+  /** `(recordId, field)` pairs whose data changed, for the dirty set (§6.12 rule 5). */
+  readonly onChange?: (refs: readonly FieldRef[]) => void;
+  /** Records removed from the cache entirely, which dirties every key touching them (rule 3). */
+  readonly onRecordsChanged?: (recordIds: readonly RecordId[]) => void;
+}
+
+/** Named ordered id lists with six layer-scoped operations. */
+export class ListManager {
+  readonly #storage: InMemoryStorage;
+  readonly #onChange: ((refs: readonly FieldRef[]) => void) | undefined;
+  readonly #onRecordsChanged: ((recordIds: readonly RecordId[]) => void) | undefined;
+  readonly #lists = new Map<string, ListSpec>();
+
+  constructor(storage: InMemoryStorage, options: ListManagerOptions = {}) {
+    this.#storage = storage;
+    this.#onChange = options.onChange;
+    this.#onRecordsChanged = options.onRecordsChanged;
+  }
+
+  /** Registers a list by name; the first registration's element type wins (HV1012 is a build error). */
+  register(name: string, spec: ListSpec): void {
+    const existing = this.#lists.get(name);
+    if (existing !== undefined && existing.type !== spec.type) {
+      return;
+    }
+    this.#lists.set(name, spec);
+  }
+
+  /** `true` when a list with this name is registered. */
+  has(name: string): boolean {
+    return this.#lists.has(name);
+  }
+
+  /** The registration for a list, or `null`. */
+  spec(name: string): ListSpec | null {
+    return this.#lists.get(name) ?? null;
+  }
+
+  /** The imperative handle for a registered list; an unknown name is HV4003. */
+  list(name: string): ListHandle {
+    const spec = this.#lists.get(name);
+    if (spec === undefined) {
+      throw new UnknownListError(
+        `Unknown list "${name}": no @list(name: "${name}") field has been written or registered.`,
+        name,
+        { hint: `check the @list(name:) spelling, or write the field that declares it first` },
+      );
+    }
+
+    return {
+      name,
+      type: spec.type,
+      connection: spec.connection,
+      insert: (recordId, position, options) => {
+        this.#write(name, insertAt(this.ids(name), recordId, position), layerOf(this.#storage, options));
+      },
+      remove: (recordId, options) => {
+        this.#write(name, this.ids(name).filter((id) => id !== recordId), layerOf(this.#storage, options));
+      },
+      toggle: (recordId, options) => {
+        const ids = this.ids(name);
+        const next = ids.includes(recordId)
+          ? ids.filter((id) => id !== recordId)
+          : [...ids, recordId];
+        this.#write(name, next, layerOf(this.#storage, options));
+      },
+      upsert: (recordId, position, options) => {
+        const ids = this.ids(name);
+        this.#write(
+          name,
+          ids.includes(recordId) ? ids : insertAt(ids, recordId, position),
+          layerOf(this.#storage, options),
+        );
+      },
+      delete: (recordId, options) => {
+        const layer = layerOf(this.#storage, options);
+        this.#write(name, this.ids(name).filter((id) => id !== recordId), layer);
+        this.#storage.deleteRecord(recordId, layer);
+        this.#onRecordsChanged?.([recordId, listRecordId(name)]);
+      },
+      modify: (recordId, fields, options) => {
+        const layer = layerOf(this.#storage, options);
+        const refs: FieldRef[] = [];
+        for (const [field, value] of Object.entries(fields)) {
+          this.#storage.set(recordId, field, value, layer);
+          refs.push([recordId, field]);
+        }
+        this.#onChange?.(refs);
+      },
+      ids: () => this.ids(name),
+    };
+  }
+
+  /** The current membership, resolved through the layer stack. */
+  ids(name: string): readonly RecordId[] {
+    const stored = this.#storage.getLink(listRecordId(name), LIST_IDS_FIELD);
+    return Array.isArray(stored) ? stored : [];
+  }
+
+  /** Seeds membership from a written payload (the writer calls this for a `@list` field). */
+  seed(name: string, ids: readonly RecordId[], layer: CacheLayer): void {
+    this.#write(name, ids, layer);
+  }
+
+  /** A frozen summary of a list, or `null` when it is not registered. */
+  snapshot(name: string, mask?: boolean): ListSnapshot | null {
+    // `mask` is reserved: a snapshot carries membership ids and no field values, so there is
+    // nothing in it for the masking rule to hide (§6.7).
+    void mask;
+    const spec = this.#lists.get(name);
+    if (spec === undefined) {
+      return null;
+    }
+    return {
+      name,
+      type: spec.type,
+      connection: spec.connection,
+      ids: [...this.ids(name)],
+    };
+  }
+
+  /**
+   * Applies one operation recorded in a mutation payload's `artifact.operations` (§6.4). `modify`
+   * carries its fields in the payload rather than in the operation, so it is only reachable through
+   * `ListHandle.modify`; an unknown action is ignored.
+   */
+  apply(operation: ListOperation, target: RecordId, layer: CacheLayer): void {
+    this.#storage.recordOperation(layer, operation);
+    const handle = this.list(operation.list);
+    const position = operation.position ?? 'last';
+    switch (operation.action) {
+      case 'insert':
+        handle.insert(target, position, { layer });
+        return;
+      case 'upsert':
+        handle.upsert(target, position, { layer });
+        return;
+      case 'remove':
+        handle.remove(target, { layer });
+        return;
+      case 'toggle':
+        handle.toggle(target, { layer });
+        return;
+      case 'delete':
+        handle.delete(target, { layer });
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** Removes a record from every registered list (called when a record is evicted or deleted). */
+  remove(recordId: RecordId, layer: CacheLayer): void {
+    const refs: FieldRef[] = [];
+    for (const name of this.#lists.keys()) {
+      const ids = this.ids(name);
+      if (!ids.includes(recordId)) {
+        continue;
+      }
+      this.#write(name, ids.filter((id) => id !== recordId), layer);
+      refs.push([listRecordId(name), LIST_IDS_FIELD]);
+    }
+    this.#onChange?.(refs);
+  }
+
+  /** Every registered list name, in canonical order. */
+  get names(): readonly string[] {
+    return [...this.#lists.keys()].toSorted();
+  }
+
+  /** Drops every registration and every membership array. */
+  clear(): void {
+    this.#lists.clear();
+  }
+
+  /** Writes a membership array and reports the synthetic `(record, field)` pair that changed. */
+  #write(name: string, ids: readonly RecordId[], layer: CacheLayer): void {
+    this.#storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...ids], layer);
+    this.#onChange?.([[listRecordId(name), LIST_IDS_FIELD]]);
+  }
+}
+
+/** `options.layer` or the top of the stack (§6.7: every operation takes an optional layer). */
+function layerOf(storage: InMemoryStorage, options?: { layer?: CacheLayer }): CacheLayer {
+  return options?.layer ?? storage.topLayer();
+}
+
+/** Copy-on-write insert: a new array identity, and an already-present id moves to the position. */
+function insertAt(ids: readonly RecordId[], recordId: RecordId, position: 'first' | 'last'): RecordId[] {
+  const without = ids.filter((id) => id !== recordId);
+  return position === 'first' ? [recordId, ...without] : [...without, recordId];
+}

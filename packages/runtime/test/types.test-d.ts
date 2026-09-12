@@ -1,20 +1,657 @@
 import { expectTypeOf, test } from 'vitest';
 
-import type { Artifact } from '@houdini-vue/core';
+import {
+  fragmentKey,
+  isLoaded,
+  isPending,
+  PendingValue,
+  type Artifact,
+  type ArtifactData,
+  type ArtifactInput,
+  type ArtifactKey,
+  type ArtifactKind,
+  type Cache,
+  type CacheConfig,
+  type CacheLayer,
+  type CacheMessage,
+  type CacheSubscriptions,
+  type CachePolicy,
+  type Client,
+  type ClientConfig,
+  type ClientDisposedError,
+  type ClientPlugin,
+  type ConnectionSnapshot,
+  type DataSource,
+  type DefaultQueryLifecycle,
+  type DirectiveSpec,
+  type DisposalStack,
+  type DocumentStore,
+  type DocumentStoreOptions,
+  type FieldSpec,
+  type FragmentKey,
+  type FragmentMarker,
+  type FragmentRef,
+  type FragmentReference,
+  type FragmentSpec,
+  type FrameKey,
+  type FrozenSnapshotError,
+  type GarbageCollector,
+  type GraphQLHttpError,
+  type GraphQLResponseError,
+  type GraphQLValue,
+  type HoudiniRuntimeError,
+  type HoudiniRuntimeErrorOptions,
+  type HttpError,
+  type InMemoryStorage,
+  type InputObject,
+  type ListHandle,
+  type ListManager,
+  type ListOperation,
+  type ListSnapshot,
+  type ListSpec,
+  type LoadedBranchOf,
+  type LoadingSpec,
+  type LoadingType,
+  type MaskedFieldReadError,
+  type MissingFragmentSpreadError,
+  type MissingRecordError,
+  type MutationOptions,
+  type NetworkError,
+  type ObserveOptions,
+  type PageInfo,
+  type PageKey,
+  type PaginationSpec,
+  type PipelineStage,
+  type QueryLifecycle,
+  type QueryLifecycleOptions,
+  type QueryOptions,
+  type QueryResult,
+  type ReadOptions,
+  type ReadResult,
+  type RecordId,
+  type RefetchSpec,
+  type RequestContext,
+  type ResolvedClientConfig,
+  type SendOptions,
+  type SerializedCache,
+  type SerializedPage,
+  type SnapshotVersionMismatchError,
+  type StaleManager,
+  type StorageSnapshot,
+  type SubscribeFn,
+  type SubscriptionSelection,
+  type SubscriptionSpec,
+  type SubscriptionTransportError,
+  type TransportFn,
+  type TransportRequest,
+  type TransportResponse,
+  type UnknownListError,
+  type UnknownPaginationError,
+  type Variables,
+  type WriteOptions,
+  type WriteResult,
+  type computeID,
+  type computeKey,
+  type createClient,
+  type createQueryLifecycle,
+  type cursorHandlers,
+  type evaluateKey,
+  type extractPageInfo,
+  type keyFieldsForType,
+} from '../src/index.js';
 
-import { createStore, seedStore, type RuntimeStore } from '../src/index.js';
+/* -------------------------------------------------------------------------------------------------
+ * 1. The ` $fragments` marker and `FragmentRef` (§3.2, D2, D3)
+ * ----------------------------------------------------------------------------------------------- */
 
-test('createStore returns a RuntimeStore with the store name', () => {
-  expectTypeOf(createStore).parameter(0).toBeString();
-  expectTypeOf(createStore).returns.toEqualTypeOf<RuntimeStore>();
-  expectTypeOf<RuntimeStore['name']>().toBeString();
+/** §3.4 `SpriteInfo$key`, spelled exactly as the compiler emits it. */
+type SpriteInfoKey = {
+  readonly ' $fragments': { readonly SpriteInfo: FragmentRef };
+  readonly ' $loadingFrame'?: undefined;
+};
+
+test('the marker key is ` $fragments`, with its leading space', () => {
+  // `satisfies` pins the declared literal type; the runtime value is pinned by mask.test.ts.
+  const key: ' $fragments' = fragmentKey;
+  void key;
+  expectTypeOf<keyof SpriteInfoKey>().toEqualTypeOf<' $fragments' | ' $loadingFrame'>();
+  expectTypeOf<SpriteInfoKey[' $fragments']>().toEqualTypeOf<{ readonly SpriteInfo: FragmentRef }>();
+  // the unspaced spelling is a different key, so a hand-written one is not a valid parent
+  expectTypeOf<{ readonly $fragments: { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
+  expectTypeOf<{ readonly ' $fragments ': { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
 });
 
-test('RuntimeStore reads return Artifact or undefined and always an array of keys', () => {
-  expectTypeOf<RuntimeStore['get']>().returns.toEqualTypeOf<Artifact | undefined>();
-  expectTypeOf<RuntimeStore['keys']>().returns.toEqualTypeOf<readonly string[]>();
+test('FragmentMarker is the runtime shape stored under the marker key', () => {
+  expectTypeOf<keyof FragmentMarker>().toEqualTypeOf<'loading' | 'values'>();
+  expectTypeOf<FragmentMarker['loading']>().toEqualTypeOf<boolean>();
+  expectTypeOf<FragmentMarker['values']>().toEqualTypeOf<Readonly<Record<string, FragmentReference>>>();
 });
 
-test('seedStore returns the created Artifact', () => {
-  expectTypeOf(seedStore).returns.toEqualTypeOf<Artifact>();
+test('FragmentRef is the { parent, variables } payload, and both fields are required', () => {
+  expectTypeOf<FragmentRef>().toEqualTypeOf<FragmentReference>();
+  expectTypeOf<keyof FragmentRef>().toEqualTypeOf<'parent' | 'variables'>();
+  expectTypeOf<FragmentRef['parent']>().toEqualTypeOf<RecordId>();
+  expectTypeOf<FragmentRef['parent']>().toBeString();
+  expectTypeOf<FragmentRef['variables']>().toEqualTypeOf<Variables>();
+  expectTypeOf<{ readonly parent: RecordId }>().not.toExtend<FragmentRef>();
+  expectTypeOf<{ readonly variables: Variables }>().not.toExtend<FragmentRef>();
+  expectTypeOf<Record<string, never>>().not.toExtend<FragmentRef>();
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * 2. The loading-frame brand and the two predicates (§8.7, D3)
+ * ----------------------------------------------------------------------------------------------- */
+
+type LoadedSpecies = {
+  readonly id: number;
+  readonly name: string;
+  readonly ' $fragments': { readonly SpriteInfo: FragmentRef };
+  readonly ' $loadingFrame'?: undefined;
+};
+
+type LoadingSpecies = {
+  readonly id: LoadingType;
+  readonly name: LoadingType;
+  readonly ' $fragments': { readonly SpriteInfo: FragmentRef };
+  readonly ' $loadingFrame': true;
+};
+
+type Species = LoadedSpecies | LoadingSpecies;
+
+test('the frame discriminant is `undefined` on the loaded branch and `true` on a frame', () => {
+  expectTypeOf<LoadedSpecies[' $loadingFrame']>().toEqualTypeOf<undefined>();
+  expectTypeOf<LoadingSpecies[' $loadingFrame']>().toEqualTypeOf<true>();
+  expectTypeOf<FrameKey[' $loadingFrame']>().toEqualTypeOf<undefined>();
+  expectTypeOf<LoadedSpecies>().toExtend<FrameKey>();
+  expectTypeOf<LoadingSpecies>().not.toExtend<FrameKey>();
+});
+
+test('LoadedBranchOf removes exactly the frames, and keeps placeholder leaves', () => {
+  expectTypeOf<LoadedBranchOf<Species>>().toEqualTypeOf<LoadedSpecies>();
+  expectTypeOf<LoadedBranchOf<LoadedSpecies>>().toEqualTypeOf<LoadedSpecies>();
+  expectTypeOf<LoadedBranchOf<{ readonly ' $loadingFrame': true }>>().toBeNever();
+  // a leaf union is untouched: `LoadingType` is a placeholder leaf, not a frame
+  expectTypeOf<LoadedBranchOf<number | LoadingType>>().toEqualTypeOf<number | LoadingType>();
+});
+
+test('isPending narrows a leaf field to the placeholder, and the false branch is usable', () => {
+  expectTypeOf<typeof isPending>().returns.toBeBoolean();
+  expectTypeOf<typeof PendingValue>().toEqualTypeOf<LoadingType>();
+
+  const leaf: number | LoadingType = Math.random() > 0.5 ? 1 : PendingValue;
+  if (isPending(leaf)) {
+    expectTypeOf(leaf).toExtend<LoadingType>();
+  } else {
+    expectTypeOf(leaf).toEqualTypeOf<number>();
+  }
+});
+
+test('isLoaded narrows a result or a field union to its loaded branch', () => {
+  const species: Species = Math.random() > 0.5 ? { id: 1, name: 'Bulbasaur', ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } } } : { id: PendingValue, name: PendingValue, ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } }, ' $loadingFrame': true };
+  if (isLoaded(species)) {
+    expectTypeOf(species).toEqualTypeOf<LoadedSpecies>();
+    expectTypeOf(species.name).toEqualTypeOf<string>();
+  } else {
+    expectTypeOf(species).toEqualTypeOf<LoadingSpecies>();
+  }
+});
+
+test('a raw unmasked object is not assignable to a `$key` type (REQ-2.3)', () => {
+  type UnmaskedSpecies = {
+    readonly __typename: 'Species';
+    readonly id: number;
+    readonly name: string;
+    readonly sprites: { readonly __typename: 'SpeciesSprites'; readonly front: string };
+  };
+  type MaskedSpecies = {
+    readonly id: number;
+    readonly name: string;
+    readonly ' $fragments': { readonly SpriteInfo: FragmentRef };
+    readonly ' $loadingFrame'?: undefined;
+  };
+
+  expectTypeOf<UnmaskedSpecies>().not.toExtend<SpriteInfoKey>();
+  expectTypeOf<MaskedSpecies>().toExtend<SpriteInfoKey>();
+  expectTypeOf<Record<string, never>>().not.toExtend<SpriteInfoKey>();
+  expectTypeOf<object>().not.toExtend<SpriteInfoKey>();
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * 3. Cache policies: one union, every surface (§5.5, D5)
+ * ----------------------------------------------------------------------------------------------- */
+
+test('every policy surface uses the one CachePolicy union', () => {
+  expectTypeOf<CachePolicy>().toEqualTypeOf<'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'>();
+  expectTypeOf<NonNullable<ClientConfig['cachePolicy']>>().toEqualTypeOf<CachePolicy>();
+  expectTypeOf<NonNullable<QueryOptions['policy']>>().toEqualTypeOf<CachePolicy>();
+  expectTypeOf<NonNullable<SendOptions['policy']>>().toEqualTypeOf<CachePolicy>();
+  expectTypeOf<NonNullable<ObserveOptions<unknown>['policy']>>().toEqualTypeOf<CachePolicy>();
+  expectTypeOf<NonNullable<Artifact['policy']>>().toEqualTypeOf<CachePolicy>();
+  expectTypeOf<NonNullable<QueryResult['source']>>().toEqualTypeOf<DataSource>();
+  // an arbitrary string is not a policy: the caller cannot smuggle a policy past the type
+  expectTypeOf<string>().not.toExtend<CachePolicy>();
+  expectTypeOf<'cache-or-network'>().not.toExtend<CachePolicy>();
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * 4. The §3.3 worked example: the `Info` artifact literal
+ * ----------------------------------------------------------------------------------------------- */
+
+type InfoResult = {
+  readonly species: {
+    readonly id: number;
+    readonly name: string;
+    readonly ' $fragments': { readonly SpeciesPreview: FragmentRef; readonly SpriteInfo: FragmentRef };
+    readonly ' $loadingFrame'?: undefined;
+  } | null;
+};
+
+type InfoInput = { readonly id?: number };
+
+const infoArtifact = {
+  name: 'Info',
+  kind: 'query',
+  hash: 'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76',
+  raw: `query Info($id: Int! = 1) {
+    species(id: $id, delay: 500) {
+        __typename
+        id
+        name
+        ...SpriteInfo
+    }
+}
+`,
+  rootType: 'Query',
+  stripVariables: [] as Array<string>,
+  selection: {
+    fields: {
+      species: {
+        type: 'Species',
+        modifiers: 'Species',
+        keyRaw: 'species(id: $id, delay: 500)',
+        nullable: true,
+        loading: { kind: 'continue' },
+        visible: true,
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', loading: { kind: 'value' }, visible: true },
+            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', loading: { kind: 'value' }, visible: true },
+            moves: {
+              type: 'SpeciesMoveConnection',
+              modifiers: 'SpeciesMoveConnection!',
+              keyRaw: 'moves(first: 1, after: null, last: null, before: null)',
+              nullable: false,
+              loading: { kind: 'continue' },
+              visible: true,
+              directives: [
+                { name: 'paginate', arguments: { mode: { kind: 'EnumValue', value: 'SinglePage' } } },
+              ],
+              pagination: {
+                path: ['species', 'moves'],
+                method: 'cursor',
+                mode: 'SinglePage',
+                pageSize: 1,
+                embedded: false,
+                targetType: 'Species',
+                paginated: true,
+                direction: 'both',
+                supportsForward: true,
+                supportsBackward: false,
+                cursorType: 'String',
+              },
+              selection: {
+                fields: {
+                  edges: {
+                    type: 'SpeciesMoveEdge',
+                    modifiers: '[SpeciesMoveEdge!]!',
+                    keyRaw: 'edges',
+                    loading: { kind: 'continue', list: { depth: 1, count: 1 } },
+                    visible: true,
+                    selection: {
+                      fields: {
+                        cursor: {
+                          type: 'String',
+                          modifiers: 'String',
+                          keyRaw: 'cursor',
+                          nullable: true,
+                          loading: { kind: 'value' },
+                          visible: false,
+                        },
+                        node: {
+                          type: 'SpeciesMove',
+                          modifiers: 'SpeciesMove',
+                          keyRaw: 'node',
+                          nullable: true,
+                          loading: { kind: 'continue' },
+                          visible: true,
+                          selection: {
+                            fields: {
+                              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                            },
+                            fragments: { MoveDisplay: { arguments: {}, loading: true } },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  pageInfo: {
+                    type: 'PageInfo',
+                    modifiers: 'PageInfo!',
+                    keyRaw: 'pageInfo',
+                    loading: { kind: 'continue' },
+                    visible: false,
+                    selection: {
+                      fields: {
+                        hasNextPage: {
+                          type: 'Boolean',
+                          modifiers: 'Boolean!',
+                          keyRaw: 'hasNextPage',
+                          loading: { kind: 'value' },
+                          visible: true,
+                        },
+                        cursorTypeName: {
+                          type: 'String',
+                          modifiers: 'String',
+                          keyRaw: 'cursorTypeName',
+                          nullable: true,
+                          visible: false,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          fragments: {
+            SpeciesPreview: { arguments: {}, loading: true },
+            SpriteInfo: { arguments: {}, loading: true },
+          },
+        },
+      },
+    },
+  },
+  input: {
+    fields: { id: 'Int!' },
+    types: {},
+    defaults: { id: 1 },
+    runtimeScalars: {},
+  },
+  refetch: {
+    path: ['species', 'moves'],
+    method: 'cursor',
+    mode: 'SinglePage',
+    pageSize: 1,
+    embedded: false,
+    targetType: 'Species',
+    paginated: true,
+    direction: 'both',
+  },
+  pluginData: {},
+  enableLoadingState: 'global',
+  policy: 'CacheOrNetwork',
+  partial: false,
+} as const;
+
+test('the Artifact type accepts the §3.3 worked example', () => {
+  const document: Artifact<'query', InfoResult, InfoInput, never> = infoArtifact;
+
+  expectTypeOf(document).toExtend<Artifact>();
+  expectTypeOf(document.kind).toEqualTypeOf<'query'>();
+  expectTypeOf(document.selection.fields?.['species']).toExtend<FieldSpec | undefined>();
+  // the handle keeps the literal `kind`, but widens the plain `string`/policy members
+  expectTypeOf(infoArtifact.hash).toEqualTypeOf<'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76'>();
+  expectTypeOf(infoArtifact.rootType).toEqualTypeOf<'Query'>();
+  expectTypeOf(infoArtifact.policy).toEqualTypeOf<'CacheOrNetwork'>();
+  expectTypeOf(document.hash).toEqualTypeOf<string>();
+  expectTypeOf(document.rootType).toEqualTypeOf<string>();
+  expectTypeOf(document.policy).toEqualTypeOf<CachePolicy | undefined>();
+  expectTypeOf(document.stripVariables).toEqualTypeOf<readonly string[]>();
+});
+
+test('the phantom carriers are extracted by the ArtifactData/Input/Key helpers', () => {
+  type InfoHandle = Artifact<'query', InfoResult, InfoInput, never>;
+
+  expectTypeOf<ArtifactData<InfoHandle>>().toEqualTypeOf<InfoResult>();
+  expectTypeOf<ArtifactInput<InfoHandle>>().toEqualTypeOf<InfoInput>();
+  expectTypeOf<ArtifactKey<InfoHandle>>().toBeNever();
+  expectTypeOf<ArtifactData<Artifact<'fragment', InfoResult, never, SpriteInfoKey>>>().toEqualTypeOf<InfoResult>();
+  expectTypeOf<ArtifactKey<Artifact<'fragment', InfoResult, never, SpriteInfoKey>>>().toEqualTypeOf<SpriteInfoKey>();
+});
+
+test('a malformed artifact is rejected: the required members are not optional', () => {
+  const withoutSelection = {
+    name: 'Info',
+    kind: 'query',
+    hash: 'h',
+    raw: 'query Info { __typename }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+  } as const;
+  // @ts-expect-error `selection` is required on every artifact (§3.2)
+  const incomplete: Artifact<'query', InfoResult, InfoInput, never> = withoutSelection;
+  void incomplete;
+
+  expectTypeOf(withoutSelection).not.toExtend<Artifact<'query', InfoResult, InfoInput, never>>();
+
+  const field: FieldSpec = { type: 'Species', modifiers: 'Species', keyRaw: 'species(id: $id)' };
+  // @ts-expect-error `modifiers` carries the full GraphQL type string and is required (§3.2)
+  const missingModifiers: FieldSpec = { type: 'Species', keyRaw: 'species(id: $id)' };
+  expectTypeOf(field).toExtend<FieldSpec>();
+  // `missingModifiers` is a negative pin through `@ts-expect-error`: the assignment must fail.
+  void missingModifiers;
+});
+
+test('the list and mutation-payload metadata are part of the artifact surface', () => {
+  const list: ListSpec = { name: 'FavoriteSpecies', connection: false, type: 'Species' };
+  const operation = { action: 'toggle', list: 'FavoriteSpecies', target: 'single' } as const satisfies ListOperation;
+
+  const toggleFavorite: Artifact<'mutation', { readonly ok: boolean }, { readonly id: number }> = {
+    name: 'ToggleFavorite',
+    kind: 'mutation',
+    hash: 'hash',
+    raw: 'mutation ToggleFavorite($id: Int!) { toggleFavorite(id: $id) { ok } }',
+    rootType: 'Mutation',
+    selection: {
+      fields: {
+        toggleFavorite: {
+          type: 'ToggleFavoriteOutput',
+          modifiers: 'ToggleFavoriteOutput!',
+          keyRaw: 'toggleFavorite(id: $id)',
+        },
+      },
+    },
+    input: { fields: { id: 'Int!' }, types: {}, defaults: {}, runtimeScalars: {} },
+    stripVariables: [],
+    operations: [operation],
+    pluginData: {},
+    optimisticKeys: false,
+  };
+
+  expectTypeOf(list).toExtend<ListSpec>();
+  expectTypeOf(toggleFavorite.operations).toEqualTypeOf<readonly ListOperation[] | undefined>();
+  expectTypeOf<GraphQLValue>().toExtend<GraphQLValue>();
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * 5. The transport, plugin, store and lifecycle contracts (§5)
+ * ----------------------------------------------------------------------------------------------- */
+
+test('the transport seam and the client config are the declared shapes', () => {
+  expectTypeOf<PipelineStage>().toEqualTypeOf<'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end'>();
+  expectTypeOf<TransportRequest['variables']>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
+  expectTypeOf<TransportRequest['artifact']>().toEqualTypeOf<Artifact>();
+  expectTypeOf<TransportResponse['data']>().toEqualTypeOf<Readonly<Record<string, unknown>> | null | undefined>();
+  expectTypeOf<ClientConfig['fetch']>().returns.toEqualTypeOf<Promise<TransportResponse>>();
+  expectTypeOf<NonNullable<ClientConfig['plugins']>>().toEqualTypeOf<readonly ClientPlugin[]>();
+  expectTypeOf<NonNullable<MutationOptions['optimistic']>>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
+  expectTypeOf<NonNullable<DocumentStoreOptions<unknown>['lifecycle']>>().toEqualTypeOf<QueryLifecycle>();
+});
+
+test('the lifecycle seam is a factory of QueryLifecycle (REQ-2.9)', () => {
+  expectTypeOf<NonNullable<ClientConfig['lifecycle']>>().toEqualTypeOf<
+    <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>
+  >();
+  expectTypeOf<QueryLifecycle<InfoResult>['result']>().toEqualTypeOf<QueryResult<InfoResult>>();
+  expectTypeOf<QueryLifecycle<InfoResult>['snapshot']>().toBeUnknown();
+  expectTypeOf<QueryLifecycle<InfoResult>['fetch']>().returns.toEqualTypeOf<Promise<QueryResult<InfoResult>>>();
+  expectTypeOf<QueryLifecycleOptions<InfoResult>['artifact']>().toEqualTypeOf<
+    Artifact<'query' | 'fragment' | 'mutation' | 'subscription', InfoResult>
+  >();
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * 6. The error taxonomy (§12.1)
+ * ----------------------------------------------------------------------------------------------- */
+
+test('every runtime error carries its HV code as a literal type', () => {
+  expectTypeOf<NetworkError['code']>().toEqualTypeOf<'HV3001'>();
+  expectTypeOf<HttpError['code']>().toEqualTypeOf<'HV3002'>();
+  expectTypeOf<GraphQLHttpError['code']>().toEqualTypeOf<'HV3003'>();
+  expectTypeOf<SubscriptionTransportError['code']>().toEqualTypeOf<'HV3004'>();
+  expectTypeOf<MissingRecordError['code']>().toEqualTypeOf<'HV4001'>();
+  expectTypeOf<MissingFragmentSpreadError['code']>().toEqualTypeOf<'HV4002'>();
+  expectTypeOf<UnknownListError['code']>().toEqualTypeOf<'HV4003'>();
+  expectTypeOf<UnknownPaginationError['code']>().toEqualTypeOf<'HV4004'>();
+  expectTypeOf<SnapshotVersionMismatchError['code']>().toEqualTypeOf<'HV4005'>();
+  expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'HV4006'>();
+  expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'HV4007'>();
+  expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'HV4008'>();
+  // the family is catchable as one type, and the base code is the open `HV${number}` shape
+  expectTypeOf<HoudiniRuntimeError['code']>().toEqualTypeOf<`HV${number}`>();
+  expectTypeOf<NetworkError>().toExtend<HoudiniRuntimeError>();
+  expectTypeOf<HttpError>().toExtend<HoudiniRuntimeError>();
+});
+
+test('the error fields have the declared types', () => {
+  expectTypeOf<HttpError['status']>().toEqualTypeOf<number>();
+  expectTypeOf<HttpError['body']>().toEqualTypeOf<string>();
+  expectTypeOf<GraphQLHttpError['status']>().toEqualTypeOf<number>();
+  expectTypeOf<MissingRecordError['type']>().toEqualTypeOf<string>();
+  expectTypeOf<MissingFragmentSpreadError['parent']>().toEqualTypeOf<RecordId>();
+  expectTypeOf<MaskedFieldReadError['field']>().toEqualTypeOf<string>();
+  expectTypeOf<MaskedFieldReadError['recordId']>().toEqualTypeOf<RecordId>();
+  expectTypeOf<FrozenSnapshotError['recordId']>().toEqualTypeOf<RecordId>();
+  expectTypeOf<SnapshotVersionMismatchError['found']>().toEqualTypeOf<number>();
+  expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<1>();
+  expectTypeOf<NonNullable<HoudiniRuntimeError['hint']>>().toEqualTypeOf<string>();
+  expectTypeOf<NetworkError['cause']>().toEqualTypeOf<unknown>();
+});
+
+test('the error constructors take the message first, the code fields, then options', () => {
+  expectTypeOf<ConstructorParameters<typeof HttpError>>().toEqualTypeOf<
+    [message: string, status: number, body: string, options?: HoudiniRuntimeErrorOptions | undefined]
+  >();
+  expectTypeOf<ConstructorParameters<typeof MissingFragmentSpreadError>>().toEqualTypeOf<
+    [message: string, fragment: string, parent: RecordId, options?: HoudiniRuntimeErrorOptions | undefined]
+  >();
+  expectTypeOf<ConstructorParameters<typeof SnapshotVersionMismatchError>>().toEqualTypeOf<
+    [message: string, found: number, options?: HoudiniRuntimeErrorOptions | undefined]
+  >();
+  expectTypeOf<ConstructorParameters<typeof ClientDisposedError>>().toEqualTypeOf<
+    [message: string, options?: HoudiniRuntimeErrorOptions | undefined]
+  >();
+  expectTypeOf<ConstructorParameters<typeof MaskedFieldReadError>>().toEqualTypeOf<
+    [message: string, field: string, recordId: RecordId, options?: HoudiniRuntimeErrorOptions | undefined]
+  >();
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * 7. Surface completeness: every declared contract is importable as a type
+ * ----------------------------------------------------------------------------------------------- */
+
+/**
+ * One reference per contract name the package exports, so a declaration that is missing, silently
+ * dropped from the emitted `.d.ts`, or exported as a phantom value fails this test instead of a
+ * later slice.
+ */
+type ContractSurface = {
+  readonly artifact: Artifact<ArtifactKind, InfoResult, InfoInput, never>;
+  readonly artifactData: ArtifactData<Artifact<'query', InfoResult>>;
+  readonly artifactInput: ArtifactInput<Artifact<'query', unknown, InfoInput>>;
+  readonly artifactKey: ArtifactKey<Artifact<'fragment', unknown, never, SpriteInfoKey>>;
+  readonly input: InputObject;
+  readonly selection: SubscriptionSelection;
+  readonly field: FieldSpec;
+  readonly fragmentSpec: FragmentSpec;
+  readonly directive: DirectiveSpec;
+  readonly loading: LoadingSpec;
+  readonly pagination: PaginationSpec;
+  readonly refetch: RefetchSpec;
+  readonly policy: CachePolicy;
+  readonly recordId: RecordId;
+  readonly variables: Variables;
+  readonly fragmentKey: FragmentKey;
+  readonly client: Client;
+  readonly clientConfig: ClientConfig;
+  readonly resolvedConfig: ResolvedClientConfig;
+  readonly createClient: typeof createClient;
+  readonly transport: TransportFn;
+  readonly transportRequest: TransportRequest;
+  readonly transportResponse: TransportResponse;
+  readonly responseError: GraphQLResponseError;
+  readonly subscribe: SubscribeFn;
+  readonly observe: ObserveOptions<InfoResult>;
+  readonly queryOptions: QueryOptions;
+  readonly mutation: MutationOptions;
+  readonly store: DocumentStore<InfoResult>;
+  readonly storeOptions: DocumentStoreOptions<InfoResult>;
+  readonly send: SendOptions;
+  readonly result: QueryResult<InfoResult>;
+  readonly plugin: ClientPlugin;
+  readonly stage: PipelineStage;
+  readonly request: RequestContext<InfoResult>;
+  readonly lifecycle: QueryLifecycle<InfoResult>;
+  readonly defaultLifecycle: DefaultQueryLifecycle<InfoResult>;
+  readonly lifecycleOptions: QueryLifecycleOptions<InfoResult>;
+  readonly createQueryLifecycle: typeof createQueryLifecycle;
+  readonly disposal: DisposalStack;
+  readonly cache: Cache;
+  readonly cacheConfig: CacheConfig;
+  readonly cacheLayer: CacheLayer;
+  readonly memory: InMemoryStorage;
+  readonly storage: StorageSnapshot;
+  readonly read: ReadOptions;
+  readonly readResult: ReadResult<InfoResult>;
+  readonly write: WriteOptions;
+  readonly writeResult: WriteResult;
+  readonly subscription: SubscriptionSpec;
+  readonly cacheMessage: CacheMessage;
+  readonly cacheSubscriptions: CacheSubscriptions;
+  readonly list: ListHandle;
+  readonly listManager: ListManager;
+  readonly listSnapshot: ListSnapshot;
+  readonly stale: StaleManager;
+  readonly gc: GarbageCollector;
+  readonly page: PageInfo;
+  readonly connection: ConnectionSnapshot;
+  readonly pageKey: PageKey;
+  readonly serialized: SerializedCache;
+  readonly serializedPage: SerializedPage;
+  readonly computeKey: typeof computeKey;
+  readonly evaluateKey: typeof evaluateKey;
+  readonly computeID: typeof computeID;
+  readonly keyFieldsForType: typeof keyFieldsForType;
+  readonly extractPageInfo: typeof extractPageInfo;
+  readonly cursorHandlers: typeof cursorHandlers;
+};
+
+test('every declared contract is importable as a type', () => {
+  expectTypeOf<keyof ContractSurface>().not.toBeNever();
+  expectTypeOf<ContractSurface['client']>().toExtend<Client>();
+  expectTypeOf<ContractSurface['cache']>().toExtend<Cache>();
+  expectTypeOf<ContractSurface['store']>().toExtend<DocumentStore<InfoResult>>();
+  expectTypeOf<ContractSurface['result']>().toExtend<QueryResult<InfoResult>>();
+  expectTypeOf<ContractSurface['serialized']>().toExtend<SerializedCache>();
+  expectTypeOf<ContractSurface['stage']>().toEqualTypeOf<PipelineStage>();
+  expectTypeOf<ContractSurface['createClient']>().returns.toExtend<Client>();
+  // the factory is generic; its uninstantiated return type is `QueryLifecycle<unknown>`
+  expectTypeOf<ContractSurface['createQueryLifecycle']>().returns.toExtend<QueryLifecycle>();
+  expectTypeOf<ContractSurface['cursorHandlers']>().returns.toHaveProperty('loadNextPage');
+  expectTypeOf<ContractSurface['cursorHandlers']>().returns.toHaveProperty('previousCursor');
+  expectTypeOf<ContractSurface['extractPageInfo']>().returns.toExtend<PageInfo>();
+  expectTypeOf<ContractSurface['computeKey']>().returns.toBeString();
+  expectTypeOf<ContractSurface['keyFieldsForType']>().returns.toEqualTypeOf<readonly string[]>();
 });

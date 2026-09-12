@@ -1,0 +1,1087 @@
+/**
+ * Validation (`spec/spec.md` §4.5): the complete HV1xxx table, the project-wide
+ * fragment graph, list registration, and the `graphql.validate` pass. `ir.ts`
+ * runs after this module and trusts what it proved.
+ */
+
+import {
+  Kind,
+  OperationTypeNode,
+  type GraphQLError,
+  NoUnusedFragmentsRule,
+  KnownFragmentNamesRule,
+  getNamedType,
+  isEnumType,
+  isInputObjectType,
+  isLeafType,
+  isListType,
+  isNonNullType,
+  specifiedRules,
+  validate,
+  type ASTNode,
+  type DirectiveNode,
+  type DocumentNode,
+  type FieldNode,
+  type FragmentDefinitionNode,
+  type GraphQLNamedType,
+  type GraphQLOutputType,
+  type OperationDefinitionNode,
+  type SelectionSetNode,
+  type ValueNode,
+  type GraphQLNamedType as NamedType,
+} from 'graphql';
+
+import type { GraphQLValue, ListSpec } from './contract.js';
+import type { ResolvedConfig } from './config.js';
+import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
+import type { RawDocument, GqlImport } from './extract.js';
+import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
+import type { SchemaIndex } from './schema.js';
+
+/** Directives the compiler implements and strips from `raw` (§7.1–§7.10). */
+export const SUPPORTED_DIRECTIVES: readonly string[] = [
+  'loading',
+  'paginate',
+  'list',
+  'mask_enable',
+  'mask_disable',
+  'cache',
+  'dedupe',
+  'prepend',
+  'append',
+];
+
+/** Directives that stay in `raw` and are recorded for read-time evaluation (§7.6). */
+export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];
+
+/** Directives the parser recognizes and rejects with HV1008 (§7.11). */
+export const RESERVED_DIRECTIVES: readonly string[] = [
+  'required',
+  'plural',
+  'refetch',
+  'refetchable',
+  'arguments',
+  'with',
+  'optimisticKey',
+  'listID',
+  'parentID',
+  'includeListID',
+  'when',
+  'when_not',
+  'allLists',
+  'listTarget',
+  'endpoint',
+  'session',
+  'componentField',
+  '__runtimeScalar',
+];
+
+/** One fragment definition, indexed project-globally (§4.4b). */
+export interface FragmentDefinition {
+  readonly name: string;
+  readonly typeCondition: string;
+  readonly ast: FragmentDefinitionNode;
+  readonly document: RawDocument;
+}
+
+/** One registered `@list(name:)`, with its element type and declaring document. */
+export interface ListRegistration {
+  readonly name: string;
+  readonly type: string;
+  readonly connection: boolean;
+  readonly document: RawDocument;
+  readonly spec: ListSpec;
+  /** Absolute offset of the `@list` directive, for HV1012's related location. */
+  readonly offset: number;
+}
+
+/** The project-wide document index every later stage works from. */
+export interface DocumentIndex {
+  readonly operations: readonly RawDocument[];
+  readonly fragments: ReadonlyMap<string, FragmentDefinition>;
+  readonly lists: Map<string, ListRegistration>;
+  /** Fragment name → the fragment names it spreads directly. */
+  readonly spreadGraph: ReadonlyMap<string, readonly string[]>;
+}
+
+/** Converts a GraphQL `ValueNode` into the flat `GraphQLValue` the artifact stores. */
+export function valueNodeToGraphQLValue(node: ValueNode): GraphQLValue {
+  switch (node.kind) {
+    case Kind.VARIABLE:
+      return { kind: 'Variable', name: node.name.value };
+    case Kind.INT:
+      return { kind: 'IntValue', value: node.value };
+    case Kind.FLOAT:
+      return { kind: 'FloatValue', value: node.value };
+    case Kind.STRING:
+      return { kind: 'StringValue', value: node.value };
+    case Kind.ENUM:
+      return { kind: 'EnumValue', value: node.value };
+    case Kind.BOOLEAN:
+      return { kind: 'BooleanValue', value: node.value };
+    case Kind.NULL:
+      return { kind: 'NullValue' };
+    case Kind.LIST:
+      return { kind: 'ListValue', values: node.values.map(valueNodeToGraphQLValue) };
+    case Kind.OBJECT: {
+      const fields: Record<string, GraphQLValue> = {};
+      for (const field of node.fields) {
+        fields[field.name.value] = valueNodeToGraphQLValue(field.value);
+      }
+      return { kind: 'ObjectValue', fields };
+    }
+    default:
+      return { kind: 'NullValue' };
+  }
+}
+
+/** Every argument of a directive as flat `GraphQLValue`s, declaration order preserved. */
+export function directiveArguments(directive: DirectiveNode): Record<string, GraphQLValue> {
+  const args: Record<string, GraphQLValue> = {};
+  for (const argument of directive.arguments ?? []) {
+    args[argument.name.value] = valueNodeToGraphQLValue(argument.value);
+  }
+  return args;
+}
+
+/** The first directive with `name` on a node, if any. */
+export function findDirective(node: ASTNode, name: string): DirectiveNode | undefined {
+  const directives = 'directives' in node ? node.directives : undefined;
+  return directives?.find((directive) => directive.name.value === name);
+}
+
+/** The literal string value of a directive argument, when it is a string literal. */
+export function directiveStringArgument(
+  directive: DirectiveNode | undefined,
+  name: string,
+): string | undefined {
+  const argument = directive?.arguments?.find((entry) => entry.name.value === name);
+  return argument?.value.kind === Kind.STRING ? argument.value.value : undefined;
+}
+
+/** The literal integer value of a directive argument, when it is an int literal. */
+export function directiveIntArgument(
+  directive: DirectiveNode | undefined,
+  name: string,
+): number | undefined {
+  const argument = directive?.arguments?.find((entry) => entry.name.value === name);
+  return argument?.value.kind === Kind.INT ? Number.parseInt(argument.value.value, 10) : undefined;
+}
+
+/** True when the directive has an argument named `name`. */
+export function directiveHasArgument(directive: DirectiveNode | undefined, name: string): boolean {
+  return directive?.arguments?.some((entry) => entry.name.value === name) === true;
+}
+
+/**
+ * The element type name of a `@list` field: the list's element, or the node type
+ * of a connection's edges (the manifest's `lists[name].type`, §4.7).
+ */
+export function listElementType(
+  type: GraphQLOutputType,
+  schema: SchemaIndex,
+): { readonly type: string; readonly connection: boolean } {
+  let current: GraphQLOutputType = type;
+  while (isNonNullType(current)) {
+    current = current.ofType;
+  }
+  if (isListType(current)) {
+    let element: GraphQLOutputType = current.ofType;
+    while (isNonNullType(element)) {
+      element = element.ofType;
+    }
+    return { type: getNamedType(element).name, connection: false };
+  }
+  const named = getNamedType(current);
+  const edges = schema.fieldType(named.name, 'edges');
+  if (edges === undefined) {
+    return { type: named.name, connection: false };
+  }
+  let edge: GraphQLOutputType = edges;
+  while (isNonNullType(edge)) {
+    edge = edge.ofType;
+  }
+  if (isListType(edge)) {
+    let element: GraphQLOutputType = edge.ofType;
+    while (isNonNullType(element)) {
+      element = element.ofType;
+    }
+    edge = element;
+  }
+  const edgeName = getNamedType(edge).name;
+  const node = schema.fieldType(edgeName, 'node');
+  return { type: node === undefined ? edgeName : getNamedType(node).name, connection: true };
+}
+
+/** Builds the fragment/list index and reports HV1004, HV1010 and HV1012. */
+export function indexProject(
+  documents: readonly RawDocument[],
+  schema: SchemaIndex,
+  diagnostics: Diagnostic[],
+): DocumentIndex {
+  const operations: RawDocument[] = [];
+  const fragments = new Map<string, FragmentDefinition>();
+  const fragmentFiles = new Map<string, RawDocument>();
+  const spreadGraph = new Map<string, readonly string[]>();
+
+  for (const document of documents) {
+    const definition = document.ast.definitions[0];
+    if (definition === undefined) {
+      continue;
+    }
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+      const existing = fragmentFiles.get(definition.name.value);
+      if (existing !== undefined) {
+        diagnostics.push(
+          createDiagnostic({
+            code: 'HV1004',
+            severity: 'error',
+            message: `Duplicate document name "${definition.name.value}": first declared at ${existing.relativePath}:${locationAt(existing.source, existing.relativePath, existing.offset).line}:${locationAt(existing.source, existing.relativePath, existing.offset).column}, redeclared at ${document.relativePath}:${locationAt(document.source, document.relativePath, document.offset).line}:${locationAt(document.source, document.relativePath, document.offset).column}.`,
+            location: locationAt(document.source, document.relativePath, document.offset),
+            related: [
+              {
+                message: `first declared here`,
+                location: locationAt(existing.source, existing.relativePath, existing.offset),
+              },
+            ],
+          }),
+        );
+        continue;
+      }
+      fragmentFiles.set(definition.name.value, document);
+      fragments.set(definition.name.value, {
+        name: definition.name.value,
+        typeCondition: definition.typeCondition.name.value,
+        ast: definition,
+        document,
+      });
+      spreadGraph.set(
+        definition.name.value,
+        collectSpreadNames(definition.selectionSet),
+      );
+      continue;
+    }
+    operations.push(document);
+  }
+
+  const operationNames = new Map<string, RawDocument>();
+  for (const operation of operations) {
+    const definition = operation.ast.definitions[0];
+    if (definition === undefined || definition.kind !== Kind.OPERATION_DEFINITION) {
+      continue;
+    }
+    const name = definition.name?.value;
+    if (name === undefined || name.length === 0) {
+      continue;
+    }
+    const existing = operationNames.get(name);
+    if (existing !== undefined) {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1004',
+          severity: 'error',
+          message: `Duplicate document name "${name}": first declared at ${existing.relativePath}:${locationAt(existing.source, existing.relativePath, existing.offset).line}:${locationAt(existing.source, existing.relativePath, existing.offset).column}, redeclared at ${operation.relativePath}:${locationAt(operation.source, operation.relativePath, operation.offset).line}:${locationAt(operation.source, operation.relativePath, operation.offset).column}.`,
+          location: locationAt(operation.source, operation.relativePath, operation.offset),
+          related: [
+            {
+              message: 'first declared here',
+              location: locationAt(existing.source, existing.relativePath, existing.offset),
+            },
+          ],
+        }),
+      );
+      continue;
+    }
+    operationNames.set(name, operation);
+  }
+
+  // HV1010: two standalone documents share a basename, so `./Info.gql` is ambiguous.
+  const byBasename = new Map<string, RawDocument>();
+  for (const document of documents.filter((entry) => entry.surface === 'file')) {
+    const basename = document.relativePath.split('/').pop() ?? document.relativePath;
+    const existing = byBasename.get(basename);
+    if (existing !== undefined) {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1010',
+          severity: 'error',
+          message: `Ambiguous document filename "${basename}": ${existing.relativePath} and ${document.relativePath} cannot both be imported as './${basename}'.`,
+          location: locationAt(document.source, document.relativePath, document.offset),
+          related: [
+            {
+              message: 'the other document with this filename',
+              location: locationAt(existing.source, existing.relativePath, existing.offset),
+            },
+          ],
+        }),
+      );
+      continue;
+    }
+    byBasename.set(basename, document);
+  }
+
+  // List registrations are collected by the type-aware walk in validateDocument,
+  // because the element type needs the schema (HV1012), so the registry starts
+  // empty here and is filled through the shared reference.
+  const lists = new Map<string, ListRegistration>();
+  void schema;
+  return { operations, fragments, lists, spreadGraph };
+}
+
+function collectSpreadNames(selectionSet: SelectionSetNode): readonly string[] {
+  const names: string[] = [];
+  const visit = (set: SelectionSetNode): void => {
+    for (const selection of set.selections) {
+      if (selection.kind === Kind.FRAGMENT_SPREAD) {
+        names.push(selection.name.value);
+      } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+        visit(selection.selectionSet);
+      } else if (selection.selectionSet !== undefined) {
+        visit(selection.selectionSet);
+      }
+    }
+  };
+  visit(selectionSet);
+  return names;
+}
+
+/** A location inside a document, resolved through the document's file offset. */
+function documentLocation(document: RawDocument, node: ASTNode | undefined): SourceLocation {
+  const local = node?.loc?.start ?? 0;
+  return locationAt(document.source, document.relativePath, document.offset + local);
+}
+
+function localOffset(document: RawDocument, line: number, column: number): number {
+  const index = buildLineIndex(document.raw);
+  const start = index[line - 1] ?? 0;
+  return document.offset + start + column - 1;
+}
+
+/** Options for `validateProject`. */
+export interface ValidateOptions {
+  readonly config: ResolvedConfig;
+  readonly schema: SchemaIndex;
+  readonly documents: readonly RawDocument[];
+  readonly imports?: readonly GqlImport[];
+  readonly importedNames?: readonly string[];
+  /** A pre-built index; `generate` builds it once so IR sees the list registry. */
+  readonly index?: DocumentIndex;
+}
+
+/** Builds the document index and fills the list registry (HV1012 included). */
+export function prepareProject(
+  options: ValidateOptions,
+): { readonly index: DocumentIndex; readonly diagnostics: readonly Diagnostic[] } {
+  const diagnostics: Diagnostic[] = [];
+  const index = indexProject(options.documents, options.schema, diagnostics);
+  registerLists(options.documents, options.schema, index, diagnostics);
+  return { index, diagnostics };
+}
+
+/**
+ * Runs every HV1xxx rule of §4.5 against the extracted project: the document
+ * index rules, the fragment graph, `graphql.validate`, and the field/directive
+ * rules the IR builder depends on.
+ */
+export function validateProject(options: ValidateOptions): readonly Diagnostic[] {
+  const { schema, documents } = options;
+  void schema;
+  const diagnostics: Diagnostic[] = [];
+  let index: DocumentIndex;
+  if (options.index === undefined) {
+    const prepared = prepareProject(options);
+    diagnostics.push(...prepared.diagnostics);
+    index = prepared.index;
+  } else {
+    index = options.index;
+  }
+
+  const cycles = new Set<string>();
+  for (const document of documents) {
+    validateDocument(document, index, options, diagnostics, cycles);
+  }
+
+  validateReachability(index, documents, diagnostics);
+  validateImports(options, index, diagnostics);
+  return diagnostics;
+}
+
+function validateDocument(
+  document: RawDocument,
+  index: DocumentIndex,
+  options: ValidateOptions,
+  diagnostics: Diagnostic[],
+  cycles: Set<string>,
+): void {
+  const { schema } = options;
+  const definition = document.ast.definitions[0];
+  if (definition === undefined) {
+    return;
+  }
+  if (definition.kind === Kind.OPERATION_DEFINITION && (definition.name?.value ?? '').length === 0) {
+    const where = documentLocation(document, definition);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1003',
+        severity: 'error',
+        message: `Anonymous operations are not supported; name the ${document.kind} at ${document.relativePath}:${where.line}:${where.column}.`,
+        location: where,
+      }),
+    );
+  }
+
+  // HV1007: the reference implementation's own rules, run against the document
+  // plus its transitively referenced fragments, because fragment resolution is
+  // project-global (§4.4b) and `graphql.validate` only sees one document.
+  // `NoUnusedFragments`/`KnownFragmentNames` are dropped: HV1002 and HV1001 own
+  // those cases with better locations.
+  const validationDocument = documentWithFragments(document, index);
+  const rules = specifiedRules.filter(
+    (rule) => rule !== NoUnusedFragmentsRule && rule !== KnownFragmentNamesRule,
+  );
+  let errors: readonly GraphQLError[];
+  try {
+    errors = validate(schema.schema, validationDocument, rules);
+  } catch (error) {
+    // `validate` asserts the schema is valid and throws otherwise; report it once
+    // per document rather than crashing the pipeline.
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV2002',
+        severity: 'error',
+        message: `Invalid schema: ${errorMessage(error)}`,
+        location: documentLocation(document, definition),
+      }),
+    );
+    return;
+  }
+  for (const error of errors) {
+    const position = error.locations?.[0];
+    const location =
+      position === undefined
+        ? documentLocation(document, definition)
+        : locationAt(
+            document.source,
+            document.relativePath,
+            localOffset(document, position.line, position.column),
+          );
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1007',
+        severity: 'error',
+        message: `${document.relativePath}:${location.line}:${location.column} ${error.message}`,
+        location,
+      }),
+    );
+  }
+
+  const rootType = rootTypeOf(definition, schema);
+  const documentName = document.name;
+  let paginated = 0;
+  let firstPaginated: string | undefined;
+
+  const visitField = (
+    field: FieldNode,
+    parentType: GraphQLNamedType | undefined,
+    loadingState: boolean,
+  ): void => {
+    const responseKey = field.alias?.value ?? field.name.value;
+    const fieldType = schema.fieldType(parentType?.name ?? '', field.name.value);
+    const named = fieldType === undefined ? undefined : getNamedType(fieldType);
+
+    for (const directive of field.directives ?? []) {
+      const name = directive.name.value;
+      if (RESERVED_DIRECTIVES.includes(name)) {
+        diagnostics.push(
+          createDiagnostic({
+            code: 'HV1008',
+            severity: 'error',
+            message: `Directive "@${name}" is not supported by houdini-vue ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+            location: documentLocation(document, directive),
+          }),
+        );
+        continue;
+      }
+      if (!SUPPORTED_DIRECTIVES.includes(name) && !PASS_THROUGH_DIRECTIVES.includes(name)) {
+        continue; // unknown directives are HV1007 through graphql.validate
+      }
+      if (name === 'paginate') {
+        paginated += 1;
+        if (paginated === 1) {
+          firstPaginated = responseKey;
+        } else {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1009',
+              severity: 'error',
+              message: `Document "${documentName}" paginates two fields ("${firstPaginated}", "${responseKey}"); only one paginated field per document is supported.`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+        if (document.kind === 'fragment') {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1008',
+              severity: 'error',
+              message: `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "${documentName}_Pagination_Query" (spec/spec.md §7.3, §14.3).`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+      }
+      if (name === 'loading') {
+        const count = directiveIntArgument(directive, 'count');
+        const hasCount = directiveHasArgument(directive, 'count');
+        if (hasCount && (count === undefined || !Number.isInteger(count))) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1011',
+              severity: 'error',
+              message: `${document.relativePath}: @loading(count:) requires an integer literal.`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+        if (hasCount && fieldType !== undefined && !hasList(fieldType)) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1013',
+              severity: 'error',
+              message: `@loading(count: ${count ?? 0}) requires a list field; "${responseKey}" is ${parentType?.name ?? '?'}.${field.name.value}.`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+      }
+      if (name === 'list' && fieldType !== undefined) {
+        const named2 = getNamedType(fieldType);
+        const element = listElementType(fieldType, schema);
+        const isList = element.connection || hasList(fieldType);
+        if (!isList) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1007',
+              severity: 'error',
+              message: `@list is only supported on list and connection fields; "${responseKey}" is ${named2.name}.`,
+              location: documentLocation(document, directive),
+            }),
+          );
+        }
+      }
+      if (name === 'paginate' && fieldType !== undefined) {
+        const named3 = getNamedType(fieldType);
+        if (schema.fieldType(named3.name, 'edges') === undefined && !hasList(fieldType)) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1007',
+              severity: 'error',
+              message: `@paginate requires a connection field; "${responseKey}" is ${named3.name} and has no "pageInfo" field.`,
+              location: documentLocation(document, directive),
+              hint: 'select a field whose type has edges/pageInfo, or remove @paginate',
+            }),
+          );
+        }
+      }
+    }
+
+    const cascade =
+      loadingState ||
+      findDirective(field, 'loading') !== undefined ||
+      directiveBooleanArgument(findDirective(field, 'loading'), 'cascade') === true;
+
+    if (field.selectionSet !== undefined && named !== undefined) {
+      if (!isLeafType(named)) {
+        validateKeyAvailability(document, field, named, schema, diagnostics);
+      }
+      visitSelectionSet(field.selectionSet, named, cascade);
+    }
+  };
+
+  const visitSelectionSet = (
+    selectionSet: SelectionSetNode,
+    parentType: GraphQLNamedType | undefined,
+    loadingState: boolean,
+  ): void => {
+    for (const selection of selectionSet.selections) {
+      if (selection.kind === Kind.FIELD) {
+        visitField(selection, parentType, loadingState);
+        continue;
+      }
+      if (selection.kind === Kind.FRAGMENT_SPREAD) {
+        const name = selection.name.value;
+        const reserved = /^(.+)_(insert|remove|toggle)$/.exec(name);
+        const maskEnable = findDirective(selection, 'mask_enable');
+        const maskDisable = findDirective(selection, 'mask_disable');
+        if (maskEnable !== undefined && maskDisable !== undefined) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1014',
+              severity: 'error',
+              message: `Conflicting mask directives on the spread of "${name}".`,
+              location: documentLocation(document, selection),
+            }),
+          );
+        }
+        for (const directive of selection.directives ?? []) {
+          if (RESERVED_DIRECTIVES.includes(directive.name.value)) {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'HV1008',
+                severity: 'error',
+                message: `Directive "@${directive.name.value}" is not supported by houdini-vue ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+                location: documentLocation(document, directive),
+              }),
+            );
+          }
+        }
+        if (reserved !== null) {
+          const listName = reserved[1] ?? '';
+          if (!index.lists.has(listName)) {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'HV1016',
+                severity: 'error',
+                message: `Unknown list fragment "${name}"; no @list(name: "${listName}") exists.`,
+                location: documentLocation(document, selection),
+              }),
+            );
+          }
+          continue;
+        }
+        if (!index.fragments.has(name)) {
+          const where = documentLocation(document, selection);
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1001',
+              severity: 'error',
+              message: `Unknown fragment "${name}" spread by "${documentName}" at ${document.relativePath}:${where.line}:${where.column}.`,
+              location: where,
+            }),
+          );
+        }
+        continue;
+      }
+      if (selection.kind === Kind.INLINE_FRAGMENT) {
+        const condition = selection.typeCondition?.name.value;
+        const conditionType = condition === undefined ? parentType : schema.namedType(condition);
+        visitSelectionSet(selection.selectionSet, conditionType ?? parentType, loadingState);
+      }
+    }
+  };
+
+  for (const directive of 'directives' in definition ? (definition.directives ?? []) : []) {
+    const name = directive.name.value;
+    if (RESERVED_DIRECTIVES.includes(name) || name === 'key') {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1008',
+          severity: 'error',
+          message: `Directive "@${name}" is not supported by houdini-vue ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+          location: documentLocation(document, directive),
+        }),
+      );
+    }
+    if (name === 'cache' && document.kind === 'fragment') {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1008',
+          severity: 'error',
+          message:
+            'Directive "@cache" is only supported on operations; it is reserved for fragments (spec/spec.md §7.8).',
+          location: documentLocation(document, directive),
+        }),
+      );
+    }
+    if (name === 'cache' && document.kind !== 'query') {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1011',
+          severity: 'warning',
+          message: `@cache on a ${document.kind} has no effect; the policy applies to queries only.`,
+          location: documentLocation(document, directive),
+        }),
+      );
+    }
+  }
+
+  const rootDefinition = definition;
+  if (
+    rootDefinition.kind === Kind.OPERATION_DEFINITION ||
+    rootDefinition.kind === Kind.FRAGMENT_DEFINITION
+  ) {
+    const startType =
+      rootDefinition.kind === Kind.FRAGMENT_DEFINITION
+        ? schema.namedType(rootDefinition.typeCondition.name.value)
+        : rootType;
+    visitSelectionSet(rootDefinition.selectionSet, startType, hasDocumentLoading(rootDefinition));
+  }
+
+  // HV1006: fragment spread cycles, reported once per document that takes part.
+  const cycle = findFragmentCycle(document.name, index);
+  const signature = cycle === undefined ? '' : [...new Set(cycle)].toSorted().join('|');
+  if (cycle !== undefined && !cycles.has(signature)) {
+    cycles.add(signature);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1006',
+        severity: 'error',
+        message: `Fragment cycle detected: ${cycle.join(' → ')}.`,
+        location: documentLocation(document, definition),
+      }),
+    );
+  }
+}
+
+/** The document's own definition plus every fragment it transitively spreads. */
+export function documentWithFragments(document: RawDocument, index: DocumentIndex): DocumentNode {
+  const definition = document.ast.definitions[0];
+  if (definition === undefined) {
+    return document.ast;
+  }
+  const names = new Set<string>();
+  const walk = (name: string): void => {
+    if (names.has(name)) {
+      return;
+    }
+    names.add(name);
+    for (const spread of index.spreadGraph.get(name) ?? []) {
+      walk(spread);
+    }
+  };
+  for (const spread of collectSpreadNames(
+    definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION
+      ? definition.selectionSet
+      : { kind: Kind.SELECTION_SET, selections: [] },
+  )) {
+    walk(spread);
+  }
+  const extra = [...names]
+    .toSorted()
+    .flatMap((name) => index.fragments.get(name)?.ast ?? []);
+  return { kind: Kind.DOCUMENT, definitions: [definition, ...extra] };
+}
+
+function directiveBooleanArgument(
+  directive: DirectiveNode | undefined,
+  name: string,
+): boolean | undefined {
+  const argument = directive?.arguments?.find((entry) => entry.name.value === name);
+  return argument?.value.kind === Kind.BOOLEAN ? argument.value.value : undefined;
+}
+
+/** True when the document or fragment definition carries a document-level `@loading`. */
+export function hasDocumentLoading(
+  definition: OperationDefinitionNode | FragmentDefinitionNode,
+): boolean {
+  return findDirective(definition, 'loading') !== undefined;
+}
+
+function hasList(type: GraphQLOutputType): boolean {
+  let current: GraphQLOutputType = type;
+  while (isNonNullType(current)) {
+    current = current.ofType;
+  }
+  return isListType(current);
+}
+
+function rootTypeOf(definition: DocumentNode['definitions'][number], schema: SchemaIndex): GraphQLNamedType | undefined {
+  if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+    return schema.namedType(definition.typeCondition.name.value);
+  }
+  if (definition.kind !== Kind.OPERATION_DEFINITION) {
+    return undefined;
+  }
+  const root =
+    definition.operation === OperationTypeNode.QUERY
+      ? schema.schema.getQueryType()
+      : definition.operation === OperationTypeNode.MUTATION
+        ? schema.schema.getMutationType()
+        : schema.schema.getSubscriptionType();
+  return root ?? undefined;
+}
+
+/**
+ * HV1005: a type that declares or is configured with key fields the selection
+ * cannot provide. Embedded types (§4.5.1) are exempt because no record id is
+ * computed for them at all.
+ */
+function validateKeyAvailability(
+  document: RawDocument,
+  field: FieldNode,
+  type: GraphQLNamedType,
+  schema: SchemaIndex,
+  diagnostics: Diagnostic[],
+): void {
+  const keys = schema.keyFieldsForType(type.name);
+  if (keys.length === 0) {
+    return;
+  }
+  const selection = field.selectionSet;
+  const selected = new Set<string>();
+  for (const entry of selection?.selections ?? []) {
+    if (entry.kind === Kind.FIELD) {
+      selected.add(entry.alias?.value ?? entry.name.value);
+    }
+  }
+  const injectable = (name: string): boolean => {
+    const fieldType = schema.fieldType(type.name, name);
+    return fieldType !== undefined && isLeafType(getNamedType(fieldType));
+  };
+  const missing = keys.filter((key) => !selected.has(key) && !injectable(key));
+  if (missing.length === 0) {
+    return;
+  }
+  const responseKey = field.alias?.value ?? field.name.value;
+  diagnostics.push(
+    createDiagnostic({
+      code: 'HV1005',
+      severity: 'error',
+      message: `Type "${type.name}" declares key fields [${keys.join(', ')}] but the selection for "${responseKey}" provides none of them; select "${keys[0] ?? 'id'}" or fix types: { ${type.name}: { keys: [...] } } in houdini-vue.config.ts.`,
+      location: documentLocation(document, field),
+    }),
+  );
+}
+
+/** HV1002 plus the "no operations at all" hint of §4.4b. */
+function validateReachability(
+  index: DocumentIndex,
+  documents: readonly RawDocument[],
+  diagnostics: Diagnostic[],
+): void {
+  const reachable = new Set<string>();
+  const walk = (name: string, seen: Set<string>): void => {
+    if (seen.has(name)) {
+      return;
+    }
+    seen.add(name);
+    reachable.add(name);
+    for (const spread of index.spreadGraph.get(name) ?? []) {
+      walk(spread, seen);
+    }
+  };
+  for (const operation of index.operations) {
+    const definition = operation.ast.definitions[0];
+    if (definition === undefined) {
+      continue;
+    }
+    for (const spread of collectSpreadNames(
+      definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION
+        ? definition.selectionSet
+        : { kind: Kind.SELECTION_SET, selections: [] },
+    )) {
+      walk(spread, new Set());
+    }
+  }
+  for (const fragment of index.fragments.values()) {
+    if (reachable.has(fragment.name)) {
+      continue;
+    }
+    const document = fragment.document;
+    const where = documentLocation(document, fragment.ast);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1002',
+        severity: 'error',
+        message: `Fragment "${fragment.name}" (${document.relativePath}:${where.line}:${where.column}) is never spread by an operation; add it to a query or delete it.`,
+        location: where,
+        ...(index.operations.length === 0
+          ? { hint: 'This project has no operations at all; check the "include" globs in houdini-vue.config.ts.' }
+          : {}),
+      }),
+    );
+  }
+  void documents;
+}
+
+/** HV1017 and HV1018, both of which need project-wide import knowledge. */
+function validateImports(
+  options: ValidateOptions,
+  index: DocumentIndex,
+  diagnostics: Diagnostic[],
+): void {
+  const imported = new Set(options.importedNames ?? []);
+  for (const document of options.documents) {
+    if (document.surface !== 'gql-block' || document.name.length === 0) {
+      continue;
+    }
+    if (imported.has(document.name)) {
+      continue;
+    }
+    const where = locationAt(document.source, document.relativePath, document.offset);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1018',
+        severity: 'warning',
+        message: `${document.relativePath} declares <gql> "${document.name}" but never imports it from '$houdini-vue'; the block compiles, but the component has no typed handle for it.`,
+        location: where,
+        hint: `import { ${document.name} } from '$houdini-vue'`,
+      }),
+    );
+  }
+  void index;
+  void options.imports;
+}
+
+/**
+ * Registers every `@list(name:)` in the project before any document is validated,
+ * because list names are project-global (§4.4c) and a mutation may be validated
+ * before the document that declares the list.
+ */
+function registerLists(
+  documents: readonly RawDocument[],
+  schema: SchemaIndex,
+  index: DocumentIndex,
+  diagnostics: Diagnostic[],
+): void {
+  const register = (document: RawDocument, listName: string, element: string, connection: boolean, offset: number): void => {
+    const existing = index.lists.get(listName);
+    if (existing !== undefined && existing.type !== element) {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1012',
+          severity: 'error',
+          message: `List "${listName}" is also declared on type "${existing.type}" at ${existing.document.relativePath}:${locationAt(existing.document.source, existing.document.relativePath, existing.offset).line}:${locationAt(existing.document.source, existing.document.relativePath, existing.offset).column}.`,
+          location: locationAt(document.source, document.relativePath, offset),
+          related: [
+            {
+              message: `first declared on "${existing.type}" here`,
+              location: locationAt(existing.document.source, existing.document.relativePath, existing.offset),
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (existing === undefined) {
+      index.lists.set(listName, {
+        name: listName,
+        type: element,
+        connection,
+        document,
+        offset,
+        spec: { name: listName, connection, type: element },
+      });
+    }
+  };
+
+  const visit = (
+    document: RawDocument,
+    selectionSet: SelectionSetNode,
+    parentType: NamedType | undefined,
+  ): void => {
+    for (const selection of selectionSet.selections) {
+      if (selection.kind === Kind.FRAGMENT_SPREAD) {
+        continue;
+      }
+      if (selection.kind === Kind.INLINE_FRAGMENT) {
+        const condition = selection.typeCondition?.name.value;
+        visit(document, selection.selectionSet, schema.namedType(condition ?? '') ?? parentType);
+        continue;
+      }
+      const fieldType = schema.fieldType(parentType?.name ?? '', selection.name.value);
+      if (fieldType !== undefined) {
+        const directive = findDirective(selection, 'list');
+        const listName = directiveStringArgument(directive, 'name');
+        if (directive !== undefined && listName !== undefined && listName.length > 0) {
+          const element = listElementType(fieldType, schema);
+          register(
+            document,
+            listName,
+            element.type,
+            element.connection || directiveHasArgument(directive, 'connection'),
+            document.offset + (directive.loc?.start ?? 0),
+          );
+        }
+      }
+      if (selection.selectionSet !== undefined) {
+        const named = fieldType === undefined ? undefined : getNamedType(fieldType);
+        visit(document, selection.selectionSet, named ?? parentType);
+      }
+    }
+  };
+
+  for (const document of documents) {
+    const definition = document.ast.definitions[0];
+    if (definition === undefined) {
+      continue;
+    }
+    if (definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION) {
+      visit(
+        document,
+        definition.selectionSet,
+        definition.kind === Kind.FRAGMENT_DEFINITION
+          ? schema.namedType(definition.typeCondition.name.value)
+          : rootTypeOf(definition, schema),
+      );
+    }
+  }
+}
+
+/** The first fragment cycle that starts at `name`, as a printable chain. */
+export function findFragmentCycle(
+  name: string,
+  index: DocumentIndex,
+): readonly string[] | undefined {
+  const path: string[] = [];
+  const visit = (current: string): readonly string[] | undefined => {
+    const at = path.indexOf(current);
+    if (at !== -1) {
+      return [...path.slice(at), current];
+    }
+    path.push(current);
+    for (const spread of index.spreadGraph.get(current) ?? []) {
+      const found = visit(spread);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    path.pop();
+    return undefined;
+  };
+  const found = visit(name);
+  return found === undefined || found.length < 2 ? undefined : found;
+}
+
+/** The compiler's major version, used in the HV1008 message (`0.x`). */
+export function compilerVersionMajor(): string {
+  return '0';
+}
+
+/** Formats a `GraphQLError` the way HV1007 does; kept for tests and the CLI. */
+export function graphqlErrorMessage(error: GraphQLError): string {
+  return error.message;
+}
+
+/** Re-exported for the IR builder: the named type of a field, or `undefined`. */
+export function fieldNamedType(
+  schema: SchemaIndex,
+  parentType: string,
+  field: string,
+): GraphQLNamedType | undefined {
+  const type = schema.fieldType(parentType, field);
+  return type === undefined ? undefined : getNamedType(type);
+}
+
+/** Re-exported for the IR builder: true for enum types. */
+export function isEnumNamedType(type: GraphQLNamedType): boolean {
+  return isEnumType(type);
+}
+
+/** Re-exported for the IR builder: true for input object types. */
+export function isInputNamedType(type: GraphQLNamedType): boolean {
+  return isInputObjectType(type);
+}
+
+/** True when `name` is a generated list pseudo-fragment (`X_insert`, `X_toggle`, `X_remove`). */
+export function listFragmentAction(
+  name: string,
+): { readonly list: string; readonly action: 'insert' | 'remove' | 'toggle' } | undefined {
+  const match = /^(.+)_(insert|remove|toggle)$/.exec(name);
+  const list = match?.[1];
+  const action = match?.[2];
+  if (list === undefined || (action !== 'insert' && action !== 'remove' && action !== 'toggle')) {
+    return undefined;
+  }
+  return { list, action };
+}
