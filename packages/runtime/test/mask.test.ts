@@ -35,16 +35,13 @@ describe('fragmentKey', () => {
     expect(fragmentKey).not.toBe('$fragments ');
   });
 
-  it('is the key a masked read writes the references under', () => {
-    const marker: FragmentMarker = {
-      loading: false,
-      values: { SpriteInfo: reference },
-    };
+  it('is the key a masked read writes the references under, flat (D3)', () => {
+    const marker: FragmentMarker = { SpriteInfo: reference };
     const parent: Record<string, FragmentMarker> = { [fragmentKey]: marker };
 
     expect(Object.keys(parent)).toEqual([' $fragments']);
     expect(parent[fragmentKey]).toBe(marker);
-    expect(parent[' $fragments']?.values['SpriteInfo']).toBe(reference);
+    expect(parent[' $fragments']?.['SpriteInfo']).toBe(reference);
   });
 });
 

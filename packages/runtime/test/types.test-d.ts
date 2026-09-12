@@ -121,11 +121,11 @@ test('the marker key is ` $fragments`, with its leading space', () => {
   expectTypeOf<{ readonly ' $fragments ': { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
 });
 
-test('FragmentMarker is the runtime shape stored under the marker key', () => {
-  expectTypeOf<keyof FragmentMarker>().toEqualTypeOf<'loading' | 'values'>();
-  expectTypeOf<FragmentMarker['loading']>().toEqualTypeOf<boolean>();
-  expectTypeOf<FragmentMarker['values']>().toEqualTypeOf<Readonly<Record<string, FragmentReference>>>();
-});
+test('FragmentMarker is the flat runtime shape stored under the marker key', () => {
+  // The cache stores the fragment references DIRECTLY under ` $fragments`
+  // (D3, spec 8.4), so the marker is a record of references and nothing else.
+  expectTypeOf<FragmentMarker>().toEqualTypeOf<Readonly<Record<string, FragmentReference>>>();
+})
 
 test('FragmentRef is the { parent, variables } payload, and both fields are required', () => {
   expectTypeOf<FragmentRef>().toEqualTypeOf<FragmentReference>();

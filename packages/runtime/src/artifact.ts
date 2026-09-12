@@ -243,8 +243,4 @@ export interface FragmentReference {
 export type FragmentRef = FragmentReference;
 
 /** The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). */
-export interface FragmentMarker {
-  /** `true` while the parent is rendering a loading frame. */
-  readonly loading: boolean;
-  readonly values: Readonly<Record<string, FragmentReference>>;
-}
+export type FragmentMarker = Readonly<Record<string, FragmentReference>>;
