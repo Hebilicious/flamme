@@ -7,7 +7,6 @@
  * structural sharing and loading frames are all decided here, per field, in one pass.
  */
 import type {
-  DirectiveSpec,
   FieldSpec,
   FragmentReference,
   GraphQLValue,
@@ -16,8 +15,10 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
+import { evaluateValue, isIncluded } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
+import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
 import type { FieldRef, ReadContext } from './internal.js';
 import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId } from './lists.js';
@@ -37,9 +38,21 @@ interface ReadState {
 interface FieldValue {
   readonly missing: boolean;
   readonly value: unknown;
+  /** The value is null because a `@required` descendant collapsed, not because the cache holds null. */
+  readonly cascaded?: boolean;
+}
+
+/**
+ * One record read: the value, and whether a `@required` field of this record was null or missing
+ * (which the caller turns into a null at the nearest nullable position).
+ */
+interface RecordRead {
+  readonly value: Record<string, unknown> | null;
+  readonly cascaded: boolean;
 }
 
 const MISSING: FieldValue = { missing: true, value: undefined };
+const CASCADED: FieldValue = { missing: false, value: null, cascaded: true };
 
 /** Walks a selection against the storage and returns the masked value plus the resolved fields. */
 export function readSelection(context: ReadContext, options: ReadOptions): ReadResult<unknown> {
@@ -59,10 +72,10 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
 
   const outcome = readRecord(state, options.selection, parent, options.previous);
   return {
-    data: outcome,
+    data: outcome.value,
     partial: state.partial,
     stale: state.stale,
-    hasData: outcome !== null,
+    hasData: outcome.value !== null,
     readFields: fieldKeys(state.refs),
   };
 }
@@ -79,31 +92,37 @@ export function readForSubscription(
 ): { data: unknown; refs: readonly FieldRef[] } {
   const parent = options.parent;
   const state = createState(context, options);
-  const data = readRecord(state, options.selection, parent, options.previous);
+  const data = readRecord(state, options.selection, parent, options.previous).value;
   return { data, refs: state.refs };
 }
 
 /**
  * Reads one record: the parent's own visible fields in selection order, the ` $fragments` marker,
  * and structurally shared containers (§6.5).
+ *
+ * `cascaded` is `true` when one of the record's own `@required` fields was null or missing: the
+ * compiler marked the field that reads this record nullable, so the caller stops the null there
+ * (or poisons an abstract value), which is the "null bubbles to the nearest nullable ancestor"
+ * rule of `@required`.
  */
 function readRecord(
   state: ReadState,
   selection: SubscriptionSelection,
   recordId: RecordId,
   previous: unknown,
-): Record<string, unknown> | null {
+): RecordRead {
   if (!state.context.storage.hasRecord(recordId, state.top)) {
     // A missing record still resolves *which* fields the selection reads. Returning without the
     // refs (the pre-fix behaviour) dropped the key from the registry's reverse index, so a later
     // write of the record could never dirty it again (C1): the index has to outlive the data.
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
-    return null;
+    return { value: null, cascaded: false };
   }
 
   const out: Record<string, unknown> = {};
   let found = 0;
+  let cascade = false;
 
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (state.mask && spec.visible !== true) {
@@ -117,11 +136,32 @@ function readRecord(
     markStale(state, recordId, fieldKey);
 
     const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
-    if (result.missing) {
+    if (result.missing || (result.value === null && spec.required === true)) {
       state.partial = true;
-      if (!state.mask) {
+      if (spec.required === true) {
+        // `@required`: a null is the same as absent, and the enclosing object takes the null
+        warnRequiredMissing(recordId, name);
+        cascade = true;
+      } else if (!state.mask) {
         out[name] = null;
       }
+      continue;
+    }
+    if (result.cascaded === true) {
+      state.partial = true;
+      if (spec.abstractHasRequired === true) {
+        out[name] = poison();
+        found += 1;
+        continue;
+      }
+      if (spec.nullable !== true) {
+        // a non-null position: the null climbs to the nearest nullable ancestor
+        cascade = true;
+        continue;
+      }
+      // the null stops here, and a null the selection holds is data: `found` counts it
+      out[name] = result.value;
+      found += 1;
       continue;
     }
     found += 1;
@@ -130,6 +170,10 @@ function readRecord(
 
   // The marker is the **masked** read's channel to a child fragment (§3.5, §6.4): an unmasked read
   // inlines the spread's fields instead (`$unmasked` declares no marker), so it must not carry one.
+  // A spread with `@when`/`@when_not` keeps its reference either way: the reference points at the
+  // parent record, which exists whatever the condition says, and the child's `$key` type is a
+  // required-property shape — only the *fields* are conditional, so a child read of an excluded
+  // spread reports `partial: true` with the fields absent.
   if (state.mask && selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
     out[fragmentKey] = reuseMarker(
       previousValue(previous, fragmentKey),
@@ -138,10 +182,18 @@ function readRecord(
     found += 1;
   }
 
-  if (found === 0) {
-    return null;
+  if (cascade) {
+    return { value: null, cascaded: true };
   }
-  return reuse(previous, out);
+  if (found === 0) {
+    return { value: null, cascaded: false };
+  }
+  return { value: reuse(previous, out), cascaded: false };
+}
+
+/** The value an abstract `@required` parent reads as instead of being nulled. */
+function poison(): Record<string, unknown> {
+  return freeze({ __typename: REQUIRED_MISSING_TYPENAME });
 }
 
 /**
@@ -197,7 +249,7 @@ function readField(
       // reads through `previous`, so structural sharing (§6.5 rule 1) still holds.
       return { missing: false, value: copyLeaf(value, previous) };
     }
-    return { missing: false, value: readInline(state, spec, value, previous) };
+    return readInline(state, spec, value, previous);
   }
 
   if (!isLinkValue(resolved.value)) {
@@ -213,14 +265,42 @@ function readField(
     return { missing: false, value: copyLeaf(link, previous) };
   }
   if (isStringArray(link)) {
-    const elements = link.map((target, index) =>
-      readRecord(state, selectionFor(state, spec, target), target, previousValue(previous, index)),
-    );
+    const elements: unknown[] = [];
+    let cascaded = false;
+    for (let index = 0; index < link.length; index += 1) {
+      const target = link[index] ?? '';
+      const read = readRecord(
+        state,
+        selectionFor(state, spec, target),
+        target,
+        previousValue(previous, index),
+      );
+      if (read.cascaded) {
+        // The null of a `@required` descendant reaches this element. An abstract element keeps its
+        // slot (poisoned) because only one branch declares the required child; otherwise the whole
+        // list takes the null, which the compiler made room for on the field.
+        if (spec.abstractHasRequired === true) {
+          elements.push(poison());
+          continue;
+        }
+        cascaded = true;
+        continue;
+      }
+      elements.push(read.value === null ? null : freeze(read.value));
+    }
+    if (cascaded) {
+      return CASCADED;
+    }
     return { missing: false, value: reuseArray(previous, elements) };
   }
 
-  const target = readRecord(state, selectionFor(state, spec, link), link, previous);
-  return { missing: false, value: target === null ? null : freeze(target) };
+  const read = readRecord(state, selectionFor(state, spec, link), link, previous);
+  if (read.cascaded) {
+    return spec.abstractHasRequired === true
+      ? { missing: false, value: poison() }
+      : CASCADED;
+  }
+  return { missing: false, value: read.value === null ? null : freeze(read.value) };
 }
 
 /** `true` when a resolved link value is a record id, a record id array or `null`. */
@@ -245,29 +325,70 @@ function readListField(state: ReadState, spec: FieldSpec, previous: unknown): Fi
   }
   state.refs.push([listRecordId(list.name), LIST_IDS_FIELD]);
   const ids = state.context.lists.ids(list.name);
-  const elements = ids.map((id, index) =>
-    readRecord(state, selectionFor(state, spec, id), id, previousValue(previous, index)),
-  );
+  const elements: unknown[] = [];
+  let cascaded = false;
+  for (let index = 0; index < ids.length; index += 1) {
+    const id = ids[index] ?? '';
+    const read = readRecord(
+      state,
+      selectionFor(state, spec, id),
+      id,
+      previousValue(previous, index),
+    );
+    if (read.cascaded) {
+      if (spec.abstractHasRequired === true) {
+        elements.push(poison());
+        continue;
+      }
+      cascaded = true;
+      continue;
+    }
+    elements.push(read.value === null ? null : freeze(read.value));
+  }
+  if (cascaded) {
+    return CASCADED;
+  }
   return { missing: false, value: reuseArray(previous, elements) };
 }
 
 /** Reads an inlined embedded value, descending with the same selection and variable state. */
-function readInline(state: ReadState, spec: FieldSpec, value: unknown, previous: unknown): unknown {
+function readInline(state: ReadState, spec: FieldSpec, value: unknown, previous: unknown): FieldValue {
   if (Array.isArray(value)) {
-    const elements = value.map((entry, index) =>
-      entry !== null && typeof entry === 'object'
-        ? readInline(state, spec, entry, previousValue(previous, index))
-        : entry,
-    );
-    return reuseArray(previous, elements);
+    const elements: unknown[] = [];
+    let cascaded = false;
+    for (let index = 0; index < value.length; index += 1) {
+      const entry = value[index];
+      if (entry === null || typeof entry !== 'object') {
+        elements.push(entry);
+        continue;
+      }
+      const read = readInline(state, spec, entry, previousValue(previous, index));
+      if (read.cascaded !== true) {
+        elements.push(read.value);
+        continue;
+      }
+      if (spec.abstractHasRequired === true) {
+        elements.push(poison());
+        continue;
+      }
+      cascaded = true;
+    }
+    if (cascaded) {
+      return CASCADED;
+    }
+    return { missing: false, value: reuseArray(previous, elements) };
   }
   if (value === null || typeof value !== 'object') {
-    return value;
+    return { missing: false, value };
   }
   if (!isRecord(value)) {
-    return value;
+    return { missing: false, value };
   }
-  return freeze(readInlineObject(state, spec.selection ?? {}, value, previous));
+  const read = readInlineObject(state, spec.selection ?? {}, value, previous);
+  if (read.cascaded) {
+    return CASCADED;
+  }
+  return { missing: false, value: read.value === null ? null : freeze(read.value) };
 }
 
 /** The record-less twin of `readRecord`: masked fields over an inlined object (§6.4). */
@@ -276,9 +397,10 @@ function readInlineObject(
   selection: SubscriptionSelection,
   value: Readonly<Record<string, unknown>>,
   previous: unknown,
-): Record<string, unknown> {
+): RecordRead {
   const out: Record<string, unknown> = {};
   let found = 0;
+  let cascade = false;
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (state.mask && spec.visible !== true) {
       continue;
@@ -288,25 +410,65 @@ function readInlineObject(
     }
     if (!(name in value)) {
       state.partial = true;
-      if (!state.mask) {
+      if (spec.required === true) {
+        warnRequiredMissing(inlineOwner(selection, value), name);
+        cascade = true;
+      } else if (!state.mask) {
         out[name] = null;
       }
       continue;
     }
     const raw = value[name];
     const field = readInline(state, spec, raw, previousValue(previous, name));
+    if (field.cascaded === true) {
+      state.partial = true;
+      if (spec.abstractHasRequired === true) {
+        out[name] = poison();
+        found += 1;
+      } else if (spec.nullable !== true) {
+        cascade = true;
+      } else {
+        // the null stops here, and a null the selection holds is data
+        out[name] = null;
+        found += 1;
+      }
+      continue;
+    }
+    if (field.value === null && spec.required === true) {
+      state.partial = true;
+      warnRequiredMissing(inlineOwner(selection, value), name);
+      cascade = true;
+      continue;
+    }
     found += 1;
-    out[name] = field;
+    out[name] = field.value;
   }
   // No ` $fragments` marker here: an inlined object is not addressable as a record, so a reference
   // has no `parent` to point at. The compiler stops promising one at such a position (K1), and the
   // fragment's fields stay readable through the unmasked read, which inlines the spread (§6.4).
+  if (cascade) {
+    return { value: null, cascaded: true };
+  }
   if (found === 0) {
     // an inlined selection that resolved nothing reads as an empty object; `reuse` keeps its
     // identity stable across reads so every enclosing container keeps its own (§6.5 rule 1)
-    return reuse(previous, {});
+    return { value: reuse(previous, {}), cascaded: false };
   }
-  return reuse(previous, out);
+  return { value: reuse(previous, out), cascaded: false };
+}
+
+/** The label a warning about an inlined object uses: its `__typename` when the payload has one. */
+function inlineOwner(
+  selection: SubscriptionSelection,
+  value: Readonly<Record<string, unknown>>,
+): string {
+  const typename = value['__typename'];
+  if (typeof typename === 'string') {
+    return typename;
+  }
+  // fall back to the first field's key so the warning still names the read that produced it
+  const first = Object.values(selection.fields ?? {})[0];
+  return first === undefined ? 'an inlined object' : `an inlined ${first.type}`;
 }
 
 /** A loading frame: placeholders instead of stored values, marked with the runtime symbol (D3). */
@@ -504,60 +666,6 @@ export function evaluateArguments(
     out[name] = evaluateValue(value, variables);
   }
   return out;
-}
-
-function evaluateValue(value: GraphQLValue, variables: Variables): unknown {
-  switch (value.kind) {
-    case 'Variable':
-      return variables[value.name];
-    case 'IntValue':
-    case 'FloatValue':
-      return Number(value.value);
-    case 'StringValue':
-    case 'EnumValue':
-      return value.value;
-    case 'BooleanValue':
-      return value.value;
-    case 'NullValue':
-      return null;
-    case 'ListValue':
-      return value.values.map((entry) => evaluateValue(entry, variables));
-    case 'ObjectValue': {
-      const out: Record<string, unknown> = {};
-      for (const [name, entry] of Object.entries(value.fields)) {
-        out[name] = evaluateValue(entry, variables);
-      }
-      return out;
-    }
-    default:
-      return null;
-  }
-}
-
-/** `@include`/`@skip`, evaluated against the read's variables (§6.4). */
-function isIncluded(spec: FieldSpec, variables: Variables): boolean {
-  for (const directive of spec.directives ?? []) {
-    const when = directiveIf(directive, variables);
-    if (when === null) {
-      continue;
-    }
-    if (directive.name === 'include' && !when) {
-      return false;
-    }
-    if (directive.name === 'skip' && when) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function directiveIf(directive: DirectiveSpec, variables: Variables): boolean | null {
-  const argument = directive.arguments['if'];
-  if (argument === undefined) {
-    return null;
-  }
-  const value = evaluateValue(argument, variables);
-  return typeof value === 'boolean' ? value : null;
 }
 
 /** The concrete selection for a target record: the abstract branch's fields are merged in (§3.2). */

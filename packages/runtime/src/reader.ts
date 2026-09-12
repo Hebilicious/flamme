@@ -22,6 +22,7 @@ import type {
 } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
 import { asRecord, recordIdFor } from './cache/keys.js';
+import { isIncluded } from './directives.js';
 import { markLoadingFrame, Pending } from './loading.js';
 
 /** Root fields live under this fixed record id (§6.1). */
@@ -201,6 +202,11 @@ function writeNestedRecords(
   }
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (spec.selection === undefined || !Object.hasOwn(record, name)) {
+      continue;
+    }
+    // a field a `@when`/`@when_not` spread contributed was not written by the main pass, so it must
+    // not be walked here either: its nested records would otherwise reappear through the back door
+    if (!isIncluded(spec, variables)) {
       continue;
     }
     const value = record[name];

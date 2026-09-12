@@ -9,6 +9,7 @@
  */
 import type { FieldSpec, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
+import { isIncluded, whenSatisfied } from '../directives.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
 import { asRecord, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
 import type { ResolvedField } from './storage.js';
@@ -67,12 +68,22 @@ function writeRecord(
     if (!Object.hasOwn(record, name)) {
       continue;
     }
+    // A field a conditional spread contributed is only part of the selection when its
+    // `@when`/`@when_not` variable says so: the payload may still carry it (the directive is
+    // compiler-only and never reaches the wire document), and storing it would make the field
+    // readable as data the selection does not hold.
+    if (!isIncluded(spec, state.variables)) {
+      continue;
+    }
     writeField(state, spec, recordId, evaluateKey(spec.keyRaw, state.variables), record[name]);
   }
 
   // fragment fields are written from the same payload through the registered fragment selections;
   // masking is a *read* rule (§6.4), so a spread whose fragment is unknown simply contributes nothing
-  for (const name of Object.keys(selection.fragments ?? {})) {
+  for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
+    if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
+      continue;
+    }
     const fragment = state.context.fragments.get(name);
     if (fragment !== undefined) {
       writeRecord(state, fragment, recordId, record);

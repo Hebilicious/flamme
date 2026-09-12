@@ -29,6 +29,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['ClientDisposedError', runtime.ClientDisposedError],
   ['MaskedFieldReadError', runtime.MaskedFieldReadError],
   ['FrozenSnapshotError', runtime.FrozenSnapshotError],
+  ['REQUIRED_MISSING_TYPENAME', runtime.REQUIRED_MISSING_TYPENAME],
 ];
 
 describe('@flamme/runtime exports', () => {
@@ -46,5 +47,8 @@ describe('@flamme/runtime exports', () => {
     expect(typeof runtime.isFragmentRef).toBe('function');
     expect(runtime.PendingValue).toBeInstanceOf(runtime.Pending);
     expect(runtime.fragmentKey).toBe(' $fragments');
+    // the poison `__typename` an abstract `@required` parent reads as (a value that matches no
+    // generated union branch, so an exhaustive switch falls through loudly)
+    expect(runtime.REQUIRED_MISSING_TYPENAME).toBe("@required field missing; don't match this");
   });
 });

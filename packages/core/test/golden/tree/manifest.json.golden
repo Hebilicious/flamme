@@ -2,7 +2,7 @@
   "version": 1,
   "compiler": "0.0.0",
   "runtime": "0.0.0",
-  "schemaHash": "f02adcc8bdd0784d12992de37507b0c61669616ab785ccb4851d6ae582ee2d92",
+  "schemaHash": "2b1667822bbdc77cca28c96c8d1f8deb8d5479bb44399855f0e6b1a228bdc6c6",
   "documents": [
     {
       "name": "FavoritePreview",

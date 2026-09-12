@@ -19,6 +19,7 @@ import {
   print,
   specifiedRules,
   validate,
+  visit as visitAst,
   type ASTNode,
   type DirectiveNode,
   type DocumentNode,
@@ -41,7 +42,7 @@ import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
 import { cursorArgumentPlan, cursorTypeCompatible } from './paginate.js';
 import type { SchemaIndex } from './schema.js';
 
-/** Directives the compiler implements and strips from `raw` (§7.1–§7.10). */
+/** Directives the compiler implements and strips from `raw` (§7.1–§7.13). */
 export const SUPPORTED_DIRECTIVES: readonly string[] = [
   'loading',
   'paginate',
@@ -52,6 +53,9 @@ export const SUPPORTED_DIRECTIVES: readonly string[] = [
   'dedupe',
   'prepend',
   'append',
+  'required',
+  'when',
+  'when_not',
 ];
 
 /** Directives that stay in `raw` and are recorded for read-time evaluation (§7.6). */
@@ -59,7 +63,6 @@ export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];
 
 /** Directives the parser recognizes and rejects with FLM1008 (§7.11). */
 export const RESERVED_DIRECTIVES: readonly string[] = [
-  'required',
   'plural',
   'refetch',
   'refetchable',
@@ -69,8 +72,6 @@ export const RESERVED_DIRECTIVES: readonly string[] = [
   'listID',
   'parentID',
   'includeListID',
-  'when',
-  'when_not',
   'allLists',
   'listTarget',
   'endpoint',
@@ -160,6 +161,23 @@ export function directiveStringArgument(
 ): string | undefined {
   const argument = directive?.arguments?.find((entry) => entry.name.value === name);
   return argument?.value.kind === Kind.STRING ? argument.value.value : undefined;
+}
+
+/** Every variable named by a `@when`/`@when_not` in `node` (a use graphql-js cannot see). */
+function collectConditionalVariables(node: DocumentNode): ReadonlySet<string> {
+  const found = new Set<string>();
+  visitAst(node, {
+    Directive(directive: DirectiveNode): void {
+      if (directive.name.value !== 'when' && directive.name.value !== 'when_not') {
+        return;
+      }
+      const variable = directiveStringArgument(directive, 'argument');
+      if (variable !== undefined) {
+        found.add(variable);
+      }
+    },
+  });
+  return found;
 }
 
 /** The literal integer value of a directive argument, when it is an int literal. */
@@ -505,6 +523,10 @@ function validateDocument(
   const rules = specifiedRules.filter(
     (rule) => rule !== NoUnusedFragmentsRule && rule !== KnownFragmentNamesRule,
   );
+  // `@when`/`@when_not` name their variable in a *string*, so graphql-js cannot see the use and
+  // reports the declaration as unused. The variable is genuinely used by the printed document
+  // (`@include(if: $x)` / `@skip(if: $x)`), so those specific errors are dropped below.
+  const conditionalVariables = collectConditionalVariables(validationDocument);
   let errors: readonly GraphQLError[];
   try {
     errors = validate(schema.schema, validationDocument, rules);
@@ -522,6 +544,10 @@ function validateDocument(
     return;
   }
   for (const error of errors) {
+    const unused = /^Variable "\$(\w+)" is never used in operation/.exec(error.message);
+    if (unused !== null && conditionalVariables.has(unused[1] ?? '')) {
+      continue; // used by `@when`/`@when_not`, which the printed document turns into a real condition
+    }
     const position = error.locations?.[0];
     const location =
       position === undefined
@@ -599,6 +625,19 @@ function validateDocument(
       }
       if (!SUPPORTED_DIRECTIVES.includes(name) && !PASS_THROUGH_DIRECTIVES.includes(name)) {
         continue; // unknown directives are FLM1007 through graphql.validate
+      }
+      if (name === 'required' && fieldType !== undefined && isNonNullType(fieldType)) {
+        // `@required` only ever removes nullability, so on a non-null field it is a no-op (and on a
+        // non-null list it does not reach the elements, which stay schema-nullable)
+        diagnostics.push(
+          createDiagnostic({
+            code: 'FLM1011',
+            severity: 'warning',
+            message: `@required has no effect on "${responseKey}": ${parentType?.name ?? '?'}.${field.name.value} is already non-null.`,
+            location: documentLocation(document, directive),
+            hint: 'remove @required',
+          }),
+        );
       }
       if (name === 'paginate') {
         paginated += 1;
@@ -750,6 +789,25 @@ function validateDocument(
           }
         }
         if (reserved !== null) {
+          // A generated list pseudo-fragment is an operation, not a selection: `@when`/`@when_not`
+          // there would condition a list mutation, which is the reserved conditional-list-operation
+          // feature, and `@required` has no fields to make non-null.
+          for (const directive of selection.directives ?? []) {
+            if (
+              directive.name.value === 'required' ||
+              directive.name.value === 'when' ||
+              directive.name.value === 'when_not'
+            ) {
+              diagnostics.push(
+                createDiagnostic({
+                  code: 'FLM1008',
+                  severity: 'error',
+                  message: `Directive "@${directive.name.value}" is not supported on a list operation spread ("...${name}"); conditional list operations are reserved and the spread's fields are not selected (spec/spec.md §7.11).`,
+                  location: documentLocation(document, directive),
+                }),
+              );
+            }
+          }
           const listName = reserved[1] ?? '';
           if (!index.lists.has(listName)) {
             diagnostics.push(
@@ -762,6 +820,70 @@ function validateDocument(
             );
           }
           continue;
+        }
+        const polarities = (selection.directives ?? []).filter(
+          (directive) => directive.name.value === 'when' || directive.name.value === 'when_not',
+        );
+        if (polarities.length > 1) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'FLM1008',
+              severity: 'error',
+              message: `Conflicting "${polarities.map((entry) => `@${entry.name.value}`).join('" and "')}" on the spread of "${name}"; a spread is included under one condition.`,
+              location: documentLocation(document, selection),
+            }),
+          );
+        }
+        for (const directive of polarities) {
+          const argument = directiveStringArgument(directive, 'argument');
+          if (argument === undefined) {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1011',
+                severity: 'error',
+                message: `@${directive.name.value} requires a string literal naming a boolean variable: @${directive.name.value}(argument: "isLoggedIn").`,
+                location: documentLocation(document, directive),
+              }),
+            );
+            continue;
+          }
+          // A fragment definition declares no variables: its fields are read through a `$key` whose
+          // variables are the spread's arguments, so the condition could not be evaluated by the
+          // child's own read. The condition belongs on the spread site, in the operation.
+          if (document.kind === 'fragment') {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1008',
+                severity: 'error',
+                message: `Directive "@${directive.name.value}" is not supported inside a fragment definition; a fragment's own read has no operation variables, so the condition cannot be evaluated. Put the spread in the operation (spec/spec.md §7.11).`,
+                location: documentLocation(document, directive),
+              }),
+            );
+            continue;
+          }
+          const declared = declaredVariables.get(argument);
+          if (declared === undefined) {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1011',
+                severity: 'error',
+                message: `@${directive.name.value}(argument: "${argument}") names a variable that "${documentName}" does not declare.`,
+                location: documentLocation(document, directive),
+                hint: `declare $${argument}: Boolean! in the operation, or move the spread next to it`,
+              }),
+            );
+            continue;
+          }
+          if (declared.type !== 'Boolean' && declared.type !== 'Boolean!') {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1011',
+                severity: 'error',
+                message: `@${directive.name.value}(argument: "${argument}") requires a boolean variable; "${documentName}" declares $${argument}: ${declared.type}.`,
+                location: documentLocation(document, directive),
+              }),
+            );
+          }
         }
         if (!index.fragments.has(name)) {
           const where = documentLocation(document, selection);

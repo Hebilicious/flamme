@@ -22,4 +22,5 @@ export type {
   PaginationSpec,
   RefetchSpec,
   SubscriptionSelection,
+  WhenCondition,
 } from '@flamme/runtime';

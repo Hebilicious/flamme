@@ -222,6 +222,19 @@ function fragmentLit(spec: FragmentSpec): Lit {
   if (spec.loading === true) {
     entries.push({ key: 'loading', value: bool(true) });
   }
+  if (spec.when !== undefined && spec.when.length > 0) {
+    entries.push({
+      key: 'when',
+      value: arr(
+        spec.when.map((condition) =>
+          obj([
+            { key: 'variable', value: str(condition.variable) },
+            { key: 'polarity', value: bool(condition.polarity) },
+          ]),
+        ),
+      ),
+    });
+  }
   return obj(entries);
 }
 
@@ -233,6 +246,12 @@ function fieldLit(spec: FieldSpec): Lit {
   ];
   if (spec.nullable !== undefined) {
     entries.push({ key: 'nullable', value: bool(spec.nullable) });
+  }
+  if (spec.required === true) {
+    entries.push({ key: 'required', value: bool(true) });
+  }
+  if (spec.abstractHasRequired === true) {
+    entries.push({ key: 'abstractHasRequired', value: bool(true) });
   }
   const earlyLoading = spec.loading !== undefined && spec.loading.list !== undefined;
   if (spec.selection !== undefined && !earlyLoading) {
@@ -950,7 +969,11 @@ function renderField(
   }
 
   const optional = (field.directives ?? []).some(
-    (directive) => directive.name === 'include' || directive.name === 'skip',
+    (directive) =>
+      directive.name === 'include' ||
+      directive.name === 'skip' ||
+      directive.name === 'when' ||
+      directive.name === 'when_not',
   );
   const body = renderFieldType(field, mode, context, depth, rootField, addressable);
   // A masked selection keeps an invisible field only when it carries at least one
@@ -1031,7 +1054,20 @@ function renderFieldType(
   // The frame branch of a document's own root field is the frame itself and drops
   // nullability; every nested frame keeps `| null` because it can be absent.
   const keepNullable = !(mode === 'frame' && rootField && context.document.kind !== 'fragment');
-  return applyWrappers(type, base, keepNullable ? 'unmasked' : 'frame');
+  return applyWrappers(type, base, keepNullable ? 'unmasked' : 'frame', outermostNullability(field));
+}
+
+/**
+ * The artifact's decision about the field's **outermost** nullability, which overrides the schema
+ * type string: `@required` makes the field non-null, and `nullable: true` on a schema-non-null
+ * field is the compiler's mark on the direct parent of a required field (the position the null
+ * bubbles to, which the runtime really can return as null).
+ */
+function outermostNullability(field: FieldSpec): 'schema' | 'non-null' | 'nullable' {
+  if (field.required === true) {
+    return 'non-null';
+  }
+  return field.nullable === true ? 'nullable' : 'schema';
 }
 
 function safeParseType(text: string): TypeNode {
@@ -1042,28 +1078,41 @@ function safeParseType(text: string): TypeNode {
   }
 }
 
+/**
+ * Applies the type wrappers of `node` to `base`. `outermost` overrides the nullability of the
+ * field's own position (depth 0); list-element positions always follow the schema.
+ */
 function applyWrappers(
   node: TypeNode,
   base: (named: string) => string,
   mode: Mode,
+  outermost: 'schema' | 'non-null' | 'nullable' = 'schema',
 ): string {
-  const walk = (current: TypeNode, nullable: boolean): string => {
+  const walk = (current: TypeNode, nullable: boolean, depth: number): string => {
     if (current.kind === Kind.NON_NULL_TYPE) {
-      return walk(current.type, false);
+      return walk(current.type, false, depth);
     }
     if (current.kind === Kind.LIST_TYPE) {
-      const inner = walk(current.type, true);
+      const inner = walk(current.type, true, depth + 1);
       const list = `ReadonlyArray<${inner}>`;
-      return nullable && mode !== 'frame' ? `${list} | null` : list;
+      const nullableHere =
+        depth === 0 && outermost !== 'schema' && mode !== 'frame'
+          ? outermost === 'nullable'
+          : nullable;
+      return nullableHere && mode !== 'frame' ? `${list} | null` : list;
     }
     const named = current.name.value;
     const text = base(named);
     // Nullability comes from the `TypeNode`, never from the rendered text: an
     // object type whose body contains `| null` for a nested field is still a
     // non-nullable object (A8/B2).
-    return nullable && mode !== 'frame' ? `${text} | null` : text;
+    const nullableHere =
+      depth === 0 && outermost !== 'schema' && mode !== 'frame'
+        ? outermost === 'nullable'
+        : nullable;
+    return nullableHere && mode !== 'frame' ? `${text} | null` : text;
   };
-  return walk(node, true);
+  return walk(node, true, 0);
 }
 
 /** A named type's TypeScript rendering (§9.1). */

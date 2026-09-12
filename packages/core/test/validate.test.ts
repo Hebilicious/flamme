@@ -167,7 +167,7 @@ describe('validation diagnostics', () => {
 
   it('FLM1008: a reserved directive on a field, a spread, an operation and @key in a document', async () => {
     const diagnostics = await diagnose({
-      'src/a.gql': 'query Q @required { species { id ...SpriteInfo @refetchable } }',
+      'src/a.gql': 'query Q @endpoint(fields: ["id"]) { species { id ...SpriteInfo @refetchable } }',
       'src/c.gql': 'fragment SpriteInfo on Species { name @plural }',
       'src/b.gql': 'query R @key(fields: ["id"]) { species { id } }',
     });
@@ -176,7 +176,7 @@ describe('validation diagnostics', () => {
       .map((entry) => entry.message);
     expect(messages).toHaveLength(4);
     expect(messages).toHaveLength(4);
-    expect(messages.some((message) => message.includes('"@required"'))).toBe(true);
+    expect(messages.some((message) => message.includes('"@endpoint"'))).toBe(true);
     expect(messages.some((message) => message.includes('"@refetchable"'))).toBe(true);
     expect(messages.some((message) => message.includes('"@plural"'))).toBe(true);
     expect(messages[0]).toContain('is not supported by flamme 0.x');
