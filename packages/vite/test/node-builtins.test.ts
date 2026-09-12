@@ -32,7 +32,10 @@ describe('@houdini-vue/vite node builtins', () => {
     delete process.env['HOUDINI_VUE_PROBE'];
   });
 
-  it('still returns a plugin', () => {
-    expect(houdiniVue({ schemaPath: 'schema.graphql' }).name).toBe('houdini-vue');
+  it('still returns the two plugins', () => {
+    expect(houdiniVue().map((plugin) => plugin.name)).toEqual([
+      'vite:houdini-vue:transform',
+      'vite:houdini-vue',
+    ]);
   });
 });

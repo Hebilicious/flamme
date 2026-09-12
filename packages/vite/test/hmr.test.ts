@@ -1,0 +1,339 @@
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  ARTIFACT_UPDATE_EVENT,
+  CODEGEN_PLUGIN_NAME,
+  createHmrRunner,
+  createPluginState,
+  runConfig,
+  runConfigResolved,
+  runConfigureServer,
+  runHotUpdate,
+  type ChangedArtifact,
+  type HmrRunner,
+} from '../src/index.js';
+import type { DevServerLike, PluginContextLike } from '../src/context.js';
+
+import {
+  FIXTURE_CONFIG,
+  FIXTURE_SCHEMA,
+  createTempProject,
+  type TempProject,
+} from './helpers/fixtures.js';
+
+/** A runner plus the records it wrote. */
+interface RunnerFixture {
+  readonly runner: HmrRunner;
+  readonly regenerated: string[][];
+  readonly deleted: string[][];
+  readonly invalidated: ChangedArtifact[][];
+  readonly sent: unknown[];
+}
+
+/** Builds a runner over one fake project. */
+function runnerFixture(
+  options: {
+    readonly regenerate?: (files: readonly string[]) => Promise<readonly ChangedArtifact[]>;
+    readonly isOwnWrite?: (file: string) => boolean;
+  } = {},
+): RunnerFixture {
+  const regenerated: string[][] = [];
+  const deleted: string[][] = [];
+  const invalidated: ChangedArtifact[][] = [];
+  const sent: unknown[] = [];
+  const artifact: ChangedArtifact = {
+    path: '/app/.houdini-vue/artifacts/Info.ts',
+    name: 'Info',
+    hash: 'abc',
+  };
+  const runner = createHmrRunner({
+    projectDir: '/app',
+    runtimeDir: '/app/.houdini-vue',
+    include: ['src/**/*.{vue,ts,gql,graphql}'],
+    debounceMs: 50,
+    regenerate: async (files) => {
+      regenerated.push([...files]);
+      return options.regenerate === undefined ? [artifact] : options.regenerate(files);
+    },
+    readFile: async (file) =>
+      file === '/app/src/App.vue' ? "import { graphql } from '$houdini-vue'\n" : undefined,
+    isKnownDocumentFile: (file) => file === '/app/src/Known.gql',
+    isOwnWrite: options.isOwnWrite ?? ((file) => file === '/app/.houdini-vue/artifacts/Info.ts'),
+    onDelete: (files) => {
+      deleted.push([...files]);
+    },
+    invalidate: (artifacts) => {
+      invalidated.push([...artifacts]);
+    },
+    send: (payload) => {
+      sent.push(payload);
+    },
+  });
+  return { runner, regenerated, deleted, invalidated, sent };
+}
+
+describe('HMR ownership', () => {
+  it('classifies generated, owned and foreign files', async () => {
+    const { runner } = runnerFixture();
+
+    expect(await runner.ownership('/app/.houdini-vue/artifacts/Info.ts')).toBe('generated');
+    expect(await runner.ownership('/app/.houdini-vue/manifest.json')).toBe('generated');
+    expect(await runner.ownership('/app/src/Info.gql')).toBe('owned');
+    expect(await runner.ownership('/app/src/App.vue')).toBe('owned');
+    expect(await runner.ownership('/app/src/Known.gql')).toBe('owned');
+    expect(await runner.ownership('/app/src/other.ts')).toBe('other');
+  });
+});
+
+describe('HMR batching', () => {
+  it('debounces a burst into one regeneration', async () => {
+    const fixture = runnerFixture();
+
+    fixture.runner.enqueue({ file: '/app/src/Info.gql', type: 'update' });
+    fixture.runner.enqueue({ file: '/app/src/App.vue', type: 'update' });
+
+    expect(fixture.runner.pending).toBe(2);
+    expect(fixture.regenerated).toEqual([]);
+
+    await fixture.runner.flush();
+
+    expect(fixture.regenerated).toEqual([['/app/src/Info.gql', '/app/src/App.vue']]);
+    expect(fixture.runner.pending).toBe(0);
+  });
+
+  it('drops events for files the plugin wrote itself', async () => {
+    const fixture = runnerFixture();
+
+    fixture.runner.enqueue({ file: '/app/.houdini-vue/artifacts/Info.ts', type: 'update' });
+    await fixture.runner.flush();
+
+    expect(fixture.regenerated).toEqual([]);
+    expect(fixture.sent).toEqual([]);
+  });
+
+  it('runs onDelete before regenerating and pushes both ws payloads', async () => {
+    const fixture = runnerFixture();
+
+    fixture.runner.enqueue({ file: '/app/src/Old.gql', type: 'delete' });
+    fixture.runner.enqueue({ file: '/app/src/App.vue', type: 'update' });
+    await fixture.runner.flush();
+
+    expect(fixture.deleted).toEqual([['/app/src/Old.gql']]);
+    expect(fixture.regenerated).toEqual([['/app/src/Old.gql', '/app/src/App.vue']]);
+    expect(fixture.invalidated).toHaveLength(1);
+    expect(fixture.sent).toHaveLength(2);
+    expect(fixture.sent[0]).toMatchObject({
+      type: 'update',
+      updates: [{ type: 'js-update', path: '/app/.houdini-vue/artifacts/Info.ts' }],
+    });
+    expect(fixture.sent[1]).toMatchObject({
+      type: 'custom',
+      event: ARTIFACT_UPDATE_EVENT,
+      data: { artifacts: [{ name: 'Info', hash: 'abc', path: '/app/.houdini-vue/artifacts/Info.ts' }] },
+    });
+  });
+
+  it('sends nothing when no artifact changed', async () => {
+    const fixture = runnerFixture({ regenerate: async () => [] });
+
+    fixture.runner.enqueue({ file: '/app/src/App.vue', type: 'update' });
+    await fixture.runner.flush();
+
+    expect(fixture.sent).toEqual([]);
+    expect(fixture.invalidated).toEqual([]);
+  });
+
+  it('serialises two batches behind the pipeline lock', async () => {
+    const order: string[] = [];
+    let release: (() => void) | undefined;
+    let started: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const firstStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const fixture = runnerFixture({
+      regenerate: async (files) => {
+        order.push(`start:${files.join(',')}`);
+        if (files.includes('/app/src/slow.vue')) {
+          started?.();
+          await gate;
+        }
+        order.push(`end:${files.join(',')}`);
+        return [];
+      },
+    });
+
+    fixture.runner.enqueue({ file: '/app/src/slow.vue', type: 'update' });
+    const first = fixture.runner.flush();
+    // Wait until the first batch is inside `regenerate` before queueing the next
+    // one, so the second batch cannot be folded into the first.
+    await firstStarted;
+    fixture.runner.enqueue({ file: '/app/src/App.vue', type: 'update' });
+    const second = fixture.runner.flush();
+
+    release?.();
+    await Promise.all([first, second]);
+
+    expect(order).toEqual([
+      'start:/app/src/slow.vue',
+      'end:/app/src/slow.vue',
+      'start:/app/src/App.vue',
+      'end:/app/src/App.vue',
+    ]);
+  });
+});
+
+/** A dev-server stand-in for the plugin-level hotUpdate tests. */
+function fakeServer(): {
+  readonly server: DevServerLike;
+  readonly sent: unknown[];
+  readonly invalidated: unknown[];
+} {
+  const sent: unknown[] = [];
+  const invalidated: unknown[] = [];
+  const modules = new Map<string, ReadonlySet<unknown>>();
+  return {
+    sent,
+    invalidated,
+    server: {
+      watcher: { on: () => undefined },
+      moduleGraph: {
+        invalidateModule: (module) => {
+          invalidated.push(module);
+        },
+        getModulesByFile: (file) => modules.get(file),
+      },
+      ws: {
+        send: (payload) => {
+          sent.push(payload);
+        },
+      },
+    },
+  };
+}
+
+/** Runs the plugin hooks up to a wired dev server. */
+async function prepareServer(project: TempProject) {
+  const state = createPluginState({ config: { schema: './schema.graphql' } });
+  const warnings: string[] = [];
+  const context: PluginContextLike = {
+    warn: (message) => warnings.push(message),
+    error: (message): never => {
+      throw new Error(message);
+    },
+    addWatchFile: () => undefined,
+    getModuleIds: () => [][Symbol.iterator](),
+  };
+  await runConfig(state, { root: project.dir });
+  await runConfigResolved(state, {
+    root: project.dir,
+    command: 'serve',
+    isProduction: false,
+    plugins: [{ name: CODEGEN_PLUGIN_NAME }],
+    logger: { warn: (message) => warnings.push(message), info: () => undefined },
+  });
+  const { server, sent, invalidated } = fakeServer();
+  await runConfigureServer(state, server, context);
+  return { state, server, sent, invalidated };
+}
+
+describe('the hotUpdate hook', () => {
+  it('suppresses the cascade for generated paths and ignores foreign files', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
+      { path: 'src/Foreign.ts', content: 'export const a = 1\n' },
+    ]);
+    try {
+      const { state } = await prepareServer(project);
+
+      expect(
+        await runHotUpdate(state, {
+          type: 'update',
+          file: join(project.dir, '.houdini-vue/artifacts/Info.ts'),
+          timestamp: 1,
+          read: async () => '',
+        }),
+      ).toEqual([]);
+      expect(
+        await runHotUpdate(state, {
+          type: 'update',
+          file: join(project.dir, 'src/Foreign.ts'),
+          timestamp: 1,
+          read: async () => 'export const a = 1\n',
+        }),
+      ).toBeUndefined();
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('regenerates and invalidates on a document change, keeping other artifacts', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
+      { path: 'src/Other.gql', content: 'query Other { species(id: 1) { name } }\n' },
+    ]);
+    try {
+      const { state, sent, invalidated } = await prepareServer(project);
+
+      await project.write('src/Info.gql', 'query Info { species(id: 1) { id name } }\n');
+      const updated = await runHotUpdate(state, {
+        type: 'update',
+        file: join(project.dir, 'src/Info.gql'),
+        timestamp: 2,
+        read: async () => project.read('src/Info.gql'),
+      });
+      expect(updated).toEqual([]);
+
+      await state.runner?.flush();
+
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({
+        event: ARTIFACT_UPDATE_EVENT,
+        data: { artifacts: [{ name: 'Info' }] },
+      });
+      // The HMR batch must not delete the artifact it did not mention.
+      await expect(project.exists('.houdini-vue/artifacts/Other.ts')).resolves.toBe(true);
+      // Nothing was invalidated because the fake graph has no matching module.
+      expect(invalidated).toEqual([]);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('removes a deleted document and its artifact', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/Gone.gql', content: 'query Gone { species(id: 1) { id } }\n' },
+    ]);
+    try {
+      const { state } = await prepareServer(project);
+      await expect(project.exists('.houdini-vue/artifacts/Gone.ts')).resolves.toBe(true);
+
+      await project.write('src/keep.txt', 'keep\n');
+      const { rm } = await import('node:fs/promises');
+      await rm(join(project.dir, 'src/Gone.gql'));
+
+      const result = await runHotUpdate(state, {
+        type: 'delete',
+        file: join(project.dir, 'src/Gone.gql'),
+        timestamp: 3,
+        read: async () => '',
+      });
+      expect(result).toEqual([]);
+      await state.runner?.flush();
+
+      await expect(project.exists('.houdini-vue/artifacts/Gone.ts')).resolves.toBe(false);
+    } finally {
+      await project.cleanup();
+    }
+  });
+});
