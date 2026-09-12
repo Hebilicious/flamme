@@ -1,0 +1,176 @@
+/**
+ * Behaviour 8 — mutations: the payload write, `artifact.operations` through the list manager, the
+ * optimistic layer and its rollback, and the `fetching`/`errors`/`data` surface (§5.2, §6.2, §7.4).
+ */
+import { describe, expect, it } from 'vitest';
+
+import { createClient, NetworkError, type Client, type DocumentStore } from '../../src/index.js';
+import { createMockTransport, flush, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
+import {
+  KEYS,
+  DEFAULT_KEYS,
+  favoritesArtifact,
+  favoritesPayload,
+  toggleFavoriteArtifact,
+  toggleFavoriteArtifactWithPath,
+  togglePayload,
+  unknownListArtifact,
+  type FavoritesData,
+  type ToggleData,
+} from './fixture.js';
+import { favoriteIds, settled } from './support.js';
+
+interface Runtime {
+  readonly client: Client;
+  readonly mock: MockTransport;
+}
+
+function subject(): Runtime {
+  const mock = createMockTransport();
+  const client = createClient({
+    fetch: mock.fetch,
+    keys: KEYS,
+    defaultKeys: DEFAULT_KEYS,
+  });
+  return { client, mock };
+}
+
+/** A `Favorites` store with its cache subscription installed, seeded from the network. */
+async function favorites(
+  runtime: Runtime,
+): Promise<DocumentStore<FavoritesData>> {
+  runtime.mock.respond('Favorites', () => ({ data: favoritesPayload([1, 2]) }));
+  const store = runtime.client.observe<FavoritesData>({ artifact: favoritesArtifact(), variables: {} });
+  store.subscribe(() => {});
+  await store.send({});
+  return store;
+}
+
+describe('behaviour 8 — mutations', () => {
+  it('sends the document, writes the payload and exposes fetching/errors/data', async () => {
+    const { client, mock } = subject();
+    mock.respond('ToggleFavorite', () => ({ data: togglePayload(3, true) }));
+    const store = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 3 } });
+
+    expect(store.state.fetching).toBe(false);
+    const result = await store.send({ variables: { id: 3 } });
+
+    const requests = requestsFor(mock, 'ToggleFavorite');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.variables).toEqual({ id: 3 });
+    expect(result.data?.toggleFavorite?.species?.favorite).toBe(true);
+    expect(result.errors).toBeNull();
+    expect(result.fetching).toBe(false);
+    expect(result.source).toBe('network');
+    // the payload reached the cache, including the keyed record nested inside the embedded payload
+    expect(client.cache.storage.hasRecord('Species:3')).toBe(true);
+    expect(client.cache.storage.get('Species:3', 'favorite')).toBe(true);
+  });
+
+  it('applies artifact.operations so a favourites list updates with no extra request', async () => {
+    const { client, mock } = subject();
+    const favoritesStore = await favorites({ client, mock });
+    expect(favoriteIds(favoritesStore.state.data)).toEqual([1, 2]);
+    const requestsBefore = mock.requests.length;
+
+    mock.respond('ToggleFavorite', () => ({ data: togglePayload(3, true) }));
+    const mutation = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 3 } });
+    await mutation.send({ variables: { id: 3 } });
+    client.flushNow();
+
+    expect(client.cache.lists.ids('FavoriteSpecies')).toContain('Species:3');
+    expect(favoriteIds(favoritesStore.state.data)).toEqual([1, 2, 3]);
+    expect(mock.requests).toHaveLength(requestsBefore + 1);
+  });
+
+  it('applies an artifact-level operation along its payload path (insert at the front)', async () => {
+    const { client, mock } = subject();
+    await favorites({ client, mock });
+
+    mock.respond('ToggleFavorite', () => ({ data: togglePayload(4, true) }));
+    const mutation = client.observe<ToggleData>({
+      artifact: toggleFavoriteArtifactWithPath(),
+      variables: { id: 4 },
+    });
+    await mutation.send({ variables: { id: 4 } });
+
+    expect(client.cache.lists.ids('FavoriteSpecies')).toEqual([
+      'Species:4',
+      'Species:1',
+      'Species:2',
+    ]);
+  });
+
+  it('tolerates an operation naming an unregistered list (HV4003 is a warning, not a failure)', async () => {
+    const { client, mock } = subject();
+    mock.respond('ToggleUnknown', () => ({ data: togglePayload(5, true) }));
+    const mutation = client.observe<ToggleData>({ artifact: unknownListArtifact(), variables: { id: 5 } });
+
+    const result = await mutation.send({ variables: { id: 5 } });
+
+    expect(result.errors).toBeNull();
+    expect(client.cache.storage.hasRecord('Species:5')).toBe(true);
+  });
+
+  it('shows the optimistic layer before the response and rolls it back on error', async () => {
+    const { client, mock } = subject();
+    const favoritesStore = await favorites({ client, mock });
+    const mutation = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 7 } });
+
+    const pending = mutation.send({
+      variables: { id: 7 },
+      optimistic: { toggleFavorite: { species: { id: 7, favorite: true } } },
+    });
+    await flush();
+
+    // the optimistic write is visible to every reader, including the favourites bar
+    expect(mutation.state.source).toBe('optimistic');
+    expect(mutation.state.fetching).toBe(true);
+    expect(mutation.state.data?.toggleFavorite?.species?.id).toBe(7);
+    expect(client.cache.lists.ids('FavoriteSpecies')).toContain('Species:7');
+    expect(favoriteIds(favoritesStore.state.data)).toEqual([1, 2, 7]);
+
+    mock.respond('ToggleFavorite', { fail: 'network' });
+    const { error } = await settled(pending, mutation);
+
+    expect(error).toBeInstanceOf(NetworkError);
+    expect(mutation.state.errors?.[0]).toBeInstanceOf(NetworkError);
+    expect(mutation.state.fetching).toBe(false);
+    expect(mutation.state.stale).toBe(true);
+    // the layer is gone: the membership and the payload are back to the pre-mutation values
+    expect(client.cache.lists.ids('FavoriteSpecies')).not.toContain('Species:7');
+    expect(favoriteIds(favoritesStore.state.data)).toEqual([1, 2]);
+  });
+
+  it('resolves the optimistic layer into the cache on success', async () => {
+    const { client, mock } = subject();
+    await favorites({ client, mock });
+    const mutation = client.observe<ToggleData>({ artifact: toggleFavoriteArtifact(), variables: { id: 8 } });
+
+    const pending = mutation.send({
+      variables: { id: 8 },
+      optimistic: { toggleFavorite: { species: { id: 8, favorite: true } } },
+    });
+    await flush();
+    expect(mutation.state.source).toBe('optimistic');
+
+    mock.respond('ToggleFavorite', { data: togglePayload(8, false) });
+    await pending;
+
+    // the server payload wins over the optimistic guess
+    expect(mutation.state.source).toBe('network');
+    expect(mutation.state.data?.toggleFavorite?.species?.favorite).toBe(false);
+    expect(mutation.state.stale).toBe(false);
+    expect(client.cache.lists.ids('FavoriteSpecies')).toContain('Species:8');
+  });
+
+  it('mutate is the one-shot form of the same path', async () => {
+    const { client, mock } = subject();
+    mock.respond('ToggleFavorite', () => ({ data: togglePayload(9, true) }));
+
+    const result = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+
+    expect(result.data?.toggleFavorite?.species?.id).toBe(9);
+    expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
+  });
+});

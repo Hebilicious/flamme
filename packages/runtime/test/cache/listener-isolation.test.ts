@@ -65,8 +65,17 @@ describe('C2 — listener isolation in a flush (§6.6)', () => {
     }).not.toThrow();
     expect(calls).toEqual(['a', 'b']);
     expect(errors).toHaveLength(1);
-    expect((errors[0]?.error as Error).message).toBe('listener boom');
-    expect(errors[0]?.key).toBe(FIRST);
+    const reported = errors[0];
+    expect(reported).toBeDefined();
+    if (reported === undefined) {
+      throw new Error('the throwing listener was not reported through the hook');
+    }
+    expect(reported.error).toBeInstanceOf(Error);
+    if (!(reported.error instanceof Error)) {
+      throw new Error('the reported listener failure is not an Error');
+    }
+    expect(reported.error.message).toBe('listener boom');
+    expect(reported.key).toBe(FIRST);
   });
 
   it('aggregates into one console.error when no hook is installed', () => {
