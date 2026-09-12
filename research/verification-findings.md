@@ -210,13 +210,20 @@ URL without correction.**
 
 | severity | claim | evidence checked | verdict | correction |
 | --- | --- | --- | --- | --- |
-| — | HMR section B.7: `hotUpdate` (not `handleHotUpdate`) is required; Vite prefers the new hook; `HotUpdateOptions` shape; Vite 8+ calls it for create/update/delete | `/tmp/hv-research/vite` 8.3.0: `packages/vite/src/node/plugin.ts:117` `hotUpdate?:`, `:362` `handleHotUpdate?:`; `server/hmr.ts:382` `const hook = plugin.hotUpdate ?? plugin.handleHotUpdate`; `:90-97` `HotUpdateOptions {type,file,timestamp,modules,read,server}`; houdini `vite/hmr.ts:178-181` comment "in Vite 8+ … legacy handleHotUpdate hook is only called for 'update'". | CONFIRMED | — |
+| [BLOCKER] | "**The critical hashing gotcha.** moon does not auto-wire a dependency's outputs into a dependent's `inputs`" (report:1552-1554), the premise of the whole E.4 caching argument | `/tmp/hv-research/moon` `crates/task-expander/src/task_expander.rs:63-68` calls `self.inject_deps_outputs(&mut task)?`, and `:76-110` copies every dep's `output_files`/`output_globs` into the dependent's `input_files`/`input_globs` whenever that dep sets `cacheStrategy: outputs`. | WRONG | moon does auto-wire a dependency's outputs into the dependent's inputs under `cacheStrategy: 'outputs'`. The "downstream inputs come from project-relative globs only" premise, and the conclusions drawn from it, must be rewritten. |
+| [MAJOR] | "Literal paths in `inputs` are inserted unconditionally and hashed even when ignored" applied to the `.graphql/**/*` path (report:1558-1561) | `crates/config/src/shapes/input.rs:311-317` `Input::create_uri` → `if is_glob_like(&value) { glob://… } else { file://… }`; a value containing `**` is glob-like, so it is **not** a literal. This also contradicts the report's own E.4 VCS-blindspot bullet. | WRONG | `.graphql/**/*` is a glob input and is subject to the walk strategy. |
+| [MAJOR] | "only handles the tagged form on the rewrite side via Babel (`walk.ts:71-75`)" (F.1) | `walk.ts:78-97` also rewrites `graphql(...)` calls, which the report's own B.2 states. | WRONG (self-contradiction) | Both forms are rewritten. |
+| [MAJOR] | "what Houdini, unplugin-vue-router and gql.tada all do" (inject `resolve.alias`) (E.1) | Only Houdini injects the `$houdini`/`~` aliases (`packages/houdini/src/vite/houdini.ts:62-67`); unplugin-vue-router has no alias injection and gql.tada ships no Vite plugin at all (verified in the sibling audit). | WRONG | Houdini only. |
+| [MAJOR] | The report never evaluates plugin-vue's default custom-block import emission | `vite-plugin-vue/src/main.ts:556-575` emits the `?vue&type=<block>` import by default; my own probe shows plugin-vue requesting `App.vue?vue&type=gql&index=0&lang.gql` (build fails without a handler) while `@vizejs/vite-plugin` drops the block silently (`vize.md` E.2). | UNSUPPORTED (omission) | The plugin-vue custom-block seam is the main alternative to the report's recommended design and is absent from the analysis. |
+| [MAJOR] | E.5: `apps/pokedex/tsconfig.json` "already extends" the generated `.graphql/tsconfig.json`, and the proposed `moon.yml` drops existing tasks | `apps/pokedex/tsconfig.json:2` is `"extends": "../../tsconfig.base.json"` (read from disk); the current `moon.yml` has the server test suite, `typecheck-server`, `lint` and `fileGroups` that the snippet omits. | WRONG | The generated-tsconfig wiring does not exist yet, so it is new work, not "already has the pieces". |
+| [MINOR] | Details: `raw_documents` keyed by `filepath`, `offset_row`, `graphqlsp` overrides, shared package name, `[graphqlVue(), vue()]` ordering, `hotUpdate` "Vite 8+" | Keyed by `id`; `offset_line`; graphqlsp overrides more than "only"; the shared package is `@gql.tada/internal`, not `cli-utils`; plugin order is normalised by `sortUserPlugins`, so the must-write order is false; `hotUpdate` dates from Vite 6, not 8 (the houdini comment says 8+, but the hook exists in 6). | MINOR | Wording/attribution fixes. |
+| — | HMR section B.7: `hotUpdate` (not `handleHotUpdate`) is required; Vite prefers the new hook; `HotUpdateOptions` shape | `/tmp/hv-research/vite` 8.3.0: `packages/vite/src/node/plugin.ts:117` `hotUpdate?:`, `:362` `handleHotUpdate?:`; `server/hmr.ts:382` `const hook = plugin.hotUpdate ?? plugin.handleHotUpdate`; `:90-97` `HotUpdateOptions {type,file,timestamp,modules,read,server}`. | CONFIRMED | Hook semantics right; only the "Vite 8+" origin claim is off (Vite 6). |
 | — | A.5: `@vitejs/plugin-vue` sets no `enforce`, so an `enforce: 'pre'` user plugin transforms `.vue` first; `unplugin-vue-router` does the same | `grep -n enforce packages/plugin-vue/src/index.ts` → no hits; plugin object starts `:229-231`; `unplugin-vue-router/src/index.ts:59-60` `enforce: 'pre'`; `vite/docs/guide/api-plugin.md:628-636` lists the documented order verbatim as quoted. | CONFIRMED | — |
 | — | A.6: plugin-vue keeps a separate `hmrCache` seeded from disk precisely because other plugins may rewrite the SFC | `packages/plugin-vue/src/utils/descriptorCache.ts:15-19` `cache` + `hmrCache` with the quoted comment; `src/main.ts:47-62` seeds it from `fs.existsSync(filename)`. | CONFIRMED | — |
 
-A deeper delegated audit of the Vite-hook/plugin-protocol claims (C, D, E sections and the ecosystem numbers)
-was still running when this file was written; the items above are the load-bearing ones and were checked
-directly. Any finding it returns later should be appended here rather than assumed negative.
+The delegated audit of sections C–E returned after this section was first written; its `[BLOCKER]`, `[MAJOR]`
+and `[MINOR]` rows are folded into the table above. The load-bearing Vite/plugin-vue claims in A and B were
+checked directly and hold.
 
 ---
 
@@ -252,18 +259,19 @@ verifier.
 | fragments-first-class.md | Reliable on the premises it corrects; three wrong details | `[MAJOR]` "Go WASI binary" default is inverted (contradicts `houdini-architecture.md`); `[MAJOR]` `fragment.ts:154-166` runs past EOF (real `:142`); `[MAJOR]` preset composition / brand-hole overstatement |
 | xstate-effect.md | Reliable | `[MINOR]` six number/quote slips; the decision-driving facts confirmed live the same day |
 | vue-reactivity-ssr.md | Unreliable on mechanism, sound on conclusions | five `[MAJOR]` mechanism errors + one internal contradiction |
-| extraction-and-vite.md | Claim true, attribution wrong | `[MINOR]` the `compilerOptions.plugins` limitation is `tsc`'s, not `vue-tsc`'s; core Vite/plugin-vue claims confirmed |
+| extraction-and-vite.md | Claim true, attribution wrong; CI/moon section unsound | `[BLOCKER]` the moon "hashing gotcha" premise is false (`inject_deps_outputs`); `[MINOR]` the `compilerOptions.plugins` limitation is `tsc`'s, not `vue-tsc`'s; core Vite/plugin-vue claims confirmed |
 | vue-graphql-prior-art.md | Not fully reliable | one `[BLOCKER]` (build-time persisted-query manifest claimed impossible) + six `[MAJOR]` wrong facts (apollo-composable date, nuxt/apollo issue count, inverted urql comparison row, villus `beforeQuery`/subscription pipeline, `cache.modify` delete semantics, `@urql/vue` `useClient`) |
 | scaffold-report.md (unlisted in the brief) | not audited | out of scope |
 
-**Reports I would not use without correction: `vue-graphql-prior-art.md` (one `[BLOCKER]`: its claim that a
-persisted-query manifest cannot be built is false, and it is used as a differentiator) and
-`vue-reactivity-ssr.md` (five `[MAJOR]` mechanism errors + an internal contradiction).** Everything downstream
-that cites `§D.1.2`, `§A.6`, `§D.3 rule 3`, `/__payload.json`, the "build-new" persisted-query argument, the
-urql comparison table, the villus plugin pipeline, or the `@vue/apollo-composable` publish date must be fixed
-first. `houdini-architecture.md`, `pokedex-example-spec.md` and `router-loaders-and-rstore.md` each need
-one-line corrections (`_Pagination_Query`, drop the `SpeciesMove.keys` requirement, drop `getPage`/`foreground`
-from the 0.8.4 API) before their facts are copied into a spec.
+**Reports I would not use without correction: `vue-graphql-prior-art.md` and `extraction-and-vite.md` (each
+carries a `[BLOCKER]`), plus `vue-reactivity-ssr.md` (five `[MAJOR]` mechanism errors + an internal
+contradiction).** Everything downstream that cites the "build-new" persisted-query argument
+(`vue-graphql-prior-art.md:1091`), the moon auto-wiring/hashing argument (`extraction-and-vite.md:1552-1561`),
+`§D.1.2`, `§A.6`, `§D.3 rule 3`, `/__payload.json`, the urql comparison table, the villus plugin pipeline, or
+the `@vue/apollo-composable` publish date must be fixed first. `houdini-architecture.md`,
+`pokedex-example-spec.md`, `router-loaders-and-rstore.md` and `fragments-first-class.md` each need one-line
+corrections (`_Pagination_Query`, drop the `SpeciesMove.keys` requirement, drop `getPage`/`foreground` from the
+0.8.4 API, drop "Go WASI binary") before their facts are copied into a spec.
 
 ---
 
@@ -281,9 +289,7 @@ from the 0.8.4 API) before their facts are copied into a spec.
   `fragments-first-class.md` / `scaffold-report.md` did not exist in the working tree at session start (they are
   tracked in git and reappeared at 13:09/13:12). Findings refer to the hashes tabulated above. If a report
   changes again, the affected rows must be re-checked.
-- **Two deeper delegated audits were still in flight at write time** (exhaustive line-number checks of the
-  gql.tada type machinery in `fragments-first-class.md`; the Vite-hook/plugin-protocol and ecosystem-number
-  sections C–E of `extraction-and-vite.md`). Their subject matter is not contradicted by anything above; treat
-  those two reports as verified on the load-bearing claims only.
+- **Exhaustive line-number audit of the gql.tada type machinery** returned after the fragments section was
+  written; its rows are folded in, so no claim in this file rests on an unfinished audit.
 - **Runtime behaviour of the Pokedex React/Svelte apps** — no codegen run, so `SpeciesMove.keys`, `@loading`
   runtime effects and "stale move artifacts" are settled only by static reading.
