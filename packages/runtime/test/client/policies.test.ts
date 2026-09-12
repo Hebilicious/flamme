@@ -1,0 +1,242 @@
+/**
+ * Behaviour 2 — the four cache policies and the precedence between `send({ policy })`,
+ * `artifact.policy` and `config.cachePolicy` (§5.5, §7.8).
+ */
+import { describe, expect, it } from 'vitest';
+
+import { createClient, type Cache, type Client } from '../../src/index.js';
+import { firstMoveName } from './support.js';
+import { createMockTransport, flush, type MockTransport } from '../helpers/mockTransport.js';
+import {
+  KEYS,
+  DEFAULT_KEYS,
+  INFO_VARIABLES,
+  ROOT,
+  SPECIES_1,
+  infoArtifact,
+  infoArtifactWithoutPolicy,
+  infoPayload,
+  infoSelection,
+  type InfoData,
+} from './fixture.js';
+
+interface Seeded {
+  readonly client: Client;
+  readonly mock: MockTransport;
+  readonly cache: Cache;
+}
+
+/** A client whose cache already holds the fixture document. */
+function seeded(options: { readonly cachePolicy?: 'CacheOrNetwork' | 'NetworkOnly' } = {}): Seeded {
+  const mock = createMockTransport();
+  const client = createClient({
+    fetch: mock.fetch,
+    keys: KEYS,
+    defaultKeys: DEFAULT_KEYS,
+    ...(options.cachePolicy === undefined ? {} : { cachePolicy: options.cachePolicy }),
+  });
+  client.cache.write({
+    selection: infoSelection,
+    parent: ROOT,
+    data: infoPayload(),
+    variables: INFO_VARIABLES,
+  });
+  return { client, mock, cache: client.cache };
+}
+
+describe('behaviour 2 — the cache policies', () => {
+  it('CacheOnly never fetches and reports a miss as partial with the CacheMiss marker', async () => {
+    const mock = createMockTransport();
+    mock.respond('Info', () => ({ data: infoPayload() }));
+    const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'CacheOnly' });
+
+    expect(mock.requests).toHaveLength(0);
+    expect(result.data).toBeNull();
+    expect(result.partial).toBe(true);
+    expect(result.fetching).toBe(false);
+    expect(result.source).toBe('cache');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0]?.message).toBe('CacheMiss');
+    expect(result.errors?.[0]).not.toBeInstanceOf(Error);
+  });
+
+  it('CacheOnly serves a complete cached entry with no errors', async () => {
+    const { client, mock } = seeded();
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'CacheOnly' });
+
+    expect(mock.requests).toHaveLength(0);
+    expect(result.data?.species?.name).toBe('Bulbasaur');
+    expect(result.errors).toBeNull();
+    expect(result.partial).toBe(false);
+    expect(result.source).toBe('cache');
+  });
+
+  it('NetworkOnly skips the cached value and always fetches', async () => {
+    const { client, mock } = seeded();
+    mock.respond('Info', () => ({ data: infoPayload({ moveName: 'network-move' }) }));
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
+
+    expect(mock.requests).toHaveLength(1);
+    expect(result.source).toBe('network');
+    expect(result.fetching).toBe(false);
+    expect(firstMoveName(result.data)).toBe('network-move');
+  });
+
+  it('CacheOrNetwork returns cached data with fetching: false and does not fetch on a complete hit', async () => {
+    const { client, mock } = seeded();
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'CacheOrNetwork' });
+
+    expect(mock.requests).toHaveLength(0);
+    expect(result.data?.species?.name).toBe('Bulbasaur');
+    expect(result.fetching).toBe(false);
+    expect(result.source).toBe('cache');
+    expect(result.stale).toBe(false);
+  });
+
+  it('CacheOrNetwork fetches on a miss', async () => {
+    const mock = createMockTransport();
+    mock.respond('Info', () => ({ data: infoPayload() }));
+    const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES });
+
+    expect(mock.requests).toHaveLength(1);
+    expect(result.data?.species?.name).toBe('Bulbasaur');
+    expect(result.source).toBe('network');
+  });
+
+  it('CacheOrNetwork fetches when the cached entry is stale', async () => {
+    const { client, mock, cache } = seeded();
+    cache.markRecordStale(SPECIES_1);
+    mock.respond('Info', () => ({ data: infoPayload({ moveName: 'refetched' }) }));
+
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const result = await store.send({ variables: INFO_VARIABLES });
+
+    expect(mock.requests).toHaveLength(1);
+    expect(firstMoveName(result.data)).toBe('refetched');
+    expect(result.stale).toBe(false);
+  });
+
+  it('CacheAndNetwork delivers the cache value first and keeps updating when the network lands', async () => {
+    const { client, mock } = seeded();
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    // no queued response: the request stays in flight until `respond` is called
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'CacheAndNetwork' });
+
+    expect(result.data?.species?.name).toBe('Bulbasaur');
+    expect(result.source).toBe('cache');
+    expect(store.state.fetching).toBe(true);
+    await flush();
+    expect(mock.inFlight).toBe(1);
+
+    mock.respond('Info', () => ({ data: infoPayload({ moveName: 'network-move' }) }));
+    await flush();
+
+    expect(store.state.source).toBe('network');
+    expect(store.state.fetching).toBe(false);
+    expect(firstMoveName(store.state.data)).toBe('network-move');
+  });
+
+  it('config.enabled: false disables fetching for every policy', async () => {
+    const mock = createMockTransport();
+    mock.respond('Info', () => ({ data: infoPayload() }));
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      enabled: false,
+    });
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
+
+    expect(mock.requests).toHaveLength(0);
+    expect(result.data).toBeNull();
+    expect(result.fetching).toBe(false);
+  });
+});
+
+describe('behaviour 2 — policy precedence: send({ policy }) > artifact.policy > config.cachePolicy', () => {
+  it('the artifact policy wins over config.cachePolicy', async () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      cachePolicy: 'NetworkOnly',
+    });
+    client.cache.write({
+      selection: infoSelection,
+      parent: ROOT,
+      data: infoPayload(),
+      variables: INFO_VARIABLES,
+    });
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES });
+
+    expect(mock.requests).toHaveLength(0);
+    expect(result.data?.species?.name).toBe('Bulbasaur');
+    expect(result.source).toBe('cache');
+  });
+
+  it('send({ policy }) wins over the artifact policy', async () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+    });
+    client.cache.write({
+      selection: infoSelection,
+      parent: ROOT,
+      data: infoPayload(),
+      variables: INFO_VARIABLES,
+    });
+    mock.respond('Info', () => ({ data: infoPayload({ moveName: 'forced' }) }));
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+
+    const result = await store.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
+
+    expect(mock.requests).toHaveLength(1);
+    expect(firstMoveName(result.data)).toBe('forced');
+  });
+
+  it('config.cachePolicy is the fallback for an artifact that carries no policy', async () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      cachePolicy: 'NetworkOnly',
+    });
+    client.cache.write({
+      selection: infoSelection,
+      parent: ROOT,
+      data: infoPayload(),
+      variables: INFO_VARIABLES,
+    });
+    mock.respond('Info', () => ({ data: infoPayload({ moveName: 'from-network' }) }));
+    const store = client.observe<InfoData>({
+      artifact: infoArtifactWithoutPolicy(),
+      variables: INFO_VARIABLES,
+    });
+
+    const result = await store.send({ variables: INFO_VARIABLES });
+
+    expect(mock.requests).toHaveLength(1);
+    expect(firstMoveName(result.data)).toBe('from-network');
+  });
+});

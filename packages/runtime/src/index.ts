@@ -6,15 +6,14 @@
  * the `Pending` sentinel with its frame marker (`./loading.js`), the ` $fragments` masking channel
  * (`./mask.js`), and the public runtime error classes (`./errors.js`).
  *
- * Everything else is a **contract declaration** (`declare class` / `declare function`): it carries
- * the exact signature the implementing slice fills in, and is exported type-only so the package
- * never exposes a runtime binding it does not have. Dependency direction: this package imports
- * nothing from the workspace, never `vue` and never `@houdini-vue/core` (§2.2 rule 3, D1).
+ * The §5 client (its plugins, the pipeline runner, the document store and the lifecycle) and the
+ * §6 cache are real implementations behind those declarations. Dependency direction: this package
+ * imports nothing from the workspace, never `vue` and never `@houdini-vue/core` (§2.2 rule 3, D1).
  */
 
 /* -------------------------------------------------------------------------- values (§2.1) */
 
-export { isLoaded, isPending, Pending, PendingValue } from './loading.js';
+export { isLoaded, isLoadingFrame, isPending, LOADING_FRAME, markLoadingFrame, Pending, PendingValue } from './loading.js';
 export { fragmentKey, isFragmentRef } from './mask.js';
 export {
   ClientDisposedError,
@@ -68,8 +67,8 @@ export type { LoadedBranchOf, LoadingType } from './loading.js';
 
 /* ------------------------------------------------------------------------------ the runtime (§5) */
 
+export { Client, clientRequests, createClient, isClientDisposed, pluginsFor } from './client.js';
 export type {
-  Client,
   ClientConfig,
   GraphQLResponseError,
   MutationOptions,
@@ -77,16 +76,57 @@ export type {
   QueryOptions,
   ResolvedClientConfig,
   SubscribeFn,
+  SubscriptionHandlers,
   TransportFn,
   TransportRequest,
   TransportResponse,
-  createClient,
 } from './client.js';
-export type { ClientPlugin, PipelineStage, RequestContext } from './pipeline.js';
-export type { DefaultQueryLifecycle, QueryLifecycle, QueryLifecycleOptions, createQueryLifecycle } from './lifecycle.js';
-export type { DocumentStore, DocumentStoreOptions, SendOptions } from './store.js';
+
+export { cleanupPlugins, createRequestContext, requestStateOf, runPipeline, REQUEST_STATE } from './pipeline.js';
+export type { ClientPlugin, PipelineStage, RequestContext, RequestState } from './pipeline.js';
+
+export { createQueryLifecycle, DefaultQueryLifecycle, isStoreLifecycle } from './lifecycle.js';
+export type {
+  QueryLifecycle,
+  QueryLifecycleOptions,
+  RequestOutcome,
+  StoreLifecycle,
+} from './lifecycle.js';
+
+export { DocumentStore } from './store.js';
+export type { DocumentStoreOptions, SendOptions } from './store.js';
 export type { QueryResult } from './result.js';
-export type { DisposalStack } from './disposal.js';
+
+export { DisposalStack } from './disposal.js';
+
+export { RequestRegistry, dedupeConfigOf, requestKey, resolveCachePolicy, stableStringify } from './requests.js';
+export type { DedupeConfig, InFlightRequest } from './requests.js';
+
+export {
+  CACHE_MISS,
+  applyOperations,
+  cachePlugin,
+  defaultPlugins,
+  fetchPlugin,
+  fragmentPlugin,
+  isAbortError,
+  isCacheMiss,
+  kindPlugin,
+  mutationPlugin,
+  queryPlugin,
+  requiresNetwork,
+  subscriptionPlugin,
+  throwOnError,
+} from './plugins/index.js';
+export type { DefaultPluginsOptions, ThrowOnErrorOptions } from './plugins/index.js';
+
+export { createFetchTransport } from './network/transport.js';
+export type { FetchLike, FetchTransportOptions } from './network/transport.js';
+
+export { marshalInputs } from './variables.js';
+export { devWarn, isProduction } from './dev.js';
+export { readDocument, reportPartial, writeDocument, ROOT_RECORD } from './reader.js';
+export type { DocumentRead, ReadDocumentOptions, WriteDocumentOptions } from './reader.js';
 
 /* -------------------------------------------------------------------------------- the cache (§6) */
 

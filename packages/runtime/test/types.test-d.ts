@@ -104,17 +104,20 @@ import {
  * 1. The ` $fragments` marker and `FragmentRef` (§3.2, D2, D3)
  * ----------------------------------------------------------------------------------------------- */
 
-/** §3.4 `SpriteInfo$key`, spelled exactly as the compiler emits it. */
+/**
+ * §3.4 `SpriteInfo$key`, spelled exactly as the compiler emits it: the marker and nothing else.
+ * The discriminant stays on `$data`'s loading variant, never on `$key` (D3, §8.9).
+ */
 type SpriteInfoKey = {
   readonly ' $fragments': { readonly SpriteInfo: FragmentRef };
-  readonly ' $loadingFrame'?: undefined;
 };
 
 test('the marker key is ` $fragments`, with its leading space', () => {
   // `satisfies` pins the declared literal type; the runtime value is pinned by mask.test.ts.
   const key: ' $fragments' = fragmentKey;
   void key;
-  expectTypeOf<keyof SpriteInfoKey>().toEqualTypeOf<' $fragments' | ' $loadingFrame'>();
+  expectTypeOf<keyof SpriteInfoKey>().toEqualTypeOf<' $fragments'>();
+  expectTypeOf<SpriteInfoKey>().not.toHaveProperty(' $loadingFrame');
   expectTypeOf<SpriteInfoKey[' $fragments']>().toEqualTypeOf<{ readonly SpriteInfo: FragmentRef }>();
   // the unspaced spelling is a different key, so a hand-written one is not a valid parent
   expectTypeOf<{ readonly $fragments: { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();

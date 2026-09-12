@@ -1,17 +1,31 @@
 /**
  * The client, its configuration and the transport seam (§5.1).
  *
- * `Client`, `createClient` and `ResolvedClientConfig` are **contract declarations**: the value half
- * lands with the client slice, which replaces the `declare` statements below with the
- * implementations. Until then they are type-only exports of this package.
+ * `Client` owns three things: the cache, the plugin list and the in-flight request table that makes
+ * §5.6 dedupe work across stores. It never touches `window` and holds no module-level state, so one
+ * client per app (or per SSR request) is the whole lifecycle contract.
+ *
+ * The mutable internals live under a symbol rather than in `#private` fields, so `Client` stays
+ * **structurally** typed exactly as §5.1 declares it: a test double that implements the declared
+ * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies on.
  */
 import type { Artifact, ArtifactKind, CachePolicy, FragmentReference, Variables } from './artifact.js';
-import type { Cache, ConnectionSnapshot } from './cache.js';
+import { Cache, type ConnectionSnapshot } from './cache.js';
+import { NULL_PAGE_INFO } from './cache/pages.js';
+import { DefaultQueryLifecycle } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
 import type { SerializedCache } from './serialize.js';
-import type { DocumentStore } from './store.js';
+import { DocumentStore } from './store.js';
+import { DisposalStack } from './disposal.js';
+import { RequestRegistry } from './requests.js';
+import { defaultPlugins } from './plugins/index.js';
+import { readDocument, reportPartial } from './reader.js';
+import { marshalInputs } from './variables.js';
+import { isFragmentRef } from './mask.js';
+import { ClientDisposedError } from './errors.js';
+import { devWarn } from './dev.js';
 
 export interface TransportRequest {
   /** `artifact.raw` — the operation plus its transitive fragments, already printed. */
@@ -48,6 +62,20 @@ export type SubscribeFn = (
   },
 ) => () => void;
 
+/**
+ * The payload channel `Client.subscribe` delivers a subscription's results to (additive, §8.6).
+ *
+ * `next` runs synchronously with the store's current result and again after every payload or
+ * transport failure, so a composable can mirror `data`/`errors` without touching the raw transport.
+ * `open` fires when the transport accepts and `close` fires exactly once when it completes, fails,
+ * or the returned unsubscribe runs, which is what a `connected` flag needs.
+ */
+export interface SubscriptionHandlers<TData = unknown> {
+  next(result: QueryResult<TData>): void;
+  open?(): void;
+  close?(): void;
+}
+
 export interface ClientConfig {
   readonly fetch: TransportFn;
   readonly subscribe?: SubscribeFn;
@@ -66,6 +94,8 @@ export interface ClientConfig {
    * a future `@houdini-vue/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
    */
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
+  /** `false` makes `send` resolve with the errors in the state instead of rejecting (additive, §12.1). */
+  readonly throwOnError?: boolean;
 }
 
 /**
@@ -84,52 +114,283 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly lifecycle: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
 }
 
-export declare class Client {
-  constructor(config: ClientConfig);
-
+/** The client: the cache, the plugin list and the §5.6 in-flight table (one per app or SSR request). */
+export class Client {
   readonly cache: Cache;
   readonly config: ResolvedClientConfig;
-  /** Monotonic counter bumped whenever a notification flush completes. */
-  readonly epoch: number;
+
+  constructor(config: ClientConfig) {
+    const cache =
+      config.cache ??
+      new Cache({
+        ...(config.keys === undefined ? {} : { keys: config.keys }),
+        ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
+        ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
+      });
+    this.cache = cache;
+    this.config = {
+      ...config,
+      cache,
+      plugins: config.plugins ?? [],
+      cachePolicy: config.cachePolicy ?? 'CacheOrNetwork',
+      partial: config.partial ?? false,
+      keys: config.keys ?? {},
+      defaultKeys: config.defaultKeys ?? ['id'],
+      scalars: config.scalars ?? {},
+      enabled: config.enabled ?? true,
+      lifecycle: config.lifecycle ?? ((options) => new DefaultQueryLifecycle(options)),
+      throwOnError: config.throwOnError ?? true,
+    };
+    Object.defineProperty(this, INTERNALS, {
+      value: {
+        requests: new RequestRegistry(),
+        stack: new DisposalStack(),
+        stores: new Set<DocumentStore>(),
+        disposed: false,
+      } satisfies ClientInternals,
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    });
+  }
+
+  /** Monotonic counter bumped whenever a notification flush completes (the cache's counter). */
+  get epoch(): number {
+    return this.cache.epoch;
+  }
 
   /** Constructs a store without sending anything (Houdini's `observe`). */
-  observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>;
+  observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData> {
+    assertAlive(this, 'observe');
+    const store = new DocumentStore<TData>({
+      client: this,
+      artifact: options.artifact,
+      plugins: pluginsFor(this, options.artifact.kind),
+      ...(options.variables === undefined ? {} : { variables: options.variables }),
+      ...(options.initialValue === undefined ? {} : { initialValue: options.initialValue }),
+      ...(options.fetching === undefined ? {} : { fetching: options.fetching }),
+      ...(options.policy === undefined ? {} : { policy: options.policy }),
+      ...(options.reference === undefined ? {} : { reference: options.reference }),
+    });
+    retainStore(this, store);
+    return store;
+  }
 
   /** One-shot: observe, send, dispose. */
-  query<TData>(artifact: Artifact<'query', TData>, options?: QueryOptions): Promise<QueryResult<TData>>;
-  mutate<TData>(artifact: Artifact<'mutation', TData>, options: MutationOptions): Promise<QueryResult<TData>>;
+  async query<TData>(
+    artifact: Artifact<'query', TData>,
+    options: QueryOptions = {},
+  ): Promise<QueryResult<TData>> {
+    assertAlive(this, 'query');
+    const lifecycle = lifecycleFor(this, artifact, options.variables);
+    try {
+      const result = await lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options));
+      if (options.signal?.aborted === true) {
+        throw abortReasonOf(options.signal);
+      }
+      return result;
+    } finally {
+      lifecycle.dispose();
+    }
+  }
+
+  /** One-shot mutation: the optimistic layer is opened and resolved by the mutation plugin. */
+  async mutate<TData>(
+    artifact: Artifact<'mutation', TData>,
+    options: MutationOptions,
+  ): Promise<QueryResult<TData>> {
+    assertAlive(this, 'mutate');
+    const lifecycle = lifecycleFor(this, artifact, options.variables);
+    try {
+      const optimistic = options.optimistic;
+      return await lifecycle.fetch(
+        options.variables,
+        optimistic === undefined ? {} : { sendOptions: { optimistic } },
+      );
+    } finally {
+      lifecycle.dispose();
+    }
+  }
+
+  /**
+   * Opens the subscription transport for a store and returns its close function (§8.6).
+   *
+   * With `handlers` the payload channel is live: `next` receives the store's masked result
+   * immediately and after every payload or failure, `open` fires when the transport accepts and
+   * `close` fires exactly once when it ends or the returned unsubscribe runs.
+   */
+  subscribe<TData>(
+    artifact: Artifact<'subscription', TData>,
+    options: QueryOptions,
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void;
   subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void;
+  subscribe<TData>(
+    artifact: Artifact<'subscription', TData>,
+    options: QueryOptions = {},
+    handlers?: SubscriptionHandlers<TData>,
+  ): () => void {
+    assertAlive(this, 'subscribe');
+    const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
+    const off = lifecycle.subscribe((result) => handlers?.next(result));
+    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {
+      // a subscription transport failure is already in the store's errors
+    });
+    let closed = false;
+    return () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      off();
+      lifecycle.dispose();
+    };
+  }
 
   /** Masked read plus a subscription at fragment granularity. */
   readFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
     reference: FragmentReference | null | undefined,
-  ): QueryResult<TData>;
+  ): QueryResult<TData> {
+    assertAlive(this, 'readFragment');
+    this.cache.registerFragment(artifact.name, artifact.selection);
+    if (reference === null || reference === undefined || !isFragmentRef(reference)) {
+      if (reference !== null && reference !== undefined) {
+        devWarn(
+          `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (HV4002).`,
+          'read the fragment through the ` $fragments` entry the parent result carries',
+        );
+      }
+      return emptyResult<TData>(null);
+    }
+    const read = readDocument<TData>(this.cache, artifact, reference.variables, {
+      parent: reference.parent,
+    });
+    return freezeResult<TData>({
+      data: read.data,
+      errors: null,
+      fetching: false,
+      partial: reportPartial(read.partial, artifact.partial ?? this.config.partial),
+      stale: read.stale,
+      source: 'cache',
+      variables: reference.variables,
+      extensions: null,
+    });
+  }
+
+  /** The subscription form of `readFragment`: one listener per cache update of the parent. */
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
     reference: FragmentReference,
     listener: (result: QueryResult<TData>) => void,
-  ): () => void;
+  ): () => void {
+    assertAlive(this, 'subscribeFragment');
+    const read = (): void => listener(this.readFragment(artifact, reference));
+    read();
+    return this.cache.subscribe({
+      key: `${reference.parent}::${artifact.hash}`,
+      rootType: artifact.rootType,
+      selection: artifact.selection,
+      parentID: reference.parent,
+      variables: () => reference.variables,
+      onMessage: () => read(),
+    });
+  }
 
-  readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData>;
-  readConnection<TData>(artifact: Artifact<'query', TData>, variables: Variables): ConnectionSnapshot;
+  /** The masked cache read of a document, as a `QueryResult` a composable can seed from. */
+  readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {
+    assertAlive(this, 'readQuery');
+    const resolved = marshalInputs(artifact, variables);
+    const read = readDocument<TData>(this.cache, artifact, resolved);
+    return freezeResult<TData>({
+      data: read.data,
+      errors: null,
+      fetching: false,
+      partial: reportPartial(read.partial, artifact.partial ?? this.config.partial),
+      stale: read.stale,
+      source: 'cache',
+      variables: resolved,
+      extensions: null,
+    });
+  }
 
-  fetchNextPage(artifact: Artifact, variables: Variables): Promise<void>;
-  fetchPreviousPage(artifact: Artifact, variables: Variables): Promise<void>;
+  /** The unmasked connection snapshot of an artifact's paginated field (§6.8). */
+  readConnection<TData>(artifact: Artifact<'query', TData>, variables: Variables): ConnectionSnapshot {
+    assertAlive(this, 'readConnection');
+    const resolved = marshalInputs(artifact, variables);
+    return (
+      this.cache.connection(artifact, resolved) ?? {
+        path: artifact.refetch?.path ?? [],
+        ids: [],
+        edges: [],
+        pageInfo: { ...NULL_PAGE_INFO },
+        complete: false,
+      }
+    );
+  }
 
-  serialize(): SerializedCache;
-  hydrate(snapshot: SerializedCache): void;
+  /** Fetches the next page into the cache; `cursorHandlers` owns the cursor arithmetic (§6.8). */
+  fetchNextPage(artifact: Artifact, variables: Variables): Promise<void> {
+    return fetchPage(this, artifact, variables, 'forward');
+  }
+
+  /** Fetches the previous page into the cache (§6.8). */
+  fetchPreviousPage(artifact: Artifact, variables: Variables): Promise<void> {
+    return fetchPage(this, artifact, variables, 'backward');
+  }
+
+  /** The one wire format (§6.10). */
+  serialize(): SerializedCache {
+    assertAlive(this, 'serialize');
+    return this.cache.serialize();
+  }
+
+  /** Replaces the cache with a serialized snapshot; a malformed one is ignored with HV4005. */
+  hydrate(snapshot: SerializedCache): void {
+    assertAlive(this, 'hydrate');
+    this.cache.hydrate(snapshot);
+  }
 
   /** Deliver coalesced notifications now instead of on the next microtask. */
-  flushNow(): void;
-  /** Register a disposable that outlives no component (detached composable use). */
-  retain(disposable: { dispose(): void }): void;
+  flushNow(): void {
+    this.cache.flush();
+  }
 
-  dispose(): void;
+  /** Register a disposable that outlives no component (detached composable use). */
+  retain(disposable: { dispose(): void }): void {
+    internalsOf(this, 'retain').stack.push(() => disposable.dispose());
+  }
+
+  /** Aborts every request, tears every store down, runs the stack LIFO and empties the cache. */
+  dispose(): void {
+    const internals = internalsOf(this, 'dispose');
+    if (internals.disposed) {
+      return;
+    }
+    internals.disposed = true;
+    for (const store of Array.from(internals.stores)) {
+      store.cleanup();
+    }
+    internals.stores.clear();
+    internals.requests.abortAll();
+    let failure: unknown;
+    try {
+      internals.stack.dispose();
+    } catch (error) {
+      failure = error;
+    } finally {
+      this.cache.dispose();
+    }
+    if (failure !== undefined) {
+      throw failure;
+    }
+  }
 }
 
 /** The constructor function equivalent; this is what the Vue plugin calls. */
-export declare function createClient(config: ClientConfig): Client;
+export function createClient(config: ClientConfig): Client {
+  return new Client(config);
+}
 
 export interface ObserveOptions<TData> {
   readonly artifact: Artifact<ArtifactKind, TData>;
@@ -137,6 +398,8 @@ export interface ObserveOptions<TData> {
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
   readonly policy?: CachePolicy;
+  /** The fragment reference a fragment store reads through (§5.3, additive). */
+  readonly reference?: FragmentReference;
 }
 
 export interface QueryOptions {
@@ -147,6 +410,15 @@ export interface QueryOptions {
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  /** The store-level §5.3 send fields `DocumentStore.send` forwards (additive). */
+  readonly sendOptions?: {
+    readonly silenceEcho?: boolean;
+    readonly cacheParams?: {
+      readonly disableSubscriptions?: boolean;
+      readonly applyUpdates?: readonly ('append' | 'prepend')[];
+    };
+    readonly optimistic?: Readonly<Record<string, unknown>>;
+  };
 }
 
 export interface MutationOptions {
@@ -155,4 +427,162 @@ export interface MutationOptions {
   readonly optimistic?: Readonly<Record<string, unknown>>;
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean;
+}
+
+/* ------------------------------------------------------------------- the client's own state */
+
+const INTERNALS: unique symbol = Symbol('houdini-vue.client');
+
+interface ClientInternals {
+  readonly requests: RequestRegistry;
+  readonly stack: DisposalStack;
+  readonly stores: Set<DocumentStore>;
+  disposed: boolean;
+}
+
+/** The symbol-keyed internals of a client (never part of the declared `Client` surface). */
+function internalsOf(client: Client, member: string): ClientInternals {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the symbol key is private to this module
+  const carrier = client as unknown as Record<symbol, ClientInternals | undefined>;
+  const internals = carrier[INTERNALS];
+  if (internals === undefined) {
+    throw new Error(
+      `Client.${member} needs a client built by createClient (or new Client); this object is a double.`,
+    );
+  }
+  return internals;
+}
+
+/** `true` when `client.dispose()` has run and every further store call must throw HV4006. */
+export function isClientDisposed(client: Client): boolean {
+  return internalsOf(client, 'disposed').disposed;
+}
+
+/** The client's in-flight request table; the lifecycle dedupes through it (§5.6). */
+export function clientRequests(client: Client): RequestRegistry {
+  return internalsOf(client, 'requests').requests;
+}
+
+/** Registers a live store so `dispose()` can tear it down. */
+export function retainStore(client: Client, store: DocumentStore): void {
+  internalsOf(client, 'retainStore').stores.add(store);
+}
+
+/** Removes a store that cleaned itself up from the teardown set. */
+export function releaseStore(client: Client, store: DocumentStore): void {
+  internalsOf(client, 'releaseStore').stores.delete(store);
+}
+
+/** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */
+export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[] {
+  return defaultPlugins(kind, {
+    userPlugins: client.config.plugins,
+    throwOnError: client.config.throwOnError ?? true,
+  });
+}
+
+function assertAlive(client: Client, member: string): void {
+  if (isClientDisposed(client)) {
+    throw new ClientDisposedError(
+      `Client.${member} was called on a client that has been disposed (HV4006).`,
+      { hint: 'create one client per app (or per SSR request) and keep it alive for that request' },
+    );
+  }
+}
+
+/** The lifecycle one one-shot call or page request runs on. */
+function lifecycleFor<TData>(
+  client: Client,
+  artifact: Artifact<ArtifactKind, TData>,
+  variables: Variables | undefined,
+  hooks?: { readonly open?: () => void; readonly close?: () => void },
+): QueryLifecycle<TData> {
+  return client.config.lifecycle({
+    client,
+    artifact,
+    plugins: pluginsFor(client, artifact.kind),
+    requests: clientRequests(client),
+    ...(variables === undefined ? {} : { variables }),
+    ...(hooks?.open === undefined ? {} : { onSubscriptionOpen: hooks.open }),
+    ...(hooks?.close === undefined ? {} : { onSubscriptionClose: hooks.close }),
+  });
+}
+
+/** Fetches one page and writes it into the cache; the caller adopts it (§6.8). */
+async function fetchPage(
+  client: Client,
+  artifact: Artifact,
+  variables: Variables,
+  direction: 'forward' | 'backward',
+): Promise<void> {
+  assertAlive(client, direction === 'forward' ? 'fetchNextPage' : 'fetchPreviousPage');
+  const refetch = artifact.refetch;
+  if (refetch === undefined) {
+    devWarn(
+      `A page request was made for "${artifact.name}", which has no @paginate field (HV4004).`,
+      'add @paginate(mode: SinglePage) to the connection field the document reads',
+    );
+    return;
+  }
+  const mode = refetch.mode;
+  const policy: CachePolicy =
+    mode === 'Infinite' ? 'NetworkOnly' : (artifact.policy ?? client.config.cachePolicy);
+  const applyUpdates: readonly ('append' | 'prepend')[] =
+    mode === 'Infinite' ? [direction === 'forward' ? 'append' : 'prepend'] : [];
+  const lifecycle = lifecycleFor(client, artifact, variables);
+  try {
+    await lifecycle.fetch(variables, {
+      policy,
+      sendOptions: {
+        cacheParams: {
+          disableSubscriptions: true,
+          ...(applyUpdates.length === 0 ? {} : { applyUpdates }),
+        },
+      },
+    });
+  } finally {
+    lifecycle.dispose();
+  }
+}
+
+/** The `QueryOptions` a one-shot call builds from its own options. */
+function queryOptionsOf(options: QueryOptions): QueryOptions {
+  return {
+    ...(options.variables === undefined ? {} : { variables: options.variables }),
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
+    ...(options.setup === true ? { setup: true } : {}),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.sendOptions === undefined ? {} : { sendOptions: options.sendOptions }),
+  };
+}
+
+/** The abort reason of a signal, or a fresh `AbortError`. */
+function abortReasonOf(signal: AbortSignal): unknown {
+  const reason: unknown = signal.reason;
+  if (reason !== undefined) {
+    return reason;
+  }
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+/** A result for a fragment with no reference (or an absent fragment spread): no data, no errors. */
+function emptyResult<TData>(variables: Variables | null): QueryResult<TData> {
+  return freezeResult<TData>({
+    data: null,
+    errors: null,
+    fetching: false,
+    partial: false,
+    stale: false,
+    source: null,
+    variables,
+    extensions: null,
+  });
+}
+
+/** Freezes a result once; nested data is frozen by the cache's read. */
+function freezeResult<TData>(value: QueryResult<TData>): QueryResult<TData> {
+  return Object.isFrozen(value) ? value : Object.freeze(value);
 }

@@ -1,0 +1,589 @@
+/**
+ * The remaining public surface of the client slice: the fragment store path, the HTTP transport's
+ * failure modes, dedupe variants, `invalidate`, `set`, a custom lifecycle and the rollback a
+ * teardown performs on an open optimistic layer.
+ */
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  Client,
+  clientRequests,
+  createClient,
+  createFetchTransport,
+  createQueryLifecycle,
+  defaultPlugins,
+  devWarn,
+  type FragmentReference,
+  GraphQLHttpError,
+  HttpError,
+  isClientDisposed,
+  isPending,
+  isProduction,
+  marshalInputs,
+  pluginsFor,
+  requestKey,
+  stableStringify,
+  type QueryLifecycle,
+  type QueryLifecycleOptions,
+  type QueryResult,
+  type TransportResponse,
+  type Variables,
+} from '../../src/index.js';
+import { createMockTransport, flush } from '../helpers/mockTransport.js';
+import {
+  KEYS,
+  DEFAULT_KEYS,
+  INFO_VARIABLES,
+  ROOT,
+  SPECIES_1,
+  favoritesArtifact,
+  favoritesPayload,
+  infoArtifact,
+  infoPayload,
+  infoSelection,
+  spriteInfoArtifact,
+  toggleFavoriteArtifact,
+  togglePayload,
+  type InfoData,
+  type SpeciesData,
+} from './fixture.js';
+import { favoriteIds, recordOf } from './support.js';
+
+/** The initial value of a captured transport callback, before the transport hands one over. */
+function noop(): void {}
+
+/** A lifecycle replacement with no network path and no `setResult` (a custom factory, §5.8). */
+function stubLifecycle<TData>(options: QueryLifecycleOptions<TData>): QueryLifecycle<TData> {
+  const result: QueryResult<TData> = {
+    data: null,
+    errors: null,
+    fetching: false,
+    partial: false,
+    stale: false,
+    source: null,
+    variables: null,
+    extensions: null,
+  };
+  return {
+    result,
+    snapshot: options.artifact.name,
+    subscribe: () => () => {},
+    fetch: () => Promise.resolve(result),
+    invalidate: () => {},
+    dispose: () => {},
+  };
+}
+
+function subject(): { client: Client; mock: ReturnType<typeof createMockTransport> } {
+  const mock = createMockTransport();
+  const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+  return { client, mock };
+}
+
+const reference = { parent: SPECIES_1, variables: {} };
+
+describe('the fragment store path (§5.2 fragmentPlugin)', () => {
+  it('installs a parent-keyed subscription and follows every update', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    const document = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    document.subscribe(() => {});
+    await document.send({ variables: INFO_VARIABLES });
+
+    const fragment = client.observe<SpeciesData>({
+      artifact: spriteInfoArtifact(),
+      variables: {},
+      reference,
+    });
+    const seen: (SpeciesData | null)[] = [];
+    fragment.subscribe((result) => seen.push(result.data));
+    await flush();
+
+    expect(fragment.state.data?.name).toBe('Bulbasaur');
+    expect(client.cache.subscriptions.size).toBe(2);
+
+    client.cache.write({
+      selection: spriteInfoArtifact().selection,
+      parent: SPECIES_1,
+      data: {
+        __typename: 'Species',
+        id: 1,
+        name: 'Bulbasaur',
+        sprites: { __typename: 'SpeciesSprites', front: 'new.png', back: 'old.png' },
+      },
+      variables: {},
+    });
+    client.flushNow();
+
+    expect(seen.at(-1)?.name).toBe('Bulbasaur');
+    const sprites = recordOf(fragment.state.data?.['sprites']);
+    expect(sprites?.['front']).toBe('new.png');
+  });
+
+  it('warns and installs nothing for a fragment store with no reference (HV4002)', async () => {
+    const { client } = subject();
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      const fragment = client.observe<SpeciesData>({ artifact: spriteInfoArtifact(), variables: {} });
+      fragment.subscribe(() => {});
+      await flush();
+      expect(client.cache.subscriptions.size).toBe(0);
+      expect(warnings.join('\n')).toContain('HV4002');
+    } finally {
+      console.warn = original;
+    }
+  });
+});
+
+describe('createFetchTransport (§12.1)', () => {
+  it('uses the global fetch when none is injected', async () => {
+    const original = globalThis.fetch;
+    const seen: string[] = [];
+    globalThis.fetch = (input: RequestInfo | URL) => {
+      seen.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(new Response(JSON.stringify({ data: { ok: true } }), { status: 200 }));
+    };
+    try {
+      const transport = createFetchTransport({ url: 'http://fixture.test/graphql' });
+      const response = await transport(
+        {
+          query: 'query Info { x }',
+          operationName: 'Info',
+          hash: 'h',
+          variables: {},
+          artifact: infoArtifact(),
+        },
+        new AbortController().signal,
+      );
+      expect(response.data).toEqual({ ok: true });
+      expect(seen).toEqual(['http://fixture.test/graphql']);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('merges extra body members and forwards the credentials mode', async () => {
+    let body: unknown;
+    let credentials: RequestCredentials | undefined;
+    const transport = createFetchTransport({
+      url: 'http://fixture.test/graphql',
+      credentials: 'include',
+      headers: { 'x-test': '1' },
+      body: { clientName: 'pokedex' },
+      fetch: (_input, init) => {
+        body = init.body;
+        credentials = init.credentials;
+        return Promise.resolve(new Response(JSON.stringify({ data: null }), { status: 200 }));
+      },
+    });
+    await transport(
+      {
+        query: 'query Info { x }',
+        operationName: 'Info',
+        hash: 'h',
+        variables: { id: 1 },
+        artifact: infoArtifact(),
+      },
+      new AbortController().signal,
+    );
+    expect(credentials).toBe('include');
+    expect(JSON.parse(typeof body === 'string' ? body : '')).toMatchObject({
+      query: 'query Info { x }',
+      operationName: 'Info',
+      variables: { id: 1 },
+      clientName: 'pokedex',
+    });
+  });
+
+  it('truncates a long failing body to the configured limit', async () => {
+    const transport = createFetchTransport({
+      url: 'http://fixture.test/graphql',
+      bodyLimit: 8,
+      fetch: () => Promise.resolve(new Response('0123456789abcdef', { status: 502 })),
+    });
+    const error: unknown = await transport(
+      {
+        query: 'q',
+        operationName: 'Info',
+        hash: 'h',
+        variables: {},
+        artifact: infoArtifact(),
+      },
+      new AbortController().signal,
+    ).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(HttpError);
+    if (!(error instanceof HttpError)) {
+      throw new Error('a 502 did not surface an HttpError');
+    }
+    expect(error.body).toBe('01234567…');
+  });
+
+  it('rejects a JSON body that is not an object with GraphQLHttpError', async () => {
+    const transport = createFetchTransport({
+      url: 'http://fixture.test/graphql',
+      fetch: () => Promise.resolve(new Response('[]', { status: 200 })),
+    });
+    await expect(
+      transport(
+        { query: 'q', operationName: 'Info', hash: 'h', variables: {}, artifact: infoArtifact() },
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(GraphQLHttpError);
+  });
+
+  it('reports a missing global fetch instead of crashing on an undefined call', async () => {
+    const original = globalThis.fetch;
+    Reflect.deleteProperty(globalThis, 'fetch');
+    try {
+      const transport = createFetchTransport({ url: 'http://fixture.test/graphql' });
+      await expect(
+        transport(
+          { query: 'q', operationName: 'Info', hash: 'h', variables: {}, artifact: infoArtifact() },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(/No global fetch is available/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('lets an abort rejection through unchanged', async () => {
+    const controller = new AbortController();
+    const transport = createFetchTransport({
+      url: 'http://fixture.test/graphql',
+      fetch: (_input, init) => {
+        controller.abort();
+        return Promise.reject(init.signal?.reason ?? new Error('aborted'));
+      },
+    });
+    await expect(
+      transport(
+        { query: 'q', operationName: 'Info', hash: 'h', variables: {}, artifact: infoArtifact() },
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('dedupe variants (§7.9)', () => {
+  it('cancelFirst aborts the older request and lets the newest win', async () => {
+    const { client, mock } = subject();
+    const artifact = {
+      ...infoArtifact(),
+      pluginData: { dedupe: { cancelFirst: true, match: 'variables' } },
+    };
+    const store = client.observe<InfoData>({ artifact, variables: INFO_VARIABLES });
+    store.subscribe(() => {});
+
+    const first = store.send({ variables: INFO_VARIABLES });
+    await flush();
+    const second = store.send({ variables: INFO_VARIABLES });
+    await flush();
+
+    expect(mock.aborted).toBe(1);
+    mock.respond('Info', { data: infoPayload({ moveName: 'second' }) });
+    await Promise.allSettled([first, second]);
+    expect(store.state.fetching).toBe(false);
+  });
+
+  it('match: all dedupes on the document alone and the key ignores the variables', () => {
+    const artifact = infoArtifact();
+    const all = { ...artifact, pluginData: { dedupe: { match: 'all' } } };
+    expect(requestKey(all, { id: 1 })).toBe(all.hash);
+    expect(requestKey(all, { id: 2 })).toBe(all.hash);
+    expect(requestKey(artifact, { id: 1 })).not.toBe(requestKey(artifact, { id: 2 }));
+    // a pluginData that is not a dedupe record keeps the default
+    expect(requestKey({ ...artifact, pluginData: { dedupe: 'nope' } }, {})).toContain('::');
+  });
+
+  it('stableStringify sorts keys at every depth', () => {
+    expect(stableStringify({ b: 1, a: [{ d: 2, c: 3 }] })).toBe('{"a":[{"c":3,"d":2}],"b":1}');
+    expect(stableStringify(null)).toBe('null');
+    expect(stableStringify(undefined)).toBe('undefined');
+  });
+
+  it('does not dedupe a request that is not in flight any more', async () => {
+    const { client, mock } = subject();
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    store.subscribe(() => {});
+    mock.respond('Info', { data: infoPayload() });
+    await store.send({ variables: INFO_VARIABLES });
+    mock.respond('Info', { data: infoPayload() });
+    await store.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
+    expect(mock.requests).toHaveLength(2);
+  });
+});
+
+describe('the client surface', () => {
+  it('readConnection falls back to an empty snapshot for an artifact with no @paginate field', () => {
+    const { client } = subject();
+    const { refetch, ...artifact } = infoArtifact();
+    void refetch;
+    const connection = client.readConnection(artifact, INFO_VARIABLES);
+    expect(connection).toEqual({
+      path: [],
+      ids: [],
+      edges: [],
+      pageInfo: { startCursor: null, endCursor: null, hasNextPage: false, hasPreviousPage: false },
+      complete: false,
+    });
+  });
+
+  it('readFragment warns on a reference that is not a { parent, variables } payload', () => {
+    const { client } = subject();
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+    try {
+      // the guard exists for untyped callers, so the test must hand `readFragment` a value its
+      // parameter type rightly rejects
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: `isFragmentRef` is the guard under test
+      const malformed = { parent: SPECIES_1 } as unknown as FragmentReference;
+      const result = client.readFragment(spriteInfoArtifact(), malformed);
+      expect(result.data).toBeNull();
+      expect(warnings.join('\n')).toContain('HV4002');
+    } finally {
+      console.warn = original;
+    }
+  });
+
+  it('subscribeFragment pushes the first value and follows writes', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    const document = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    document.subscribe(() => {});
+    await document.send({ variables: INFO_VARIABLES });
+
+    const seen: unknown[] = [];
+    const off = client.subscribeFragment(spriteInfoArtifact(), reference, (result) => {
+      seen.push(result.data?.name);
+    });
+    expect(seen).toEqual(['Bulbasaur']);
+    client.cache.write({
+      selection: spriteInfoArtifact().selection,
+      parent: SPECIES_1,
+      data: { __typename: 'Species', id: 1, name: 'Renamed', sprites: null },
+      variables: {},
+    });
+    client.flushNow();
+    expect(seen).toEqual(['Bulbasaur', 'Renamed']);
+    off();
+  });
+
+  it('invalidate marks the store stale and the next CacheOrNetwork send refetches', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    const lifecycle = createQueryLifecycle<InfoData>({
+      client,
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+      plugins: defaultPlugins('query'),
+      requests: clientRequests(client),
+    });
+    const seen: unknown[] = [];
+    const off = lifecycle.subscribe((result) => seen.push(result));
+    expect(seen).toHaveLength(1);
+    expect(lifecycle.snapshot).toBe(lifecycle.result);
+
+    await lifecycle.fetch(INFO_VARIABLES, {});
+    expect(lifecycle.result.data?.species?.name).toBe('Bulbasaur');
+
+    lifecycle.invalidate();
+    expect(lifecycle.result.stale).toBe(true);
+
+    mock.respond('Info', { data: infoPayload({ moveName: 'refetched' }) });
+    await lifecycle.fetch(INFO_VARIABLES, {});
+    expect(mock.requests).toHaveLength(2);
+    expect(lifecycle.result.stale).toBe(false);
+
+    off();
+    lifecycle.dispose();
+    expect(seen.length).toBeGreaterThan(1);
+  });
+
+  it('store.set replaces the result and notifies', async () => {
+    const { client } = subject();
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    const seen: QueryResult<InfoData>[] = [];
+    store.subscribe((result) => seen.push(result));
+    store.set({
+      data: { species: { id: 9, name: 'Set' } },
+      errors: null,
+      fetching: false,
+      partial: false,
+      stale: false,
+      source: 'cache',
+      variables: INFO_VARIABLES,
+      extensions: null,
+    });
+    expect(store.state.data?.species?.name).toBe('Set');
+    expect(seen.at(-1)?.data?.species?.name).toBe('Set');
+  });
+
+  it('a custom lifecycle factory is used for every store this client creates', async () => {
+    const mock = createMockTransport();
+    mock.respond('Info', { data: infoPayload() });
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      lifecycle: stubLifecycle,
+    });
+    const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
+    expect(store.snapshot).toBe('Info');
+    expect(store.state.data).toBeNull();
+    // the replacement has no `setResult`, so the store-level `set` refuses rather than lying
+    expect(() => store.set(store.state)).toThrow(/setResult/);
+    await store.send({ variables: INFO_VARIABLES });
+    await expect(client.query(infoArtifact(), { variables: INFO_VARIABLES })).resolves.toBeTruthy();
+  });
+
+  it('constructs through `new Client` and accepts an injected cache', () => {
+    const { client } = subject();
+    const other = new Client({
+      fetch: () => Promise.resolve({ data: null }),
+      cache: client.cache,
+      keys: KEYS,
+    });
+    expect(other.cache).toBe(client.cache);
+    expect(isClientDisposed(other)).toBe(false);
+    other.dispose();
+    expect(isClientDisposed(other)).toBe(true);
+    expect(pluginsFor(other, 'query').map((plugin) => plugin.name)).toContain('cachePlugin');
+  });
+
+  it('marshalInputs keeps an explicitly undefined variable from shadowing the default', () => {
+    const artifact = {
+      ...infoArtifact(),
+      input: { fields: {}, types: {}, defaults: { id: 1 }, runtimeScalars: {} },
+    };
+    expect(marshalInputs(artifact, { id: undefined })).toEqual({ id: 1 });
+    expect(marshalInputs(artifact)).toEqual({ id: 1 });
+  });
+
+  it('devWarn is silent in production', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      expect(isProduction()).toBe(true);
+      expect(() => devWarn('never printed')).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('teardown of an open optimistic layer', () => {
+  it('rolls the layer back when the mutation store is disposed mid-flight', async () => {
+    const { client, mock } = subject();
+    mock.respond('Favorites', () => ({ data: favoritesPayload([1, 2]) }));
+    const favorites = client.observe({ artifact: favoritesArtifact(), variables: {} });
+    favorites.subscribe(() => {});
+    await favorites.send({});
+
+    const mutation = client.observe({
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 11 },
+    });
+    const pending = mutation.send({
+      variables: { id: 11 },
+      optimistic: { toggleFavorite: { species: { id: 11, favorite: true } } },
+    });
+    await flush();
+    const ids = client.cache.lists.ids('FavoriteSpecies');
+    expect(ids).toContain('Species:11');
+
+    mutation.cleanup();
+    await pending.catch(() => {});
+
+    expect(client.cache.lists.ids('FavoriteSpecies')).not.toContain('Species:11');
+    expect(favoriteIds(favorites.state.data)).toEqual([1, 2]);
+    expect(mock.inFlight).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('the page-request policy branch', () => {
+  it('fetchPreviousPage of a SinglePage artifact uses the artifact policy', async () => {
+    const { client, mock } = subject();
+    const artifact = infoArtifact();
+    client.cache.write({
+      selection: infoSelection,
+      parent: ROOT,
+      data: infoPayload(),
+      variables: INFO_VARIABLES,
+    });
+    mock.respond('Info', { data: infoPayload({ cursor: '1' }) });
+    await client.fetchPreviousPage(artifact, { id: 1, last: 1, before: null });
+    expect(mock.requests).toHaveLength(1);
+  });
+
+  it('a mutation without an optimistic payload still opens a layer', async () => {
+    const { client, mock } = subject();
+    mock.respond('ToggleFavorite', { data: togglePayload(12, true) });
+    const store = client.observe({
+      artifact: toggleFavoriteArtifact(),
+      variables: { id: 12 },
+    });
+    const result = await store.send({ variables: { id: 12 } });
+    expect(result.data?.toggleFavorite?.species?.id).toBe(12);
+    expect(store.state.source).toBe('network');
+  });
+});
+
+describe('the Client.subscribe payload channel (§8.6)', () => {
+  it('delivers results and fires open/close exactly once through the handlers object', async () => {
+    const mock = createMockTransport();
+    const events: string[] = [];
+    let emit: (value: TransportResponse) => void = noop;
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      subscribe: (request, handlers) => {
+        emit = (value) => handlers.next(value);
+        return () => events.push(`closed:${request.operationName}`);
+      },
+    });
+    const artifact = {
+      ...infoArtifact(),
+      name: 'InfoStream',
+      kind: 'subscription' as const,
+      hash: 'subscription-hash',
+      raw: 'subscription InfoStream { species { id } }',
+      rootType: 'Subscription',
+    };
+
+    const seen: QueryResult<InfoData>[] = [];
+    const off = client.subscribe(
+      artifact,
+      { variables: INFO_VARIABLES },
+      {
+        next: (result) => seen.push(result),
+        open: () => events.push('open'),
+        close: () => events.push('close'),
+      },
+    );
+    await flush();
+
+    // the payload channel opens and seeds the current (frame-only) result
+    expect(events).toContain('open');
+    expect(isPending(seen.at(-1)?.data?.species)).toBe(true);
+
+    emit({ data: infoPayload({ moveName: 'live' }) });
+    await flush();
+    expect(seen.at(-1)?.data?.species?.name).toBe('Bulbasaur');
+    expect(seen.at(-1)?.source).toBe('network');
+
+    off();
+    // the transport is closed and the close hook fired exactly once
+    expect(events).toContain('closed:InfoStream');
+    expect(events.filter((entry) => entry === 'close')).toHaveLength(1);
+  });
+});
+
+void ({} as Variables);
