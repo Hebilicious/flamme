@@ -9,7 +9,8 @@ import { graphql } from '$flamme';
 import type { SpeciesPreview$key } from '$flamme';
 import { computed } from 'vue';
 
-import { useSpeciesPrefetch } from '../loaders.js';
+import { useSpeciesPrefetch } from '../prefetch.js';
+import { speciesPath } from '../species-path.js';
 import Display from './Display.vue';
 import NavLink from './NavLink.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
@@ -66,7 +67,7 @@ const form = computed(() => {
   <NavLink
     v-else
     class="preview"
-    :to="{ name: 'species', params: { id: form.pokedexNumber } }"
+    :to="speciesPath(form.pokedexNumber)"
     :prefetch="prefetchThisForm"
   >
     <SpeciesPreviewNumber :value="props.number" />

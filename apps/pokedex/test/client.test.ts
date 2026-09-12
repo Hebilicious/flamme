@@ -10,7 +10,7 @@ import { HttpError } from '@flamme/runtime';
 import { Info } from '$flamme';
 
 import { ENDPOINT, createAppClient, createTransport, transport } from '../src/client.js';
-import { DEFAULT_SPECIES_ID } from '../src/router.js';
+import { DEFAULT_SPECIES_ID } from '../src/species-id.js';
 import { createGraphqlHandler } from '../server/handler.js';
 import { mountApp, waitFor } from './helpers/app.js';
 import { createMockTransport, FIXTURE_SPECIES } from './helpers/mock-transport.js';
@@ -100,7 +100,7 @@ describe('createAppClient', () => {
 });
 
 describe('the router resolves the optional id', () => {
-  it('defaults to dex 1 at /', async () => {
+  it('redirects / to the default id, which renders dex 1', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const app = await mountApp({ transport: mock.transport, path: '/' });
     await waitFor(
@@ -108,7 +108,8 @@ describe('the router resolves the optional id', () => {
       app.client,
       'dex 1',
     );
-    expect(app.router.currentRoute.value.path).toBe('/');
+    // the generated layout is the record for `/` and redirects to the default id's own path
+    expect(app.router.currentRoute.value.path).toBe('/1');
     app.dispose();
   });
 

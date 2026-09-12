@@ -13,11 +13,21 @@
 export const DEFAULT_SPECIES_ID = 1;
 
 /**
- * Reads a route param as an integer. A missing or non-numeric segment falls back to the default; an
- * out-of-range id is passed through so the fixture answers with its `No Pokémon found with id N`
- * error and the page renders the error view (PoC behaviour 1).
+ * Reads a route param, or an id the app already holds, as an integer. A missing or non-numeric
+ * segment falls back to the default; an out-of-range id is passed through so the fixture answers
+ * with its `No Pokémon found with id N` error and the page renders the error view (behaviour 1).
+ *
+ * The route loader does **not** come through here any more: the generator coerces `[[id]]` from the
+ * document's own `$id: Int!` (REQ-2), and this function is what the page uses to read the same param
+ * for its child components. The two agree because both fall back to the document's default (`1`) for
+ * a segment that is absent or not a number.
  */
 export function speciesIdOf(value: unknown): number {
-  const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim().length > 0
+        ? Number(value)
+        : Number.NaN;
   return Number.isInteger(parsed) ? parsed : DEFAULT_SPECIES_ID;
 }

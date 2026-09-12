@@ -257,7 +257,15 @@ describe('SpeciesPage', () => {
     // the response has not arrived yet (40ms), so the filled star and the bar entry are optimistic
     expect(mock.count('ToggleFavorite')).toBe(1);
     expect(mounted.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
-    expect(mounted.wrapper.findAll('[data-testid="favorites-list"] img')).toHaveLength(1);
+    // the bar holds exactly the one entry the optimistic write added, and the page's star is the
+    // same record: the layout's `Favorites` list and the page's `Info` read share one cache
+    expect(mounted.wrapper.find('[data-testid="favorites-list"]').findAll('li')).toHaveLength(1);
+    // scoped to this mount: an earlier test's DOM is still attached (test-utils leaves it), and
+    // `wrapper.findAll` searches the whole document rather than the wrapper's own element
+    const list = mounted.wrapper.element.querySelector('[data-testid="favorites-list"]');
+    expect(list?.querySelectorAll('li')).toHaveLength(1);
+    expect(list?.querySelectorAll('img')).toHaveLength(1);
+
 
     // let the response land before tearing the client down, so no late write hits a disposed cache
     await waitFor(

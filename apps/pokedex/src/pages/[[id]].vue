@@ -37,32 +37,40 @@
 
 <script setup lang="ts">
 /**
- * The species page (`src/routes/[[id]]/+page.tsx` in the example).
+ * The species page (`src/routes/[[id]]/+page.tsx` in the example), as `src/pages/[[id]].vue`.
  *
- * Its `Info` document is an SFC gql block (the Vize-native surface). Such a block is compiled but
- * not typed by itself, so the document name is imported from `$flamme` as well: that import is
- * what the transform reuses and what gives `useQuery` its generated types (spec §9.3, §14.2
- * row 31). The `ToggleFavorite` mutation is colocated as a `graphql()` tagged template, and the
- * layout's favourites query is a `.gql` file, so all three document surfaces are exercised.
+ * Its `Info` document is an SFC gql block (the Vize-native surface), which the route generator finds
+ * and turns into the route's loader: the `[[id]]` segment is coerced from the URL's string to the
+ * document's `$id: Int!` by name, with no call-site wiring (REQ-2). The `ToggleFavorite` mutation is
+ * colocated as a `graphql()` tagged template, and the layout's favourites query is a `.gql` file, so
+ * all three document surfaces are exercised.
  *
- * The page declares **no** query of its own: `useRouteQuery(loader)` renders the read the route's
- * loader owns (REQ-1). The document, the variables (the route's `[[id]]` segment) and the policy live
- * in `src/loaders.ts`; the handle below is `useQuery`'s handle, so the template renders, pages and
- * refetches exactly as before, and the loader's failed read arrives in the same `errors`.
+ * `usePageQuery()` takes **no argument**: it reads the loader of the page currently rendering from
+ * vue-router's own route records, so this file names no document, no client and no variables. The
+ * handle is `useQuery`'s, so the template renders, pages and refetches exactly as before, and the
+ * loader's failed read arrives in the same `errors`.
  */
 import { computed, shallowRef } from 'vue';
 
-import { useRouteQuery } from '@flamme/router';
+import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useMutation } from '@flamme/vue';
+import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 
 import Container from '../components/Container.vue';
+import { speciesIdOf } from '../species-id.js';
 import ErrorPanel from '../components/ErrorPanel.vue';
 import MoveBrowser from '../components/MoveBrowser.vue';
 import SpeciesPanel from '../components/SpeciesPanel.vue';
-import { useAppLoaders } from '../loaders.js';
 
-const props = defineProps<{ readonly id: number }>();
+/**
+ * The route id, for the child that renders the move page. It comes from the route itself, not from
+ * a `props` function: the generated route record passes no props, because the id the page renders
+ * is the id the loader already read (through the generator's coercion of `[[id]]`), so a second
+ * prop would be a second source of truth.
+ */
+const route = useRoute();
+const id = computed(() => speciesIdOf(route.params['id']));
 
 /**
  * The route's `Info` read, sourced from the loader and therefore from the cache. Paging is the
@@ -84,7 +92,7 @@ const {
   loadingPreviousPage,
   loadNextPage,
   loadPreviousPage,
-} = useRouteQuery(useAppLoaders().info);
+} = usePageQuery();
 
 const toggleFavoriteDocument = graphql(`
 	mutation ToggleFavorite($id: Int!) {
@@ -156,7 +164,7 @@ async function toggleFavorite(): Promise<void> {
     />
 
     <MoveBrowser
-      :id="props.id"
+      :id="id"
       :species="species"
       :loading="loading"
       :has-next-page="hasNextPage"

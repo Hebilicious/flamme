@@ -9,7 +9,7 @@
  * resolve warm" from a waterfall.
  */
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, type App as VueApp, type Component } from 'vue';
+import { defineComponent, h, type Component } from 'vue';
 import {
   RouterView,
   createMemoryHistory,
@@ -18,17 +18,18 @@ import {
 } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
-import { DataLoaderPlugin } from '@flamme/router';
+import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router';
+import { defineFlammeRoutes } from '@flamme/router/auto';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import FavoritePreview from '../src/components/FavoritePreview.vue';
-import SpeciesPage from '../src/pages/SpeciesPage.vue';
+import SpeciesPage from '../src/pages/[[id]].vue';
 import SpeciesPreview from '../src/components/SpeciesPreview.vue';
 import { createAppClient } from '../src/client.js';
 import FavoritesQuery from '../src/documents/Favorites.gql';
-import { LOADERS_KEY, createAppLoaders, type AppLoaders } from '../src/loaders.js';
-import { dataLoaderOptions, speciesIdOf } from '../src/router.js';
+import type { FlammeRoute } from '../src/routes.js';
 import { Info, SpeciesPreview as SpeciesPreviewFragment, type Info$result } from '$flamme';
+import { records } from '$flamme/routes';
 import { RouteQueryHarness } from './helpers/harnesses.js';
 import { mountApp, waitFor, type MountPlugins } from './helpers/app.js';
 import {
@@ -47,7 +48,19 @@ const PageOnly = defineComponent({
   },
 });
 
-/** A route + app whose routed component is `component`, with the app's real loader wired in. */
+/**
+ * The generated records with every page's component swapped for the one under test.
+ *
+ * `$flamme/routes` exports `records`, the flat generated table (`defineFlammeRoutes` is what nests
+ * it), so the loader factories stay the generator's and only the component changes.
+ */
+function pageRoutes(component: Component): readonly FlammeRoute[] {
+  return records.map((route) =>
+    route.meta.flamme === 'page' ? Object.assign({}, route, { component }) : route,
+  );
+}
+
+/** A route + app whose routed component is `component`, on the **generated** route table. */
 function mountRouteWith(
   component: Component,
   options: { readonly transport: TransportFn; readonly path: string },
@@ -55,34 +68,20 @@ function mountRouteWith(
   readonly wrapper: ReturnType<typeof mount>;
   readonly router: Router;
   readonly client: Client;
-  readonly loaders: AppLoaders;
   /** The client + router installs a fragment component mounted on its own needs. */
   readonly fragmentPlugins: MountPlugins;
   dispose(): void;
 } {
   const flamme = createAppClient({ fetch: options.transport });
-  const loaders = createAppLoaders(flamme.client);
+  // the generated records, their paths, params and loaders; the page alone, so the layout's own
+  // `Favorites` query is not part of a navigation's count
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [
-      {
-        path: '/:id?',
-        name: 'species',
-        component,
-        meta: { loaders: [loaders.info] },
-        props: (route) => ({ id: speciesIdOf(route.params['id']) }),
-      },
-    ],
+    routes: defineFlammeRoutes(pageRoutes(component), flamme.client),
   });
-  const provideLoaders: { install(app: VueApp): void } = {
-    install(app: VueApp): void {
-      app.provide(LOADERS_KEY, loaders);
-    },
-  };
   const plugins: MountPlugins = [
     flamme.plugin,
-    provideLoaders,
-    [DataLoaderPlugin, dataLoaderOptions(router)],
+    [DataLoaderPlugin, { router, errors: [QueryLoaderError] }],
     router,
   ];
   const wrapper = mount(PageOnly, { global: { plugins } });
@@ -90,8 +89,7 @@ function mountRouteWith(
     wrapper,
     router,
     client: flamme.client,
-    loaders,
-    fragmentPlugins: [flamme.plugin, provideLoaders, router],
+    fragmentPlugins: [flamme.plugin, router],
     dispose(): void {
       wrapper.unmount();
       flamme.dispose();
@@ -145,7 +143,12 @@ async function mountWholeApp(options: {
 
 /** The dex number the visible page renders. */
 function dexOf(wrapper: ReturnType<typeof mount>): string {
-  return wrapper.find('[data-testid="dex-number"]').text();
+  try {
+    return wrapper.find('[data-testid="dex-number"]').text();
+  } catch {
+    console.log('DEBUG html', wrapper.html().slice(0, 600));
+    throw new Error('no dex');
+  }
 }
 
 /** Every request the mock transport recorded, with its operation. */
@@ -251,7 +254,9 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
       'the favourites bar',
     );
     expect(requests(mock).toSorted()).toEqual(['Favorites', 'Info']);
-    expect(app.wrapper.find('#favorites img').attributes('src')).toContain('http');
+    expect(app.wrapper.find('[data-testid="favorites-list"] img').attributes('src')).toContain(
+      'http',
+    );
     expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('img')).toHaveLength(3);
 
     // A second consumer of the layout fragment, mounted after both reads settled: still nothing.

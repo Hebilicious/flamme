@@ -1,12 +1,49 @@
 # @flamme/router
 
 The bridge between a route and a GraphQL query, built on vue-router's experimental data loaders.
-The query a route needs is declared **once**, in a loader bound to the app's client; the page renders
-that same read through `useRouteQuery`, so a page never names the document, the variables or the
-client.
+
+`src/pages/**` is the route table. `flamme()` (or `flammeRoutesPlugin()` in `flamme.config.ts`, for
+the CLI) generates one route record per page, each carrying the loader of the query that page
+declares, so neither the router nor the page names a document, a variable or the client:
 
 ```ts
-// src/loaders.ts — the one place the query is declared, client included
+// src/main.ts — the client is named once
+import { DataLoaderPlugin } from '@flamme/router'
+import { createFlammeRouter } from '@flamme/router/auto'
+import { createApp } from 'vue'
+import { createWebHistory } from 'vue-router'
+import App from './pages/+layout.vue'
+import { createAppClient } from './client.js'
+
+const flamme = createAppClient()
+const { router, dataLoader } = await createFlammeRouter({
+  client: flamme.client,
+  history: createWebHistory(),
+})
+const app = createApp(App)
+
+app.use(flamme.plugin)
+app.use(DataLoaderPlugin, dataLoader()) // before the router
+app.use(router)
+app.mount('#app')
+```
+
+```vue
+<!-- src/pages/[[id]].vue — no loader import, no client, no variables getter -->
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto'
+
+const { data, errors, fetching, loadNextPage, pageInfo } = usePageQuery()
+</script>
+```
+
+`src/pages/[[id]].vue` is `/:id?`; the loader's `$id` comes from `params.id`, coerced from the
+document's own `Int!` (a param that cannot be coerced falls back to the document's default). The
+explicit API below is unchanged and is the **escape hatch** for routes that do not follow the
+convention — a hover prefetch, an app with its own route table, a loader with no page.
+
+```ts
+// src/loaders.ts — the escape hatch: the one place the query is declared, client included
 import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from '@flamme/router'
 import { Info, type Info$result } from '$flamme'
 import { client } from './client'
@@ -22,55 +59,6 @@ export interface AppLoaders {
   readonly info: RouteQueryLoader<Info$result>
 }
 export const LOADERS_KEY = routeLoadersKey<AppLoaders>()
-```
-
-```ts
-// src/router.ts — the route lists the loader; nothing else mentions the client
-import { createRouter, createWebHistory } from 'vue-router'
-import { info } from './loaders'
-import SpeciesPage from './pages/SpeciesPage.vue'
-
-export const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    {
-      path: '/:id?',
-      component: SpeciesPage,
-      meta: { loaders: [info] }, // the navigation guard runs it before the page mounts
-      props: (route) => ({ id: Number(route.params.id ?? 1) }),
-    },
-  ],
-})
-```
-
-```ts
-// src/main.ts
-import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router'
-import { createApp } from 'vue'
-import { createFlamme } from '@flamme/vue'
-import App from './App.vue'
-import { LOADERS_KEY, info } from './loaders'
-import { router } from './router'
-
-const flamme = createFlamme({ fetch })
-const app = createApp(App)
-
-app.use(flamme.plugin)
-app.provide(LOADERS_KEY, { info })
-app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] })
-app.use(router)
-app.mount('#app')
-```
-
-```vue
-<!-- src/pages/SpeciesPage.vue — no useQuery, no variables, no client -->
-<script setup lang="ts">
-import { useRouteQuery, useRouteLoaders } from '@flamme/router'
-import { LOADERS_KEY } from '../loaders'
-
-const { data, errors, fetching, partial, stale, pageInfo, refetch, loadNextPage, loadPreviousPage } =
-  useRouteQuery(useRouteLoaders(LOADERS_KEY).info)
-</script>
 ```
 
 ## Install

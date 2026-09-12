@@ -28,7 +28,9 @@
       "@flamme/vue": ["./packages/vue/src/index.ts"],
       "@flamme/vite": ["./packages/vite/src/index.ts"],
       "@flamme/cli": ["./packages/cli/src/index.ts"],
-      "@flamme/router": ["./packages/router/src/index.ts"]
+      "@flamme/router": ["./packages/router/src/index.ts"],
+      "@flamme/router/auto": ["./packages/router/src/auto.ts"],
+      "@flamme/router/codegen": ["./packages/router/src/codegen.ts"]
     }
   }
 }

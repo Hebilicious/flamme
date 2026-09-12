@@ -84,3 +84,7 @@ export {
 export { scanBlock, type BlockScan, type DocumentRange } from './scan.js';
 export { formatCompileError, formatDiagnosticList, runCodegen, type CodegenRun } from './codegen.js';
 export { warnOnPluginOrder } from './options.js';
+/** The CLI codegen path's route generation (`flamme.config.ts` -> `plugins: [flammeRoutesPlugin()]`). */
+export { flammeRoutesPlugin } from './plugin-config.js';
+export { ROUTES_FILE, ROUTES_SHIM_FILE, generateRoutes, routesAreCurrent, writeRoutes } from './routes.js';
+export type { GenerateRoutesOptions, RoutesDocument, RoutesRun } from './routes.js';

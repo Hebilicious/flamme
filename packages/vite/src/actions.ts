@@ -20,7 +20,7 @@ import {
 import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
-import { formatCompileError, runCodegen, type CodegenRun } from './codegen.js';
+import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
 import type {
   DevServerLike,
   ErrorContextLike,
@@ -44,11 +44,14 @@ import {
   warnOnPluginOrder,
 } from './options.js';
 import { rewriteFile, blockRequestFor } from './rewrite.js';
+import { ROUTES_SHIM_FILE, writeRoutes } from './routes.js';
 import { selectAnalyzer } from './analyzer.js';
 import { createPluginState, includeGlobs, type BlockNames, type PluginState } from './state.js';
 import {
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
+  ROUTES_RESOLVED_ID,
+  ROUTES_VIRTUAL_ID,
   blockVirtualId,
   parseBlockRequest,
   parseBlockVirtualId,
@@ -155,6 +158,50 @@ export async function runConfigResolved(
   state.vizeVersion = choice.vizeVersion;
   state.analyzerReason = choice.reason;
   config.logger.info(`flamme: SFC analyzer: ${choice.analyzer.name} (${choice.reason})`);
+  await ensureRoutes(state);
+}
+
+/**
+ * Writes `$flamme/routes` before anything can import it.
+ *
+ * `configResolved` is the earliest hook that runs for every consumer (a dev server, a build, a test
+ * runner) and the alias injected by `config` resolves to real files, so the generated module has to
+ * exist by the time the first `import '$flamme/routes'` is resolved. The passes that follow
+ * (`buildStart`, `configureServer`, HMR) regenerate it from the artifacts and the write is skipped
+ * when the content is identical, so this is an ordering guarantee, not a second generator.
+ */
+async function ensureRoutes(state: PluginState): Promise<void> {
+  const config = state.config;
+  if (config === undefined || state.options.skipCodegen || skipGenerateEnv()) {
+    return;
+  }
+  try {
+    const run = await planRoutesFor(config);
+    await writeRoutes(run, config.runtimeDir);
+    reportRouteWarnings(state, { routes: run });
+  } catch (error) {
+    // a project that cannot be extracted reports through the codegen passes that follow; this hook
+    // must not make a dev server fail to start
+    state.warn?.(`flamme: route generation skipped: ${
+      error instanceof Error ? error.message : String(error)
+    }`);
+  }
+}
+
+/**
+ * Writes the generated route modules and records them in the own-write window, so the watcher does
+ * not treat our own write as a user edit (the `isOwnWrite` rule, §4.8 step 7).
+ */
+async function writeRouteFiles(
+  state: PluginState,
+  run: CodegenRun,
+  config: ResolvedConfig,
+): Promise<void> {
+  const written = await writeRoutes(run.routes, config.runtimeDir);
+  const stamp = Date.now();
+  for (const file of written) {
+    state.ownWrites.set(join(config.runtimeDir, file), stamp);
+  }
 }
 
 /** Applies one codegen run to the shared state. */
@@ -253,7 +300,20 @@ async function prepare(state: PluginState): Promise<void> {
     analyze: (source, filename) => state.analyzer.analyze(source, filename),
   });
   reportWarnings(state, run.result.diagnostics);
+  await writeRouteFiles(state, run, config);
+  reportRouteWarnings(state, run);
   applyRun(state, run, config);
+}
+
+/** Prints the route generator's findings (`FLM3001`-`FLM3004`) through the plugin's logger. */
+function reportRouteWarnings(state: PluginState, run: { readonly routes: CodegenRun['routes'] }): void {
+  const warn = state.warn;
+  if (warn === undefined) {
+    return;
+  }
+  for (const warning of run.routes.warnings) {
+    warn(`${warning.code} ${warning.file}: ${warning.message}`);
+  }
 }
 
 /** The `buildStart` hook: codegen in build mode, a no-op in dev. */
@@ -348,6 +408,8 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
     return [];
   }
   reportWarnings(state, run.result.diagnostics);
+  await writeRouteFiles(state, run, config);
+  reportRouteWarnings(state, run);
   const changed: ChangedArtifact[] = [];
   for (const artifact of run.result.artifacts) {
     if (state.hashes.get(artifact.name) === artifact.hash) {
@@ -637,11 +699,14 @@ function viteMap(
   };
 }
 
-/** The `resolveId` hook: `<gql>` block requests and the manifest module. */
+/** The `resolveId` hook: `<gql>` block requests, the generated routes and the manifest module. */
 export function runResolveId(state: PluginState, id: string): string | null {
   void state;
   if (id === MANIFEST_VIRTUAL_ID) {
     return MANIFEST_RESOLVED_ID;
+  }
+  if (id === ROUTES_VIRTUAL_ID) {
+    return ROUTES_RESOLVED_ID;
   }
   const request = parseBlockRequest(id);
   return request === undefined
@@ -650,6 +715,12 @@ export function runResolveId(state: PluginState, id: string): string | null {
         global: request.global,
         src: request.src,
       });
+}
+
+/** The generated `auto-routes.ts` path, or `undefined` before the config is resolved. */
+function runRoutesFile(state: PluginState): string | undefined {
+  const config = state.config;
+  return config === undefined ? undefined : join(config.runtimeDir, ROUTES_SHIM_FILE);
 }
 
 /** The inlined `manifest.json` module (dev only, §10.2 `load`). */
@@ -771,6 +842,12 @@ export async function runLoad(
 ): Promise<string | null> {
   if (id === MANIFEST_RESOLVED_ID) {
     return manifestModule(state);
+  }
+  if (id === ROUTES_RESOLVED_ID) {
+    // the same module on disk (`<runtimeDir>/auto-routes.ts`), so an inspector and the bundler see
+    // byte-identical content
+    const file = runRoutesFile(state);
+    return file === undefined ? null : readFile(file, 'utf8').catch(() => null);
   }
   const parsed = parseBlockVirtualId(id);
   if (parsed !== undefined) {

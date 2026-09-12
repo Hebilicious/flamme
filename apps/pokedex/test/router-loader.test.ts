@@ -63,10 +63,11 @@ describe('the route Info loader', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 25 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
-    // The loader is what the route carries, and it awaited the request: the page is already
-    // rendered when the navigation resolves, without the component having issued its own fetch.
-    expect(app.router.getRoutes()[0]?.meta.loaders).toHaveLength(1);
-    expect(typeof app.router.getRoutes()[0]?.meta.loaders?.[0]).toBe('function');
+    // The page record is what carries the generated loader, and it awaited the request: the page is
+    // already rendered when the navigation resolves, without the component issuing its own fetch.
+    const page = app.router.getRoutes().find((record) => record.name === '[[id]]');
+    expect(page?.meta.loaders).toHaveLength(1);
+    expect(typeof page?.meta.loaders?.[0]).toBe('function');
     expect(dexOf(app)).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     expect(mock.count('Info')).toBe(1);
@@ -87,18 +88,16 @@ describe('the route Info loader', () => {
     app.dispose();
   });
 
-  it('keeps the page’s own read as the trigger when the route does not list the loader', async () => {
-    // `loaders: false` leaves the loader off `meta.loaders`, so navigation does not wait for it: the
-    // page mounts, its `useRouteQuery` handle runs the loader, and that one request is what fills the
-    // page (behaviour 6's pending first paint).
+  it('keeps the page’s own read as the trigger when the loaders are not attached', async () => {
+    // `loaders: false` moves the generated loaders out of the navigation guard's list while the
+    // records keep them, so the page still renders the same generated read through `usePageQuery()`
+    // and it is the page's own mount that issues the request (behaviour 6's pending first paint).
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountApp({ transport: mock.transport, path: '/1', loaders: false });
 
     await waitFor(() => dexOf(app) === '1', app.client, 'dex 1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     expect(mock.count('Info')).toBe(1);
-    expect(app.loaderState().isLoading).toBe(false);
-
     app.dispose();
   });
 

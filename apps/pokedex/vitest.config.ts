@@ -38,6 +38,9 @@ export default defineConfig({
     alias: {
       // Tests run against sources, so no build is required first.
       '@flamme/core': fromHere('../../packages/core/src/index.ts'),
+      // the subpath entry must precede the bare one: Vite picks the first alias whose key is a
+      // prefix of the specifier, so `@flamme/router` would otherwise swallow `/auto`
+      '@flamme/router/auto': fromHere('../../packages/router/src/auto.ts'),
       '@flamme/router': fromHere('../../packages/router/src/index.ts'),
       '@flamme/runtime': fromHere('../../packages/runtime/src/index.ts'),
       '@flamme/vue': fromHere('../../packages/vue/src/index.ts'),

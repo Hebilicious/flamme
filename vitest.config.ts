@@ -83,6 +83,10 @@ export default defineConfig({
       '@flamme/vue': fromRoot('./packages/vue/src/index.ts'),
       '@flamme/vite': fromRoot('./packages/vite/src/index.ts'),
       '@flamme/cli': fromRoot('./packages/cli/src/index.ts'),
+      // the subpath entry must precede the bare one: Vite picks the first alias whose key is a
+      // prefix of the specifier, so `@flamme/router` would otherwise swallow `/auto`
+      '@flamme/router/auto': fromRoot('./packages/router/src/auto.ts'),
+      '@flamme/router/codegen': fromRoot('./packages/router/src/codegen.ts'),
       '@flamme/router': fromRoot('./packages/router/src/index.ts'),
     },
   },

@@ -13,6 +13,19 @@ export const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest';
 /** The resolved id of {@link MANIFEST_VIRTUAL_ID}. */
 export const MANIFEST_RESOLVED_ID = '\0flamme:manifest';
 
+/**
+ * The virtual module `@flamme/router/auto` imports to install the generated route table.
+ *
+ * The router package cannot statically import a file that does not exist until codegen has run, so
+ * it imports this specifier dynamically (`/* @vite-ignore *\/`) and our `resolveId`/`load` answer
+ * it. The same module is also written to disk as `<runtimeDir>/auto-routes.ts`, so the generated
+ * tree stays inspectable.
+ */
+export const ROUTES_VIRTUAL_ID = '$flamme/auto-routes';
+
+/** The resolved id of {@link ROUTES_VIRTUAL_ID}. */
+export const ROUTES_RESOLVED_ID = '\0flamme:auto-routes';
+
 /** Suffix marking a virtual id whose index is plugin-vue's global block position. */
 const GLOBAL_SUFFIX = '&global';
 

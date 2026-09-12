@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 
 import {
   CompileError,
+  extractProject,
   formatDiagnostics,
   generate,
   hasErrors,
@@ -18,6 +19,7 @@ import {
 } from '@flamme/core';
 
 import { documentNameOf, indexFromCodegen, type ArtifactIndex } from './indexes.js';
+import { generateRoutes, type RoutesRun } from './routes.js';
 import type { BlockNames } from './state.js';
 
 /** A document name per `<gql>` block index, for every `.vue` file. */
@@ -33,6 +35,13 @@ export interface CodegenRun {
   readonly gqlBlockFiles: readonly string[];
   /** `<gql>` block names per file, seeded into the virtual-module registry. */
   readonly blocks: BlockRegistry;
+  /**
+   * The filesystem route generation pass (`research/routing-report.md`). `generate()` reports the
+   * artifacts but not the raw documents the route planner needs, so the extraction is repeated
+   * through the same `extractProject` entry point: both calls walk the same config, so the document
+   * set is identical, and no second scanner can drift from the compiler.
+   */
+  readonly routes: RoutesRun;
 }
 
 /** Options for {@link runCodegen}. */
@@ -43,6 +52,23 @@ export interface CodegenOptions {
   readonly files?: readonly string[];
   /** The SFC analyzer used to discover `<gql>` blocks in `.vue` sources. */
   readonly analyze: (source: string, filename: string) => SfcAnalysis;
+}
+
+/**
+ * Plans the route table **without** running artifact codegen, for the one hook that must have
+ * `$flamme/routes` on disk before any module resolution happens (`configResolved`).
+ *
+ * The full pass (`runCodegen`) generates routes from the same extraction; this one exists so a
+ * consumer that only runs Vite's `config`/`configResolved` stage - a test runner whose plugin never
+ * gets a dev server, a build whose `buildStart` has not run - still finds the generated module.
+ */
+export async function planRoutesFor(config: ResolvedConfig): Promise<RoutesRun> {
+  const extraction = await extractProject(config, {});
+  return generateRoutes({
+    config,
+    documents: extraction.documents,
+    artifacts: extraction.documents.map((document) => document.name),
+  });
 }
 
 /** The error diagnostics of one run, in the `file:line:col` form. */
@@ -115,10 +141,20 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
     result.artifacts.map((artifact) => artifact.file),
     options.analyze,
   );
+  // The route table is generated in the same pass as the artifacts, from the same extraction and
+  // the same artifact names, so a route's loader can only ever name a document that exists.
+  const extraction = await extractProject(options.config, {});
+  const routes = await generateRoutes({
+    config: options.config,
+    documents: extraction.documents,
+    artifacts: result.artifacts.map((artifact) => artifact.name),
+  });
   return {
     result,
     index: indexFromCodegen(result),
     gqlBlockFiles: collected.gqlBlockFiles,
     blocks: collected.blocks,
+    routes,
   };
 }
+

@@ -1,0 +1,548 @@
+/**
+ * The page tree into a route plan (REQ-1, REQ-2, REQ-6).
+ *
+ * The fixture is the convention matrix in one tree: a root index, a required param, an optional
+ * param, a nested directory with its own layout, a root layout with its own query document, a page
+ * for each of the three document surfaces, and pages with no query at all. `planRoutes` is pure over
+ * `{ files, documents, artifacts }`, so the whole matrix is asserted without a filesystem.
+ *
+ * The documents are supplied the way the compiler reports them (`RawDocument`, one entry per
+ * definition, with its surface and its AST), which binds this suite to the real extraction seams
+ * rather than to a second scanner.
+ */
+import { resolveConfig, type DocumentSurface, type RawDocument } from '@flamme/core';
+import { parse } from 'graphql';
+import { describe, expect, it } from 'vitest';
+
+import { planRoutes, type PlanRoutesInput, type RoutePlan } from '../src/routes-plan.js';
+import { helloArtifact } from './fixture.js';
+import type { Client } from '@flamme/runtime';
+
+const SCHEMA = 'type Query { species(id: Int): Species } type Species { id: ID }';
+
+const CONFIG = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, '/app');
+
+/** The convention matrix, as absolute path -> source. */
+const FILES: Readonly<Record<string, string>> = {
+  '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
+  '/app/src/pages/+layout.vue': '<template><nav /><RouterView /></template>',
+  '/app/src/pages/+layout.gql': 'query Favorites { favorites { id } }',
+  '/app/src/pages/[id].vue': '<template><p /></template>',
+  '/app/src/pages/[[optional]].vue': '<template><p /></template>',
+  '/app/src/pages/plain.vue': '<template><p /></p></template>',
+  '/app/src/pages/teams/index.vue': '<template><p /></template>',
+  '/app/src/pages/teams/[teamId].vue': '<template><p /></template>',
+  '/app/src/pages/teams/+layout.vue': '<template><RouterView /></template>',
+  '/app/src/pages/teams/members/[memberId].vue': '<template><p /></template>',
+  '/app/src/pages/404.vue': '<template><p>not found</p></template>',
+  // outside the pages directory: never a route
+  '/app/src/components/Card.vue': '<template><p><slot /></p></template>',
+};
+
+/** Builds one `RawDocument` the way `extractProject` would. */
+function document(
+  relativePath: string,
+  name: string,
+  raw: string,
+  surface: DocumentSurface,
+  kind: 'query' | 'fragment' | 'mutation' = 'query',
+): RawDocument {
+  return {
+    name,
+    kind,
+    raw,
+    file: `/app/${relativePath}`,
+    relativePath,
+    surface,
+    offset: 0,
+    start: 0,
+    end: raw.length,
+    sourceOffsets: [],
+    ast: parse(raw),
+    source: raw,
+  };
+}
+
+const DOCUMENTS: readonly RawDocument[] = [
+  document('src/pages/index.vue', 'Home', 'query Home { species(id: 1) { id } }', 'gql-block'),
+  document('src/pages/+layout.gql', 'Favorites', 'query Favorites { favorites { id } }', 'file'),
+  document(
+    'src/pages/[id].vue',
+    'Species',
+    'query Species($id: Int! = 1) { species(id: $id) { id } }',
+    'tag',
+  ),
+  document(
+    'src/pages/[[optional]].vue',
+    'Optional',
+    'query Optional($optional: Int) { species(id: $optional) { id } }',
+    'gql-block',
+  ),
+  document(
+    'src/pages/teams/[teamId].vue',
+    'Team',
+    'query Team($teamId: Int!, $after: String) { species(id: $teamId) { id } }',
+    'tag',
+  ),
+  document(
+    'src/pages/teams/members/[memberId].vue',
+    'Member',
+    'query Member($memberId: ID!) { species(id: 1) { id } }',
+    'script',
+  ),
+  // a mutation declared by a page must never become the page's loader
+  document(
+    'src/pages/[id].vue',
+    'Rename',
+    'mutation Rename($id: Int!) { rename(id: $id) { id } }',
+    'tag',
+    'mutation',
+  ),
+  // nor may a fragment declared by a layout
+  document(
+    'src/pages/+layout.vue',
+    'Bar',
+    'fragment Bar on Species { id }',
+    'gql-block',
+    'fragment',
+  ),
+  // a component outside the pages tree contributes no route
+  document('src/components/Card.vue', 'Card', 'query Card { species(id: 1) { id } }', 'tag'),
+];
+
+const ARTIFACTS = ['Home', 'Favorites', 'Species', 'Optional', 'Team', 'Member', 'Rename', 'Bar', 'Card'];
+
+/** The fixture input every test plans from. */
+const INPUT: PlanRoutesInput = {
+  config: CONFIG,
+  projectDir: '/app',
+  runtimeDir: '/app/.flamme',
+  files: FILES,
+  documents: DOCUMENTS,
+  artifacts: ARTIFACTS,
+};
+
+/** The input overrides one test may change, spelled out so `exactOptionalPropertyTypes` is happy. */
+type Overrides = Partial<Omit<PlanRoutesInput, 'projectDir' | 'runtimeDir'>>;
+
+/** Plans a variant of the fixture tree. */
+function plan(overrides: Overrides = {}): RoutePlan {
+  return planRoutes({ ...INPUT, ...overrides });
+}
+
+/** The comparable shape of one plan: names, paths, segment spellings and parents. */
+function shapeOf(planned: RoutePlan): readonly unknown[] {
+  return planned.routes.map((route) => [
+    route.name,
+    route.path,
+    route.segment,
+    route.parent,
+    route.children,
+  ]);
+}
+
+/** The planned record with this name, or a thrown explanation. */
+function record(planned: RoutePlan, name: string): RoutePlan['routes'][number] {
+  const found = planned.routes.find((route) => route.name === name);
+  if (found === undefined) {
+    throw new Error(
+      `no route named "${name}"; planned: ${planned.routes.map((route) => route.name).join(', ')}`,
+    );
+  }
+  return found;
+}
+
+describe('the planned route table', () => {
+  it('turns every page into a named record, in name order', () => {
+    expect(plan().routes.map((route) => `${route.name} ${route.path}`)).toEqual([
+      '+layout /',
+      '[[optional]] /:optional?',
+      '[id] /:id',
+      'index /',
+      'not-found /',
+      'plain /plain',
+      'teams /teams',
+      'teams.+layout /teams',
+      'teams.[teamId] /teams/:teamId',
+      'teams.members.[memberId] /teams/members/:memberId',
+    ]);
+  });
+
+  it('nests the pages of a directory under its layout and the nested layout under the root one', () => {
+    const planned = plan();
+    const root = record(planned, '+layout');
+
+    expect(root.kind).toBe('layout');
+    expect(root.parent).toBeUndefined();
+    expect(root.children).toEqual([
+      '[[optional]]',
+      '[id]',
+      'index',
+      'not-found',
+      'plain',
+      'teams.+layout',
+    ]);
+
+    const teams = record(planned, 'teams.+layout');
+    expect(teams.kind).toBe('layout');
+    expect(teams.parent).toBe('+layout');
+    expect(teams.children).toEqual(['teams', 'teams.[teamId]']);
+    expect(record(planned, 'teams.members.[memberId]').parent).toBe('teams.+layout');
+  });
+
+  it('gives a pathless layout an empty child segment for its index page and no redirect', () => {
+    const planned = plan();
+
+    // The root layout is the record for `/` and its `index.vue` child takes the empty segment:
+    // vue-router matches a parent and its `''` child together, so `/` renders the layout with the
+    // page inside its router-view and no redirect is needed.
+    expect(record(planned, '+layout').segment).toBe('/');
+    expect(record(planned, '+layout').indexRedirect).toBeUndefined();
+    expect(record(planned, 'index').segment).toBe('');
+    expect(record(planned, 'teams').segment).toBe('teams');
+  });
+
+  it('redirects a pathless layout to a static sibling when it has no index page', () => {
+    // `about.vue` is static, so `/` has somewhere to land inside the shell; `[id].vue` also has a
+    // default, but the static sibling is checked first
+    const planned = plan({
+      files: {
+        '/app/src/pages/+layout.vue': '<t/>',
+        '/app/src/pages/about.vue': '<t/>',
+        '/app/src/pages/[id].vue': '<t/>',
+      },
+      documents: [
+        document('src/pages/[id].vue', 'Species', 'query Species($id: Int! = 1) { species(id: $id) { id } }', 'tag'),
+      ],
+    });
+
+    expect(record(planned, '+layout').indexRedirect).toBe('/about');
+    expect(record(planned, '+layout').children).toContain('about');
+  });
+
+  it('redirects a pathless layout to a dynamic page’s own default path', () => {
+    // the only root page is `[id].vue`, whose `$id: Int! = 1` gives it the static spelling `/1`
+    const planned = plan({
+      files: {
+        '/app/src/pages/+layout.vue': '<t/>',
+        '/app/src/pages/[id].vue': '<t/>',
+      },
+      documents: [
+        document(
+          'src/pages/[id].vue',
+          'Species',
+          'query Species($id: Int! = 1) { species(id: $id) { id } }',
+          'gql-block',
+        ),
+      ],
+    });
+
+    expect(record(planned, '+layout').indexRedirect).toBe('/1');
+    expect(record(planned, '[id]').parent).toBe('+layout');
+  });
+
+  it('keeps a dynamic root page as a top-level record when its layout has no record', () => {
+    // `[[id]]` has no default, so there is no static spelling for `/`: the layout has no record and
+    // the page renders it itself, which is what `meta.layout` is for
+    const planned = plan({
+      files: { '/app/src/pages/+layout.vue': '<t/>', '/app/src/pages/[[id]].vue': '<t/>' },
+      documents: [
+        document(
+          'src/pages/[[id]].vue',
+          'Species',
+          'query Species($id: Int!) { species(id: $id) { id } }',
+          'gql-block',
+        ),
+      ],
+    });
+
+    expect(planned.routes.map((route) => route.name)).toEqual(['[[id]]']);
+    expect(record(planned, '[[id]]').parent).toBeUndefined();
+    expect(record(planned, '[[id]]').layout).toBe('/app/src/pages/+layout.vue');
+    expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3001');
+  });
+
+  it('reads the query of each page from whichever surface it uses', () => {
+    const planned = plan();
+
+    expect(record(planned, 'index').loaders.map((loader) => loader.document)).toEqual(['Home']);
+    expect(record(planned, 'index').loaders[0]?.surface).toBe('gql-block');
+    expect(record(planned, '[id]').loaders.map((loader) => loader.document)).toEqual(['Species']);
+    expect(record(planned, '[id]').loaders[0]?.surface).toBe('tag');
+    expect(record(planned, 'teams.members.[memberId]').loaders[0]?.surface).toBe('script');
+  });
+
+  it('gives the layout of a directory the colocated +layout.gql, not the index page', () => {
+    const planned = plan();
+
+    expect(record(planned, '+layout').loaders.map((loader) => loader.document)).toEqual([
+      'Favorites',
+    ]);
+    expect(record(planned, '+layout').loaders[0]?.surface).toBe('file');
+    expect(record(planned, 'index').loaders.map((loader) => loader.document)).not.toContain(
+      'Favorites',
+    );
+  });
+
+  it('gives a page with no query no loader at all', () => {
+    const planned = plan();
+
+    expect(record(planned, 'plain').loaders).toEqual([]);
+    expect(record(planned, 'teams.+layout').loaders).toEqual([]);
+    expect(record(planned, 'teams').loaders).toEqual([]);
+  });
+
+  it('never mistakes a mutation or a fragment for a page query', () => {
+    const planned = plan();
+
+    expect(record(planned, '[id]').loaders).toHaveLength(1);
+    expect(record(planned, '+layout').loaders.map((loader) => loader.document)).not.toContain('Bar');
+  });
+
+  it('carries the coerced param mapping, in variable order', () => {
+    const planned = plan();
+    const [loader] = record(planned, 'teams.[teamId]').loaders;
+
+    expect(loader?.params).toEqual([
+      { variable: 'teamId', param: 'teamId', coercion: 'int', required: true },
+    ]);
+    expect(loader?.variables.map((variable) => variable.name)).toEqual(['teamId', 'after']);
+    // the artifact's own paging variables are not param-driven
+    expect(loader?.variables[1]?.defaultValue).toBeUndefined();
+  });
+
+  it('keeps an optional param optional and matches it by name', () => {
+    const planned = plan();
+    const optional = record(planned, '[[optional]]');
+
+    expect(optional.params).toEqual([{ name: 'optional', optional: true, catchAll: false }]);
+    expect(optional.loaders[0]?.params).toEqual([
+      { variable: 'optional', param: 'optional', coercion: 'int', required: false },
+    ]);
+  });
+
+  it('reads a directory param for a nested page too', () => {
+    const planned = plan();
+    const member = record(planned, 'teams.members.[memberId]');
+
+    expect(member.params.map((param) => param.name)).toEqual(['memberId']);
+    expect(member.loaders[0]?.params).toEqual([
+      { variable: 'memberId', param: 'memberId', coercion: 'string', required: true },
+    ]);
+  });
+
+  it('honours the routing.params override for a param whose name does not match', () => {
+    const planned = plan({
+      config: resolveConfig(
+        {
+          schema: SCHEMA,
+          include: ['src/**/*'],
+          routing: { params: { '/teams/:teamId': { teamId: 'id' } } },
+        },
+        '/app',
+      ),
+      documents: [
+        document(
+          'src/pages/teams/[teamId].vue',
+          'Team',
+          'query Team($id: Int!) { species(id: $id) { id } }',
+          'tag',
+        ),
+      ],
+    });
+
+    expect(record(planned, 'teams.[teamId]').loaders[0]?.params).toEqual([
+      { variable: 'id', param: 'teamId', coercion: 'int', required: true },
+    ]);
+  });
+
+  it('is deterministic: the same tree plans to the same records', () => {
+    expect(shapeOf(plan())).toEqual(shapeOf(plan()));
+  });
+
+  it('points each record at the component and the document it needs', () => {
+    const planned = plan();
+
+    expect(record(planned, '[id]').component).toBe('/app/src/pages/[id].vue');
+    expect(record(planned, 'index').loaders[0]?.document).toBe('Home');
+    expect(record(planned, 'index').loaders[0]?.source).toBe('src/pages/index.vue');
+  });
+});
+
+describe('a tree with no layout at all', () => {
+  it('plans every page as a top-level record with an absolute path', () => {
+    const files = Object.fromEntries(
+      Object.entries(FILES).filter(([path]) => !path.includes('+layout')),
+    );
+    const planned = plan({ files });
+
+    expect(planned.routes.every((route) => route.parent === undefined)).toBe(true);
+    expect(record(planned, 'teams.[teamId]').segment).toBe('/teams/:teamId');
+    expect(record(planned, 'teams.[teamId]').path).toBe('/teams/:teamId');
+  });
+});
+
+describe('the 404 file', () => {
+  it('is a top-level catch-all, because a nested catch-all never matches', () => {
+    const planned = plan();
+    const notFound = record(planned, 'not-found');
+
+    expect(notFound.path).toBe('/');
+    expect(notFound.parent).toBeUndefined();
+    expect(notFound.segment).toBe('/');
+    expect(notFound.params).toEqual([{ name: 'pathMatch', optional: false, catchAll: true }]);
+  });
+
+  it('names a nested catch-all after its directory', () => {
+    const planned = plan({
+      files: { ...FILES, '/app/src/pages/shop/404.vue': '<template><p /></template>' },
+    });
+    const nested = record(planned, 'shop.not-found');
+
+    expect(nested.path).toBe('/shop');
+    expect(nested.parent).toBeUndefined();
+  });
+});
+
+describe('the warnings the generator reports', () => {
+  it('warns about a required variable with no matching param and no default', () => {
+    const planned = plan({
+      documents: [
+        document(
+          'src/pages/plain.vue',
+          'Needs',
+          'query Needs($id: Int!) { species(id: $id) { id } }',
+          'tag',
+        ),
+      ],
+    });
+
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3003');
+    expect(warning?.file).toBe('src/pages/plain.vue');
+    expect(warning?.message).toContain('$id');
+    expect(warning?.message).toContain('/plain');
+  });
+
+  it('does not warn about a required variable that has a default', () => {
+    const planned = plan();
+
+    expect(planned.warnings.filter((entry) => entry.code === 'FLM3003')).toEqual([]);
+  });
+
+  it('warns when a page declares two query documents, and names both', () => {
+    const planned = plan({
+      documents: [
+        document('src/pages/index.vue', 'Block', 'query Block { species(id: 1) { id } }', 'gql-block'),
+        document('src/pages/index.vue', 'Tagged', 'query Tagged { species(id: 2) { id } }', 'tag'),
+      ],
+    });
+
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3004');
+    expect(warning?.message).toContain('Block');
+    expect(warning?.message).toContain('Tagged');
+    // `auto` prefers the gql block
+    expect(record(planned, 'index').loaders.map((loader) => loader.document)).toEqual(['Block']);
+  });
+
+  it('picks the surface routing.document names when a page declares two', () => {
+    const planned = plan({
+      config: resolveConfig(
+        { schema: SCHEMA, include: ['src/**/*'], routing: { document: 'tag' } },
+        '/app',
+      ),
+      documents: [
+        document('src/pages/index.vue', 'Block', 'query Block { species(id: 1) { id } }', 'gql-block'),
+        document('src/pages/index.vue', 'Tagged', 'query Tagged { species(id: 2) { id } }', 'tag'),
+      ],
+    });
+
+    expect(record(planned, 'index').loaders.map((loader) => loader.document)).toEqual(['Tagged']);
+  });
+
+  it('warns when a document has no compiled artifact', () => {
+    const planned = plan({ artifacts: ['Home'] });
+
+    const warning = planned.warnings.find(
+      (entry) => entry.code === 'FLM3002' && entry.file === 'src/pages/[id].vue',
+    );
+    expect(warning?.message).toContain('Species');
+  });
+});
+
+describe('a layout that a page carries itself', () => {
+  it('composes the layout around the page at runtime', async () => {
+    const { defineFlammeRoutes } = await import('../src/define.js');
+    const Layout = { render: () => null };
+    const Page = { render: () => null };
+    const built = defineFlammeRoutes([
+      {
+        name: '[[id]]',
+        path: '/:id?',
+        component: Page,
+        layout: Layout,
+        meta: { flamme: 'page' },
+        loaders: [],
+      },
+    ]);
+
+    expect(built).toHaveLength(1);
+    expect(built[0]?.path).toBe('/:id?');
+    expect(typeof built[0]?.component).toBe('function');
+    // the record keeps one component and `defineFlammeRoutes` nests the layout under it, because
+    // the layout has no record of its own
+    expect(built[0]?.children).toBeUndefined();
+  });
+
+  it('passes a client-bound query through the deduped view without touching the rest', async () => {
+    const { createPageLoader, defineFlammeRoutes } = await import('../src/define.js');
+    const { FakeClient } = await import('./fake-client.js');
+    const client = new FakeClient();
+    const built = defineFlammeRoutes(
+      [
+        {
+          name: 'page',
+          path: '/page',
+          component: { render: () => null },
+          meta: { flamme: 'page' },
+          loaders: [{ load: (value) => createPageLoader(value, helloArtifact(), []) }],
+        },
+      ],
+      client,
+    );
+
+    const loader = built[0]?.meta?.loaders?.[0];
+    expect(typeof loader).toBe('function');
+    // every other member of the client is the real client's own
+    expect(Reflect.get(client, 'cache')).toBeDefined();
+  });
+});
+
+describe('the loader a page keeps out of the navigation guard', () => {
+  it('materialises into meta.pageLoaders, which usePageQuery reads', async () => {
+    const { createPageLoader, defineFlammeRoutes } = await import('../src/define.js');
+    const { FakeClient } = await import('./fake-client.js');
+    const client = new FakeClient();
+    const definition = {
+      load: (value: Client) =>
+        createPageLoader(value, helloArtifact(), [
+          { variable: 'id', param: 'id', coercion: 'int', required: true },
+        ]),
+    };
+    const built = defineFlammeRoutes(
+      [
+        {
+          name: 'page',
+          path: '/page',
+          component: { render: () => null },
+          meta: { flamme: 'page' },
+          loaders: [],
+          unattachedLoaders: [definition],
+        },
+      ],
+      client,
+    );
+
+    expect(built[0]?.meta?.loaders).toEqual([]);
+    expect(built[0]?.meta?.pageLoaders).toHaveLength(1);
+  });
+});

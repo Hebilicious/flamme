@@ -8,7 +8,7 @@
  */
 import { computed, defineComponent, h, type ComputedRef } from 'vue';
 
-import { useRouteQuery } from '@flamme/router';
+import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useQuery } from '@flamme/vue';
 import { Favorites, Info } from '$flamme';
 
@@ -18,7 +18,6 @@ import MoveDisplay from '../../src/components/MoveDisplay.vue';
 import SpeciesPanel from '../../src/components/SpeciesPanel.vue';
 import SpeciesPreview from '../../src/components/SpeciesPreview.vue';
 import Sprite from '../../src/components/Sprite.vue';
-import { useAppLoaders } from '../../src/loaders.js';
 import type { EvolutionForm, InfoSpecies, MoveEntry } from '../../src/species-types.js';
 
 /** The loaded `Info.species` of a harness's query, or `null` while it is a loading frame. */
@@ -143,7 +142,7 @@ export const RouteQueryHarness = defineComponent({
   name: 'RouteQueryHarness',
   props: { fetchOnMount: { type: Boolean, default: true } },
   setup(props) {
-    const handle = useRouteQuery(useAppLoaders().info, { fetchOnMount: props.fetchOnMount });
+    const handle = usePageQuery({ fetchOnMount: props.fetchOnMount });
     const messages = computed(() => (handle.errors.value ?? []).map((error) => error.message));
     /** The loaded name, or `none`: a loading frame is not a name. */
     const name = computed(() => {

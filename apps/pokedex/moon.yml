@@ -31,9 +31,15 @@ tasks:
     # `buildStart` writes (`spec/spec.md` §10.5, §10.6). `outputs` covers the
     # WHOLE tree: `outputs` hydration deletes non-matching files and moon injects
     # this glob into the inputs of every task that depends on `~:codegen`.
+    #
+    # `flamme.config.ts` lists `flammeRoutesPlugin()` from `@flamme/vite`, which writes the
+    # filesystem route table (`routes.ts`, `auto-routes.ts`) in the same pass, so the dependency on
+    # `^:build` is what makes that plugin importable by Node.
     command: 'flamme'
     args:
       - 'generate'
+    deps:
+      - '^:build'
     inputs:
       - '@group(sources)'
       - '@group(configs)'
