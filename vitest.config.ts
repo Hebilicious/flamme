@@ -53,6 +53,11 @@ const project = (
   test: {
     name,
     environment,
+    // The CLI suite spawns the built `dist/bin.js` and reads its pipes; those
+    // spawns are slow when all projects run in parallel, and the default 5s
+    // budget produced intermittent failures under load (they pass in isolation).
+    // A process-spawning suite is worth a longer budget than a unit suite.
+    ...(name === 'cli' ? { testTimeout: 30_000, hookTimeout: 30_000 } : {}),
     include: [`${dir}/test/**/*.test.ts`],
     typecheck: {
       enabled: true,
