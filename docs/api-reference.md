@@ -14,7 +14,7 @@ Notes:
 - A symbol exported from a module but not re-exported by an `index.ts` is not public; the
   [limitations page](limitations.md) explains why deep imports are unsupported.
 
-Export counts: `@flamme/core` 153, `@flamme/runtime` 156, `@flamme/vue` 40, `@flamme/vite` 77, `@flamme/cli` 31, `@flamme/router` 18. Total 475.
+Export counts: `@flamme/core` 153, `@flamme/runtime` 158, `@flamme/vue` 40, `@flamme/vite` 77, `@flamme/cli` 31, `@flamme/router` 18. Total 477.
 
 ## `@flamme/core`
 
@@ -85,7 +85,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `SfcAnalyzerName` | type | `type SfcAnalyzerName = 'vize' \| 'vue-compiler-sfc';` | src/sfc.ts |
 | `SfcCustomBlock` | interface | `interface SfcCustomBlock { readonly type: string; readonly content: string; readonly offset: number; readonly index: number; readonly attrs:…` | src/sfc.ts |
 | `SfcScriptBlock` | interface | `interface SfcScriptBlock { readonly kind: 'setup' \| 'script'; readonly content: string; readonly offset: number; readonly lang: 'js' \| 'jsx' \| 'ts' \|…` | src/sfc.ts |
-| `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'required', 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'optimisticKey', 'listID',…` | src/validate.ts |
+| `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'optimisticKey', 'listID', 'parentID',…` | src/validate.ts |
 | `SUPPORTED_DIRECTIVES` | const | `const SUPPORTED_DIRECTIVES: readonly string[] = [ 'loading', 'paginate', 'list', 'mask_enable', 'mask_disable', 'cache', 'dedupe', 'prepend',…` | src/validate.ts |
 | `PASS_THROUGH_DIRECTIVES` | const | `const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];` | src/validate.ts |
 | `compilerVersionMajor` | function | `function compilerVersionMajor()` | src/validate.ts |
@@ -191,6 +191,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `PendingValue` | const | `const PendingValue: Pending = pendingValue;` | src/loading.ts |
 | `fragmentKey` | const | `const fragmentKey = ' $fragments';` | src/mask.ts |
 | `isFragmentRef` | function | `function isFragmentRef(value: unknown)` | src/mask.ts |
+| `REQUIRED_MISSING_TYPENAME` | const | `const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match this";` | src/required.ts |
 | `ClientDisposedError` | class | `class ClientDisposedError extends FlammeRuntimeError { readonly code = 'FLM4006'; constructor(message: string, options: FlammeRuntimeErrorOptions =…` | src/errors.ts |
 | `FrozenSnapshotError` | class | `class FrozenSnapshotError extends FlammeRuntimeError { readonly code = 'FLM4008'; readonly recordId: RecordId; constructor(message: string, recordId:…` | src/errors.ts |
 | `GraphQLHttpError` | class | `class GraphQLHttpError extends FlammeRuntimeError { readonly code = 'FLM3003'; readonly status: number; readonly body: string; constructor(message:…` | src/errors.ts |
@@ -217,7 +218,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `FragmentMarker` | type | `type FragmentMarker = Readonly<Record<string, FragmentReference>>;` | src/artifact.ts |
 | `FragmentRef` | type | `type FragmentRef = FragmentReference;` | src/artifact.ts |
 | `FragmentReference` | interface | `interface FragmentReference { readonly parent: RecordId; readonly variables: Variables; }` | src/artifact.ts |
-| `FragmentSpec` | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; }` | src/artifact.ts |
+| `FragmentSpec` | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; readonly when?: readonly…` | src/artifact.ts |
 | `FrameKey` | interface | `interface FrameKey { readonly ' $loadingFrame'?: undefined; }` | src/artifact.ts |
 | `GraphQLValue` | type | `type GraphQLValue = \| { readonly kind: 'Variable'; readonly name: string } \| { readonly kind: 'IntValue' \| 'FloatValue'; readonly value: string } \| {…` | src/artifact.ts |
 | `InputObject` | interface | `interface InputObject { readonly fields: Readonly<Record<string, string>>; readonly types: Readonly<Record<string, Readonly<Record<string,…` | src/artifact.ts |
@@ -229,6 +230,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `RefetchSpec` | interface | `interface RefetchSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly…` | src/artifact.ts |
 | `SubscriptionSelection` | interface | `interface SubscriptionSelection { readonly fields?: Readonly<Record<string, FieldSpec>>; readonly fragments?: Readonly<Record<string, FragmentSpec>>;…` | src/artifact.ts |
 | `Variables` | type | `type Variables = Readonly<Record<string, unknown>>;` | src/artifact.ts |
+| `WhenCondition` | interface | `interface WhenCondition { readonly variable: string; readonly polarity: boolean; }` | src/artifact.ts |
 | `LoadedBranchOf` | type | `type LoadedBranchOf<T> = Exclude<T, { readonly ' $loadingFrame': true }>;` | src/loading.ts |
 | `LoadingType` | type | `type LoadingType = Pending;` | src/loading.ts |
 | `Client` | class | `class Client { readonly cache: Cache; readonly config: ResolvedClientConfig; constructor(config: ClientConfig) { const cache = config.cache ?? new…` | src/client.ts |

@@ -13,7 +13,6 @@ no row on this page is stale.
 | Editor language-service plugin (LSP) | Not shipped, and deliberately not on the roadmap. `vue-tsc` and `vize check` are the type authorities. | `vue-tsc` ignores `compilerOptions.plugins`, so an editor-only mechanism would be invisible to CI: the same document could pass in the editor and fail the build. An LSP is also editor sugar an agent cannot consume, and this project's reviewers are agents. The investment went into the non-interactive surfaces instead: `flamme check --json`, `flamme explain`, `flamme refs`. Revisit only on funded human-DX demand. |
 | `<gql>` blocks and typed access | The block compiles and runs. Typed access needs an explicit import of the document name from `$flamme`; a project that never imports it gets a warning (`FLM1018`). | `vue-tsc` and Canon generate virtual documents only for template, script and style blocks, and a file-scoped ambient declaration cannot be faked. |
 | `@defer` and `@stream` | Not supported. A document using either is `FLM1007`. | Incremental delivery changes the result type and the SSR payload contract, and the mask reference would have to be allowed to exist while its fields are still absent. The transferable design is graphql-codegen's `Incremental<T>` plus `__meta__.deferredFields` and an `isFragmentReady`-style readiness check; the transport work (multipart or incremental JSON) has no prior art to copy in any framework, because no client ships verified SSR streaming of deferred data. Client-only `@defer` is the smallest honest slice; see below. |
-| `@required` and `@when` | Reserved. Both are `FLM1008`, and the artifact fields they would drive (`FieldSpec.required`, `FieldSpec.abstractHasRequired`) are always `false`. | `@required` is a type-level non-null assertion over a field the schema allows to be null; `@when` gates a fragment spread on a runtime condition. Neither changes what is fetched, so silently ignoring one would produce a type that lies about the data. `@include`/`@skip` are implemented and make their fields optional in the generated types. |
 | Persisted-query transport | The compiler writes `.flamme/persisted.json` (`flamme generate --persisted`) and the runtime can send APQ (`createClient({ persistedQueries: true })`), retrying once with the full document on `PersistedQueryNotFound`. What is missing is the **server** side: nothing here registers ids with a GraphQL server or serves the manifest. | The client half is done and is the half a client library owns. For a server, either enable Apollo-style APQ or load `persisted.json` in the request pipeline and reject a document whose `sha256(raw)` is not in it. `flamme check --persisted` fails CI when the committed manifest is missing or stale, which is what keeps the two sides in step. |
 | Reserved directives | The set in [directives.md](directives.md) is rejected with `FLM1008`. | Each one changes what is fetched or written. Silently ignoring one would under-fetch. |
 | Second cache backend | None. `InMemoryStorage` only. | The storage interface is internal, so a backend can be added without touching the cache facade. |
@@ -21,10 +20,10 @@ no row on this page is stale.
 
 ## Landed (rows replaced, not carried)
 
-Five rows used to sit here claiming a placeholder router, a placeholder app shell, unwired Pokedex
-codegen, an unemitted persisted-query manifest and no agent-facing compiler queries. All five are
-implemented, and a stale row on this page is worse than a missing one, so they are replaced by what
-the code now does:
+Six rows used to sit here claiming a placeholder router, a placeholder app shell, unwired Pokedex
+codegen, an unemitted persisted-query manifest, no agent-facing compiler queries and reserved
+`@required`/`@when`. All six are implemented, and a stale row on this page is worse than a missing
+one, so they are replaced by what the code now does:
 
 | Area | State | What exists |
 | --- | --- | --- |
@@ -33,6 +32,7 @@ the code now does:
 | Pokedex codegen wiring | Implemented. | `apps/pokedex/package.json` has a `codegen` script (`flamme generate`) and `moon.yml` a `codegen` task whose output is `.flamme/**`; `test`, `typecheck` and `build` all depend on it. `.flamme/` is generated and gitignored. |
 | Persisted-query manifest | Emitted. | `flamme generate --persisted` writes `.flamme/persisted.json` (`format`, `version`, `idRule: "sha256(raw)"`, `operations: [{ id, name, type, body }]`) and `flamme check --persisted` fails when it is missing or stale. The runtime's APQ mode is `createClient({ persistedQueries: true })`. |
 | Agent-facing compiler queries | Implemented. | `flamme check --json`, `flamme explain <Document>` (or `--fragment <Name>`) and `flamme refs <Fragment>`; `@flamme/core` exports the underlying `explainDocument`, `explainDocumentOf`, `findReferences`, `findFragmentReferences` and the persisted-manifest helpers. See [agents-and-ci.md](agents-and-ci.md). |
+| `@required`, `@when` / `@when_not` | Implemented. | `@required` makes a nullable field non-null in the generated types and writes `FieldSpec.required`; the null a missing value produces bubbles to the marked-nullable parent, with `partial: true` and a DEV warning (an abstract parent reads `REQUIRED_MISSING_TYPENAME` instead). `@when`/`@when_not` gate a spread's fields on a boolean variable at read time, and `raw` prints the equivalent `@include`/`@skip`. See [directives.md](directives.md). |
 
 ## Declared but not wired
 
@@ -48,7 +48,7 @@ in the spec rather than the code). They are safe to rely on only after they are 
 | `Artifact.optimisticKeys` | Declared, no writer in the compiler. |
 | `Artifact.stripVariables` | Always emitted as `[]`. |
 | `InputObject.runtimeScalars` | Always emitted as `{}`. |
-| `FieldSpec.required`, `FieldSpec.abstractHasRequired`, `FieldSpec.optimisticKey`, `ListSpec.includeListID` | Declared and documented as reserved for `@required`, `@optimisticKey` and `@includeListID`, all of which are `FLM1008`. They are never `true` in v1. |
+| `FieldSpec.optimisticKey`, `ListSpec.includeListID` | Declared and documented as reserved for `@optimisticKey` and `@includeListID`, both of which are `FLM1008`. They are never `true` in v1. `FieldSpec.required` and `FieldSpec.abstractHasRequired` are no longer in this group: `@required` writes them. |
 | `MaskedFieldReadError` (`FLM4007`) | Exported with the JSDoc "throws in DEV; returns `undefined` in production", but thrown nowhere in `packages/runtime/src`. A masked read omits the field, so the parent sees `undefined` at runtime and a type error at compile time. |
 | `FrozenSnapshotError` (`FLM4008`) | Exported with the JSDoc "throws in every build", but thrown nowhere in `packages/runtime/src`. The code itself is not dormant: `@flamme/vue` reuses `FLM4008` for the server-side "one client per SSR request" warning (`client.ts`). |
 | `MutationOptions.stream` | `spec/spec.md` §5.1 declares `readonly stream?: boolean` ("streamed into the layer when the response arrives with `hasNext`"), but the runtime's `MutationOptions` (`client.ts`) has no such field and nothing reads one, so a caller cannot pass it. Either the field is implemented or §5.1 drops it. |
@@ -63,7 +63,7 @@ in the spec rather than the code). They are safe to rely on only after they are 
 | Incremental extraction is not forwarded | `ExtractOptions.files` filters discovery when `extractProject` is called directly, but `generate` and `compileProject` call it without `files`, and the Vite HMR `regenerate` ignores its own `files` argument. Every run compiles the whole project. This is deliberate: the barrel, manifest and index describe every document, so compiling a batch alone would rewrite them from that batch. The practical effect is that `GenerateOptions.files` has no effect through the public drivers. |
 | Only `.gql` gets an ambient declaration | `ambient.d.ts` declares `declare module '*/<Name>.gql'` for non-fragment documents. Importing a `.graphql` file has no ambient declaration. |
 | `GraphQL<...>` is not a document surface | A `GraphQL<...>` type reference with type arguments in a script block is `FLM1022`. A bare `GraphQL` reference is ignored. Use a `.gql` file, a `graphql()` template or a `<gql>` block. |
-| CLI command set | Only `generate`, `check` and `init`. `commands/report.ts` and `commands/project.ts` are internal helper modules, not commands. |
+| CLI command set | `generate`, `check`, `explain`, `refs` and `init`. `commands/report.ts` and `commands/project.ts` are internal helper modules, not commands. |
 | Deep imports are unsupported | `@flamme/core` declares `.` and `./sfc`; the other five packages declare only `.`. Helpers that are exported from a module but not re-exported from `index.ts` are not reachable through a supported import. |
 | Registry availability | `@flamme/cli` is `"private": true` with no publish configuration, so `npx flamme` only works with the package installed or linked in the workspace. |
 | Compiler plugin `validate` runs per IR document | The `CompilerPlugin.validate` hook is invoked once per compiled document and only when no earlier error diagnostic exists, so a plugin cannot see a project that already failed extraction or validation. |
