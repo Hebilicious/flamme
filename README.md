@@ -71,6 +71,17 @@ coverage-directory locks, and the lint helper intermittently dies with `SIGPIPE`
 None of those is a real failure, which is exactly why the default check does not
 tempt you to ignore one.
 
+### Known flake
+
+`packages/vite` has one test that intermittently fails **only** under the
+coverage-enabled moon task: several tests write a throwaway project to a temp
+directory and immediately load its `flamme.config.ts`, which Vite bundles with
+esbuild, and under coverage one of those transforms occasionally fails with
+`Cannot load ...: Transform failed`. The same suite passes every time with
+`npx vitest run --project vite` (no coverage) and the test passes in isolation,
+so it is a test-infrastructure race rather than a product defect. If the gate
+goes red on `routes.test.ts` and nothing else, re-run it before investigating.
+
 ## Documentation site
 
 The markdown in `docs/` renders to a static, offline site (`docs/site/dist`, gitignored):
