@@ -41,33 +41,7 @@ Move the query to a route loader and give the page a handle on it:
   because the loader's document spread their fragment, so they issue nothing.
 
 ::: diagram The route-loading sequence
-  click a link            router                loader (meta.loaders)        cache
-  ------------            ------                ---------------------        -----
-  push('/2')  --------->  resolve route
-                          guard runs  -------->  resolve variables from the
-                                                 resolved route: { id: 2 }
-                                                        |
-                                                 subscribe to the document's
-                                                 cache read (live updates)
-                                                        |
-                                                 client.query(Info, { id: 2 })  --> 1 request
-                                                        |
-                                                 write the response  --------->  records:
-                                                 data = cache read                 Species:2
-                                                        |                          _ROOT_
-                          navigation            <------+
-                          commits
-                                |
-                                v
-  SpeciesPage mounts ----> useRouteQuery(loader) ---> render from the cache
-                                                          (no request)
-        |
-        +-- Sprite.vue           useFragment(SpriteInfo)      -> cache hit
-        +-- SpeciesPreview.vue   useFragment(SpeciesPreview)  -> cache hit
-        +-- MoveBrowser.vue      reads Info's own fields      -> cache hit
-
-  A second navigation to /1 while /2 is in flight aborts the /2 request
-  (context.signal), and back/forward re-renders from the cache with 0 requests.
+route-loading
 :::
 
 ## The API you need
@@ -331,7 +305,15 @@ in-flight request and resolves from the cache without a network call. That is th
 
 ## Verified in a browser
 
-`moon run pokedex:build` and then `vite preview` on the production bundle, driven with a browser:
+The evidence below comes from this repository's example app, so the commands carry a workspace
+filter. In an app of your own the same two steps are `vite build` and `vite preview`:
+
+```bash
+pnpm --filter ./apps/pokedex exec vite build
+pnpm --filter ./apps/pokedex preview
+```
+
+The production bundle was driven with a browser:
 
 | Action | Result |
 | --- | --- |

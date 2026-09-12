@@ -15,29 +15,7 @@ into the same store, so the components that read those fields update without bei
 The data flow is short enough to hold in your head:
 
 ::: diagram The runtime data flow
-  SpeciesPanel.vue          useQuery(Info, vars)         DocumentStore            Cache
-  ----------------          --------------------         -------------            -----
-  setup()  ------------->   read through the store  --->  subscribe(key,      -->  read(selection,
-                            and register a cache         selection, vars)         parent, vars)
-                            subscription                       |                     |
-                                                               |                     |
-                                                               |  <---- notify ------+  a write marked
-                                                               |        (coalesced     these fields dirty
-                                                               |         per microtask)
-                                                               v
-                                                        re-read with the last
-                                                        snapshot as `previous`
-                                                               |
-                              shallowRef update  <-------------+
-                                     |
-  Sprite.vue  <----------------------+   `data.species` is a masked reference, so the
-  useFragment(key, doc)                   child re-reads through its own subscription
-                                     |
-                                     v
-                              no request: the write already landed in the cache
-
-  A request is only ever issued by a *miss*: the client checks the cache for the
-  document's selection first (policy permitting) and sends when nothing answers.
+runtime-flow
 :::
 
 Four properties of that picture do the real work:

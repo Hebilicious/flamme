@@ -978,6 +978,11 @@ samp {
 .diagram-body {
   padding: 1rem 1.1rem;
   overflow-x: auto;
+  /* A figure wider than the column scrolls here rather than shrinking to illegibility; the thin
+     scrollbar is the affordance that says so. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior-x: contain;
 }
 
 .diagram-body pre {
@@ -993,6 +998,175 @@ samp {
 
 .diagram-body code {
   font-size: 1em;
+}
+
+/* ---------------------------------------------------------------------------------------
+   Figures (inline SVG, drawn at build time from docs/site/figures.mjs)
+   ---------------------------------------------------------------------------------------
+   Every element carries a semantic class and gets its paint from the token sets above, so a
+   figure follows `[data-theme]` the same way Shiki tokens and callouts do. There is no second
+   palette in the SVG and nothing to keep in sync: swapping `--bg-raised`, `--text` or `--accent`
+   in the dark block re-themes every drawing. `min-width` keeps the smallest labels legible and
+   lets `.diagram-body` scroll the figure sideways on a narrow screen. */
+
+/* The figures are authored against a 1000-wide viewBox, so `min-width` keeps the smallest label
+   near its authored size on a laptop and lets `.diagram-body` scroll the drawing sideways rather
+   than shrinking 12px labels to 8px. At a wide viewport the figure reaches the column width and
+   the scale is 1:1. */
+.figure-svg {
+  display: block;
+  width: 100%;
+  min-width: 880px;
+  height: auto;
+}
+
+.figure-svg .fig-t {
+  font-family: var(--sans);
+  fill: var(--text);
+}
+
+.figure-svg .fig-t.fig-mono {
+  font-family: var(--mono);
+  white-space: pre;
+}
+
+.figure-svg .fig-header {
+  font-family: var(--sans);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.figure-svg .fig-ink {
+  fill: var(--text);
+}
+.figure-svg .fig-strong {
+  fill: var(--text-strong);
+}
+.figure-svg .fig-soft {
+  fill: var(--text-soft);
+}
+.figure-svg .fig-faint {
+  fill: var(--text-faint);
+}
+.figure-svg .fig-accent {
+  fill: var(--accent);
+}
+.figure-svg .fig-accent-2 {
+  fill: var(--accent-2);
+}
+.figure-svg .fig-danger {
+  fill: var(--danger);
+}
+.figure-svg .fig-ok {
+  fill: var(--tip);
+}
+
+.figure-svg .fig-box {
+  fill: var(--bg-raised);
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
+}
+
+.figure-svg .fig-box--plain {
+  fill: var(--bg-raised);
+  stroke: var(--border-strong);
+}
+.figure-svg .fig-box--sunken {
+  fill: var(--bg-sunken);
+  stroke: var(--border);
+}
+.figure-svg .fig-box--soft {
+  fill: var(--bg-sunken);
+  stroke: var(--border-strong);
+}
+.figure-svg .fig-box--accent {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.figure-svg .fig-box--accent-2 {
+  fill: var(--accent-2-soft);
+  stroke: var(--accent-2);
+}
+.figure-svg .fig-box--danger {
+  fill: var(--danger-soft);
+  stroke: var(--danger);
+}
+
+.figure-svg .fig-dash {
+  stroke-dasharray: 7 5;
+}
+
+.figure-svg .fig-link {
+  fill: none;
+  stroke: var(--text-soft);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.figure-svg .fig-link--ink {
+  stroke: var(--text);
+}
+.figure-svg .fig-link--strong {
+  stroke: var(--text-strong);
+}
+.figure-svg .fig-link--soft {
+  stroke: var(--text-soft);
+}
+.figure-svg .fig-link--faint {
+  stroke: var(--text-faint);
+}
+.figure-svg .fig-link--accent {
+  stroke: var(--accent);
+}
+.figure-svg .fig-link--accent-2 {
+  stroke: var(--accent-2);
+}
+.figure-svg .fig-link--danger {
+  stroke: var(--danger);
+}
+.figure-svg .fig-link--ok {
+  stroke: var(--tip);
+}
+
+.figure-svg .fig-head {
+  stroke: none;
+}
+.figure-svg .fig-head--ink {
+  fill: var(--text);
+}
+.figure-svg .fig-head--strong {
+  fill: var(--text-strong);
+}
+.figure-svg .fig-head--soft {
+  fill: var(--text-soft);
+}
+.figure-svg .fig-head--faint {
+  fill: var(--text-faint);
+}
+.figure-svg .fig-head--accent {
+  fill: var(--accent);
+}
+.figure-svg .fig-head--accent-2 {
+  fill: var(--accent-2);
+}
+.figure-svg .fig-head--danger {
+  fill: var(--danger);
+}
+.figure-svg .fig-head--ok {
+  fill: var(--tip);
+}
+
+/* The one place a bare token is not enough: dark paper needs a little more fill contrast under a
+   box that already sits on the raised surface, or the nested grouping reads as one flat shape. */
+[data-theme='dark'] .figure-svg .fig-box--sunken,
+[data-theme='dark'] .figure-svg .fig-box--soft {
+  fill: var(--bg-code);
+}
+
+.diagram-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--step--1);
 }
 
 /* ---------------------------------------------------------------------------------------

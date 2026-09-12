@@ -10,21 +10,7 @@ typed artifacts; the runtime turns those artifacts into cache reads and requests
 never see a query string.
 
 ::: diagram The compile pipeline
-  source                          compiler (Node)                        runtime (browser)
-  --------------------------      ---------------------------------      ----------------------
-  Info.gql / graphql() / <gql>    extract    -> Document                 createFlamme({ fetch })
-  Sprite.vue (fragment)           validate   -> diagnostics              useQuery(Info, vars)
-  flamme.config.ts (schema)       IR         -> selection + operations    useFragment(key, doc)
-                                  emit       -> .flamme/**                useMutation(doc)
-                                       |                                        |
-                                       v                                        v
-                                  artifacts/Info.ts  ----------------\      normalized cache
-                                  index.ts (barrel + graphql())      \-->  records by Type:key
-                                  schema.graphql, manifest.json           subscriptions per read
-                                  tsconfig.json (paths for $flamme)
-
-  You write the left column. The build writes the middle. The app imports the middle
-  through the `$flamme` alias and never imports the left.
+compile-pipeline
 :::
 
 Two consequences fall out of that picture and explain most of the rest of the documentation:
@@ -37,20 +23,28 @@ Two consequences fall out of that picture and explain most of the rest of the do
 
 ## 1. Install
 
-Inside this monorepo, add the packages to your app with workspace protocol dependencies:
+Add the packages the way you add any dependency:
 
 ```bash
-pnpm --filter ./apps/pokedex add @flamme/vue @flamme/runtime
-pnpm --filter ./apps/pokedex add -D @flamme/vite @flamme/cli @flamme/core
+pnpm add @flamme/vue @flamme/runtime
+pnpm add -D @flamme/vite @flamme/cli @flamme/core
 ```
 
 For a compiler-only setup (`npx flamme generate` in CI, no Vite integration) you need only
 `@flamme/cli` and `@flamme/vue`; the CLI pulls in `@flamme/core`.
 
 ::: warning These packages are not published yet
-Every package is `"private": true` at version `0.0.0`, so `pnpm add @flamme/vue` from a registry
-does not resolve on this branch. Use the workspace form above, or `link:`/`file:` dependencies.
+Every package is `"private": true` at version `0.0.0`, so on this branch the commands above do not
+resolve from a registry. Use `link:`/`file:` dependencies in your own app until they are published.
 :::
+
+This repository's example app installs the same packages through the workspace, which is why its
+commands carry a filter:
+
+```bash
+pnpm --filter ./apps/pokedex add @flamme/vue @flamme/runtime
+pnpm --filter ./apps/pokedex add -D @flamme/vite @flamme/cli @flamme/core
+```
 
 ## 2. Point the compiler at a schema
 
@@ -175,12 +169,20 @@ normal development. To generate on its own:
 npx flamme generate
 ```
 
-From the workspace you can also run the CLI through its project task, or directly:
+Without a global install, run the CLI through your package manager:
 
 ```bash
-moon run pokedex:typecheck
-pnpm --filter @flamme/cli exec flamme generate
+pnpm exec flamme generate
 ```
+
+This repository's example app is a workspace package, so its copy is reached with a filter:
+
+```bash
+pnpm --filter ./apps/pokedex exec flamme generate
+```
+
+(That filter is about this repository's layout, not about Flamme: in your own app `pnpm exec
+flamme generate` is the whole command.)
 
 ### CLI commands
 
@@ -318,10 +320,11 @@ generated module exists so the config is never duplicated by hand.
 Then run the dev server:
 
 ```bash
-pnpm --filter ./apps/pokedex dev
-# or, from the app directory
 vite dev
 ```
+
+(The example app in this repository is a workspace package, so its copy is run as
+`pnpm --filter ./apps/pokedex dev`.)
 
 ## 8. The `$flamme` alias
 
