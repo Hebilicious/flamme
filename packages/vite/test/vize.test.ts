@@ -58,6 +58,14 @@ function captureError(fn: () => void): unknown {
   throw new Error('expected the call to throw');
 }
 
+/** The thrown value as a `VizeSeamError`, failing the test when it is not one. */
+function asSeamError(value: unknown): VizeSeamError {
+  if (!(value instanceof VizeSeamError)) {
+    throw new Error(`expected a VizeSeamError, received ${String(value)}`);
+  }
+  return value;
+}
+
 /** A Vize API stand-in that returns the blocks given to it. */
 function fakeVize(blocks: readonly VizeCustomBlock[]) {
   const calls: string[] = [];
@@ -359,6 +367,125 @@ describe('the fail-loudly seam guard', () => {
       expect(() =>
         runBuildEnd(state, [`${join(project.dir, 'src/App.vue')}.ts?vue&vize`]),
       ).not.toThrow();
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('rewrites the graphql() tags that survive in the compiled module', async () => {
+    const project = await prepareGqlProject();
+    try {
+      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      await runConfig(state, { root: project.dir });
+      await runConfigResolved(state, {
+        root: project.dir,
+        command: 'build',
+        isProduction: true,
+        plugins: [{ name: 'vize' }, { name: CODEGEN_PLUGIN_NAME }],
+        logger: { warn: () => undefined, info: () => undefined },
+      });
+      await runBuildStart(state, context());
+
+      // The shape Vize's compiled module has: the `<script setup>` source with
+      // the tag intact (the template is already a render function).
+      const compiled = [
+        'import { graphql } from "$houdini-vue";',
+        'export const infoDocument = graphql(`query Info { species(id: 1) { id } }`);',
+        'export default { setup() { return { infoDocument }; } };',
+        '',
+      ].join('\n');
+      const result = await runTransform(
+        state,
+        context(),
+        compiled,
+        `${join(project.dir, 'src/App.vue')}.ts?vue&vize`,
+      );
+
+      expect(result?.code).toContain("import Info from '$houdini-vue/artifacts/Info';");
+      expect(result?.code).toContain('export const infoDocument = Info;');
+      expect(result?.code).not.toContain('graphql(`');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('fails loudly when a tag survives with no compiled artifact', async () => {
+    const project = await prepareGqlProject();
+    try {
+      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      await runConfig(state, { root: project.dir });
+      await runConfigResolved(state, {
+        root: project.dir,
+        command: 'build',
+        isProduction: true,
+        plugins: [{ name: 'vize' }, { name: CODEGEN_PLUGIN_NAME }],
+        logger: { warn: () => undefined, info: () => undefined },
+      });
+      await runBuildStart(state, context());
+
+      // Written after codegen: `Late` has no artifact, so rewriting cannot bind
+      // the tag and the module would ship the runtime throw (D8's silent break).
+      await project.write(
+        'src/Late.vue',
+        [
+          '<script setup lang="ts">',
+          'import { graphql } from "$houdini-vue";',
+          'const late = graphql(`query Late { species(id: 1) { id } }`);',
+          '</script>',
+          '',
+        ].join('\n'),
+      );
+      const compiled = [
+        'import { graphql } from "$houdini-vue";',
+        'const late = graphql(`query Late { species(id: 1) { id } }`);',
+        'export default { setup() { return { late }; } };',
+        '',
+      ].join('\n');
+
+      const error = await runTransform(
+        state,
+        context(),
+        compiled,
+        `${join(project.dir, 'src/Late.vue')}.ts?vue&vize`,
+      ).catch((thrown: unknown) => thrown);
+
+      expect(asSeamError(error).message).toContain('Late');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('fails loudly when a gql block has no compiled artifact', async () => {
+    const project = await prepareGqlProject();
+    try {
+      const state = createPluginState({ config: { schema: './schema.graphql' } });
+      await runConfig(state, { root: project.dir });
+      await runConfigResolved(state, {
+        root: project.dir,
+        command: 'build',
+        isProduction: true,
+        plugins: [{ name: 'vize' }, { name: CODEGEN_PLUGIN_NAME }],
+        logger: { warn: () => undefined, info: () => undefined },
+      });
+      await runBuildStart(state, context());
+
+      await project.write(
+        'src/LateBlock.vue',
+        [
+          '<script setup lang="ts">const a = 1</script>',
+          '<gql>query LateBlock { species(id: 1) { id } }</gql>',
+          '',
+        ].join('\n'),
+      );
+
+      const error = await runTransform(
+        state,
+        context(),
+        'export default {};\n',
+        `${join(project.dir, 'src/LateBlock.vue')}.ts?vue&vize`,
+      ).catch((thrown: unknown) => thrown);
+
+      expect(asSeamError(error).message).toContain('LateBlock');
     } finally {
       await project.cleanup();
     }

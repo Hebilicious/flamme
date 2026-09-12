@@ -19,6 +19,7 @@ export {
   parseBlockVirtualId,
   splitId,
   srcBlockRequestId,
+  vizeCompiledFile,
   type BlockRequest,
   type BlockVirtualId,
 } from './virtual.js';

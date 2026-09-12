@@ -6,11 +6,12 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { nextTick, type App as VueApp } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
+import { DataLoaderPlugin } from '@houdini-vue/router';
 import type { Client, TransportFn } from '@houdini-vue/runtime';
 
 import App from '../../src/App.vue';
 import { createAppClient } from '../../src/client.js';
-import { createAppRouter } from '../../src/router.js';
+import { createAppRouter, dataLoaderOptions } from '../../src/router.js';
 
 /** A mounted app and its teardown. */
 export interface MountedApp {
@@ -21,18 +22,34 @@ export interface MountedApp {
   dispose(): void;
 }
 
-/** Mounts the whole app at `path`, with `transport` as the client's only I/O. */
+/**
+ * Mounts the whole app at `path`, with `transport` as the client's only I/O.
+ *
+ * The wiring is `main.ts`'s: the client, the router with the route's `Info` loader, and
+ * `DataLoaderPlugin` registered before the router. The app is mounted before the first `push`, so the
+ * navigation runs the loader exactly as it does in the browser; a suite that wants the raw
+ * no-loader timing can pass `loaders: false`.
+ */
 export async function mountApp(options: {
   readonly transport: TransportFn;
   readonly path?: string;
+  readonly loaders?: boolean;
 }): Promise<MountedApp> {
   const houdini = createAppClient({ fetch: options.transport });
-  const router = createAppRouter(createMemoryHistory());
+  const withLoader = options.loaders ?? true;
+  const router = createAppRouter({
+    client: houdini.client,
+    history: createMemoryHistory(),
+    loaders: withLoader,
+  });
+  const plugins: NonNullable<
+    NonNullable<Parameters<typeof mount>[1]>['global']
+  >['plugins'] = withLoader
+    ? [houdini.plugin, [DataLoaderPlugin, dataLoaderOptions(router)], router]
+    : [houdini.plugin, router];
+  const wrapper = mount(App, { global: { plugins } });
   await router.push(options.path ?? '/');
   await router.isReady();
-  const wrapper = mount(App, {
-    global: { plugins: [houdini.plugin, router] },
-  });
   return {
     wrapper,
     router,

@@ -140,9 +140,9 @@ The fixture has no configurable error injection. The only error paths are the ou
 One route, `/[[id]]`, with an optional id that defaults to 1. There is no list route; the `pokemon`
 connection exists in the schema and no document uses it.
 
-The intended data-loader wiring uses `queryLoader` and is not implemented on this branch. Until it is,
-the route fetches in the server entry or the component fetches on mount. See [router.md](router.md) for
-the design and [ssr.md](ssr.md) for the prefetch pattern.
+The route carries the `Info` query's data loader in `meta.loaders` and the app installs
+`DataLoaderPlugin` before the router, so navigation issues the request and the page renders from a warm
+cache. See [router.md](router.md) for the adapter and [ssr.md](ssr.md) for the prefetch pattern.
 
 ## The operations
 

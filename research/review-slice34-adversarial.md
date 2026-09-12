@@ -18,6 +18,13 @@ Baseline worth stating first: **the shipped suite is fully green (43 files, 457 
 every BLOCKER below is live. The Vue pagination BLOCKER exists precisely because the Vue suite's `FakeClient`
 implements behaviour the real `Client` does not.
 
+Final tally of this review's own suite in `/tmp/hv-review-s34-b`:
+`pnpm exec vitest run --config vitest.attacks.config.ts` → **38 files, 138 tests, 132 pass, 6 fail**. The six
+failures are the documented bug observations (B1 twice, M5 twice, M6, and the aborted-page MINOR); the
+remaining BLOCKER/MAJOR findings are characterised by tests that pass while asserting the observed wrong
+behaviour, which is why every finding above carries a `[BLOCKER]`/`[MAJOR]` tag and a named repro rather than
+a red test.
+
 ## 1. Findings table
 
 `[BLOCKER]` = the Pokedex application cannot work. `[MAJOR]` = wrong data, silent loss, crash or a public

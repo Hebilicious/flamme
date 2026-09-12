@@ -30,7 +30,7 @@ function helloRoute(path: string, loader: QueryLoader<HelloData>): RouteRecordRa
 function dataOf(
   app: ReturnType<typeof createHarness>['app'],
   loader: QueryLoader<HelloData>,
-): { readonly value: HelloData | null } {
+): { readonly value: HelloData | null | undefined } {
   return app.runWithContext(() => loader()).data;
 }
 

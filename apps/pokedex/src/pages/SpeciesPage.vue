@@ -1,5 +1,5 @@
 <gql>
-	query Info($id: Int! = 1, $after: String, $last: Int, $before: String) @loading {
+	query Info($id: Int! = 1) @loading {
 		species(id: $id, delay: 500) {
 			id
 			pokedexNumber
@@ -11,7 +11,7 @@
 				id
 				...SpeciesPreview
 			}
-			moves(first: 1, after: $after, last: $last, before: $before) @paginate(mode: SinglePage) {
+			moves(first: 1) @paginate(mode: SinglePage) {
 				edges @loading(count: 1) {
 					node {
 						learned_at
@@ -46,7 +46,10 @@
  * layout's favourites query is a `.gql` file, so all three document surfaces are exercised.
  */
 import { computed, shallowRef } from 'vue';
+import { useRoute } from 'vue-router';
 
+import type { GraphQLResponseError } from '@houdini-vue/runtime';
+import { QueryLoaderError } from '@houdini-vue/router';
 import { isLoaded, useMutation, useQuery } from '@houdini-vue/vue';
 import { Info, graphql } from '$houdini-vue';
 
@@ -96,9 +99,29 @@ const species = computed(() => {
   return value !== null && isLoaded(value) ? value : null;
 });
 
+/**
+ * The route's `Info` loader owns this page's first read (REQ-4.1): its request marks the shared
+ * `(Info, variables)` store started, so this handle's `useQuery` never sends a second time and a
+ * *failed* navigation read lives on the loader instead. Reading the loader's handle once here (in
+ * setup, where its injection context exists) merges that failure into the error view; data still
+ * renders from the handle above.
+ */
+const routeLoader = useRoute().meta.loaders?.[0];
+const loaderHandle = routeLoader === undefined ? undefined : routeLoader();
+const loaderErrors = computed<readonly GraphQLResponseError[]>(() => {
+  const error: unknown = loaderHandle?.error.value;
+  return error instanceof QueryLoaderError ? error.errors : [];
+});
+
+/** Every error the page renders: this handle's own, plus the route loader's failed read. */
+const pageErrors = computed<readonly GraphQLResponseError[]>(() => [
+  ...(errors.value ?? []),
+  ...loaderErrors.value,
+]);
+
 /** The error row of §12.3: no data, no request in flight, and at least one error. */
 const failed = computed(
-  () => species.value === null && !fetching.value && (errors.value?.length ?? 0) > 0,
+  () => species.value === null && !fetching.value && pageErrors.value.length > 0,
 );
 
 /** Shimmer state: no readable species and no error to show. */
@@ -130,11 +153,11 @@ async function toggleFavorite(): Promise<void> {
 </script>
 
 <template>
-  <ErrorPanel v-if="failed" :errors="errors" :retry="refetch" />
+  <ErrorPanel v-if="failed" :errors="pageErrors" :retry="refetch" />
   <Container v-else>
     <p v-if="mutationError" class="warning" data-testid="mutation-error">{{ mutationError }}</p>
-    <p v-else-if="errors && errors.length > 0" class="warning" data-testid="partial-warning">
-      {{ errors[0]?.message }}
+    <p v-else-if="pageErrors.length > 0" class="warning" data-testid="partial-warning">
+      {{ pageErrors[0]?.message }}
     </p>
 
     <SpeciesPanel

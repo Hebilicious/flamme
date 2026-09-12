@@ -22,7 +22,9 @@ test('queryLoader returns a basic loader whose data is the artifact data or null
   const loader = queryLoader({ client, artifact, variables: { id: 1 } });
 
   expectTypeOf(loader).toEqualTypeOf<QueryLoader<HelloData>>();
-  expectTypeOf(loader().data.value).toEqualTypeOf<HelloData | null>();
+  // `undefined` too: `queryLoader` opts into `errors: true`, and vue-router types an opted-in
+  // loader as the lax shape because a failed load commits no data at all.
+  expectTypeOf(loader().data.value).toEqualTypeOf<HelloData | null | undefined>();
   expectTypeOf(loader().isLoading.value).toEqualTypeOf<boolean>();
   expectTypeOf<ReturnType<typeof loader>['reload']>().toBeFunction();
 });

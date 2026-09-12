@@ -11,6 +11,7 @@ import {
   CompileError,
   emitTsconfig,
   formatDiagnostic,
+  scanCode,
   toPosix,
   type Diagnostic,
   type ResolvedConfig,
@@ -52,6 +53,7 @@ import {
   parseBlockRequest,
   parseBlockVirtualId,
   splitId,
+  vizeCompiledFile,
 } from './virtual.js';
 
 export { createPluginState };
@@ -452,38 +454,114 @@ function serveDocumentFile(state: PluginState, context: TransformContextLike, fi
   return { code: `export { default } from '${artifactSpecifier(record)}'`, map: null };
 }
 
-/** The secondary Vize strategy: append artifact imports to the compiled module. */
+/**
+ * Fails loudly when the rewritten module still carries a `graphql()` document:
+ * an unbound document ships the tag source, and the runtime then throws
+ * `graphql() must be compiled away` into an empty `#app` (§10.3 step 6, §10.4).
+ * A document codegen did not compile is the case this catches.
+ */
+function assertNoSurvivingDocuments(code: string, file: string, relativePath: string): void {
+  const scanned = scanCode(code, `${file}.ts`, relativePath, 0, code, 'ts');
+  if (scanned.candidates.length === 0) {
+    return;
+  }
+  const names = [
+    ...new Set(scanned.candidates.map((candidate) => documentNameOf(candidate.text) ?? '(unparsable)')),
+  ];
+  throw new VizeSeamError(
+    `${scanned.candidates.length} graphql() document(s) in "${file}" survived the Vize ` +
+      `compiled-module rewrite: ${names.join(', ')}.`,
+    {
+      hint:
+        'The bundle would throw "graphql() must be compiled away" at runtime. Run codegen so ' +
+        'every document surface has an artifact before the bundler, or drop `skipCodegen`.',
+    },
+  );
+}
+
+/**
+ * The secondary Vize strategy (`research/vize.md` §E.2/F.1, D8): Vize's plugin is
+ * also `enforce: 'pre'` and resolves every `.vue` request to its own compiled
+ * module `<abs>.vue.ts?vue&vize`, so {@link runTransform} never sees the SFC and
+ * the primary rewrite cannot run under `vize()`.
+ *
+ * The compiled module still carries the `<script setup>` surfaces, so they are
+ * rewritten here with the same artifact index the primary strategy uses:
+ * `graphql()` tags and `.gql` import specifiers. The SFC's `<gql>` blocks are not
+ * part of the compiled module at all; their artifact imports are appended, and
+ * the blocks themselves are served by our own `resolveId`/`load`. Vize's resolver
+ * returns `null` for these non-style `?vue&` requests, so nothing of its own is
+ * displaced.
+ */
 async function secondaryTransform(
   state: PluginState,
+  context: TransformContextLike,
   code: string,
   id: string,
+  file: string,
 ): Promise<TransformOutput> {
-  if (state.config === undefined) {
+  const config = state.config;
+  if (config === undefined) {
     return null;
   }
-  const file = id.slice(0, -'?vue&vize'.length).replace(/\.vue\.ts$/, '.vue');
+  const relativePath = toPosix(relative(config.projectDir, file));
   const source = await readFile(file, 'utf8').catch(() => undefined);
-  if (source === undefined) {
-    return null;
+  let analysis: SfcAnalysis | undefined;
+  if (source !== undefined) {
+    try {
+      analysis = state.analyzer.analyze(source, file);
+      registerBlocks(state, file, analysis);
+    } catch {
+      // An SFC Vize compiled but our analyzer cannot read has no blocks we can
+      // see; the buildEnd guard still reports the files codegen found blocks in.
+      analysis = undefined;
+    }
   }
-  let analysis: SfcAnalysis;
-  try {
-    analysis = state.analyzer.analyze(source, file);
-  } catch {
-    return null;
-  }
-  registerBlocks(state, file, analysis);
-  const blocks = analysis.customBlocks.filter((block) => block.type === 'gql');
-  let out = code;
-  for (const block of blocks) {
+
+  const rewritten = rewriteFile(code, {
+    filename: id.split('?')[0] ?? `${file}.ts`,
+    relativePath,
+    index: state.index,
+  });
+  const documents = rewritten.documents.map((document) => document.name);
+  let out = rewritten.code;
+
+  for (const block of analysis?.customBlocks ?? []) {
+    if (block.type !== 'gql') {
+      continue;
+    }
     const request = blockRequestFor(file, block, state.index);
-    if (request === undefined || alreadyImports(out, request.name)) {
+    if (request === undefined) {
+      if (block.content.trim().length === 0) {
+        // An empty block has no document to lose.
+        continue;
+      }
+      throw new VizeSeamError(
+        `The <gql> block "${block.name ?? documentNameOf(block.content) ?? '(unparsable)'}" in ` +
+          `"${file}" has no compiled artifact.`,
+        {
+          hint:
+            'The document is not in the generated manifest, so the block cannot be served. Run ' +
+            'codegen before the bundler, or drop `skipCodegen`.',
+        },
+      );
+    }
+    documents.push(request.name);
+    if (alreadyImports(out, request.name)) {
       continue;
     }
     out += `\nimport ${request.name} from '${request.specifier}';\n`;
   }
-  state.handled.add(file);
-  return out === code ? null : { code: out, map: null };
+
+  if (analysis?.customBlocks.some((block) => block.type === 'gql') === true) {
+    state.handled.add(file);
+  }
+  assertNoSurvivingDocuments(out, file, relativePath);
+  if (out === code) {
+    return null;
+  }
+  watchArtifacts(state, context, documents);
+  return { code: out, map: rewritten.map === undefined ? null : viteMap(rewritten.map, id) };
 }
 
 /** The `transform` hook: the six-step algorithm's step 5. */
@@ -496,8 +574,9 @@ export async function runTransform(
   if (id.startsWith('\0')) {
     return null;
   }
-  if (id.endsWith('.vue.ts?vue&vize')) {
-    return secondaryTransform(state, code, id);
+  const compiled = vizeCompiledFile(id);
+  if (compiled !== undefined) {
+    return secondaryTransform(state, context, code, id, compiled);
   }
   const { file, query } = splitId(id);
   if (query !== undefined && query.length > 0) {

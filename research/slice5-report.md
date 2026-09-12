@@ -27,7 +27,8 @@ delegated subagent (agent `06b1ae73`), reviewed and gated here.
 | `errors.ts` | `VizeSeamError` (HV2004) with a `format()` line |
 | `names.ts` | the two plugin names and the `houdini-vue:artifact-update` event |
 
-### `packages/cli/src` (12 modules + 5 commands, ~1.2k lines)
+### `packages/cli/src` (11 modules + 5 commands, ~1.2k lines) — correction, correctness review §10
+claim 1: the count is 11 top-level modules, not 12; the list below enumerates 11.
 
 `bin.ts` (shebang + main-module guard) · `bin-main.ts` · `main.ts` · `args.ts` · `io.ts` ·
 `exit-codes.ts` · `diagnostics-output.ts` · `pipeline.ts` (lock) · `watch.ts` (recursive
@@ -202,8 +203,10 @@ cli:typecheck cli:test cli:build --force`, log `/tmp/redcap5/17-slice-gates.txt`
 Tasks: 8 completed
 ```
 
-Coverage thresholds are 90 lines / 90 functions / 85 branches / 90 statements per project with no
-exclusions, so both packages clear them (`vite` 96.34 lines / 88.14 branches / 95.65 functions /
+Coverage thresholds are 90 lines / 90 functions / 85 branches / 90 statements per project with one
+exclusion — correction, correctness review §10 claim 3: `vitest.config.ts` sets
+`COVERAGE_EXCLUDE = ['**/main.ts']`, so the earlier "no exclusions" wording was false — and both
+packages clear them (`vite` 96.34 lines / 88.14 branches / 95.65 functions /
 96.11 statements; `cli` 99.29 / 95.58 / 98.5 / 99.31).
 
 **An earlier run of the same gates was red for a reason outside this slice**: while `packages/core`
@@ -234,7 +237,9 @@ task_runner::run_failed
 ```
 
 The two red areas are both outside this slice, and neither is caused by `packages/vite` or
-`packages/cli`:
+`packages/cli`: **correction (adversarial review R3): both were re-run green at `4a873c8`**
+(`runtime` 15 files / 265 tests ✓, `core` 15 files / 168 tests ✓, `vite`+`cli` 22 files / 213 tests ✓),
+so this "repo-wide red" note is stale.
 
 * `core:test` — `packages/core/test/golden.test.ts > the generated tree > matches the frozen
   golden tree byte for byte`: `AssertionError: expected [ Array(5) ] to deeply equal []`, i.e. the
@@ -288,7 +293,14 @@ The two red areas are both outside this slice, and neither is caused by `package
 
 ## Findings for other packages (blockers, not fixed here)
 
-1. **`packages/core`: incremental `generate(config, { files })` is destructive.** `emitProject` →
+1. **`packages/core`: incremental `generate(config, { files })` is destructive — correction
+   (correctness review §10 claim 7): this is stale at the reviewed tree.** `core/src/generate.ts`
+   declares `files` and never reads it (`:115` always calls `extractProject(config, {})`), and
+   `emitProject` emits and prunes against the **whole** document set, so a `files`-restricted run does
+   *not* delete artifacts outside the batch and `core/dist/generate.js` matches. The old evidence
+   (`/tmp/redcap-cli/08-core-files-destructive.txt`) no longer reproduces. The `actions.ts` comment
+   defending the unrestricted rerun is stale for the same reason. (The historical claim was:
+   `emitProject` →
    `removeStaleArtifacts` deletes every artifact outside the *batch* document set and rewrites
    `index.ts`/`manifest.json` from the batch alone. Evidence:
    `/tmp/redcap-cli/08-core-files-destructive.txt` (after `files: ['src/Info.gql']`,

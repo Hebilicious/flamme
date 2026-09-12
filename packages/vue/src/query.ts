@@ -20,6 +20,7 @@ import {
 } from 'vue';
 import {
   cursorHandlers,
+  marshalInputs,
   type Artifact,
   type ArtifactData,
   type ArtifactInput,
@@ -268,9 +269,15 @@ export function useQuery<A extends Artifact<'query'>>(
       // the connection is read *outside* the loading flag's first render so the arrows reflect the
       // page that is on screen now, not the one the click is about to fetch
       if (variablesRef.value !== null) {
+        // The cursor handlers evaluate field keys from the variables they are given, and the cache
+        // stored them from the *marshalled* request variables (document defaults such as
+        // `$first: Int = 1` included). Passing the display variables unmarshalled evaluates a
+        // different key, `buildConnection` finds nothing, and every page load silently no-ops
+        // (`client.readConnection` marshals for the same reason).
+        const pageVariables = marshalInputs(document, variablesRef.value);
         await (direction === 'forward'
-          ? pages.loadNextPage(variablesRef.value)
-          : pages.loadPreviousPage(variablesRef.value));
+          ? pages.loadNextPage(pageVariables)
+          : pages.loadPreviousPage(pageVariables));
       }
     } finally {
       loading.value = false;
