@@ -1,6 +1,15 @@
 /**
- * Mount helpers: a real `FlammeApp` client plus a memory-history router, so every test drives the
- * same wiring `main.ts` uses (plugin install, route props, injected client).
+ * Mount helpers: the app's **generated** wiring, mounted for tests.
+ *
+ * `mountApp` mirrors `src/main.ts`: the real client, the generated route table through
+ * `createFlammeRouter` (so the records `$flamme/routes` carries, their `meta.loaders` and
+ * `usePageQuery()` are the ones under test), `DataLoaderPlugin` before the router, and the layout as
+ * the root component.
+ *
+ * `mountApp` with `loaders: false` is the one place this helper diverges, and only to reproduce the
+ * pending first paint (behaviour 6): it strips the generated loaders from the records before
+ * mounting, so the page's own read is what triggers the request. That is a test-only state; in the
+ * app every page that declares a query has a loader.
  */
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { nextTick, type App as VueApp } from 'vue';
@@ -9,43 +18,60 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { DataLoaderPlugin } from '@flamme/router';
 import type { Client, TransportFn } from '@flamme/runtime';
 
-import App from '../../src/App.vue';
 import { createAppClient } from '../../src/client.js';
-import { LOADERS_KEY, createAppLoaders, type AppLoaders } from '../../src/loaders.js';
-import { createAppRouter, dataLoaderOptions } from '../../src/router.js';
+import Layout from '../../src/pages/+layout.vue';
+import { createAppRouter } from '../../src/routes.js';
 
 /** The plugin list test-utils takes, named once so fragment mounts can reuse the app's list. */
 export type MountPlugins = NonNullable<
   NonNullable<NonNullable<Parameters<typeof mount>[1]>['global']>['plugins']
 >;
 
+/** The loader refs one generated loader exposes. */
+interface LoaderRefs {
+  readonly isLoading: { readonly value: boolean };
+  readonly error: { readonly value: unknown };
+}
+
 /** A mounted app and its teardown. */
 export interface MountedApp {
   readonly wrapper: VueWrapper;
   readonly router: Router;
   readonly client: Client;
-  /** The app's loaders, as `main.ts` provides them. */
-  readonly loaders: AppLoaders;
   /** The client + router installs a fragment component mounted on its own needs. */
   readonly fragmentPlugins: MountPlugins;
   /**
-   * The route loader's own refs, read inside the app's injection context (vue-router keeps them per
-   * router). This is what a test uses to assert nothing was left loading.
+   * The generated page loader's own refs, read inside the app's injection context (vue-router keeps
+   * them per router). This is what a test uses to assert nothing was left loading.
    */
   loaderState(): { readonly isLoading: boolean; readonly error: unknown };
   /** Unmounts the component tree and disposes the client. */
   dispose(): void;
 }
 
+/** The page's loader as the generated record carries it, or a thrown explanation. */
+function pageLoaderOf(router: Router): (() => LoaderRefs) | undefined {
+  for (const record of router.getRoutes()) {
+    if (Reflect.get(record.meta, 'flamme') !== 'page') {
+      continue;
+    }
+    const loaders: unknown = Reflect.get(record.meta, 'loaders');
+    const first = Array.isArray(loaders) ? loaders[0] : undefined;
+    if (typeof first === 'function') {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record's loader is the one `defineFlammeRoutes` built
+      return first as () => LoaderRefs;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Mounts the whole app at `path`, with `transport` as the client's only I/O.
  *
- * The wiring is `main.ts`'s: the client, the router with the route's `Info` loader, the loader map
- * provided for `useRouteQuery`, and `DataLoaderPlugin` registered before the router. The app is
- * mounted before the first `push`, so the navigation runs the loader exactly as it does in the
- * browser; a suite that wants the page's own read to be the trigger can pass `loaders: false`, which
- * leaves the loader off the route's `meta.loaders` (the plugin stays installed, because the page's
- * handle is built on it).
+ * The wiring is `main.ts`'s: the client, `createFlammeRouter` over the generated `$flamme/routes`,
+ * `DataLoaderPlugin` registered before the router and the layout mounted as the root. The app is
+ * mounted before the first `push`, so the navigation runs the generated loaders exactly as it does
+ * in the browser; `loaders: false` strips them to reproduce the page-owned read.
  */
 export async function mountApp(options: {
   readonly transport: TransportFn;
@@ -53,25 +79,14 @@ export async function mountApp(options: {
   readonly loaders?: boolean;
 }): Promise<MountedApp> {
   const flamme = createAppClient({ fetch: options.transport });
-  const withLoader = options.loaders ?? true;
-  const { router, loaders } = createAppRouter({
+  const { router, dataLoader } = await createAppRouter({
     client: flamme.client,
     history: createMemoryHistory(),
-    loaders: withLoader,
+    ...(options.loaders === undefined ? {} : { loaders: options.loaders }),
   });
-  const provideLoaders: { install(app: VueApp): void } = {
-    install(app: VueApp): void {
-      app.provide(LOADERS_KEY, loaders);
-    },
-  };
-  const wrapper = mount(App, {
+  const wrapper = mount(Layout, {
     global: {
-      plugins: [
-        flamme.plugin,
-        provideLoaders,
-        [DataLoaderPlugin, dataLoaderOptions(router)],
-        router,
-      ],
+      plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
     },
   });
   await router.push(options.path ?? '/');
@@ -79,14 +94,18 @@ export async function mountApp(options: {
   // `$` is the internal instance test-utils reaches through `vm`; its app context is what the
   // loader composable needs to find the router's loader entry.
   const vueApp: VueApp = wrapper.vm.$.appContext.app;
+  const loader = pageLoaderOf(router);
   return {
     wrapper,
     router,
     client: flamme.client,
-    loaders,
     fragmentPlugins: [flamme.plugin, router],
     loaderState(): { readonly isLoading: boolean; readonly error: unknown } {
-      const state = vueApp.runWithContext(() => loaders.info());
+      if (loader === undefined) {
+        // the `loaders: false` variant strips every loader, so there is nothing to read
+        throw new Error('this mount has no generated page loader (loaders: false)');
+      }
+      const state = vueApp.runWithContext(() => loader());
       return { isLoading: state.isLoading.value, error: state.error.value };
     },
     dispose(): void {
@@ -113,9 +132,9 @@ export function testRouter(): Router {
 /**
  * Mounts one component with a fresh client and a stub router.
  *
- * The app's loaders are built for this client and provided exactly as `main.ts` provides them, so a
- * page that renders `useRouteQuery(useAppLoaders().info)` works without the router's data-loader
- * plugin; a page whose route carries state should be mounted through {@link mountApp} instead.
+ * The app's fragments come from the client's cache, so a component that only renders a masked read
+ * works without the router's data-loader plugin; a component whose read belongs to a route's loader
+ * should be mounted through {@link mountApp} instead.
  */
 export function mountWithClient(
   component: Parameters<typeof mount>[0],
@@ -127,16 +146,10 @@ export function mountWithClient(
 ): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
   const flamme = createAppClient({ fetch: options.transport });
   const router = testRouter();
-  const loaders = createAppLoaders(flamme.client);
-  const provideLoaders: { install(app: VueApp): void } = {
-    install(app: VueApp): void {
-      app.provide(LOADERS_KEY, loaders);
-    },
-  };
   const wrapper = mount(component, {
     ...(options.props === undefined ? {} : { props: options.props }),
     ...(options.slots === undefined ? {} : { slots: options.slots }),
-    global: { plugins: [flamme.plugin, provideLoaders, router] },
+    global: { plugins: [flamme.plugin, router] },
   });
   return {
     wrapper,

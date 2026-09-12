@@ -5,7 +5,8 @@
  */
 import { computed } from 'vue';
 
-import { useSpeciesPrefetch } from '../loaders.js';
+import { useSpeciesPrefetch } from '../prefetch.js';
+import { speciesPath } from '../species-path.js';
 import type { InfoSpecies, MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
 import MoveDisplay from './MoveDisplay.vue';
@@ -54,14 +55,14 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
 
     <nav class="species-nav">
       <NavLink
-        :to="{ name: 'species', params: { id: props.id - 1 } }"
+        :to="speciesPath(props.id - 1)"
         :disabled="props.id <= 1"
         :prefetch="() => prefetchSpecies(props.id - 1)"
       >
         previous
       </NavLink>
       <NavLink
-        :to="{ name: 'species', params: { id: props.id + 1 } }"
+        :to="speciesPath(props.id + 1)"
         :prefetch="() => prefetchSpecies(props.id + 1)"
       >
         next

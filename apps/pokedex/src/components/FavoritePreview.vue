@@ -10,6 +10,7 @@ import { graphql } from '$flamme';
 import type { FavoritePreview$key } from '$flamme';
 import { computed } from 'vue';
 
+import { speciesPath } from '../species-path.js';
 import NavLink from './NavLink.vue';
 
 const props = defineProps<{ readonly species: FavoritePreview$key }>();
@@ -47,7 +48,7 @@ const preview = computed(() => {
   <NavLink
     v-if="preview"
     class="favorite-preview"
-    :to="{ name: 'species', params: { id: preview.pokedexNumber } }"
+    :to="speciesPath(preview.pokedexNumber)"
   >
     <img class="favorite-sprite" :src="preview.front" :alt="`${preview.name} sprite`" />
   </NavLink>

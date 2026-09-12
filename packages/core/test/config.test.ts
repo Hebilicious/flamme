@@ -40,7 +40,13 @@ describe('config', () => {
     const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
     expect(config.projectDir).toBe(root);
     expect(config.runtimeDir).toBe(join(root, '.flamme'));
-    expect(config.include).toEqual(DEFAULT_INCLUDE);
+    // the routing convention's colocated documents are compiler inputs by convention, so the
+    // resolved include is the defaults plus one glob per document name
+    expect(config.include).toEqual([
+      ...DEFAULT_INCLUDE,
+      'src/pages/**/+page.gql',
+      'src/pages/**/+layout.gql',
+    ]);
     expect(config.exclude).toEqual(
       DEFAULT_EXCLUDE.map((pattern) => pattern.replaceAll('<runtimeDir>', '.flamme')),
     );
@@ -62,7 +68,13 @@ describe('config', () => {
     const user = defineConfig({ include: ['app/**/*.gql'], runtimeDir: 'gen/out', logLevel: 'debug' });
     expect(user.include).toEqual(['app/**/*.gql']);
     const config = resolveConfig(user, root);
-    expect(config.include).toEqual(['app/**/*.gql']);
+    // the user's glob stays first, and the convention adds its document globs under the default
+    // `routing.pagesDir`
+    expect(config.include).toEqual([
+      'app/**/*.gql',
+      'src/pages/**/+page.gql',
+      'src/pages/**/+layout.gql',
+    ]);
     expect(config.runtimeDir).toBe(join(root, 'gen/out'));
     expect(runtimeDirRelative(config)).toBe('gen/out');
     expect(config.logLevel).toBe('debug');

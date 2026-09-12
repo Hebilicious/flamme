@@ -45,12 +45,20 @@ export interface DiagnosticSink {
  * structurally here rather than imported from `@flamme/router`, because the compiler must not
  * depend on a runtime package: the router's `FlammeRoutingConfig` is assignable to this shape, so a
  * config file can be typed with either.
+ *
+ * **The convention also owns its colocated documents.** A page's `+page.gql` and a layout's
+ * `+layout.gql` are compiler inputs by convention, so `resolveConfig` adds one recursive glob per
+ * colocated document name under `pagesDir` to the resolved `include` (see `withRoutingDocuments`).
+ * A project whose own `include` globs are narrow (for example only `.vue` files) therefore still
+ * compiles the document that its page’s loader comes from, without listing it by hand.
  */
 export interface RoutingConfig {
   /** Directory that holds the pages, relative to `projectDir`. Default `src/pages`. */
   readonly pagesDir?: string;
   /** The colocated query document next to a page. Default `+page.gql`. */
   readonly documentFile?: string;
+  /** The colocated query document next to a `+layout.vue`. Default `+layout.gql`. */
+  readonly layoutDocumentFile?: string;
   /**
    * Which surface a page's query comes from when it declares more than one. `auto` (the default)
    * prefers a `<gql>` block; `colocated`, `tag` and `gql-block` pick that surface.
@@ -305,11 +313,11 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     : resolve(root, runtimeDirOption);
   const runtimeDirName = toPosix(relative(root, runtimeDir)) || DEFAULT_RUNTIME_DIR;
 
-  const include = config.include ?? DEFAULT_INCLUDE;
+  const include = withRoutingDocuments(config.include ?? DEFAULT_INCLUDE, config.routing);
   // A `runtimeDir` inside `include` is self-defeating: `DEFAULT_EXCLUDE` hides it
   // from discovery, so every document under it is invisible, while the emitter
   // still writes the barrel over the user's own file (A21). Reject it loudly.
-  if (!isAbsolute(runtimeDirOption) && overlapsInclude(include, runtimeDirName)) {
+  if (!isAbsolute(runtimeDirOption) && overlapsInclude(config.include ?? DEFAULT_INCLUDE, runtimeDirName)) {
     throw new ConfigError(
       'FLM2001',
       `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
@@ -362,7 +370,7 @@ function assertRouting(value: unknown): void {
   if (typeof value !== 'object' || value === null) {
     throw new ConfigError('FLM2001', '"routing" must be an object.');
   }
-  for (const option of ['pagesDir', 'documentFile'] as const) {
+  for (const option of ['pagesDir', 'documentFile', 'layoutDocumentFile'] as const) {
     const entry = Reflect.get(value, option);
     if (entry !== undefined && (typeof entry !== 'string' || entry.length === 0)) {
       throw new ConfigError('FLM2001', `"routing.${option}" must be a non-empty string.`);
@@ -392,6 +400,56 @@ function assertRouting(value: unknown): void {
       }
     }
   }
+}
+
+/** The default pages directory; mirrors `@flamme/router/codegen`'s `DEFAULT_PAGES_DIR`. */
+const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
+
+/** The default colocated page document; mirrors `@flamme/router/codegen`'s `PAGE_DOCUMENT_FILE`. */
+const DEFAULT_PAGE_DOCUMENT = '+page.gql';
+
+/** The default colocated layout document; mirrors `@flamme/router/codegen`'s `LAYOUT_DOCUMENT_FILE`. */
+const DEFAULT_LAYOUT_DOCUMENT = '+layout.gql';
+
+/**
+ * Adds the routing convention's colocated documents to the project's `include` globs.
+ *
+ * A page's `+page.gql` and a layout's `+layout.gql` are inputs because of where they sit, not
+ * because a glob names them; a project that narrows `include` to `.vue` files would otherwise get a
+ * page whose document silently never compiles (the generator would find no artifact, and an import
+ * of the document would be `FLM1017`). A `pagesDir` that escapes the project, or a document name
+ * that is a path rather than a file name, adds nothing: the convention only claims what it can name.
+ */
+function withRoutingDocuments(
+  include: readonly string[],
+  routing: RoutingConfig | undefined,
+): readonly string[] {
+  const configured = typeof routing === 'object' && routing !== null ? routing : {};
+  const pagesDir = relativeDirectory(configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR);
+  if (pagesDir === undefined) {
+    return include;
+  }
+  const documents = [configured.documentFile ?? DEFAULT_PAGE_DOCUMENT, configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT]
+    .map((name) => (typeof name === 'string' ? fileName(name) : undefined))
+    .filter((name): name is string => name !== undefined);
+  return [...new Set([...include, ...documents.map((name) => `${pagesDir}/**/${name}`)])];
+}
+
+/** A project-relative directory glob prefix, or `undefined` for an empty or escaping path. */
+function relativeDirectory(value: string): string | undefined {
+  const normalized = toPosix(value.trim())
+    .replace(/^\.\//u, '')
+    .replace(/\/+$/u, '');
+  if (normalized.length === 0 || normalized.startsWith('/') || normalized.startsWith('..')) {
+    return undefined;
+  }
+  return normalized;
+}
+
+/** A document file name, or `undefined` when the value names a path instead of a file. */
+function fileName(value: string): string | undefined {
+  const name = value.trim();
+  return name.length === 0 || name.includes('/') ? undefined : name;
 }
 
 /** True when any include glob could match a source file inside `directory`. */

@@ -3,10 +3,15 @@
  * The favourites bar (`FavoritesContainer.tsx`). The query lives in the layout, not the page, so the
  * bar outlives navigation between species (spec §14.1 row 8). Its `favorites @list(name:
  * "FavoriteSpecies")` field is what the `ToggleFavorite` payload's `...FavoriteSpecies_toggle`
- * spread updates in place, with no refetch (PoC behaviour 5).
+ * spread updates in place, with no refetch (behaviour 5).
  *
- * The document is a `.gql` file imported into this component: one of the three document surfaces,
- * alongside `graphql()` tags and SFC gql blocks.
+ * This is the app's one **component-level** read, and deliberately so: the bar is rendered by the
+ * layout, which is the record for `/` and outlives the page, so the document has no route of its own
+ * to hang a generated loader on. A layout that *does* want a loader puts its document in
+ * `+layout.gql` beside the file, which the generator picks up exactly like a page's `+page.gql`.
+ *
+ * The document is a `.gql` file imported here: one of the three document surfaces, alongside
+ * `graphql()` tags and SFC gql blocks.
  */
 import { computed } from 'vue';
 

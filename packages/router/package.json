@@ -11,14 +11,24 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./auto": {
+      "types": "./dist/auto.d.ts",
+      "import": "./dist/auto.js"
+    },
+    "./codegen": {
+      "types": "./dist/codegen.d.ts",
+      "import": "./dist/codegen.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
+    "@flamme/core": "workspace:*",
     "@flamme/runtime": "workspace:*",
     "@flamme/vue": "workspace:*",
+    "graphql": "16.14.2",
     "vue-router": "5.3.1"
   },
   "devDependencies": {
