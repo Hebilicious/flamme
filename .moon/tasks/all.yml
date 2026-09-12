@@ -1,0 +1,85 @@
+# moon v2 task inheritance: `.moon/tasks/all.yml` replaces v1's `.moon/tasks.yml`
+# and is inherited by every project (no `inheritedBy` condition). Conditional
+# inheritance lives in the sibling files, for example `application.yml`.
+fileGroups:
+  sources:
+    - 'src/**/*'
+  tests:
+    - 'test/**/*'
+  configs:
+    - 'package.json'
+    - 'tsconfig*.json'
+
+implicitInputs:
+  - 'package.json'
+
+tasks:
+  build:
+    command: 'tsc'
+    args:
+      - '--build'
+      - 'tsconfig.build.json'
+    inputs:
+      - '@group(sources)'
+      - '@group(configs)'
+      - '/tsconfig.base.json'
+    outputs:
+      - 'dist'
+  typecheck:
+    command: 'tsc'
+    args:
+      - '-p'
+      - 'tsconfig.json'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/tsconfig.base.json'
+  test:
+    command: 'vitest'
+    args:
+      - 'run'
+      - '--root'
+      - '../..'
+      - '--coverage'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/vitest.config.ts'
+  lint:
+    command: 'oxlint'
+    args:
+      - '--type-aware'
+      - '--deny-warnings'
+      - '.'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/.oxlintrc.json'
+  format:
+    command: 'prettier'
+    args:
+      - '--write'
+      - '--config'
+      - '../../.prettierrc.json'
+      - '--ignore-path'
+      - '../../.prettierignore'
+      - '.'
+    options:
+      cache: false
+  format-check:
+    command: 'prettier'
+    args:
+      - '--check'
+      - '--config'
+      - '../../.prettierrc.json'
+      - '--ignore-path'
+      - '../../.prettierignore'
+      - '.'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/.prettierrc.json'

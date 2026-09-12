@@ -1,0 +1,170 @@
+# Design decisions (orchestrator-owned, binding)
+
+Each decision names the evidence in `research/`. Slice authors must follow these; deviations need a
+reviewed amendment here.
+
+## D1. Scope and naming
+
+- Package scope `@houdini-vue/*`. Packages: `core` (compiler + IR + artifact emitter), `runtime`
+  (client, cache, stores, plugins), `vue` (composables + app plugin), `vite` (plugin/codegen),
+  `cli` (`generate`), `router` (vue-router data-loader adapter). App: `apps/pokedex`.
+- The library is a **from-scratch TypeScript implementation** of the Houdini model. Houdini's own
+  compiler is ~57k LOC of Go with a SQLite DB and a child process (`research/houdini-architecture.md`,
+  OPEN QUESTIONS #1); porting it is out of scope, and depending on it contradicts REQ-1.2 and REQ-2.9.
+  We copy the **model** (artifact format, pipeline, cache semantics, masking) and the ideas, not code.
+
+## D2. Artifact format
+
+Adopt Houdini's artifact shape, including the `" $fragments"` marker key with its leading space and
+the `{ parent, variables }` reference payload (`research/houdini-architecture.md` B.4/B.5,
+OPEN QUESTIONS #4). Rationale: the whole fragment-masking mechanism is built on this one channel;
+keeping it identical means Houdini's documented semantics transfer directly and reviewers can diff
+our artifacts against Houdini's golden files.
+
+- `kind: 'query' | 'fragment' | 'mutation' | 'subscription'`, `raw` (operation + all transitively
+  referenced fragments, printed, sorted by name), `hash` (sha256 of `raw`), `selection`,
+  `rootType`, `stripVariables`, `pluginData`.
+- Selection tree carries `fields`, `fragments`, `keyRaw`, `type`, `directives`, `visible`,
+  plus our `pagination`, `list`, and `loading` metadata.
+- Artifacts are emitted as **`.ts`** (not `.js` + `.d.ts`): the repo is TypeScript-only (REQ-1.2) and
+  a single file per artifact keeps the generated tsconfig wiring simple.
+- Every composite selection gets `__typename` and the key field injected, exactly as Houdini does.
+
+## D3. Fragment masking
+
+- Runtime masking, enforced by construction: `cache.read({ mask: true })` returns **only** the
+  parent's own selected fields plus the ` $fragments` marker. Fragment fields are absent from the
+  returned object, so a parent cannot read them even if the payload has them (REQ-2.3).
+- A fragment composable reads the fragment's own masked selection from the cache at
+  `ref.parent`, subscribing at fragment granularity, and returns `null` when the parent did not
+  spread the fragment.
+- Loading state rides on a `Pending` sentinel class so `isPending(value)` can detect it
+  recursively at any depth, including inside arrays (`@loading(count: n)` produces `n` sentinels).
+  The type-level brand from Houdini (`{ readonly "expected a X fragment spread"?: never }`) is
+  reproduced in the generated types.
+
+## D4. Cache
+
+- Custom normalized cache. **rstore is rejected** as the cache layer
+  (`research/router-loaders-and-rstore.md` D): it cannot express fragments, masking, or cursors, and
+  adopting it inverts inference to schema-first. Three rstore ideas are adopted: cache layers for
+  optimistic writes, field-level read tracking, and transport hooks with `setResult`/`abort`.
+- Structure: `InMemoryStorage` of `Record<key, Record<field, value>>` + type/id indexes; layers as
+  a stack for optimistic writes with LIFO rollback; `ListManager` for `@list(name:)`;
+  `StaleManager` for `@cache`/invalidation; subscription registry keyed by canonical fragment key
+  with refcounting and microtask-coalesced notification; copy-on-write structural sharing so
+  unchanged subtrees keep identity (`research/vue-reactivity-ssr.md` B.4, E.1).
+- Keys: `Type:id` by default, `id` on the type, overridable per type via config
+  (`types: { SpeciesMove: { keys: ['name'] } }`) or the `@key` directive. The Pokedex example
+  requires the config override because `SpeciesMove` has no `id`.
+
+## D5. Query lifecycle
+
+- **Hand-rolled reactive store. xstate and Effect are rejected** as runtime dependencies
+  (`research/xstate-effect.md` F). The PR that motivated the suggestion is open, unmerged,
+  unpublished (`@xstate/effect` is not on npm), targets `xstate@6.0.0-alpha` + `effect@4.0.0-rc`,
+  and its snapshot restore (SSR) is explicitly unbuilt. Houdini itself depends on neither.
+- Adopted _ideas_: `AbortSignal` threaded from teardown into `fetch`; monotonic request ids so a
+  superseded response is dropped; a LIFO disposal stack; result **flags** (`fetching`, `partial`,
+  `stale`, `errors`, `data`) rather than a state enum; path-based test helpers for the pagination
+  and optimistic-mutation state space.
+- The lifecycle sits behind an interface (`QueryLifecycle`) so an `@houdini-vue/xstate` package can
+  be added later without touching the cache (REQ-2.9). `fetch` stays injectable as
+  `(vars, signal) => Promise<TData>`.
+- Pipeline: `start | beforeNetwork | network | afterNetwork | end` in a forward/backward pass over
+  plugins, with `setup: true` skipping straight to the backward pass (Houdini's model,
+  `research/houdini-architecture.md` E.1). `silenceEcho` suppresses re-notification when a
+  pagination request only touches an existing page.
+
+## D6. Vue reactivity bridge
+
+Adopt the hybrid (design c) from `research/vue-reactivity-ssr.md` E:
+
+- The cache is plain TypeScript, never `reactive`/`ref`-wrapped, created per app/request inside a
+  detached `effectScope`, reached from components via `inject` on a symbol.
+- Cache owns the subscription registry; composables hold one `shallowRef` snapshot written from the
+  cache callback, seeded synchronously at setup (Vue pauses tracking around `setup()`, and a
+  `shallowRef` source sets `forceTrigger`, both verified in source).
+- Granularity comes from `computed` selectors gated on identity, plus structural sharing.
+- Teardown via `onScopeDispose`; detached use registers with `client.retain` and is disposed with
+  the client.
+- SSR: `createHoudini()` per request → detached scope → `app.provide` + `app.onUnmount(dispose)` →
+  `client.serialize()` into the payload after render → client hydrates synchronously before
+  `app.mount()`. `toRaw` before serializing; never a module-level cache (pitfall 1).
+
+## D7. Compiler and build integration
+
+- Zero-config TypeScript: **on-disk artifacts + generated `tsconfig.json` that the app `extends`**
+  (`research/extraction-and-vite.md` D.4). No tsserver language-service plugin in v1: `vue-tsc`
+  ignores `compilerOptions.plugins`, so any editor-only mechanism is invisible to
+  `moon run :typecheck` (D.2).
+- The Vite plugin writes the generated tree in `configureServer` and `buildStart`; the CLI does the
+  same for CI. moon wires `typecheck: deps: ['~:codegen']` and lists the generated dir as a literal
+  input, because moon's default `vcs` hasher cannot see a gitignored directory, and `outputs`
+  hydration deletes non-matching files so the output glob must cover the whole generated tree
+  (`research/extraction-and-vite.md` E.4).
+- Extraction follows the verified six-step algorithm (appendix of the same report): walk → extract
+  offsets → Babel scan for `graphql` tagged templates → parse/validate/name → emit artifact → rewrite
+  the tag to an artifact import → HMR via `hotUpdate`.
+- Supported document surfaces: `.graphql`/`.gql` files, `graphql()` tagged templates in `.ts` and in
+  `<script setup>`, and `<gql>` SFC custom blocks (the Vize-native form).
+
+## D8. Vize integration
+
+One-directional, per `research/vize.md` F:
+
+- Consume `@vizejs/native`'s `extractSfcCustomBlocks`/`parseSfc` as the SFC analysis layer when Vize
+  is installed (optional peer), falling back to `@vue/compiler-sfc`.
+- **Primary block→module strategy: the Musea pattern.** Our plugin parses the SFC itself, owns its
+  `<gql>` blocks end to end, and serves its own virtual modules from its own
+  `resolveId`/`load`/`transform`, depending on **zero Vize internals**. This follows Vize's own
+  first-party precedent (`@vizejs/vite-plugin-musea` does exactly this for `<art>` blocks) and is
+  therefore the variant least likely to break.
+- Secondary strategy, kept because it preserves `@vitejs/plugin-vue` `<gql>` ergonomics: append
+  artifact imports onto Vize's compiled module `<abs>.vue.ts?vue&vize` and serve those requests
+  ourselves (Vize's resolver returns `null` for non-style `?vue&` queries). Verified working in build
+  and dev, but it rests on an undocumented id convention.
+- **Fail loudly** in both strategies when a file contains a `<gql>` block but our transform never ran
+  on it. Vize drops custom blocks silently; silent data loss is unacceptable. The `includeCustomBlocks`
+  NAPI flag is documented as default-off but returns blocks regardless in 0.419.0, so do not depend
+  on it.
+- Rust-level embedding is _possible_ (`vize_atelier_sfc` is published on crates.io, alpha tier) but
+  rejected: 415 published versions is a churn signal and it would put a Rust build in the critical
+  path of a TypeScript-only repo (REQ-1.2). The `NodeTransform`/`DirectiveTransform` aliases are dead
+  code, not an extension point.
+- Ship `linter.rules: { 'vue/warn-custom-block': 'off' }` guidance for users on Vize's opinionated
+  preset.
+- `@vizejs/composable` is **not** adopted: untiered, undocumented, and Vize's roadmap claims the
+  async-data-lane we occupy. The PoC app runs under `vize()` to prove the integration, with a second
+  config using `@vitejs/plugin-vue` to prove bundler-neutrality.
+
+## D9. Router integration
+
+- Use vue-router's experimental data loaders **through one thin adapter package** (`@houdini-vue/router`),
+  pinning `vue-router >= 5.0.0` and keeping every `vue-router/experimental` import in a single file
+  (`research/router-loaders-and-rstore.md` A.9). Loader context is only `{ signal }`; there is no
+  `onDataLoaderError`/`useDataLoader`/`createDataLoader` in the published API.
+- Do not reach into loader internals (`IS_USE_DATA_LOADER_KEY`, `entry.commit`). Use
+  `defineBasicLoader` and return a stable reactive object backed by our cache; commit mode stays the
+  loader default (`after-load`), so the cache is the single source of truth and the loader's
+  snapshot is a seed, not a copy.
+- Provide `queryLoader(artifact, vars)` plus an imperative `prefetch` for the PoC.
+
+## D10. Testing and quality
+
+- Vitest per package, TDD red→green per slice, coverage thresholds enforced, `moon run :test`.
+- Runtime tests run against a mock transport hook, never the network; the compiler is tested against
+  golden artifact fixtures captured from real Houdini behavior where the semantics are copied.
+- The PoC has an integration test against the vendored fixture API and one browser smoke test.
+
+## D11. PoC fidelity
+
+The PoC reproduces `HoudiniGraphql/intro` `react-final`/`svelte-final`
+(`research/pokedex-example-spec.md`): the same schema (bundled `/graphql` endpoint, 151-species
+dataset, `connectionFromArray`), the same single route `/[[id]]`, the same operations
+(`Info`, `Favorites`, `ToggleFavorite`), the same fragment graph
+(`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, `FavoritePreview`,
+`FavoriteSpecies_toggle`), the same directives (`@loading`, `@loading(count:)`,
+`@paginate(mode: SinglePage)`, `@list(name: "FavoriteSpecies")`), and the cache-key override
+`SpeciesMove: { keys: ['name'] }`. Deviations are allowed only where the example depends on
+SvelteKit/React specifics; each must be listed in `spec/spec.md` under "Deviations".

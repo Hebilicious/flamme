@@ -1,0 +1,22 @@
+{
+  "name": "@houdini-vue/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Codegen CLI for Houdini Vue.",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@houdini-vue/core": "workspace:*"
+  }
+}

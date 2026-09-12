@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "files": [],
+  "references": [
+    {
+      "path": "./packages/core/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/runtime/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/vue/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/router/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/vite/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/cli/tsconfig.build.json"
+    }
+  ]
+}

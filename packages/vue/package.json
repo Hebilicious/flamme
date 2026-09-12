@@ -1,0 +1,28 @@
+{
+  "name": "@houdini-vue/vue",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vue composables and bindings for Houdini artifacts.",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@houdini-vue/runtime": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "3.5.42"
+  },
+  "devDependencies": {
+    "vue": "3.5.42"
+  }
+}

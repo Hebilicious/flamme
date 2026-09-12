@@ -1,0 +1,28 @@
+{
+  "name": "@houdini-vue/vite",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vite plugin and codegen integration.",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@houdini-vue/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "vite": "8.3.0"
+  },
+  "devDependencies": {
+    "vite": "8.3.0"
+  }
+}

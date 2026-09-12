@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "warn"
+  },
+  "plugins": [
+    "eslint",
+    "typescript",
+    "unicorn",
+    "import",
+    "oxc",
+    "promise",
+    "node",
+    "vitest",
+    "vue"
+  ],
+  "env": {
+    "es2024": true
+  },
+  "rules": {
+    "eqeqeq": "error",
+    "import/no-duplicates": "error",
+    "typescript/await-thenable": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "unicorn/prefer-node-protocol": "error",
+    "no-underscore-dangle": [
+      "error",
+      {
+        "allow": ["__HOUDINI_VUE_CONFIG__"]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/test/**/*.ts"],
+      "rules": {
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-argument": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**", ".moon/**"]
+}
