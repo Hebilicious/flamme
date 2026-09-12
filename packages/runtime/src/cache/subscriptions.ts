@@ -25,6 +25,12 @@ export interface CacheSubscriptionsOptions {
   readonly read?: (spec: SubscriptionSpec, previous: unknown) => SnapshotRead;
   /** Resolves a link so the initial index can follow it (`null` when the field is not a link). */
   readonly lookup?: (recordId: RecordId, field: string) => string | readonly string[] | null;
+  /**
+   * Called once per listener that threw, after the flush finished delivering every message. The
+   * flush never aborts and never rethrows (C2); without a sink the failures are reported once
+   * through `console.error`.
+   */
+  readonly onListenerError?: (error: unknown, key: FragmentKey) => void;
 }
 
 /** One live key: its spec, its listeners, its field index and its last snapshot slot. */
@@ -47,12 +53,19 @@ export class CacheSubscriptions {
   readonly #read: ((spec: SubscriptionSpec, previous: unknown) => SnapshotRead) | undefined;
   readonly #lookup: ((recordId: RecordId, field: string) => string | readonly string[] | null) | undefined;
 
+  /**
+   * Optional sink for a listener that threw. Assignable after construction (the `Cache` facade
+   * forwards its own property here), so a caller can install one whenever it wants.
+   */
+  onListenerError: ((error: unknown, key: FragmentKey) => void) | undefined;
+
   #scheduled = false;
   #flushes = 0;
 
   constructor(options: CacheSubscriptionsOptions = {}) {
     this.#read = options.read;
     this.#lookup = options.lookup;
+    this.onListenerError = options.onListenerError;
   }
 
   /** Refcounts a listener under its key; the returned function is idempotent. */
@@ -116,6 +129,7 @@ export class CacheSubscriptions {
     this.#dirty.clear();
     // the epoch advances once per flush, whether or not a listener ends up being called (§6.12 rule 9)
     this.#flushes += 1;
+    const failures: { readonly error: unknown; readonly key: FragmentKey }[] = [];
 
     for (const key of keys) {
       const entry = this.#entries.get(key);
@@ -124,7 +138,10 @@ export class CacheSubscriptions {
       }
       const previous = entry.hasSnapshot ? entry.snapshot : undefined;
       const outcome = this.#read?.(entry.spec, previous) ?? { data: undefined, refs: entry.refs };
-      this.#reindex(key, entry, outcome.refs);
+      // Every cycle re-indexes from the read **and** from a fresh walk of the selection: a read of a
+      // record that is missing (or an empty read) must never leave the key without an index, or a
+      // later write could not reach it again (C1).
+      this.#reindex(key, entry, mergeRefs(outcome.refs, this.#walk(entry.spec)));
 
       if (entry.hasSnapshot && Object.is(outcome.data, entry.snapshot)) {
         // an identical snapshot costs a selector re-evaluation, never a listener call (rule 9)
@@ -134,9 +151,39 @@ export class CacheSubscriptions {
       entry.hasSnapshot = true;
       // copied before iterating: a listener may unsubscribe during notification (E.1)
       for (const listener of Array.from(entry.listeners)) {
-        listener({ kind: 'update', data: outcome.data });
+        try {
+          listener({ kind: 'update', data: outcome.data });
+        } catch (error) {
+          // one component's exception must not starve every later listener in the same flush, and
+          // the flush runs in a microtask, so rethrowing would surface as an uncaught error (C2)
+          failures.push({ error, key });
+        }
       }
     }
+
+    this.#reportFailures(failures);
+  }
+
+  /** Surfaces the flush's listener failures without ever throwing out of the flush (C2). */
+  #reportFailures(failures: readonly { readonly error: unknown; readonly key: FragmentKey }[]): void {
+    if (failures.length === 0) {
+      return;
+    }
+    const hook = this.onListenerError;
+    if (hook !== undefined) {
+      for (const failure of failures) {
+        try {
+          hook(failure.error, failure.key);
+        } catch {
+          // a broken sink must not lose the remaining failures or abort the caller's flush
+        }
+      }
+      return;
+    }
+    console.error(
+      `[houdini-vue] ${failures.length} cache listener${failures.length === 1 ? '' : 's'} threw during a flush; every other listener was still notified.`,
+      failures,
+    );
   }
 
   /** Drops every listener, index entry and snapshot slot. */
@@ -284,4 +331,25 @@ export class CacheSubscriptions {
     }
     entry.refs = [];
   }
+}
+
+/** The deduplicated union of two ref lists, so a flush's index is never smaller than either input. */
+function mergeRefs(left: readonly FieldRef[], right: readonly FieldRef[]): readonly FieldRef[] {
+  if (right.length === 0) {
+    return left;
+  }
+  if (left.length === 0) {
+    return right;
+  }
+  const seen = new Set<string>();
+  const merged: FieldRef[] = [];
+  for (const ref of [...left, ...right]) {
+    const id = `${ref[0]}\u0000${ref[1]}`;
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    merged.push(ref);
+  }
+  return merged;
 }

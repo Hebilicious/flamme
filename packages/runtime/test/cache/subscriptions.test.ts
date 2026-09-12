@@ -54,6 +54,10 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
     second();
     third();
     expect(cache.subscriptions.size).toBe(0);
+    // the reverse index and the snapshot slot are dropped with the last listener, not merely the
+    // size counter: this is what kills the "refcount cleanup never runs" mutant (review C10)
+    expect(cache.subscriptions.keysForRecords([SPECIES, 'Species:2'])).toEqual([]);
+    expect(cache.subscriptions.pinnedRecords().has(SPECIES)).toBe(false);
   });
 
   it('a write after every listener left reports no dirty keys (the index is cleaned up)', () => {

@@ -18,6 +18,9 @@ export {
   parseBlockRequest,
   parseBlockVirtualId,
   splitId,
+  srcBlockRequestId,
+  type BlockRequest,
+  type BlockVirtualId,
 } from './virtual.js';
 export {
   VIZE_NATIVE_SPECIFIER,
@@ -69,7 +72,14 @@ export {
   type HmrRunner,
   type Ownership,
 } from './hmr.js';
-export { rewriteFile, type RewriteBlock, type RewriteDocument, type RewriteResult } from './rewrite.js';
+export {
+  rewriteFile,
+  blockRequestFor,
+  type BlockImport,
+  type RewriteBlock,
+  type RewriteDocument,
+  type RewriteResult,
+} from './rewrite.js';
 export { scanBlock, type BlockScan, type DocumentRange } from './scan.js';
 export { formatCompileError, formatDiagnosticList, runCodegen, type CodegenRun } from './codegen.js';
 export { warnOnPluginOrder } from './options.js';

@@ -9,12 +9,12 @@
 
 import { dirname, resolve } from 'node:path';
 
-import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis } from '@houdini-vue/core';
+import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis, type SfcCustomBlock } from '@houdini-vue/core';
 import { MagicString, type SourceMap } from 'magic-string';
 
 import { artifactSpecifier, documentNameOf, type ArtifactIndex } from './indexes.js';
 import { scanBlock, type BlockScan, type DocumentRange } from './scan.js';
-import { blockRequestId } from './virtual.js';
+import { blockRequestId, srcBlockRequestId } from './virtual.js';
 
 /** One document the rewrite bound in the file. */
 export interface RewriteDocument {
@@ -50,6 +50,44 @@ export interface RewriteResult {
   readonly blocks: readonly RewriteBlock[];
   /** The sourcemap, or `undefined` when nothing changed. */
   readonly map: SourceMap | undefined;
+}
+
+/** The artifact import one `<gql>` block needs. */
+export interface BlockImport {
+  /** The document name the artifact is imported under. */
+  readonly name: string;
+  /** The module id the block's artifact is re-exported from. */
+  readonly specifier: string;
+}
+
+/**
+ * Resolves one `<gql>` block to its artifact import (§4.3, §10.3 step 2): an
+ * inline block is served by its own `?vue&type=gql&index=n` request, while a
+ * `<gql src="…">` block is served by the **target document's** `&src=true`
+ * request, which is the shape `@vitejs/plugin-vue` emits for such a block too
+ * (`research/review-slice25-adversarial.md` §1.3 F1). `undefined` when no
+ * artifact matches the block.
+ */
+export function blockRequestFor(
+  file: string,
+  block: SfcCustomBlock,
+  index: ArtifactIndex,
+): BlockImport | undefined {
+  const target = block.src === undefined ? undefined : resolve(dirname(file), block.src);
+  const record =
+    (block.name === undefined ? undefined : index.byName(block.name)) ??
+    (target === undefined ? undefined : index.byFile(target));
+  const name = record?.name ?? block.name ?? documentNameOf(block.content);
+  if (name === undefined || index.byName(name) === undefined) {
+    return undefined;
+  }
+  return {
+    name,
+    specifier:
+      target === undefined
+        ? blockRequestId(file, block.index)
+        : srcBlockRequestId(target, block.index),
+  };
 }
 
 /** A `<script>`/`<script setup>` block of a `.vue` file, normalized. */
@@ -254,24 +292,17 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
 
   // Surface 3: `<gql>` blocks, served as their own modules (§10.3 step 2).
   for (const block of gqlBlocks) {
-    const record =
-      block.name === undefined ? undefined : options.index.byName(block.name);
-    const bySrc =
-      record ??
-      (block.src === undefined
-        ? undefined
-        : options.index.byFile(resolve(dirname(options.filename), block.src)));
-    const name = bySrc?.name ?? block.name ?? documentNameOf(block.content);
-    if (name === undefined || options.index.byName(name) === undefined) {
+    const request = blockRequestFor(options.filename, block, options.index);
+    if (request === undefined) {
       continue;
     }
     documents.push({
-      name,
-      local: name,
+      name: request.name,
+      local: request.name,
       surface: 'gql-block',
       blockIndex: block.index,
     });
-    needed.push({ name, specifier: blockRequestId(options.filename, block.index) });
+    needed.push({ name: request.name, specifier: request.specifier });
   }
 
   const plan = planImports({
@@ -296,14 +327,19 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
   // (`<script setup>` wins, so its imports are visible to `<script>` too). The
   // spec calls this `unshift`: a new declaration goes above existing imports.
   if (plan.imports.length > 0) {
-    const lines = plan.imports
-      .map((entry) => `import ${entry.local} from '${entry.specifier.replaceAll("'", "\\'")}'`)
-      .join('\n');
+    // One line, no newline: an inserted line shifts every mapped position after
+    // it and the build's map composition does not compensate for it, while a
+    // `;`-joined insertion keeps every original line number (`C3` in
+    // `research/review-slice25-correctness.md`; dev mode masked the drift).
+    const statements = plan.imports
+      .map((entry) => `import ${entry.local} from '${entry.specifier.replaceAll("'", "\\'")}';`)
+      .join('');
     const target = blocks[0];
     if (isVue && target === undefined) {
-      magenta.append(`\n<script setup>\n${lines}\n</script>\n`);
+      // Appended at the end of the file, so nothing before it can shift.
+      magenta.append(`\n<script setup>\n${statements}\n</script>\n`);
     } else if (target !== undefined) {
-      magenta.appendLeft(target.offset, `${lines}\n`);
+      magenta.appendLeft(target.offset, statements);
     }
   }
 

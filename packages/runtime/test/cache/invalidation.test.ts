@@ -228,9 +228,15 @@ describe('§6.12 rules 5–9', () => {
     };
     cache.write({ selection: invisible, data: { __typename: 'Species', id: 1 }, parent: SPECIES, variables: {} });
     subscribe(cache, SPRITE_KEY, invisible);
+    // flush once so the key is re-indexed from the masked read, not only from the initial walk:
+    // that is the path this test names
+    cache.flush();
+    // the value must actually CHANGE for the guard to be exercised: an identical
+    // write is a no-op and would leave `dirty` empty for the wrong reason
+    // (correctness review C10)
     const { dirty } = cache.write({
       selection: invisible,
-      data: { __typename: 'Species', id: 1 },
+      data: { __typename: 'SpeciesVariant', id: 1 },
       parent: SPECIES,
       variables: {},
     });

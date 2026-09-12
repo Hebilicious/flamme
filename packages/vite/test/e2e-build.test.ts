@@ -1,55 +1,13 @@
-import { readdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-
-import vue from '@vitejs/plugin-vue';
 import { loadConfig, generate } from '@houdini-vue/core';
-import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
 
-import { houdiniVue } from '../src/index.js';
-
+import { buildProject, countOccurrences, hashOf, readBundle } from './helpers/build.js';
 import {
   FIXTURE_CONFIG,
   FIXTURE_SCHEMA,
   createTempProject,
   type TempProject,
 } from './helpers/fixtures.js';
-
-/** The directory of the workspace's `vue` package, for the fixture's alias. */
-function vueDirectory(): string {
-  const entry = createRequire(import.meta.url).resolve('vue');
-  return dirname(entry).endsWith('dist') ? dirname(dirname(entry)) : dirname(entry);
-}
-
-/** Reads the single JS chunk a fixture build produced. */
-async function readBundle(project: TempProject): Promise<string> {
-  const assets = await readdir(join(project.dir, 'dist/assets')).catch(() => [] as string[]);
-  const files = await readdir(join(project.dir, 'dist')).catch(() => [] as string[]);
-  const candidates = [
-    ...files.filter((file) => file.endsWith('.js')).map((file) => join(project.dir, 'dist', file)),
-    ...assets.filter((file) => file.endsWith('.js')).map((file) => join(project.dir, 'dist/assets', file)),
-  ];
-  const first = candidates[0];
-  if (first === undefined) {
-    throw new Error('the fixture build produced no JS chunk');
-  }
-  return project.read(first.slice(project.dir.length + 1));
-}
-
-/** How often `needle` occurs in `haystack`. */
-function countOccurrences(haystack: string, needle: string): number {
-  return haystack.split(needle).length - 1;
-}
-
-/** The hash of a generated artifact, read from disk. */
-function hashOf(artifact: string): string {
-  const match = /"hash": "(?<hash>[0-9a-f]+)"/.exec(artifact);
-  if (match?.groups?.['hash'] === undefined) {
-    throw new Error('the artifact has no hash');
-  }
-  return match.groups['hash'];
-}
 
 /** One app that exercises the `.gql`, `graphql()` and `<gql>` surfaces at once. */
 async function buildFixtureProject(): Promise<TempProject> {
@@ -96,18 +54,7 @@ async function buildFixtureProject(): Promise<TempProject> {
     },
   ]);
 
-  await build({
-    root: project.dir,
-    configFile: false,
-    logLevel: 'silent',
-    plugins: [houdiniVue({ config: { schema: './schema.graphql' } }), vue()],
-    resolve: { alias: { vue: vueDirectory() } },
-    build: {
-      outDir: 'dist',
-      minify: false,
-      rollupOptions: { input: join(project.dir, 'src/main.ts') },
-    },
-  });
+  await buildProject(project);
 
   return project;
 }

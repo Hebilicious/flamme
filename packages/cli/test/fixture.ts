@@ -5,7 +5,16 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,10 +80,17 @@ export interface CliFixture {
   write(relativePath: string, contents: string): Promise<void>;
   /** Reads one project-relative file as UTF-8 text. */
   read(relativePath: string): Promise<string>;
-  /** True when the project-relative path exists. */
+  /**
+   * True when the project-relative path exists, file **or** directory. This is
+   * a real filesystem check (`stat`), not a `readFile` probe: a directory that
+   * should not be there must still be reported as existing, otherwise a
+   * `check` that wrongly wrote a tree would look like it wrote nothing.
+   */
   exists(relativePath: string): Promise<boolean>;
   /** Every file below `relativeDirectory`, as sorted project-relative posix paths. */
   tree(relativeDirectory?: string): Promise<string[]>;
+  /** Every file below `relativeDirectory` with its exact bytes. */
+  snapshot(relativeDirectory?: string): Promise<Record<string, string>>;
   /** Makes `@houdini-vue/core` resolvable inside the fixture, as a real install would. */
   linkCore(): Promise<void>;
   /** Forgets the output recorded so far. */
@@ -131,13 +147,20 @@ export async function createFixture(overrides: FixtureOverrides = {}): Promise<C
     read: (relativePath) => readFile(join(root, relativePath), 'utf8'),
     exists: async (relativePath) => {
       try {
-        await readFile(join(root, relativePath));
+        await stat(join(root, relativePath));
         return true;
       } catch {
         return false;
       }
     },
     tree: (relativeDirectory = '') => walk(root, relativeDirectory),
+    snapshot: async (relativeDirectory = '') => {
+      const paths = await walk(root, relativeDirectory);
+      const contents = await Promise.all(
+        paths.map(async (file) => [file, await readFile(join(root, file), 'utf8')] as const),
+      );
+      return Object.fromEntries(contents);
+    },
     linkCore: async () => {
       await mkdir(join(root, 'node_modules/@houdini-vue'), { recursive: true });
       await symlink(CORE_ROOT, join(root, 'node_modules/@houdini-vue/core'), 'dir');

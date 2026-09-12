@@ -76,6 +76,11 @@ export class InMemoryStorage {
 
   /** Merges an optimistic layer into the layer below and splices it out (LIFO, §6.2). */
   resolveLayer(layer: CacheLayer): void {
+    if (this.isDetached(layer)) {
+      // the layer was dropped by a `reset()`/`dispose()` while a mutation was in flight: there is
+      // nothing left to merge, and a late resolve is not caller error (C6)
+      return;
+    }
     const index = this.#topmostIndex(layer, 'resolve');
     const below = this.layers[index - 1];
     if (below === undefined) {
@@ -115,9 +120,23 @@ export class InMemoryStorage {
 
   /** Drops a layer without merging it (a rollback), refusing anything but the topmost layer. */
   removeLayer(layer: CacheLayer): void {
+    if (this.isDetached(layer)) {
+      // a rollback of a layer a `reset()` already dropped is a no-op, not a raw Error (C6)
+      return;
+    }
     const index = this.#topmostIndex(layer, 'roll back');
     this.#operations.delete(layer.id);
     this.layers.splice(index, 1);
+    this.#prune(layer);
+  }
+
+  /**
+   * `true` when `layer` is no longer part of the stack (a `reset()`/`dispose()` dropped it while a
+   * mutation still held the handle). Writes through a detached layer land in the base layer instead
+   * of vanishing, so a late mutation response is not silently lost (C6).
+   */
+  isDetached(layer: CacheLayer): boolean {
+    return !this.layers.includes(layer);
   }
 
   /** Resolves one field across the stack, checking both tables layer by layer. */
@@ -189,9 +208,10 @@ export class InMemoryStorage {
 
   /** Writes a scalar or an inlined embedded value into `layer`. */
   set(recordId: RecordId, field: string, value: unknown, layer: CacheLayer): void {
+    const target = this.#writeTarget(layer);
     // a field has exactly one value per layer: writing it inline drops any link the same layer held
-    layer.links.get(recordId)?.delete(field);
-    ensureRecord(layer.fields, recordId).set(field, value);
+    target.links.get(recordId)?.delete(field);
+    ensureRecord(target.fields, recordId).set(field, value);
     this.#known.add(recordId);
   }
 
@@ -205,17 +225,19 @@ export class InMemoryStorage {
     // the array is copied so the caller's array is never aliased into the cache (which would make a
     // later in-place edit invisible to the copy-on-write rules of §6.5)
     const stored: string | string[] | null = typeof target === 'string' || target === null ? target : [...target];
+    const destination = this.#writeTarget(layer);
     // a field has exactly one value per layer: writing it as a link drops any inline value
-    layer.fields.get(recordId)?.delete(field);
-    ensureRecord(layer.links, recordId).set(field, stored);
+    destination.fields.get(recordId)?.delete(field);
+    ensureRecord(destination.links, recordId).set(field, stored);
     this.#known.add(recordId);
   }
 
   /** Deletes a record in `layer`: its own writes go away and every lower layer is shadowed. */
   deleteRecord(recordId: RecordId, layer: CacheLayer): void {
-    layer.fields.delete(recordId);
-    layer.links.delete(recordId);
-    layer.deleted.add(recordId);
+    const target = this.#writeTarget(layer);
+    target.fields.delete(recordId);
+    target.links.delete(recordId);
+    target.deleted.add(recordId);
     this.#known.add(recordId);
   }
 
@@ -241,11 +263,18 @@ export class InMemoryStorage {
     this.#known.delete(recordId);
   }
 
-  /** Flattens both tables into plain, sorted, JSON-safe objects (§6.10). */
+  /**
+   * Flattens both tables into plain, sorted, JSON-safe objects (§6.10).
+   *
+   * The two flattened views are built **once** and then walked: rebuilding them per record made this
+   * O(n²) and the SSR surface unusable at a few thousand records (C4).
+   */
   serialize(top?: CacheLayer): StorageSnapshot {
+    const flattened = this.#flattenBoth(top);
+
     const records: Record<RecordId, Record<string, unknown>> = {};
-    for (const recordId of sortedKeys(this.records(top))) {
-      const fields = this.records(top).get(recordId) ?? {};
+    for (const recordId of sortedKeys(flattened.fields)) {
+      const fields = flattened.fields.get(recordId) ?? {};
       const sorted: Record<string, unknown> = {};
       for (const field of Object.keys(fields).toSorted()) {
         sorted[field] = fields[field];
@@ -254,8 +283,8 @@ export class InMemoryStorage {
     }
 
     const links: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
-    for (const recordId of sortedKeys(this.links(top))) {
-      const fields = this.links(top).get(recordId) ?? {};
+    for (const recordId of sortedKeys(flattened.links)) {
+      const fields = flattened.links.get(recordId) ?? {};
       const sorted: Record<string, string | readonly string[] | null> = {};
       for (const field of Object.keys(fields).toSorted()) {
         sorted[field] = fields[field] ?? null;
@@ -384,6 +413,28 @@ export class InMemoryStorage {
       );
     }
     return index;
+  }
+
+  /** Where a write lands: the layer itself, or the base layer when it was detached by a reset. */
+  #writeTarget(layer: CacheLayer): CacheLayer {
+    return this.isDetached(layer) ? this.baseLayer() : layer;
+  }
+
+  /**
+   * Forgets the records a dropped layer introduced: `#known` is the GC's candidate universe, so a
+   * record that no remaining layer holds must not inflate `recordCount` or the eviction order (C5).
+   */
+  #prune(layer: CacheLayer): void {
+    const touched = new Set<RecordId>([
+      ...layer.fields.keys(),
+      ...layer.links.keys(),
+      ...layer.deleted,
+    ]);
+    for (const recordId of touched) {
+      if (!this.hasRecord(recordId)) {
+        this.#known.delete(recordId);
+      }
+    }
   }
 }
 

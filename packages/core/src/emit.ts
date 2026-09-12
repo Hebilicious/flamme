@@ -668,6 +668,10 @@ function keyRefs(document: IrDocument): readonly string[] {
  * `branchType` renders the selection as one branch of the §9.2 abstract union: the
  * `__typename` discriminant is the literal branch name, and it is emitted even in
  * the masked modes (it is what makes the union discriminable).
+ *
+ * `addressable` is `false` once the selection sits inside an embedded composite
+ * (§4.5.1): such an object is stored inline and has no record id, so no ` $fragments`
+ * reference can be produced for it and none may be promised (K1/K1b).
  */
 function renderType(
   selection: SubscriptionSelection,
@@ -679,20 +683,26 @@ function renderType(
   frameObject = false,
   topLevel = false,
   branchType?: string,
+  addressable = true,
 ): string {
   const abstract = Object.keys(selection.abstractFields ?? {});
   if (branchType === undefined && abstract.length > 0) {
-    return renderAbstractUnion(selection, typeName, mode, context, depth, root, frameObject, topLevel);
+    return renderAbstractUnion(
+      selection,
+      typeName,
+      mode,
+      context,
+      depth,
+      root,
+      frameObject,
+      topLevel,
+      addressable,
+    );
   }
   const lines: string[] = [];
   if (branchType !== undefined) {
     lines.push(`${tab(depth + 1)}readonly __typename: ${JSON.stringify(branchType)};`);
   }
-  // A frame carries `FragmentRef`s when it has at least one leaf placeholder to
-  // show; a frame whose only content is spreads hands out `LoadingType` instead.
-  const hasLoadingValueLeaf = Object.values(selection.fields ?? {}).some(
-    (field) => field.visible === true && field.loading !== undefined && field.selection === undefined,
-  );
   for (const [name, field] of Object.entries(selection.fields ?? {})) {
     // Only the compiler-injected `__typename` is meta: a user field aliased *to*
     // `__typename` is a normal selected field and renders in every mode (A15).
@@ -710,8 +720,8 @@ function renderType(
       mode,
       context,
       depth + 1,
-      hasLoadingValueLeaf,
       topLevel && context.document.kind !== 'fragment',
+      addressable,
     );
     if (rendered !== undefined) {
       lines.push(rendered);
@@ -732,21 +742,24 @@ function renderType(
       mode,
       context,
       depth + 1,
-      hasLoadingValueLeaf,
       topLevel && context.document.kind !== 'fragment',
+      addressable,
     );
         if (rendered !== undefined) {
           lines.push(rendered);
         }
       }
     }
-  } else {
+  } else if (addressable) {
+    // A spread on an inlined composite has no record to reference, so it is not promised here; an
+    // unmasked read still inlines its fields (above), which is how such a spread stays readable.
     const refs = collectRefs(selection, typeName, context);
     if (refs.length > 0) {
-      const value = mode === 'frame' && !hasLoadingValueLeaf ? 'LoadingType' : 'FragmentRef';
+      // §7.1/§8.7: a frame keeps its `FragmentRef`s, so a frame is assignable to a child's `$key`
+      // prop; only the child's own read of the not-yet-loaded record is what reports pending (K1c).
       lines.push(`${tab(depth + 1)}readonly " $fragments": {`);
       for (const ref of refs) {
-        lines.push(`${tab(depth + 2)}${ref}: ${value};`);
+        lines.push(`${tab(depth + 2)}${ref}: FragmentRef;`);
       }
       lines.push(`${tab(depth + 1)}};`);
     }
@@ -809,6 +822,7 @@ function renderAbstractUnion(
   root: boolean,
   frameObject: boolean,
   topLevel: boolean,
+  addressable = true,
 ): string {
   const branches = selection.abstractFields ?? {};
   const parts: string[] = [];
@@ -818,13 +832,26 @@ function renderAbstractUnion(
     }
     const merged = mergeRenderSelection(branch, selection);
     for (const concrete of concreteConditions(condition, context)) {
+      // each concrete branch decides its own addressability: an interface may mix keyed and
+      // key-less implementations, and only the keyed ones can carry a fragment reference
       parts.push(
-        renderType(merged, concrete, mode, context, depth, root, frameObject, topLevel, concrete),
+        renderType(
+          merged,
+          concrete,
+          mode,
+          context,
+          depth,
+          root,
+          frameObject,
+          topLevel,
+          concrete,
+          addressable && !context.schema.isEmbedded(concrete),
+        ),
       );
     }
   }
   const other: SubscriptionSelection = branches['%other'] ?? { fields: selection.fields ?? {} };
-  parts.push(renderType(other, typeName, mode, context, depth, root, frameObject, topLevel, '%other'));
+  parts.push(renderType(other, typeName, mode, context, depth, root, frameObject, topLevel, '%other', addressable));
   return parts.join(' | ');
 }
 
@@ -896,8 +923,8 @@ function renderField(
   mode: Mode,
   context: TypeContext,
   depth: number,
-  frameHasValueLeaf: boolean,
   rootField = false,
+  addressable = true,
 ): string | undefined {
   const visible = field.visible === true || name === '__typename';
   if (mode !== 'unmasked' && !visible && field.selection === undefined) {
@@ -912,7 +939,7 @@ function renderField(
   const optional = (field.directives ?? []).some(
     (directive) => directive.name === 'include' || directive.name === 'skip',
   );
-  const body = renderFieldType(field, mode, context, depth, frameHasValueLeaf, rootField);
+  const body = renderFieldType(field, mode, context, depth, rootField, addressable);
   // A masked selection keeps an invisible field only when it carries at least one
   // rendered descendant (the injected `pageInfo` around user-selected leaves).
   if (mode !== 'unmasked' && !visible && body === EMPTY_OBJECT) {
@@ -942,18 +969,19 @@ function renderFieldType(
   mode: Mode,
   context: TypeContext,
   depth: number,
-  frameHasValueLeaf: boolean,
   rootField: boolean,
+  addressable: boolean,
 ): string {
   const type = safeParseType(field.modifiers);
   const base = (named: string): string => {
     if (field.selection !== undefined && context.schema.possibleTypes[named] !== undefined) {
       const nestedMode = mode === 'data' && field.loading !== undefined ? 'data' : mode;
+      // A composite that is itself under a loading state is a frame object: that includes the
+      // elements of an `@loading(count: n)` list, which are frames at runtime but were typed as
+      // loaded objects (K1d).
       const frameObject =
-        mode === 'frame' &&
-        field.visible === true &&
-        field.loading?.kind === 'continue' &&
-        field.loading.list === undefined;
+        mode === 'frame' && field.visible === true && field.loading?.kind === 'continue';
+      const childAddressable = addressable && !context.schema.isEmbedded(named);
       const branches = field.abstractFields ?? {};
       if (field.abstract === true && Object.keys(branches).length > 0) {
         return renderAbstractUnion(
@@ -965,9 +993,21 @@ function renderFieldType(
           rootField,
           frameObject,
           false,
+          addressable,
         );
       }
-      return renderType(field.selection, named, nestedMode, context, depth, rootField, frameObject);
+      return renderType(
+        field.selection,
+        named,
+        nestedMode,
+        context,
+        depth,
+        rootField,
+        frameObject,
+        false,
+        undefined,
+        childAddressable,
+      );
     }
     const leaf = leafTsType(named, context);
     if (mode === 'data' && field.loading !== undefined && field.selection === undefined) {
@@ -975,7 +1015,6 @@ function renderFieldType(
     }
     return leaf;
   };
-  void frameHasValueLeaf;
   // The frame branch of a document's own root field is the frame itself and drops
   // nullability; every nested frame keeps `| null` because it can be absent.
   const keepNullable = !(mode === 'frame' && rootField && context.document.kind !== 'fragment');

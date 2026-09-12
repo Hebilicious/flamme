@@ -11,14 +11,10 @@ import { runCheck } from './commands/check.js';
 import { runGenerate } from './commands/generate.js';
 import { runInit } from './commands/init.js';
 import { formatCliDiagnostics } from './diagnostics-output.js';
+import { errorText } from './errors.js';
 import { EXIT_CODES, type ExitCode } from './exit-codes.js';
 import { resolveIo, type CliIo, type ResolvedIo } from './io.js';
 import { cliVersion } from './version.js';
-
-/** The message of a thrown value, without claiming it is an `Error`. */
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** Optional behaviour of a run; currently only the `--watch` abort seam. */
 export interface RunOptions {

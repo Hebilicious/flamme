@@ -10,7 +10,7 @@
 import type { FieldSpec, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
-import { asRecord, evaluateKey, recordIdFor } from './keys.js';
+import { asRecord, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
 import type { ResolvedField } from './storage.js';
 
 /** Per-write mutable state: the layer to write into, the merge directions and the touched sets. */
@@ -203,14 +203,25 @@ function connectionNodeIds(
   connection: Readonly<Record<string, unknown>>,
   connectionId: RecordId,
 ): RecordId[] {
-  const edges = connection['edges'];
+  // the payload is keyed by response key while the spec keeps the field name, so `myEdges: edges`
+  // has to be located by name and indexed by its response key (C3)
+  const edgesName = responseKeyFor(spec.selection, 'edges');
+  if (edgesName === undefined) {
+    return [];
+  }
+  const edges = connection[edgesName];
   if (!Array.isArray(edges)) {
     return [];
   }
-  const nodeSpec = spec.selection?.fields?.['edges']?.selection?.fields?.['node'];
+  const edgesField = spec.selection?.fields?.[edgesName];
+  const nodeName = responseKeyFor(edgesField?.selection, 'node');
+  if (nodeName === undefined) {
+    return [];
+  }
+  const nodeSpec = edgesField?.selection?.fields?.[nodeName];
   const ids: RecordId[] = [];
   for (const edge of edges) {
-    const node = asRecord(asRecord(edge)?.['node']);
+    const node = asRecord(asRecord(edge)?.[nodeName]);
     if (node === null) {
       continue;
     }

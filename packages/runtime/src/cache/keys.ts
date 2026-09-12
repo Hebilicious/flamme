@@ -6,7 +6,7 @@
  * same string comes out, which is what lets a compiler-emitted `keyRaw` collide with a page key
  * built at runtime.
  */
-import type { GraphQLValue, Variables } from '../artifact.js';
+import type { GraphQLValue, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheConfig } from '../cache.js';
 import { MissingRecordError } from '../errors.js';
 
@@ -175,6 +175,33 @@ export function recordIdFor(config: CacheConfig, type: string, data: unknown): s
     return `${type}:${computeID(config, type, data)}`;
   }
   return null;
+}
+
+/** The field name a `keyRaw` starts with: its arguments and any `::paginated` suffix removed. */
+export function fieldNameOf(keyRaw: string): string {
+  const open = keyRaw.indexOf('(');
+  const base = open < 0 ? keyRaw : keyRaw.slice(0, open);
+  const marker = base.indexOf('::');
+  return marker < 0 ? base : base.slice(0, marker);
+}
+
+/**
+ * The response key a selection carries a schema field under (`myEdges: edges` → `myEdges`).
+ *
+ * `keyRaw` holds the field name (§3.2), so looking a field up by name finds its entry however the
+ * response key was aliased; the returned key is what indexes a read result or a payload object, and
+ * is what `read`/`write` must use instead of the schema name (C3).
+ */
+export function responseKeyFor(
+  selection: SubscriptionSelection | undefined,
+  fieldName: string,
+): string | undefined {
+  for (const [name, spec] of Object.entries(selection?.fields ?? {})) {
+    if (fieldNameOf(spec.keyRaw) === fieldName) {
+      return name;
+    }
+  }
+  return undefined;
 }
 
 /** `true` when `value` is a non-null, non-array object usable as a record payload. */

@@ -285,7 +285,10 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const alias = await compile({ 'src/R.gql': 'query R { favorites { __typename: name } }' });
     const favorites = fieldOf(artifactOf(alias, 'R').selection, 'favorites');
     const element = favorites.selection;
-    expect(element?.fields?.['__typename']).toMatchObject({ keyRaw: '__typename', visible: true });
+    // the user field aliased *to* `__typename` is a normal, visible field; `keyRaw` stays the
+    // schema field name (`name`), so its cache slot never collides with the injected `__typename`
+    // and an aliased write updates the unaliased reader (C7, §3.2)
+    expect(element?.fields?.['__typename']).toMatchObject({ keyRaw: 'name', visible: true });
     const aliasSource = emitArtifact(artifactOf(alias, 'R'), alias.schema, alias.config);
     expect(aliasSource).toContain('"visible": true');
     const aliasResult = aliasSource.slice(

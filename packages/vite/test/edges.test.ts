@@ -215,7 +215,7 @@ describe('codegen failure edges', () => {
     }
   });
 
-  it('reports the same failure from configureServer', async () => {
+  it('diagnoses the same failure from configureServer without killing the dev server', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
@@ -223,11 +223,17 @@ describe('codegen failure edges', () => {
     ]);
     try {
       const state = await stateFor(project.dir, { config: { schema: './schema.graphql' } }, 'serve');
-      const { server } = fakeServer();
+      const { server, sent } = fakeServer();
+      const ctx = context();
 
-      await expect(runConfigureServer(state, server, context())).rejects.toThrow(
-        /houdini-vue codegen failed/,
-      );
+      // A broken project must not throw the dev server away: the diagnostics go
+      // through the logger and the error overlay, and the server keeps running
+      // so the next edit recovers (review C4).
+      await expect(runConfigureServer(state, server, ctx)).resolves.toBeUndefined();
+      expect(ctx.warnings.join('\n')).toContain('houdini-vue codegen failed');
+      expect(ctx.warnings.join('\n')).toContain('HV1007');
+      expect(sent[0]).toMatchObject({ type: 'error' });
+      expect(state.runner).toBeDefined();
     } finally {
       await project.cleanup();
     }
@@ -426,7 +432,7 @@ describe('virtual module edges', () => {
     }
   });
 
-  it('returns an empty module for a block with no document and no artifact', async () => {
+  it('returns an empty module for an unnamed block and fails loudly for an uncompiled one', async () => {
     const project = await createTempProject([
       ...BASE_FILES,
       { path: 'src/Empty.vue', content: '<script setup>const a = 1</script>\n' },
@@ -456,7 +462,11 @@ describe('virtual module edges', () => {
           },
         ],
       });
-      expect(await runLoad(state, context(), blockVirtualId(named, 0))).toBe('export default null');
+      // F3: a named block with no artifact must not be served as `null` (a green
+      // build shipping an uncompiled document); it is a seam error instead.
+      await expect(runLoad(state, context(), blockVirtualId(named, 0))).rejects.toThrow(
+        /has no compiled artifact/,
+      );
     } finally {
       await project.cleanup();
     }

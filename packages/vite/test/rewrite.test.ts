@@ -44,7 +44,7 @@ describe('rewriteFile: .ts tagged template', () => {
     '',
   ].join('\n');
 
-  it('replaces the tag with the artifact import and shifts the map', () => {
+  it('replaces the tag with the artifact import and keeps every line number', () => {
     const result = rewriteFile(source, {
       filename: '/app/src/main.ts',
       relativePath: 'src/main.ts',
@@ -52,10 +52,11 @@ describe('rewriteFile: .ts tagged template', () => {
     });
 
     expect(result.changed).toBe(true);
+    // The appended imports share the first line on purpose: an inserted line
+    // would shift every mapped position after it (review C3).
     expect(result.code).toBe(
       [
-        "import Info from '$houdini-vue/artifacts/Info'",
-        "import { graphql } from '$houdini-vue'",
+        "import Info from '$houdini-vue/artifacts/Info';import { graphql } from '$houdini-vue'",
         '',
         'const query = Info',
         '',
@@ -70,8 +71,9 @@ describe('rewriteFile: .ts tagged template', () => {
     if (result.map === undefined) {
       throw new Error('expected a sourcemap');
     }
-    // `const after` was line 7 and is line 6 after the rewrite.
-    expect(trace(result.map, 6, 0)).toMatchObject({ line: 7, column: 0 });
+    // `const after` is original line 7; the two tag lines that disappeared move
+    // it up to generated line 5, and the map says exactly that.
+    expect(trace(result.map, 5, 0)).toMatchObject({ line: 7, column: 0 });
   });
 
   it('reuses an existing binding from the barrel instead of re-importing', () => {

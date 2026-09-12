@@ -8,10 +8,12 @@
  * rewriting it would destroy the user's comments and formatting.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ConfigError } from '@houdini-vue/core';
+
+import { errorText } from '../errors.js';
 
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
@@ -235,6 +237,20 @@ export function diffLines(change: InitChange): readonly string[] {
   return lines;
 }
 
+/** Reverts one already-applied change; `false` when the file could not be restored. */
+async function revertChange(root: string, change: InitChange): Promise<boolean> {
+  try {
+    if (change.kind === 'create') {
+      await rm(join(root, change.path), { force: true });
+    } else {
+      await writeFile(join(root, change.path), change.before, 'utf8');
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs `houdini-vue init` and returns its exit code. */
 export async function runInit(context: InitContext): Promise<ExitCode> {
   const root = context.io.cwd;
@@ -255,9 +271,37 @@ export async function runInit(context: InitContext): Promise<ExitCode> {
     return EXIT_CODES.success;
   }
 
-  await Promise.all(
-    changes.map((change) => writeFile(join(root, change.path), change.after, 'utf8')),
+  // All-or-nothing: write every planned file, and if any of them fails restore
+  // the ones that succeeded, so `init` never leaves a half-initialized project
+  // behind (A4). The failure is a single one-line config error, not an internal
+  // error with a stack. Each write is captured instead of rejected so the
+  // outcome of every target is known before anything is reverted.
+  const attempts = await Promise.all(
+    changes.map(async (change) => {
+      try {
+        await writeFile(join(root, change.path), change.after, 'utf8');
+        return { change, ok: true as const, error: undefined };
+      } catch (error) {
+        return { change, ok: false as const, error };
+      }
+    }),
   );
+  const failed = attempts.find((attempt) => !attempt.ok);
+  if (failed !== undefined) {
+    const applied = attempts.filter((attempt) => attempt.ok).map((attempt) => attempt.change);
+    const reverted = await Promise.all(applied.map((change) => revertChange(root, change)));
+    let suffix = 'a partial write could not be restored';
+    if (applied.length === 0) {
+      suffix = 'nothing was written';
+    } else if (reverted.every(Boolean)) {
+      suffix = 'the files this run changed were restored';
+    }
+    throw new ConfigError(
+      'HV2001',
+      `cannot write "${failed.change.path}": ${errorText(failed.error)} (${suffix})`,
+    );
+  }
+
   for (const change of changes) {
     const verb = change.kind === 'create' ? 'created' : 'updated';
     context.io.stdout(`houdini-vue: ${verb} ${change.path}`);

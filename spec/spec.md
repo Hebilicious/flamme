@@ -3093,8 +3093,9 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    does not refetch and re-render the server HTML.
 6. Optimistic layers are dropped at serialize time (only the resolved base layer is written); an in-flight
    mutation is not part of the payload.
-7. A version mismatch (`snapshot.v !== 1`, or a `compiler` major change) is ignored with a dev warning
-   (`SnapshotVersionMismatchError`, HV4005) rather than throwing, and the cache starts empty.
+7. A version mismatch (`snapshot.v !== 1`, or a `compiler` major change) is **rejected with a typed
+   `SnapshotVersionMismatchError` (HV4005)**, and the cache is left untouched: nothing from the
+   snapshot is applied, rather than the mismatch being ignored with a warning.
 8. **The payload is JSON with data-only values, and the transport is
    `<script type="application/json" id="__HOUDINI_VUE__">` read with `JSON.parse`.** There is no `devalue`
    on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The

@@ -333,8 +333,15 @@ describe('virtual modules', () => {
       const { state, ctx } = await prepare(project);
 
       const request = `${join(project.dir, 'src/App.vue')}?vue&type=gql&index=0`;
+      // plugin-vue's own request carries `&lang.gql`, which selects the global
+      // custom-block index; ours (below) has no `lang` and the per-type index.
       const resolved = runResolveId(state, `${request}&lang.gql`);
-      expect(resolved).toBe(`${BLOCK_VIRTUAL_PREFIX}${join(project.dir, 'src/App.vue')}&index=0`);
+      expect(resolved).toBe(
+        `${BLOCK_VIRTUAL_PREFIX}${join(project.dir, 'src/App.vue')}&index=0&global`,
+      );
+      expect(runResolveId(state, request)).toBe(
+        `${BLOCK_VIRTUAL_PREFIX}${join(project.dir, 'src/App.vue')}&index=0`,
+      );
 
       expect(await runLoad(state, ctx, resolved ?? '')).toBe(
         "export { default } from '$houdini-vue/artifacts/Info'",
