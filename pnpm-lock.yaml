@@ -87,12 +87,29 @@ importers:
       '@houdini-vue/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.2
+        version: 22.20.2
 
   packages/core:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.8
+        version: 7.29.8
+      '@houdini-vue/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@vue/compiler-sfc':
+        specifier: 3.5.42
+        version: 3.5.42
       graphql:
         specifier: 16.14.2
         version: 16.14.2
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.2
+        version: 22.20.2
 
   packages/router:
     dependencies:
@@ -100,11 +117,7 @@ importers:
         specifier: workspace:*
         version: link:../runtime
 
-  packages/runtime:
-    dependencies:
-      '@houdini-vue/core':
-        specifier: workspace:*
-        version: link:../core
+  packages/runtime: {}
 
   packages/vite:
     dependencies:
@@ -112,6 +125,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@types/node':
+        specifier: 22.20.2
+        version: 22.20.2
       vite:
         specifier: 8.3.0
         version: 8.3.0(@types/node@22.20.2)
