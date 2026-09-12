@@ -62,6 +62,62 @@ export const validated: boolean = isSpriteInfoKey(loaded)
 export const badNull: SpriteInfo$key = null
 // @ts-expect-error a marker for another fragment only is not this fragment's \`$key\`
 export const badOther: SpriteInfo$key = { ' $fragments': { FavoritePreview: { parent: 'Species:1', variables: {} } } }
+
+/* --- @defer / @stream (§7.13) --- */
+import {
+  hasChain,
+  hasFlavor,
+  hasPreview,
+  isChainReady,
+  isFlavorReady,
+  isPreviewReady,
+} from './artifacts/Deferred'
+import type { Deferred$result, Deferred$unmasked } from './artifacts/Deferred'
+import type { QueryResult } from '@flamme/runtime'
+
+type DeferredSpecies = NonNullable<Deferred$unmasked['species']>
+declare const deferredSpecies: DeferredSpecies
+declare const deferredResult: QueryResult<Deferred$result>
+
+// @ts-expect-error the deferred inline fragment's field is optional until its patch lands
+export const badFlavor: string = deferredSpecies.flavor_text
+/** The readiness predicate narrows the optional field back to a present one. */
+export function readFlavor(value: DeferredSpecies): number {
+  return hasFlavor(value) ? value.flavor_text.length : 0
+}
+/** The masked deferred spread's fields are optional in the unmasked view too. */
+export function readPreview(value: DeferredSpecies): string {
+  return hasPreview(value) ? (value.name ?? '') : ''
+}
+/** A streamed list is present from the first payload, so its own type is not optional. */
+export const chainLength: number = deferredSpecies.evolution_chain.length
+export function readChain(value: DeferredSpecies): number {
+  return hasChain(value) ? value.evolution_chain.length : 0
+}
+/** The result predicates answer from the label alone. */
+export const previewReady: boolean = isPreviewReady(deferredResult)
+export const flavorReady: boolean = isFlavorReady(deferredResult)
+export const chainReady: boolean = isChainReady(deferredResult)
+`;
+
+/**
+ * The `@defer`/`@stream` fixture (§7.13): a masked deferred spread, a deferred inline fragment
+ * without a type condition (so the object stays a plain shape and the d.ts check below is exact),
+ * and a streamed list.
+ */
+const DEFERRED_QUERY = `query Deferred($id: Int! = 1) {
+	species(id: $id) {
+		id
+		name
+		...SpeciesPreview @defer(label: "preview")
+		... @defer(label: "flavor") {
+			flavor_text
+		}
+		evolution_chain @stream(initialCount: 1, label: "chain") {
+			id
+		}
+	}
+}
 `;
 
 const UPDATE = process.env['UPDATE_GOLDENS'] === '1' || process.argv.includes('--update');
@@ -93,6 +149,9 @@ describe('the generated tree', () => {
 
   beforeAll(async () => {
     project = await createPocProject();
+    // §7.13: one extra document, compiled with the PoC tree, so the frozen golden pins the
+    // `@defer`/`@stream` artifact metadata and the two predicates the generated module carries.
+    await writeFile(join(project.root, 'src/routes/deferred.gql'), DEFERRED_QUERY, 'utf8');
     schema = await loadSchema(project.config, {
       scalars: project.config.scalars,
       types: project.config.types,
@@ -125,6 +184,7 @@ describe('the generated tree', () => {
   it('lists exactly the generated tree of §4.7', () => {
     expect([...files.keys()].toSorted()).toEqual([
       'ambient.d.ts',
+      'artifacts/Deferred.ts',
       'artifacts/FavoritePreview.ts',
       'artifacts/Favorites.ts',
       'artifacts/Info.ts',

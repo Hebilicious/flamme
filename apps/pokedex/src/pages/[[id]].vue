@@ -7,9 +7,11 @@
 			flavor_text
 			favorite
 			...SpriteInfo
-			evolution_chain @loading(count: 3) {
-				id
-				...SpeciesPreview
+			... @defer(label: "evolutionChain") {
+				evolution_chain @loading(count: 3) {
+					id
+					...SpeciesPreview
+				}
 			}
 			moves(first: 1) @paginate(mode: SinglePage) {
 				edges @loading(count: 1) {
@@ -81,6 +83,7 @@ const id = computed(() => speciesIdOf(route.params['id']));
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
  */
+const query = usePageQuery();
 const {
   data,
   errors,
@@ -92,7 +95,7 @@ const {
   loadingPreviousPage,
   loadNextPage,
   loadPreviousPage,
-} = usePageQuery();
+} = query;
 
 const toggleFavoriteDocument = graphql(`
 	mutation ToggleFavorite($id: Int!) {
@@ -160,6 +163,7 @@ async function toggleFavorite(): Promise<void> {
       :species="species"
       :loading="loading"
       :favorite-pending="pending"
+      :result="query"
       @toggle="toggleFavorite"
     />
 

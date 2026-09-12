@@ -53,6 +53,8 @@ const EMPTY_RESULT = {
   source: null,
   variables: null,
   extensions: null,
+  hasNext: false,
+  deferred: {},
 };
 
 function notImplemented(member: string): never {

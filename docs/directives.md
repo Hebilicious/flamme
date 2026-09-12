@@ -1,3 +1,11 @@
+---
+title: "Directives"
+---
+
+---
+title: "Directives"
+---
+
 # Directives
 
 The compiler recognises three groups of directives:
@@ -141,7 +149,7 @@ query Favorites {
 
 ### `@mask_enable` and `@mask_disable`
 
-See [fragments.md](fragments.md) for the full masking model.
+See [fragments.md](/fragments) for the full masking model.
 
 - Masking is on by default. `defaultFragmentMasking: 'disable'` inverts the default for unmarked spreads.
 - A masked spread writes a ` $fragments` entry and its fields are `visible: false`, so a masked read
@@ -198,7 +206,7 @@ mutation AddFavorite($id: Int!) {
 - `@append` has no distinct compile-time branch. The position falls back to `defaultListPosition`, which
   is `'last'` by default, so `@append` matches the default behavior. Setting `defaultListPosition:
   'first'` makes `@append` behave like `@prepend`. This is a gap, not a documented equivalence; see
-  [limitations.md](limitations.md).
+  [limitations.md](/limitations).
 - The operation's target comes from `defaultListTarget`, which is always `'single'` in v1 because
   `@listTarget` is reserved.
 
@@ -461,7 +469,7 @@ type Species @key(fields: ["id"]) {
 - More than one `@key` on a type, or a `@key` naming a non-scalar field, is `FLM1015`.
 - On a document or definition it is rejected as reserved (`FLM1008`).
 - The compiler emits the merged result as `cacheKeys`; the runtime never reads the schema. See
-  [cache.md](cache.md).
+  [cache.md](/cache).
 
 ## Reserved directives
 
@@ -474,12 +482,12 @@ silently ignored.
 
 The reserved set is checked on field directives, fragment-spread directives and definition directives.
 `@key` is added to the definition-level check. It is exactly `RESERVED_DIRECTIVES` in
-`packages/core/src/validate.ts`; [limitations.md](limitations.md) records why each one is still
+`packages/core/src/validate.ts`; [limitations.md](/limitations) records why each one is still
 reserved.
 
 ## Related pages
 
-- [fragments.md](fragments.md) for masking and the ` $fragments` marker.
-- [cache.md](cache.md) for policies, lists and pagination at runtime.
-- [errors.md](errors.md) for every code in the table above.
-- [limitations.md](limitations.md) for the directives and behaviors that are declared but not wired.
+- [fragments.md](/fragments) for masking and the ` $fragments` marker.
+- [cache.md](/cache) for policies, lists and pagination at runtime.
+- [errors.md](/errors) for every code in the table above.
+- [limitations.md](/limitations) for the directives and behaviors that are declared but not wired.

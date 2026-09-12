@@ -87,6 +87,8 @@ export function useRouteQuery<TData>(
     fetching: query.fetching,
     partial: query.partial,
     stale: query.stale,
+    hasNext: query.hasNext,
+    deferred: query.deferred,
     source: query.source,
     variables: query.variables,
     connection: query.connection,

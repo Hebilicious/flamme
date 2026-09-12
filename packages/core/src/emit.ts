@@ -11,6 +11,7 @@
 import { Kind, parseType, type TypeNode } from 'graphql';
 
 import type {
+  DeferredSpec,
   FieldSpec,
   FragmentSpec,
   GraphQLValue,
@@ -236,6 +237,9 @@ function fragmentLit(spec: FragmentSpec): Lit {
       ),
     });
   }
+  if (spec.defer !== undefined) {
+    entries.push({ key: 'defer', value: deferredLit(spec.defer), sep: true });
+  }
   return obj(entries);
 }
 
@@ -303,6 +307,9 @@ function fieldLit(spec: FieldSpec): Lit {
           .map(([name, entry]) => ({ key: name, value: graphqlValueLit(entry) })),
       ),
     });
+  }
+  if (spec.defer !== undefined) {
+    entries.push({ key: 'defer', value: deferredLit(spec.defer), sep: true });
   }
   if (spec.pagination !== undefined) {
     const pagination = spec.pagination;
@@ -455,7 +462,17 @@ export function emitArtifact(
     !isFragment && document.kind === 'mutation'
       ? `export type ${name}$optimistic = ${renderType(document.selection, document.rootType, 'optimistic', typeContext, 0, false)};`
       : '';
-  blocks.push(keyBlock, dataBlock, resultBlock, inputBlock, unmaskedBlock, optimisticBlock, handleBlock);
+  const deferredBlock = emitDeferredHelpers(document, name, isFragment);
+  blocks.push(
+    keyBlock,
+    dataBlock,
+    resultBlock,
+    inputBlock,
+    unmaskedBlock,
+    optimisticBlock,
+    deferredBlock,
+    handleBlock,
+  );
 
   const body = blocks.filter((block) => block.length > 0).join('\n\n');
   const imports = emittedImports(body, config, schema.inputTypes);
@@ -501,8 +518,157 @@ export function emitArtifact(
   if (optimisticBlock.length > 0) {
     lines.push('', optimisticBlock);
   }
+  if (deferredBlock.length > 0) {
+    lines.push('', deferredBlock);
+  }
   lines.push('', `const document: ${name} = artifact as unknown as ${name}`, '', 'export default document');
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * The `@defer`/`@stream` helpers of one artifact (§7.13).
+ *
+ * Two predicates per target, modelled on graphql-codegen's `isFragmentReady`/`__meta__.deferredFields`
+ * pair: `is<Label>Ready(result)` is the result-status predicate (the label literal is checked by the
+ * compiler, so a typo cannot pass), and `has<Label>(value)` proves the fields are present on the
+ * object the target lives on, narrowing the optional view the generated types use to the loaded one. The second is only emitted when the document has a type that carries the fields
+ * (an inline fragment, or a spread in `$unmasked`); a masked spread keeps them out of every readable
+ * type, which is what masking means, and `is<Label>Ready` is the check there.
+ */
+function emitDeferredHelpers(document: IrDocument, name: string, isFragment: boolean): string {
+  const deferred = document.deferred ?? [];
+  if (deferred.length === 0) {
+    return '';
+  }
+  const baseType = isFragment ? `${name}$data` : `${name}$unmasked`;
+  const used = new Set<string>();
+  const blocks: string[] = [];
+  for (const spec of deferred) {
+    const helper = deferredHelperName(spec.label, used);
+    const target = deferredTarget(document, spec);
+    const pathType = pathObjectType(baseType, document.selection, target.objectPath);
+    const resultTypeName = isFragment ? `${name}$data` : `${name}$result`;
+    blocks.push(
+      [
+        '/**',
+        ` * \`true\` once the incremental data for \`@${spec.kind === 'list' ? 'stream' : 'defer'}(label: "${spec.label}")\` has been merged into`,
+        ...(spec.kind === 'list'
+          ? [
+              ' * this result. Until then the list holds the items the server already sent, and',
+              ' * `result.hasNext` says whether more of them are on the way.',
+            ]
+          : [
+              " * this result. Until then the target's fields are optional (or, for a masked spread, absent by",
+              ' * construction), and `result.hasNext` says whether more patches are still on the way.',
+            ]),
+        ' */',
+        `export function is${helper}Ready(result: QueryResult<${resultTypeName}>): boolean {`,
+        `\treturn result.deferred[${JSON.stringify(spec.label)}] === 'ready';`,
+        '}',
+      ].join('\n'),
+    );
+    if (target.keys.length === 0) {
+      continue;
+    }
+    const present = target.keys
+      .map((key) => `\treadonly ${quoteIfNeeded(key)}: NonNullable<${pathType}[${JSON.stringify(key)}]>;`)
+      .join('\n');
+    const checks = target.keys
+      .map((key) => `value[${JSON.stringify(key)}] !== undefined`)
+      .join(' && ');
+    blocks.push(
+      [
+        '/**',
+        ` * \`true\` when every key \`@${spec.kind === 'list' ? 'stream' : 'defer'}(label: "${spec.label}")\` delivers is present on the object`,
+        ` * at \`${target.objectPath.length === 0 ? '<root>' : target.objectPath.join('.')}\`. Accepts the incremental view (\`Incremental<T>\`, what a`,
+        ' * read produces before the patch) and narrows it to the loaded one. Use it on an unmasked read;',
+        ` * a masked spread keeps these fields out of the parent's own type, and \`is${helper}Ready\` is the`,
+        ' * predicate there.',
+        ' */',
+        `export function has${helper}(`,
+        `\tvalue: Incremental<${pathType}>,\n): value is ${pathType} & {\n${present}\n} {`,
+        `\treturn ${checks};`,
+        '}',
+      ].join('\n'),
+    );
+  }
+  return blocks.join('\n\n');
+}
+
+/** The object a target's fields live on and the response keys that arrive with its patch. */
+function deferredTarget(
+  document: IrDocument,
+  spec: DeferredSpec,
+): { readonly objectPath: readonly string[]; readonly keys: readonly string[] } {
+  if (spec.kind === 'list') {
+    const field = spec.path.at(-1);
+    return { objectPath: spec.path.slice(0, -1), keys: field === undefined ? [] : [field] };
+  }
+  const selection = selectionAtPath(document.selection, spec.path);
+  const keys: string[] = [];
+  for (const [key, field] of Object.entries(selection?.fields ?? {})) {
+    if (field.defer?.label === spec.label) {
+      keys.push(key);
+    }
+  }
+  return { objectPath: spec.path, keys };
+}
+
+/** The selection a response-key path resolves to, or `undefined` when it leaves the tree. */
+function selectionAtPath(
+  selection: SubscriptionSelection,
+  path: readonly string[],
+): SubscriptionSelection | undefined {
+  let current: SubscriptionSelection | undefined = selection;
+  for (const part of path) {
+    const field: FieldSpec | undefined = current?.fields?.[part];
+    if (field === undefined) {
+      return undefined;
+    }
+    current = field.selection;
+  }
+  return current;
+}
+
+/**
+ * The TypeScript type of the object at `path` inside `baseType`, stepping through
+ * `NonNullable<…['key']>` and `[number]` for list levels so the expression is valid for a target
+ * nested under a list (a deferred fragment inside `evolution_chain`, say).
+ */
+function pathObjectType(
+  baseType: string,
+  selection: SubscriptionSelection,
+  path: readonly string[],
+): string {
+  let expression = baseType;
+  let current: SubscriptionSelection | undefined = selection;
+  for (const part of path) {
+    const field: FieldSpec | undefined = current?.fields?.[part];
+    expression = `NonNullable<${expression}[${JSON.stringify(part)}]>`;
+    if (field !== undefined && field.modifiers.includes(']')) {
+      expression = `${expression}[number]`;
+    }
+    current = field?.selection;
+  }
+  return expression;
+}
+
+/** `evolutionChain` → `EvolutionChain`, `stream_moves` → `StreamMoves`, `0x` → `Defer0x`. */
+function deferredHelperName(label: string, used: Set<string>): string {
+  const pascal = label
+    .split(/[^A-Za-z0-9]+/)
+    .filter((part) => part.length > 0)
+    .map((part) => `${(part[0] ?? '').toUpperCase()}${part.slice(1)}`)
+    .join('');
+  const base = /^[A-Za-z]/.test(pascal) ? pascal : `Defer${pascal}`;
+  let candidate = base;
+  let suffix = 2;
+  while (used.has(candidate)) {
+    candidate = `${base}${suffix}`;
+    suffix += 1;
+  }
+  used.add(candidate);
+  return candidate;
 }
 
 /**
@@ -521,6 +687,12 @@ export function emittedImports(
   }
   if (body.includes('LoadingType')) {
     runtime.push('LoadingType');
+  }
+  if (/\bIncremental</.test(body)) {
+    runtime.push('Incremental');
+  }
+  if (/\bQueryResult</.test(body)) {
+    runtime.push('QueryResult');
   }
   const lines = [`import type { ${runtime.join(', ')} } from '@flamme/runtime'`];
   const enums = [...body.matchAll(/\b(\w+)\$options\b/g)].map((match) => match[1] ?? '');
@@ -604,6 +776,15 @@ function artifactLit(document: IrDocument): Lit {
     });
   }
   entries.push({ key: 'pluginData', value: obj([]), sep: true });
+  if (document.deferred !== undefined && document.deferred.length > 0) {
+    // §7.13: the recorded `@defer`/`@stream` targets, in source order. The directive itself is in
+    // `raw` too (the server applies it); this is what the runtime merges a patch against.
+    entries.push({
+      key: 'deferred',
+      sep: true,
+      value: arr(document.deferred.map(deferredLit)),
+    });
+  }
   if (document.enableLoadingState !== undefined) {
     entries.push({ key: 'enableLoadingState', value: str(document.enableLoadingState) });
   }
@@ -612,6 +793,18 @@ function artifactLit(document: IrDocument): Lit {
     entries.push({ key: 'partial', value: bool(document.partial ?? false) });
   }
   return obj(entries);
+}
+
+/** One recorded `@defer`/`@stream` target, as the artifact literal spells it (§7.13). */
+function deferredLit(spec: DeferredSpec): Lit {
+  return obj([
+    { key: 'label', value: str(spec.label) },
+    { key: 'kind', value: str(spec.kind) },
+    { key: 'path', value: arr(spec.path.map((part) => str(part))), sep: true },
+    ...(spec.fragment === undefined ? [] : [{ key: 'fragment', value: str(spec.fragment) }]),
+    ...(spec.initialCount === undefined ? [] : [{ key: 'initialCount', value: num(spec.initialCount) }]),
+    ...(spec.if === undefined ? [] : [{ key: 'if', value: graphqlValueLit(spec.if), sep: true }]),
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -976,6 +1169,10 @@ function renderField(
       directive.name === 'when' ||
       directive.name === 'when_not',
   );
+  // §7.13: a `@defer`/`@stream` field is absent from the initial payload and arrives in a patch, so
+  // it is optional in every type that can read it — the codegen `Incremental<T>` rule, spelled as a
+  // `?` at the use site. `has<Label>` proves it is there.
+  const deferred = field.defer?.kind === 'fragment';
   const body = renderFieldType(field, mode, context, depth, rootField, addressable);
   // A masked selection keeps an invisible field only when it carries at least one
   // rendered descendant (the injected `pageInfo` around user-selected leaves).
@@ -984,7 +1181,7 @@ function renderField(
   }
   const comment = keyComment(name, field, context);
   const prefix = comment === undefined ? '' : `${tab(depth)}${comment}\n`;
-  return `${prefix}${tab(depth)}readonly ${quoteIfNeeded(name)}${optional || mode === 'optimistic' ? '?' : ''}: ${body};`;
+  return `${prefix}${tab(depth)}readonly ${quoteIfNeeded(name)}${optional || deferred || mode === 'optimistic' ? '?' : ''}: ${body};`;
 }
 
 /** The doc comment the injected key field carries in `$data` (§3.5, `SpriteInfo$data`). */

@@ -22,6 +22,7 @@ import {
   cursorHandlers,
   marshalInputs,
   type Artifact,
+  type DeferredState,
   type ArtifactData,
   type ArtifactInput,
   type CachePolicy,
@@ -51,6 +52,10 @@ export interface QueryHandle<TData> {
   readonly partial: ComputedRef<boolean>;
   /** The data is present but known to be out of date. */
   readonly stale: ComputedRef<boolean>;
+  /** Incremental delivery: the transport still has `@defer`/`@stream` patches to deliver (§7.13). */
+  readonly hasNext: ComputedRef<boolean>;
+  /** Per-label delivery state of this document's `@defer`/`@stream` targets (§7.13). */
+  readonly deferred: ComputedRef<DeferredState>;
   /** Where the current data came from. */
   readonly source: ComputedRef<DataSource | null>;
   /** The variables the handle is currently using. */
@@ -290,6 +295,8 @@ export function useQuery<A extends Artifact<'query'>>(
     fetching: computed(() => result.value.fetching),
     partial: computed(() => result.value.partial),
     stale: computed(() => result.value.stale),
+    hasNext: computed(() => result.value.hasNext),
+    deferred: computed(() => result.value.deferred),
     source: computed(() => result.value.source),
     variables: variablesRef,
     connection,

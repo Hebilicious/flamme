@@ -182,6 +182,8 @@ class FakeDocumentStore<TData> {
       source: null,
       variables: options.variables ?? null,
       extensions: null,
+      hasNext: false,
+      deferred: {},
     };
     this.#cleaned = false;
   }
@@ -245,6 +247,8 @@ class FakeDocumentStore<TData> {
       source: cached.data === null ? null : 'cache',
       variables,
       extensions: null,
+      hasNext: false,
+      deferred: {},
     });
     this.#subscribeCache(variables);
 
@@ -282,6 +286,8 @@ class FakeDocumentStore<TData> {
         source: 'network',
         variables,
         extensions: null,
+        hasNext: false,
+        deferred: {},
       });
       return this.#state;
     });
@@ -454,6 +460,8 @@ export class FakeClient {
           source: 'network',
           variables: options.variables,
           extensions: null,
+          hasNext: false,
+          deferred: {},
         };
       }
       this.cache.clearLayer(layer, { resolve: true });
@@ -470,6 +478,8 @@ export class FakeClient {
         source: 'network',
         variables: options.variables,
         extensions: null,
+        hasNext: false,
+        deferred: {},
       };
     } catch (error) {
       this.cache.clearLayer(layer, { resolve: false });
@@ -682,6 +692,8 @@ export class FakeClient {
       source: 'cache',
       variables,
       extensions: null,
+      hasNext: false,
+      deferred: {},
     };
   }
 
@@ -810,6 +822,8 @@ function emptyResult<TData>(): QueryResult<TData> {
     source: null,
     variables: null,
     extensions: null,
+    hasNext: false,
+    deferred: {},
   };
 }
 

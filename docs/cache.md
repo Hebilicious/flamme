@@ -1,3 +1,11 @@
+---
+title: "Cache"
+---
+
+---
+title: "Cache"
+---
+
 # The cache
 
 ## The problem: who owns the data after it arrives
@@ -421,7 +429,7 @@ There is no `snapshot`, `restore` or `deserialize` method.
 
 ## Related pages
 
-- [ssr.md](ssr.md) for the per-request client and a worked serialize/hydrate example.
-- [fragments.md](fragments.md) for masking and the ` $fragments` marker.
-- [directives.md](directives.md) for `@paginate`, `@list` and `@cache`.
-- [errors.md](errors.md) for the runtime error classes.
+- [ssr.md](/ssr) for the per-request client and a worked serialize/hydrate example.
+- [fragments.md](/fragments) for masking and the ` $fragments` marker.
+- [directives.md](/directives) for `@paginate`, `@list` and `@cache`.
+- [errors.md](/errors) for the runtime error classes.

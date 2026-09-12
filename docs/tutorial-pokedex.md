@@ -1,3 +1,11 @@
+---
+title: "Pokedex tutorial"
+---
+
+---
+title: "Pokedex tutorial"
+---
+
 # Tutorial: build the Pokedex
 
 This is the worked example. It is the app in `apps/pokedex`, which is a Vue port of Houdini's
@@ -11,7 +19,7 @@ updates a list it does not own, then the error view.
 ## What you need first
 
 A Vue app with `@flamme/vue`, `@flamme/runtime`, `@flamme/router`, `@flamme/vite` and the fixture
-GraphQL API. The setup is [getting started](getting-started.md); the app's own client is one file:
+GraphQL API. The setup is [getting started](/getting-started); the app's own client is one file:
 
 ```ts:src/client.ts
 import { HttpError, type TransportFn } from '@flamme/runtime';
@@ -114,7 +122,7 @@ export function speciesIdOf(value: unknown): number {
 The loader's own coercion does the same job for the request, from the document's variable type rather
 than from this function: `$id: Int!` turns the URL's `"152"` into `152`, and a param that cannot be
 coerced is dropped so the document's default applies. The narrative, with the request counts, is
-[Routing and route loaders](routing.md).
+[Routing and route loaders](/routing).
 
 ## The documents
 
@@ -388,7 +396,7 @@ async function toggleFavorite(): Promise<void> {
 
 `optimistic` is written as a cache layer before the request. On success the layer is resolved and the
 data is committed as `source: 'network'`. On failure the layer is rolled back, the affected data is
-marked `stale`, and `mutate` rejects with the first error. See [cache.md](cache.md) for the layer
+marked `stale`, and `mutate` rejects with the first error. See [cache.md](/cache) for the layer
 mechanics.
 
 ## The loading and error views
@@ -472,7 +480,7 @@ pnpm --filter ./apps/pokedex exec flamme check
 
 ## Related pages
 
-- [fragments.md](fragments.md) for the concept behind the component boundaries.
-- [routing.md](routing.md) for the routing conventions and the loader walkthrough.
-- [cache.md](cache.md) for lists, pagination and optimistic layers.
-- [errors.md](errors.md) for the error states and the diagnostic table.
+- [fragments.md](/fragments) for the concept behind the component boundaries.
+- [routing.md](/routing) for the routing conventions and the loader walkthrough.
+- [cache.md](/cache) for lists, pagination and optimistic layers.
+- [errors.md](/errors) for the error states and the diagnostic table.

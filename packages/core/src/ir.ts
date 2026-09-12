@@ -31,6 +31,7 @@ import {
 import type {
   ArtifactKind,
   CachePolicy,
+  DeferredSpec,
   DirectiveSpec,
   FieldSpec,
   FragmentSpec,
@@ -84,6 +85,8 @@ export interface IrDocument {
   readonly partial?: boolean;
   readonly paginated: readonly (readonly string[])[];
   readonly lists: readonly string[];
+  /** Every `@defer`/`@stream` target the document declares, in source order (§7.13). */
+  readonly deferred?: readonly DeferredSpec[];
   /** `<selection path>.<key field>` → the type whose key field was injected there. */
   readonly injectedKeys: ReadonlyMap<string, string>;
   readonly fragmentTypes: ReadonlyMap<string, string>;
@@ -113,6 +116,10 @@ interface State {
   readonly paginated: PaginatedField[];
   readonly lists: string[];
   readonly operations: Map<string, ListOperation[]>;
+  /** The `@defer`/`@stream` targets found while walking the document (§7.13). */
+  readonly deferred: DeferredSpec[];
+  /** Labels already handed out, so a derived label never collides with an explicit one. */
+  readonly deferredLabels: Set<string>;
 }
 
 const key = (path: readonly string[]): string => path.join('.');
@@ -143,6 +150,8 @@ export function buildIr(
     paginated: [],
     lists: [],
     operations: new Map(),
+    deferred: [],
+    deferredLabels: new Set(),
   };
   const rootType = isFragment
     ? definition.typeCondition.name.value
@@ -203,6 +212,7 @@ export function buildIr(
       : {}),
     paginated: state.paginated.map((entry) => entry.path),
     lists: state.lists,
+    ...(state.deferred.length === 0 ? {} : { deferred: state.deferred }),
     injectedKeys: state.injectedKeys,
     fragmentTypes: new Map([...index.fragments].map(([name, value]) => [name, value.typeCondition])),
     fragmentSelections,
@@ -497,6 +507,17 @@ function buildSelection(
       const masked = spreadIsMasked(selection, state);
       const when = whenDirectivesOf(selection);
       const required = findDirective(selection, 'required') !== undefined;
+      // §7.13: `@defer` on the spread. The directive stays in `raw` (the server must apply it),
+      // and the artifact records the target so the runtime can merge the patch at `path` and
+      // report the fragment's data as still arriving.
+      const deferDirective = findDirective(selection, 'defer');
+      const defer =
+        deferDirective === undefined
+          ? undefined
+          : fragmentDeferSpec(state, deferDirective, context.path, selection.name.value);
+      if (defer !== undefined) {
+        state.deferred.push(defer);
+      }
       // §7.12: an unmasked spread contributes its fields as the parent's own and
       // gets **no** ` $fragments` entry: the child composable cannot be used with
       // the parent's data, which is the point of `@mask_disable`.
@@ -505,6 +526,7 @@ function buildSelection(
           arguments: {},
           ...(loading ? { loading: true } : {}),
           ...(when.length === 0 ? {} : { when: whenConditions(when) }),
+          ...(defer === undefined ? {} : { defer }),
         });
       }
       // The spread's fields are inlined into this selection; masking is a
@@ -529,6 +551,7 @@ function buildSelection(
           masked,
           when,
           required,
+          defer,
         );
       }
       continue;
@@ -537,10 +560,24 @@ function buildSelection(
     // selection, so a field that exists only on the concrete type is kept (A1), and
     // the branch is recorded for the §9.2 discriminated union.
     const condition = selection.typeCondition?.name.value;
-    const nested = buildSelection(selection.selectionSet, state, {
+    // §7.13: `@defer` on an inline fragment. The selection stays in the artifact (the parent reads
+    // its fields as optional), and the metadata tells the runtime which patch completes it.
+    const inlineDeferDirective = findDirective(selection, 'defer');
+    const inlineDefer =
+      inlineDeferDirective === undefined
+        ? undefined
+        : fragmentDeferSpec(state, inlineDeferDirective, context.path, undefined);
+    if (inlineDefer !== undefined) {
+      state.deferred.push(inlineDefer);
+    }
+    const raw = buildSelection(selection.selectionSet, state, {
       ...context,
       parentType: condition ?? context.parentType,
     });
+    // The mark has to sit on the branch selection too, not only on the parent's flattened fields:
+    // §9.2 renders an inline fragment on an abstract position from `abstractFields`, and a field
+    // there would otherwise stay required while its patch is still outstanding.
+    const nested = inlineDefer === undefined ? raw : markDeferredSelection(raw, inlineDefer);
     for (const [name, spec] of Object.entries(nested.fields ?? {})) {
       if (name === '__typename') {
         continue;
@@ -654,6 +691,12 @@ function mergeFieldSpec(existing: FieldSpec | undefined, spec: FieldSpec): Field
   if (existing.required === true || spec.required === true) {
     merged = asRequired(merged);
   }
+  // `@defer`/`@stream` is a claim about the response key too: a key that arrives in a patch is
+  // optional in the merged type even when another selection of it is eager.
+  const defer = existing.defer ?? spec.defer;
+  if (defer !== undefined) {
+    merged = { ...merged, defer };
+  }
   const left = existing.selection;
   const right = spec.selection;
   if (left === undefined && right === undefined) {
@@ -745,6 +788,10 @@ function mergeFragmentSpec(existing: FragmentSpec | undefined, spec: FragmentSpe
     arguments: spec.arguments,
     ...(loading ? { loading: true } : {}),
     ...(when === undefined ? {} : { when }),
+    // The spread is deferred when any occurrence of it is: the patch still has to be awaited.
+    ...(existing.defer === undefined && spec.defer === undefined
+      ? {}
+      : { defer: existing.defer ?? spec.defer }),
   };
 }
 
@@ -878,6 +925,14 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   // schema calls it non-null (that is what keeps the generated type honest).
   const required = findDirective(node, 'required') !== undefined;
   const childHasRequired = child !== undefined && selectionHasRequiredChild(child);
+  // §7.13: `@stream` is real GraphQL the server applies, so it stays in `raw`; the artifact records
+  // the target so the runtime can append the `items` patches and report the list as still arriving.
+  const streamDirective = findDirective(node, 'stream');
+  const stream =
+    streamDirective === undefined ? undefined : streamDeferSpec(state, streamDirective, path);
+  if (stream !== undefined) {
+    state.deferred.push(stream);
+  }
 
   return {
     type: named.name,
@@ -912,6 +967,7 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     ...(updates === undefined ? {} : { updates }),
     ...(directives.length === 0 ? {} : { directives }),
     ...(operations === undefined ? {} : { operations }),
+    ...(stream === undefined ? {} : { defer: stream }),
     ...(abstract && child?.abstractFields !== undefined
       ? {
           abstract: true,
@@ -1002,13 +1058,14 @@ function inlineFragment(
   masked: boolean,
   when: readonly DirectiveSpec[] = [],
   required = false,
+  defer?: DeferredSpec,
 ): void {
   const raw = buildSelection(fragment.ast.selectionSet, state, context);
   // Masking is recursive: every field the spread contributes, at every depth,
   // stays out of the parent's own result.
   const built = masked ? hideSelection(raw) : raw;
   for (const [name, spec] of Object.entries(built.fields ?? {})) {
-    const contributed = markSpread(spec, when, required);
+    const contributed = markSpread(spec, when, required, defer);
     if (name === '__typename') {
       fields[name] ??= contributed;
       continue;
@@ -1021,15 +1078,17 @@ function inlineFragment(
   }
 }
 
-/** The marks one spread puts on the fields it contributes: its conditions, and `@required`. */
+/** The marks one spread puts on the fields it contributes: its conditions, `@required`, `@defer`. */
 function markSpread(
   spec: FieldSpec,
   when: readonly DirectiveSpec[],
   required: boolean,
+  defer?: DeferredSpec,
 ): FieldSpec {
   const withWhen =
     when.length === 0 ? spec : { ...spec, directives: [...(spec.directives ?? []), ...when] };
-  return required ? asRequired(withWhen) : withWhen;
+  const withRequired = required ? asRequired(withWhen) : withWhen;
+  return defer === undefined ? withRequired : asDeferred(withRequired, defer);
 }
 
 /** The `@when`/`@when_not` directives of a spread, as the artifact records them on its fields. */
@@ -1228,7 +1287,7 @@ function recordedDirectives(node: FieldNode): readonly DirectiveSpec[] {
           },
         },
       });
-    } else if (name === 'include' || name === 'skip') {
+    } else if (name === 'include' || name === 'skip' || name === 'stream') {
       const args: Record<string, GraphQLValue> = {};
       for (const argument of directive.arguments ?? []) {
         args[argument.name.value] = toGraphQLValue(argument.value);
@@ -1237,6 +1296,95 @@ function recordedDirectives(node: FieldNode): readonly DirectiveSpec[] {
     }
   }
   return result;
+}
+
+/* ------------------------------------------------------------------ `@defer` / `@stream` (§7.13) */
+
+/** The `if:` argument of a `@defer`/`@stream`, serialized; absent means `true`. */
+function deferIfArgument(directive: DirectiveNode): GraphQLValue | undefined {
+  const value = directive.arguments?.find((entry) => entry.name.value === 'if')?.value;
+  return value === undefined ? undefined : toGraphQLValue(value);
+}
+
+/** The explicit `label:` of a `@defer`/`@stream`, or `undefined` when the document declared none. */
+function deferLabelArgument(directive: DirectiveNode): string | undefined {
+  const value = directive.arguments?.find((entry) => entry.name.value === 'label')?.value;
+  return value?.kind === Kind.STRING ? value.value : undefined;
+}
+
+/**
+ * The label a patch will carry. The explicit `label:` wins; otherwise a deterministic name is
+ * derived from the fragment name or the path, with a numeric suffix when two unlabelled targets
+ * would otherwise collide (§7.13). The runtime attributes a patch by label, then by path.
+ */
+function deferLabel(state: State, directive: DirectiveNode, fallback: string): string {
+  const explicit = deferLabelArgument(directive);
+  if (explicit !== undefined) {
+    state.deferredLabels.add(explicit);
+    return explicit;
+  }
+  let label = fallback;
+  let suffix = 2;
+  while (state.deferredLabels.has(label)) {
+    label = `${fallback}_${suffix}`;
+    suffix += 1;
+  }
+  state.deferredLabels.add(label);
+  return label;
+}
+
+/** The `@defer` metadata of a spread or inline fragment at `path`. */
+function fragmentDeferSpec(
+  state: State,
+  directive: DirectiveNode,
+  path: readonly string[],
+  fragment: string | undefined,
+): DeferredSpec {
+  const fallback =
+    fragment ?? `defer_${path.length === 0 ? 'root' : path.join('_')}`;
+  const ifArgument = deferIfArgument(directive);
+  return {
+    label: deferLabel(state, directive, fallback),
+    path,
+    kind: 'fragment',
+    ...(ifArgument === undefined ? {} : { if: ifArgument }),
+    ...(fragment === undefined ? {} : { fragment }),
+  };
+}
+
+/** The `@stream` metadata of a list field at `path` (which already ends in the response key). */
+function streamDeferSpec(
+  state: State,
+  directive: DirectiveNode,
+  path: readonly string[],
+): DeferredSpec {
+  const count = directive.arguments?.find((entry) => entry.name.value === 'initialCount')?.value;
+  const initialCount = count?.kind === Kind.INT ? Number.parseInt(count.value, 10) : 0;
+  const ifArgument = deferIfArgument(directive);
+  return {
+    label: deferLabel(state, directive, `stream_${path.join('_')}`),
+    path,
+    kind: 'list',
+    initialCount,
+    ...(ifArgument === undefined ? {} : { if: ifArgument }),
+  };
+}
+
+/** A copy of `spec` marked as delivered by the defer `metadata`. */
+function asDeferred(spec: FieldSpec, metadata: DeferredSpec): FieldSpec {
+  return { ...spec, defer: metadata };
+}
+
+/** {@link asDeferred} over every field of a selection (an inline fragment's own contribution). */
+function markDeferredSelection(
+  selection: SubscriptionSelection,
+  metadata: DeferredSpec,
+): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = {};
+  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+    fields[name] = name === '__typename' ? spec : asDeferred(spec, metadata);
+  }
+  return { ...selection, fields };
 }
 
 /**

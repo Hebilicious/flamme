@@ -1,6 +1,8 @@
 packages:
   - 'packages/*'
   - 'apps/*'
+allowBuilds:
+  esbuild: set this to true or false
 minimumReleaseAgeExclude:
   - '@vizejs/native-darwin-arm64@0.419.0'
   - '@vizejs/native-darwin-x64@0.419.0'

@@ -12,6 +12,8 @@
 import type { Artifact, ArtifactKind, CachePolicy, FragmentReference, Variables } from './artifact.js';
 import { Cache, type ConnectionSnapshot } from './cache.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
+import type { IncrementalPatch } from './incremental.js';
+import { NO_DEFERRED } from './incremental.js';
 import { DefaultQueryLifecycle } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import type { ClientPlugin } from './pipeline.js';
@@ -80,6 +82,17 @@ export interface TransportResponse {
   readonly data?: Readonly<Record<string, unknown>> | null;
   readonly errors?: readonly GraphQLResponseError[] | null;
   readonly extensions?: Readonly<Record<string, unknown>> | null;
+  /**
+   * Incremental delivery (§7.13): this part announced more parts. `false`/absent for a single-part
+   * response, which is what keeps every non-incremental transport unchanged.
+   */
+  readonly hasNext?: boolean;
+  /**
+   * The remaining incremental payloads, already normalized, when the response is multipart. A
+   * transport that answers in one part leaves this absent. Consumed once, by the client's cache
+   * stage, which merges each patch and commits the result before the next one is read.
+   */
+  readonly patches?: AsyncIterable<IncrementalPatch>;
 }
 
 export interface GraphQLResponseError {
@@ -336,6 +349,8 @@ export class Client {
       source: 'cache',
       variables: reference.variables,
       extensions: null,
+      hasNext: false,
+      deferred: NO_DEFERRED,
     });
   }
 
@@ -372,6 +387,8 @@ export class Client {
       source: 'cache',
       variables: resolved,
       extensions: null,
+      hasNext: false,
+      deferred: NO_DEFERRED,
     });
   }
 
@@ -651,6 +668,8 @@ function emptyResult<TData>(variables: Variables | null): QueryResult<TData> {
     source: null,
     variables,
     extensions: null,
+    hasNext: false,
+    deferred: NO_DEFERRED,
   });
 }
 

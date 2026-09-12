@@ -228,7 +228,7 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
     // …and mounting another consumer of the same colocated fragment, with the real reference the
     // page's masked object carries, costs nothing: the fragment is already in the cache.
     const data = app.client.readQuery<Info$result>(Info, { id: 1 }).data;
-    const form = data?.species?.evolution_chain[1];
+    const form = data?.species?.evolution_chain?.[1];
     expect(form).toBeDefined();
     const child = mountFragment(SpeciesPreview, { species: form, number: 2 }, app.fragmentPlugins);
 

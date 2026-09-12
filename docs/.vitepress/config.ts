@@ -1,0 +1,148 @@
+/**
+ * Flamme documentation site: VitePress configuration.
+ *
+ * The site is fully offline. VitePress bundles Shiki (build-time highlighting) and minisearch
+ * (the local search index), so neither a CDN nor a hosted search service is involved, and
+ * `themeConfig.search.provider` is `local` rather than Algolia. The only network reference in
+ * the repository is the GitHub link in the nav.
+ *
+ * Three things are deliberately not default VitePress:
+ *
+ *   - `markdown.config` registers the plugins that keep the documentation's own syntax working:
+ *     `:::` callouts and diagrams, the fence renderer that carries both Shiki themes, and the
+ *     per-page syntax switch. See `plugins/` for each one.
+ *   - `markdown.highlight` answers with a block that was already highlighted: every fence in
+ *     `docs/` is rendered to Shiki HTML once, at config load, and the hook is a map lookup. See
+ *     `plugins/shiki.mjs` for why the work happens before the build rather than during it.
+ *   - `theme/index.ts` re-exports the default theme. The palette, the typography and the chrome
+ *     are CSS variable overrides in `theme/custom.css`, not a second theme.
+ */
+
+import { resolve } from 'node:path';
+
+import { defineConfig } from 'vitepress';
+
+import { PAGES, SITE, SRC_EXCLUDE, docsDir, pageDescription, pageTitle } from './site.mjs';
+import { codeSpanEscapePlugin } from './plugins/code-spans.mjs';
+import { containersPlugin, figureNumberPlugin } from './plugins/containers.mjs';
+import { escapeBlocksPlugin } from './plugins/escape.mjs';
+import { fenceRendererPlugin, prepareCodeCache } from './plugins/shiki.mjs';
+import { exampleContainerPlugin, switchPlugin } from './plugins/switch.mjs';
+
+/** The sidebar: the same four groups, in the same order, as the hand-written site had. */
+function sidebar() {
+  const groups = [];
+  for (const page of PAGES) {
+    let group = groups.find((entry) => entry.text === page.group);
+    if (group === undefined) {
+      group = { text: page.group, collapsed: false, items: [] };
+      groups.push(group);
+    }
+    group.items.push({
+      text: page.nav,
+      // `cleanUrls` is on, so a link points at the extensionless path VitePress serves. The
+      // built page is still written as `<name>.html`, which is what the previous site served
+      // and what every existing `./page.html` link in the prose resolves to.
+      link: page.hero ? '/' : `/${page.file.replace(/\.md$/, '')}`,
+    });
+  }
+  return groups;
+}
+
+export default defineConfig({
+  title: SITE.name,
+  description: SITE.description,
+  lang: 'en-GB',
+  // The site has no canonical host yet; this keeps VitePress from warning about a missing one.
+  // `base` stays `/` so every existing link and the preview URL work unchanged.
+  cleanUrls: true,
+  // `plan.md` is the internal execution plan, not user documentation, and the README is the
+  // repository's own front page; neither is a site page.
+  srcExclude: [...SRC_EXCLUDE, 'README.md'],
+  // The built site lives where the hand-written generator put it, so `serve.mjs`, the checks and
+  // anything that reads the built HTML keep one path. VitePress resolves `outDir` against the
+  // project root rather than against this file, so it is given as an absolute path.
+  outDir: resolve(docsDir, 'site/dist'),
+  // `lastUpdated` is off: it needs a git call per page and the repository's history is not the
+  // document's history. A date next to a page would be a claim the build cannot make honestly.
+  lastUpdated: false,
+  metaChunk: true,
+  markdown: {
+    // Both themes are rendered at build time into `--shiki-light` and `--shiki-dark` on every
+    // token; `theme/custom.css` selects one per theme. The page ships no highlighting runtime.
+    theme: { light: 'github-light', dark: 'github-dark' },
+    lineNumbers: false,
+    // The docs are plain prose and code: no `:emoji:` shortcodes, so the plugin that would turn
+    // them into text is off. It rewrites text nodes after the fact, which is one source of
+    // surprise in a page whose raw HTML is a landing page.
+    emoji: undefined,
+
+    // The docs quote tag-like tokens in prose (`<Name>`, `<file>:<line>`, `<gql src="...">`).
+    // With `html: true` markdown-it treats them as inline HTML and hands them to Vue's template
+    // parser, which fails the build with "Element is missing end tag" - and escaping them is not
+    // enough, because the SFC parser decodes entities before parsing. Turning raw HTML off makes
+    // markdown-it escape `<` in text, which is exactly the desired output. The `:::` containers
+    // are unaffected: they emit their HTML from a plugin renderer, not from the source.
+    html: false,
+
+    // `docs/` contains no math and no footnotes; leaving them off keeps the bundle and the
+    // dependency surface smaller.
+    math: false,
+    // markdown-it-attrs is off. It claims `{style=ts}` as an attribute of the fence's element and
+    // takes it out of the info string before the switch plugin can read it, and the tag is the
+    // documentation's own syntax: nothing else should be interpreting it.
+    attrs: { disable: true },
+    config(md) {
+      // A `<` inside a code span is escaped before Vue's template parser can read it as an
+      // unclosed element. It runs first because it rewrites the source, and `switchPlugin` runs
+      // last because it groups the fence tokens the other plugins produced.
+      codeSpanEscapePlugin(md);
+      exampleContainerPlugin(md);
+      containersPlugin(md);
+      figureNumberPlugin(md);
+      switchPlugin(md);
+      // Claims every fence once `switch.mjs` has said which ones form a group, and reads the
+      // already-highlighted body from the build-time index.
+      fenceRendererPlugin(md);
+      // Raw HTML blocks are hoisted into the template verbatim, so their `{{` is escaped too.
+      escapeBlocksPlugin(md);
+    },
+  },
+  themeConfig: {
+    siteTitle: `${SITE.name} <span class="site-version">v${SITE.version}</span>`,
+    nav: [
+      { text: 'Getting started', link: '/getting-started' },
+      { text: 'Fragments', link: '/fragments' },
+      { text: 'API reference', link: '/api-reference' },
+    ],
+    socialLinks: [{ icon: 'github', link: SITE.repo, ariaLabel: 'Flamme on GitHub' }],
+    sidebar: { '/': sidebar() },
+    outline: { level: [2, 3], label: 'On this page' },
+    docFooter: { prev: 'Previous', next: 'Next' },
+    // Local search: VitePress builds a minisearch index into the bundle at build time. There is
+    // no Algolia app id, no api key and no request to a third party.
+    search: { provider: 'local' },
+    darkModeSwitchLabel: 'Colour theme',
+    lightModeSwitchTitle: 'Switch to the light theme',
+    darkModeSwitchTitle: 'Switch to the dark theme',
+    returnToTopLabel: 'Back to top',
+    sidebarMenuLabel: 'Menu',
+    editLink: undefined,
+    footer: {
+      message: `Rendered from <code>docs/</code> at build time &middot; every code block is highlighted before it is served.`,
+      copyright: `${SITE.name} v${SITE.version}`,
+    },
+  },
+  head: [
+    ['link', { rel: 'icon', href: 'data:,' }],
+    ['meta', { name: 'theme-color', content: '#fbfaf8', media: '(prefers-color-scheme: light)' }],
+    ['meta', { name: 'theme-color', content: '#121212', media: '(prefers-color-scheme: dark)' }],
+  ],
+});
+
+// Every fenced block in `docs/` is highlighted before the first page is rendered, into the index
+// the fence renderer reads from. Highlighting is asynchronous and a markdown-it renderer is not,
+// so the work happens here, once per process, and the pages only look it up. A failure to build
+// the index is a build failure: shipping an unhighlighted block silently is the one outcome the
+// documentation's own checks exist to prevent.
+await prepareCodeCache(docsDir);

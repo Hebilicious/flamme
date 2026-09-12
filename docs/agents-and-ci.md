@@ -1,3 +1,7 @@
+---
+title: "For agents and CI"
+---
+
 # For agents and CI
 
 Flamme is developed by agents, and its compiler is designed to be driven by them: every check the
@@ -52,24 +56,24 @@ message. Diagnostics go to stdout in `check` mode and to stderr in `generate` mo
 ### The diagnostic format
 
 ```text
-<file>:<line>:<column>  FLMxxxx  <message>
+&lt;file&gt;:&lt;line&gt;:&lt;column&gt;  FLMxxxx  &lt;message&gt;
 ```
 
 Two spaces separate the fields, which makes `awk` and a regex both work. The codes are listed in
-[errors.md](errors.md); the `FLM1xxx` range is compile time, `FLM2xxx` is configuration and schema,
+[errors.md](/errors); the `FLM1xxx` range is compile time, `FLM2xxx` is configuration and schema,
 `FLM4xxx` is runtime.
 
 ## What is planned on this surface
 
 Everything else the non-interactive story needs is now wired: `flamme check --json`,
 `flamme explain` and `flamme refs` all run, and the persisted-query manifest is behind
-`--persisted`. The remaining gaps are recorded in [limitations.md](limitations.md).
+`--persisted`. The remaining gaps are recorded in [limitations.md](/limitations).
 
 | Surface | Shape | State |
 | --- | --- | --- |
 | `flamme check --json` | Machine-readable diagnostics instead of the human lines. | Shipped. See below. |
-| `flamme explain <Document>` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment <Name>` does the same for a fragment. | Shipped. |
-| `flamme refs <Fragment>` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
+| `flamme explain &lt;Document&gt;` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment &lt;Name&gt;` does the same for a fragment. | Shipped. |
+| `flamme refs &lt;Fragment&gt;` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
 | `flamme generate --persisted` | Writes `.flamme/persisted.json`; `flamme check --persisted` fails when the committed manifest is missing or stale. | Shipped compiler and CLI side; the runtime's APQ mode is `persistedQueries` on the client. |
 
 ## `flamme check --json`
@@ -114,7 +118,7 @@ rootType    Query
 hash        012e16f53c7ee16f4037e9d673aebb8cf5df3f0d8b7c1c1a65a4f9eeb4527205
 source      src/pages/SpeciesPage.vue
 types       Info$result, Info$input, Info$unmasked, Info$artifact
-variables   after: String, before: String, first: Int = <default>, id: Int! = <default>, last: Int
+variables   after: String, before: String, first: Int = 1, id: Int! = 1, last: Int
 loading     global
 policy      CacheOrNetwork
 partial     false
@@ -184,7 +188,7 @@ never an operation, so fragments have no entry):
 ```
 
 `generate --persisted` also adds a `persisted` member to `.flamme/manifest.json`:
-`{ "file": "persisted.json", "idRule": "sha256(raw)", "operations": { "<Name>": "<id>" } }`, so a
+`{ "file": "persisted.json", "idRule": "sha256(raw)", "operations": { "&lt;Name&gt;": "&lt;id&gt;" } }`, so a
 script can map a document name to its id without reading the second file. Those ids are the same
 values as each document's `hash` in the same manifest.
 
@@ -218,8 +222,8 @@ At runtime, `createClient({ persistedQueries: true })` (or `{ retryOnNotFound }`
 shape, `extensions.persistedQuery = { version: 1, sha256Hash }` with `query` omitted, and retries
 once with the full document when the server answers `PersistedQueryNotFound`. That shape was chosen
 because servers already implement it and it defines the recovery handshake that a bare
-`{ id, variables }` body leaves unspecified. See [cache.md](cache.md) for where the client option
-goes and [limitations.md](limitations.md) for what a server still has to provide.
+`{ id, variables }` body leaves unspecified. See [cache.md](/cache) for where the client option
+goes and [limitations.md](/limitations) for what a server still has to provide.
 
 ## Recipes
 
@@ -288,6 +292,6 @@ shelling out.
 
 ## Related pages
 
-- [errors.md](errors.md) for the `FLMxxxx` table and the runtime error classes.
-- [limitations.md](limitations.md) for what is declared but not wired, including the LSP decision.
-- [getting-started.md](getting-started.md) for the generated tree a script would read.
+- [errors.md](/errors) for the `FLMxxxx` table and the runtime error classes.
+- [limitations.md](/limitations) for what is declared but not wired, including the LSP decision.
+- [getting-started.md](/getting-started) for the generated tree a script would read.

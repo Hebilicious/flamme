@@ -108,11 +108,21 @@ function applyResolvers(schema: GraphQLSchema, context: PokedexContext): void {
  * Creates one independent schema instance: its own favourites set and its own
  * pub/sub channel. Tests and the Vite dev middleware each call this once.
  */
+/**
+ * The incremental-delivery directives (`@defer`/`@stream`, §7.13). The compiler injects the same
+ * two declarations into the schema it validates against, so a document using them is accepted on
+ * both sides; declaring them here is what lets this fixture's own `validate()` call accept one.
+ */
+const INCREMENTAL_DIRECTIVES = [
+  'directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT',
+  'directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD',
+].join('\n');
+
 export function createSchema(
   context: PokedexContext = createContext(),
   typeDefs: string = loadTypeDefs(),
 ): GraphQLSchema {
-  const schema = buildSchema(typeDefs);
+  const schema = buildSchema(`${typeDefs}\n${INCREMENTAL_DIRECTIVES}\n`);
   applyResolvers(schema, context);
   return schema;
 }

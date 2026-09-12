@@ -1,6 +1,6 @@
 import type { Connect, Plugin } from 'vite';
 
-import { graphqlHandler } from './server/handler.js';
+import { createGraphqlHandler } from './server/handler.js';
 
 /**
  * The fixture API (`apps/pokedex/server/`) mounted at `/graphql`, for the dev
@@ -22,8 +22,16 @@ import { graphqlHandler } from './server/handler.js';
  * `@vitejs/plugin-vue` one and the Vize one, `vite.config.vize.ts`) and both
  * must serve the identical endpoint.
  */
+/**
+ * The fixture bound to the dev/preview server, with one deliberate slow-down: `@defer` patches are
+ * written 600 ms after the initial payload, so the deferred evolution chain is visible as a
+ * skeleton in a browser rather than arriving within the same frame (`server/handler.ts`,
+ * `deferDelayMs`). Tests drive the handler directly and keep it at 0.
+ */
+const handler = createGraphqlHandler({ deferDelayMs: 600 });
+
 const mount: Connect.NextHandleFunction = (request, response) => {
-  void graphqlHandler(request, response);
+  void handler(request, response);
 };
 
 /** The plugin both Vite configs list, after the Vue compiler plugin. */

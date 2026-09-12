@@ -187,7 +187,7 @@ describe('public API', () => {
     expect(core.compilerVersionMajor()).toBe('0');
     expect(core.SUPPORTED_DIRECTIVES).toContain('loading');
     expect(core.RESERVED_DIRECTIVES).toContain('refetchable');
-    expect(core.PASS_THROUGH_DIRECTIVES).toEqual(['include', 'skip']);
+    expect(core.PASS_THROUGH_DIRECTIVES).toEqual(['include', 'skip', 'defer', 'stream']);
     expect(core.BUILT_IN_SCALARS['Int']).toBe('number');
     expect(core.DEFAULT_INCLUDE[0]).toContain('src/**/*');
     expect(core.DEFAULT_EXCLUDE).toContain('<runtimeDir>/**');
