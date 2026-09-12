@@ -17,6 +17,13 @@
     "dist"
   ],
   "dependencies": {
-    "@houdini-vue/runtime": "workspace:*"
+    "@houdini-vue/runtime": "workspace:*",
+    "vue-router": "5.3.1"
+  },
+  "devDependencies": {
+    "vue": "3.5.42"
+  },
+  "peerDependencies": {
+    "vue": "3.5.42"
   }
 }
