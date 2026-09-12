@@ -101,7 +101,7 @@ describe('behaviour 8 — mutations', () => {
     ]);
   });
 
-  it('tolerates an operation naming an unregistered list (HV4003 is a warning, not a failure)', async () => {
+  it('tolerates an operation naming an unregistered list (FLM4003 is a warning, not a failure)', async () => {
     const { client, mock } = subject();
     mock.respond('ToggleUnknown', () => ({ data: togglePayload(5, true) }));
     const mutation = client.observe<ToggleData>({ artifact: unknownListArtifact(), variables: { id: 5 } });

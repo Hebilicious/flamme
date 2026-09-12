@@ -6,8 +6,8 @@ import { createServer, type Server } from 'node:http';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { HttpError } from '@houdini-vue/runtime';
-import { Info } from '$houdini-vue';
+import { HttpError } from '@flamme/runtime';
+import { Info } from '$flamme';
 
 import { ENDPOINT, createAppClient, createTransport, transport } from '../src/client.js';
 import { DEFAULT_SPECIES_ID } from '../src/router.js';

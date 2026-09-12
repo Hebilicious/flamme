@@ -51,12 +51,12 @@ describe('generate --config outside the cwd', () => {
     const b = await projectB();
     const before = await snapshot(b);
 
-    expect(await run(['generate', '--config', join(a.root, 'houdini-vue.config.ts')], b.io)).toBe(0);
+    expect(await run(['generate', '--config', join(a.root, 'flamme.config.ts')], b.io)).toBe(0);
 
-    expect(await a.exists('.houdini-vue/artifacts/FromA.ts')).toBe(true);
-    expect(await a.exists('.houdini-vue/artifacts/FromB.ts')).toBe(false);
-    expect(b.out).toContain('.houdini-vue/artifacts/FromA.ts');
-    expect(await b.exists('.houdini-vue')).toBe(false);
+    expect(await a.exists('.flamme/artifacts/FromA.ts')).toBe(true);
+    expect(await a.exists('.flamme/artifacts/FromB.ts')).toBe(false);
+    expect(b.out).toContain('.flamme/artifacts/FromA.ts');
+    expect(await b.exists('.flamme')).toBe(false);
     expect(await snapshot(b)).toEqual(before);
   });
 
@@ -68,7 +68,7 @@ describe('generate --config outside the cwd', () => {
     });
     const before = await snapshot(b);
 
-    expect(await run(['check', '--config', join(a.root, 'houdini-vue.config.ts')], b.io)).toBe(0);
+    expect(await run(['check', '--config', join(a.root, 'flamme.config.ts')], b.io)).toBe(0);
     expect([...b.out, ...b.err]).toEqual([]);
     expect(await snapshot(b)).toEqual(before);
   });

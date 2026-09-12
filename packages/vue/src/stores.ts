@@ -7,7 +7,7 @@
  * in a `WeakMap`, so it is per app/request and never a module-level cache of records (D6, SSR
  * pitfall 1); a client that goes away takes its registry with it.
  */
-import type { Artifact, ArtifactKind, Client, DocumentStore, Variables } from '@houdini-vue/runtime';
+import type { Artifact, ArtifactKind, Client, DocumentStore, Variables } from '@flamme/runtime';
 
 import { storeKey } from './keys.js';
 

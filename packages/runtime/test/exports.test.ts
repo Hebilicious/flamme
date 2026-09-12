@@ -16,7 +16,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['isLoaded', runtime.isLoaded],
   ['fragmentKey', runtime.fragmentKey],
   ['isFragmentRef', runtime.isFragmentRef],
-  ['HoudiniRuntimeError', runtime.HoudiniRuntimeError],
+  ['FlammeRuntimeError', runtime.FlammeRuntimeError],
   ['NetworkError', runtime.NetworkError],
   ['HttpError', runtime.HttpError],
   ['GraphQLHttpError', runtime.GraphQLHttpError],
@@ -31,7 +31,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['FrozenSnapshotError', runtime.FrozenSnapshotError],
 ];
 
-describe('@houdini-vue/runtime exports', () => {
+describe('@flamme/runtime exports', () => {
   it('exports every runtime value the spec lists', () => {
     for (const [name, value] of VALUE_EXPORTS) {
       expect(value, `missing export: ${name}`).toBeDefined();
@@ -40,7 +40,7 @@ describe('@houdini-vue/runtime exports', () => {
 
   it('exports classes as constructors and the helpers as functions', () => {
     expect(typeof runtime.Pending).toBe('function');
-    expect(typeof runtime.HoudiniRuntimeError).toBe('function');
+    expect(typeof runtime.FlammeRuntimeError).toBe('function');
     expect(typeof runtime.isPending).toBe('function');
     expect(typeof runtime.isLoaded).toBe('function');
     expect(typeof runtime.isFragmentRef).toBe('function');

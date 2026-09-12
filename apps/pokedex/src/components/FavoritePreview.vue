@@ -5,9 +5,9 @@
  * fragment in the `ToggleFavorite` payload carries exactly this selection, which is what makes the
  * bar update from the mutation response with no refetch (PoC behaviour 5).
  */
-import { isPending, useFragment } from '@houdini-vue/vue';
-import { graphql } from '$houdini-vue';
-import type { FavoritePreview$key } from '$houdini-vue';
+import { isPending, useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { FavoritePreview$key } from '$flamme';
 import { computed } from 'vue';
 
 import NavLink from './NavLink.vue';

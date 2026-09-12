@@ -296,7 +296,7 @@ describe('assertBlocksServed', () => {
 async function prepareGqlProject(): Promise<TempProject> {
   return createTempProject([
     { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-    { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+    { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
     {
       path: 'src/App.vue',
       content: [
@@ -389,7 +389,7 @@ describe('the fail-loudly seam guard', () => {
       // The shape Vize's compiled module has: the `<script setup>` source with
       // the tag intact (the template is already a render function).
       const compiled = [
-        'import { graphql } from "$houdini-vue";',
+        'import { graphql } from "$flamme";',
         'export const infoDocument = graphql(`query Info { species(id: 1) { id } }`);',
         'export default { setup() { return { infoDocument }; } };',
         '',
@@ -401,7 +401,7 @@ describe('the fail-loudly seam guard', () => {
         `${join(project.dir, 'src/App.vue')}.ts?vue&vize`,
       );
 
-      expect(result?.code).toContain("import Info from '$houdini-vue/artifacts/Info';");
+      expect(result?.code).toContain("import Info from '$flamme/artifacts/Info';");
       expect(result?.code).toContain('export const infoDocument = Info;');
       expect(result?.code).not.toContain('graphql(`');
     } finally {
@@ -429,14 +429,14 @@ describe('the fail-loudly seam guard', () => {
         'src/Late.vue',
         [
           '<script setup lang="ts">',
-          'import { graphql } from "$houdini-vue";',
+          'import { graphql } from "$flamme";',
           'const late = graphql(`query Late { species(id: 1) { id } }`);',
           '</script>',
           '',
         ].join('\n'),
       );
       const compiled = [
-        'import { graphql } from "$houdini-vue";',
+        'import { graphql } from "$flamme";',
         'const late = graphql(`query Late { species(id: 1) { id } }`);',
         'export default { setup() { return { late }; } };',
         '',
@@ -494,7 +494,7 @@ describe('the fail-loudly seam guard', () => {
   it('serves a gql block requested with plugin-vue global index', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       {
         path: 'src/Mixed.vue',
         content: [
@@ -529,17 +529,17 @@ describe('the fail-loudly seam guard', () => {
 
       await expect(
         runLoad(state, context(), runResolveId(state, globalRequest(1)) ?? ''),
-      ).resolves.toBe("export { default } from '$houdini-vue/artifacts/First'");
+      ).resolves.toBe("export { default } from '$flamme/artifacts/First'");
       await expect(
         runLoad(state, context(), runResolveId(state, globalRequest(2)) ?? ''),
-      ).resolves.toBe("export { default } from '$houdini-vue/artifacts/Second'");
+      ).resolves.toBe("export { default } from '$flamme/artifacts/Second'");
 
       // Our own imports use the per-type index.
       await expect(runLoad(state, context(), blockVirtualId(file, 0))).resolves.toBe(
-        "export { default } from '$houdini-vue/artifacts/First'",
+        "export { default } from '$flamme/artifacts/First'",
       );
       await expect(runLoad(state, context(), blockVirtualId(file, 1))).resolves.toBe(
-        "export { default } from '$houdini-vue/artifacts/Second'",
+        "export { default } from '$flamme/artifacts/Second'",
       );
     } finally {
       await project.cleanup();

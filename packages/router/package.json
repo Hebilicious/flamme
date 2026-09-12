@@ -1,5 +1,5 @@
 {
-  "name": "@houdini-vue/router",
+  "name": "@flamme/router",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -17,7 +17,7 @@
     "dist"
   ],
   "dependencies": {
-    "@houdini-vue/runtime": "workspace:*",
+    "@flamme/runtime": "workspace:*",
     "vue-router": "5.3.1"
   },
   "devDependencies": {

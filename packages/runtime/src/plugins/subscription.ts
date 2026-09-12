@@ -4,7 +4,7 @@
  * It owns the `network` stage (`fetchPlugin` skips subscription artifacts): it opens
  * `config.subscribe(request, handlers)`, writes every payload into the cache and commits the
  * re-read result, and keeps the returned close function for the teardown. A transport that errors
- * or closes before `complete` surfaces as `SubscriptionTransportError` (HV3004).
+ * or closes before `complete` surfaces as `SubscriptionTransportError` (FLM3004).
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';

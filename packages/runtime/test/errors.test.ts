@@ -4,7 +4,7 @@ import {
   ClientDisposedError,
   FrozenSnapshotError,
   GraphQLHttpError,
-  HoudiniRuntimeError,
+  FlammeRuntimeError,
   HttpError,
   MaskedFieldReadError,
   MissingFragmentSpreadError,
@@ -17,71 +17,71 @@ import {
 } from '../src/index.js';
 
 interface TaxonomyCase {
-  readonly error: HoudiniRuntimeError;
+  readonly error: FlammeRuntimeError;
   readonly name: string;
   readonly code: string;
   readonly message: string;
 }
 
-/** §12.1/§12.2: every public runtime error, its `name` and its `HVxxxx` code. */
+/** §12.1/§12.2: every public runtime error, its `name` and its `FLMxxxx` code. */
 const TAXONOMY: readonly TaxonomyCase[] = [
-  { error: new NetworkError('the request failed'), name: 'NetworkError', code: 'HV3001', message: 'the request failed' },
-  { error: new HttpError('bad status', 500, '<html>'), name: 'HttpError', code: 'HV3002', message: 'bad status' },
+  { error: new NetworkError('the request failed'), name: 'NetworkError', code: 'FLM3001', message: 'the request failed' },
+  { error: new HttpError('bad status', 500, '<html>'), name: 'HttpError', code: 'FLM3002', message: 'bad status' },
   {
     error: new GraphQLHttpError('not json', 200, 'not json'),
     name: 'GraphQLHttpError',
-    code: 'HV3003',
+    code: 'FLM3003',
     message: 'not json',
   },
   {
     error: new SubscriptionTransportError('closed early'),
     name: 'SubscriptionTransportError',
-    code: 'HV3004',
+    code: 'FLM3004',
     message: 'closed early',
   },
-  { error: new MissingRecordError('no key', 'Species'), name: 'MissingRecordError', code: 'HV4001', message: 'no key' },
+  { error: new MissingRecordError('no key', 'Species'), name: 'MissingRecordError', code: 'FLM4001', message: 'no key' },
   {
     error: new MissingFragmentSpreadError('not spread', 'SpriteInfo', 'Species:1'),
     name: 'MissingFragmentSpreadError',
-    code: 'HV4002',
+    code: 'FLM4002',
     message: 'not spread',
   },
-  { error: new UnknownListError('no list', 'Favorites'), name: 'UnknownListError', code: 'HV4003', message: 'no list' },
+  { error: new UnknownListError('no list', 'Favorites'), name: 'UnknownListError', code: 'FLM4003', message: 'no list' },
   {
     error: new UnknownPaginationError('no refetch', 'Info'),
     name: 'UnknownPaginationError',
-    code: 'HV4004',
+    code: 'FLM4004',
     message: 'no refetch',
   },
   {
     error: new SnapshotVersionMismatchError('version 2', 2),
     name: 'SnapshotVersionMismatchError',
-    code: 'HV4005',
+    code: 'FLM4005',
     message: 'version 2',
   },
-  { error: new ClientDisposedError('disposed'), name: 'ClientDisposedError', code: 'HV4006', message: 'disposed' },
+  { error: new ClientDisposedError('disposed'), name: 'ClientDisposedError', code: 'FLM4006', message: 'disposed' },
   {
     error: new MaskedFieldReadError('masked', 'sprites', 'Species:1'),
     name: 'MaskedFieldReadError',
-    code: 'HV4007',
+    code: 'FLM4007',
     message: 'masked',
   },
   {
     error: new FrozenSnapshotError('frozen', 'Species:1'),
     name: 'FrozenSnapshotError',
-    code: 'HV4008',
+    code: 'FLM4008',
     message: 'frozen',
   },
 ];
 
 /** Reads the code off an unknown caught value without an assertion. */
 const codeOf = (error: unknown): string | null =>
-  error instanceof HoudiniRuntimeError ? error.code : null;
+  error instanceof FlammeRuntimeError ? error.code : null;
 
 describe('the runtime error taxonomy (§12.1)', () => {
   it.each(TAXONOMY)('$name carries its name, code and message', ({ error, name, code, message }) => {
     expect(error).toBeInstanceOf(Error);
-    expect(error).toBeInstanceOf(HoudiniRuntimeError);
+    expect(error).toBeInstanceOf(FlammeRuntimeError);
     expect(error.name).toBe(name);
     expect(error.code).toBe(code);
     expect(error.message).toBe(message);
@@ -94,8 +94,8 @@ describe('the runtime error taxonomy (§12.1)', () => {
     // passed against a placeholder implementation, so this pins the codes themselves.
     const codes = TAXONOMY.map((entry) => entry.code);
     expect(codes.toSorted()).toEqual([
-      'HV3001', 'HV3002', 'HV3003', 'HV3004',
-      'HV4001', 'HV4002', 'HV4003', 'HV4004', 'HV4005', 'HV4006', 'HV4007', 'HV4008',
+      'FLM3001', 'FLM3002', 'FLM3003', 'FLM3004',
+      'FLM4001', 'FLM4002', 'FLM4003', 'FLM4004', 'FLM4005', 'FLM4006', 'FLM4007', 'FLM4008',
     ]);
     // …and every instance really carries its code (not just the table entry).
     for (const entry of TAXONOMY) {
@@ -104,7 +104,7 @@ describe('the runtime error taxonomy (§12.1)', () => {
     }
   });
 
-  it('is catchable as HoudiniRuntimeError, and only the thrown class narrows', () => {
+  it('is catchable as FlammeRuntimeError, and only the thrown class narrows', () => {
     let caught: unknown;
     try {
       throw new MissingRecordError('no key', 'Species');
@@ -112,9 +112,9 @@ describe('the runtime error taxonomy (§12.1)', () => {
       caught = error;
     }
 
-    expect(caught).toBeInstanceOf(HoudiniRuntimeError);
+    expect(caught).toBeInstanceOf(FlammeRuntimeError);
     expect(caught).toBeInstanceOf(MissingRecordError);
-    expect(codeOf(caught)).toBe('HV4001');
+    expect(codeOf(caught)).toBe('FLM4001');
     // A different subclass must not match: the taxonomy discriminates.
     expect(caught instanceof UnknownListError).toBe(false);
     expect(caught instanceof HttpError).toBe(false);
@@ -128,7 +128,7 @@ describe('the runtime error taxonomy (§12.1)', () => {
       disposed = error;
     }
     expect(disposed).toBeInstanceOf(ClientDisposedError);
-    expect(codeOf(disposed)).toBe('HV4006');
+    expect(codeOf(disposed)).toBe('FLM4006');
     expect(disposed instanceof FrozenSnapshotError).toBe(false);
 
     let frozen: unknown;
@@ -140,7 +140,7 @@ describe('the runtime error taxonomy (§12.1)', () => {
     expect(frozen).toBeInstanceOf(FrozenSnapshotError);
     // `FrozenSnapshotError` carries the record it belongs to (§12.2).
     expect(frozen).toMatchObject({ recordId: 'Species:1' });
-    expect(codeOf(frozen)).toBe('HV4008');
+    expect(codeOf(frozen)).toBe('FLM4008');
     expect(() => {
       throw new HttpError('bad status', 500, '<html>');
     }).toThrow(HttpError);

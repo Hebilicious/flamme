@@ -10,7 +10,7 @@ import { mount } from '@vue/test-utils';
 import { createApp, defineComponent, effectScope, h, type App } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHoudini, useQuery } from '../src/index.js';
+import { createFlamme, useQuery } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
 import {
   Info,
@@ -27,14 +27,14 @@ import RowsHost from './fixtures/RowsHost.vue';
 import SharedRows from './fixtures/SharedRows.vue';
 
 /** A client with the fixture fragments registered plus an app that installs it. */
-function harness(): { client: FakeClient; app: App; plugin: ReturnType<typeof createHoudini>['plugin'] } {
+function harness(): { client: FakeClient; app: App; plugin: ReturnType<typeof createFlamme>['plugin'] } {
   const client = new FakeClient();
   registerFragments(client.cache);
-  const houdini = createHoudini({ client: asClient(client) });
+  const flamme = createFlamme({ client: asClient(client) });
   const app = createApp(defineComponent({ render: () => h('div') }));
-  app.use(houdini.plugin);
+  app.use(flamme.plugin);
   app.mount(document.createElement('div'));
-  return { client, app, plugin: houdini.plugin };
+  return { client, app, plugin: flamme.plugin };
 }
 
 describe('teardown', () => {

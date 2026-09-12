@@ -91,7 +91,7 @@ export interface ClientConfig {
   readonly enabled?: boolean;
   /**
    * Replaces `createQueryLifecycle` (§5.8) for every store this client creates. Type-only hook for
-   * a future `@houdini-vue/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
+   * a future `@flamme/xstate`; `DocumentStore` wraps the result (REQ-2.9, D5).
    */
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
   /** `false` makes `send` resolve with the errors in the state instead of rejecting (additive, §12.1). */
@@ -192,7 +192,7 @@ export class Client {
         // a disposed client aborted this request: resolving would hand the caller a loading frame
         // it cannot tell apart from data (`review-slice34-adversarial.md` M6)
         throw new ClientDisposedError(
-          'The client was disposed while this query was in flight (HV4006).',
+          'The client was disposed while this query was in flight (FLM4006).',
           { hint: 'keep one client per app (or per SSR request) alive for the whole request' },
         );
       }
@@ -265,7 +265,7 @@ export class Client {
     if (reference === null || reference === undefined || !isFragmentRef(reference)) {
       if (reference !== null && reference !== undefined) {
         devWarn(
-          `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (HV4002).`,
+          `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
           'read the fragment through the ` $fragments` entry the parent result carries',
         );
       }
@@ -353,7 +353,7 @@ export class Client {
     return this.cache.serialize();
   }
 
-  /** Replaces the cache with a serialized snapshot; a malformed one is ignored with HV4005. */
+  /** Replaces the cache with a serialized snapshot; a malformed one is ignored with FLM4005. */
   hydrate(snapshot: SerializedCache): void {
     assertAlive(this, 'hydrate');
     this.cache.hydrate(snapshot);
@@ -437,7 +437,7 @@ export interface MutationOptions {
 
 /* ------------------------------------------------------------------- the client's own state */
 
-const INTERNALS: unique symbol = Symbol('houdini-vue.client');
+const INTERNALS: unique symbol = Symbol('flamme.client');
 
 interface ClientInternals {
   readonly requests: RequestRegistry;
@@ -459,7 +459,7 @@ function internalsOf(client: Client, member: string): ClientInternals {
   return internals;
 }
 
-/** `true` when `client.dispose()` has run and every further store call must throw HV4006. */
+/** `true` when `client.dispose()` has run and every further store call must throw FLM4006. */
 export function isClientDisposed(client: Client): boolean {
   return internalsOf(client, 'disposed').disposed;
 }
@@ -490,7 +490,7 @@ export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientP
 function assertAlive(client: Client, member: string): void {
   if (isClientDisposed(client)) {
     throw new ClientDisposedError(
-      `Client.${member} was called on a client that has been disposed (HV4006).`,
+      `Client.${member} was called on a client that has been disposed (FLM4006).`,
       { hint: 'create one client per app (or per SSR request) and keep it alive for that request' },
     );
   }
@@ -525,7 +525,7 @@ async function fetchPage(
   const refetch = artifact.refetch;
   if (refetch === undefined) {
     devWarn(
-      `A page request was made for "${artifact.name}", which has no @paginate field (HV4004).`,
+      `A page request was made for "${artifact.name}", which has no @paginate field (FLM4004).`,
       'add @paginate(mode: SinglePage) to the connection field the document reads',
     );
     return;

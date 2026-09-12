@@ -203,7 +203,7 @@ describe('mutation list operations', () => {
     });
     await settle();
     parked.find((entry) => entry.operationName === 'ToggleFavorite')?.reject(new Error('the server said no'));
-    // the fallback drop reports HV4007 through the DEV warning sink; this test asserts the outcome
+    // the fallback drop reports FLM4007 through the DEV warning sink; this test asserts the outcome
     const warn = console.warn;
     console.warn = () => undefined;
     const outcome = await promise.then(
@@ -215,7 +215,7 @@ describe('mutation list operations', () => {
     cache.clearLayer = original;
 
     expect(thrown).toBe(1);
-    // the caller sees the transport's failure (the pipeline's `NetworkError`, HV3001) with the
+    // the caller sees the transport's failure (the pipeline's `NetworkError`, FLM3001) with the
     // original rejection as its cause, never the rollback's own error
     expect(outcome).toBeInstanceOf(NetworkError);
     const cause: unknown = outcome instanceof Error ? outcome.cause : null;

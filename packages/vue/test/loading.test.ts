@@ -8,9 +8,9 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import * as runtime from '@houdini-vue/runtime';
+import * as runtime from '@flamme/runtime';
 
-import { PendingValue, createHoudini, isLoaded, isPending } from '../src/index.js';
+import { PendingValue, createFlamme, isLoaded, isPending } from '../src/index.js';
 import {
   Info,
   infoPayload,
@@ -42,7 +42,7 @@ describe('the loading predicates', () => {
   it('reports false at a resolved parent and true at its pending nested field', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(SpeciesPanel, { props: { id: 1 }, global: { plugins: [plugin] } });
     const data = wrapper.vm.handle.data;
 

@@ -1,5 +1,5 @@
 /**
- * Shared fixtures for the `@houdini-vue/vite` tests: in-memory artifact indexes
+ * Shared fixtures for the `@flamme/vite` tests: in-memory artifact indexes
  * and throwaway projects created under the test's temp directory.
  */
 
@@ -58,10 +58,10 @@ export interface TempProject {
 
 /** Creates a temporary project directory with the given files. */
 export async function createTempProject(files: readonly FixtureFile[]): Promise<TempProject> {
-  const dir = await mkdtemp(join(tmpdir(), 'houdini-vue-vite-'));
+  const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-'));
   const project: TempProject = {
     dir,
-    runtimeDir: join(dir, '.houdini-vue'),
+    runtimeDir: join(dir, '.flamme'),
     async read(path) {
       return readFile(join(dir, path), 'utf8');
     },

@@ -26,7 +26,7 @@ afterEach(async () => {
 
 /** The `init` target project: no config file, no tsconfig, no .gitignore yet. */
 const BARE: FixtureOverrides = {
-  'houdini-vue.config.ts': null,
+  'flamme.config.ts': null,
   'tsconfig.json': null,
   '.gitignore': null,
 };
@@ -45,22 +45,22 @@ describe('init', () => {
     const project = await fixture(BARE);
     expect(await run(['init'], project.io)).toBe(0);
 
-    const config = await project.read('houdini-vue.config.ts');
+    const config = await project.read('flamme.config.ts');
     expect(config).toContain('defineConfig(');
-    expect(config).toContain("from '@houdini-vue/core'");
+    expect(config).toContain("from '@flamme/core'");
     expect(config).toContain('// schemaPath:');
     expect(config).toMatch(/export default/);
 
-    expect(await project.read('tsconfig.json')).toContain('"./.houdini-vue/tsconfig.json"');
+    expect(await project.read('tsconfig.json')).toContain('"./.flamme/tsconfig.json"');
 
-    expect(await project.read('.gitignore')).toBe('.houdini-vue/\n');
-    expect(project.out.some((line) => line.includes('houdini-vue.config.ts'))).toBe(true);
+    expect(await project.read('.gitignore')).toBe('.flamme/\n');
+    expect(project.out.some((line) => line.includes('flamme.config.ts'))).toBe(true);
   });
 
   it('is idempotent: a second run changes nothing', async () => {
     const project = await fixture(BARE);
     expect(await run(['init'], project.io)).toBe(0);
-    const files = ['houdini-vue.config.ts', 'tsconfig.json', '.gitignore'];
+    const files = ['flamme.config.ts', 'tsconfig.json', '.gitignore'];
     const before = await Promise.all(
       files.map(async (file) => ({
         file,
@@ -91,14 +91,14 @@ describe('init', () => {
     expect(await run(['init', '--dry-run'], project.io)).toBe(0);
 
     const text = project.out.join('\n');
-    expect(text).toContain('+++ b/houdini-vue.config.ts');
+    expect(text).toContain('+++ b/flamme.config.ts');
     expect(text).toContain('+++ b/tsconfig.json');
     expect(text).toContain('+++ b/.gitignore');
     expect(text).toContain('--- /dev/null');
-    expect(project.out.some((line) => line.includes('./.houdini-vue/tsconfig.json'))).toBe(true);
+    expect(project.out.some((line) => line.includes('./.flamme/tsconfig.json'))).toBe(true);
     expect(text).toContain('nothing was written');
 
-    expect(await project.exists('houdini-vue.config.ts')).toBe(false);
+    expect(await project.exists('flamme.config.ts')).toBe(false);
     expect(await project.exists('tsconfig.json')).toBe(false);
     expect(await project.exists('.gitignore')).toBe(false);
   });
@@ -109,7 +109,7 @@ describe('init', () => {
     const text = await project.read('tsconfig.json');
     expect(text).toContain('"extends": [');
     expect(text).toContain('"./tsconfig.base.json"');
-    expect(text).toContain('"./.houdini-vue/tsconfig.json"');
+    expect(text).toContain('"./.flamme/tsconfig.json"');
     expect(text).toContain('"strict": true');
   });
 
@@ -125,25 +125,25 @@ describe('init', () => {
     expect(await run(['init'], project.io)).toBe(0);
     const text = await project.read('tsconfig.json');
     expect(text).toContain('"@vue/tsconfig/tsconfig.dom.json"');
-    expect(text).toContain('"./.houdini-vue/tsconfig.json"');
-    expect(text.match(/\.houdini-vue\/tsconfig\.json/g)).toHaveLength(1);
+    expect(text).toContain('"./.flamme/tsconfig.json"');
+    expect(text.match(/\.flamme\/tsconfig\.json/g)).toHaveLength(1);
   });
 
   it('keeps an existing config file untouched and appends to an existing .gitignore', async () => {
     const project = await fixture({
       ...BARE,
-      'houdini-vue.config.ts': 'export default { schemaPath: "./schema.graphql" };\n',
+      'flamme.config.ts': 'export default { schemaPath: "./schema.graphql" };\n',
       '.gitignore': 'node_modules',
     });
     expect(await run(['init'], project.io)).toBe(0);
-    expect(await project.read('houdini-vue.config.ts')).toBe(
+    expect(await project.read('flamme.config.ts')).toBe(
       'export default { schemaPath: "./schema.graphql" };\n',
     );
-    expect(await project.read('.gitignore')).toBe('node_modules\n.houdini-vue/\n');
+    expect(await project.read('.gitignore')).toBe('node_modules\n.flamme/\n');
   });
 
   // `generate` imports the config file with Node (and vitest transforms it),
-  // which needs both a resolvable `@houdini-vue/core` and the generated
+  // which needs both a resolvable `@flamme/core` and the generated
   // tsconfig the app tsconfig extends. Both are staged by the test itself.
   it.skipIf(!coreIsBuilt())(
     'writes a config core can load, so generate works straight after init',
@@ -157,7 +157,7 @@ describe('init', () => {
       expect(await run(['init'], project.io)).toBe(0);
       project.clear();
       expect(await run(['generate'], project.io)).toBe(0);
-      expect(await project.exists('.houdini-vue/artifacts/Info.ts')).toBe(true);
+      expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
     },
   );
 });

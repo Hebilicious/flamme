@@ -1,19 +1,19 @@
 # Server-side rendering
 
 The runtime holds no module-level state. One `Client` belongs to one app instance, and on the server that
-means one client per request. `createHoudini` builds the client inside a detached `effectScope`, marks it
+means one client per request. `createFlamme` builds the client inside a detached `effectScope`, marks it
 raw so a `reactive()` wrapper can never deep-proxy the cache, and can hydrate a snapshot before the app
 mounts.
 
 ## The request container
 
 ```ts
-import { createClient, createFetchTransport } from '@houdini-vue/runtime';
-import { createHoudini } from '@houdini-vue/vue';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
+import { createClient, createFetchTransport } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
 
 export function makeRequestContainer(endpoint: string) {
-  return createHoudini({
+  return createFlamme({
     fetch: createFetchTransport({ url: endpoint }),
     keys: cacheKeys,
     defaultKeys,
@@ -21,17 +21,17 @@ export function makeRequestContainer(endpoint: string) {
 }
 ```
 
-`createHoudini` accepts either `{ client }`, an existing client it takes ownership of, or a factory plus
-config. The returned `HoudiniApp` has:
+`createFlamme` accepts either `{ client }`, an existing client it takes ownership of, or a factory plus
+config. The returned `FlammeApp` has:
 
 | Member | Meaning |
 | --- | --- |
 | `client` | The raw, never-reactive client. Pass `hydrate` in the options to load a snapshot before mount. |
-| `plugin` | `app.use(houdini.plugin)`. Provides `HOUDINI_KEY`, sets `$houdiniVue`, and disposes on app unmount. |
+| `plugin` | `app.use(flamme.plugin)`. Provides `FLAMME_KEY`, sets `$flamme`, and disposes on app unmount. |
 | `scope` | The detached `effectScope` the client was created in. |
 | `dispose()` | Aborts in-flight work, disposes the stack LIFO and stops the scope. Idempotent. |
 
-When you build the client through the factory, `createHoudini` calls `client.hydrate(options.hydrate)`
+When you build the client through the factory, `createFlamme` calls `client.hydrate(options.hydrate)`
 synchronously before returning, so the first `useQuery` reads hydrated data in the same pass.
 
 ## What must not be module-level
@@ -48,7 +48,7 @@ request-scoped automatically and a disposed client takes its registry with it.
 ## `serialize` and `hydrate`
 
 ```ts
-import type { Client } from '@houdini-vue/runtime';
+import type { Client } from '@flamme/runtime';
 
 declare const client: Client;
 
@@ -61,7 +61,7 @@ An open optimistic layer and any page that exists only in it are excluded.
 
 `hydrate` validates the whole payload before writing anything. A snapshot whose version is not `1`, whose
 `compiler` has a different major, whose tables have the wrong shape, or whose `fetchedAt` is not a finite
-number throws `SnapshotVersionMismatchError` (`HV4005`) and leaves the cache untouched. That makes a stale
+number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched. That makes a stale
 payload from an old deployment a loud failure rather than a corrupt cache.
 
 See [cache.md](cache.md) for the exact `SerializedCache` shape.
@@ -76,11 +76,11 @@ per request.
 ```ts
 import { createSSRApp } from 'vue';
 import { renderToString } from 'vue/server-renderer';
-import { createFetchTransport } from '@houdini-vue/runtime';
-import type { SerializedCache } from '@houdini-vue/runtime';
-import { createHoudini } from '@houdini-vue/vue';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
-import { Info } from '$houdini-vue';
+import { createFetchTransport } from '@flamme/runtime';
+import type { SerializedCache } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
+import { Info } from '$flamme';
 import App from './App.vue';
 
 export interface RenderedPage {
@@ -91,7 +91,7 @@ export interface RenderedPage {
 export async function render(url: string): Promise<RenderedPage> {
   const id = Number(new URL(url, 'http://localhost').pathname.replace('/', '')) || 1;
 
-  const houdini = createHoudini({
+  const flamme = createFlamme({
     fetch: createFetchTransport({ url: 'http://localhost:3000/graphql' }),
     keys: cacheKeys,
     defaultKeys,
@@ -99,14 +99,14 @@ export async function render(url: string): Promise<RenderedPage> {
 
   // Fill the cache before rendering. `useQuery` in the tree then seeds synchronously
   // from that cache during render, so the server HTML already has the data.
-  await houdini.client.query(Info, { variables: { id } });
+  await flamme.client.query(Info, { variables: { id } });
 
   const app = createSSRApp(App);
-  app.use(houdini.plugin);
+  app.use(flamme.plugin);
 
   const html = await renderToString(app);
-  const payload = houdini.client.serialize();
-  houdini.dispose();
+  const payload = flamme.client.serialize();
+  flamme.dispose();
 
   return { html, payload };
 }
@@ -116,10 +116,10 @@ export async function render(url: string): Promise<RenderedPage> {
 
 ```ts
 import { createApp } from 'vue';
-import { createFetchTransport } from '@houdini-vue/runtime';
-import type { SerializedCache } from '@houdini-vue/runtime';
-import { createHoudini } from '@houdini-vue/vue';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
+import { createFetchTransport } from '@flamme/runtime';
+import type { SerializedCache } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
 import App from './App.vue';
 
 const element = document.getElementById('__HOUDINI_VUE__');
@@ -127,14 +127,14 @@ const snapshot = element?.textContent
   ? (JSON.parse(element.textContent) as SerializedCache)
   : undefined;
 
-const houdini = createHoudini({
+const flamme = createFlamme({
   fetch: createFetchTransport({ url: '/graphql' }),
   keys: cacheKeys,
   defaultKeys,
   ...(snapshot === undefined ? {} : { hydrate: snapshot }),
 });
 
-createApp(App).use(houdini.plugin).mount('#app');
+createApp(App).use(flamme.plugin).mount('#app');
 ```
 
 The host embeds the payload in the document:
@@ -171,26 +171,26 @@ Not compiled in this repository (it needs Nuxt's own types). The same two rules 
 request, and hydrate from a payload state before mount.
 
 ```ts
-// plugins/houdini.ts (illustrative; requires Nuxt types)
-import { createFetchTransport } from '@houdini-vue/runtime';
-import { createHoudini } from '@houdini-vue/vue';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
+// plugins/flamme.ts (illustrative; requires Nuxt types)
+import { createFetchTransport } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
 
 export default defineNuxtPlugin((nuxtApp) => {
-  const payload = nuxtApp.ssrContext ? undefined : nuxtApp.payload.houdiniVue;
-  const houdini = createHoudini({
+  const payload = nuxtApp.ssrContext ? undefined : nuxtApp.payload.flamme;
+  const flamme = createFlamme({
     fetch: createFetchTransport({ url: '/graphql' }),
     keys: cacheKeys,
     defaultKeys,
     ...(payload === undefined ? {} : { hydrate: payload }),
   });
 
-  nuxtApp.vueApp.use(houdini.plugin);
+  nuxtApp.vueApp.use(flamme.plugin);
 
   if (nuxtApp.ssrContext) {
     nuxtApp.hook('app:rendered', () => {
-      nuxtApp.payload.houdiniVue = houdini.client.serialize();
-      houdini.dispose();
+      nuxtApp.payload.flamme = flamme.client.serialize();
+      flamme.dispose();
     });
   }
 });

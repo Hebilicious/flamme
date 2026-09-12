@@ -8,8 +8,8 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { createHoudini } from '../src/index.js';
-import type { SubscriptionSelection } from '@houdini-vue/runtime';
+import { createFlamme } from '../src/index.js';
+import type { SubscriptionSelection } from '@flamme/runtime';
 
 import { Info, ToggleFavorite, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
@@ -33,7 +33,7 @@ describe('useMutation', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -73,7 +73,7 @@ describe('useMutation', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -96,7 +96,7 @@ describe('useMutation', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -118,7 +118,7 @@ describe('useMutation', () => {
     const client = new FakeClient();
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -139,7 +139,7 @@ describe('useMutation', () => {
   it('passes the artifact and variables the handle was built for', async () => {
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 

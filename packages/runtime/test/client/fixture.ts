@@ -470,7 +470,7 @@ export function toggleFavoriteArtifactWithPath(): Artifact<'mutation', ToggleDat
   };
 }
 
-/** A mutation that names a list that was never registered (§12.2 HV4003). */
+/** A mutation that names a list that was never registered (§12.2 FLM4003). */
 export function unknownListArtifact(): Artifact<'mutation', ToggleData> {
   const artifact = toggleFavoriteArtifact();
   return {

@@ -1,5 +1,5 @@
 /**
- * `QueryLifecycle`: the seam for a future `@houdini-vue/xstate` (§5.8, D5).
+ * `QueryLifecycle`: the seam for a future `@flamme/xstate` (§5.8, D5).
  *
  * `DocumentStore` **wraps** a lifecycle rather than implementing it: it is constructed with the
  * `createQueryLifecycle` result (or `ClientConfig.lifecycle`) and forwards `result`, `snapshot`,
@@ -42,7 +42,7 @@ export interface QueryLifecycle<TData = unknown> {
 }
 
 /**
- * The factory the `Client` accepts. A replacement implementation (e.g. `@houdini-vue/xstate`) is
+ * The factory the `Client` accepts. A replacement implementation (e.g. `@flamme/xstate`) is
  * installed with `ClientConfig.lifecycle`; nothing else changes.
  */
 export interface QueryLifecycleOptions<TData> {
@@ -157,7 +157,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const client = this.#client;
     if (isClientDisposed(client)) {
       throw new ClientDisposedError(
-        'This store belongs to a client that has been disposed, so it can never be delivered (HV4006).',
+        'This store belongs to a client that has been disposed, so it can never be delivered (FLM4006).',
         { hint: 'create one client per app (or per SSR request) and keep it alive for that request' },
       );
     }

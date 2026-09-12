@@ -51,7 +51,7 @@ export interface CompilerPlugin {
   /** Plugin name, used in diagnostics and debug output. */
   readonly name: string;
   /** May return a modified config; `undefined` keeps the current one. */
-  config?(config: HoudiniVueConfig): HoudiniVueConfig | undefined;
+  config?(config: FlammeConfig): FlammeConfig | undefined;
   /** Observes or replaces the schema index before compilation. */
   schema?(schema: SchemaIndex, projectDir: string): void;
   /** May add documents; called once after extraction. */
@@ -65,7 +65,7 @@ export interface CompilerPlugin {
 }
 
 /** The user-facing config, exactly the shape `defineConfig` accepts (§4.1). */
-export interface HoudiniVueConfig {
+export interface FlammeConfig {
   /** Path to an SDL file. Relative to `projectDir`. Takes precedence over `url`/`schema`. */
   readonly schemaPath?: string;
   /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
@@ -80,7 +80,7 @@ export interface HoudiniVueConfig {
   readonly exclude?: readonly string[];
   /** App root. Defaults to the config file's directory. */
   readonly projectDir?: string;
-  /** Generated directory. Defaults to `<projectDir>/.houdini-vue`. */
+  /** Generated directory. Defaults to `<projectDir>/.flamme`. */
   readonly runtimeDir?: string;
   /** Custom scalar mapping. */
   readonly scalars?: Readonly<Record<string, ScalarConfig>>;
@@ -107,7 +107,7 @@ export interface HoudiniVueConfig {
 }
 
 /** What `loadConfig` returns: every option resolved, no `undefined` left. */
-export interface ResolvedConfig extends HoudiniVueConfig {
+export interface ResolvedConfig extends FlammeConfig {
   readonly projectDir: string;
   readonly runtimeDir: string;
   readonly include: readonly string[];
@@ -126,7 +126,7 @@ export interface ResolvedConfig extends HoudiniVueConfig {
 }
 
 /** Config file names searched in `projectDir`, in order. */
-export const CONFIG_FILE_NAMES = ['houdini-vue.config.ts', 'graphql.config.ts'] as const;
+export const CONFIG_FILE_NAMES = ['flamme.config.ts', 'graphql.config.ts'] as const;
 
 /** Default discovery globs: named extensions so a stray `README.md` is never scanned. */
 export const DEFAULT_INCLUDE = ['src/**/*.{vue,ts,tsx,graphql,gql}'] as const;
@@ -135,7 +135,7 @@ export const DEFAULT_INCLUDE = ['src/**/*.{vue,ts,tsx,graphql,gql}'] as const;
 export const DEFAULT_EXCLUDE = ['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const;
 
 /** Default generated directory name, relative to `projectDir`. */
-export const DEFAULT_RUNTIME_DIR = '.houdini-vue';
+export const DEFAULT_RUNTIME_DIR = '.flamme';
 
 /** Built-in scalar mapping; `config.scalars` entries take precedence (§4.1). */
 export const BUILT_IN_SCALARS: Readonly<Record<string, string>> = {
@@ -147,7 +147,7 @@ export const BUILT_IN_SCALARS: Readonly<Record<string, string>> = {
 };
 
 /** True for a plain object, which is all a config default export has to be. */
-function isConfigObject(value: unknown): value is HoudiniVueConfig {
+function isConfigObject(value: unknown): value is FlammeConfig {
   return typeof value === 'object' && value !== null;
 }
 
@@ -160,36 +160,36 @@ function isPromiseLike(value: unknown): boolean {
 }
 
 /** Identity helper that gives the config file full type checking and completion. */
-export function defineConfig(config: HoudiniVueConfig): HoudiniVueConfig {
+export function defineConfig(config: FlammeConfig): FlammeConfig {
   return config;
 }
 
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
-    throw new ConfigError('HV2001', `"${option}" must be an array of strings.`);
+    throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
   }
 }
 
 function assertOneOf(value: unknown, option: string, allowed: readonly string[]): void {
   if (typeof value !== 'string' || !allowed.includes(value)) {
-    throw new ConfigError('HV2001', `"${option}" must be one of ${allowed.join(', ')}.`);
+    throw new ConfigError('FLM2001', `"${option}" must be one of ${allowed.join(', ')}.`);
   }
 }
 
 /**
  * Fills in every default and validates the result. Throws `ConfigError` with
- * `HV2001` for an invalid option; the schema itself is not touched here.
+ * `FLM2001` for an invalid option; the schema itself is not touched here.
  */
-export function resolveConfig(config: HoudiniVueConfig, projectDir: string): ResolvedConfig {
+export function resolveConfig(config: FlammeConfig, projectDir: string): ResolvedConfig {
   if (typeof projectDir !== 'string' || projectDir.length === 0) {
-    throw new ConfigError('HV2001', 'A project directory is required to resolve the config.');
+    throw new ConfigError('FLM2001', 'A project directory is required to resolve the config.');
   }
   const root = resolve(projectDir);
 
   for (const option of ['schemaPath', 'url', 'projectDir', 'runtimeDir'] as const) {
     const value = config[option];
     if (value !== undefined && typeof value !== 'string') {
-      throw new ConfigError('HV2001', `"${option}" must be a string.`);
+      throw new ConfigError('FLM2001', `"${option}" must be a string.`);
     }
   }
   if (
@@ -197,7 +197,7 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
     typeof config.schema !== 'string' &&
     (typeof config.schema !== 'object' || config.schema === null)
   ) {
-    throw new ConfigError('HV2001', '"schema" must be a string or an introspection object.');
+    throw new ConfigError('FLM2001', '"schema" must be a string or an introspection object.');
   }
   if (config.include !== undefined) {
     assertStringArray(config.include, 'include');
@@ -209,29 +209,29 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
     assertStringArray(config.defaultKeys, 'defaultKeys');
   }
   if (config.headers !== undefined && typeof config.headers !== 'object') {
-    throw new ConfigError('HV2001', '"headers" must be an object of strings.');
+    throw new ConfigError('FLM2001', '"headers" must be an object of strings.');
   }
   if (config.headers !== undefined) {
     for (const [name, value] of Object.entries(config.headers)) {
       if (typeof value !== 'string') {
-        throw new ConfigError('HV2001', `"headers.${name}" must be a string.`);
+        throw new ConfigError('FLM2001', `"headers.${name}" must be a string.`);
       }
     }
   }
   if (config.scalars !== undefined) {
     for (const [name, scalar] of Object.entries(config.scalars)) {
       if (typeof scalar !== 'object' || scalar === null || typeof scalar.type !== 'string') {
-        throw new ConfigError('HV2001', `"scalars.${name}" must be an object with a "type" string.`);
+        throw new ConfigError('FLM2001', `"scalars.${name}" must be an object with a "type" string.`);
       }
       if (scalar.module !== undefined && typeof scalar.module !== 'string') {
-        throw new ConfigError('HV2001', `"scalars.${name}.module" must be a string.`);
+        throw new ConfigError('FLM2001', `"scalars.${name}.module" must be a string.`);
       }
     }
   }
   if (config.types !== undefined) {
     for (const [name, type] of Object.entries(config.types)) {
       if (typeof type !== 'object' || type === null) {
-        throw new ConfigError('HV2001', `"types.${name}" must be an object.`);
+        throw new ConfigError('FLM2001', `"types.${name}" must be an object.`);
       }
       if (type.keys !== undefined) {
         assertStringArray(type.keys, `types.${name}.keys`);
@@ -262,7 +262,7 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
     assertOneOf(config.logLevel, 'logLevel', ['error', 'warn', 'info', 'debug']);
   }
   if (config.plugins !== undefined && !Array.isArray(config.plugins)) {
-    throw new ConfigError('HV2001', '"plugins" must be an array of plugin objects.');
+    throw new ConfigError('FLM2001', '"plugins" must be an array of plugin objects.');
   }
 
   const runtimeDirOption = config.runtimeDir ?? DEFAULT_RUNTIME_DIR;
@@ -277,7 +277,7 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
   // still writes the barrel over the user's own file (A21). Reject it loudly.
   if (!isAbsolute(runtimeDirOption) && overlapsInclude(include, runtimeDirName)) {
     throw new ConfigError(
-      'HV2001',
+      'FLM2001',
       `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
     );
   }
@@ -292,8 +292,8 @@ export function resolveConfig(config: HoudiniVueConfig, projectDir: string): Res
       schemaPath = './schema.graphql';
     } else {
       throw new ConfigError(
-        'HV2001',
-        'No schema source: set one of "schemaPath", "schema" or "url" in houdini-vue.config.ts.',
+        'FLM2001',
+        'No schema source: set one of "schemaPath", "schema" or "url" in flamme.config.ts.',
       );
     }
   }
@@ -330,7 +330,7 @@ function overlapsInclude(include: readonly string[], directory: string): boolean
   );
 }
 
-/** The generated directory as a project-relative posix path (`.houdini-vue`). */
+/** The generated directory as a project-relative posix path (`.flamme`). */
 export function runtimeDirRelative(config: ResolvedConfig): string {
   return toPosix(relative(config.projectDir, config.runtimeDir)) || DEFAULT_RUNTIME_DIR;
 }
@@ -355,14 +355,14 @@ export function findConfigFile(projectDir: string, configFile?: string): string 
 export interface LoadConfigOptions {
   /** Explicit config file path (absolute or relative to `projectDir`). */
   readonly configFile?: string;
-  /** Overrides merged over the file's config, as in `HoudiniVuePluginOptions.config`. */
-  readonly overrides?: HoudiniVueConfig;
+  /** Overrides merged over the file's config, as in `FlammePluginOptions.config`. */
+  readonly overrides?: FlammeConfig;
   /** Directory used when there is no config file at all. Defaults to `projectDir`. */
-  readonly fallback?: HoudiniVueConfig;
+  readonly fallback?: FlammeConfig;
 }
 
 /**
- * Loads `houdini-vue.config.ts` (or `graphql.config.ts`) from `projectDir`,
+ * Loads `flamme.config.ts` (or `graphql.config.ts`) from `projectDir`,
  * runs every plugin `config` hook in order and resolves the result. The `.ts`
  * file is imported directly: Node 22.18+ strips the types.
  */
@@ -372,30 +372,30 @@ export async function loadConfig(
 ): Promise<ResolvedConfig> {
   const root = resolve(projectDir);
   const file = findConfigFile(root, options.configFile);
-  let config: HoudiniVueConfig = options.fallback ?? {};
+  let config: FlammeConfig = options.fallback ?? {};
   if (file !== undefined) {
     try {
       const loaded: unknown = await import(pathToFileURL(file).href);
       const exported: unknown = Reflect.get(Object(loaded), 'default');
       if (isPromiseLike(exported)) {
         throw new ConfigError(
-          'HV2004',
+          'FLM2004',
           `"${toPosix(file)}" exports a Promise; export the config object itself (an async config is not awaited, so every option would silently fall back to its default).`,
         );
       }
       if (!isConfigObject(exported)) {
-        throw new ConfigError('HV2004', `"${toPosix(file)}" has no default export.`);
+        throw new ConfigError('FLM2004', `"${toPosix(file)}" has no default export.`);
       }
       config = exported;
     } catch (error) {
       if (error instanceof ConfigError) {
         throw error;
       }
-      throw new ConfigError('HV2004', `Cannot load "${toPosix(file)}": ${errorMessage(error)}`);
+      throw new ConfigError('FLM2004', `Cannot load "${toPosix(file)}": ${errorMessage(error)}`);
     }
   } else if (options.fallback === undefined) {
     throw new ConfigError(
-      'HV2004',
+      'FLM2004',
       `No ${CONFIG_FILE_NAMES.join(' or ')} found in "${toPosix(root)}".`,
     );
   }

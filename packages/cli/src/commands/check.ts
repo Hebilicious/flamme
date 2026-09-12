@@ -1,9 +1,9 @@
 /**
- * `houdini-vue check`: the generate pipeline in check mode, which writes
+ * `flamme check`: the generate pipeline in check mode, which writes
  * nothing and reports every diagnostic.
  */
 
-import { generate } from '@houdini-vue/core';
+import { generate } from '@flamme/core';
 
 import type { ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
@@ -18,7 +18,7 @@ export interface CheckContext {
   readonly configFile: string | undefined;
 }
 
-/** Runs `houdini-vue check` and returns its exit code. */
+/** Runs `flamme check` and returns its exit code. */
 export async function runCheck(context: CheckContext): Promise<ExitCode> {
   const config = await loadProjectConfig(context.io, context.configFile);
   const result = await generate(config, { check: true });

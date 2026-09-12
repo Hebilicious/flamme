@@ -23,9 +23,9 @@ import type {
   SubscribeFn,
   TransportRequest,
   Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
-import { useHoudini } from './client.js';
+import { useFlamme } from './client.js';
 import { warnOnce } from './dev.js';
 import { asVariables } from './keys.js';
 
@@ -48,7 +48,7 @@ function failure(error: unknown): readonly GraphQLResponseError[] {
 
 /**
  * Opens the subscription transport for `artifact` and streams its payloads into the cache. Without a
- * `ClientConfig.subscribe` the handle stays disconnected and warns once (HV3004).
+ * `ClientConfig.subscribe` the handle stays disconnected and warns once (FLM3004).
  */
 export function useSubscription<A extends Artifact<'subscription'>>(
   artifact: A,
@@ -57,7 +57,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useHoudini();
+  const client = useFlamme();
   // The generated document is `Artifact<'subscription', TData, TInput>`; the generic `A` only
   // guarantees the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
@@ -85,7 +85,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     if (subscribe === undefined) {
       warnOnce(
         `no-subscribe:${document.name}`,
-        `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (HV3004).`,
+        `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (FLM3004).`,
       );
       return;
     }

@@ -1,7 +1,7 @@
 /**
  * Range-aware document scanning for the transform (`spec/spec.md` §4.3 step 5).
  *
- * Binding resolution is not duplicated here: `scanCode` from `@houdini-vue/core`
+ * Binding resolution is not duplicated here: `scanCode` from `@flamme/core`
  * decides which `graphql` identifiers belong to us, and this module recovers the
  * exact source ranges (`graphql\`…\``, `graphql(…)`, `GraphQL<\`…\`>`) that the
  * rewrite has to replace. The ranges are found textually around the candidate
@@ -9,7 +9,7 @@
  * occurrences exist.
  */
 
-import { scanCode, type Diagnostic } from '@houdini-vue/core';
+import { scanCode, type Diagnostic } from '@flamme/core';
 
 /** A document occurrence and the exact source range the rewrite replaces. */
 export interface DocumentRange {
@@ -45,7 +45,7 @@ export interface BlockScan {
   readonly ranges: readonly DocumentRange[];
   /** `.gql` imports with a rewritable specifier. */
   readonly imports: readonly ImportRange[];
-  /** Diagnostics `scanCode` produced (HV1011, the unbound-tag warning). */
+  /** Diagnostics `scanCode` produced (FLM1011, the unbound-tag warning). */
   readonly diagnostics: readonly Diagnostic[];
 }
 
@@ -143,7 +143,7 @@ export function rangeFor(source: string, offset: number, text: string): Document
   }
 
   // NOTE: the `GraphQL<\`…\`>` type form has no branch here. `scanCode` in
-  // `@houdini-vue/core` reports no candidate for it, so the vite slice cannot
+  // `@flamme/core` reports no candidate for it, so the vite slice cannot
   // name an artifact for it; see `research/slice5-report.md` for the finding.
 
   // `graphql\`…\``

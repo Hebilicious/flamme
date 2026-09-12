@@ -4,9 +4,9 @@
 >
 > On branch `slice/contracts`, `apps/pokedex` is a placeholder shell. `src/App.vue` renders a counter and
 > a footer that says "Placeholder shell: the real Pokédex UI lands in a later slice". `src/main.ts` is
-> five lines with no client, no router and no hydration. There is no `houdini-vue.config.ts`, no
-> `.houdini-vue/` directory, no documents, and no `@houdini-vue/vite`, `@houdini-vue/cli`,
-> `@houdini-vue/router` or `vue-router` dependency.
+> five lines with no client, no router and no hydration. There is no `flamme.config.ts`, no
+> `.flamme/` directory, no documents, and no `@flamme/vite`, `@flamme/cli`,
+> `@flamme/router` or `vue-router` dependency.
 >
 > What **does** exist and is tested is the fixture GraphQL API under `apps/pokedex/server/` and the
 > dataset generator under `apps/pokedex/data/`. This page walks the intended example end to end, using
@@ -191,8 +191,8 @@ A component:
 
 ```vue
 <script setup lang="ts">
-import { useQuery } from '@houdini-vue/vue';
-import { Info } from '$houdini-vue';
+import { useQuery } from '@flamme/vue';
+import { Info } from '$flamme';
 import Sprite from './Sprite.vue';
 import SpeciesPreview from './SpeciesPreview.vue';
 
@@ -259,8 +259,8 @@ The component uses the optimistic payload so the star flips immediately:
 
 ```vue
 <script setup lang="ts">
-import { useMutation } from '@houdini-vue/vue';
-import { ToggleFavorite } from '$houdini-vue';
+import { useMutation } from '@flamme/vue';
+import { ToggleFavorite } from '$flamme';
 
 const props = defineProps<{ id: number; favorite: boolean }>();
 
@@ -348,9 +348,9 @@ Each leaf component follows the `$key` contract:
 
 ```vue
 <script setup lang="ts">
-import { useFragment } from '@houdini-vue/vue';
-import { SpriteInfo } from '$houdini-vue';
-import type { SpriteInfo$key } from '$houdini-vue';
+import { useFragment } from '@flamme/vue';
+import { SpriteInfo } from '$flamme';
+import type { SpriteInfo$key } from '$flamme';
 
 const props = defineProps<{ species: SpriteInfo$key }>();
 
@@ -377,8 +377,8 @@ The move browser shows one move per page with previous and next arrows.
 
 ```vue
 <script setup lang="ts">
-import { useQuery } from '@houdini-vue/vue';
-import { Info } from '$houdini-vue';
+import { useQuery } from '@flamme/vue';
+import { Info } from '$flamme';
 
 const props = defineProps<{ id: number }>();
 
@@ -418,7 +418,7 @@ A minimal error panel:
 
 ```vue
 <script setup lang="ts">
-import type { GraphQLResponseError } from '@houdini-vue/runtime';
+import type { GraphQLResponseError } from '@flamme/runtime';
 
 const props = defineProps<{
   errors: readonly GraphQLResponseError[] | null;
@@ -438,14 +438,14 @@ const props = defineProps<{
 ```
 
 A transport failure never reaches `errors` as a GraphQL message from the server; it is a
-`HoudiniRuntimeError` subclass in the same list. See [errors.md](errors.md).
+`FlammeRuntimeError` subclass in the same list. See [errors.md](errors.md).
 
 ## The intended config
 
 The source example's Houdini config maps to this:
 
 ```ts
-import { defineConfig } from '@houdini-vue/core';
+import { defineConfig } from '@flamme/core';
 
 export default defineConfig({
   url: '/graphql',
@@ -460,8 +460,8 @@ Two caveats. The fixture schema is a local file, so `schemaPath` is enough and `
 codegen; the app still needs `createFetchTransport({ url: '/graphql' })` at runtime. And the `types`
 entry is the no-op described above; it is kept only for fidelity with the original example.
 
-The app also needs `@houdini-vue/vite` in `vite.config.ts` (`plugins: [houdiniVue(), vue(), pokedexApi()]`)
-or a `houdini-vue generate` step, plus `@houdini-vue/vue` and `@houdini-vue/runtime` as dependencies.
+The app also needs `@flamme/vite` in `vite.config.ts` (`plugins: [flamme(), vue(), pokedexApi()]`)
+or a `flamme generate` step, plus `@flamme/vue` and `@flamme/runtime` as dependencies.
 
 ## Running the pieces that exist
 

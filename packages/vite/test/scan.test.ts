@@ -16,7 +16,7 @@ function scan(code: string, lang: 'ts' | 'tsx' = 'ts') {
 
 describe('scanBlock range recovery', () => {
   it('recovers a graphql() call with a string literal', () => {
-    const code = `import { graphql } from '$houdini-vue'\nconst a = graphql('query Info { id }')\n`;
+    const code = `import { graphql } from '$flamme'\nconst a = graphql('query Info { id }')\n`;
     const result = scan(code);
 
     expect(result.ranges).toHaveLength(1);
@@ -26,7 +26,7 @@ describe('scanBlock range recovery', () => {
   });
 
   it('recovers a graphql() call whose argument spans lines', () => {
-    const code = "import { graphql } from '$houdini-vue'\nconst a = graphql(\n  `query Info { id }`\n)\n";
+    const code = "import { graphql } from '$flamme'\nconst a = graphql(\n  `query Info { id }`\n)\n";
     const result = scan(code);
 
     expect(result.ranges).toHaveLength(1);
@@ -38,7 +38,7 @@ describe('scanBlock range recovery', () => {
 
   it('documents the GraphQL<`…`> gap: core reports no candidate at all', () => {
     // §4.3 step 3 lists `GraphQL<\`…\`>` as a document surface, but
-    // `scanCode` in @houdini-vue/core extracts nothing for it, so there is no
+    // `scanCode` in @flamme/core extracts nothing for it, so there is no
     // artifact to bind and the rewrite has nothing to replace. Pinned here so a
     // core fix shows up as a failure of this test.
     const code = 'type A = GraphQL<`query Info { id }`>\n';
@@ -47,7 +47,7 @@ describe('scanBlock range recovery', () => {
   });
 
   it('keeps the range correct when the document contains an escape', () => {
-    const code = ["import { graphql } from '$houdini-vue'", 'const a = graphql`query Info {', '  x(arg: "a\\\\b")', '}`', ''].join('\n');
+    const code = ["import { graphql } from '$flamme'", 'const a = graphql`query Info {', '  x(arg: "a\\\\b")', '}`', ''].join('\n');
     const result = scan(code);
 
     expect(result.ranges).toHaveLength(1);
@@ -56,18 +56,18 @@ describe('scanBlock range recovery', () => {
   });
 
   it('leaves a parenthesised tag alone instead of emitting broken code', () => {
-    const code = "import { graphql } from '$houdini-vue'\nconst a = (graphql)`query Info { id }`\n";
+    const code = "import { graphql } from '$flamme'\nconst a = (graphql)`query Info { id }`\n";
     const result = scan(code);
 
     expect(result.ranges).toEqual([]);
   });
 
-  it('reports interpolation as HV1011 and yields no range', () => {
-    const code = "import { graphql } from '$houdini-vue'\nconst a = graphql(`query Info { ${field} }`)\n";
+  it('reports interpolation as FLM1011 and yields no range', () => {
+    const code = "import { graphql } from '$flamme'\nconst a = graphql(`query Info { ${field} }`)\n";
     const result = scan(code);
 
     expect(result.ranges).toEqual([]);
-    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toContain('HV1011');
+    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toContain('FLM1011');
   });
 
   it('collects .gql import specifier ranges for both quote styles', () => {
@@ -81,7 +81,7 @@ describe('scanBlock range recovery', () => {
   });
 
   it('scans a tsx block', () => {
-    const code = "import { graphql } from '$houdini-vue'\nconst a = graphql('query Info { id }')\nexport const b = <div />\n";
+    const code = "import { graphql } from '$flamme'\nconst a = graphql('query Info { id }')\nexport const b = <div />\n";
     const result = scan(code, 'tsx');
 
     expect(result.ranges).toHaveLength(1);
@@ -90,7 +90,7 @@ describe('scanBlock range recovery', () => {
   it('scans at a non-zero block offset', () => {
     const file = [
       '<script>',
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const a = graphql`query Info { id }`',
       '</script>',
       '',

@@ -10,7 +10,7 @@
  */
 import { computed } from 'vue';
 
-import { useQuery } from '@houdini-vue/vue';
+import { useQuery } from '@flamme/vue';
 
 import FavoritesQuery from '../documents/Favorites.gql';
 import FavoritePreview from './FavoritePreview.vue';

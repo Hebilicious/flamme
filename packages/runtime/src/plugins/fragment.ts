@@ -26,7 +26,7 @@ export function fragmentPlugin(): ClientPlugin {
       const reference = state.reference;
       if (reference === null) {
         devWarn(
-          `A store for fragment "${ctx.artifact.name}" has no reference to read through (HV4002).`,
+          `A store for fragment "${ctx.artifact.name}" has no reference to read through (FLM4002).`,
           'pass reference: { parent, variables } to client.observe, or use client.readFragment',
         );
         return;

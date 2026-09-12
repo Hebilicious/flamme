@@ -5,10 +5,10 @@
  * `registerFragment` call.
  */
 
-import { Cache } from '@houdini-vue/runtime';
+import { Cache } from '@flamme/runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { emitArtifact } from '../src/emit.js';
 import { extractProject } from '../src/extract.js';
@@ -45,7 +45,7 @@ interface Compiled {
 
 async function compile(
   files: Readonly<Record<string, string>>,
-  extra: HoudiniVueConfig = {},
+  extra: FlammeConfig = {},
   fragmentName = 'SpeciesInfo',
 ): Promise<Compiled> {
   const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });

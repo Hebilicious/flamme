@@ -1,11 +1,11 @@
 /**
- * `HV2004` — the SFC-analyzer / Vize-seam failure (`spec/spec.md` §10.3, §12.1).
+ * `FLM2004` — the SFC-analyzer / Vize-seam failure (`spec/spec.md` §10.3, §12.1).
  * Thrown by the Vite plugin when a document surface cannot be served, so a
  * `<gql>` block can never vanish silently.
  */
 export class VizeSeamError extends Error {
   /** The taxonomy code, a literal so tests assert codes and not messages. */
-  readonly code = 'HV2004' as const;
+  readonly code = 'FLM2004' as const;
 
   /** One line naming the concrete fix. */
   readonly hint: string | undefined;

@@ -1,31 +1,31 @@
 import { expectTypeOf, test } from 'vitest';
 
-import type { HoudiniVueConfig } from '@houdini-vue/core';
+import type { FlammeConfig } from '@flamme/core';
 import type { Plugin } from 'vite';
 
 import type { RawSourceMapLike, TransformOutput } from '../src/context.js';
 import {
-  houdiniVue,
+  flamme,
   type ArtifactIndex,
-  type HoudiniVuePluginOptions,
+  type FlammePluginOptions,
   type PluginState,
   type VizeSeamError,
 } from '../src/index.js';
 import type { RewriteOptions } from '../src/rewrite.js';
 
-test('houdiniVue takes plugin options and returns the two Vite plugins', () => {
-  expectTypeOf(houdiniVue).parameter(0).toEqualTypeOf<HoudiniVuePluginOptions | undefined>();
-  expectTypeOf(houdiniVue).returns.toEqualTypeOf<Plugin[]>();
-  expectTypeOf(houdiniVue({})).toEqualTypeOf<Plugin[]>();
+test('flamme takes plugin options and returns the two Vite plugins', () => {
+  expectTypeOf(flamme).parameter(0).toEqualTypeOf<FlammePluginOptions | undefined>();
+  expectTypeOf(flamme).returns.toEqualTypeOf<Plugin[]>();
+  expectTypeOf(flamme({})).toEqualTypeOf<Plugin[]>();
 });
 
-test('HoudiniVuePluginOptions is readonly and exactly typed', () => {
-  expectTypeOf<HoudiniVuePluginOptions['config']>().toEqualTypeOf<HoudiniVueConfig | undefined>();
-  expectTypeOf<HoudiniVuePluginOptions['configFile']>().toEqualTypeOf<string | undefined>();
-  expectTypeOf<HoudiniVuePluginOptions['sfc']>().toEqualTypeOf<
+test('FlammePluginOptions is readonly and exactly typed', () => {
+  expectTypeOf<FlammePluginOptions['config']>().toEqualTypeOf<FlammeConfig | undefined>();
+  expectTypeOf<FlammePluginOptions['configFile']>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<FlammePluginOptions['sfc']>().toEqualTypeOf<
     'auto' | 'vize' | 'vue-compiler' | undefined
   >();
-  expectTypeOf<HoudiniVuePluginOptions['skipCodegen']>().toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<FlammePluginOptions['skipCodegen']>().toEqualTypeOf<boolean | undefined>();
 });
 
 test('the hook bodies take narrow contexts and return mapped results', () => {
@@ -35,5 +35,5 @@ test('the hook bodies take narrow contexts and return mapped results', () => {
   } | null>();
   expectTypeOf<RewriteOptions['index']>().toEqualTypeOf<ArtifactIndex>();
   expectTypeOf<PluginState['handled']>().toEqualTypeOf<Set<string>>();
-  expectTypeOf<VizeSeamError['code']>().toEqualTypeOf<'HV2004'>();
+  expectTypeOf<VizeSeamError['code']>().toEqualTypeOf<'FLM2004'>();
 });

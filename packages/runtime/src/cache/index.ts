@@ -158,7 +158,7 @@ export class Cache {
     return this.subscriptions.subscribe(spec);
   }
 
-  /** The imperative handle for a registered list; an unknown name is HV4003. */
+  /** The imperative handle for a registered list; an unknown name is FLM4003. */
   list(name: string): ListHandle {
     return this.lists.list(name);
   }
@@ -288,7 +288,7 @@ export class Cache {
   /**
    * Restores a snapshot: records, then links, then lists, then pages, then the timestamp (§6.10
    * rule 4). The payload is validated completely before anything is written, so a malformed or
-   * foreign snapshot raises `SnapshotVersionMismatchError` (HV4005) and leaves the cache untouched.
+   * foreign snapshot raises `SnapshotVersionMismatchError` (FLM4005) and leaves the cache untouched.
    */
   hydrate(snapshot: SerializedCache): void {
     const validated = validateSnapshot(snapshot);

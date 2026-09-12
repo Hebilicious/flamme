@@ -378,7 +378,7 @@ describe('the remaining public surface', () => {
     expect(other.client.readQuery(infoArtifact(), INFO_VARIABLES).data?.species?.name).toBe('Bulbasaur');
   });
 
-  it('fetchNextPage warns and resolves for an artifact with no @paginate field (HV4004)', async () => {
+  it('fetchNextPage warns and resolves for an artifact with no @paginate field (FLM4004)', async () => {
     const { client } = runtime();
     const { refetch, ...artifact } = infoArtifact();
     void refetch;

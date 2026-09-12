@@ -197,7 +197,7 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       documents: { 'src/Q.gql': 'query Q @key(fields: ["id"]) { species(id: 1) { id } }' },
       markers: ['@key'],
       ir: (_artifact, result) => {
-        expect(result.diagnostics.map((entry) => entry.code)).toContain('HV1008');
+        expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1008');
       },
     },
   ];

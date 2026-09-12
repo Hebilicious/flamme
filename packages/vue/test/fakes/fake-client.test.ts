@@ -1,7 +1,7 @@
 /** Harness self-test: the fake client over the real cache does what the Vue tests assume. */
 import { describe, expect, it } from 'vitest';
 
-import { isPending } from '@houdini-vue/runtime';
+import { isPending } from '@flamme/runtime';
 
 import { Info, NameOnly, registerFragments, infoPayload, speciesPayload } from './artifacts.js';
 import { FakeClient } from './fake-client.js';

@@ -78,7 +78,7 @@ export interface SfcCustomBlock {
   /**
    * The document name this block declares: `attrs.name` when set, otherwise the
    * single definition's name. `undefined` when the block has zero or several
-   * definitions, which the pipeline reports as HV1011.
+   * definitions, which the pipeline reports as FLM1011.
    */
   readonly name: string | undefined;
   /** The `src` attribute, when the block's content lives in another file. */
@@ -96,7 +96,7 @@ export interface SfcAnalysis {
 /** Which SFC analysis backend produced an `SfcAnalysis`. */
 export type SfcAnalyzerName = 'vize' | 'vue-compiler-sfc';
 
-/** The backend-neutral SFC analysis seam (`@houdini-vue/core/sfc`). */
+/** The backend-neutral SFC analysis seam (`@flamme/core/sfc`). */
 export interface SfcAnalyzer {
   /** Backend identifier, reported by the Vite plugin's analyzer choice. */
   readonly name: SfcAnalyzerName;
@@ -124,7 +124,7 @@ function blockLang(attrs: Readonly<Record<string, string | true>>): 'js' | 'jsx'
  * Derives a `<gql>` block's document name by parsing its content (§4.3): the
  * `name` attribute wins; otherwise the block must contain exactly one definition
  * and its name is the document's name. Zero or several definitions yield
- * `undefined` and the pipeline reports HV1011.
+ * `undefined` and the pipeline reports FLM1011.
  */
 export function deriveBlockName(
   content: string,

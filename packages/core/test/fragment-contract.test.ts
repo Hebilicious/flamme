@@ -1,7 +1,7 @@
 /**
  * The compiler↔cache contract for the ` $fragments` marker (K1/K1b/K1c/K1d).
  *
- * Each case compiles the review's four documents with `@houdini-vue/core`, writes a real payload
+ * Each case compiles the review's four documents with `@flamme/core`, writes a real payload
  * through the runtime `Cache`, and asserts the runtime value against the type the compiler emitted
  * for the same position. The decisions these tests pin:
  *
@@ -18,9 +18,9 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Cache, isFragmentRef, isLoaded } from '@houdini-vue/runtime';
+import { Cache, isFragmentRef, isLoaded } from '@flamme/runtime';
 
-import { resolveConfig, type HoudiniVueConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { emitArtifact } from '../src/emit.js';
 import { extractProject } from '../src/extract.js';
@@ -153,7 +153,7 @@ interface Compiled {
   readonly diagnostics: readonly Diagnostic[];
 }
 
-async function compile(files: Readonly<Record<string, string>>, extra: HoudiniVueConfig = {}): Promise<Compiled> {
+async function compile(files: Readonly<Record<string, string>>, extra: FlammeConfig = {}): Promise<Compiled> {
   const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
   open.push(fixture);
   const config = resolveConfig(
@@ -224,7 +224,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Promise.all(open.map(async (fixture) => fixture.dispose()));
-  await rm(await mkdtemp(join(tmpdir(), 'houdini-vue-contract-')), { recursive: true, force: true });
+  await rm(await mkdtemp(join(tmpdir(), 'flamme-contract-')), { recursive: true, force: true });
 });
 
 /** A plain-object view; throws when the value is not an object, so a failure names the shape. */

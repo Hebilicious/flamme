@@ -2,7 +2,7 @@
  * The three keys the Vue layer derives: the store-registry key of a `(artifact, variables)` pair,
  * the variables comparison the variables watcher gates on, and a key for the once-per-site warnings.
  */
-import type { Artifact, Variables } from '@houdini-vue/runtime';
+import type { Artifact, Variables } from '@flamme/runtime';
 
 /** The registry key of an observed document: `${hash}::${stable variables}` (§5.6's dedupe key). */
 export function storeKey(artifact: Artifact, variables: Variables): string {

@@ -27,7 +27,7 @@ const APP_LINES = [
   '</template>',
   '',
   '<script setup lang="ts">',
-  "import { graphql } from '$houdini-vue'",
+  "import { graphql } from '$flamme'",
   "const inline = graphql`query Inline { species(id: 1) { id } }`",
   `const label = inline.name + '${MARKER}'`,
   '</script>',
@@ -65,7 +65,7 @@ describe('the build source map of a rewritten .vue file', () => {
   it('keeps a position after the inserted artifact imports on its original line', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'index.html', content: '<div id="app"></div>\n' },
       { path: 'src/App.vue', content: APP_LINES.join('\n') },
       {

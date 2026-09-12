@@ -23,12 +23,12 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@houdini-vue/core": ["./packages/core/src/index.ts"],
-      "@houdini-vue/runtime": ["./packages/runtime/src/index.ts"],
-      "@houdini-vue/vue": ["./packages/vue/src/index.ts"],
-      "@houdini-vue/vite": ["./packages/vite/src/index.ts"],
-      "@houdini-vue/cli": ["./packages/cli/src/index.ts"],
-      "@houdini-vue/router": ["./packages/router/src/index.ts"]
+      "@flamme/core": ["./packages/core/src/index.ts"],
+      "@flamme/runtime": ["./packages/runtime/src/index.ts"],
+      "@flamme/vue": ["./packages/vue/src/index.ts"],
+      "@flamme/vite": ["./packages/vite/src/index.ts"],
+      "@flamme/cli": ["./packages/cli/src/index.ts"],
+      "@flamme/router": ["./packages/router/src/index.ts"]
     }
   }
 }

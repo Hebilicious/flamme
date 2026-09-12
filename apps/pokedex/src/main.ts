@@ -7,7 +7,7 @@
  * navigation guards that run the route's `meta.loaders`, so the page's `Info` request is already
  * issued while the navigation resolves (REQ-4.1).
  */
-import { DataLoaderPlugin } from '@houdini-vue/router';
+import { DataLoaderPlugin } from '@flamme/router';
 import { createApp } from 'vue';
 
 import App from './App.vue';
@@ -19,11 +19,11 @@ import { createAppRouter, dataLoaderOptions } from './router.js';
 import './styles.css';
 
 async function start(): Promise<void> {
-  const houdini = createAppClient();
-  const router = createAppRouter({ client: houdini.client });
+  const flamme = createAppClient();
+  const router = createAppRouter({ client: flamme.client });
   const app = createApp(App);
 
-  app.use(houdini.plugin);
+  app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoaderOptions(router));
   app.use(router);
   // Mounted before the first navigation settles (the `Info` loader makes `isReady()` wait for its

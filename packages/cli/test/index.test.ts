@@ -15,7 +15,7 @@ afterEach(async () => {
   );
 });
 
-describe('@houdini-vue/cli public surface', () => {
+describe('@flamme/cli public surface', () => {
   it('exports the documented entry points', () => {
     for (const name of [
       'main',
@@ -40,7 +40,7 @@ describe('@houdini-vue/cli public surface', () => {
   });
 
   it('is a Node program: it can read and write the filesystem and sees process.cwd()', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'houdini-vue-cli-'));
+    const directory = await mkdtemp(join(tmpdir(), 'flamme-cli-'));
     directories.push(directory);
     const file = join(directory, 'artifact.graphql');
     await writeFile(file, 'query Pokemon { pokemon { id } }', 'utf8');

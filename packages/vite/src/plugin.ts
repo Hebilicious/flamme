@@ -1,10 +1,10 @@
 /**
- * `houdiniVue()` — one factory, two plugins (`spec/spec.md` §10.1):
+ * `flamme()` — one factory, two plugins (`spec/spec.md` §10.1):
  *
- * 1. `vite:houdini-vue:transform`, `enforce: 'pre'`: rewrites `graphql()` tags,
+ * 1. `vite:flamme:transform`, `enforce: 'pre'`: rewrites `graphql()` tags,
  *    `.gql` import specifiers and `<gql>` blocks in `.vue`/`.ts`/`.tsx` sources
  *    and splices the rewritten scripts back with a corrected sourcemap.
- * 2. `vite:houdini-vue`: `config` (aliases + generated tsconfig), `buildStart`
+ * 2. `vite:flamme`: `config` (aliases + generated tsconfig), `buildStart`
  *    (codegen in build), `configureServer` (codegen in dev), `hotUpdate`
  *    (incremental rebuild + invalidation + `ws` push), `resolveId`/`load`
  *    (virtual modules) and `buildEnd` (the fail-loudly seam assertion).
@@ -25,15 +25,15 @@ import {
   createPluginState,
 } from './actions.js';
 import { CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
-import type { HoudiniVuePluginOptions } from './options.js';
+import type { FlammePluginOptions } from './options.js';
 
-export type { HoudiniVuePluginOptions } from './options.js';
+export type { FlammePluginOptions } from './options.js';
 
 /**
- * Creates the two Houdini Vue Vite plugins. List them once, before the Vue
- * compiler plugin: `plugins: [houdiniVue(), vue()]`.
+ * Creates the two Flamme Vite plugins. List them once, before the Vue
+ * compiler plugin: `plugins: [flamme(), vue()]`.
  */
-export function houdiniVue(options: HoudiniVuePluginOptions = {}): Plugin[] {
+export function flamme(options: FlammePluginOptions = {}): Plugin[] {
   const state = createPluginState(options);
 
   const transform: Plugin = {

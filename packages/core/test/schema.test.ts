@@ -21,7 +21,7 @@ let server: Server | undefined;
 let url = '';
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'houdini-vue-schema-'));
+  root = await mkdtemp(join(tmpdir(), 'flamme-schema-'));
   sdl = await readFixtureSchema();
   await writeFile(join(root, 'schema.graphql'), sdl, 'utf8');
   const introspection = introspectionFromSchema(buildSchema(sdl));
@@ -77,7 +77,7 @@ describe('schema index', () => {
     expect(buildSchemaIndex(sdl).hash).toBe(index.hash);
   });
 
-  it('supports both @key spellings and reports misuse with HV1015', () => {
+  it('supports both @key spellings and reports misuse with FLM1015', () => {
     const listed = buildSchemaIndex(
       'type Query { t: Thing! }\ntype Thing @key(fields: ["a", "b"]) { a: ID! b: ID! }',
     );
@@ -95,11 +95,11 @@ describe('schema index', () => {
     const composite = buildSchemaIndex(
       'type Query { t: Thing! }\ntype Thing @key(fields: ["child"]) { child: Thing! }',
     );
-    expect(composite.diagnostics.map((entry) => entry.code)).toEqual(['HV1015']);
+    expect(composite.diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
     const twice = buildSchemaIndex(
       'type Query { t: Thing! }\ntype Thing @key(fields: ["a"]) @key(fields: ["b"]) { a: ID! b: ID! }',
     );
-    expect(twice.diagnostics.map((entry) => entry.code)).toEqual(['HV1015']);
+    expect(twice.diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
     expect(() =>
       buildSchemaIndex('type Query { t: Thing! }\ntype Thing @key(fields: 3) { a: ID! }'),
     ).toThrow(SchemaError);

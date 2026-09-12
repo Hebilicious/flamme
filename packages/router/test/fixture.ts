@@ -3,12 +3,12 @@
  * variable (`message(id: $id)`), so a cache write is only visible to the read the subscription was
  * indexed with, and variables actually matter.
  */
-import { ROOT_RECORD } from '@houdini-vue/runtime';import type {
+import { ROOT_RECORD } from '@flamme/runtime';import type {
   Artifact,
   FieldSpec,
   SubscriptionSelection,
   Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
 /** The masked result of `query Hello($id: Int!) { message(id: $id) }`. */
 export interface HelloData {

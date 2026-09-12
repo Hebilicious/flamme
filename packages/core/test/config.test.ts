@@ -19,7 +19,7 @@ import { readFixtureSchema } from './fixtures.js';
 let root = '';
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'houdini-vue-config-'));
+  root = await mkdtemp(join(tmpdir(), 'flamme-config-'));
   await writeFile(join(root, 'schema.graphql'), await readFixtureSchema(), 'utf8');
 });
 
@@ -31,7 +31,7 @@ afterAll(async () => {
 async function loadWith(contents: string): Promise<ReturnType<typeof resolveConfig>> {
   const directory = await mkdtemp(join(root, 'project-'));
   await writeFile(join(directory, 'schema.graphql'), 'type Query { a: Int! }', 'utf8');
-  await writeFile(join(directory, 'houdini-vue.config.ts'), contents, 'utf8');
+  await writeFile(join(directory, 'flamme.config.ts'), contents, 'utf8');
   return loadConfig(directory);
 }
 
@@ -39,10 +39,10 @@ describe('config', () => {
   it('applies every documented default', () => {
     const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
     expect(config.projectDir).toBe(root);
-    expect(config.runtimeDir).toBe(join(root, '.houdini-vue'));
+    expect(config.runtimeDir).toBe(join(root, '.flamme'));
     expect(config.include).toEqual(DEFAULT_INCLUDE);
     expect(config.exclude).toEqual(
-      DEFAULT_EXCLUDE.map((pattern) => pattern.replaceAll('<runtimeDir>', '.houdini-vue')),
+      DEFAULT_EXCLUDE.map((pattern) => pattern.replaceAll('<runtimeDir>', '.flamme')),
     );
     expect(config.defaultKeys).toEqual(['id']);
     expect(config.defaultCachePolicy).toBe('CacheOrNetwork');
@@ -55,7 +55,7 @@ describe('config', () => {
     expect(config.plugins).toEqual([]);
     expect(config.scalars).toEqual({});
     expect(config.types).toEqual({});
-    expect(runtimeDirRelative(config)).toBe('.houdini-vue');
+    expect(runtimeDirRelative(config)).toBe('.flamme');
   });
 
   it('honours overrides and keeps defineConfig an identity function', () => {
@@ -74,7 +74,7 @@ describe('config', () => {
     expect(() => resolveConfig({}, join(root, 'empty'))).toThrow(ConfigError);
   });
 
-  it('rejects invalid options with HV2001', () => {
+  it('rejects invalid options with FLM2001', () => {
     const cases: readonly Record<string, unknown>[] = [
       { include: 'src' },
       { include: [1] },
@@ -100,7 +100,7 @@ describe('config', () => {
   });
 
   it('loads a config file, runs plugin hooks and reports a missing default export', async () => {
-    const config = await loadWith(`import { defineConfig } from '@houdini-vue/core'
+    const config = await loadWith(`import { defineConfig } from '@flamme/core'
 export default defineConfig({
   schemaPath: './schema.graphql',
   plugins: [

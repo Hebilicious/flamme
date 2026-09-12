@@ -1,6 +1,6 @@
 # The cache
 
-`@houdini-vue/runtime` ships a normalized cache. The `Cache` facade owns an `InMemoryStorage`, a
+`@flamme/runtime` ships a normalized cache. The `Cache` facade owns an `InMemoryStorage`, a
 `ListManager`, a `CacheSubscriptions` registry, a `StaleManager` and a `GarbageCollector`. `Client`
 creates one cache per client (one per app, or one per request on the server) unless you pass your own.
 
@@ -34,14 +34,14 @@ a request variable selects the same storage slot on both sides.
 The compiler resolves key fields once, in this precedence:
 
 1. A schema `@key(fields: [...])` directive on the type.
-2. `types: { <Type>: { keys: [...] } }` in `houdini-vue.config.ts`.
+2. `types: { <Type>: { keys: [...] } }` in `flamme.config.ts`.
 3. `defaultKeys` from the config, which defaults to `['id']`.
 
-The result is emitted into `.houdini-vue/runtime/index.ts` as `cacheKeys`. Pass it to the client:
+The result is emitted into `.flamme/runtime/index.ts` as `cacheKeys`. Pass it to the client:
 
 ```ts
-import { createClient, createFetchTransport } from '@houdini-vue/runtime';
-import { cacheKeys, defaultKeys } from '$houdini-vue/runtime';
+import { createClient, createFetchTransport } from '@flamme/runtime';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
 
 createClient({
   fetch: createFetchTransport({ url: '/graphql' }),
@@ -55,10 +55,10 @@ At runtime `keyFieldsForType(config, type)` is `config.keys?.[type]` when define
 it.
 
 `@key` accepts a list argument or a whitespace- or comma-separated string. On a document or definition
-it is a reserved directive and is rejected with `HV1008`. A type with more than one `@key`, or a `@key`
-naming a non-scalar field, is `HV1015`.
+it is a reserved directive and is rejected with `FLM1008`. A type with more than one `@key`, or a `@key`
+naming a non-scalar field, is `FLM1015`.
 
-An alias that renames a key field of its parent type is `HV1021`, because the cache computes ids from
+An alias that renames a key field of its parent type is `FLM1021`, because the cache computes ids from
 the key field's value and would read the alias instead.
 
 ### Embedded types
@@ -70,7 +70,7 @@ A composite is embedded when no key field is available for it:
 - An embedded value is written inline into its parent record's field rather than as a link.
 - An embedded value never gets a ` $fragments` marker, since it has no record id to be the reference's
   `parent`.
-- Embedded types are exempt from `HV1005`, the compile error for a keyed type whose selection provides no
+- Embedded types are exempt from `FLM1005`, the compile error for a keyed type whose selection provides no
   key field.
 
 Two cases force a record even for an otherwise embedded type: a field with `@paginate` and a field with
@@ -92,7 +92,7 @@ Composite links live in the `links` table under the same key, holding `RecordId`
 Every read and every request produces a frozen `QueryResult`:
 
 ```ts
-import type { DataSource, GraphQLResponseError, Variables } from '@houdini-vue/runtime';
+import type { DataSource, GraphQLResponseError, Variables } from '@flamme/runtime';
 
 interface QueryResult<TData = unknown> {
   readonly data: TData | null;
@@ -111,7 +111,7 @@ interface QueryResult<TData = unknown> {
 | Flag | Meaning | What it is not |
 | --- | --- | --- |
 | `data` | The payload, or `null` when nothing is stored. | Not a signal that a request finished, and not cleared by `errors`. |
-| `errors` | GraphQL errors from the response, or `null`. May contain a `HoudiniRuntimeError` subclass when a transport failed. | Not an exception. The `throwOnError` plugin turns a data-less error into a rejection for `send`, but the errors are on the result either way. |
+| `errors` | GraphQL errors from the response, or `null`. May contain a `FlammeRuntimeError` subclass when a transport failed. | Not an exception. The `throwOnError` plugin turns a data-less error into a rejection for `send`, but the errors are on the result either way. |
 | `fetching` | A request is in flight for these variables. | Not `!data`. Data can be present and fetching at once. |
 | `partial` | Some selected fields are absent from the cache. | Not an error. Computed with `reportPartial(read.partial, artifact.partial ?? config.partial)`, so `@cache(partial: true)` declares missing fields acceptable. |
 | `stale` | The data is present but known to be out of date, because it was invalidated or an optimistic layer was rolled back. | Not `fetching`. |
@@ -140,7 +140,7 @@ policy is `explicit ?? artifact.policy ?? client.config.cachePolicy`; the client
 It is the one entry in `errors` that is not a real failure.
 
 The policy can be set per document with `@cache(policy: ...)`, and defaults with `defaultCachePolicy` in
-the config. `@cache` on a fragment is `HV1008`; on a mutation or subscription it is `HV1015` as a
+the config. `@cache` on a fragment is `FLM1008`; on a mutation or subscription it is `FLM1015` as a
 warning and has no effect.
 
 ## Layers and optimistic updates
@@ -148,7 +148,7 @@ warning and has no effect.
 A layer is a writable overlay over the base storage:
 
 ```ts
-import type { ListOperation, RecordId } from '@houdini-vue/runtime';
+import type { ListOperation, RecordId } from '@flamme/runtime';
 
 interface CacheLayer {
   readonly id: number;
@@ -175,8 +175,8 @@ resolves the layer on success (`source: 'network'`) or rolls it back and commits
 pre-request data on failure. `useMutation` exposes this through `MutateOptions.optimistic`:
 
 ```ts
-import { useMutation } from '@houdini-vue/vue';
-import { ToggleFavorite } from '$houdini-vue';
+import { useMutation } from '@flamme/vue';
+import { ToggleFavorite } from '$flamme';
 
 const { mutate } = useMutation(ToggleFavorite);
 
@@ -197,7 +197,7 @@ import type {
   RecordId,
   SubscriptionSelection,
   Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
 interface SubscriptionSpec {
   readonly key: FragmentKey;
@@ -237,7 +237,7 @@ emits `update`; the `'refetch'` branch is consumed by the query plugin, which re
 A read can be given the previous snapshot:
 
 ```ts
-import type { Cache, RecordId, SubscriptionSelection, Variables } from '@houdini-vue/runtime';
+import type { Cache, RecordId, SubscriptionSelection, Variables } from '@flamme/runtime';
 
 declare const cache: Cache;
 declare const selection: SubscriptionSelection;
@@ -285,8 +285,8 @@ mutation ToggleFavorite($id: Int!) {
 ```
 
 `@list(name: X)` generates `X_insert`, `X_remove` and `X_toggle`. A spread named `X_<action>` whose
-list is not registered is `HV1016`. Two lists with one name on different element types is `HV1012`.
-`@list` is valid only on list and connection fields (`HV1007`), and a `@list` field with arguments
+list is not registered is `FLM1016`. Two lists with one name on different element types is `FLM1012`.
+`@list` is valid only on list and connection fields (`FLM1007`), and a `@list` field with arguments
 records those arguments as filters.
 
 The list field's first write seeds membership from the payload; after that only explicit operations change
@@ -304,13 +304,13 @@ it. `ListHandle` is the imperative surface:
 
 Every mutating call resolves a layer (`options.layer ?? storage.topLayer()`) and writes a copy of the
 membership array, so an optimistic list change rolls back with its layer. `cache.list(name)` throws
-`UnknownListError` (`HV4003`) for an unregistered name.
+`UnknownListError` (`FLM4003`) for an unregistered name.
 
 ## Pagination and pages
 
 `@paginate(mode: SinglePage)` on a connection field generates the artifact's `refetch` spec and the page
-machinery. There is at most one paginated field per document (`HV1009`), and `@paginate` inside a
-fragment is rejected (`HV1008`).
+machinery. There is at most one paginated field per document (`FLM1009`), and `@paginate` inside a
+fragment is rejected (`FLM1008`).
 
 Two modes:
 
@@ -331,7 +331,7 @@ The `useQuery` handle exposes pagination:
 
 A page request runs on a second document store with `cacheParams: { disableSubscriptions: true,
 applyUpdates }`, so fetching a page does not flip the main store's `fetching`. Calling a page method on an
-artifact with no `refetch` spec warns once (`HV4004`) and returns without a request.
+artifact with no `refetch` spec warns once (`FLM4004`) and returns without a request.
 
 Imperative helpers, deliberately not reactive, are `client.readConnection(artifact, variables)` and
 `cursorHandlers(artifact, client)`. The latter returns `{ loadNextPage, loadPreviousPage, nextCursor,
@@ -355,7 +355,7 @@ whose ids or edge ids are not in the base layer.
 The wire format is the storage format plus metadata:
 
 ```ts
-import type { PageKey, RecordId, SerializedPage } from '@houdini-vue/runtime';
+import type { PageKey, RecordId, SerializedPage } from '@flamme/runtime';
 
 interface SerializedCache {
   readonly v: 1;
@@ -380,7 +380,7 @@ interface SerializedCache {
 
 `hydrate` rejects a snapshot whose `v` is not `1`, whose `compiler` has a different major, whose tables
 have the wrong shape, or whose `fetchedAt` is not a finite number. It throws `SnapshotVersionMismatchError`
-(`HV4005`) and leaves the cache untouched.
+(`FLM4005`) and leaves the cache untouched.
 
 There is no `snapshot`, `restore` or `deserialize` method.
 

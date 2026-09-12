@@ -3,20 +3,20 @@ import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type TestProjectConfiguration } from 'vitest/config';
 
-import { houdiniVue } from '@houdini-vue/vite';
+import { flamme } from '@flamme/vite';
 
 /**
  * The app's vitest entry point.
  *
  * It replaces `server/vitest.config.ts` as the config the moon `test` task uses,
  * for one reason: the app's components declare documents with `graphql()` tags,
- * `.gql` imports and gql blocks, and those need `houdiniVue()` in the plugin list
+ * `.gql` imports and gql blocks, and those need `flamme()` in the plugin list
  * before `@vue/compiler-vue` compiles the SFC. All the server fixture's tests are
  * declared here too (the `pokedex-server` project), so one run still covers the
  * whole project; `server/vitest.config.ts` is left untouched and still works
  * standalone.
  *
- * `houdiniVue()` also runs codegen through its `configureServer` hook, but
+ * `flamme()` also runs codegen through its `configureServer` hook, but
  * `moon.yml` declares `deps: ['~:codegen']` so the tree exists before vitest
  * starts (and is part of this task's input hash).
  */
@@ -33,21 +33,21 @@ const project = (
 
 export default defineConfig({
   root: fromHere('.'),
-  plugins: [houdiniVue(), vue()],
+  plugins: [flamme(), vue()],
   resolve: {
     alias: {
       // Tests run against sources, so no build is required first.
-      '@houdini-vue/core': fromHere('../../packages/core/src/index.ts'),
-      '@houdini-vue/router': fromHere('../../packages/router/src/index.ts'),
-      '@houdini-vue/runtime': fromHere('../../packages/runtime/src/index.ts'),
-      '@houdini-vue/vue': fromHere('../../packages/vue/src/index.ts'),
-      '@houdini-vue/vite': fromHere('../../packages/vite/src/index.ts'),
-      '@houdini-vue/cli': fromHere('../../packages/cli/src/index.ts'),
-      // The generated tree is a directory alias; `houdiniVue()` injects the same
+      '@flamme/core': fromHere('../../packages/core/src/index.ts'),
+      '@flamme/router': fromHere('../../packages/router/src/index.ts'),
+      '@flamme/runtime': fromHere('../../packages/runtime/src/index.ts'),
+      '@flamme/vue': fromHere('../../packages/vue/src/index.ts'),
+      '@flamme/vite': fromHere('../../packages/vite/src/index.ts'),
+      '@flamme/cli': fromHere('../../packages/cli/src/index.ts'),
+      // The generated tree is a directory alias; `flamme()` injects the same
       // pair, and repeating it keeps a bare `vitest` run working without the
       // plugin's `config` hook.
-      '$houdini-vue': fromHere('.houdini-vue'),
-      '$houdini-vue/*': fromHere('.houdini-vue/*'),
+      '$flamme': fromHere('.flamme'),
+      '$flamme/*': fromHere('.flamme/*'),
     },
   },
   test: {

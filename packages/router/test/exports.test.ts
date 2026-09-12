@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import * as router from '../src/index.js';
 
-describe('@houdini-vue/router public surface', () => {
+describe('@flamme/router public surface', () => {
   it('exports exactly the adapter bindings', () => {
     expect(Object.keys(router).toSorted()).toEqual(
       ['DataLoaderPlugin', 'QueryLoaderError', 'prefetch', 'queryLoader', 'reroute'].toSorted(),

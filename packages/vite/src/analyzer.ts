@@ -2,7 +2,7 @@
  * The SFC analyzer seam (`spec/spec.md` §10.3 step 1, §10.4). `@vizejs/native`
  * is an **optional peer**: it is reached through a guarded dynamic import and the
  * package builds and runs with Vize absent, in which case
- * `@vue/compiler-sfc` (through `@houdini-vue/core`) is the analyzer.
+ * `@vue/compiler-sfc` (through `@flamme/core`) is the analyzer.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -16,7 +16,7 @@ import {
   type SfcAnalyzer,
   type SfcCustomBlock,
   type SfcScriptBlock,
-} from '@houdini-vue/core';
+} from '@flamme/core';
 
 import { VizeSeamError } from './errors.js';
 

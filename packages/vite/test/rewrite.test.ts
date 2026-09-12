@@ -1,4 +1,4 @@
-import { analyzeVueSfc } from '@houdini-vue/core';
+import { analyzeVueSfc } from '@flamme/core';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 import { describe, expect, it } from 'vitest';
 
@@ -34,7 +34,7 @@ describe('documentNameOf', () => {
 
 describe('rewriteFile: .ts tagged template', () => {
   const source = [
-    "import { graphql } from '$houdini-vue'",
+    "import { graphql } from '$flamme'",
     '',
     'const query = graphql`query Info {',
     '  species { id }',
@@ -56,7 +56,7 @@ describe('rewriteFile: .ts tagged template', () => {
     // would shift every mapped position after it (review C3).
     expect(result.code).toBe(
       [
-        "import Info from '$houdini-vue/artifacts/Info';import { graphql } from '$houdini-vue'",
+        "import Info from '$flamme/artifacts/Info';import { graphql } from '$flamme'",
         '',
         'const query = Info',
         '',
@@ -78,7 +78,7 @@ describe('rewriteFile: .ts tagged template', () => {
 
   it('reuses an existing binding from the barrel instead of re-importing', () => {
     const withImport = [
-      "import { graphql, Info } from '$houdini-vue'",
+      "import { graphql, Info } from '$flamme'",
       '',
       'const query = graphql`query Info {',
       '  species { id }',
@@ -94,7 +94,7 @@ describe('rewriteFile: .ts tagged template', () => {
 
     expect(result.code).toBe(
       [
-        "import { graphql, Info } from '$houdini-vue'",
+        "import { graphql, Info } from '$flamme'",
         '',
         'const query = Info',
         '',
@@ -104,7 +104,7 @@ describe('rewriteFile: .ts tagged template', () => {
 
   it('aliases when the document name is already taken', () => {
     const collision = [
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       '',
       'const Info = 1',
       'const query = graphql`query Info {',
@@ -119,14 +119,14 @@ describe('rewriteFile: .ts tagged template', () => {
       index: index('Info'),
     });
 
-    expect(result.code).toContain("import Info$artifact from '$houdini-vue/artifacts/Info'");
+    expect(result.code).toContain("import Info$artifact from '$flamme/artifacts/Info'");
     expect(result.code).toContain('const query = Info$artifact');
     expect(result.documents[0]?.local).toBe('Info$artifact');
   });
 
   it('rewrites both the tagged template and the graphql() call form', () => {
     const both = [
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const a = graphql`query Info {',
       '  species { id }',
       '}`',
@@ -177,7 +177,7 @@ describe('rewriteFile: .ts tagged template', () => {
     });
 
     expect(result.code).toBe(
-      ["import Info from '$houdini-vue/artifacts/Info'", 'export const query = Info', ''].join(
+      ["import Info from '$flamme/artifacts/Info'", 'export const query = Info', ''].join(
         '\n',
       ),
     );
@@ -191,7 +191,7 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
     '</template>',
     '',
     '<script setup lang="ts">',
-    "import { graphql } from '$houdini-vue'",
+    "import { graphql } from '$flamme'",
     '',
     'const query = graphql`query Info {',
     '  species { id }',
@@ -211,7 +211,7 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
     });
 
     expect(result.code).toContain('  <div>{{ species }}</div>');
-    expect(result.code).toContain("import Info from '$houdini-vue/artifacts/Info'");
+    expect(result.code).toContain("import Info from '$flamme/artifacts/Info'");
     expect(result.code).not.toContain('graphql`query Info');
     expect(result.code).toContain('const query = Info');
     // The document disappears, so the trailing statement moves up four lines;
@@ -230,12 +230,12 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
   it('rewrites documents in <script setup> and <script> in one pass', () => {
     const twoBlocks = [
       '<script setup lang="ts">',
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const setup = graphql`query SetupQuery { species { id } }`',
       '</script>',
       '',
       '<script lang="ts">',
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const plain = graphql`query PlainQuery { species { name } }`',
       '</script>',
       '',
@@ -293,7 +293,7 @@ describe('rewriteFile: <gql> blocks', () => {
   it('reuses an existing typed import and serves no duplicate', () => {
     const typed = [
       '<script setup lang="ts">',
-      "import { Info } from '$houdini-vue'",
+      "import { Info } from '$flamme'",
       'const after = 1',
       '</script>',
       '',
@@ -357,7 +357,7 @@ describe('rewriteFile: <gql> blocks', () => {
 describe('rewriteFile: skip paths', () => {
   it('leaves a tag whose document has no artifact', () => {
     const source = [
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const a = graphql`query Unknown { id }`',
       '',
     ].join('\n');
@@ -407,7 +407,7 @@ describe('rewriteFile: skip paths', () => {
   it('imports a document once when two surfaces need it', () => {
     const source = [
       '<script setup lang="ts">',
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const a = graphql`query Info { species { id } }`',
       '</script>',
       '<gql>query Info { species { name } }</gql>',
@@ -426,7 +426,7 @@ describe('rewriteFile: skip paths', () => {
 
   it('escapes to a second alias when the first candidate is taken', () => {
     const source = [
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'const Info = 1',
       'const Info$artifact = 2',
       'const a = graphql`query Info { species { id } }`',
@@ -439,15 +439,15 @@ describe('rewriteFile: skip paths', () => {
       index: index('Info'),
     });
 
-    expect(result.code).toContain("import Info$artifact$ from '$houdini-vue/artifacts/Info'");
+    expect(result.code).toContain("import Info$artifact$ from '$flamme/artifacts/Info'");
     expect(result.documents[0]?.local).toBe('Info$artifact$');
   });
 
   it('ignores type-only and default imports from the barrel', () => {
     const source = [
-      "import type { Info } from '$houdini-vue'",
-      "import Other from '$houdini-vue'",
-      "import { graphql } from '$houdini-vue'",
+      "import type { Info } from '$flamme'",
+      "import Other from '$flamme'",
+      "import { graphql } from '$flamme'",
       'const a = graphql`query Info { species { id } }`',
       '',
     ].join('\n');
@@ -460,13 +460,13 @@ describe('rewriteFile: skip paths', () => {
 
     // A type-only import still occupies the name in the source text, so the
     // rewrite is conservative and binds its own local instead of reusing it.
-    expect(result.code).toContain("from '$houdini-vue/artifacts/Info'");
+    expect(result.code).toContain("from '$flamme/artifacts/Info'");
     expect(result.code).toContain('const a = Info$artifact');
   });
 
   it('reads the language of a .tsx file', () => {
     const source = [
-      "import { graphql } from '$houdini-vue'",
+      "import { graphql } from '$flamme'",
       'export const a = graphql`query Info { species { id } }`',
       '',
     ].join('\n');

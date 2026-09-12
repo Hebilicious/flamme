@@ -130,7 +130,7 @@ describe('property 7 — hydrate rejects a malformed or foreign payload with a t
     const before = JSON.stringify(wire(cache));
     const payload = tampered(changes);
     const thrown = thrownBy(() => cache.hydrate(payload), SnapshotVersionMismatchError);
-    expect(thrown.code).toBe('HV4005');
+    expect(thrown.code).toBe('FLM4005');
     if (expectedFound !== undefined) {
       expect(thrown.found).toBe(expectedFound);
     }

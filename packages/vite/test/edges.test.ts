@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CompileError } from '@houdini-vue/core';
+import { CompileError } from '@flamme/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -101,7 +101,7 @@ async function stateFor(
 /** The files every edge-case project starts from. */
 const BASE_FILES = [
   { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-  { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+  { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
   { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
 ] as const;
 
@@ -122,7 +122,7 @@ describe('config resolution edges', () => {
         server: { watch: { ignored: ['one', 2, 'two'] } },
       });
       expect(asArray.server?.watch?.ignored).toEqual(
-        expect.arrayContaining(['one', 'two', '**/.houdini-vue/**']),
+        expect.arrayContaining(['one', 'two', '**/.flamme/**']),
       );
     } finally {
       await project.cleanup();
@@ -166,8 +166,8 @@ describe('config resolution edges', () => {
       const result = await runConfig(state, { root: project.dir });
 
       expect(result.resolve?.alias).toEqual({
-        '$houdini-vue': join(project.dir, 'app', 'generated'),
-        '$houdini-vue/*': join(project.dir, 'app', 'generated', '*'),
+        '$flamme': join(project.dir, 'app', 'generated'),
+        '$flamme/*': join(project.dir, 'app', 'generated', '*'),
       });
     } finally {
       await project.cleanup();
@@ -189,7 +189,7 @@ describe('config resolution edges', () => {
         logger: { warn: (message) => warnings.push(message), info: () => undefined },
       });
 
-      expect(state.config?.runtimeDir).toBe(join(project.dir, '.houdini-vue'));
+      expect(state.config?.runtimeDir).toBe(join(project.dir, '.flamme'));
       expect(warnings).toEqual([]);
     } finally {
       await project.cleanup();
@@ -201,15 +201,15 @@ describe('codegen failure edges', () => {
   it('reports a CompileError through the plugin context in buildStart', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Broken.gql', content: 'query Broken { species(id: 1) { nope } }\n' },
     ]);
     try {
       const state = await stateFor(project.dir);
       const ctx = context();
 
-      await expect(runBuildStart(state, ctx)).rejects.toThrow(/houdini-vue codegen failed/);
-      await expect(runBuildStart(state, ctx)).rejects.toThrow(/HV1007|Cannot query field/);
+      await expect(runBuildStart(state, ctx)).rejects.toThrow(/flamme codegen failed/);
+      await expect(runBuildStart(state, ctx)).rejects.toThrow(/FLM1007|Cannot query field/);
     } finally {
       await project.cleanup();
     }
@@ -218,7 +218,7 @@ describe('codegen failure edges', () => {
   it('diagnoses the same failure from configureServer without killing the dev server', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Broken.gql', content: 'query Broken { species(id: 1) { nope } }\n' },
     ]);
     try {
@@ -230,8 +230,8 @@ describe('codegen failure edges', () => {
       // through the logger and the error overlay, and the server keeps running
       // so the next edit recovers (review C4).
       await expect(runConfigureServer(state, server, ctx)).resolves.toBeUndefined();
-      expect(ctx.warnings.join('\n')).toContain('houdini-vue codegen failed');
-      expect(ctx.warnings.join('\n')).toContain('HV1007');
+      expect(ctx.warnings.join('\n')).toContain('flamme codegen failed');
+      expect(ctx.warnings.join('\n')).toContain('FLM1007');
       expect(sent[0]).toMatchObject({ type: 'error' });
       expect(state.runner).toBeDefined();
     } finally {
@@ -242,7 +242,7 @@ describe('codegen failure edges', () => {
   it('formats a compile error with the diagnostic list', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Broken.gql', content: 'query Broken { species(id: 1) { nope } }\n' },
     ]);
     try {
@@ -259,9 +259,9 @@ describe('codegen failure edges', () => {
         throw new Error('expected a CompileError');
       }
       const message = formatCompileError(failure);
-      expect(message).toContain('houdini-vue codegen failed');
+      expect(message).toContain('flamme codegen failed');
       expect(message).toContain('src/Broken.gql:1:');
-      expect(formatDiagnosticList(failure.diagnostics)).toContain('HV1007');
+      expect(formatDiagnosticList(failure.diagnostics)).toContain('FLM1007');
     } finally {
       await project.cleanup();
     }
@@ -276,7 +276,7 @@ describe('buildStart and buildEnd edges', () => {
 
       await runBuildStart(state, context());
 
-      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(false);
+      await expect(project.exists('.flamme/artifacts/Info.ts')).resolves.toBe(false);
     } finally {
       await project.cleanup();
     }
@@ -291,7 +291,7 @@ describe('buildStart and buildEnd edges', () => {
       const build = await stateFor(project.dir);
       await runBuildStart(build, context());
       expect(() => runBuildEnd(build, [join(project.dir, 'src/main.ts')])).not.toThrow();
-      expect(() => runBuildEnd(build, ['\0houdini-vue:manifest'])).not.toThrow();
+      expect(() => runBuildEnd(build, ['\0flamme:manifest'])).not.toThrow();
     } finally {
       await project.cleanup();
     }
@@ -313,8 +313,8 @@ describe('transform edges', () => {
         join(project.dir, 'src/Info.gql'),
       );
 
-      expect(result?.code).toBe("export { default } from '$houdini-vue/artifacts/Info'");
-      expect(ctx.watched).toContain(join(project.dir, '.houdini-vue/artifacts/Info.ts'));
+      expect(result?.code).toBe("export { default } from '$flamme/artifacts/Info'");
+      expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Info.ts'));
     } finally {
       await project.cleanup();
     }
@@ -332,7 +332,7 @@ describe('transform edges', () => {
       expect(
         await runTransform(state, ctx, '', `${join(project.dir, 'src/Info.gql')}?raw`),
       ).toBeNull();
-      expect(await runTransform(state, ctx, '', '\0houdini-vue:manifest')).toBeNull();
+      expect(await runTransform(state, ctx, '', '\0flamme:manifest')).toBeNull();
     } finally {
       await project.cleanup();
     }
@@ -403,7 +403,7 @@ describe('virtual module edges', () => {
         blockVirtualId(join(project.dir, 'src/App.vue'), 0),
       );
 
-      expect(loaded).toBe("export { default } from '$houdini-vue/artifacts/Second'");
+      expect(loaded).toBe("export { default } from '$flamme/artifacts/Second'");
     } finally {
       await project.cleanup();
     }
@@ -480,9 +480,9 @@ describe('virtual module edges', () => {
       const ctx = context();
 
       const loaded = await runLoad(state, ctx, join(project.dir, 'src/Info.gql'));
-      expect(loaded).toBe("export { default } from '$houdini-vue/artifacts/Info'");
+      expect(loaded).toBe("export { default } from '$flamme/artifacts/Info'");
 
-      await rm(join(project.dir, '.houdini-vue/manifest.json'));
+      await rm(join(project.dir, '.flamme/manifest.json'));
       expect(await runLoad(state, ctx, MANIFEST_RESOLVED_ID)).toBe('export default null');
       expect(runResolveId(state, 'lodash')).toBeNull();
     } finally {
@@ -500,7 +500,7 @@ describe('HMR edges', () => {
       const { server, invalidated, sent } = fakeServer(modules);
       await runConfigureServer(state, server, context());
 
-      const artifactPath = join(project.dir, '.houdini-vue/artifacts/Info.ts');
+      const artifactPath = join(project.dir, '.flamme/artifacts/Info.ts');
       const node = { url: '/src/Info.gql' };
       modules.set(artifactPath, new Set([node]));
 
@@ -549,7 +549,7 @@ describe('HMR edges', () => {
 
 describe('small helpers', () => {
   it('formats a VizeSeamError with and without a hint', () => {
-    expect(new VizeSeamError('plain').format()).toBe('HV2004  plain');
+    expect(new VizeSeamError('plain').format()).toBe('FLM2004  plain');
     expect(new VizeSeamError('with hint', { hint: 'do this' }).format()).toContain('do this');
   });
 
@@ -557,9 +557,9 @@ describe('small helpers', () => {
     const project = await createTempProject([...BASE_FILES]);
     try {
       const state = await stateFor(project.dir);
-      expect(isOwnWrite(state, join(project.dir, '.houdini-vue/artifacts/Info.ts'))).toBe(false);
+      expect(isOwnWrite(state, join(project.dir, '.flamme/artifacts/Info.ts'))).toBe(false);
       await runBuildStart(state, context());
-      expect(isOwnWrite(state, join(project.dir, '.houdini-vue/artifacts/Info.ts'))).toBe(true);
+      expect(isOwnWrite(state, join(project.dir, '.flamme/artifacts/Info.ts'))).toBe(true);
     } finally {
       await project.cleanup();
     }
@@ -568,22 +568,22 @@ describe('small helpers', () => {
   it('reads an index from a manifest with missing fields', async () => {
     const project = await createTempProject([
       {
-        path: '.houdini-vue/manifest.json',
+        path: '.flamme/manifest.json',
         content: JSON.stringify({
           documents: [{ name: 'Info', file: 'artifacts/Info.ts', sources: ['src/Info.gql'] }, {}, 7],
         }),
       },
     ]);
     try {
-      const index = await indexFromManifest(project.dir, join(project.dir, '.houdini-vue'));
+      const index = await indexFromManifest(project.dir, join(project.dir, '.flamme'));
 
       expect(index.size).toBe(1);
       expect(index.byName('Info')?.artifactFile).toBe('artifacts/Info.ts');
       expect(index.byFile(join(project.dir, 'src/Info.gql'))?.name).toBe('Info');
 
-      await project.write('.houdini-vue/broken.json', 'not json');
+      await project.write('.flamme/broken.json', 'not json');
       await expect(
-        indexFromManifest(project.dir, join(project.dir, '.houdini-vue')),
+        indexFromManifest(project.dir, join(project.dir, '.flamme')),
       ).resolves.toBeDefined();
     } finally {
       await project.cleanup();
@@ -595,7 +595,7 @@ describe('diagnostic reporting', () => {
   it('prints codegen warnings through the plugin logger', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       {
         path: 'src/App.vue',
         content: [
@@ -613,8 +613,8 @@ describe('diagnostic reporting', () => {
 
       await runBuildStart(state, ctx);
 
-      // HV1018: the block compiles, but no file imports the document name.
-      expect(ctx.warnings.join('\n')).toContain('HV1018');
+      // FLM1018: the block compiles, but no file imports the document name.
+      expect(ctx.warnings.join('\n')).toContain('FLM1018');
       expect(ctx.warnings.join('\n')).toContain('src/App.vue');
     } finally {
       await project.cleanup();

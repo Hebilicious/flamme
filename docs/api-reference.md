@@ -12,10 +12,10 @@ Notes:
 - A symbol exported from a module but not re-exported by an `index.ts` is not public; the
   [limitations page](limitations.md) explains why deep imports are unsupported.
 
-Export counts: `@houdini-vue/core` 140, `@houdini-vue/runtime` 151, `@houdini-vue/vue` 40,
-`@houdini-vue/vite` 77, `@houdini-vue/cli` 25, `@houdini-vue/router` 3.
+Export counts: `@flamme/core` 140, `@flamme/runtime` 151, `@flamme/vue` 40,
+`@flamme/vite` 77, `@flamme/cli` 25, `@flamme/router` 3.
 
-## `@houdini-vue/core`
+## `@flamme/core`
 
 The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR and the generated
 tree. Node only.
@@ -23,33 +23,33 @@ tree. Node only.
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
 | `BUILT_IN_SCALARS` | const | `Readonly<Record<string, string>> = { String: 'string', ID: 'string', Int: 'number', Float: 'number', Boolean: 'boolean' }` | config.ts |
-| `CONFIG_FILE_NAMES` | const | `['houdini-vue.config.ts', 'graphql.config.ts'] as const` | config.ts |
+| `CONFIG_FILE_NAMES` | const | `['flamme.config.ts', 'graphql.config.ts'] as const` | config.ts |
 | `DEFAULT_EXCLUDE` | const | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const` | config.ts |
 | `DEFAULT_INCLUDE` | const | `['src/**/*.{vue,ts,tsx,graphql,gql}'] as const` | config.ts |
-| `DEFAULT_RUNTIME_DIR` | const | `'.houdini-vue'` | config.ts |
-| `ConfigError` | class | `class ConfigError extends Error; constructor(code: 'HV2001' \| 'HV2002' \| 'HV2004', message: string); readonly code: 'HV2001' \| 'HV2002' \| 'HV2004'` | diagnostics.ts (re-exported config.ts) |
-| `defineConfig` | fn | `defineConfig(config: HoudiniVueConfig): HoudiniVueConfig` | config.ts |
+| `DEFAULT_RUNTIME_DIR` | const | `'.flamme'` | config.ts |
+| `ConfigError` | class | `class ConfigError extends Error; constructor(code: 'FLM2001' \| 'FLM2002' \| 'FLM2004', message: string); readonly code: 'FLM2001' \| 'FLM2002' \| 'FLM2004'` | diagnostics.ts (re-exported config.ts) |
+| `defineConfig` | fn | `defineConfig(config: FlammeConfig): FlammeConfig` | config.ts |
 | `findConfigFile` | fn | `findConfigFile(projectDir: string, configFile?: string): string \| undefined` | config.ts |
 | `loadConfig` | fn | `async loadConfig(projectDir: string, options: LoadConfigOptions = {}): Promise<ResolvedConfig>` | config.ts |
-| `resolveConfig` | fn | `resolveConfig(config: HoudiniVueConfig, projectDir: string): ResolvedConfig` | config.ts |
+| `resolveConfig` | fn | `resolveConfig(config: FlammeConfig, projectDir: string): ResolvedConfig` | config.ts |
 | `runtimeDirRelative` | fn | `runtimeDirRelative(config: ResolvedConfig): string` | config.ts |
-| `CompilerPlugin` | interface | `CompilerPlugin { name: string; config?(config: HoudiniVueConfig): HoudiniVueConfig \| undefined; schema?(schema: SchemaIndex, projectDir: string): void; afterExtract?(documents: readonly unknown[], projectDir: string): void; validate?(document: unknown, diagnostics: DiagnosticSink): void; beforeEmit?(context: EmitContext): void; afterEmit?(context: EmitContext): void; }` | config.ts |
+| `CompilerPlugin` | interface | `CompilerPlugin { name: string; config?(config: FlammeConfig): FlammeConfig \| undefined; schema?(schema: SchemaIndex, projectDir: string): void; afterExtract?(documents: readonly unknown[], projectDir: string): void; validate?(document: unknown, diagnostics: DiagnosticSink): void; beforeEmit?(context: EmitContext): void; afterEmit?(context: EmitContext): void; }` | config.ts |
 | `DiagnosticSink` | interface | `DiagnosticSink { report(diagnostic: Diagnostic): void; }` | config.ts |
 | `EmitContext` | interface | `EmitContext { config: ResolvedConfig; documents: readonly unknown[]; runtimeDir: string; written: readonly string[]; }` | config.ts |
-| `HoudiniVueConfig` | interface | `HoudiniVueConfig { schemaPath?: string; schema?: string \| Readonly<Record<string, unknown>>; url?: string; headers?: Readonly<Record<string, string>>; include?: readonly string[]; exclude?: readonly string[]; projectDir?: string; runtimeDir?: string; scalars?: Readonly<Record<string, ScalarConfig>>; types?: Readonly<Record<string, TypeConfig>>; defaultKeys?: readonly string[]; defaultCachePolicy?: CachePolicy; defaultPartial?: boolean; defaultPaginateMode?: 'SinglePage' \| 'Infinite'; defaultListPosition?: 'first' \| 'last'; defaultListTarget?: 'all' \| 'single'; defaultFragmentMasking?: 'enable' \| 'disable'; logLevel?: 'error' \| 'warn' \| 'info' \| 'debug'; plugins?: readonly CompilerPlugin[]; }` | config.ts |
-| `LoadConfigOptions` | interface | `LoadConfigOptions { configFile?: string; overrides?: HoudiniVueConfig; fallback?: HoudiniVueConfig; }` | config.ts |
-| `ResolvedConfig` | interface | `ResolvedConfig extends HoudiniVueConfig { projectDir: string; runtimeDir: string; include: readonly string[]; exclude: readonly string[]; types: Readonly<Record<string, TypeConfig>>; defaultKeys: readonly string[]; defaultCachePolicy: CachePolicy; defaultPartial: boolean; defaultPaginateMode: 'SinglePage' \| 'Infinite'; defaultListPosition: 'first' \| 'last'; defaultListTarget: 'all' \| 'single'; defaultFragmentMasking: 'enable' \| 'disable'; scalars: Readonly<Record<string, ScalarConfig>>; logLevel: 'error' \| 'warn' \| 'info' \| 'debug'; plugins: readonly CompilerPlugin[]; }` | config.ts |
+| `FlammeConfig` | interface | `FlammeConfig { schemaPath?: string; schema?: string \| Readonly<Record<string, unknown>>; url?: string; headers?: Readonly<Record<string, string>>; include?: readonly string[]; exclude?: readonly string[]; projectDir?: string; runtimeDir?: string; scalars?: Readonly<Record<string, ScalarConfig>>; types?: Readonly<Record<string, TypeConfig>>; defaultKeys?: readonly string[]; defaultCachePolicy?: CachePolicy; defaultPartial?: boolean; defaultPaginateMode?: 'SinglePage' \| 'Infinite'; defaultListPosition?: 'first' \| 'last'; defaultListTarget?: 'all' \| 'single'; defaultFragmentMasking?: 'enable' \| 'disable'; logLevel?: 'error' \| 'warn' \| 'info' \| 'debug'; plugins?: readonly CompilerPlugin[]; }` | config.ts |
+| `LoadConfigOptions` | interface | `LoadConfigOptions { configFile?: string; overrides?: FlammeConfig; fallback?: FlammeConfig; }` | config.ts |
+| `ResolvedConfig` | interface | `ResolvedConfig extends FlammeConfig { projectDir: string; runtimeDir: string; include: readonly string[]; exclude: readonly string[]; types: Readonly<Record<string, TypeConfig>>; defaultKeys: readonly string[]; defaultCachePolicy: CachePolicy; defaultPartial: boolean; defaultPaginateMode: 'SinglePage' \| 'Infinite'; defaultListPosition: 'first' \| 'last'; defaultListTarget: 'all' \| 'single'; defaultFragmentMasking: 'enable' \| 'disable'; scalars: Readonly<Record<string, ScalarConfig>>; logLevel: 'error' \| 'warn' \| 'info' \| 'debug'; plugins: readonly CompilerPlugin[]; }` | config.ts |
 | `ScalarConfig` | interface | `ScalarConfig { type: string; module?: string; default?: boolean; }` | config.ts |
 | `TypeConfig` | interface | `TypeConfig { keys?: readonly string[]; }` | config.ts |
 | `CompileError` | class | `class CompileError extends Error; constructor(diagnostics: readonly Diagnostic[]); readonly diagnostics: readonly Diagnostic[]` | diagnostics.ts |
-| `EmitError` | class | `class EmitError extends Error; constructor(message: string); readonly code = 'HV2003' as const` | diagnostics.ts |
-| `SchemaError` | class | `class SchemaError extends Error; constructor(message: string); readonly code = 'HV2002' as const` | diagnostics.ts |
-| `createDiagnostic` | fn | `createDiagnostic(input: { readonly code: \HV${number}\; readonly severity: DiagnosticSeverity; readonly message: string; readonly location: SourceLocation; readonly related?: readonly RelatedInformation[]; readonly hint?: string }): Diagnostic` | diagnostics.ts |
+| `EmitError` | class | `class EmitError extends Error; constructor(message: string); readonly code = 'FLM2003' as const` | diagnostics.ts |
+| `SchemaError` | class | `class SchemaError extends Error; constructor(message: string); readonly code = 'FLM2002' as const` | diagnostics.ts |
+| `createDiagnostic` | fn | `createDiagnostic(input: { readonly code: \FLM${number}\; readonly severity: DiagnosticSeverity; readonly message: string; readonly location: SourceLocation; readonly related?: readonly RelatedInformation[]; readonly hint?: string }): Diagnostic` | diagnostics.ts |
 | `formatDiagnostic` | fn | `formatDiagnostic(diagnostic: Diagnostic): string` | diagnostics.ts |
 | `formatDiagnostics` | fn | `formatDiagnostics(diagnostics: readonly Diagnostic[]): string` | diagnostics.ts |
 | `hasErrors` | fn | `hasErrors(diagnostics: readonly Diagnostic[]): boolean` | diagnostics.ts |
 | `sortDiagnostics` | fn | `sortDiagnostics(diagnostics: readonly Diagnostic[]): readonly Diagnostic[]` | diagnostics.ts |
-| `Diagnostic` | interface | `Diagnostic { code: HV${number}; severity: DiagnosticSeverity; message: string; location: SourceLocation; related?: readonly RelatedInformation[]; hint?: string; }` | diagnostics.ts |
+| `Diagnostic` | interface | `Diagnostic { code: FLM${number}; severity: DiagnosticSeverity; message: string; location: SourceLocation; related?: readonly RelatedInformation[]; hint?: string; }` | diagnostics.ts |
 | `DiagnosticSeverity` | type | `type DiagnosticSeverity = 'error' \| 'warning' \| 'info'` | diagnostics.ts |
 | `RelatedInformation` | interface | `RelatedInformation { message: string; location: SourceLocation; }` | diagnostics.ts |
 | `SourceLocation` | interface | `SourceLocation { file: string; line: number; column: number; length: number; }` | diagnostics.ts |
@@ -123,7 +123,7 @@ tree. Node only.
 | `emitTsconfig` | fn | `emitTsconfig(): string` | emit.ts |
 | `compileProject` | fn | `async compileProject(config: ResolvedConfig, options: GenerateOptions = {}): Promise<CodegenResult>` | generate.ts |
 | `emitProject` | fn | `async emitProject(result: RunResult, options: GenerateOptions = {}): Promise<readonly string[]>` | generate.ts |
-| `generate` | fn | `async generate(projectDirOrConfig: string \| ResolvedConfig \| HoudiniVueConfig, options: GenerateOptions = {}): Promise<CodegenResult>` | generate.ts |
+| `generate` | fn | `async generate(projectDirOrConfig: string \| ResolvedConfig \| FlammeConfig, options: GenerateOptions = {}): Promise<CodegenResult>` | generate.ts |
 | `relativePath` | fn | `relativePath(config: ResolvedConfig, absolute: string): string` | generate.ts |
 | `CodegenResult` | interface | `CodegenResult { artifacts: readonly CompiledArtifact[]; diagnostics: readonly Diagnostic[]; written: readonly string[]; }` | generate.ts |
 | `CompiledArtifact` | interface | `CompiledArtifact { name: string; kind: IrDocument['kind']; hash: string; raw: string; file: string; source: string; artifactFile: string; paginated: readonly (readonly string[])[]; lists: readonly string[]; }` | generate.ts |
@@ -145,7 +145,7 @@ tree. Node only.
 | `globToRegExp` | fn | `globToRegExp(pattern: string): RegExp` | glob.ts |
 | `matchesAny` | fn | `matchesAny(patterns: readonly string[], path: string): boolean` | glob.ts |
 | `matchesGlob` | fn | `matchesGlob(pattern: string, path: string): boolean` | glob.ts |
-| `walkFiles` | fn | `async walkFiles(root: string, include: readonly string[], exclude: readonly string[], diagnostics: Diagnostic[] = [], reportFile = 'houdini-vue.config.ts'): Promise<readonly DiscoveredFile[]>` | glob.ts |
+| `walkFiles` | fn | `async walkFiles(root: string, include: readonly string[], exclude: readonly string[], diagnostics: Diagnostic[] = [], reportFile = 'flamme.config.ts'): Promise<readonly DiscoveredFile[]>` | glob.ts |
 | `DiscoveredFile` | interface | `DiscoveredFile { absolute: string; relative: string; }` | glob.ts |
 | `Artifact` | type/interface | `interface Artifact<K extends ArtifactKind = ArtifactKind, TData = unknown, TInput = unknown, TKey = unknown> { readonly name: string; readonly kind: K; readonly hash: string; readonly raw: string; readonly rootType: string; readonly selection: SubscriptionSelection; readonly input?: InputObject; readonly stripVariables: readonly string[]; readonly refetch?: RefetchSpec; readonly operations?: readonly ListOperation[]; readonly pluginData: Readonly<Record<string, unknown>>; readonly policy?: CachePolicy; readonly partial?: boolean; readonly enableLoadingState?: 'local' \| 'global'; readonly optimisticKeys?: boolean; readonly __data?: TData; readonly __input?: TInput; readonly __key?: TKey; }` | contract.ts → runtime/src/artifact.ts |
 | `ArtifactKind` | type | `type ArtifactKind = 'query' \| 'fragment' \| 'mutation' \| 'subscription'` | runtime/src/artifact.ts |
@@ -163,7 +163,7 @@ tree. Node only.
 | `SubscriptionSelection` | interface | `interface SubscriptionSelection { readonly fields?: Readonly<Record<string, FieldSpec>>; readonly fragments?: Readonly<Record<string, FragmentSpec>>; readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>; }` | runtime/src/artifact.ts |
 | `version` | const | `COMPILER_VERSION re-exported: export { COMPILER_VERSION as version } from './emit.js'` | emit.ts / index.ts |
 
-## `@houdini-vue/runtime`
+## `@flamme/runtime`
 
 The client, document store, plugin pipeline, normalized cache and the artifact/result types every other
 package compiles against. No workspace dependencies.
@@ -172,26 +172,26 @@ package compiles against. No workspace dependencies.
 | --- | --- | --- | --- |
 | `isLoaded` | fn | `export function isLoaded<T>(value: T): value is LoadedBranchOf<T>` | loading.ts |
 | `isPending` | fn | `export function isPending<T>(value: T): value is T & LoadingType` | loading.ts |
-| `LOADING_FRAME` | const | `unique symbol = Symbol.for('houdini-vue.loadingFrame')` | loading.ts |
+| `LOADING_FRAME` | const | `unique symbol = Symbol.for('flamme.loadingFrame')` | loading.ts |
 | `markLoadingFrame` | fn | `markLoadingFrame<T extends object>(frame: T): T` | loading.ts |
 | `isLoadingFrame` | fn | `isLoadingFrame(value: unknown): value is Record<string, unknown>` | loading.ts |
 | `Pending` | class | `export class Pending { declare private readonly __brand: typeof brand; private constructor() {} static { pendingValue = new Pending(); Object.freeze(pendingValue); } }` | loading.ts |
 | `PendingValue` | const | `export const PendingValue: Pending = pendingValue;` | loading.ts |
 | `fragmentKey` | const | `export const fragmentKey = ' $fragments';` | mask.ts |
 | `isFragmentRef` | fn | `export function isFragmentRef(value: unknown): value is FragmentRef` | mask.ts |
-| `ClientDisposedError` | class | `class ClientDisposedError extends HoudiniRuntimeError { readonly code = 'HV4006'; constructor(message: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `FrozenSnapshotError` | class | `class FrozenSnapshotError extends HoudiniRuntimeError { readonly code = 'HV4008'; readonly recordId: RecordId; constructor(message: string, recordId: RecordId, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `GraphQLHttpError` | class | `class GraphQLHttpError extends HoudiniRuntimeError { readonly code = 'HV3003'; readonly status: number; readonly body: string; constructor(message: string, status: number, body: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `HoudiniRuntimeError` | class | `abstract class HoudiniRuntimeError extends Error { abstract readonly code: HV${number}; declare readonly hint?: string; protected constructor(message: string, options: HoudiniRuntimeErrorOptions) }` | errors.ts |
-| `HttpError` | class | `class HttpError extends HoudiniRuntimeError { readonly code = 'HV3002'; readonly status: number; readonly body: string; constructor(message: string, status: number, body: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `MaskedFieldReadError` | class | `class MaskedFieldReadError extends HoudiniRuntimeError { readonly code = 'HV4007'; readonly field: string; readonly recordId: RecordId; constructor(message: string, field: string, recordId: RecordId, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `MissingFragmentSpreadError` | class | `class MissingFragmentSpreadError extends HoudiniRuntimeError { readonly code = 'HV4002'; readonly fragment: string; readonly parent: RecordId; constructor(message: string, fragment: string, parent: RecordId, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `MissingRecordError` | class | `class MissingRecordError extends HoudiniRuntimeError { readonly code = 'HV4001'; readonly type: string; constructor(message: string, type: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `NetworkError` | class | `class NetworkError extends HoudiniRuntimeError { readonly code = 'HV3001'; declare readonly cause?: unknown; constructor(message: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `SnapshotVersionMismatchError` | class | `class SnapshotVersionMismatchError extends HoudiniRuntimeError { readonly code = 'HV4005'; readonly found: number; readonly expected = 1; constructor(message: string, found: number, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `SubscriptionTransportError` | class | `class SubscriptionTransportError extends HoudiniRuntimeError { readonly code = 'HV3004'; constructor(message: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `UnknownListError` | class | `class UnknownListError extends HoudiniRuntimeError { readonly code = 'HV4003'; readonly list: string; constructor(message: string, list: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
-| `UnknownPaginationError` | class | `class UnknownPaginationError extends HoudiniRuntimeError { readonly code = 'HV4004'; readonly artifact: string; constructor(message: string, artifact: string, options: HoudiniRuntimeErrorOptions = {}) }` | errors.ts |
+| `ClientDisposedError` | class | `class ClientDisposedError extends FlammeRuntimeError { readonly code = 'FLM4006'; constructor(message: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `FrozenSnapshotError` | class | `class FrozenSnapshotError extends FlammeRuntimeError { readonly code = 'FLM4008'; readonly recordId: RecordId; constructor(message: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `GraphQLHttpError` | class | `class GraphQLHttpError extends FlammeRuntimeError { readonly code = 'FLM3003'; readonly status: number; readonly body: string; constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `FlammeRuntimeError` | class | `abstract class FlammeRuntimeError extends Error { abstract readonly code: FLM${number}; declare readonly hint?: string; protected constructor(message: string, options: FlammeRuntimeErrorOptions) }` | errors.ts |
+| `HttpError` | class | `class HttpError extends FlammeRuntimeError { readonly code = 'FLM3002'; readonly status: number; readonly body: string; constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `MaskedFieldReadError` | class | `class MaskedFieldReadError extends FlammeRuntimeError { readonly code = 'FLM4007'; readonly field: string; readonly recordId: RecordId; constructor(message: string, field: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `MissingFragmentSpreadError` | class | `class MissingFragmentSpreadError extends FlammeRuntimeError { readonly code = 'FLM4002'; readonly fragment: string; readonly parent: RecordId; constructor(message: string, fragment: string, parent: RecordId, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `MissingRecordError` | class | `class MissingRecordError extends FlammeRuntimeError { readonly code = 'FLM4001'; readonly type: string; constructor(message: string, type: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `NetworkError` | class | `class NetworkError extends FlammeRuntimeError { readonly code = 'FLM3001'; declare readonly cause?: unknown; constructor(message: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `SnapshotVersionMismatchError` | class | `class SnapshotVersionMismatchError extends FlammeRuntimeError { readonly code = 'FLM4005'; readonly found: number; readonly expected = 1; constructor(message: string, found: number, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `SubscriptionTransportError` | class | `class SubscriptionTransportError extends FlammeRuntimeError { readonly code = 'FLM3004'; constructor(message: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `UnknownListError` | class | `class UnknownListError extends FlammeRuntimeError { readonly code = 'FLM4003'; readonly list: string; constructor(message: string, list: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
+| `UnknownPaginationError` | class | `class UnknownPaginationError extends FlammeRuntimeError { readonly code = 'FLM4004'; readonly artifact: string; constructor(message: string, artifact: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
 | `Artifact` | interface | `interface Artifact<K extends ArtifactKind = ArtifactKind, TData = unknown, TInput = unknown, TKey = unknown> { readonly name: string; readonly kind: K; readonly hash: string; readonly raw: string; readonly rootType: string; readonly selection: SubscriptionSelection; readonly input?: InputObject; readonly stripVariables: readonly string[]; readonly refetch?: RefetchSpec; readonly operations?: readonly ListOperation[]; readonly pluginData: Readonly<Record<string, unknown>>; readonly policy?: CachePolicy; readonly partial?: boolean; readonly enableLoadingState?: 'local' \| 'global'; readonly optimisticKeys?: boolean; readonly __data?: TData; readonly __input?: TInput; readonly __key?: TKey; }` | artifact.ts |
 | `ArtifactData` | type | `type ArtifactData<A> = A extends { readonly __data?: infer D } ? D : never` | artifact.ts |
 | `ArtifactInput` | type | `type ArtifactInput<A> = A extends { readonly __input?: infer I } ? I : never` | artifact.ts |
@@ -226,7 +226,7 @@ package compiles against. No workspace dependencies.
 | `pluginsFor` | fn | `export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[]` | client.ts |
 | `ClientConfig` | interface | `interface ClientConfig { readonly fetch: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly ClientPlugin[]; readonly cachePolicy?: CachePolicy; readonly partial?: boolean; readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly enabled?: boolean; readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>; readonly throwOnError?: boolean; }` | client.ts |
 | `GraphQLResponseError` | interface | `interface GraphQLResponseError { readonly message: string; readonly path?: readonly (string \| number)[]; readonly locations?: readonly { readonly line: number; readonly column: number }[]; readonly extensions?: Readonly<Record<string, unknown>>; }` | client.ts |
-| `MutationOptions` | interface | `interface MutationOptions { readonly variables: Variables; readonly optimistic?: Readonly<Record<string, unknown>>; readonly stream?: boolean; }` | client.ts |
+| `MutationOptions` | interface | `interface MutationOptions { readonly variables: Variables; readonly optimistic?: Readonly<Record<string, unknown>>; }` | client.ts |
 | `ObserveOptions` | interface | `interface ObserveOptions<TData> { readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables; readonly initialValue?: TData \| null; readonly fetching?: boolean; readonly policy?: CachePolicy; readonly reference?: FragmentReference; }` | client.ts |
 | `QueryOptions` | interface | `interface QueryOptions { readonly variables?: Variables; readonly policy?: CachePolicy; readonly setup?: boolean; readonly signal?: AbortSignal; readonly fetch?: TransportFn; readonly sendOptions?: { readonly silenceEcho?: boolean; readonly cacheParams?: { readonly disableSubscriptions?: boolean; readonly applyUpdates?: readonly ('append' \| 'prepend')[] }; readonly optimistic?: Readonly<Record<string, unknown>> }; }` | client.ts |
 | `ResolvedClientConfig` | interface | `interface ResolvedClientConfig extends ClientConfig { readonly cache: Cache; readonly plugins: readonly ClientPlugin[]; readonly cachePolicy: CachePolicy; readonly partial: boolean; readonly keys: Readonly<Record<string, readonly string[]>>; readonly defaultKeys: readonly string[]; readonly scalars: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly enabled: boolean; readonly lifecycle: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>; }` | client.ts |
@@ -239,7 +239,7 @@ package compiles against. No workspace dependencies.
 | `createRequestContext` | fn | `export function createRequestContext<TData>(init: RequestContextInit<TData>): RequestContext<TData>` | pipeline.ts |
 | `requestStateOf` | fn | `export function requestStateOf<TData>(ctx: RequestContext<TData>): RequestState<TData>` | pipeline.ts |
 | `runPipeline` | fn | `export async function runPipeline<TData>(plugins: readonly ClientPlugin[], ctx: RequestContext<TData>, options: { readonly setup?: boolean } = {}): Promise<void>` | pipeline.ts |
-| `REQUEST_STATE` | const | `export const REQUEST_STATE: unique symbol = Symbol.for('houdini-vue.requestState');` | pipeline.ts |
+| `REQUEST_STATE` | const | `export const REQUEST_STATE: unique symbol = Symbol.for('flamme.requestState');` | pipeline.ts |
 | `ClientPlugin` | interface | `interface ClientPlugin { readonly name: string; start?(ctx: RequestContext): void \| Promise<void>; beforeNetwork?(ctx: RequestContext): void \| Promise<void>; network?(ctx: RequestContext): void \| Promise<void>; afterNetwork?(ctx: RequestContext): void \| Promise<void>; end?(ctx: RequestContext): void \| Promise<void>; cleanup?(ctx: RequestContext): void; }` | pipeline.ts |
 | `PipelineStage` | type | `type PipelineStage = 'start' \| 'beforeNetwork' \| 'network' \| 'afterNetwork' \| 'end'` | pipeline.ts |
 | `RequestContext` | interface | `interface RequestContext<TData = unknown> { readonly client: Client; readonly cache: Cache; readonly artifact: Artifact<ArtifactKind, TData>; readonly variables: Variables; readonly policy: CachePolicy; readonly signal: AbortSignal; readonly requestId: number; readonly setup: boolean; readonly silenceEcho: boolean; readonly layer: CacheLayer \| null; readonly result: QueryResult<TData>; commit(patch: Partial<QueryResult<TData>>): void; fetchNetwork(): Promise<TransportResponse>; }` | pipeline.ts |
@@ -320,31 +320,31 @@ package compiles against. No workspace dependencies.
 | `PageKey` | type | `type PageKey = string` | serialize.ts |
 | `SerializedCache` | interface | `interface SerializedCache { readonly v: 1; readonly compiler: string; readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>; readonly links: Readonly<Record<RecordId, Readonly<Record<string, string \| readonly string[] \| null>>>>; readonly lists: Readonly<Record<string, { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }>>; readonly pages: Readonly<Record<PageKey, SerializedPage>>; readonly fetchedAt: number; }` | serialize.ts |
 | `SerializedPage` | interface | `interface SerializedPage { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor: string \| null; readonly id: RecordId }[]; readonly pageInfo: PageInfo; readonly complete: boolean; readonly mode: 'SinglePage' \| 'Infinite'; }` | serialize.ts |
-| `HoudiniRuntimeErrorOptions` | interface | `interface HoudiniRuntimeErrorOptions { readonly hint?: string; readonly cause?: unknown; }` | errors.ts |
+| `FlammeRuntimeErrorOptions` | interface | `interface FlammeRuntimeErrorOptions { readonly hint?: string; readonly cause?: unknown; }` | errors.ts |
 
-## `@houdini-vue/vue`
+## `@flamme/vue`
 
 The app plugin and the four composables.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `HOUDINI_KEY` | const | `InjectionKey<Client> = Symbol.for('houdini-vue')` | client.ts |
-| `HoudiniVue` | const | `{ install(app: App, options: HoudiniVueOptions): void }` | client.ts |
-| `createHoudini` | fn | `createHoudini(options: HoudiniOptions): HoudiniApp` | client.ts |
-| `useHoudini` | fn | `useHoudini(): Client` | client.ts |
+| `FLAMME_KEY` | const | `InjectionKey<Client> = Symbol.for('flamme')` | client.ts |
+| `FlammePlugin` | const | `{ install(app: App, options: FlammePluginOptions): void }` | client.ts |
+| `createFlamme` | fn | `createFlamme(options: FlammeOptions): FlammeApp` | client.ts |
+| `useFlamme` | fn | `useFlamme(): Client` | client.ts |
 | `useQuery` | fn | `useQuery<A extends Artifact<'query'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>, options?: UseQueryOptions): QueryHandle<ArtifactData<A>>` | query.ts |
 | `useFragment` | fn | `useFragment<A extends Artifact<'fragment'>>(reference: MaybeRefOrGetter<ArtifactKey<A> \| null \| undefined>, artifact: A): FragmentHandle<ArtifactData<A>>` | fragment.ts |
 | `useMutation` | fn | `useMutation<A extends Artifact<'mutation'>>(artifact: A): MutationHandle<ArtifactData<A>, ArtifactInput<A>>` | mutation.ts |
 | `useSubscription` | fn | `useSubscription<A extends Artifact<'subscription'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>): SubscriptionHandle<ArtifactData<A>>` | subscription.ts |
-| `Pending` | class | `re-exported from @houdini-vue/runtime` | index.ts |
-| `PendingValue` | const | `re-exported from @houdini-vue/runtime` | index.ts |
-| `isLoaded` | fn | `re-exported from @houdini-vue/runtime` | index.ts |
-| `isPending` | fn | `re-exported from @houdini-vue/runtime` | index.ts |
-| `fragmentKey` | const | `re-exported from @houdini-vue/runtime` | index.ts |
-| `isFragmentRef` | fn | `re-exported from @houdini-vue/runtime` | index.ts |
-| `HoudiniApp` | interface | `{ readonly client: Client; readonly plugin: { install(app: App): void }; readonly scope: EffectScope; dispose(): void }` | client.ts |
-| `HoudiniOptions` | interface | `{ readonly client?: Client; readonly createClient?: (config: ClientConfig) => Client; readonly fetch?: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly ClientPlugin[]; readonly cachePolicy?: CachePolicy; readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly hydrate?: SerializedCache }` | client.ts |
-| `HoudiniVueOptions` | interface | `{ readonly client: Client }` | client.ts |
+| `Pending` | class | `re-exported from @flamme/runtime` | index.ts |
+| `PendingValue` | const | `re-exported from @flamme/runtime` | index.ts |
+| `isLoaded` | fn | `re-exported from @flamme/runtime` | index.ts |
+| `isPending` | fn | `re-exported from @flamme/runtime` | index.ts |
+| `fragmentKey` | const | `re-exported from @flamme/runtime` | index.ts |
+| `isFragmentRef` | fn | `re-exported from @flamme/runtime` | index.ts |
+| `FlammeApp` | interface | `{ readonly client: Client; readonly plugin: { install(app: App): void }; readonly scope: EffectScope; dispose(): void }` | client.ts |
+| `FlammeOptions` | interface | `{ readonly client?: Client; readonly createClient?: (config: ClientConfig) => Client; readonly fetch?: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly ClientPlugin[]; readonly cachePolicy?: CachePolicy; readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly hydrate?: SerializedCache }` | client.ts |
+| `FlammePluginOptions` | interface | `{ readonly client: Client }` | client.ts |
 | `QueryHandle` | interface | `{ readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly fetching: ComputedRef<boolean>; readonly partial: ComputedRef<boolean>; readonly stale: ComputedRef<boolean>; readonly source: ComputedRef<DataSource \| null>; readonly variables: ShallowRef<Variables \| null>; readonly pageInfo: ComputedRef<PageInfo \| null>; readonly hasNextPage: ComputedRef<boolean>; readonly hasPreviousPage: ComputedRef<boolean>; readonly loadingNextPage: ComputedRef<boolean>; readonly loadingPreviousPage: ComputedRef<boolean>; loadNextPage(): Promise<void>; loadPreviousPage(): Promise<void>; refetch(): Promise<void>; readonly store: DocumentStore<TData> }` | query.ts |
 | `UseQueryOptions` | interface | `{ readonly policy?: CachePolicy; readonly enabled?: MaybeRefOrGetter<boolean>; readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean }` | query.ts |
 | `FragmentHandle` | interface | `{ readonly data: ComputedRef<TData \| null>; readonly pending: ComputedRef<boolean> }` | fragment.ts |
@@ -352,41 +352,41 @@ The app plugin and the four composables.
 | `MutateOptions` | interface | `{ readonly variables: TInput; readonly optimistic?: DeepPartial<TData>; readonly throwOnError?: boolean }` | mutation.ts |
 | `MutationHandle` | interface | `{ mutate(options: MutateOptions<TData, TInput>): Promise<TData \| null>; readonly pending: ComputedRef<boolean>; readonly fetching: ComputedRef<boolean>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly data: ShallowRef<TData \| null> }` | mutation.ts |
 | `SubscriptionHandle` | interface | `{ readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly connected: ShallowRef<boolean>; close(): void }` | subscription.ts |
-| `Artifact` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `ArtifactData` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `ArtifactInput` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `ArtifactKey` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `CachePolicy` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `Client` | class | `re-exported from @houdini-vue/runtime` | index.ts |
-| `DataSource` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `FragmentRef` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `FragmentReference` | interface | `re-exported from @houdini-vue/runtime` | index.ts |
-| `GraphQLResponseError` | interface | `re-exported from @houdini-vue/runtime` | index.ts |
-| `LoadedBranchOf` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `LoadingType` | type | `re-exported from @houdini-vue/runtime` | index.ts |
-| `PageInfo` | interface | `re-exported from @houdini-vue/runtime` | index.ts |
-| `QueryResult` | interface | `re-exported from @houdini-vue/runtime` | index.ts |
-| `SerializedCache` | interface | `re-exported from @houdini-vue/runtime` | index.ts |
-| `Variables` | type | `re-exported from @houdini-vue/runtime` | index.ts |
+| `Artifact` | type | `re-exported from @flamme/runtime` | index.ts |
+| `ArtifactData` | type | `re-exported from @flamme/runtime` | index.ts |
+| `ArtifactInput` | type | `re-exported from @flamme/runtime` | index.ts |
+| `ArtifactKey` | type | `re-exported from @flamme/runtime` | index.ts |
+| `CachePolicy` | type | `re-exported from @flamme/runtime` | index.ts |
+| `Client` | class | `re-exported from @flamme/runtime` | index.ts |
+| `DataSource` | type | `re-exported from @flamme/runtime` | index.ts |
+| `FragmentRef` | type | `re-exported from @flamme/runtime` | index.ts |
+| `FragmentReference` | interface | `re-exported from @flamme/runtime` | index.ts |
+| `GraphQLResponseError` | interface | `re-exported from @flamme/runtime` | index.ts |
+| `LoadedBranchOf` | type | `re-exported from @flamme/runtime` | index.ts |
+| `LoadingType` | type | `re-exported from @flamme/runtime` | index.ts |
+| `PageInfo` | interface | `re-exported from @flamme/runtime` | index.ts |
+| `QueryResult` | interface | `re-exported from @flamme/runtime` | index.ts |
+| `SerializedCache` | interface | `re-exported from @flamme/runtime` | index.ts |
+| `Variables` | type | `re-exported from @flamme/runtime` | index.ts |
 
-## `@houdini-vue/vite`
+## `@flamme/vite`
 
 The Vite plugin, the codegen integration and the analysis seams.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `houdiniVue` | function | `export function houdiniVue(options: HoudiniVuePluginOptions = {}): Plugin[]` | plugin.ts |
-| `HoudiniVuePluginOptions` | interface | `{ readonly config?: HoudiniVueConfig; readonly configFile?: string; readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler'; readonly skipCodegen?: boolean }` | options.ts |
-| `ARTIFACT_UPDATE_EVENT` | const | `export const ARTIFACT_UPDATE_EVENT = 'houdini-vue:artifact-update'` | names.ts |
-| `CODEGEN_PLUGIN_NAME` | const | `export const CODEGEN_PLUGIN_NAME = 'vite:houdini-vue'` | names.ts |
-| `TRANSFORM_PLUGIN_NAME` | const | `export const TRANSFORM_PLUGIN_NAME = 'vite:houdini-vue:transform'` | names.ts |
-| `VizeSeamError` | class | `export class VizeSeamError extends Error; readonly code = 'HV2004' as const; readonly hint: string \| undefined; constructor(message: string, options: { readonly hint?: string; readonly cause?: unknown } = {}); format(): string` | errors.ts |
-| `HOUDINI_VUE_ALIAS` | const | `export const HOUDINI_VUE_ALIAS = '$houdini-vue'` | aliases.ts |
-| `houdiniVueAliases` | function | `export function houdiniVueAliases(runtimeDir: string): readonly Alias[]` | aliases.ts |
+| `flamme` | function | `export function flamme(options: FlammePluginOptions = {}): Plugin[]` | plugin.ts |
+| `FlammePluginOptions` | interface | `{ readonly config?: FlammeConfig; readonly configFile?: string; readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler'; readonly skipCodegen?: boolean }` | options.ts |
+| `ARTIFACT_UPDATE_EVENT` | const | `export const ARTIFACT_UPDATE_EVENT = 'flamme:artifact-update'` | names.ts |
+| `CODEGEN_PLUGIN_NAME` | const | `export const CODEGEN_PLUGIN_NAME = 'vite:flamme'` | names.ts |
+| `TRANSFORM_PLUGIN_NAME` | const | `export const TRANSFORM_PLUGIN_NAME = 'vite:flamme:transform'` | names.ts |
+| `VizeSeamError` | class | `export class VizeSeamError extends Error; readonly code = 'FLM2004' as const; readonly hint: string \| undefined; constructor(message: string, options: { readonly hint?: string; readonly cause?: unknown } = {}); format(): string` | errors.ts |
+| `FLAMME_ALIAS` | const | `export const FLAMME_ALIAS = '$flamme'` | aliases.ts |
+| `flammeAliases` | function | `export function flammeAliases(runtimeDir: string): readonly Alias[]` | aliases.ts |
 | `injectAliases` | function | `export function injectAliases(userConfig: UserConfigLike, runtimeDir: string): AliasOptions` | aliases.ts |
-| `BLOCK_VIRTUAL_PREFIX` | const | `export const BLOCK_VIRTUAL_PREFIX = '\0houdini-vue:block:'` | virtual.ts |
-| `MANIFEST_VIRTUAL_ID` | const | `export const MANIFEST_VIRTUAL_ID = 'virtual:houdini-vue/manifest'` | virtual.ts |
-| `MANIFEST_RESOLVED_ID` | const | `export const MANIFEST_RESOLVED_ID = '\0houdini-vue:manifest'` | virtual.ts |
+| `BLOCK_VIRTUAL_PREFIX` | const | `export const BLOCK_VIRTUAL_PREFIX = '\0flamme:block:'` | virtual.ts |
+| `MANIFEST_VIRTUAL_ID` | const | `export const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest'` | virtual.ts |
+| `MANIFEST_RESOLVED_ID` | const | `export const MANIFEST_RESOLVED_ID = '\0flamme:manifest'` | virtual.ts |
 | `blockRequestId` | function | `export function blockRequestId(file: string, index: number): string` | virtual.ts |
 | `srcBlockRequestId` | function | `export function srcBlockRequestId(target: string, index: number): string` | virtual.ts |
 | `blockVirtualId` | function | `export function blockVirtualId(file: string, index: number, flags: { readonly global?: boolean; readonly src?: boolean } = {}): string` | virtual.ts |
@@ -417,9 +417,9 @@ The Vite plugin, the codegen integration and the analysis seams.
 | `indexFromManifest` | function | `export async function indexFromManifest(projectDir: string, runtimeDir: string): Promise<ArtifactIndex>` | indexes.ts |
 | `ArtifactIndex` | interface | `{ readonly size: number; readonly records: readonly ArtifactRecord[]; byName(name: string): ArtifactRecord \| undefined; byFile(absolute: string): ArtifactRecord \| undefined }` | indexes.ts |
 | `ArtifactRecord` | interface | `{ readonly name: string; readonly artifactFile: string; readonly file?: string; readonly source?: string }` | indexes.ts |
-| `SKIP_GENERATE_ENV` | const | `export const SKIP_GENERATE_ENV = 'HOUDINI_VUE_SKIP_GENERATE'` | actions.ts |
+| `SKIP_GENERATE_ENV` | const | `export const SKIP_GENERATE_ENV = 'FLAMME_SKIP_GENERATE'` | actions.ts |
 | `skipGenerateEnv` | function | `export function skipGenerateEnv(): boolean` | actions.ts |
-| `createPluginState` | function | `createPluginState(options: HoudiniVuePluginOptions = {}): PluginState` | state.ts (also re-exported from actions.ts) |
+| `createPluginState` | function | `createPluginState(options: FlammePluginOptions = {}): PluginState` | state.ts (also re-exported from actions.ts) |
 | `isOwnWrite` | function | `export function isOwnWrite(state: PluginState, file: string): boolean` | actions.ts |
 | `registerBlocks` | function | `export function registerBlocks(state: PluginState, file: string, analysis: SfcAnalysis): BlockNames` | actions.ts |
 | `assertBlocksServed` | function | `export function assertBlocksServed(input: { readonly files: readonly string[]; readonly handled: ReadonlySet<string>; readonly vizeVersion: string \| undefined; }): void` | actions.ts |
@@ -433,7 +433,7 @@ The Vite plugin, the codegen integration and the analysis seams.
 | `runHotUpdate` | function | `export async function runHotUpdate(state: PluginState, event: HotUpdateLike): Promise<HotUpdateReturn>` | actions.ts |
 | `runBuildEnd` | function | `export function runBuildEnd(state: PluginState, moduleIds: Iterable<string>): void` | actions.ts |
 | `BlockNames` | interface | `{ readonly byType: ReadonlyMap<number, string \| undefined>; readonly byGlobal: ReadonlyMap<number, string \| undefined> }` | state.ts |
-| `PluginState` | interface | `{ readonly options: HoudiniVuePluginOptions; root: string; command: 'build' \| 'serve'; config: ResolvedConfig \| undefined; configError: unknown; analyzer: SfcAnalyzer; analyzerReason: AnalyzerReason; vizeVersion: string \| undefined; hasVizePlugin: boolean; index: ArtifactIndex; blocks: Map<string, BlockNames>; hashes: Map<string, string>; gqlBlockFiles: Set<string>; handled: Set<string>; documentFiles: Map<string, Set<string>>; ownWrites: Map<string, number>; warn: ((message: string) => void) \| undefined; server: DevServerLike \| undefined; runner: HmrRunner \| undefined }` | state.ts |
+| `PluginState` | interface | `{ readonly options: FlammePluginOptions; root: string; command: 'build' \| 'serve'; config: ResolvedConfig \| undefined; configError: unknown; analyzer: SfcAnalyzer; analyzerReason: AnalyzerReason; vizeVersion: string \| undefined; hasVizePlugin: boolean; index: ArtifactIndex; blocks: Map<string, BlockNames>; hashes: Map<string, string>; gqlBlockFiles: Set<string>; handled: Set<string>; documentFiles: Map<string, Set<string>>; ownWrites: Map<string, number>; warn: ((message: string) => void) \| undefined; server: DevServerLike \| undefined; runner: HmrRunner \| undefined }` | state.ts |
 | `createHmrRunner` | function | `export function createHmrRunner(options: HmrRunnerOptions): HmrRunner` | hmr.ts |
 | `ChangedArtifact` | interface | `{ readonly path: string; readonly name: string; readonly hash: string }` | hmr.ts |
 | `HmrEvent` | interface | `{ readonly file: string; readonly type: HmrEventType }` | hmr.ts |
@@ -454,9 +454,9 @@ The Vite plugin, the codegen integration and the analysis seams.
 | `CodegenRun` | interface | `{ readonly result: CodegenResult; readonly index: ArtifactIndex; readonly gqlBlockFiles: readonly string[]; readonly blocks: BlockRegistry }` | codegen.ts |
 | `warnOnPluginOrder` | function | `export function warnOnPluginOrder(plugins: readonly { readonly name: string }[], warn: (message: string) => void): void` | options.ts |
 
-## `@houdini-vue/cli`
+## `@flamme/cli`
 
-The `houdini-vue` executable and its programmatic surface.
+The `flamme` executable and its programmatic surface.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
@@ -486,7 +486,7 @@ The `houdini-vue` executable and its programmatic surface.
 | `WatchSession` | interface | `{ readonly closed: Promise<void>; close(): void }` | watch.ts |
 | `cliVersion` | function | `export function cliVersion(): string` | version.ts |
 
-## `@houdini-vue/router`
+## `@flamme/router`
 
 Placeholder on this branch. See [router.md](router.md) for the planned API.
 

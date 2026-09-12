@@ -1,14 +1,14 @@
 /**
- * `@houdini-vue/vite` — the Vite plugin and codegen integration
- * (`spec/spec.md` §10). `houdiniVue()` returns the two plugins; the analysis
+ * `@flamme/vite` — the Vite plugin and codegen integration
+ * (`spec/spec.md` §10). `flamme()` returns the two plugins; the analysis
  * helpers are exported so the same seams can be exercised by tests and by
  * consumers who need the ids.
  */
 
-export { houdiniVue, type HoudiniVuePluginOptions } from './plugin.js';
+export { flamme, type FlammePluginOptions } from './plugin.js';
 export { ARTIFACT_UPDATE_EVENT, CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
 export { VizeSeamError } from './errors.js';
-export { HOUDINI_VUE_ALIAS, houdiniVueAliases, injectAliases } from './aliases.js';
+export { FLAMME_ALIAS, flammeAliases, injectAliases } from './aliases.js';
 export {
   BLOCK_VIRTUAL_PREFIX,
   MANIFEST_RESOLVED_ID,

@@ -1,13 +1,13 @@
 /**
- * `@houdini-vue/vue` — the Vue side of a Houdini artifact: the app plugin and one composable per
+ * `@flamme/vue` — the Vue side of a Flamme artifact: the app plugin and one composable per
  * document kind, all reading the injected client (§8).
  *
  * Everything reactive this package owns is a `shallowRef` written by a cache callback plus
  * `computed` selectors over it; the cache itself is never wrapped in `reactive`/`ref` (D6). The two
- * loading predicates come from `@houdini-vue/runtime` and are re-exported for template use (§8.7).
+ * loading predicates come from `@flamme/runtime` and are re-exported for template use (§8.7).
  */
-export { HOUDINI_KEY, HoudiniVue, createHoudini, useHoudini } from './client.js';
-export type { HoudiniApp, HoudiniOptions, HoudiniVueOptions } from './client.js';
+export { FLAMME_KEY, FlammePlugin, createFlamme, useFlamme } from './client.js';
+export type { FlammeApp, FlammeOptions, FlammePluginOptions } from './client.js';
 
 export { useQuery } from './query.js';
 export type { QueryHandle, UseQueryOptions } from './query.js';
@@ -22,8 +22,8 @@ export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';
 
 /* The predicates and the sentinel, re-exported so a template can import them from one place (§8.7). */
-export { Pending, PendingValue, isLoaded, isPending } from '@houdini-vue/runtime';
-export { fragmentKey, isFragmentRef } from '@houdini-vue/runtime';
+export { Pending, PendingValue, isLoaded, isPending } from '@flamme/runtime';
+export { fragmentKey, isFragmentRef } from '@flamme/runtime';
 
 /* Types a component or its `defineProps` names without importing the runtime directly (§8 intro). */
 export type {
@@ -43,4 +43,4 @@ export type {
   QueryResult,
   SerializedCache,
   Variables,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';

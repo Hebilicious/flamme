@@ -1,9 +1,9 @@
 {
-  "name": "@houdini-vue/pokedex",
+  "name": "@flamme/pokedex",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Houdini's Pokédex example, ported to Vue with @houdini-vue.",
+  "description": "Houdini's Pokédex example, ported to Vue with @flamme.",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
@@ -11,22 +11,22 @@
     "build:vize": "vite build --config vite.config.vize.ts",
     "preview": "vite preview",
     "generate": "node --experimental-strip-types data/generate.ts",
-    "codegen": "houdini-vue generate",
+    "codegen": "flamme generate",
     "test": "vitest run --config vitest.config.ts --coverage",
     "typecheck": "vue-tsc -p tsconfig.json && tsc -p server/tsconfig.json"
   },
   "dependencies": {
-    "@houdini-vue/core": "workspace:*",
-    "@houdini-vue/router": "workspace:*",
-    "@houdini-vue/runtime": "workspace:*",
-    "@houdini-vue/vue": "workspace:*",
+    "@flamme/core": "workspace:*",
+    "@flamme/router": "workspace:*",
+    "@flamme/runtime": "workspace:*",
+    "@flamme/vue": "workspace:*",
     "graphql": "16.14.2",
     "vue": "3.5.42",
     "vue-router": "5.3.1"
   },
   "devDependencies": {
-    "@houdini-vue/cli": "workspace:*",
-    "@houdini-vue/vite": "workspace:*",
+    "@flamme/cli": "workspace:*",
+    "@flamme/vite": "workspace:*",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.0.8",
     "@vitest/coverage-v8": "5.0.0",

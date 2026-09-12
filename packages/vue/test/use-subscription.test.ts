@@ -4,13 +4,13 @@
  * The handle tracks the transport's connection, streams each payload into the cache through the
  * subscription's own selection (so any mounted query or fragment that reads the same record updates),
  * surfaces the payload's errors, reconnects when the variables change, and closes on teardown. A
- * client without a subscription transport gets `connected: false` and one dev warning (HV3004).
+ * client without a subscription transport gets `connected: false` and one dev warning (FLM3004).
  */
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import type { SubscribeFn, TransportResponse } from '@houdini-vue/runtime';
+import type { SubscribeFn, TransportResponse } from '@flamme/runtime';
 
-import { createHoudini } from '../src/index.js';
+import { createFlamme } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
 import { Info, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
@@ -63,7 +63,7 @@ describe('useSubscription', () => {
     const client = new FakeClient({ subscribe: transport.subscribe });
     registerFragments(client.cache);
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -93,7 +93,7 @@ describe('useSubscription', () => {
     const transport = fakeSubscribe();
     const client = new FakeClient({ subscribe: transport.subscribe });
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
@@ -111,7 +111,7 @@ describe('useSubscription', () => {
     const transport = fakeSubscribe();
     const client = new FakeClient({ subscribe: transport.subscribe });
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
 
     await wrapper.setProps({ id: 2 });
@@ -133,7 +133,7 @@ describe('useSubscription', () => {
       },
     });
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
 
     expect(wrapper.vm.handle.connected.value).toBe(false);
@@ -146,12 +146,12 @@ describe('useSubscription', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const client = new FakeClient();
     registerFragments(client.cache);
-    const plugin = createHoudini({ client: asClient(client) }).plugin;
+    const plugin = createFlamme({ client: asClient(client) }).plugin;
     const wrapper = mount(LiveFavorite, { props: { id: 1 }, global: { plugins: [plugin] } });
 
     expect(wrapper.vm.handle.connected.value).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toMatch(/HV3004/);
+    expect(warn.mock.calls[0]?.[0]).toMatch(/FLM3004/);
 
     warn.mockRestore();
     wrapper.unmount();

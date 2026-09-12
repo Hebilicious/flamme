@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import { CompileError } from '../src/diagnostics.js';
 import { compileProject, generate } from '../src/generate.js';
 import { createFixtureProject, createPocProject, readFixtureSchema } from './fixtures.js';
@@ -17,7 +17,7 @@ afterEach(async () => {
 /** A minimal project with one query, plus any extra files. */
 async function makeProject(
   files: Readonly<Record<string, string>> = {},
-  extra: HoudiniVueConfig = {},
+  extra: FlammeConfig = {},
 ): Promise<ResolvedConfig> {
   const fixture = await createFixtureProject({
     'server/schema.graphql': await readFixtureSchema(),
@@ -117,7 +117,7 @@ describe('generate', () => {
     const config = await makeProject({ 'src/Broken.gql': 'query Broken { nope }' });
     const result = await generate(config);
     expect(result.written).toEqual([]);
-    expect(result.diagnostics.map((entry) => entry.code)).toContain('HV1007');
+    expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1007');
     await expect(readdir(config.runtimeDir)).rejects.toThrow(Error);
     await expect(compileProject(config)).rejects.toThrow(CompileError);
   });
@@ -141,8 +141,8 @@ describe('generate', () => {
     projects.push(poc);
     const result = await generate(poc.config);
     // The PoC's `...MoveDisplay` spread lands on the embedded `SpeciesMove`, which is the
-    // one HV1023 warning; nothing in the PoC project is an error.
-    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['HV1023']);
+    // one FLM1023 warning; nothing in the PoC project is an error.
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1023']);
     const names = result.artifacts.map((artifact) => artifact.name);
     expect(names).toHaveLength(new Set(names).size);
     for (const expected of [
@@ -159,7 +159,7 @@ describe('generate', () => {
 
     const broken = await makeProject({}, { schemaPath: './missing.graphql' });
     const failed = await generate(broken);
-    expect(failed.diagnostics.map((entry) => entry.code)).toEqual(['HV2002']);
+    expect(failed.diagnostics.map((entry) => entry.code)).toEqual(['FLM2002']);
     expect(failed.written).toEqual([]);
   });
 

@@ -71,7 +71,7 @@ function canonicalValue(value: GraphQLValue): string {
 /**
  * The artifact name of a fragment-argument clone: `<Name>_<6 base36 chars of
  * FNV-1a-32 over the canonical JSON of the resolved arguments>` (§4.6). Reserved
- * in v1 (fragment arguments are HV1008) but specified, so the naming decision is
+ * in v1 (fragment arguments are FLM1008) but specified, so the naming decision is
  * fixed before the feature lands.
  */
 export function cloneFragmentName(
@@ -106,7 +106,7 @@ export function compareNames(a: string, b: string): number {
  * binding of an artifact: reserved words, `true`/`false`/`null`, and contextual
  * names a `export type X` / `export { default as X }` rejects. Emitting them
  * produces a syntactically invalid module, so the compiler rejects the document
- * with HV1019 instead (A11).
+ * with FLM1019 instead (A11).
  */
 const RESERVED_TYPE_NAMES = new Set([
   'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do',

@@ -15,7 +15,7 @@ import {
   type Diagnostic,
   type ResolvedConfig,
   type SfcAnalysis,
-} from '@houdini-vue/core';
+} from '@flamme/core';
 
 import { documentNameOf, indexFromCodegen, type ArtifactIndex } from './indexes.js';
 import type { BlockNames } from './state.js';
@@ -52,7 +52,7 @@ export function formatDiagnosticList(diagnostics: readonly Diagnostic[]): string
 
 /** The message a failed codegen pass hands to Vite's overlay and the CLI. */
 export function formatCompileError(error: CompileError): string {
-  return `houdini-vue codegen failed:\n${formatDiagnosticList(error.diagnostics)}`;
+  return `flamme codegen failed:\n${formatDiagnosticList(error.diagnostics)}`;
 }
 
 /** Reads and analyzes the `.vue` artifact sources, collecting `<gql>` blocks. */

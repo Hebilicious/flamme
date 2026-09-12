@@ -47,16 +47,16 @@ importers:
 
   apps/pokedex:
     dependencies:
-      '@houdini-vue/core':
+      '@flamme/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@houdini-vue/router':
+      '@flamme/router':
         specifier: workspace:*
         version: link:../../packages/router
-      '@houdini-vue/runtime':
+      '@flamme/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@houdini-vue/vue':
+      '@flamme/vue':
         specifier: workspace:*
         version: link:../../packages/vue
       graphql:
@@ -69,10 +69,10 @@ importers:
         specifier: 5.3.1
         version: 5.3.1(@vue/compiler-sfc@3.5.42)(rolldown@1.2.8)(vite@8.3.0(@types/node@22.20.2))(vue@3.5.42(typescript@5.9.3))
     devDependencies:
-      '@houdini-vue/cli':
+      '@flamme/cli':
         specifier: workspace:*
         version: link:../../packages/cli
-      '@houdini-vue/vite':
+      '@flamme/vite':
         specifier: workspace:*
         version: link:../../packages/vite
       '@types/node':
@@ -105,7 +105,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@houdini-vue/core':
+      '@flamme/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -118,7 +118,7 @@ importers:
       '@babel/parser':
         specifier: 7.29.8
         version: 7.29.8
-      '@houdini-vue/runtime':
+      '@flamme/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@vue/compiler-sfc':
@@ -134,7 +134,7 @@ importers:
 
   packages/router:
     dependencies:
-      '@houdini-vue/runtime':
+      '@flamme/runtime':
         specifier: workspace:*
         version: link:../runtime
       vue-router:
@@ -149,10 +149,10 @@ importers:
 
   packages/vite:
     dependencies:
-      '@houdini-vue/core':
+      '@flamme/core':
         specifier: workspace:*
         version: link:../core
-      '@houdini-vue/runtime':
+      '@flamme/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@vizejs/native':
@@ -180,7 +180,7 @@ importers:
 
   packages/vue:
     dependencies:
-      '@houdini-vue/runtime':
+      '@flamme/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:

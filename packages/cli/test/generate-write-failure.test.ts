@@ -1,5 +1,5 @@
 /**
- * A2/A3: a write failure must be reported as an FS diagnostic (HV2003) with
+ * A2/A3: a write failure must be reported as an FS diagnostic (FLM2003) with
  * exit 1 and no stack, and the summary must not claim that nothing was written
  * when part of the tree was rewritten.
  */
@@ -40,34 +40,34 @@ describe('a write failure mid-emit', () => {
 
     // Block one target with a directory: its rename fails with EISDIR while the
     // other artifacts are still written.
-    await rm(join(project.root, '.houdini-vue/artifacts/Beta.ts'), { force: true });
-    await mkdir(join(project.root, '.houdini-vue/artifacts/Beta.ts'));
+    await rm(join(project.root, '.flamme/artifacts/Beta.ts'), { force: true });
+    await mkdir(join(project.root, '.flamme/artifacts/Beta.ts'));
     await project.write('src/Alpha.gql', 'query Alpha { species(id: 1) { id name } }\n');
     await project.write('src/Beta.gql', 'query Beta { species(id: 1) { id name } }\n');
     project.clear();
 
     expect(await run(['generate'], project.io)).toBe(1);
     const text = [...project.out, ...project.err].join('\n');
-    expect(text).toContain('HV2003');
+    expect(text).toContain('FLM2003');
     expect(text).not.toContain('nothing was written');
     expect(text).toContain('may be incomplete');
     expect(hasStack([...project.out, ...project.err])).toBe(false);
     // Premise of that wording: the sibling artifact really was rewritten.
-    expect(await project.read('.houdini-vue/artifacts/Alpha.ts')).toContain('name');
+    expect(await project.read('.flamme/artifacts/Alpha.ts')).toContain('name');
   });
 });
 
 describe('generate --force on a read-only generated directory', () => {
-  it('reports HV2003 and exits 1 without a stack', async () => {
+  it('reports FLM2003 and exits 1 without a stack', async () => {
     const project = await fixture();
     expect(await run(['generate'], project.io)).toBe(0);
-    const runtimeDir = join(project.root, '.houdini-vue');
+    const runtimeDir = join(project.root, '.flamme');
     await chmod(runtimeDir, 0o555);
     project.clear();
     try {
       expect(await run(['generate', '--force'], project.io)).toBe(1);
       const text = [...project.out, ...project.err].join('\n');
-      expect(text).toContain('HV2003');
+      expect(text).toContain('FLM2003');
       expect(text).toMatch(/cannot clear/);
       expect(text).not.toContain('internal error');
       expect(hasStack([...project.out, ...project.err])).toBe(false);

@@ -14,7 +14,7 @@
  *
  * The document is exported so the `graphql()` tag is a real use site and not dead code.
  */
-import { graphql } from '$houdini-vue';
+import { graphql } from '$flamme';
 
 export const MoveDisplayFragment = graphql(`
 	fragment MoveDisplay on SpeciesMove @loading {

@@ -4,7 +4,7 @@
  * The interfaces (`CacheLayer`, `CacheConfig`, `ReadOptions`, `WriteOptions`, `ListHandle`,
  * `ConnectionSnapshot`, …) are declared here and are the contract every other package compiles
  * against; the classes and functions are implemented under `./cache/**` and re-exported from this
- * module, so `@houdini-vue/runtime` exposes exactly the §6 names. `RecordId`, `FragmentKey` and
+ * module, so `@flamme/runtime` exposes exactly the §6 names. `RecordId`, `FragmentKey` and
  * `Variables` are the §3.2 declarations, imported rather than re-declared (F9).
  */
 import type {

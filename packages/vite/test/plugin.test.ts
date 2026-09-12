@@ -9,7 +9,7 @@ import {
   MANIFEST_VIRTUAL_ID,
   TRANSFORM_PLUGIN_NAME,
   createPluginState,
-  houdiniVue,
+  flamme,
   injectAliases,
   runBuildStart,
   runConfig,
@@ -18,7 +18,7 @@ import {
   runResolveId,
   runTransform,
   warnOnPluginOrder,
-  type HoudiniVuePluginOptions,
+  type FlammePluginOptions,
   type PluginState,
 } from '../src/index.js';
 import type { PluginContextLike } from '../src/context.js';
@@ -71,7 +71,7 @@ function resolvedConfig(root: string, plugins: readonly string[]) {
 /** Creates a state and runs the codegen plugin's prepare hooks. */
 async function prepare(
   project: TempProject,
-  options: HoudiniVuePluginOptions = { config: { schema: './schema.graphql' } },
+  options: FlammePluginOptions = { config: { schema: './schema.graphql' } },
 ): Promise<{ readonly state: PluginState; readonly ctx: ReturnType<typeof context> }> {
   const state = createPluginState(options);
   const ctx = context();
@@ -81,9 +81,9 @@ async function prepare(
   return { state, ctx };
 }
 
-describe('houdiniVue', () => {
+describe('flamme', () => {
   it('returns exactly two plugins with the documented names and order', () => {
-    const returned = houdiniVue();
+    const returned = flamme();
 
     expect(returned).toHaveLength(2);
     expect(returned[0]?.name).toBe(TRANSFORM_PLUGIN_NAME);
@@ -93,7 +93,7 @@ describe('houdiniVue', () => {
   });
 
   it('declares no handleHotUpdate, only hotUpdate', () => {
-    const [transform, codegen] = houdiniVue();
+    const [transform, codegen] = flamme();
 
     expect(transform?.hotUpdate).toBeUndefined();
     expect(transform?.handleHotUpdate).toBeUndefined();
@@ -104,27 +104,27 @@ describe('houdiniVue', () => {
 
 describe('injectAliases', () => {
   it('merges with the object form of resolve.alias', () => {
-    expect(injectAliases({ resolve: { alias: { '@': '/app/src' } } }, '/app/.houdini-vue')).toEqual({
+    expect(injectAliases({ resolve: { alias: { '@': '/app/src' } } }, '/app/.flamme')).toEqual({
       '@': '/app/src',
-      '$houdini-vue': '/app/.houdini-vue',
-      '$houdini-vue/*': join('/app/.houdini-vue', '*'),
+      '$flamme': '/app/.flamme',
+      '$flamme/*': join('/app/.flamme', '*'),
     });
   });
 
   it('merges with the array form of resolve.alias', () => {
     expect(
-      injectAliases({ resolve: { alias: [{ find: '@', replacement: '/app/src' }] } }, '/app/.houdini-vue'),
+      injectAliases({ resolve: { alias: [{ find: '@', replacement: '/app/src' }] } }, '/app/.flamme'),
     ).toEqual([
       { find: '@', replacement: '/app/src' },
-      { find: '$houdini-vue', replacement: '/app/.houdini-vue' },
-      { find: '$houdini-vue/*', replacement: join('/app/.houdini-vue', '*') },
+      { find: '$flamme', replacement: '/app/.flamme' },
+      { find: '$flamme/*', replacement: join('/app/.flamme', '*') },
     ]);
   });
 
   it('injects when the user configured no alias at all', () => {
-    expect(injectAliases({}, '/app/.houdini-vue')).toEqual({
-      '$houdini-vue': '/app/.houdini-vue',
-      '$houdini-vue/*': join('/app/.houdini-vue', '*'),
+    expect(injectAliases({}, '/app/.flamme')).toEqual({
+      '$flamme': '/app/.flamme',
+      '$flamme/*': join('/app/.flamme', '*'),
     });
   });
 });
@@ -138,7 +138,7 @@ describe('warnOnPluginOrder', () => {
     );
 
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('houdiniVue()');
+    expect(warnings[0]).toContain('flamme()');
     expect(warnings[0]).toContain('before');
   });
 
@@ -162,12 +162,12 @@ describe('the config hook', () => {
       const result = await runConfig(state, { root: project.dir });
 
       expect(result.resolve?.alias).toEqual({
-        '$houdini-vue': join(project.dir, '.houdini-vue'),
-        '$houdini-vue/*': join(project.dir, '.houdini-vue', '*'),
+        '$flamme': join(project.dir, '.flamme'),
+        '$flamme/*': join(project.dir, '.flamme', '*'),
       });
-      expect(result.server?.watch?.ignored).toContain('**/.houdini-vue/**');
-      const tsconfig = await project.read('.houdini-vue/tsconfig.json');
-      expect(tsconfig).toContain('"$houdini-vue/*"');
+      expect(result.server?.watch?.ignored).toContain('**/.flamme/**');
+      const tsconfig = await project.read('.flamme/tsconfig.json');
+      expect(tsconfig).toContain('"$flamme/*"');
       expect(tsconfig).toContain('"./*"');
     } finally {
       await project.cleanup();
@@ -201,8 +201,8 @@ describe('configResolved', () => {
 
       await runConfig(state, { root: project.dir });
 
-      await expect(runConfigResolved(state, config)).rejects.toThrow(/houdini-vue\.config\.ts/);
-      await expect(runConfigResolved(state, config)).rejects.toThrow(/houdini-vue init/);
+      await expect(runConfigResolved(state, config)).rejects.toThrow(/flamme\.config\.ts/);
+      await expect(runConfigResolved(state, config)).rejects.toThrow(/flamme init/);
     } finally {
       await project.cleanup();
     }
@@ -235,12 +235,12 @@ describe('buildStart and the transform pipeline', () => {
   it('generates the tree and then rewrites a document surface', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id name } }\n' },
       {
         path: 'src/main.ts',
         content: [
-          "import { graphql } from '$houdini-vue'",
+          "import { graphql } from '$flamme'",
           "import Info from './Info.gql'",
           'export const a = graphql`query Other { species(id: 1) { name } }`',
           'export const b = Info',
@@ -251,8 +251,8 @@ describe('buildStart and the transform pipeline', () => {
     try {
       const { state, ctx } = await prepare(project);
 
-      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(true);
-      await expect(project.exists('.houdini-vue/manifest.json')).resolves.toBe(true);
+      await expect(project.exists('.flamme/artifacts/Info.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/manifest.json')).resolves.toBe(true);
 
       const result = await runTransform(
         state,
@@ -261,11 +261,11 @@ describe('buildStart and the transform pipeline', () => {
         join(project.dir, 'src/main.ts'),
       );
 
-      expect(result?.code).toContain("import Info from '$houdini-vue/artifacts/Info'");
-      expect(result?.code).toContain("import Other from '$houdini-vue/artifacts/Other'");
+      expect(result?.code).toContain("import Info from '$flamme/artifacts/Info'");
+      expect(result?.code).toContain("import Other from '$flamme/artifacts/Other'");
       expect(result?.code).toContain('export const a = Other');
       expect(result?.code).not.toContain('graphql`query Other');
-      expect(ctx.watched).toContain(join(project.dir, '.houdini-vue/artifacts/Info.ts'));
+      expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Info.ts'));
     } finally {
       await project.cleanup();
     }
@@ -274,11 +274,11 @@ describe('buildStart and the transform pipeline', () => {
   it('skipCodegen writes nothing but still rewrites through the manifest', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       {
         path: 'src/main.ts',
         content: [
-          "import { graphql } from '$houdini-vue'",
+          "import { graphql } from '$flamme'",
           'export const a = graphql`query Info { species(id: 1) { id } }`',
           '',
         ].join('\n'),
@@ -317,7 +317,7 @@ describe('virtual modules', () => {
   it('claims gql block requests and serves the artifact re-export', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       {
         path: 'src/App.vue',
         content: [
@@ -344,7 +344,7 @@ describe('virtual modules', () => {
       );
 
       expect(await runLoad(state, ctx, resolved ?? '')).toBe(
-        "export { default } from '$houdini-vue/artifacts/Info'",
+        "export { default } from '$flamme/artifacts/Info'",
       );
 
       // The transform appended that request to the SFC's script block.
@@ -364,7 +364,7 @@ describe('virtual modules', () => {
   it('serves the manifest as a virtual module', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
     ]);
     try {
@@ -383,7 +383,7 @@ describe('virtual modules', () => {
   it('fails loudly when a block request cannot be served', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       {
         path: 'src/App.vue',
         content: '<script setup>const a = 1</script>\n<gql>query Info { species(id: 1) { id } }</gql>\n',

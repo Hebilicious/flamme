@@ -1,5 +1,5 @@
 /**
- * The body of the `houdini-vue` executable, split out of `bin.ts` so tests can
+ * The body of the `flamme` executable, split out of `bin.ts` so tests can
  * call it in-process: run the CLI and print the exit code's message on failure.
  */
 

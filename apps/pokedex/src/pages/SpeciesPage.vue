@@ -40,7 +40,7 @@
  * The species page (`src/routes/[[id]]/+page.tsx` in the example).
  *
  * Its `Info` document is an SFC gql block (the Vize-native surface). Such a block is compiled but
- * not typed by itself, so the document name is imported from `$houdini-vue` as well: that import is
+ * not typed by itself, so the document name is imported from `$flamme` as well: that import is
  * what the transform reuses and what gives `useQuery` its generated types (spec §9.3, §14.2
  * row 31). The `ToggleFavorite` mutation is colocated as a `graphql()` tagged template, and the
  * layout's favourites query is a `.gql` file, so all three document surfaces are exercised.
@@ -48,10 +48,10 @@
 import { computed, shallowRef } from 'vue';
 import { useRoute } from 'vue-router';
 
-import type { GraphQLResponseError } from '@houdini-vue/runtime';
-import { QueryLoaderError } from '@houdini-vue/router';
-import { isLoaded, useMutation, useQuery } from '@houdini-vue/vue';
-import { Info, graphql } from '$houdini-vue';
+import type { GraphQLResponseError } from '@flamme/runtime';
+import { QueryLoaderError } from '@flamme/router';
+import { isLoaded, useMutation, useQuery } from '@flamme/vue';
+import { Info, graphql } from '$flamme';
 
 import Container from '../components/Container.vue';
 import ErrorPanel from '../components/ErrorPanel.vue';

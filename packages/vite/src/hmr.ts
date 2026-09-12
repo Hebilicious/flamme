@@ -7,7 +7,7 @@
 
 import { relative } from 'node:path';
 
-import { matchesAny, toPosix } from '@houdini-vue/core';
+import { matchesAny, toPosix } from '@flamme/core';
 
 import { ARTIFACT_UPDATE_EVENT } from './names.js';
 
@@ -47,7 +47,7 @@ export interface HmrRunnerOptions {
   readonly debounceMs?: number;
   /** Re-runs codegen and reports the artifacts whose content changed. */
   readonly regenerate: (files: readonly string[]) => Promise<readonly ChangedArtifact[]>;
-  /** Reads a file for the `$houdini-vue` ownership test. */
+  /** Reads a file for the `$flamme` ownership test. */
   readonly readFile: (file: string) => Promise<string | undefined>;
   /** True when the document store still has rows for the path. */
   readonly isKnownDocumentFile: (file: string) => boolean;
@@ -103,7 +103,7 @@ export function createHmrRunner(options: HmrRunnerOptions): HmrRunner {
       return 'owned';
     }
     const content = await options.readFile(file);
-    return content !== undefined && content.includes('$houdini-vue') ? 'owned' : 'other';
+    return content !== undefined && content.includes('$flamme') ? 'owned' : 'other';
   };
 
   const runBatch = async (): Promise<void> => {

@@ -297,11 +297,11 @@ describe('property 5 — list operations are layer-scoped and snapshot-safe (§6
     expect(restored.serialize().lists).toEqual(wire.lists);
   });
 
-  it('an unknown list is a typed error (HV4003)', () => {
+  it('an unknown list is a typed error (FLM4003)', () => {
     const cache = new Cache(CONFIG);
     expect(() => cache.list('Nope')).toThrowError(/Nope/);
     const error = thrownBy(() => cache.list('Nope'), UnknownListError);
-    expect(error.code).toBe('HV4003');
+    expect(error.code).toBe('FLM4003');
     expect(error.list).toBe('Nope');
   });
 

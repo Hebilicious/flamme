@@ -27,9 +27,9 @@ import {
   type ArtifactKey,
   type FragmentReference,
   type QueryResult,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
-import { useHoudini } from './client.js';
+import { useFlamme } from './client.js';
 import { warnOnce } from './dev.js';
 import { isRecord, sameVariables } from './keys.js';
 
@@ -73,7 +73,7 @@ function parentOf(value: unknown): string {
 /**
  * Subscribes to one fragment of one parent record. Returns `null` data (and `pending: false`) when the
  * parent did not spread the fragment: the type system makes that a compile error, so the runtime
- * warning is the only signal left (§8.4, HV4002).
+ * warning is the only signal left (§8.4, FLM4002).
  */
 export function useFragment<A extends Artifact<'fragment'>>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
@@ -81,7 +81,7 @@ export function useFragment<A extends Artifact<'fragment'>>(
 ): FragmentHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useHoudini();
+  const client = useFlamme();
   // The generated document is `Artifact<'fragment', TData, never, TKey>`; the generic `A` only
   // guarantees the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)

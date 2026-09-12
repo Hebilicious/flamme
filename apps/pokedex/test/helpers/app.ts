@@ -1,13 +1,13 @@
 /**
- * Mount helpers: a real `HoudiniApp` client plus a memory-history router, so every test drives the
+ * Mount helpers: a real `FlammeApp` client plus a memory-history router, so every test drives the
  * same wiring `main.ts` uses (plugin install, route props, injected client).
  */
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { nextTick, type App as VueApp } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
-import { DataLoaderPlugin } from '@houdini-vue/router';
-import type { Client, TransportFn } from '@houdini-vue/runtime';
+import { DataLoaderPlugin } from '@flamme/router';
+import type { Client, TransportFn } from '@flamme/runtime';
 
 import App from '../../src/App.vue';
 import { createAppClient } from '../../src/client.js';
@@ -35,28 +35,28 @@ export async function mountApp(options: {
   readonly path?: string;
   readonly loaders?: boolean;
 }): Promise<MountedApp> {
-  const houdini = createAppClient({ fetch: options.transport });
+  const flamme = createAppClient({ fetch: options.transport });
   const withLoader = options.loaders ?? true;
   const router = createAppRouter({
-    client: houdini.client,
+    client: flamme.client,
     history: createMemoryHistory(),
     loaders: withLoader,
   });
   const plugins: NonNullable<
     NonNullable<Parameters<typeof mount>[1]>['global']
   >['plugins'] = withLoader
-    ? [houdini.plugin, [DataLoaderPlugin, dataLoaderOptions(router)], router]
-    : [houdini.plugin, router];
+    ? [flamme.plugin, [DataLoaderPlugin, dataLoaderOptions(router)], router]
+    : [flamme.plugin, router];
   const wrapper = mount(App, { global: { plugins } });
   await router.push(options.path ?? '/');
   await router.isReady();
   return {
     wrapper,
     router,
-    client: houdini.client,
+    client: flamme.client,
     dispose(): void {
       wrapper.unmount();
-      houdini.dispose();
+      flamme.dispose();
     },
   };
 }
@@ -84,19 +84,19 @@ export function mountWithClient(
     readonly slots?: Readonly<Record<string, string>>;
   },
 ): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
-  const houdini = createAppClient({ fetch: options.transport });
+  const flamme = createAppClient({ fetch: options.transport });
   const router = testRouter();
   const wrapper = mount(component, {
     ...(options.props === undefined ? {} : { props: options.props }),
     ...(options.slots === undefined ? {} : { slots: options.slots }),
-    global: { plugins: [houdini.plugin, router] },
+    global: { plugins: [flamme.plugin, router] },
   });
   return {
     wrapper,
-    client: houdini.client,
+    client: flamme.client,
     dispose(): void {
       wrapper.unmount();
-      houdini.dispose();
+      flamme.dispose();
     },
   };
 }

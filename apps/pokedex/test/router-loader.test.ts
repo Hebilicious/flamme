@@ -10,7 +10,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import type { TransportFn } from '@houdini-vue/runtime';
+import type { TransportFn } from '@flamme/runtime';
 
 import { mountApp, waitFor } from './helpers/app.js';
 import { FIXTURE_SPECIES, createMockTransport } from './helpers/mock-transport.js';

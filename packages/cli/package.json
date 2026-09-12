@@ -1,14 +1,14 @@
 {
-  "name": "@houdini-vue/cli",
+  "name": "@flamme/cli",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Codegen CLI for Houdini Vue.",
+  "description": "Codegen CLI for Flamme.",
   "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "houdini-vue": "./dist/bin.js"
+    "flamme": "./dist/bin.js"
   },
   "exports": {
     ".": {
@@ -20,7 +20,7 @@
     "dist"
   ],
   "dependencies": {
-    "@houdini-vue/core": "workspace:*"
+    "@flamme/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.20.2"

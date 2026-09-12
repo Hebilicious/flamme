@@ -5,13 +5,13 @@
  */
 
 /** Namespace of the `<gql>`-block re-export modules. */
-export const BLOCK_VIRTUAL_PREFIX = '\0houdini-vue:block:';
+export const BLOCK_VIRTUAL_PREFIX = '\0flamme:block:';
 
 /** The dev-only manifest module the client can import. */
-export const MANIFEST_VIRTUAL_ID = 'virtual:houdini-vue/manifest';
+export const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest';
 
 /** The resolved id of {@link MANIFEST_VIRTUAL_ID}. */
-export const MANIFEST_RESOLVED_ID = '\0houdini-vue:manifest';
+export const MANIFEST_RESOLVED_ID = '\0flamme:manifest';
 
 /** Suffix marking a virtual id whose index is plugin-vue's global block position. */
 const GLOBAL_SUFFIX = '&global';

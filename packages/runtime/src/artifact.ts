@@ -2,7 +2,7 @@
  * The artifact format (§3.2, D2).
  *
  * This is the canonical site for the artifact types: generated artifact modules import them from
- * `@houdini-vue/runtime` directly, and `@houdini-vue/core` imports them with `import type` only
+ * `@flamme/runtime` directly, and `@flamme/core` imports them with `import type` only
  * (§2.2 rule 2). An artifact is plain data and is never mutated by the runtime.
  */
 
@@ -91,13 +91,13 @@ export interface FieldSpec {
   readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>;
   /** `true` when the schema type is nullable (the outermost modifier is not `!`). */
   readonly nullable?: boolean;
-  /** Reserved: `@required` is rejected with HV1008, so this is never `true` in v1. */
+  /** Reserved: `@required` is rejected with FLM1008, so this is never `true` in v1. */
   readonly required?: boolean;
   /** Included in masked reads. `false`/absent for injected internal fields (`__typename`). */
   readonly visible?: boolean;
   /** The field's value type is an interface or union. */
   readonly abstract?: boolean;
-  /** Reserved, like `required`: `@required` is HV1008. */
+  /** Reserved, like `required`: `@required` is FLM1008. */
   readonly abstractHasRequired?: boolean;
   readonly directives?: readonly DirectiveSpec[];
   /** Loading metadata. Absent when the field takes no part in a loading state. */
@@ -112,7 +112,7 @@ export interface FieldSpec {
   readonly updates?: readonly ('append' | 'prepend')[];
   /** `@list` insert operations produced by a mutation payload at this field. */
   readonly operations?: readonly ListOperation[];
-  /** Reserved: `@optimisticKey` is rejected with HV1008, so this is never `true` in v1. */
+  /** Reserved: `@optimisticKey` is rejected with FLM1008, so this is never `true` in v1. */
   readonly optimisticKey?: boolean;
 }
 
@@ -164,7 +164,7 @@ export interface ListSpec {
   readonly connection: boolean;
   /** The element type name. */
   readonly type: string;
-  /** Reserved: `@includeListID` is rejected with HV1008. */
+  /** Reserved: `@includeListID` is rejected with FLM1008. */
   readonly includeListID?: boolean;
 }
 

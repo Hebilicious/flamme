@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import type { CodegenResult } from '@houdini-vue/core';
+import type { CodegenResult } from '@flamme/core';
 
 /** The fields of one artifact the transform needs. */
 export interface ArtifactRecord {
@@ -119,7 +119,7 @@ export async function indexFromManifest(
 
 /** The module specifier the transform imports an artifact from (§2.4). */
 export function artifactSpecifier(record: ArtifactRecord): string {
-  return `$houdini-vue/${record.artifactFile.replace(/\.ts$/, '')}`;
+  return `$flamme/${record.artifactFile.replace(/\.ts$/, '')}`;
 }
 
 /** The document name inside a GraphQL text, or `undefined` when anonymous. */

@@ -99,13 +99,13 @@ describe('watchDirectory', () => {
       directory: '/project',
       debounceMs: 5,
       createWatcher: fake.factory,
-      ignore: (file) => file.startsWith('.houdini-vue/'),
+      ignore: (file) => file.startsWith('.flamme/'),
       onChange: (files) => {
         batches.push(files);
       },
     });
 
-    fake.emit('.houdini-vue/artifacts/Info.ts');
+    fake.emit('.flamme/artifacts/Info.ts');
     await delay(30);
     expect(batches).toEqual([]);
 
@@ -227,16 +227,16 @@ describe('generate --watch', () => {
     const pending = run(['generate', '--watch'], project.io, { signal: controller.signal });
 
     await waitFor(() => project.out.some((line) => line.includes('watching')));
-    expect(project.out).toContain('.houdini-vue/artifacts/Info.ts');
+    expect(project.out).toContain('.flamme/artifacts/Info.ts');
 
     await project.write('src/Extra.gql', 'query Extra { species(id: 3) { id } }\n');
-    await waitFor(() => project.out.includes('.houdini-vue/artifacts/Extra.ts'));
+    await waitFor(() => project.out.includes('.flamme/artifacts/Extra.ts'));
 
     controller.abort();
     expect(await pending).toBe(0);
 
-    expect(await project.exists('.houdini-vue/artifacts/Info.ts')).toBe(true);
-    const manifest = await project.read('.houdini-vue/manifest.json');
+    expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
+    const manifest = await project.read('.flamme/manifest.json');
     expect(manifest).toContain('"Info"');
     expect(manifest).toContain('"Extra"');
   });

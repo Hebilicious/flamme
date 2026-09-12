@@ -1,5 +1,5 @@
 /**
- * Validation (`spec/spec.md` §4.5): the complete HV1xxx table, the project-wide
+ * Validation (`spec/spec.md` §4.5): the complete FLM1xxx table, the project-wide
  * fragment graph, list registration, and the `graphql.validate` pass. `ir.ts`
  * runs after this module and trusts what it proved.
  */
@@ -57,7 +57,7 @@ export const SUPPORTED_DIRECTIVES: readonly string[] = [
 /** Directives that stay in `raw` and are recorded for read-time evaluation (§7.6). */
 export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];
 
-/** Directives the parser recognizes and rejects with HV1008 (§7.11). */
+/** Directives the parser recognizes and rejects with FLM1008 (§7.11). */
 export const RESERVED_DIRECTIVES: readonly string[] = [
   'required',
   'plural',
@@ -94,7 +94,7 @@ export interface ListRegistration {
   readonly connection: boolean;
   readonly document: RawDocument;
   readonly spec: ListSpec;
-  /** Absolute offset of the `@list` directive, for HV1012's related location. */
+  /** Absolute offset of the `@list` directive, for FLM1012's related location. */
   readonly offset: number;
 }
 
@@ -216,7 +216,7 @@ export function listElementType(
   return { type: node === undefined ? edgeName : getNamedType(node).name, connection: true };
 }
 
-/** Builds the fragment/list index and reports HV1004, HV1010 and HV1012. */
+/** Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1012. */
 export function indexProject(
   documents: readonly RawDocument[],
   schema: SchemaIndex,
@@ -237,7 +237,7 @@ export function indexProject(
       if (existing !== undefined) {
         diagnostics.push(
           createDiagnostic({
-            code: 'HV1004',
+            code: 'FLM1004',
             severity: 'error',
             message: `Duplicate document name "${definition.name.value}": first declared at ${existing.relativePath}:${locationAt(existing.source, existing.relativePath, existing.offset).line}:${locationAt(existing.source, existing.relativePath, existing.offset).column}, redeclared at ${document.relativePath}:${locationAt(document.source, document.relativePath, document.offset).line}:${locationAt(document.source, document.relativePath, document.offset).column}.`,
             location: locationAt(document.source, document.relativePath, document.offset),
@@ -284,7 +284,7 @@ export function indexProject(
     if (existing !== undefined) {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1004',
+          code: 'FLM1004',
           severity: 'error',
           message: `Duplicate document name "${name}": first declared at ${existing.relativePath}:${locationAt(existing.source, existing.relativePath, existing.offset).line}:${locationAt(existing.source, existing.relativePath, existing.offset).column}, redeclared at ${operation.relativePath}:${locationAt(operation.source, operation.relativePath, operation.offset).line}:${locationAt(operation.source, operation.relativePath, operation.offset).column}.`,
           location: locationAt(operation.source, operation.relativePath, operation.offset),
@@ -301,7 +301,7 @@ export function indexProject(
     operationNames.set(name, operation);
   }
 
-  // HV1020: an operation and a fragment may legally share a name in GraphQL, but they
+  // FLM1020: an operation and a fragment may legally share a name in GraphQL, but they
   // are two artifacts: keying both by the bare name would overwrite one module with
   // the other and emit a barrel that does not link (E1).
   for (const [name, operation] of operationNames) {
@@ -312,7 +312,7 @@ export function indexProject(
     const where = locationAt(operation.source, operation.relativePath, operation.offset);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1020',
+        code: 'FLM1020',
         severity: 'error',
         message: `Operation "${name}" and fragment "${name}" collide onto one artifact name; rename one of them (they are separate documents).`,
         location: where,
@@ -330,7 +330,7 @@ export function indexProject(
     );
   }
 
-  // HV1010: two standalone documents share a basename, so `./Info.gql` is ambiguous.
+  // FLM1010: two standalone documents share a basename, so `./Info.gql` is ambiguous.
   const byBasename = new Map<string, RawDocument>();
   for (const document of documents.filter((entry) => entry.surface === 'file')) {
     const basename = document.relativePath.split('/').pop() ?? document.relativePath;
@@ -338,7 +338,7 @@ export function indexProject(
     if (existing !== undefined) {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1010',
+          code: 'FLM1010',
           severity: 'error',
           message: `Ambiguous document filename "${basename}": ${existing.relativePath} and ${document.relativePath} cannot both be imported as './${basename}'.`,
           location: locationAt(document.source, document.relativePath, document.offset),
@@ -356,7 +356,7 @@ export function indexProject(
   }
 
   // List registrations are collected by the type-aware walk in validateDocument,
-  // because the element type needs the schema (HV1012), so the registry starts
+  // because the element type needs the schema (FLM1012), so the registry starts
   // empty here and is filled through the shared reference.
   const lists = new Map<string, ListRegistration>();
   void schema;
@@ -412,7 +412,7 @@ export interface ValidateOptions {
   readonly index?: DocumentIndex;
 }
 
-/** Builds the document index and fills the list registry (HV1012 included). */
+/** Builds the document index and fills the list registry (FLM1012 included). */
 export function prepareProject(
   options: ValidateOptions,
 ): { readonly index: DocumentIndex; readonly diagnostics: readonly Diagnostic[] } {
@@ -423,7 +423,7 @@ export function prepareProject(
 }
 
 /**
- * Runs every HV1xxx rule of §4.5 against the extracted project: the document
+ * Runs every FLM1xxx rule of §4.5 against the extracted project: the document
  * index rules, the fragment graph, `graphql.validate`, and the field/directive
  * rules the IR builder depends on.
  */
@@ -466,13 +466,13 @@ function validateDocument(
   if (definition === undefined) {
     return;
   }
-  // HV1019: a document name that cannot be a TypeScript type alias or a barrel
+  // FLM1019: a document name that cannot be a TypeScript type alias or a barrel
   // binding would emit a module that does not parse, with no other diagnostic (A11).
   if (document.name.length > 0 && !isUsableDocumentName(document.name)) {
     const where = documentLocation(document, definition);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1019',
+        code: 'FLM1019',
         severity: 'error',
         message: `Document name "${document.name}" (${document.relativePath}) cannot be used as a TypeScript identifier; rename the ${document.kind}.`,
         location: where,
@@ -488,7 +488,7 @@ function validateDocument(
     const where = documentLocation(document, definition);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1003',
+        code: 'FLM1003',
         severity: 'error',
         message: `Anonymous operations are not supported; name the ${document.kind} at ${document.relativePath}:${where.line}:${where.column}.`,
         location: where,
@@ -496,10 +496,10 @@ function validateDocument(
     );
   }
 
-  // HV1007: the reference implementation's own rules, run against the document
+  // FLM1007: the reference implementation's own rules, run against the document
   // plus its transitively referenced fragments, because fragment resolution is
   // project-global (§4.4b) and `graphql.validate` only sees one document.
-  // `NoUnusedFragments`/`KnownFragmentNames` are dropped: HV1002 and HV1001 own
+  // `NoUnusedFragments`/`KnownFragmentNames` are dropped: FLM1002 and FLM1001 own
   // those cases with better locations.
   const validationDocument = documentWithFragments(document, index);
   const rules = specifiedRules.filter(
@@ -513,7 +513,7 @@ function validateDocument(
     // per document rather than crashing the pipeline.
     diagnostics.push(
       createDiagnostic({
-        code: 'HV2002',
+        code: 'FLM2002',
         severity: 'error',
         message: `Invalid schema: ${errorMessage(error)}`,
         location: documentLocation(document, definition),
@@ -533,7 +533,7 @@ function validateDocument(
           );
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1007',
+        code: 'FLM1007',
         severity: 'error',
         message: `${document.relativePath}:${location.line}:${location.column} ${error.message}`,
         location,
@@ -543,7 +543,7 @@ function validateDocument(
 
   const rootType = rootTypeOf(definition, schema);
   const documentName = document.name;
-  // The operation's own variable declarations, for the HV1024 cursor-name check.
+  // The operation's own variable declarations, for the FLM1024 cursor-name check.
   const declaredVariables = new Map<string, { type: string; node: ASTNode }>();
   if (definition.kind === Kind.OPERATION_DEFINITION) {
     for (const variable of definition.variableDefinitions ?? []) {
@@ -565,7 +565,7 @@ function validateDocument(
     const fieldType = schema.fieldType(parentType?.name ?? '', field.name.value);
     const named = fieldType === undefined ? undefined : getNamedType(fieldType);
 
-    // HV1021: the cache computes a record id from the payload's key fields, so an
+    // FLM1021: the cache computes a record id from the payload's key fields, so an
     // alias that renames a *different* field to a key field name makes the id read
     // the wrong value (E5).
     if (
@@ -576,7 +576,7 @@ function validateDocument(
     ) {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1021',
+          code: 'FLM1021',
           severity: 'error',
           message: `"${field.name.value}" is aliased to "${field.alias.value}", which is a key field of "${parentType.name}"; the cache would compute record ids from the alias. Select the real key field or rename the alias.`,
           location: documentLocation(document, field),
@@ -589,16 +589,16 @@ function validateDocument(
       if (RESERVED_DIRECTIVES.includes(name)) {
         diagnostics.push(
           createDiagnostic({
-            code: 'HV1008',
+            code: 'FLM1008',
             severity: 'error',
-            message: `Directive "@${name}" is not supported by houdini-vue ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+            message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
             location: documentLocation(document, directive),
           }),
         );
         continue;
       }
       if (!SUPPORTED_DIRECTIVES.includes(name) && !PASS_THROUGH_DIRECTIVES.includes(name)) {
-        continue; // unknown directives are HV1007 through graphql.validate
+        continue; // unknown directives are FLM1007 through graphql.validate
       }
       if (name === 'paginate') {
         paginated += 1;
@@ -607,7 +607,7 @@ function validateDocument(
         } else {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1009',
+              code: 'FLM1009',
               severity: 'error',
               message: `Document "${documentName}" paginates two fields ("${firstPaginated}", "${responseKey}"); only one paginated field per document is supported.`,
               location: documentLocation(document, directive),
@@ -617,7 +617,7 @@ function validateDocument(
         if (document.kind === 'fragment') {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1008',
+              code: 'FLM1008',
               severity: 'error',
               message: `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "${documentName}_Pagination_Query" (spec/spec.md §7.3, §14.3).`,
               location: documentLocation(document, directive),
@@ -631,7 +631,7 @@ function validateDocument(
         if (hasCount && (count === undefined || !Number.isInteger(count))) {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1011',
+              code: 'FLM1011',
               severity: 'error',
               message: `${document.relativePath}: @loading(count:) requires an integer literal.`,
               location: documentLocation(document, directive),
@@ -641,7 +641,7 @@ function validateDocument(
         if (hasCount && fieldType !== undefined && !hasList(fieldType)) {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1013',
+              code: 'FLM1013',
               severity: 'error',
               message: `@loading(count: ${count ?? 0}) requires a list field; "${responseKey}" is ${parentType?.name ?? '?'}.${field.name.value}.`,
               location: documentLocation(document, directive),
@@ -656,7 +656,7 @@ function validateDocument(
         if (!isList) {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1007',
+              code: 'FLM1007',
               severity: 'error',
               message: `@list is only supported on list and connection fields; "${responseKey}" is ${named2.name}.`,
               location: documentLocation(document, directive),
@@ -669,7 +669,7 @@ function validateDocument(
         if (schema.fieldType(named3.name, 'edges') === undefined && !hasList(fieldType)) {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1007',
+              code: 'FLM1007',
               severity: 'error',
               message: `@paginate requires a connection field; "${responseKey}" is ${named3.name} and has no "pageInfo" field.`,
               location: documentLocation(document, directive),
@@ -677,7 +677,7 @@ function validateDocument(
             }),
           );
         }
-        // HV1024: the cursor arguments are bound to the page variables the runtime sends
+        // FLM1024: the cursor arguments are bound to the page variables the runtime sends
         // (§6.8), so a document that already declares one of those names with another type
         // would make the compiled `raw` invalid. Refuse to emit it instead.
         if (definition.kind === Kind.OPERATION_DEFINITION) {
@@ -688,7 +688,7 @@ function validateDocument(
             }
             diagnostics.push(
               createDiagnostic({
-                code: 'HV1024',
+                code: 'FLM1024',
                 severity: 'error',
                 message: `Cannot bind the cursor variable "$${binding.name}": the document declares it as ${declared.type}, but @paginate sends ${binding.type} for "${binding.name}". Rename the variable or remove @paginate.`,
                 location: documentLocation(document, declared.node),
@@ -730,7 +730,7 @@ function validateDocument(
         if (maskEnable !== undefined && maskDisable !== undefined) {
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1014',
+              code: 'FLM1014',
               severity: 'error',
               message: `Conflicting mask directives on the spread of "${name}".`,
               location: documentLocation(document, selection),
@@ -741,9 +741,9 @@ function validateDocument(
           if (RESERVED_DIRECTIVES.includes(directive.name.value)) {
             diagnostics.push(
               createDiagnostic({
-                code: 'HV1008',
+                code: 'FLM1008',
                 severity: 'error',
-                message: `Directive "@${directive.name.value}" is not supported by houdini-vue ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+                message: `Directive "@${directive.name.value}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
                 location: documentLocation(document, directive),
               }),
             );
@@ -754,7 +754,7 @@ function validateDocument(
           if (!index.lists.has(listName)) {
             diagnostics.push(
               createDiagnostic({
-                code: 'HV1016',
+                code: 'FLM1016',
                 severity: 'error',
                 message: `Unknown list fragment "${name}"; no @list(name: "${listName}") exists.`,
                 location: documentLocation(document, selection),
@@ -767,21 +767,21 @@ function validateDocument(
           const where = documentLocation(document, selection);
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1001',
+              code: 'FLM1001',
               severity: 'error',
               message: `Unknown fragment "${name}" spread by "${documentName}" at ${document.relativePath}:${where.line}:${where.column}.`,
               location: where,
             }),
           );
         } else if (parentType !== undefined && unaddressableType(schema, parentType)) {
-          // HV1023: an embedded composite is stored inline and has no record id, so the
+          // FLM1023: an embedded composite is stored inline and has no record id, so the
           // compiler emits no ` $fragments` reference for the spread (K1) and the child
           // composable has nothing to read. The fields are still inlined, so the data is
           // not lost — the warning is what makes the missing reference diagnosable.
           const typeName = parentType.name;
           diagnostics.push(
             createDiagnostic({
-              code: 'HV1023',
+              code: 'FLM1023',
               severity: 'warning',
               message: `Fragment "${name}" is spread on "${typeName}", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.`,
               location: documentLocation(document, selection),
@@ -804,9 +804,9 @@ function validateDocument(
     if (RESERVED_DIRECTIVES.includes(name) || name === 'key') {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1008',
+          code: 'FLM1008',
           severity: 'error',
-          message: `Directive "@${name}" is not supported by houdini-vue ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+          message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
           location: documentLocation(document, directive),
         }),
       );
@@ -814,7 +814,7 @@ function validateDocument(
     if (name === 'cache' && document.kind === 'fragment') {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1008',
+          code: 'FLM1008',
           severity: 'error',
           message:
             'Directive "@cache" is only supported on operations; it is reserved for fragments (spec/spec.md §7.8).',
@@ -825,7 +825,7 @@ function validateDocument(
     if (name === 'cache' && document.kind !== 'query') {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1011',
+          code: 'FLM1011',
           severity: 'warning',
           message: `@cache on a ${document.kind} has no effect; the policy applies to queries only.`,
           location: documentLocation(document, directive),
@@ -846,14 +846,14 @@ function validateDocument(
     visitSelectionSet(rootDefinition.selectionSet, startType, hasDocumentLoading(rootDefinition));
   }
 
-  // HV1006: fragment spread cycles, reported once per document that takes part.
+  // FLM1006: fragment spread cycles, reported once per document that takes part.
   const cycle = findFragmentCycle(document.name, index);
   const signature = cycle === undefined ? '' : [...new Set(cycle)].toSorted().join('|');
   if (cycle !== undefined && !cycles.has(signature)) {
     cycles.add(signature);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1006',
+        code: 'FLM1006',
         severity: 'error',
         message: `Fragment cycle detected: ${cycle.join(' → ')}.`,
         location: documentLocation(document, definition),
@@ -887,7 +887,7 @@ export function documentWithFragments(document: RawDocument, index: DocumentInde
   }
   // A fragment that takes part in a cycle reaches itself through its spreads; it is
   // already the first definition, so including it again reports "only one fragment
-  // named" noise on top of the real HV1006 (M6).
+  // named" noise on top of the real FLM1006 (M6).
   if (definition.kind === Kind.FRAGMENT_DEFINITION) {
     names.delete(definition.name.value);
   }
@@ -941,7 +941,7 @@ function rootTypeOf(definition: DocumentNode['definitions'][number], schema: Sch
  * key fields, so no ` $fragments` reference can be produced (§4.5.1, K1). An interface
  * with at least one keyed implementation still gets a reference on that branch, so it
  * is not reported; a parent that is not a composite at all is a `graphql.validate`
- * error (HV1007), not a fragment location.
+ * error (FLM1007), not a fragment location.
  */
 function unaddressableType(schema: SchemaIndex, type: GraphQLNamedType): boolean {
   const concrete = schema.possibleTypes[type.name];
@@ -949,7 +949,7 @@ function unaddressableType(schema: SchemaIndex, type: GraphQLNamedType): boolean
 }
 
 /**
- * HV1005: a type that declares or is configured with key fields the selection
+ * FLM1005: a type that declares or is configured with key fields the selection
  * cannot provide. Embedded types (§4.5.1) are exempt because no record id is
  * computed for them at all.
  */
@@ -982,15 +982,15 @@ function validateKeyAvailability(
   const responseKey = field.alias?.value ?? field.name.value;
   diagnostics.push(
     createDiagnostic({
-      code: 'HV1005',
+      code: 'FLM1005',
       severity: 'error',
-      message: `Type "${type.name}" declares key fields [${keys.join(', ')}] but the selection for "${responseKey}" provides none of them; select "${keys[0] ?? 'id'}" or fix types: { ${type.name}: { keys: [...] } } in houdini-vue.config.ts.`,
+      message: `Type "${type.name}" declares key fields [${keys.join(', ')}] but the selection for "${responseKey}" provides none of them; select "${keys[0] ?? 'id'}" or fix types: { ${type.name}: { keys: [...] } } in flamme.config.ts.`,
       location: documentLocation(document, field),
     }),
   );
 }
 
-/** HV1002 plus the "no operations at all" hint of §4.4b. */
+/** FLM1002 plus the "no operations at all" hint of §4.4b. */
 function validateReachability(
   index: DocumentIndex,
   documents: readonly RawDocument[],
@@ -1028,12 +1028,12 @@ function validateReachability(
     const where = documentLocation(document, fragment.ast);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1002',
+        code: 'FLM1002',
         severity: 'error',
         message: `Fragment "${fragment.name}" (${document.relativePath}:${where.line}:${where.column}) is never spread by an operation; add it to a query or delete it.`,
         location: where,
         ...(index.operations.length === 0
-          ? { hint: 'This project has no operations at all; check the "include" globs in houdini-vue.config.ts.' }
+          ? { hint: 'This project has no operations at all; check the "include" globs in flamme.config.ts.' }
           : {}),
       }),
     );
@@ -1041,7 +1041,7 @@ function validateReachability(
   void documents;
 }
 
-/** HV1017 and HV1018, both of which need project-wide import knowledge. */
+/** FLM1017 and FLM1018, both of which need project-wide import knowledge. */
 function validateImports(
   options: ValidateOptions,
   index: DocumentIndex,
@@ -1058,11 +1058,11 @@ function validateImports(
     const where = locationAt(document.source, document.relativePath, document.offset);
     diagnostics.push(
       createDiagnostic({
-        code: 'HV1018',
+        code: 'FLM1018',
         severity: 'warning',
-        message: `${document.relativePath} declares <gql> "${document.name}" but never imports it from '$houdini-vue'; the block compiles, but the component has no typed handle for it.`,
+        message: `${document.relativePath} declares <gql> "${document.name}" but never imports it from '$flamme'; the block compiles, but the component has no typed handle for it.`,
         location: where,
-        hint: `import { ${document.name} } from '$houdini-vue'`,
+        hint: `import { ${document.name} } from '$flamme'`,
       }),
     );
   }
@@ -1086,7 +1086,7 @@ function registerLists(
     if (existing !== undefined && existing.type !== element) {
       diagnostics.push(
         createDiagnostic({
-          code: 'HV1012',
+          code: 'FLM1012',
           severity: 'error',
           message: `List "${listName}" is also declared on type "${existing.type}" at ${existing.document.relativePath}:${locationAt(existing.document.source, existing.document.relativePath, existing.offset).line}:${locationAt(existing.document.source, existing.document.relativePath, existing.offset).column}.`,
           location: locationAt(document.source, document.relativePath, offset),
@@ -1190,12 +1190,12 @@ export function findFragmentCycle(
   return found === undefined || found.length < 2 ? undefined : found;
 }
 
-/** The compiler's major version, used in the HV1008 message (`0.x`). */
+/** The compiler's major version, used in the FLM1008 message (`0.x`). */
 export function compilerVersionMajor(): string {
   return '0';
 }
 
-/** Formats a `GraphQLError` the way HV1007 does; kept for tests and the CLI. */
+/** Formats a `GraphQLError` the way FLM1007 does; kept for tests and the CLI. */
 export function graphqlErrorMessage(error: GraphQLError): string {
   return error.message;
 }

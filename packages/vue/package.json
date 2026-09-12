@@ -1,9 +1,9 @@
 {
-  "name": "@houdini-vue/vue",
+  "name": "@flamme/vue",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Vue composables and bindings for Houdini artifacts.",
+  "description": "Vue composables and bindings for Flamme artifacts.",
   "license": "MIT",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,7 +17,7 @@
     "dist"
   ],
   "dependencies": {
-    "@houdini-vue/runtime": "workspace:*"
+    "@flamme/runtime": "workspace:*"
   },
   "peerDependencies": {
     "vue": "3.5.42"

@@ -112,7 +112,7 @@ export async function walkFiles(
   include: readonly string[],
   exclude: readonly string[],
   diagnostics: Diagnostic[] = [],
-  reportFile = 'houdini-vue.config.ts',
+  reportFile = 'flamme.config.ts',
 ): Promise<readonly DiscoveredFile[]> {
   const visit = async (directory: string): Promise<readonly DiscoveredFile[]> => {
     let entries: readonly string[];
@@ -120,7 +120,7 @@ export async function walkFiles(
       entries = (await readdir(directory)).toSorted();
     } catch (error) {
       diagnostics.push({
-        code: 'HV2001',
+        code: 'FLM2001',
         severity: 'error',
         message: `Cannot read directory "${toPosix(directory)}": ${errorMessage(error)}`,
         location: { file: reportFile, line: 1, column: 1, length: 1 },

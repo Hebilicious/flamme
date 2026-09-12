@@ -3,7 +3,7 @@
  * variables option takes the artifact input or a route getter, and `prefetch` resolves a
  * `QueryResult`.
  */
-import type { Artifact, Client, GraphQLResponseError, QueryResult } from '@houdini-vue/runtime';
+import type { Artifact, Client, GraphQLResponseError, QueryResult } from '@flamme/runtime';
 import { expectTypeOf, test } from 'vitest';
 
 import {

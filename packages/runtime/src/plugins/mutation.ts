@@ -122,7 +122,7 @@ export function mutationPlugin(): ClientPlugin {
           devWarn(
             `The rollback of a failed mutation threw, so it was dropped directly: ${
               rollback instanceof Error ? rollback.message : describeUnknown(rollback)
-            } (HV4007).`,
+            } (FLM4007).`,
             'report this with the layer state from client.serialize()',
           );
         }
@@ -159,7 +159,7 @@ export function mutationPlugin(): ClientPlugin {
  * Applies every list operation a mutation payload carries. Operations recorded on a payload field
  * (`FieldSpec.operations`, what the compiler emits for `...FavoriteSpecies_toggle`) target that
  * field's record; an artifact-level operation carries an explicit `path` into the payload. An
- * operation naming a list that was never registered is HV4003: a DEV warning, and the payload write
+ * operation naming a list that was never registered is FLM4003: a DEV warning, and the payload write
  * still happens (§12.2).
  */
 export function applyOperations(
@@ -183,11 +183,11 @@ export function applyOperations(
     if (!cache.lists.has(operation.list)) {
       // A list whose own query has not resolved yet can still be registered if the artifact
       // declares the `@list` spec anywhere (the compiler emits it on the field that declares the
-      // list); a document that declares it nowhere is the HV4003 case of §12.2.
+      // list); a document that declares it nowhere is the FLM4003 case of §12.2.
       const spec = listSpecFor(artifact.selection, operation.list);
       if (spec === null) {
         devWarn(
-          `The operation "${operation.action}" names the list "${operation.list}", which was never registered (HV4003).`,
+          `The operation "${operation.action}" names the list "${operation.list}", which was never registered (FLM4003).`,
           'write the @list(name:) field first, or fix the @list name in the document',
         );
         continue;

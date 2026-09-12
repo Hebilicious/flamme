@@ -1,5 +1,5 @@
 /**
- * The dev-only warnings the Vue layer owes (§8.4 HV4002, §8.6 HV3004, §8.10 detached use).
+ * The dev-only warnings the Vue layer owes (§8.4 FLM4002, §8.6 FLM3004, §8.10 detached use).
  *
  * Each site warns once per key: a component tree can call the same composable hundreds of times, and
  * a warning per call is noise, not information. Production builds skip the call entirely.

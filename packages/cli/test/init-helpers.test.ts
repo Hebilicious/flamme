@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ConfigError } from '@houdini-vue/core';
+import { ConfigError } from '@flamme/core';
 
 import {
   addExtendsEntry,
@@ -60,15 +60,15 @@ describe('addExtendsEntry', () => {
 
 describe('addGitignoreEntry', () => {
   it('creates the entry for an empty gitignore', () => {
-    expect(addGitignoreEntry('')).toBe('.houdini-vue/\n');
+    expect(addGitignoreEntry('')).toBe('.flamme/\n');
   });
 
   it('appends to a gitignore without a trailing newline', () => {
-    expect(addGitignoreEntry('node_modules')).toBe('node_modules\n.houdini-vue/\n');
+    expect(addGitignoreEntry('node_modules')).toBe('node_modules\n.flamme/\n');
   });
 
-  it('treats a bare .houdini-vue line as already ignored', () => {
-    const before = 'node_modules\n.houdini-vue\n';
+  it('treats a bare .flamme line as already ignored', () => {
+    const before = 'node_modules\n.flamme\n';
     expect(addGitignoreEntry(before)).toBe(before);
   });
 });
@@ -76,12 +76,12 @@ describe('addGitignoreEntry', () => {
 describe('diffLines', () => {
   it('renders a new file against /dev/null', () => {
     const change: InitChange = {
-      path: 'houdini-vue.config.ts',
+      path: 'flamme.config.ts',
       kind: 'create',
       before: '',
       after: 'a\nb\n',
     };
-    expect(diffLines(change)).toEqual(['--- /dev/null', '+++ b/houdini-vue.config.ts', '+a', '+b']);
+    expect(diffLines(change)).toEqual(['--- /dev/null', '+++ b/flamme.config.ts', '+a', '+b']);
   });
 
   it('renders an edit with context, removals and additions', () => {

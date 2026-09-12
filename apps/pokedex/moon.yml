@@ -23,28 +23,28 @@ fileGroups:
     - 'server/vitest.config.ts'
     - 'vite.config*.ts'
     - 'vitest.config.ts'
-    - 'houdini-vue.config.ts'
+    - 'flamme.config.ts'
 
 tasks:
   codegen:
-    # The CLI writes `.houdini-vue/**`, the same tree the Vite plugin's
+    # The CLI writes `.flamme/**`, the same tree the Vite plugin's
     # `buildStart` writes (`spec/spec.md` §10.5, §10.6). `outputs` covers the
     # WHOLE tree: `outputs` hydration deletes non-matching files and moon injects
     # this glob into the inputs of every task that depends on `~:codegen`.
-    command: 'houdini-vue'
+    command: 'flamme'
     args:
       - 'generate'
     inputs:
       - '@group(sources)'
       - '@group(configs)'
-      - 'houdini-vue.config.ts'
+      - 'flamme.config.ts'
       - 'server/schema.graphql'
     outputs:
-      - '.houdini-vue/**'
+      - '.flamme/**'
   test:
     # `vitest.config.ts` declares both suites: the app (jsdom, `test/`) and the
     # fixture API (node, `server/test/`), so one run covers the project. It also
-    # mounts `houdiniVue()`, which the app's `graphql()`/`.gql` sources need.
+    # mounts `flamme()`, which the app's `graphql()`/`.gql` sources need.
     deps:
       - '~:codegen'
     options:

@@ -28,7 +28,7 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
  * directory and type-checked together with it. It pins the F4 handoff (ruling:
  * `$key` carries no frame discriminant) and that every emitted import resolves.
  */
-const CHECK_FILE = `import type { Artifact } from '@houdini-vue/runtime'
+const CHECK_FILE = `import type { Artifact } from '@flamme/runtime'
 import type { Info$result } from './artifacts/Info'
 import type { SpriteInfo$key } from './artifacts/SpriteInfo'
 
@@ -196,7 +196,7 @@ describe('the generated tree', () => {
   });
 
   it('compiles the generated tree with tsc, no emit', async () => {
-    const runtimeDir = join(project.root, '.houdini-vue-check');
+    const runtimeDir = join(project.root, '.flamme-check');
     await Promise.all(
       [...files].map(async ([relative, content]) => {
         const target = join(runtimeDir, relative);
@@ -207,7 +207,7 @@ describe('the generated tree', () => {
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
     // Resolve the real runtime package (its built declarations) the way a user's
     // `node_modules` would, instead of reaching into its sources.
-    const linkedModules = join(project.root, 'node_modules/@houdini-vue');
+    const linkedModules = join(project.root, 'node_modules/@flamme');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,
@@ -219,8 +219,8 @@ describe('the generated tree', () => {
           compilerOptions: {
             baseUrl: '.',
             paths: {
-              '$houdini-vue': ['./index.ts'],
-              '$houdini-vue/*': ['./*'],
+              '$flamme': ['./index.ts'],
+              '$flamme/*': ['./*'],
             },
             target: 'ES2023',
             lib: ['ES2023'],

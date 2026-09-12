@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type HoudiniVueConfig, type ResolvedConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import { extractProject, isIncluded, matchesGlob } from '../src/index.js';
 import { walkFiles } from '../src/glob.js';
 import { createFixtureProject } from './fixtures.js';
@@ -17,7 +17,7 @@ afterEach(async () => {
 
 async function extract(
   files: Readonly<Record<string, string>>,
-  extra: HoudiniVueConfig = {},
+  extra: FlammeConfig = {},
 ): Promise<{
   readonly names: readonly string[];
   readonly codes: readonly string[];
@@ -44,24 +44,24 @@ describe('extraction edge branches', () => {
     const outside = await extract({
       'src/Block.vue': `<script setup src="../../escape.ts"></script>\n<gql src="../../escape.graphql" />\n<template><div /></template>\n`,
     });
-    expect(outside.codes.filter((code) => code === 'HV1011').length).toBeGreaterThanOrEqual(1);
+    expect(outside.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
 
     const missing = await extract({
       'src/Block.vue': `<script setup src="./missing.ts"></script>\n<gql src="./missing.graphql" />\n<template><div /></template>\n`,
     });
-    expect(missing.codes.filter((code) => code === 'HV1011').length).toBeGreaterThanOrEqual(1);
+    expect(missing.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
     const inside = await extract({
       'src/Block.vue': `<script setup src="./real.ts"></script>\n<template><div /></template>\n`,
-      'src/real.ts': "import { graphql } from '$houdini-vue'\nexport const q = graphql`query FromReal { favorites { id } }`\n",
+      'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query FromReal { favorites { id } }`\n",
     });
     expect(inside.names).toEqual(['FromReal']);
   });
 
   it('scans .jsx, .graphql and string-literal calls', async () => {
     const result = await extract({
-      'src/A.jsx': "import { graphql } from '$houdini-vue'\nexport const a = graphql(`query FromJsx { favorites { id } }`)\n",
+      'src/A.jsx': "import { graphql } from '$flamme'\nexport const a = graphql(`query FromJsx { favorites { id } }`)\n",
       'src/b.graphql': 'query FromGraphqlFile { favorites { id } }',
-      'src/C.ts': "import { graphql } from '$houdini-vue'\nexport const c = graphql('query FromString { favorites { id } }')\n",
+      'src/C.ts': "import { graphql } from '$flamme'\nexport const c = graphql('query FromString { favorites { id } }')\n",
     });
     expect(result.names).toEqual(['FromGraphqlFile', 'FromJsx', 'FromString']);
     expect(result.codes).toEqual([]);
@@ -69,7 +69,7 @@ describe('extraction edge branches', () => {
 
   it('ignores non-identifier tags, interpolated type signatures and unbound tags in scripts', async () => {
     const result = await extract({
-      'src/D.ts': `import { graphql } from '$houdini-vue'
+      'src/D.ts': `import { graphql } from '$flamme'
 export const d = lib['graphql']('query Ignored { favorites { id } }')
 export const e = graphql('query Kept { favorites { id } }')
 `,
@@ -83,7 +83,7 @@ export const f = graphql('query Unbound { favorites { id } }')
 `,
     });
     expect(result.names).toEqual(['Kept']);
-    expect(result.codes).toContain('HV1011');
+    expect(result.codes).toContain('FLM1011');
   });
 
   it('keeps an empty standalone file and a type-system-only document out of the artifact set', async () => {
@@ -92,7 +92,7 @@ export const f = graphql('query Unbound { favorites { id } }')
       'src/type.gql': 'type Nope { a: Int }',
     });
     expect(result.names).toEqual([]);
-    expect(result.codes).toEqual(['HV1011']);
+    expect(result.codes).toEqual(['FLM1011']);
   });
 
   it('filters extraction by file list and by include globs', async () => {

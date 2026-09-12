@@ -1,5 +1,5 @@
 /**
- * Broken-pipe tolerance for the executable (A5): `houdini-vue generate | head -1`
+ * Broken-pipe tolerance for the executable (A5): `flamme generate | head -1`
  * closes stdout while the CLI is still listing files. Node turns the failed
  * write into an `error` event on the stream, and with no listener that is an
  * uncaught exception (exit 1 with a stack) on an otherwise successful

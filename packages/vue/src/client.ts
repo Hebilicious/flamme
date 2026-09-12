@@ -1,7 +1,7 @@
 /**
  * The app plugin and the injection key (§8.1, §8.8).
  *
- * `createHoudini` owns one client per app (one per request on the server), creates it inside a
+ * `createFlamme` owns one client per app (one per request on the server), creates it inside a
  * **detached** `effectScope` so nothing it registers can attach to a module-level parent, marks it
  * raw so a `reactive()` wrapper can never deep-proxy the cache, and disposes client and scope
  * together (D6, `[vue-reactivity-ssr.md D.2, D.4 pitfall 7]`).
@@ -16,7 +16,7 @@ import {
   type EffectScope,
   type InjectionKey,
 } from 'vue';
-import { createClient } from '@houdini-vue/runtime';
+import { createClient } from '@flamme/runtime';
 import type {
   Cache,
   CachePolicy,
@@ -26,12 +26,12 @@ import type {
   SerializedCache,
   SubscribeFn,
   TransportFn,
-} from '@houdini-vue/runtime';
+} from '@flamme/runtime';
 
 import { warnOnce } from './dev.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
-export const HOUDINI_KEY: InjectionKey<Client> = Symbol.for('houdini-vue');
+export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
 
 /**
  * How many apps each client has been installed into, so a module-scope client reused across SSR
@@ -42,25 +42,25 @@ export const HOUDINI_KEY: InjectionKey<Client> = Symbol.for('houdini-vue');
 const installations = new WeakMap<Client, number>();
 
 /**
- * The configuration `createHoudini` accepts: either a client that already exists, or the factory and
+ * The configuration `createFlamme` accepts: either a client that already exists, or the factory and
  * config that build one inside the detached scope.
  */
-export interface HoudiniOptions {
-  /** A client this app takes ownership of. Mutually exclusive with {@link HoudiniOptions.createClient}. */
+export interface FlammeOptions {
+  /** A client this app takes ownership of. Mutually exclusive with {@link FlammeOptions.createClient}. */
   readonly client?: Client;
   /**
    * Builds the client inside the detached scope. Defaults to `createClient` from
-   * `@houdini-vue/runtime`, so `createHoudini({ fetch })` is the whole §8.1 entry point; pass a
+   * `@flamme/runtime`, so `createFlamme({ fetch })` is the whole §8.1 entry point; pass a
    * factory only to substitute a different client implementation.
    */
   readonly createClient?: (config: ClientConfig) => Client;
-  /** Transport, forwarded to {@link HoudiniOptions.createClient}. */
+  /** Transport, forwarded to {@link FlammeOptions.createClient}. */
   readonly fetch?: TransportFn;
-  /** Subscription transport, forwarded to {@link HoudiniOptions.createClient}. */
+  /** Subscription transport, forwarded to {@link FlammeOptions.createClient}. */
   readonly subscribe?: SubscribeFn;
-  /** A pre-built cache, forwarded to {@link HoudiniOptions.createClient}. */
+  /** A pre-built cache, forwarded to {@link FlammeOptions.createClient}. */
   readonly cache?: Cache;
-  /** Runtime plugins, forwarded to {@link HoudiniOptions.createClient}. */
+  /** Runtime plugins, forwarded to {@link FlammeOptions.createClient}. */
   readonly plugins?: readonly ClientPlugin[];
   /** The policy an artifact without a baked policy falls back to. */
   readonly cachePolicy?: CachePolicy;
@@ -68,17 +68,17 @@ export interface HoudiniOptions {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
-  /** Custom scalar unmarshalling, forwarded to {@link HoudiniOptions.createClient}. */
+  /** Custom scalar unmarshalling, forwarded to {@link FlammeOptions.createClient}. */
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
 }
 
 /** The handle the plugin installs and the app disposes. */
-export interface HoudiniApp {
+export interface FlammeApp {
   /** The raw (never reactive) client every composable injects. */
   readonly client: Client;
-  /** `app.use(houdini.plugin)`. */
+  /** `app.use(flamme.plugin)`. */
   readonly plugin: { install(app: App): void };
   /** The detached scope the client was created in. */
   readonly scope: EffectScope;
@@ -86,40 +86,40 @@ export interface HoudiniApp {
   dispose(): void;
 }
 
-/** The `app.use(HoudiniVue, …)` options: an existing client, installed as-is. */
-export interface HoudiniVueOptions {
+/** The `app.use(FlammePlugin, …)` options: an existing client, installed as-is. */
+export interface FlammePluginOptions {
   /** The client this app provides. */
   readonly client: Client;
 }
 
-/** Installs an existing client: `app.use(HoudiniVue, { client })`. */
-export const HoudiniVue: { install(app: App, options: HoudiniVueOptions): void } = {
-  install(app: App, options: HoudiniVueOptions): void {
+/** Installs an existing client: `app.use(FlammePlugin, { client })`. */
+export const FlammePlugin: { install(app: App, options: FlammePluginOptions): void } = {
+  install(app: App, options: FlammePluginOptions): void {
     reportServerReuse(options.client);
     installClient(app, options.client);
   },
 };
 
 /**
- * Builds the plugin object a `Client` is installed through. Shared by {@link createHoudini} and
- * {@link HoudiniVue} so both surfaces provide the same key and global property.
+ * Builds the plugin object a `Client` is installed through. Shared by {@link createFlamme} and
+ * {@link FlammePlugin} so both surfaces provide the same key and global property.
  */
 function installClient(
   app: App,
   client: Client,
   onUnmount?: () => void,
 ): void {
-  app.provide(HOUDINI_KEY, client);
-  // `$houdiniVue` is declared `readonly` (it is a template read surface, §8.1), so the install
+  app.provide(FLAMME_KEY, client);
+  // `$flamme` is declared `readonly` (it is a template read surface, §8.1), so the install
   // writes it through `Object.assign`, which the declared type does not forbid.
-  Object.assign(app.config.globalProperties, { $houdiniVue: client });
+  Object.assign(app.config.globalProperties, { $flamme: client });
   if (onUnmount !== undefined) {
     app.onUnmount(onUnmount);
   }
 }
 
 /** Collects the `ClientConfig` fields an options object actually carries (exactOptionalPropertyTypes). */
-function clientConfigOf(options: HoudiniOptions, fetch: TransportFn): ClientConfig {
+function clientConfigOf(options: FlammeOptions, fetch: TransportFn): ClientConfig {
   return {
     fetch,
     ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
@@ -146,14 +146,14 @@ function reportServerReuse(client: Client): void {
   if (count > 1) {
     warnOnce(
       'shared-server-client',
-      'The same houdini client was installed into a second app on the server. Create one client per ' +
-        'SSR request (createHoudini({ fetch, … }) inside the request), or the previous request\'s ' +
-        'records leak into this request\'s serialize() payload (HV4008, §8.11).',
+      'The same flamme client was installed into a second app on the server. Create one client per ' +
+        'SSR request (createFlamme({ fetch, … }) inside the request), or the previous request\'s ' +
+        'records leak into this request\'s serialize() payload (FLM4008, §8.11).',
     );
   }
 }
 
-export function createHoudini(options: HoudiniOptions): HoudiniApp {
+export function createFlamme(options: FlammeOptions): FlammeApp {
   const scope = effectScope(true);
   const build = options.createClient ?? createClient;
   const fetch = options.fetch;
@@ -161,13 +161,13 @@ export function createHoudini(options: HoudiniOptions): HoudiniApp {
   if (created === undefined) {
     if (fetch === undefined) {
       throw new Error(
-        'createHoudini() needs { fetch } (or { client } / { createClient }) to build a client',
+        'createFlamme() needs { fetch } (or { client } / { createClient }) to build a client',
       );
     }
     created = scope.run(() => build(clientConfigOf(options, fetch)));
   }
   if (created === undefined) {
-    throw new Error('createHoudini() could not create a client: the detached scope was stopped');
+    throw new Error('createFlamme() could not create a client: the detached scope was stopped');
   }
   // `markRaw` keeps the client out of any reactive container the app installs it in; `toRaw`
   // unwraps a client that a caller already passed through `reactive()`, because marking a proxy
@@ -178,7 +178,7 @@ export function createHoudini(options: HoudiniOptions): HoudiniApp {
   }
 
   let disposed = false;
-  const houdini: HoudiniApp = {
+  const flamme: FlammeApp = {
     client: raw,
     scope,
     dispose: (): void => {
@@ -193,31 +193,31 @@ export function createHoudini(options: HoudiniOptions): HoudiniApp {
       install(app: App): void {
         reportServerReuse(raw);
         installClient(app, raw, () => {
-          houdini.dispose();
+          flamme.dispose();
         });
       },
     },
   };
-  return houdini;
+  return flamme;
 }
 
 /**
  * The injected client. Throws when called outside a setup/plugin context or when no client was
  * provided, because both are silent misconfigurations otherwise (§8.8).
  */
-export function useHoudini(): Client {
+export function useFlamme(): Client {
   if (!hasInjectionContext()) {
-    throw new Error('useHoudini() must be called inside setup() or a plugin install');
+    throw new Error('useFlamme() must be called inside setup() or a plugin install');
   }
-  const client = inject(HOUDINI_KEY);
+  const client = inject(FLAMME_KEY);
   if (client === undefined) {
-    throw new Error('no houdini-vue client found; call app.use(createHoudini({ … }).plugin)');
+    throw new Error('no flamme client found; call app.use(createFlamme({ … }).plugin)');
   }
   return client;
 }
 
 declare module 'vue' {
   interface ComponentCustomProperties {
-    readonly $houdiniVue: Client;
+    readonly $flamme: Client;
   }
 }

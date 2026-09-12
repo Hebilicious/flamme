@@ -100,7 +100,7 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
  * `<type>:<parentId>:<keyRaw>` when the payload is `{ parent, keyRaw }` (§6.3).
  *
  * When a type is configured with keys and the payload provides none of them, the id degrades to
- * `<__typename>-<hash of payload>` in production and raises `MissingRecordError` (HV4001) in dev.
+ * `<__typename>-<hash of payload>` in production and raises `MissingRecordError` (FLM4001) in dev.
  * A key-less payload under the default keys is the embedded case: the writer never calls this for
  * it, and a caller that does gets the same stable payload id.
  */
@@ -137,7 +137,7 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
     `Type "${type}" is configured with key fields [${fields.join(', ')}] but the payload provides no value for every one of them.`,
     type,
     {
-      hint: `select ${fields.join(', ')} on every "${type}" composite, or fix types: { ${type}: { keys: [...] } } in houdini-vue.config.ts`,
+      hint: `select ${fields.join(', ')} on every "${type}" composite, or fix types: { ${type}: { keys: [...] } } in flamme.config.ts`,
     },
   );
 }

@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { houdiniVue } from '../src/index.js';
+import { flamme } from '../src/index.js';
 
 /**
  * Proves that `packages/vite` can use Node builtins at both the type level and
  * at runtime. Before `"types": ["node"]` was added to this package's
  * `tsconfig.json`, these imports were TS2307.
  */
-describe('@houdini-vue/vite node builtins', () => {
+describe('@flamme/vite node builtins', () => {
   it('resolves plugin paths through node:path', () => {
     const here = dirname(fileURLToPath(import.meta.url));
 
@@ -21,21 +21,21 @@ describe('@houdini-vue/vite node builtins', () => {
   it('reads plugin sources through node:fs/promises', async () => {
     const source = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.ts');
 
-    await expect(readFile(source, 'utf8')).resolves.toContain('houdiniVue');
+    await expect(readFile(source, 'utf8')).resolves.toContain('flamme');
   });
 
   it('exposes process.env for build-time flags', () => {
-    process.env['HOUDINI_VUE_PROBE'] = 'on';
+    process.env['FLAMME_PROBE'] = 'on';
 
-    expect(process.env['HOUDINI_VUE_PROBE']).toBe('on');
+    expect(process.env['FLAMME_PROBE']).toBe('on');
 
-    delete process.env['HOUDINI_VUE_PROBE'];
+    delete process.env['FLAMME_PROBE'];
   });
 
   it('still returns the two plugins', () => {
-    expect(houdiniVue().map((plugin) => plugin.name)).toEqual([
-      'vite:houdini-vue:transform',
-      'vite:houdini-vue',
+    expect(flamme().map((plugin) => plugin.name)).toEqual([
+      'vite:flamme:transform',
+      'vite:flamme',
     ]);
   });
 });

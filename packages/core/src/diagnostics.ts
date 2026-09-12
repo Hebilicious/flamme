@@ -20,7 +20,7 @@ export interface SourceLocation {
   readonly length: number;
 }
 
-/** A secondary location attached to a diagnostic (`HV1004`, `HV1002`, …). */
+/** A secondary location attached to a diagnostic (`FLM1004`, `FLM1002`, …). */
 export interface RelatedInformation {
   /** Human-readable explanation of the related location. */
   readonly message: string;
@@ -28,10 +28,10 @@ export interface RelatedInformation {
   readonly location: SourceLocation;
 }
 
-/** One compiler diagnostic. `code` is always `HV` plus a number. */
+/** One compiler diagnostic. `code` is always `FLM` plus a number. */
 export interface Diagnostic {
-  /** Stable diagnostic code, e.g. `HV1001`. */
-  readonly code: `HV${number}`;
+  /** Stable diagnostic code, e.g. `FLM1001`. */
+  readonly code: `FLM${number}`;
   /** Whether the diagnostic fails the build. */
   readonly severity: DiagnosticSeverity;
   /** The full, user-facing message. */
@@ -57,22 +57,22 @@ export class CompileError extends Error {
   }
 }
 
-/** Thrown for an unusable configuration (`HV2001`, `HV2002`, `HV2004`). */
+/** Thrown for an unusable configuration (`FLM2001`, `FLM2002`, `FLM2004`). */
 export class ConfigError extends Error {
   /** Stable error code. */
-  readonly code: 'HV2001' | 'HV2002' | 'HV2004';
+  readonly code: 'FLM2001' | 'FLM2002' | 'FLM2004';
 
-  constructor(code: 'HV2001' | 'HV2002' | 'HV2004', message: string) {
+  constructor(code: 'FLM2001' | 'FLM2002' | 'FLM2004', message: string) {
     super(message);
     this.name = 'ConfigError';
     this.code = code;
   }
 }
 
-/** Thrown when the schema cannot be loaded, parsed or indexed (`HV2002`). */
+/** Thrown when the schema cannot be loaded, parsed or indexed (`FLM2002`). */
 export class SchemaError extends Error {
   /** Stable error code. */
-  readonly code = 'HV2002' as const;
+  readonly code = 'FLM2002' as const;
 
   constructor(message: string) {
     super(message);
@@ -80,10 +80,10 @@ export class SchemaError extends Error {
   }
 }
 
-/** Thrown when the generated tree cannot be written (`HV2003`). */
+/** Thrown when the generated tree cannot be written (`FLM2003`). */
 export class EmitError extends Error {
   /** Stable error code. */
-  readonly code = 'HV2003' as const;
+  readonly code = 'FLM2003' as const;
 
   constructor(message: string) {
     super(message);
@@ -93,7 +93,7 @@ export class EmitError extends Error {
 
 /** Builds a diagnostic, keeping optional fields absent rather than `undefined`. */
 export function createDiagnostic(input: {
-  readonly code: `HV${number}`;
+  readonly code: `FLM${number}`;
   readonly severity: DiagnosticSeverity;
   readonly message: string;
   readonly location: SourceLocation;

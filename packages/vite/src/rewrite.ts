@@ -9,7 +9,7 @@
 
 import { dirname, resolve } from 'node:path';
 
-import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis, type SfcCustomBlock } from '@houdini-vue/core';
+import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis, type SfcCustomBlock } from '@flamme/core';
 import { MagicString, type SourceMap } from 'magic-string';
 
 import { artifactSpecifier, documentNameOf, type ArtifactIndex } from './indexes.js';
@@ -121,13 +121,13 @@ function langOf(filename: string): 'js' | 'jsx' | 'ts' | 'tsx' {
   return 'jsx';
 }
 
-/** Local bindings of value imports from `$houdini-vue` (imported name → local). */
+/** Local bindings of value imports from `$flamme` (imported name → local). */
 function bindingsFromImports(text: string): Map<string, string> {
   const bindings = new Map<string, string>();
   const statements = /\bimport\s+(?!type\b)([^'"]*?)\s+from\s*(['"])([^'"]+)\2/g;
   for (const match of text.matchAll(statements)) {
     const clause = (match[1] ?? '').trim();
-    if (match[3] !== '$houdini-vue' || !clause.startsWith('{')) {
+    if (match[3] !== '$flamme' || !clause.startsWith('{')) {
       continue;
     }
     for (const item of clause.slice(1, clause.lastIndexOf('}')).split(',')) {

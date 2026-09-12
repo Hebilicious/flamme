@@ -319,7 +319,7 @@ describe('property 6 — pagination serves cached pages and replaces in SinglePa
     expect(restored.pageMode(key)).toBe('SinglePage');
   });
 
-  it('an artifact without a refetch spec raises UnknownPaginationError (HV4004)', () => {
+  it('an artifact without a refetch spec raises UnknownPaginationError (FLM4004)', () => {
     const handlers = cursorHandlers(infoArtifactWithoutRefetch(), client);
     expect(() => handlers.nextCursor(VARIABLES)).toThrow(UnknownPaginationError);
   });

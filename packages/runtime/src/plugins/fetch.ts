@@ -3,16 +3,16 @@
  *
  * It builds the `TransportRequest` (the artifact's printed document, its hash and the marshalled
  * variables) and calls the configured transport with the request's signal. A transport rejection is
- * classified here: an abort is never an error (§5.6), a `HoudiniRuntimeError` from a transport that
+ * classified here: an abort is never an error (§5.6), a `FlammeRuntimeError` from a transport that
  * already knows its taxonomy (the HTTP transport's `HttpError`) travels unchanged, and anything
- * else becomes `NetworkError` (HV3001) with the original failure kept as `cause`.
+ * else becomes `NetworkError` (FLM3001) with the original failure kept as `cause`.
  *
  * A subscription artifact never reaches this stage: `subscriptionPlugin` owns its `network` stage.
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import type { TransportRequest } from '../client.js';
-import { HoudiniRuntimeError, NetworkError } from '../errors.js';
+import { FlammeRuntimeError, NetworkError } from '../errors.js';
 
 /** `true` when a signal rejected the request (either the client aborted it or the transport did). */
 export function isAbortError(error: unknown, signal: AbortSignal): boolean {
@@ -51,7 +51,7 @@ export function fetchPlugin(): ClientPlugin {
           return;
         }
         state.error =
-          error instanceof HoudiniRuntimeError
+          error instanceof FlammeRuntimeError
             ? error
             : new NetworkError(
                 `The transport for "${ctx.artifact.name}" rejected before a response existed.`,

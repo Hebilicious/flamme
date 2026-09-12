@@ -44,13 +44,13 @@ function runnerFixture(
   const invalidated: ChangedArtifact[][] = [];
   const sent: unknown[] = [];
   const artifact: ChangedArtifact = {
-    path: '/app/.houdini-vue/artifacts/Info.ts',
+    path: '/app/.flamme/artifacts/Info.ts',
     name: 'Info',
     hash: 'abc',
   };
   const runner = createHmrRunner({
     projectDir: '/app',
-    runtimeDir: '/app/.houdini-vue',
+    runtimeDir: '/app/.flamme',
     include: ['src/**/*.{vue,ts,gql,graphql}'],
     debounceMs: 50,
     regenerate: async (files) => {
@@ -58,9 +58,9 @@ function runnerFixture(
       return options.regenerate === undefined ? [artifact] : options.regenerate(files);
     },
     readFile: async (file) =>
-      file === '/app/src/App.vue' ? "import { graphql } from '$houdini-vue'\n" : undefined,
+      file === '/app/src/App.vue' ? "import { graphql } from '$flamme'\n" : undefined,
     isKnownDocumentFile: (file) => file === '/app/src/Known.gql',
-    isOwnWrite: options.isOwnWrite ?? ((file) => file === '/app/.houdini-vue/artifacts/Info.ts'),
+    isOwnWrite: options.isOwnWrite ?? ((file) => file === '/app/.flamme/artifacts/Info.ts'),
     onDelete: (files) => {
       deleted.push([...files]);
     },
@@ -78,8 +78,8 @@ describe('HMR ownership', () => {
   it('classifies generated, owned and foreign files', async () => {
     const { runner } = runnerFixture();
 
-    expect(await runner.ownership('/app/.houdini-vue/artifacts/Info.ts')).toBe('generated');
-    expect(await runner.ownership('/app/.houdini-vue/manifest.json')).toBe('generated');
+    expect(await runner.ownership('/app/.flamme/artifacts/Info.ts')).toBe('generated');
+    expect(await runner.ownership('/app/.flamme/manifest.json')).toBe('generated');
     expect(await runner.ownership('/app/src/Info.gql')).toBe('owned');
     expect(await runner.ownership('/app/src/App.vue')).toBe('owned');
     expect(await runner.ownership('/app/src/Known.gql')).toBe('owned');
@@ -106,7 +106,7 @@ describe('HMR batching', () => {
   it('drops events for files the plugin wrote itself', async () => {
     const fixture = runnerFixture();
 
-    fixture.runner.enqueue({ file: '/app/.houdini-vue/artifacts/Info.ts', type: 'update' });
+    fixture.runner.enqueue({ file: '/app/.flamme/artifacts/Info.ts', type: 'update' });
     await fixture.runner.flush();
 
     expect(fixture.regenerated).toEqual([]);
@@ -126,12 +126,12 @@ describe('HMR batching', () => {
     expect(fixture.sent).toHaveLength(2);
     expect(fixture.sent[0]).toMatchObject({
       type: 'update',
-      updates: [{ type: 'js-update', path: '/app/.houdini-vue/artifacts/Info.ts' }],
+      updates: [{ type: 'js-update', path: '/app/.flamme/artifacts/Info.ts' }],
     });
     expect(fixture.sent[1]).toMatchObject({
       type: 'custom',
       event: ARTIFACT_UPDATE_EVENT,
-      data: { artifacts: [{ name: 'Info', hash: 'abc', path: '/app/.houdini-vue/artifacts/Info.ts' }] },
+      data: { artifacts: [{ name: 'Info', hash: 'abc', path: '/app/.flamme/artifacts/Info.ts' }] },
     });
   });
 
@@ -245,7 +245,7 @@ describe('the hotUpdate hook', () => {
   it('suppresses the cascade for generated paths and ignores foreign files', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
       { path: 'src/Foreign.ts', content: 'export const a = 1\n' },
     ]);
@@ -255,7 +255,7 @@ describe('the hotUpdate hook', () => {
       expect(
         await runHotUpdate(state, {
           type: 'update',
-          file: join(project.dir, '.houdini-vue/artifacts/Info.ts'),
+          file: join(project.dir, '.flamme/artifacts/Info.ts'),
           timestamp: 1,
           read: async () => '',
         }),
@@ -276,7 +276,7 @@ describe('the hotUpdate hook', () => {
   it('regenerates and invalidates on a document change, keeping other artifacts', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
       { path: 'src/Other.gql', content: 'query Other { species(id: 1) { name } }\n' },
     ]);
@@ -300,7 +300,7 @@ describe('the hotUpdate hook', () => {
         data: { artifacts: [{ name: 'Info' }] },
       });
       // The HMR batch must not delete the artifact it did not mention.
-      await expect(project.exists('.houdini-vue/artifacts/Other.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/artifacts/Other.ts')).resolves.toBe(true);
       // Nothing was invalidated because the fake graph has no matching module.
       expect(invalidated).toEqual([]);
     } finally {
@@ -311,12 +311,12 @@ describe('the hotUpdate hook', () => {
   it('removes a deleted document and its artifact', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Gone.gql', content: 'query Gone { species(id: 1) { id } }\n' },
     ]);
     try {
       const { state } = await prepareServer(project);
-      await expect(project.exists('.houdini-vue/artifacts/Gone.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/artifacts/Gone.ts')).resolves.toBe(true);
 
       await project.write('src/keep.txt', 'keep\n');
       const { rm } = await import('node:fs/promises');
@@ -331,7 +331,7 @@ describe('the hotUpdate hook', () => {
       expect(result).toEqual([]);
       await state.runner?.flush();
 
-      await expect(project.exists('.houdini-vue/artifacts/Gone.ts')).resolves.toBe(false);
+      await expect(project.exists('.flamme/artifacts/Gone.ts')).resolves.toBe(false);
     } finally {
       await project.cleanup();
     }
@@ -343,7 +343,7 @@ describe('the hotUpdate hook', () => {
     // alive, and prune the deleted document's artifact anyway (review C4).
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
       {
         path: 'src/main.ts',
@@ -352,7 +352,7 @@ describe('the hotUpdate hook', () => {
     ]);
     try {
       const { state, sent, warnings } = await prepareServer(project);
-      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/artifacts/Info.ts')).resolves.toBe(true);
 
       const { rm } = await import('node:fs/promises');
       await rm(join(project.dir, 'src/Info.gql'));
@@ -369,7 +369,7 @@ describe('the hotUpdate hook', () => {
       // debounced timer with no visible cause.
       await expect(state.runner?.flush()).resolves.toBeUndefined();
 
-      expect(warnings.join('\n')).toContain('HV1017');
+      expect(warnings.join('\n')).toContain('FLM1017');
       expect(warnings.join('\n')).toContain('src/Info.gql');
       expect(
         sent.some(
@@ -379,7 +379,7 @@ describe('the hotUpdate hook', () => {
             Reflect.get(payload, 'type') === 'error',
         ),
       ).toBe(true);
-      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(false);
+      await expect(project.exists('.flamme/artifacts/Info.ts')).resolves.toBe(false);
     } finally {
       await project.cleanup();
     }

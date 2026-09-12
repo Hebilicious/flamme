@@ -1,9 +1,9 @@
 {
-  "name": "houdini-vue",
+  "name": "flamme",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript monorepo scaffolding for Houdini bindings for Vue.",
+  "description": "TypeScript monorepo for Flamme, GraphQL for Vue.",
   "license": "MIT",
   "packageManager": "pnpm@11.7.0",
   "engines": {
