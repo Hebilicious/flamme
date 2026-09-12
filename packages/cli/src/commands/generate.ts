@@ -36,6 +36,8 @@ export interface GenerateContext {
   readonly force: boolean;
   /** `--silent`. */
   readonly silent: boolean;
+  /** `--persisted`: also write `<runtimeDir>/persisted.json`. */
+  readonly persisted: boolean;
   /** Aborts a watch session; `undefined` watches until the process is killed. */
   readonly signal: AbortSignal | undefined;
 }
@@ -78,7 +80,7 @@ async function compileOnce(config: ResolvedConfig, context: GenerateContext): Pr
   if (context.force) {
     await clearRuntimeDir(config);
   }
-  const result = await generate(config, { update: true });
+  const result = await generate(config, { update: true, persisted: context.persisted });
   return reportResult(result, config, context.io, 'generate', context.silent);
 }
 

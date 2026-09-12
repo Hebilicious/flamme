@@ -1,11 +1,11 @@
 /**
- * Hand-rolled argv parsing for the three commands (`spec/spec.md` §10.5). The
- * accepted surface is a closed set, so a small parser beats a general-purpose
- * one; it never throws, and every rejection carries a message for the user.
+ * Hand-rolled argv parsing for the commands (`spec/spec.md` §10.5). The accepted
+ * surface is a closed set, so a small parser beats a general-purpose one; it
+ * never throws, and every rejection carries a message for the user.
  */
 
 /** Commands the CLI accepts. */
-export type CommandName = 'generate' | 'check' | 'init';
+export type CommandName = 'generate' | 'check' | 'explain' | 'refs' | 'init';
 
 /** Parsed `flamme generate` invocation. */
 export interface GenerateArgs {
@@ -19,6 +19,8 @@ export interface GenerateArgs {
   readonly force: boolean;
   /** `--silent`: print nothing on success. */
   readonly silent: boolean;
+  /** `--persisted`: also write and register `persisted.json`. */
+  readonly persisted: boolean;
 }
 
 /** Parsed `flamme check` invocation. */
@@ -27,6 +29,32 @@ export interface CheckArgs {
   readonly command: 'check';
   /** Explicit config file from `--config`, or `undefined` to search the project. */
   readonly configFile: string | undefined;
+  /** `--json`: machine-readable diagnostics instead of the human lines. */
+  readonly json: boolean;
+  /** `--persisted`: fail when the committed persisted-query manifest is stale. */
+  readonly persisted: boolean;
+}
+
+/** Parsed `flamme explain` invocation. */
+export interface ExplainArgs {
+  /** Discriminant. */
+  readonly command: 'explain';
+  /** Explicit config file from `--config`, or `undefined` to search the project. */
+  readonly configFile: string | undefined;
+  /** The document name given positionally, or `undefined` with `--fragment`. */
+  readonly document: string | undefined;
+  /** The fragment name given through `--fragment`, or `undefined`. */
+  readonly fragment: string | undefined;
+}
+
+/** Parsed `flamme refs` invocation. */
+export interface RefsArgs {
+  /** Discriminant. */
+  readonly command: 'refs';
+  /** Explicit config file from `--config`, or `undefined` to search the project. */
+  readonly configFile: string | undefined;
+  /** The fragment name to find spreaders of. */
+  readonly fragment: string;
 }
 
 /** Parsed `flamme init` invocation. */
@@ -38,7 +66,7 @@ export interface InitArgs {
 }
 
 /** Any parsed command line. */
-export type ParsedArgs = GenerateArgs | CheckArgs | InitArgs;
+export type ParsedArgs = GenerateArgs | CheckArgs | ExplainArgs | RefsArgs | InitArgs;
 
 /** What {@link parseArgs} decided. */
 export type ParseResult =
@@ -51,20 +79,31 @@ export type ParseResult =
       readonly message: string;
     };
 
-/** The prefix of the one flag that takes a value. */
+/** The prefixes of the flags that take a value. */
 const CONFIG_PREFIX = '--config=';
+const FRAGMENT_PREFIX = '--fragment=';
 
-/** Flags each command accepts, beyond `--config` and the global `--help`/`--version`. */
+/** Flags each command accepts, beyond the value flags and the global `--help`/`--version`. */
 const COMMAND_FLAGS: Readonly<Record<CommandName, readonly string[]>> = {
-  generate: ['--watch', '--force', '--silent'],
-  check: [],
+  generate: ['--watch', '--force', '--silent', '--persisted'],
+  check: ['--json', '--persisted'],
+  explain: [],
+  refs: [],
   init: ['--dry-run'],
 };
 
 /** Usage line and one-line summary per command, for the help text. */
 const COMMAND_USAGE: readonly { readonly command: CommandName; readonly usage: string }[] = [
-  { command: 'generate', usage: 'generate [--config <path>] [--watch] [--force] [--silent]' },
-  { command: 'check', usage: 'check [--config <path>]' },
+  {
+    command: 'generate',
+    usage: 'generate [--config <path>] [--watch] [--force] [--silent] [--persisted]',
+  },
+  { command: 'check', usage: 'check [--config <path>] [--json] [--persisted]' },
+  {
+    command: 'explain',
+    usage: 'explain <Document> [--config <path>] | explain --fragment <Name>',
+  },
+  { command: 'refs', usage: 'refs <Fragment> [--config <path>]' },
   { command: 'init', usage: 'init [--dry-run]' },
 ];
 
@@ -83,11 +122,26 @@ const OPTION_LINES: readonly OptionLine[] = [
   {
     flag: '--config <path>',
     description: 'use an explicit config file instead of searching',
-    commands: ['generate', 'check'],
+    commands: ['generate', 'check', 'explain', 'refs'],
   },
   { flag: '--watch', description: 'rebuild on every change', commands: ['generate'] },
   { flag: '--force', description: 'rewrite unchanged files too', commands: ['generate'] },
   { flag: '--silent', description: 'print nothing on success', commands: ['generate'] },
+  {
+    flag: '--persisted',
+    description: 'write persisted.json, or fail check when it is stale',
+    commands: ['generate', 'check'],
+  },
+  {
+    flag: '--json',
+    description: 'print machine-readable diagnostics',
+    commands: ['check'],
+  },
+  {
+    flag: '--fragment <name>',
+    description: 'explain a fragment instead of an operation',
+    commands: ['explain'],
+  },
   { flag: '--dry-run', description: 'print the diff and write nothing', commands: ['init'] },
   { flag: '-h, --help', description: 'show this help', commands: [] },
   { flag: '-v, --version', description: 'print the CLI version', commands: [] },
@@ -116,56 +170,126 @@ function globalFlag(command: CommandName, flags: readonly string[]): ParseResult
   return undefined;
 }
 
+/** Everything {@link parseCommand} collected before the command-specific build. */
+interface Collected {
+  readonly configFile: string | undefined;
+  readonly fragmentFlag: string | undefined;
+  readonly seen: ReadonlySet<string>;
+  readonly positionals: readonly string[];
+}
+
 /** Builds the command-specific args once every flag is validated. */
-function buildArgs(
-  command: CommandName,
-  configFile: string | undefined,
-  seen: ReadonlySet<string>,
-): ParsedArgs {
+function buildArgs(command: CommandName, collected: Collected): ParseResult {
+  const { configFile, fragmentFlag, seen, positionals } = collected;
   if (command === 'generate') {
+    if (positionals.length > 0) {
+      return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme generate".`);
+    }
     return {
-      command,
-      configFile,
-      watch: seen.has('--watch'),
-      force: seen.has('--force'),
-      silent: seen.has('--silent'),
+      kind: 'command',
+      args: {
+        command,
+        configFile,
+        watch: seen.has('--watch'),
+        force: seen.has('--force'),
+        silent: seen.has('--silent'),
+        persisted: seen.has('--persisted'),
+      },
     };
   }
   if (command === 'check') {
-    return { command, configFile };
+    if (positionals.length > 0) {
+      return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme check".`);
+    }
+    return {
+      kind: 'command',
+      args: {
+        command,
+        configFile,
+        json: seen.has('--json'),
+        persisted: seen.has('--persisted'),
+      },
+    };
   }
-  return { command, dryRun: seen.has('--dry-run') };
+  if (command === 'explain') {
+    const document = positionals[0];
+    if (document !== undefined && fragmentFlag !== undefined) {
+      return usageError(
+        command,
+        'explain takes a document name or --fragment <Name>, not both.',
+      );
+    }
+    if (positionals.length > 1) {
+      return usageError(command, `explain takes one document name, not "${positionals[1] ?? ''}".`);
+    }
+    if (document === undefined && fragmentFlag === undefined) {
+      return usageError(command, 'explain needs a document name or --fragment <Name>.');
+    }
+    return {
+      kind: 'command',
+      args: { command, configFile, document, fragment: fragmentFlag },
+    };
+  }
+  if (command === 'refs') {
+    if (positionals.length === 0) {
+      return usageError(command, 'refs needs a fragment name.');
+    }
+    if (positionals.length > 1) {
+      return usageError(
+        command,
+        `refs takes one fragment name, not "${positionals[1] ?? ''}".`,
+      );
+    }
+    return { kind: 'command', args: { command, configFile, fragment: positionals[0] ?? '' } };
+  }
+  if (positionals.length > 0) {
+    return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme init".`);
+  }
+  return { kind: 'command', args: { command, dryRun: seen.has('--dry-run') } };
 }
 
 /** Parses the flags that follow a known command. */
 function parseCommand(command: CommandName, flags: readonly string[]): ParseResult {
   const queue = [...flags];
   const seen = new Set<string>();
+  const positionals: string[] = [];
   let configFile: string | undefined;
+  let fragmentFlag: string | undefined;
   let flag = queue.shift();
   while (flag !== undefined) {
-    const inline = flag.startsWith(CONFIG_PREFIX) ? flag.slice(CONFIG_PREFIX.length) : undefined;
-    if (command !== 'init' && (flag === '--config' || inline !== undefined)) {
-      const value = inline ?? queue.shift();
+    const inlineConfig = flag.startsWith(CONFIG_PREFIX) ? flag.slice(CONFIG_PREFIX.length) : undefined;
+    const inlineFragment = flag.startsWith(FRAGMENT_PREFIX)
+      ? flag.slice(FRAGMENT_PREFIX.length)
+      : undefined;
+    if (command !== 'init' && (flag === '--config' || inlineConfig !== undefined)) {
+      const value = inlineConfig ?? queue.shift();
       if (value === undefined || value.length === 0) {
         return usageError(command, '--config needs a path.');
       }
       configFile = value;
+    } else if (command === 'explain' && (flag === '--fragment' || inlineFragment !== undefined)) {
+      const value = inlineFragment ?? queue.shift();
+      if (value === undefined || value.length === 0) {
+        return usageError(command, '--fragment needs a name.');
+      }
+      fragmentFlag = value;
     } else if (COMMAND_FLAGS[command].includes(flag)) {
       seen.add(flag);
-    } else {
+    } else if (flag.startsWith('-')) {
       return usageError(command, `unknown option "${flag}" for "flamme ${command}".`);
+    } else {
+      positionals.push(flag);
     }
     flag = queue.shift();
   }
-  return { kind: 'command', args: buildArgs(command, configFile, seen) };
+  return buildArgs(command, { configFile, fragmentFlag, seen, positionals });
 }
 
 /** Parses argv without `node` and the script path; never throws. */
 export function parseArgs(argv: readonly string[]): ParseResult {
   const first = argv[0];
   if (first === undefined) {
-    return usageError(undefined, 'expected a command: generate, check or init.');
+    return usageError(undefined, 'expected a command: generate, check, explain, refs or init.');
   }
   if (first === '--help' || first === '-h') {
     return { kind: 'help', command: undefined };

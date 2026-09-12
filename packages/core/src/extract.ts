@@ -12,13 +12,13 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 
-import { parse as parseBabel, type ParserPlugin } from '@babel/parser';
 import {
   Kind,
   OperationTypeNode,
   parse as parseGraphQL,
   type DocumentNode,
 } from 'graphql';
+import { parseSync, type OxcError, type ParserOptions } from 'oxc-parser';
 
 import type { ArtifactKind } from './contract.js';
 import type { ResolvedConfig } from './config.js';
@@ -101,13 +101,13 @@ export interface ExtractOptions {
   readonly files?: readonly string[];
 }
 
-/** A minimal structural view of a Babel AST node; avoids a `@babel/types` dependency. */
-interface BabelNode {
+/** A minimal structural view of a parser AST node; avoids an `@oxc-project/types` dependency. */
+interface AstNode {
   readonly type: string;
   readonly [key: string]: unknown;
 }
 
-function isNode(value: unknown): value is BabelNode {
+function isNode(value: unknown): value is AstNode {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -115,12 +115,12 @@ function isNode(value: unknown): value is BabelNode {
   );
 }
 
-function childNode(node: BabelNode, key: string): BabelNode | undefined {
+function childNode(node: AstNode, key: string): AstNode | undefined {
   const value = node[key];
   return isNode(value) ? value : undefined;
 }
 
-function childNodes(node: BabelNode, key: string): readonly BabelNode[] {
+function childNodes(node: AstNode, key: string): readonly AstNode[] {
   const value = node[key];
   if (!Array.isArray(value)) {
     return [];
@@ -128,12 +128,12 @@ function childNodes(node: BabelNode, key: string): readonly BabelNode[] {
   return value.filter(isNode);
 }
 
-function stringField(node: BabelNode | undefined, key: string): string {
+function stringField(node: AstNode | undefined, key: string): string {
   const value = node?.[key];
   return typeof value === 'string' ? value : '';
 }
 
-function numberField(node: BabelNode | undefined, key: string): number {
+function numberField(node: AstNode | undefined, key: string): number {
   const value = node?.[key];
   return typeof value === 'number' ? value : 0;
 }
@@ -141,7 +141,7 @@ function numberField(node: BabelNode | undefined, key: string): number {
 const SKIPPED_KEYS = new Set(['loc', 'start', 'end', 'range', 'extra', 'errors', 'tokens']);
 
 /** Depth-first walk over every node reachable from `node`, in source order. */
-export function walkAst(node: BabelNode, visit: (node: BabelNode) => void): void {
+export function walkAst(node: AstNode, visit: (node: AstNode) => void): void {
   visit(node);
   for (const [key, value] of Object.entries(node)) {
     if (SKIPPED_KEYS.has(key) || key.endsWith('Comments')) {
@@ -159,21 +159,49 @@ export function walkAst(node: BabelNode, visit: (node: BabelNode) => void): void
   }
 }
 
-function toBabelNode(value: unknown): BabelNode {
+function toAstNode(value: unknown): AstNode {
   if (!isNode(value)) {
-    throw new Error('Unexpected Babel AST shape: the program node is missing.');
+    throw new Error('Unexpected parser AST shape: the program node is missing.');
   }
   return value;
 }
 
-function pluginsFor(lang: 'js' | 'jsx' | 'ts' | 'tsx'): readonly ParserPlugin[] {
-  if (lang === 'ts') {
-    return ['typescript'];
+/**
+ * The Oxc parse options that reproduce the Babel plugin set this scanner used to
+ * configure (`typescript` for `.ts`, `typescript` + `jsx` for `.tsx`, `jsx`
+ * otherwise). `preserveParens: false` is Babel's default and is load-bearing for
+ * parenthesised surfaces: with Oxc's default (`true`) a `(graphql)(…)` callee is
+ * a `ParenthesizedExpression` instead of an `Identifier` and the document would
+ * be dropped.
+ */
+function parserOptionsFor(lang: 'js' | 'jsx' | 'ts' | 'tsx'): ParserOptions {
+  return {
+    // Babel's `jsx` plugin was enabled for `.js` too, and Oxc only parses JSX
+    // under the `jsx`/`tsx` langs.
+    lang: lang === 'js' ? 'jsx' : lang,
+    sourceType: 'module',
+    preserveParens: false,
+    // Babel performs early-error checks while parsing (duplicate declarations,
+    // illegal `break`, `with` in strict mode, …). Oxc's parser does not, so the
+    // semantic pass is what keeps "a script that cannot parse degrades to
+    // FLM1011" true for the same inputs.
+    showSemanticErrors: true,
+  };
+}
+
+/**
+ * The message of the first error Oxc reported, with the offending position
+ * appended in the `(line:column)` form Babel's own messages carried. This is the
+ * only place a parser's wording reaches a diagnostic, so it is the one string
+ * that cannot survive a parser swap byte for byte.
+ */
+function parseFailureMessage(error: OxcError, code: string, relativePath: string): string {
+  const label = error.labels[0];
+  if (label === undefined) {
+    return error.message;
   }
-  if (lang === 'tsx') {
-    return ['typescript', 'jsx'];
-  }
-  return ['jsx'];
+  const where = locationAt(code, relativePath, label.start);
+  return `${error.message} (${where.line}:${where.column})`;
 }
 
 /** One string literal discovered by the scanner, before parsing. */
@@ -194,10 +222,11 @@ interface Candidate {
  * Resolves the JavaScript escape sequences of a template quasi (or string literal)
  * and records where each produced character came from.
  *
- * Babel's `quasi.value.raw` normalises `\r\n` to `\n` and leaves `` \` `` escaped,
- * which is why the offset of a token inside the template cannot be computed by
- * adding the token's index to the file offset (A5/A12/F2/F3). Cooking the *source*
- * slice here keeps a per-character map back to the file.
+ * A parser's own view of a template quasi normalises `\r\n` to `\n` and leaves
+ * `` \` `` escaped, which is why the offset of a token inside the template cannot
+ * be computed by adding the token's index to the file offset (A5/A12/F2/F3).
+ * Cooking the *source* slice here keeps a per-character map back to the file, and
+ * is independent of which parser produced the slice's bounds.
  */
 export function cookTemplate(
   slice: string,
@@ -304,14 +333,16 @@ export function scanCode(
   const unbound: number[] = [];
   const bound = new Set<string>();
 
-  let ast: BabelNode;
+  let ast: AstNode;
   try {
-    const parsed = parseBabel(code, {
-      sourceType: 'module',
-      plugins: [...pluginsFor(lang)],
-      errorRecovery: false,
-    });
-    ast = toBabelNode(parsed.program);
+    const parsed = parseSync(file, code, parserOptionsFor(lang));
+    // Oxc reports syntax errors instead of throwing, and only some of them are
+    // fatal: warnings and advice do not stop a file from being scanned.
+    const failure = parsed.errors.find((entry) => (entry.severity as string) === 'Error');
+    if (failure !== undefined) {
+      throw new Error(parseFailureMessage(failure, code, relativePath));
+    }
+    ast = toAstNode(parsed.program);
   } catch (error) {
     diagnostics.push(
       createDiagnostic({
@@ -431,7 +462,7 @@ export function scanCode(
         }
         return;
       }
-      if (args.length === 1 && argument?.type === 'StringLiteral' && typeof argument['value'] === 'string') {
+      if (args.length === 1 && argument?.type === 'Literal' && typeof argument['value'] === 'string') {
         const start = offset + numberField(argument, 'start') + 1;
         const end = offset + numberField(argument, 'end') - 1;
         const cooked = cookTemplate(source.slice(start, end), start);
@@ -457,7 +488,8 @@ export function scanCode(
     if (type?.type !== 'TSTypeReference' || stringField(childNode(type, 'typeName'), 'name') !== 'GraphQL') {
       return;
     }
-    const parameters = childNode(type, 'typeParameters');
+    // Oxc names a type reference's arguments `typeArguments` (Babel: `typeParameters`).
+    const parameters = childNode(type, 'typeArguments');
     if (parameters === undefined) {
       // A bare `GraphQL` reference (no type argument) is not a document surface at
       // all: it is some other type, and it stays ignored.
@@ -482,7 +514,7 @@ export function scanCode(
 }
 
 function readTemplate(
-  quasi: BabelNode | undefined,
+  quasi: AstNode | undefined,
   offset: number,
   relativePath: string,
   source: string,
@@ -505,8 +537,14 @@ function readTemplate(
     );
     return undefined;
   }
-  const start = offset + numberField(first, 'start');
-  const end = offset + numberField(first, 'end');
+  // Oxc spans a `TemplateElement` differently per AST flavour: the `js` flavour
+  // spans only the text between the delimiters (as Babel did), the `ts` flavour
+  // spans from the opening delimiter through the closing one. The enclosing
+  // `TemplateLiteral` is backtick-inclusive in every flavour (and in Babel), so
+  // the document's source span is taken from the quasi and narrowed by one
+  // character on each side, which is flavour-independent.
+  const start = offset + numberField(quasi, 'start') + 1;
+  const end = offset + numberField(quasi, 'end') - 1;
   const cooked = cookTemplate(source.slice(start, end), start);
   return { ...cooked, offset: start };
 }

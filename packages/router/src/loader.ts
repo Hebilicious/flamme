@@ -24,6 +24,7 @@ import {
   ROOT_RECORD,
   isAbortError,
   isCacheMiss,
+  isFragmentRef,
   marshalInputs,
   stableStringify,
 } from '@flamme/runtime';
@@ -31,8 +32,10 @@ import type {
   Artifact,
   ArtifactData,
   ArtifactInput,
+  ArtifactKey,
   CachePolicy,
   Client,
+  FragmentReference,
   GraphQLResponseError,
   QueryOptions,
   QueryResult,
@@ -53,6 +56,30 @@ export { DataLoaderPlugin, reroute };
  * loader's result as the lax (`Data | undefined`) shape for exactly that reason.
  */
 export type QueryLoader<TData> = UseDataLoaderBasic_LaxData<TData | null>;
+
+/**
+ * What a loader knows about the read it owns: the document, how the route maps to its variables, and
+ * the two options that change whether and how the request runs.
+ *
+ * This is the half of a loader a component needs to render the same read through the cache, which is
+ * what `useRouteQuery` (the composable) consumes: the page names the loader, never the query.
+ */
+export interface RouteQueryDefinition<TData> {
+  /** The generated query artifact this loader runs. */
+  readonly artifact: Artifact<'query', TData>;
+  /** The variables for a resolved route, exactly as the loader resolves them. */
+  readonly variables: (route: RouteLocationNormalizedLoaded) => Variables;
+  /** The policy this loader's request uses, or `undefined` for the artifact's own. */
+  readonly policy: CachePolicy | undefined;
+  /** The predicate that skips the request, or `undefined` when the loader always runs. */
+  readonly enabled: ((route: RouteLocationNormalizedLoaded) => boolean) | undefined;
+}
+
+/**
+ * The loader `queryLoader` returns: the vue-router data loader (call it in `setup` for its refs, list
+ * it in `meta.loaders` for the navigation) plus the definition above.
+ */
+export type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;
 
 /** The options object `queryLoader` takes (a loader has no injection context, so the client is explicit). */
 export interface QueryLoaderOptions<A extends Artifact<'query'>> {
@@ -87,10 +114,14 @@ export class QueryLoaderError extends Error {
  * cache read, calls `client.query({ variables, policy, signal })` and returns the stable reactive
  * data object; a cancelled navigation's `signal` aborts the request and its rejection is rethrown
  * unchanged so the loader machinery swallows it (§11.2).
+ *
+ * The returned object is the loader itself, with the read's definition attached
+ * ({@link RouteQueryDefinition}), so a component can render the same read through
+ * `useRouteQuery(loader)` instead of declaring the query a second time.
  */
 export function queryLoader<A extends Artifact<'query'>>(
   options: QueryLoaderOptions<A>,
-): QueryLoader<ArtifactData<A>> {
+): RouteQueryLoader<ArtifactData<A>> {
   const { client, artifact } = options;
   const query = asQueryArtifact(artifact);
   const view = createCacheView<ArtifactData<A>>();
@@ -125,7 +156,7 @@ export function queryLoader<A extends Artifact<'query'>>(
     return resolved;
   }
 
-  return defineBasicLoader<ArtifactData<A> | null>(async (route, context) => {
+  const loader = defineBasicLoader<ArtifactData<A> | null>(async (route, context) => {
     const variables = attach(route);
     if (options.enabled !== undefined && !options.enabled(route)) {
       return view.value;
@@ -163,6 +194,21 @@ export function queryLoader<A extends Artifact<'query'>>(
     // species) from cancelling the navigation. With no such list configured, the rejection still
     // fails the navigation exactly as before.
   }, { errors: true });
+  // The loader stays callable and stays the value `meta.loaders` holds; the definition rides on it
+  // so `useRouteQuery(loader)` can render the same read without the page naming the document again.
+  return Object.assign(loader, definitionOf(options));
+}
+
+/** The definition half of a built loader; `Object.assign` keeps the callable loader's identity. */
+function definitionOf<A extends Artifact<'query'>>(
+  options: QueryLoaderOptions<A>,
+): RouteQueryDefinition<ArtifactData<A>> {
+  return {
+    artifact: asQueryArtifact(options.artifact),
+    variables: (route) => resolveVariables(options.variables, route),
+    policy: options.policy,
+    enabled: options.enabled,
+  };
 }
 
 /** A signal that can never abort, so `isAbortError` only inspects the error's own name. */
@@ -194,6 +240,81 @@ export function prefetch<A extends Artifact<'query'>>(
     asQueryArtifact(artifact),
     requestOptions(asVariables(variables), options.policy, options.signal),
   );
+}
+
+/**
+ * The options {@link prefetchFragment} takes: the parent document that spreads the fragment, and the
+ * variables that document is fetched with.
+ *
+ * A fragment has no request of its own (§3.2, D3): its data reaches the cache through a parent
+ * document's selection. Warming a fragment therefore means running that parent's query, which is why
+ * the parent is part of the call.
+ */
+export interface PrefetchFragmentOptions<P extends Artifact<'query'>> {
+  /** The document whose selection spreads the fragment on the way to the reference's record. */
+  readonly parent: P;
+  /** The variables the parent document is requested with. */
+  readonly variables: ArtifactInput<P>;
+  /** Overrides the artifact's and the client's cache policy for the parent request. */
+  readonly policy?: CachePolicy;
+  /** Cancels the request (a hover that ended, an aborted modal). */
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Warms one fragment's data for a known parent reference (hover, a modal, a sidebar): the imperative
+ * case where a component is about to call `useFragment` with a reference the current route's
+ * documents did not produce.
+ *
+ * Already-warm data is returned without a request, so a prefetch of something the cache holds is a
+ * cache read. Otherwise the parent document is fetched and the fragment is re-read from the cache;
+ * that request is the client's own §5.6 entry for `(parent hash, variables)`, so a
+ * `prefetchFragment` that races an identical in-flight read (a second prefetch, a component's
+ * `useQuery`, the route's loader) joins it instead of issuing a second wire request. A failed parent
+ * request still resolves when the fragment read produced data, so a partially warm fragment is
+ * usable; it rethrows only when the read has nothing.
+ */
+export async function prefetchFragment<F extends Artifact<'fragment'>, P extends Artifact<'query'>>(
+  client: Client,
+  fragment: F,
+  reference: FragmentReference | null | undefined,
+  options: PrefetchFragmentOptions<P>,
+): Promise<QueryResult<ArtifactData<F>>> {
+  const document = asFragmentArtifact(fragment);
+  const cached = readFragment(client, document, reference);
+  // A reference that is not a `{ parent, variables }` payload addresses no record, so there is
+  // nothing a parent request could warm; the read above is the whole answer (`readFragment`
+  // already warned about a malformed payload).
+  if (!isFragmentRef(reference) || isWarm(cached)) {
+    return cached;
+  }
+  try {
+    await client.query<ArtifactData<P>>(
+      asQueryArtifact(options.parent),
+      requestOptions(asVariables(options.variables), options.policy, options.signal),
+    );
+  } catch (error) {
+    const partial = readFragment(client, document, reference);
+    if (partial.data === null) {
+      throw error;
+    }
+    return partial;
+  }
+  return readFragment(client, document, reference);
+}
+
+/** `true` when a fragment read is complete and fresh, so no request could improve it. */
+function isWarm(result: QueryResult): boolean {
+  return result.data !== null && !result.partial && !result.stale;
+}
+
+/** The masked fragment read `prefetchFragment` resolves with. */
+function readFragment<F extends Artifact<'fragment'>>(
+  client: Client,
+  document: Artifact<'fragment', ArtifactData<F>, unknown, ArtifactKey<F>>,
+  reference: FragmentReference | null | undefined,
+): QueryResult<ArtifactData<F>> {
+  return client.readFragment<ArtifactData<F>, ArtifactKey<F>>(document, reference);
 }
 
 /** The variable option of this artifact as a plain `Variables` record. */
@@ -288,4 +409,12 @@ function asQueryArtifact<A extends Artifact<'query'>>(
 ): Artifact<'query', ArtifactData<A>> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom `__data` carrier is what makes the result type unnameable without this
   return artifact as Artifact<'query', ArtifactData<A>>;
+}
+
+/** The fragment as the reference-parameterised type `client.readFragment` takes. */
+function asFragmentArtifact<F extends Artifact<'fragment'>>(
+  artifact: F,
+): Artifact<'fragment', ArtifactData<F>, unknown, ArtifactKey<F>> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom `__data`/`__key` carriers are what make the result and reference types unnameable without this
+  return artifact as Artifact<'fragment', ArtifactData<F>, unknown, ArtifactKey<F>>;
 }

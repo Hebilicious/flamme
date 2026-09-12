@@ -1,12 +1,45 @@
 # Getting started
 
-This page takes you from an empty Vue project to a first compiled query. Every step is runnable.
+This page takes an empty Vue project to a first compiled query, then explains what the compiler
+wrote and why it matters. Every command is runnable.
+
+## The mental model: a compile step between you and the network
+
+Flamme has two halves and a build step holding them together. The compiler turns your documents into
+typed artifacts; the runtime turns those artifacts into cache reads and requests. Your components
+never see a query string.
+
+::: diagram The compile pipeline
+  source                          compiler (Node)                        runtime (browser)
+  --------------------------      ---------------------------------      ----------------------
+  Info.gql / graphql() / <gql>    extract    -> Document                 createFlamme({ fetch })
+  Sprite.vue (fragment)           validate   -> diagnostics              useQuery(Info, vars)
+  flamme.config.ts (schema)       IR         -> selection + operations    useFragment(key, doc)
+                                  emit       -> .flamme/**                useMutation(doc)
+                                       |                                        |
+                                       v                                        v
+                                  artifacts/Info.ts  ----------------\      normalized cache
+                                  index.ts (barrel + graphql())      \-->  records by Type:key
+                                  schema.graphql, manifest.json           subscriptions per read
+                                  tsconfig.json (paths for $flamme)
+
+  You write the left column. The build writes the middle. The app imports the middle
+  through the `$flamme` alias and never imports the left.
+:::
+
+Two consequences fall out of that picture and explain most of the rest of the documentation:
+
+- **A document is data, not a runtime string.** It is a TypeScript module with a selection tree, a
+  hash, an input type and a result type. Nothing parses GraphQL in the browser.
+- **A fragment is a dependency of the operations that spread it.** The compiler inlines the
+  selection into the parent artifact, which is why a child component can fetch nothing and still
+  render.
 
 ## 1. Install
 
 Inside this monorepo, add the packages to your app with workspace protocol dependencies:
 
-```sh
+```bash
 pnpm --filter ./apps/pokedex add @flamme/vue @flamme/runtime
 pnpm --filter ./apps/pokedex add -D @flamme/vite @flamme/cli @flamme/core
 ```
@@ -14,16 +47,17 @@ pnpm --filter ./apps/pokedex add -D @flamme/vite @flamme/cli @flamme/core
 For a compiler-only setup (`npx flamme generate` in CI, no Vite integration) you need only
 `@flamme/cli` and `@flamme/vue`; the CLI pulls in `@flamme/core`.
 
-All packages are currently `"private": true` at version `0.0.0`, so `pnpm add @flamme/vue` from a
-registry does not resolve on this branch. Use the workspace form above, or `link:`/`file:` dependencies.
+::: warning These packages are not published yet
+Every package is `"private": true` at version `0.0.0`, so `pnpm add @flamme/vue` from a registry
+does not resolve on this branch. Use the workspace form above, or `link:`/`file:` dependencies.
+:::
 
-## 2. Write `flamme.config.ts`
+## 2. Point the compiler at a schema
 
-The config file is a TypeScript module with a default export. `defineConfig` is an identity helper that
-gives you completion and full type checking. It is the only thing you need to import from
-`@flamme/core`.
+The config file is a TypeScript module with a default export. `defineConfig` is an identity helper
+that gives you completion and full type checking.
 
-```ts
+```ts:flamme.config.ts
 import { defineConfig } from '@flamme/core';
 
 export default defineConfig({
@@ -32,8 +66,8 @@ export default defineConfig({
 });
 ```
 
-The file is imported directly by the compiler. Node 22.18 and newer strip the types, so no build step is
-needed. `flamme.config.ts` and `graphql.config.ts` are searched in that order; pass `--config <path>`
+The file is imported directly by the compiler. Node 22.18 and newer strip the types, so no build step
+is needed. `flamme.config.ts` and `graphql.config.ts` are searched in that order; pass `--config <path>`
 to the CLI or `configFile` to the Vite plugin to override.
 
 ### Every option
@@ -85,7 +119,7 @@ to the CLI or `configFile` to the Vite plugin to override.
 
 ## 3. Wire the Vite plugin
 
-```ts
+```ts:vite.config.ts
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
 import { flamme } from '@flamme/vite';
@@ -123,7 +157,7 @@ two exact strings count. The plugin then loads the artifact index from `.flamme/
 ### Vite behavior summary
 
 - The `config` hook injects the `$flamme` alias, writes `.flamme/tsconfig.json`, and adds
-  `**/.flamme/**` and `**/*.houdini_tmp` to `server.watch.ignored`, keeping any ignores you set.
+  `**/.flamme/**` and `**/*.flamme_tmp` to `server.watch.ignored`, keeping any ignores you set.
 - The `configResolved` hook loads the config, chooses the SFC analyzer, logs
   `flamme: SFC analyzer: <name> (<reason>)` at info level, and checks plugin order.
 - In a dev server (`serve`), codegen runs in `configureServer`, then the HMR runner is wired.
@@ -137,13 +171,13 @@ two exact strings count. The plugin then loads the artifact index from `.flamme/
 With the Vite plugin, codegen runs on `vite dev` and `vite build`; you do not need a separate step in
 normal development. To generate on its own:
 
-```sh
+```bash
 npx flamme generate
 ```
 
 From the workspace you can also run the CLI through its project task, or directly:
 
-```sh
+```bash
 moon run pokedex:typecheck
 pnpm --filter @flamme/cli exec flamme generate
 ```
@@ -164,7 +198,8 @@ flamme init     [--dry-run]
 
 Exit codes: `0` success, `1` compile errors, `2` config or usage error, `3` schema load failure,
 `4` internal error. Diagnostics are printed as `file:line:col  FLMxxxx  message` (two spaces between
-fields). `check` writes diagnostics to stdout; `generate` writes them to stderr.
+fields). `check` writes diagnostics to stdout; `generate` writes them to stderr. The
+[agents and CI page](agents-and-ci.md) has the scriptable surface.
 
 ## 5. The generated tree
 
@@ -186,24 +221,109 @@ Everything lands in `.flamme/` (`runtimeDir`). With documents `Info`, `SpriteInf
 Writes are atomic (temp file then rename), unchanged files are skipped, and a failed run rolls back every
 file it wrote. Artifacts under `artifacts/` that no longer correspond to a document are deleted.
 
-### Passing credentials to the runtime
+::: tip Commit nothing from `.flamme/`
+The directory is derived output. `flamme init` adds `.flamme/` to your `.gitignore`; regenerate it
+in CI with `flamme check` (which writes nothing) and in the build with the Vite plugin.
+:::
 
-Pass the generated `cacheKeys` and `defaultKeys` to your client so the runtime computes record ids the
-same way the compiler did:
+## 6. Read data in a component
 
-```ts
-import { createClient } from '@flamme/runtime';
-import { cacheKeys, defaultKeys } from '$flamme/runtime';
+`src/graphql/Species.gql`:
+
+```graphql:src/graphql/Species.gql
+query Species($id: Int!) {
+  species(id: $id) {
+    id
+    name
+  }
+}
+```
+
+`src/App.vue`:
+
+```vue:src/App.vue
+<script setup lang="ts">
+import { useQuery } from '@flamme/vue';
+import { Species } from '$flamme';
+
+const props = defineProps<{ id: number }>();
+
+const { data, fetching, errors } = useQuery(Species, () => ({ id: props.id }));
+</script>
+
+<template>
+  <p v-if="fetching">Loading</p>
+  <p v-else-if="errors">{{ errors[0]?.message }}</p>
+  <p v-else-if="data">{{ data.species?.name }}</p>
+</template>
+```
+
+`useQuery` watches the variables getter, so changing `id` re-points the handle rather than
+re-fetching through a new copy of the component. Its refs are `data`, `errors`, `fetching`,
+`partial`, `stale`, `source`, `variables`, and the pagination surface when the document is
+paginated.
+
+The same document can live in a `graphql()` template in a normal `.ts` file:
+
+```ts:src/documents/species.ts
+import { graphql } from '$flamme';
+
+export const SpeciesDoc = graphql(`
+  query Species($id: Int!) {
+    species(id: $id) {
+      id
+      name
+    }
+  }
+`);
+```
+
+The tag is only recognised when `graphql` resolves to an import from `$flamme`. A `graphql` tag
+bound to anything else is ignored with a warning (`FLM1011`). A `<gql>` block also works, but typed access
+requires importing the document name explicitly, otherwise you get `FLM1018` (warning). See
+[limitations.md](limitations.md).
+
+## 7. Install the client
+
+`src/main.ts`:
+
+```ts:src/main.ts
+import { createApp } from 'vue';
 import { createFetchTransport } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
+import App from './App.vue';
 
-export const client = createClient({
+const flamme = createFlamme({
   fetch: createFetchTransport({ url: '/graphql' }),
   keys: cacheKeys,
   defaultKeys,
 });
+
+createApp(App).use(flamme.plugin).mount('#app');
 ```
 
-## 6. The `$flamme` alias
+`createFlamme` accepts either `{ client }` (an existing client it takes ownership of) or a client
+factory plus config. It creates the client inside a detached `effectScope`, marks it raw so no
+`reactive()` wrapper can deep-proxy the cache, provides it under `FLAMME_KEY` and as `$flamme`, and
+disposes client and scope together on app unmount.
+
+::: warning Pass the generated `cacheKeys`
+`createAppClient()`-style wiring in the Pokedex passes `keys: cacheKeys` and `defaultKeys` from
+`$flamme/runtime`. Without them the runtime computes record ids with the default `id` key, the
+compiler's per-type key configuration is not honoured, and two records can collide or miss. The
+generated module exists so the config is never duplicated by hand.
+:::
+
+Then run the dev server:
+
+```bash
+pnpm --filter ./apps/pokedex dev
+# or, from the app directory
+vite dev
+```
+
+## 8. The `$flamme` alias
 
 The Vite plugin injects two aliases into `resolve.alias`:
 
@@ -225,7 +345,7 @@ import type { Info$result, SpriteInfo$key } from '$flamme';
 
 Artifact modules are also reachable individually as `$flamme/artifacts/Info`.
 
-## 7. The generated `tsconfig.json` and `vue-tsc`
+## 9. Type checking and the generated `tsconfig.json`
 
 `.flamme/tsconfig.json` is written with `baseUrl: "."`, `rootDirs: ["..", "."]`, the two
 `$flamme` paths, and `include` entries for the generated files plus `../src/**/*.ts`,
@@ -234,7 +354,7 @@ as the repository base config, and a trailing newline.
 
 `flamme init` adds one line to your project `tsconfig.json`:
 
-```json
+```json:tsconfig.json
 {
   "extends": "./.flamme/tsconfig.json"
 }
@@ -249,95 +369,18 @@ are the authorities. Run `vue-tsc -p tsconfig.json` after codegen; the generated
 If you do not extend the generated config, `vue-tsc` will not see the artifacts and `$flamme`
 imports will fail to resolve.
 
-## 8. A first query in a `.vue` component
+::: note Why there is no editor plugin
+`vue-tsc` ignores `compilerOptions.plugins`, so an editor-only language service would be invisible
+to CI: the same document could pass in the editor and fail the build. The generated artifacts plus
+`vue-tsc` are the single source of truth instead. See [limitations.md](limitations.md) for the LSP
+decision.
+:::
 
-`src/graphql/Species.gql`:
+## Where to go next
 
-```graphql
-query Species($id: Int!) {
-  species(id: $id) {
-    id
-    name
-  }
-}
-```
-
-`src/App.vue`:
-
-```vue
-<script setup lang="ts">
-import { useQuery } from '@flamme/vue';
-import { Species } from '$flamme';
-
-const props = defineProps<{ id: number }>();
-
-const { data, fetching, errors } = useQuery(Species, () => ({ id: props.id }));
-</script>
-
-<template>
-  <p v-if="fetching">Loading</p>
-  <p v-else-if="errors">{{ errors[0]?.message }}</p>
-  <p v-else-if="data">{{ data.species?.name }}</p>
-</template>
-```
-
-The same document can live in a `graphql()` template in a normal `.ts` file:
-
-```ts
-import { graphql } from '$flamme';
-
-export const SpeciesDoc = graphql(`
-  query Species($id: Int!) {
-    species(id: $id) {
-      id
-      name
-    }
-  }
-`);
-```
-
-The tag is only recognised when `graphql` resolves to an import from `$flamme`. A `graphql` tag
-bound to anything else is ignored with a warning (`FLM1011`). A `<gql>` block also works, but typed access
-requires importing the document name explicitly, otherwise you get `FLM1018` (warning). See
-[limitations.md](limitations.md).
-
-## 9. Install the client
-
-`src/main.ts`:
-
-```ts
-import { createApp } from 'vue';
-import { createFetchTransport } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
-import { cacheKeys, defaultKeys } from '$flamme/runtime';
-import App from './App.vue';
-
-const flamme = createFlamme({
-  fetch: createFetchTransport({ url: '/graphql' }),
-  keys: cacheKeys,
-  defaultKeys,
-});
-
-createApp(App).use(flamme.plugin).mount('#app');
-```
-
-`createFlamme` accepts either `{ client }` (an existing client it takes ownership of) or a client
-factory plus config. It creates the client inside a detached `effectScope`, marks it raw so no
-`reactive()` wrapper can deep-proxy the cache, provides it under `FLAMME_KEY` and as `$flamme`, and
-disposes client and scope together on app unmount.
-
-Then run the dev server:
-
-```sh
-pnpm --filter ./apps/pokedex dev
-# or, from the app directory
-vite dev
-```
-
-## Next steps
-
-- [fragments.md](fragments.md) for colocated fragments and masking.
-- [directives.md](directives.md) for `@loading`, `@paginate` and `@list`.
+- [fragments.md](fragments.md) for the concept the rest of the library is built on.
+- [tutorial-pokedex.md](tutorial-pokedex.md) for the same setup inside a worked application.
+- [route-loading-and-fragments.md](route-loading-and-fragments.md) to make navigation issue the
+  request.
 - [cache.md](cache.md) for record keys, layers and the four result flags.
 - [errors.md](errors.md) for the diagnostic table and CLI exit codes.
-- [ssr.md](ssr.md) for a per-request client.

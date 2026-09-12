@@ -26,8 +26,21 @@ export interface DocumentMap {
   "mutation ToggleFavorite($id: Int!) {\n\ttoggleFavorite(id: $id) {\n\t\tspecies {\n\t\t\tid\n\t\t\tfavorite\n\t\t\t...FavoriteSpecies_toggle\n\t\t}\n\t}\n}\n": typeof import('./artifacts/ToggleFavorite').default
 }
 
+/**
+ * The `graphql()` fallback: the template text is not a key in `DocumentMap`.
+ *
+ * This type exists to be *named* in the error. A stale template (the document
+ * was edited without running `flamme generate`) is the cause, so the fallback
+ * type says so; a `never` fallback instead type-checked silently at the call
+ * site and produced a misleading downstream error ("Property … does not exist
+ * on type 'never'").
+ */
+export interface FLM_DocumentNotInGeneratedMap {
+  readonly ' $documentNotInGeneratedMap': 'run `flamme generate`: this document text is not in DocumentMap'
+}
+
 export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]
-export function graphql(source: string): never
+export function graphql(source: string): FLM_DocumentNotInGeneratedMap
 export function graphql(source: string): never {
   throw new Error(`graphql() must be compiled away: ${source.slice(0, 40)}`)
 }

@@ -85,7 +85,7 @@ function userIgnored(userConfig: UserConfigLike): string[] {
 
 /** The ignore globs Vite's watcher gets, merged with the user's. */
 function ignoredGlobs(userConfig: UserConfigLike): string[] {
-  return [...new Set(['**/.flamme/**', '**/*.houdini_tmp', ...userIgnored(userConfig)])];
+  return [...new Set(['**/.flamme/**', '**/*.flamme_tmp', ...userIgnored(userConfig)])];
 }
 
 /** Writes `.flamme/tsconfig.json` when it is absent or stale (§10.2 `config`). */

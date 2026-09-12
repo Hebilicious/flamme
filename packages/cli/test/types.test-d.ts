@@ -8,10 +8,12 @@ import {
   type CheckArgs,
   type CliIo,
   type ExitCode,
+  type ExplainArgs,
   type GenerateArgs,
   type InitArgs,
   type ParseResult,
   type ParsedArgs,
+  type RefsArgs,
   type RunOptions,
 } from '../src/index.js';
 
@@ -40,13 +42,23 @@ test('parseArgs takes argv and returns a ParseResult union', () => {
 });
 
 test('parsed args are discriminated on command', () => {
-  expectTypeOf<ParsedArgs['command']>().toEqualTypeOf<'generate' | 'check' | 'init'>();
+  expectTypeOf<ParsedArgs['command']>().toEqualTypeOf<
+    'generate' | 'check' | 'explain' | 'refs' | 'init'
+  >();
   expectTypeOf<GenerateArgs['command']>().toEqualTypeOf<'generate'>();
   expectTypeOf<GenerateArgs['configFile']>().toEqualTypeOf<string | undefined>();
   expectTypeOf<GenerateArgs['watch']>().toEqualTypeOf<boolean>();
   expectTypeOf<GenerateArgs['force']>().toEqualTypeOf<boolean>();
   expectTypeOf<GenerateArgs['silent']>().toEqualTypeOf<boolean>();
+  expectTypeOf<GenerateArgs['persisted']>().toEqualTypeOf<boolean>();
   expectTypeOf<CheckArgs['command']>().toEqualTypeOf<'check'>();
+  expectTypeOf<CheckArgs['json']>().toEqualTypeOf<boolean>();
+  expectTypeOf<CheckArgs['persisted']>().toEqualTypeOf<boolean>();
+  expectTypeOf<ExplainArgs['command']>().toEqualTypeOf<'explain'>();
+  expectTypeOf<ExplainArgs['document']>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<ExplainArgs['fragment']>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<RefsArgs['command']>().toEqualTypeOf<'refs'>();
+  expectTypeOf<RefsArgs['fragment']>().toEqualTypeOf<string>();
   expectTypeOf<InitArgs['command']>().toEqualTypeOf<'init'>();
   expectTypeOf<InitArgs['dryRun']>().toEqualTypeOf<boolean>();
 });

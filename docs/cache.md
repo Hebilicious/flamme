@@ -1,5 +1,62 @@
 # The cache
 
+## The problem: who owns the data after it arrives
+
+A `fetch` in a component gives that component a copy of the response. The copy is not shared with
+anyone: a second component that needs the same species fetches it again, a mutation writes to the
+server and the copies elsewhere in the tree keep their old values, and a list and a detail view of
+the same record can disagree until the page reloads.
+
+Flamme's answer is that no component owns data. The cache does. Every response is written into a
+normalized store as records keyed by type and key field, every read is a projection over that store,
+and every component that read something subscribes to exactly the fields it read. A mutation writes
+into the same store, so the components that read those fields update without being told.
+
+The data flow is short enough to hold in your head:
+
+::: diagram The runtime data flow
+  SpeciesPanel.vue          useQuery(Info, vars)         DocumentStore            Cache
+  ----------------          --------------------         -------------            -----
+  setup()  ------------->   read through the store  --->  subscribe(key,      -->  read(selection,
+                            and register a cache         selection, vars)         parent, vars)
+                            subscription                       |                     |
+                                                               |                     |
+                                                               |  <---- notify ------+  a write marked
+                                                               |        (coalesced     these fields dirty
+                                                               |         per microtask)
+                                                               v
+                                                        re-read with the last
+                                                        snapshot as `previous`
+                                                               |
+                              shallowRef update  <-------------+
+                                     |
+  Sprite.vue  <----------------------+   `data.species` is a masked reference, so the
+  useFragment(key, doc)                   child re-reads through its own subscription
+                                     |
+                                     v
+                              no request: the write already landed in the cache
+
+  A request is only ever issued by a *miss*: the client checks the cache for the
+  document's selection first (policy permitting) and sends when nothing answers.
+:::
+
+Four properties of that picture do the real work:
+
+- **Writes are field-precise.** A subscription indexes the `(record, field)` pairs it reads at
+  registration, so a write notifies only the readers of the fields it touched.
+- **Notifications are coalesced.** One microtask flush per burst of writes; a read that comes back
+  identical keeps its identity and does not re-render.
+- **Records are shared.** `Species:1` is one record no matter how many documents select it, which is
+  why a mutation's payload can update a list that a different document owns.
+- **The cache is not reactive.** It is plain TypeScript. The Vue layer publishes frozen snapshots
+  through `shallowRef`, so nothing deep-proxies the store.
+
+The rest of this page is that machine in detail: how records are keyed, what a read returns, how
+policies decide between cache and network, how optimistic layers work, and what serialization puts
+on the wire.
+
+## The store
+
 `@flamme/runtime` ships a normalized cache. The `Cache` facade owns an `InMemoryStorage`, a
 `ListManager`, a `CacheSubscriptions` registry, a `StaleManager` and a `GarbageCollector`. `Client`
 creates one cache per client (one per app, or one per request on the server) unless you pass your own.
@@ -261,7 +318,7 @@ every flush. That is what makes an unchanged read identity-stable, which in turn
 `@list(name: "FavoriteSpecies")` registers a named ordered list. Membership is an ordered id array stored
 as a link array under the synthetic record `` `List:<name>` `` with the single field `ids`.
 
-```graphql
+```graphql:Favorites.gql
 query Favorites {
   favorites @list(name: "FavoriteSpecies") {
     id

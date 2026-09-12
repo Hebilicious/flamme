@@ -55,6 +55,10 @@ export default defineConfig({
     // The fixture API answers `Info` after a 500 ms artificial delay (the example's shimmers need
     // it), and the integration suite navigates several times per test.
     testTimeout: 20000,
+    // Same bound as the root config: `moon run :test` starts every project at once, and the app
+    // suite also spawns the fixture server, so unbounded workers oversubscribe the host and fail
+    // with worker-start timeouts that have nothing to do with the code under test.
+    maxWorkers: 2,
     projects: [
       project('pokedex-app', 'test/**/*.test.ts', 'jsdom'),
       project('pokedex-server', 'server/test/**/*.test.ts', 'node'),

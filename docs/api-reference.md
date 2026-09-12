@@ -1,500 +1,519 @@
 # API reference
 
-Every symbol re-exported by each package's `src/index.ts`, with the signature as written at its
-declaration site. Signatures are transcribed from the source; the last column names the declaring file.
-Line numbers are deliberately omitted because the tree is under active development.
+Every symbol re-exported by each package's `src/index.ts`, with the declaration as written
+at its declaration site. The tables are generated from the source by
+`node docs/site/api-rows.mjs`; `pnpm docs:site` fails when this page and the packages disagree,
+so a new export cannot land without a row and a removed one cannot leave a stale row.
 
 Notes:
 
 - `type` and `interface` entries are type-only. Under `verbatimModuleSyntax` import them with
   `import type { ... }`.
-- Entries marked "re-exported from" are owned by another package and re-exported unchanged.
+- A symbol whose owning package is another package is counted once, in that package's section.
+  The `@flamme/vue` and `@flamme/router` sections list the bindings they republish as "re-exported".
 - A symbol exported from a module but not re-exported by an `index.ts` is not public; the
   [limitations page](limitations.md) explains why deep imports are unsupported.
 
-Export counts: `@flamme/core` 140, `@flamme/runtime` 151, `@flamme/vue` 40,
-`@flamme/vite` 77, `@flamme/cli` 25, `@flamme/router` 3.
+Export counts: `@flamme/core` 153, `@flamme/runtime` 156, `@flamme/vue` 40, `@flamme/vite` 77, `@flamme/cli` 31, `@flamme/router` 18. Total 475.
 
 ## `@flamme/core`
 
-The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR and the generated
-tree. Node only.
+The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection and the generated tree. Node only.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `BUILT_IN_SCALARS` | const | `Readonly<Record<string, string>> = { String: 'string', ID: 'string', Int: 'number', Float: 'number', Boolean: 'boolean' }` | config.ts |
-| `CONFIG_FILE_NAMES` | const | `['flamme.config.ts', 'graphql.config.ts'] as const` | config.ts |
-| `DEFAULT_EXCLUDE` | const | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const` | config.ts |
-| `DEFAULT_INCLUDE` | const | `['src/**/*.{vue,ts,tsx,graphql,gql}'] as const` | config.ts |
-| `DEFAULT_RUNTIME_DIR` | const | `'.flamme'` | config.ts |
-| `ConfigError` | class | `class ConfigError extends Error; constructor(code: 'FLM2001' \| 'FLM2002' \| 'FLM2004', message: string); readonly code: 'FLM2001' \| 'FLM2002' \| 'FLM2004'` | diagnostics.ts (re-exported config.ts) |
-| `defineConfig` | fn | `defineConfig(config: FlammeConfig): FlammeConfig` | config.ts |
-| `findConfigFile` | fn | `findConfigFile(projectDir: string, configFile?: string): string \| undefined` | config.ts |
-| `loadConfig` | fn | `async loadConfig(projectDir: string, options: LoadConfigOptions = {}): Promise<ResolvedConfig>` | config.ts |
-| `resolveConfig` | fn | `resolveConfig(config: FlammeConfig, projectDir: string): ResolvedConfig` | config.ts |
-| `runtimeDirRelative` | fn | `runtimeDirRelative(config: ResolvedConfig): string` | config.ts |
-| `CompilerPlugin` | interface | `CompilerPlugin { name: string; config?(config: FlammeConfig): FlammeConfig \| undefined; schema?(schema: SchemaIndex, projectDir: string): void; afterExtract?(documents: readonly unknown[], projectDir: string): void; validate?(document: unknown, diagnostics: DiagnosticSink): void; beforeEmit?(context: EmitContext): void; afterEmit?(context: EmitContext): void; }` | config.ts |
-| `DiagnosticSink` | interface | `DiagnosticSink { report(diagnostic: Diagnostic): void; }` | config.ts |
-| `EmitContext` | interface | `EmitContext { config: ResolvedConfig; documents: readonly unknown[]; runtimeDir: string; written: readonly string[]; }` | config.ts |
-| `FlammeConfig` | interface | `FlammeConfig { schemaPath?: string; schema?: string \| Readonly<Record<string, unknown>>; url?: string; headers?: Readonly<Record<string, string>>; include?: readonly string[]; exclude?: readonly string[]; projectDir?: string; runtimeDir?: string; scalars?: Readonly<Record<string, ScalarConfig>>; types?: Readonly<Record<string, TypeConfig>>; defaultKeys?: readonly string[]; defaultCachePolicy?: CachePolicy; defaultPartial?: boolean; defaultPaginateMode?: 'SinglePage' \| 'Infinite'; defaultListPosition?: 'first' \| 'last'; defaultListTarget?: 'all' \| 'single'; defaultFragmentMasking?: 'enable' \| 'disable'; logLevel?: 'error' \| 'warn' \| 'info' \| 'debug'; plugins?: readonly CompilerPlugin[]; }` | config.ts |
-| `LoadConfigOptions` | interface | `LoadConfigOptions { configFile?: string; overrides?: FlammeConfig; fallback?: FlammeConfig; }` | config.ts |
-| `ResolvedConfig` | interface | `ResolvedConfig extends FlammeConfig { projectDir: string; runtimeDir: string; include: readonly string[]; exclude: readonly string[]; types: Readonly<Record<string, TypeConfig>>; defaultKeys: readonly string[]; defaultCachePolicy: CachePolicy; defaultPartial: boolean; defaultPaginateMode: 'SinglePage' \| 'Infinite'; defaultListPosition: 'first' \| 'last'; defaultListTarget: 'all' \| 'single'; defaultFragmentMasking: 'enable' \| 'disable'; scalars: Readonly<Record<string, ScalarConfig>>; logLevel: 'error' \| 'warn' \| 'info' \| 'debug'; plugins: readonly CompilerPlugin[]; }` | config.ts |
-| `ScalarConfig` | interface | `ScalarConfig { type: string; module?: string; default?: boolean; }` | config.ts |
-| `TypeConfig` | interface | `TypeConfig { keys?: readonly string[]; }` | config.ts |
-| `CompileError` | class | `class CompileError extends Error; constructor(diagnostics: readonly Diagnostic[]); readonly diagnostics: readonly Diagnostic[]` | diagnostics.ts |
-| `EmitError` | class | `class EmitError extends Error; constructor(message: string); readonly code = 'FLM2003' as const` | diagnostics.ts |
-| `SchemaError` | class | `class SchemaError extends Error; constructor(message: string); readonly code = 'FLM2002' as const` | diagnostics.ts |
-| `createDiagnostic` | fn | `createDiagnostic(input: { readonly code: \FLM${number}\; readonly severity: DiagnosticSeverity; readonly message: string; readonly location: SourceLocation; readonly related?: readonly RelatedInformation[]; readonly hint?: string }): Diagnostic` | diagnostics.ts |
-| `formatDiagnostic` | fn | `formatDiagnostic(diagnostic: Diagnostic): string` | diagnostics.ts |
-| `formatDiagnostics` | fn | `formatDiagnostics(diagnostics: readonly Diagnostic[]): string` | diagnostics.ts |
-| `hasErrors` | fn | `hasErrors(diagnostics: readonly Diagnostic[]): boolean` | diagnostics.ts |
-| `sortDiagnostics` | fn | `sortDiagnostics(diagnostics: readonly Diagnostic[]): readonly Diagnostic[]` | diagnostics.ts |
-| `Diagnostic` | interface | `Diagnostic { code: FLM${number}; severity: DiagnosticSeverity; message: string; location: SourceLocation; related?: readonly RelatedInformation[]; hint?: string; }` | diagnostics.ts |
-| `DiagnosticSeverity` | type | `type DiagnosticSeverity = 'error' \| 'warning' \| 'info'` | diagnostics.ts |
-| `RelatedInformation` | interface | `RelatedInformation { message: string; location: SourceLocation; }` | diagnostics.ts |
-| `SourceLocation` | interface | `SourceLocation { file: string; line: number; column: number; length: number; }` | diagnostics.ts |
-| `buildSchemaIndex` | fn | `buildSchemaIndex(sdl: string, options: SchemaIndexOptions = {}, file = 'schema.graphql'): SchemaIndex` | schema.ts |
-| `hasDirectiveDefinition` | fn | `hasDirectiveDefinition(sdl: string, name: string): boolean` | schema.ts |
-| `isNullableType` | fn | `isNullableType(type: GraphQLType): boolean` | schema.ts |
-| `listDepth` | fn | `listDepth(type: GraphQLType): number` | schema.ts |
-| `loadSchema` | fn | `async loadSchema(source: SchemaSource, options: SchemaIndexOptions = {}): Promise<SchemaIndex>` | schema.ts |
-| `mergeDirectiveDefinitions` | fn | `mergeDirectiveDefinitions(sdl: string): string` | schema.ts |
-| `namedTypeOf` | fn | `namedTypeOf(type: GraphQLType): GraphQLNamedType` | schema.ts |
-| `typeRefString` | fn | `typeRefString(type: GraphQLType): string` | schema.ts |
-| `INTROSPECTION_QUERY` | const | `const INTROSPECTION_QUERY: string` | schema.ts |
-| `SCHEMA_DIRECTIVE_DEFINITIONS` | const | `readonly string[] (10 directive declarations and 3 enum declarations)` | schema.ts |
-| `SchemaIndex` | interface | `SchemaIndex { schema: GraphQLSchema; possibleTypes: Readonly<Record<string, readonly string[]>>; keyFields: Readonly<Record<string, readonly string[]>>; keyFieldsForType(type: string): readonly string[]; isEmbedded(type: string): boolean; enums: Readonly<Record<string, readonly string[]>>; inputTypes: Readonly<Record<string, Readonly<Record<string, string>>>>; hash: string; sdl: string; indexSdl: string; schemaKeyFields: Readonly<Record<string, readonly string[]>>; hasKeyDirective: boolean; diagnostics: readonly Diagnostic[]; namedType(name: string): GraphQLNamedType \| undefined; fieldType(type: string, field: string): GraphQLOutputType \| undefined; }` | schema.ts |
-| `SchemaIndexOptions` | interface | `SchemaIndexOptions { scalars?: Readonly<Record<string, ScalarConfig>>; types?: Readonly<Record<string, TypeConfig>>; defaultKeys?: readonly string[]; }` | schema.ts |
-| `SchemaSource` | interface | `SchemaSource { schemaPath?: string; schema?: string \| Readonly<Record<string, unknown>>; url?: string; headers?: Readonly<Record<string, string>>; projectDir: string; }` | schema.ts |
-| `extractProject` | fn | `async extractProject(config: ResolvedConfig, options: ExtractOptions = {}): Promise<ExtractResult>` | extract.ts |
-| `isIncluded` | fn | `isIncluded(config: ResolvedConfig, path: string): boolean` | extract.ts |
-| `scanCode` | fn | `scanCode(code: string, file: string, relativePath: string, offset: number, source: string, lang: 'js' \| 'jsx' \| 'ts' \| 'tsx'): ScanResult` | extract.ts |
-| `unescapeTemplate` | fn | `unescapeTemplate(raw: string): string` | extract.ts |
-| `walkAst` | fn | `walkAst(node: BabelNode, visit: (node: BabelNode) => void): void` | extract.ts |
-| `DocumentSurface` | type | `type DocumentSurface = 'file' \| 'tag' \| 'script' \| 'gql-block'` | extract.ts |
-| `ExtractOptions` | interface | `ExtractOptions { files?: readonly string[]; }` | extract.ts |
-| `ExtractResult` | interface | `ExtractResult { documents: readonly RawDocument[]; diagnostics: readonly Diagnostic[]; imports: readonly GqlImport[]; importedNames: readonly string[]; files: readonly DiscoveredFile[]; }` | extract.ts |
-| `GqlImport` | interface | `GqlImport { file: string; relativePath: string; specifier: string; resolved: string \| undefined; offset: number; source: string; }` | extract.ts |
-| `RawDocument` | interface | `RawDocument { name: string; kind: ArtifactKind; raw: string; file: string; relativePath: string; surface: DocumentSurface; offset: number; start: number; end: number; sourceOffsets: readonly number[]; blockIndex?: number; ast: DocumentNode; source: string; }` | extract.ts |
-| `ScanResult` | interface | `ScanResult { candidates: readonly Candidate[]; diagnostics: readonly Diagnostic[]; imports: readonly GqlImport[]; importedNames: readonly string[]; unbound: readonly number[]; }` | extract.ts |
-| `analyzeVueSfc` | fn | `analyzeVueSfc(source: string, filename: string): SfcAnalysis` | sfc.ts |
-| `createVueAnalyzer` | fn | `createVueAnalyzer(): SfcAnalyzer` | sfc.ts |
-| `deriveBlockName` | fn | `deriveBlockName(content: string, attrs: Readonly<Record<string, string \| true>>): { readonly name: string \| undefined; readonly ast: DocumentNode \| undefined; readonly error: string \| undefined }` | sfc.ts |
-| `SfcAnalysis` | interface | `SfcAnalysis { scripts: readonly SfcScriptBlock[]; customBlocks: readonly SfcCustomBlock[]; }` | sfc.ts |
-| `SfcAnalyzer` | interface | `SfcAnalyzer { name: SfcAnalyzerName; analyze(source: string, filename: string): SfcAnalysis; }` | sfc.ts |
-| `SfcAnalyzerName` | type | `type SfcAnalyzerName = 'vize' \| 'vue-compiler-sfc'` | sfc.ts |
-| `SfcCustomBlock` | interface | `SfcCustomBlock { type: string; content: string; offset: number; index: number; attrs: Readonly<Record<string, string \| true>>; name: string \| undefined; src?: string; }` | sfc.ts |
-| `SfcScriptBlock` | interface | `SfcScriptBlock { kind: 'setup' \| 'script'; content: string; offset: number; lang: 'js' \| 'jsx' \| 'ts' \| 'tsx'; attrs: Readonly<Record<string, string \| true>>; src?: string; }` | sfc.ts |
-| `RESERVED_DIRECTIVES` | const | `readonly string[] = ['required','plural','refetch','refetchable','arguments','with','optimisticKey','listID','parentID','includeListID','when','when_not','allLists','listTarget','endpoint','session','componentField','__runtimeScalar']` | validate.ts |
-| `SUPPORTED_DIRECTIVES` | const | `readonly string[] = ['loading','paginate','list','mask_enable','mask_disable','cache','dedupe','prepend','append']` | validate.ts |
-| `PASS_THROUGH_DIRECTIVES` | const | `readonly string[] = ['include', 'skip']` | validate.ts |
-| `compilerVersionMajor` | fn | `compilerVersionMajor(): string` | validate.ts |
-| `directiveArguments` | fn | `directiveArguments(directive: DirectiveNode): Record<string, GraphQLValue>` | validate.ts |
-| `directiveHasArgument` | fn | `directiveHasArgument(directive: DirectiveNode \| undefined, name: string): boolean` | validate.ts |
-| `directiveIntArgument` | fn | `directiveIntArgument(directive: DirectiveNode \| undefined, name: string): number \| undefined` | validate.ts |
-| `directiveStringArgument` | fn | `directiveStringArgument(directive: DirectiveNode \| undefined, name: string): string \| undefined` | validate.ts |
-| `documentWithFragments` | fn | `documentWithFragments(document: RawDocument, index: DocumentIndex): DocumentNode` | validate.ts |
-| `findDirective` | fn | `findDirective(node: ASTNode, name: string): DirectiveNode \| undefined` | validate.ts |
-| `findFragmentCycle` | fn | `findFragmentCycle(name: string, index: DocumentIndex): readonly string[] \| undefined` | validate.ts |
-| `indexProject` | fn | `indexProject(documents: readonly RawDocument[], schema: SchemaIndex, diagnostics: Diagnostic[]): DocumentIndex` | validate.ts |
-| `listElementType` | fn | `listElementType(type: GraphQLOutputType, schema: SchemaIndex): { readonly type: string; readonly connection: boolean }` | validate.ts |
-| `listFragmentAction` | fn | `listFragmentAction(name: string): { readonly list: string; readonly action: 'insert' \| 'remove' \| 'toggle' } \| undefined` | validate.ts |
-| `validateProject` | fn | `validateProject(options: ValidateOptions): readonly Diagnostic[]` | validate.ts |
-| `valueNodeToGraphQLValue` | fn | `valueNodeToGraphQLValue(node: ValueNode): GraphQLValue` | validate.ts |
-| `DocumentIndex` | interface | `DocumentIndex { operations: readonly RawDocument[]; fragments: ReadonlyMap<string, FragmentDefinition>; lists: Map<string, ListRegistration>; spreadGraph: ReadonlyMap<string, readonly string[]>; }` | validate.ts |
-| `FragmentDefinition` | interface | `FragmentDefinition { name: string; typeCondition: string; ast: FragmentDefinitionNode; document: RawDocument; }` | validate.ts |
-| `ListRegistration` | interface | `ListRegistration { name: string; type: string; connection: boolean; document: RawDocument; spec: ListSpec; offset: number; }` | validate.ts |
-| `ValidateOptions` | interface | `ValidateOptions { config: ResolvedConfig; schema: SchemaIndex; documents: readonly RawDocument[]; imports?: readonly GqlImport[]; importedNames?: readonly string[]; index?: DocumentIndex; }` | validate.ts |
-| `buildIr` | fn | `buildIr(document: RawDocument, index: DocumentIndex, schema: SchemaIndex, config: ResolvedConfig): IrDocument` | ir.ts |
-| `printRaw` | fn | `printRaw(document: RawDocument, definition: OperationDefinitionNode \| FragmentDefinitionNode, index: DocumentIndex, schema: SchemaIndex, paginated: readonly PaginatedField[]): string` | ir.ts |
-| `transitiveSpreads` | fn | `transitiveSpreads(definition: OperationDefinitionNode \| FragmentDefinitionNode, index: DocumentIndex): readonly string[]` | ir.ts |
-| `IrDocument` | interface | `IrDocument { name: string; kind: ArtifactKind; raw: string; hash: string; file: string; source: string; rootType: string; selection: SubscriptionSelection; input: InputObject; refetch?: RefetchSpec; pluginData: Readonly<Record<string, unknown>>; enableLoadingState?: 'local' \| 'global'; policy?: CachePolicy; partial?: boolean; paginated: readonly (readonly string[])[]; lists: readonly string[]; injectedKeys: ReadonlyMap<string, string>; fragmentTypes: ReadonlyMap<string, string>; fragmentSelections: ReadonlyMap<string, SubscriptionSelection>; ast: DocumentNode; document: RawDocument; }` | ir.ts |
-| `COMPILER_VERSION` | const | `'0.0.0'` | emit.ts |
-| `RUNTIME_VERSION` | const | `'0.0.0'` | emit.ts |
-| `emitAmbient` | fn | `emitAmbient(documents: readonly IrDocument[]): string` | emit.ts |
-| `emitArtifact` | fn | `emitArtifact(document: IrDocument, schema: SchemaIndex, config: ResolvedConfig): string` | emit.ts |
-| `emitEnums` | fn | `emitEnums(schema: SchemaIndex): string` | emit.ts |
-| `emitIndex` | fn | `emitIndex(documents: readonly IrDocument[]): string` | emit.ts |
-| `emitInputs` | fn | `emitInputs(schema: SchemaIndex): string` | emit.ts |
-| `emitManifest` | fn | `emitManifest(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig): string` | emit.ts |
-| `emitRuntimeIndex` | fn | `emitRuntimeIndex(schema: SchemaIndex, config: ResolvedConfig): string` | emit.ts |
-| `emitSchemaFile` | fn | `emitSchemaFile(schema: SchemaIndex): string` | emit.ts |
-| `emitTree` | fn | `emitTree(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig): ReadonlyMap<string, string>` | emit.ts |
-| `emitTsconfig` | fn | `emitTsconfig(): string` | emit.ts |
-| `compileProject` | fn | `async compileProject(config: ResolvedConfig, options: GenerateOptions = {}): Promise<CodegenResult>` | generate.ts |
-| `emitProject` | fn | `async emitProject(result: RunResult, options: GenerateOptions = {}): Promise<readonly string[]>` | generate.ts |
-| `generate` | fn | `async generate(projectDirOrConfig: string \| ResolvedConfig \| FlammeConfig, options: GenerateOptions = {}): Promise<CodegenResult>` | generate.ts |
-| `relativePath` | fn | `relativePath(config: ResolvedConfig, absolute: string): string` | generate.ts |
-| `CodegenResult` | interface | `CodegenResult { artifacts: readonly CompiledArtifact[]; diagnostics: readonly Diagnostic[]; written: readonly string[]; }` | generate.ts |
-| `CompiledArtifact` | interface | `CompiledArtifact { name: string; kind: IrDocument['kind']; hash: string; raw: string; file: string; source: string; artifactFile: string; paginated: readonly (readonly string[])[]; lists: readonly string[]; }` | generate.ts |
-| `GenerateOptions` | interface | `GenerateOptions { files?: readonly string[]; update?: boolean; check?: boolean; }` | generate.ts |
-| `artifactModulePath` | fn | `artifactModulePath(name: string): string` | naming.ts |
-| `base36` | fn | `base36(value: number, length: number): string` | naming.ts |
-| `canonicalJson` | fn | `canonicalJson(value: GraphQLValue \| Readonly<Record<string, GraphQLValue>>): string` | naming.ts |
-| `cloneFragmentName` | fn | `cloneFragmentName(name: string, args: Readonly<Record<string, GraphQLValue>>): string` | naming.ts |
-| `fnv1a32` | fn | `fnv1a32(input: string): number` | naming.ts |
-| `isIdentifier` | fn | `isIdentifier(name: string): boolean` | naming.ts |
-| `hashDocument` | fn | `hashDocument(raw: string): string` | hash.ts |
-| `buildLineIndex` | fn | `buildLineIndex(text: string): readonly number[]` | offsets.ts |
-| `columnAt` | fn | `columnAt(lineIndex: readonly number[], offset: number): number` | offsets.ts |
-| `lineAt` | fn | `lineAt(lineIndex: readonly number[], offset: number): number` | offsets.ts |
-| `locationAt` | fn | `locationAt(text: string, file: string, offset: number, length = 1): SourceLocation` | offsets.ts |
-| `nodeRange` | fn | `nodeRange(node: { readonly loc?: { readonly start: number; readonly end: number } \| undefined }, text: string): { readonly start: number; readonly end: number }` | offsets.ts |
-| `toPosix` | fn | `toPosix(path: string): string` | offsets.ts |
-| `expandBraces` | fn | `expandBraces(pattern: string): readonly string[]` | glob.ts |
-| `globToRegExp` | fn | `globToRegExp(pattern: string): RegExp` | glob.ts |
-| `matchesAny` | fn | `matchesAny(patterns: readonly string[], path: string): boolean` | glob.ts |
-| `matchesGlob` | fn | `matchesGlob(pattern: string, path: string): boolean` | glob.ts |
-| `walkFiles` | fn | `async walkFiles(root: string, include: readonly string[], exclude: readonly string[], diagnostics: Diagnostic[] = [], reportFile = 'flamme.config.ts'): Promise<readonly DiscoveredFile[]>` | glob.ts |
-| `DiscoveredFile` | interface | `DiscoveredFile { absolute: string; relative: string; }` | glob.ts |
-| `Artifact` | type/interface | `interface Artifact<K extends ArtifactKind = ArtifactKind, TData = unknown, TInput = unknown, TKey = unknown> { readonly name: string; readonly kind: K; readonly hash: string; readonly raw: string; readonly rootType: string; readonly selection: SubscriptionSelection; readonly input?: InputObject; readonly stripVariables: readonly string[]; readonly refetch?: RefetchSpec; readonly operations?: readonly ListOperation[]; readonly pluginData: Readonly<Record<string, unknown>>; readonly policy?: CachePolicy; readonly partial?: boolean; readonly enableLoadingState?: 'local' \| 'global'; readonly optimisticKeys?: boolean; readonly __data?: TData; readonly __input?: TInput; readonly __key?: TKey; }` | contract.ts → runtime/src/artifact.ts |
-| `ArtifactKind` | type | `type ArtifactKind = 'query' \| 'fragment' \| 'mutation' \| 'subscription'` | runtime/src/artifact.ts |
-| `CachePolicy` | type | `type CachePolicy = 'CacheOrNetwork' \| 'NetworkOnly' \| 'CacheAndNetwork' \| 'CacheOnly'` | runtime/src/artifact.ts |
-| `DirectiveSpec` | interface | `interface DirectiveSpec { readonly name: string; readonly arguments: Readonly<Record<string, GraphQLValue>>; }` | runtime/src/artifact.ts |
-| `FieldSpec` | interface | `interface FieldSpec { readonly type: string; readonly modifiers: string; readonly keyRaw: string; readonly selection?: SubscriptionSelection; readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>; readonly nullable?: boolean; readonly required?: boolean; readonly visible?: boolean; readonly abstract?: boolean; readonly abstractHasRequired?: boolean; readonly directives?: readonly DirectiveSpec[]; readonly loading?: LoadingSpec; readonly list?: ListSpec; readonly filters?: Readonly<Record<string, GraphQLValue>>; readonly pagination?: PaginationSpec; readonly updates?: readonly ('append' \| 'prepend')[]; readonly operations?: readonly ListOperation[]; readonly optimisticKey?: boolean; }` | runtime/src/artifact.ts |
-| `FragmentSpec` | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; }` | runtime/src/artifact.ts |
-| `GraphQLValue` | type | `type GraphQLValue = { readonly kind: 'Variable'; readonly name: string } \| { readonly kind: 'IntValue' \| 'FloatValue'; readonly value: string } \| { readonly kind: 'StringValue' \| 'EnumValue'; readonly value: string } \| { readonly kind: 'BooleanValue'; readonly value: boolean } \| { readonly kind: 'NullValue' } \| { readonly kind: 'ListValue'; readonly values: readonly GraphQLValue[] } \| { readonly kind: 'ObjectValue'; readonly fields: Readonly<Record<string, GraphQLValue>> }` | runtime/src/artifact.ts |
-| `InputObject` | interface | `interface InputObject { readonly fields: Readonly<Record<string, string>>; readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>; readonly defaults: Readonly<Record<string, unknown>>; readonly runtimeScalars: Readonly<Record<string, string>>; }` | runtime/src/artifact.ts |
-| `ListOperation` | interface | `interface ListOperation { readonly action: 'insert' \| 'remove' \| 'delete' \| 'toggle' \| 'modify' \| 'upsert'; readonly list: string; readonly position?: 'first' \| 'last'; readonly target?: 'all' \| 'single'; readonly path?: readonly string[]; }` | runtime/src/artifact.ts |
-| `ListSpec` | interface | `interface ListSpec { readonly name: string; readonly connection: boolean; readonly type: string; readonly includeListID?: boolean; }` | runtime/src/artifact.ts |
-| `LoadingSpec` | interface | `interface LoadingSpec { readonly kind: 'value' \| 'continue'; readonly list?: { readonly depth: number; readonly count: number }; }` | runtime/src/artifact.ts |
-| `PaginationSpec` | interface | `interface PaginationSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly pageSize: number; readonly embedded: boolean; readonly targetType: string; readonly paginated: boolean; readonly direction: 'forward' \| 'backward' \| 'both'; readonly supportsForward: boolean; readonly supportsBackward: boolean; readonly cursorType?: string; }` | runtime/src/artifact.ts |
-| `RefetchSpec` | interface | `interface RefetchSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly pageSize: number; readonly embedded: boolean; readonly targetType: string; readonly paginated: boolean; readonly direction: 'forward' \| 'backward' \| 'both'; }` | runtime/src/artifact.ts |
-| `SubscriptionSelection` | interface | `interface SubscriptionSelection { readonly fields?: Readonly<Record<string, FieldSpec>>; readonly fragments?: Readonly<Record<string, FragmentSpec>>; readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>; }` | runtime/src/artifact.ts |
-| `version` | const | `COMPILER_VERSION re-exported: export { COMPILER_VERSION as version } from './emit.js'` | emit.ts / index.ts |
+| `BUILT_IN_SCALARS` | const | `const BUILT_IN_SCALARS: Readonly<Record<string, string>> = { String: 'string', ID: 'string', Int: 'number', Float: 'number', Boolean: 'boolean', };` | src/config.ts |
+| `CONFIG_FILE_NAMES` | const | `const CONFIG_FILE_NAMES = ['flamme.config.ts', 'graphql.config.ts'] as const;` | src/config.ts |
+| `DEFAULT_EXCLUDE` | const | `const DEFAULT_EXCLUDE = ['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const;` | src/config.ts |
+| `DEFAULT_INCLUDE` | const | `const DEFAULT_INCLUDE = ['src/**/*.{vue,ts,tsx,graphql,gql}'] as const;` | src/config.ts |
+| `DEFAULT_RUNTIME_DIR` | const | `const DEFAULT_RUNTIME_DIR = '.flamme';` | src/config.ts |
+| `ConfigError` | class | `class ConfigError extends Error { readonly code: 'FLM2001' \| 'FLM2002' \| 'FLM2004'; constructor(code: 'FLM2001' \| 'FLM2002' \| 'FLM2004', message:…` | src/diagnostics.ts |
+| `defineConfig` | function | `function defineConfig(config: FlammeConfig)` | src/config.ts |
+| `findConfigFile` | function | `function findConfigFile(projectDir: string, configFile?: string)` | src/config.ts |
+| `loadConfig` | function | `async function loadConfig(projectDir: string, options: LoadConfigOptions = {})` | src/config.ts |
+| `resolveConfig` | function | `function resolveConfig(config: FlammeConfig, projectDir: string)` | src/config.ts |
+| `runtimeDirRelative` | function | `function runtimeDirRelative(config: ResolvedConfig)` | src/config.ts |
+| `CompilerPlugin` | interface | `interface CompilerPlugin { readonly name: string; config?(config: FlammeConfig): FlammeConfig \| undefined; schema?(schema: SchemaIndex, projectDir:…` | src/config.ts |
+| `DiagnosticSink` | interface | `interface DiagnosticSink { report(diagnostic: Diagnostic): void; }` | src/config.ts |
+| `EmitContext` | interface | `interface EmitContext { readonly config: ResolvedConfig; readonly documents: readonly unknown[]; readonly runtimeDir: string; readonly written:…` | src/config.ts |
+| `FlammeConfig` | interface | `interface FlammeConfig { readonly schemaPath?: string; readonly schema?: string \| Readonly<Record<string, unknown>>; readonly url?: string; readonly…` | src/config.ts |
+| `LoadConfigOptions` | interface | `interface LoadConfigOptions { readonly configFile?: string; readonly overrides?: FlammeConfig; readonly fallback?: FlammeConfig; }` | src/config.ts |
+| `ResolvedConfig` | interface | `interface ResolvedConfig extends FlammeConfig { readonly projectDir: string; readonly runtimeDir: string; readonly include: readonly string[];…` | src/config.ts |
+| `ScalarConfig` | interface | `interface ScalarConfig { readonly type: string; readonly module?: string; readonly default?: boolean; }` | src/config.ts |
+| `TypeConfig` | interface | `interface TypeConfig { readonly keys?: readonly string[]; }` | src/config.ts |
+| `CompileError` | class | `class CompileError extends Error { readonly diagnostics: readonly Diagnostic[]; constructor(diagnostics: readonly Diagnostic[]) { const sorted =…` | src/diagnostics.ts |
+| `EmitError` | class | `class EmitError extends Error { readonly code = 'FLM2003' as const; constructor(message: string) { super(message); this.name = 'EmitError'; } }` | src/diagnostics.ts |
+| `SchemaError` | class | `class SchemaError extends Error { readonly code = 'FLM2002' as const; constructor(message: string) { super(message); this.name = 'SchemaError'; } }` | src/diagnostics.ts |
+| `createDiagnostic` | function | `function createDiagnostic(input: { readonly code: `FLM${number}`; readonly severity: DiagnosticSeverity; readonly message: string; readonly location:…` | src/diagnostics.ts |
+| `formatDiagnostic` | function | `function formatDiagnostic(diagnostic: Diagnostic)` | src/diagnostics.ts |
+| `formatDiagnostics` | function | `function formatDiagnostics(diagnostics: readonly Diagnostic[])` | src/diagnostics.ts |
+| `hasErrors` | function | `function hasErrors(diagnostics: readonly Diagnostic[])` | src/diagnostics.ts |
+| `sortDiagnostics` | function | `function sortDiagnostics(diagnostics: readonly Diagnostic[])` | src/diagnostics.ts |
+| `Diagnostic` | interface | `interface Diagnostic { readonly code: `FLM${number}`; readonly severity: DiagnosticSeverity; readonly message: string; readonly location:…` | src/diagnostics.ts |
+| `DiagnosticSeverity` | type | `type DiagnosticSeverity = 'error' \| 'warning' \| 'info';` | src/diagnostics.ts |
+| `RelatedInformation` | interface | `interface RelatedInformation { readonly message: string; readonly location: SourceLocation; }` | src/diagnostics.ts |
+| `SourceLocation` | interface | `interface SourceLocation { readonly file: string; readonly line: number; readonly column: number; readonly length: number; }` | src/diagnostics.ts |
+| `buildSchemaIndex` | function | `function buildSchemaIndex(sdl: string, options: SchemaIndexOptions = {}, file = 'schema.graphql')` | src/schema.ts |
+| `hasDirectiveDefinition` | function | `function hasDirectiveDefinition(sdl: string, name: string)` | src/schema.ts |
+| `isNullableType` | function | `function isNullableType(type: GraphQLType)` | src/schema.ts |
+| `listDepth` | function | `function listDepth(type: GraphQLType)` | src/schema.ts |
+| `loadSchema` | function | `async function loadSchema(source: SchemaSource, options: SchemaIndexOptions = {})` | src/schema.ts |
+| `mergeDirectiveDefinitions` | function | `function mergeDirectiveDefinitions(sdl: string)` | src/schema.ts |
+| `namedTypeOf` | function | `function namedTypeOf(type: GraphQLType)` | src/schema.ts |
+| `typeRefString` | function | `function typeRefString(type: GraphQLType)` | src/schema.ts |
+| `INTROSPECTION_QUERY` | const | `const INTROSPECTION_QUERY = `query IntrospectionQuery { __schema { queryType { name } mutationType { name } subscriptionType { name } types {…` | src/schema.ts |
+| `SCHEMA_DIRECTIVE_DEFINITIONS` | const | `const SCHEMA_DIRECTIVE_DEFINITIONS: readonly string[] = [ 'directive @loading(count: Int, cascade: Boolean) on QUERY \| MUTATION \| SUBSCRIPTION \|…` | src/schema.ts |
+| `SchemaIndex` | interface | `interface SchemaIndex { readonly schema: GraphQLSchema; readonly possibleTypes: Readonly<Record<string, readonly string[]>>; readonly keyFields:…` | src/schema.ts |
+| `SchemaIndexOptions` | interface | `interface SchemaIndexOptions { readonly scalars?: Readonly<Record<string, ScalarConfig>>; readonly types?: Readonly<Record<string, TypeConfig>>;…` | src/schema.ts |
+| `SchemaSource` | interface | `interface SchemaSource { readonly schemaPath?: string; readonly schema?: string \| Readonly<Record<string, unknown>>; readonly url?: string; readonly…` | src/schema.ts |
+| `extractProject` | function | `async function extractProject(config: ResolvedConfig, options: ExtractOptions = {})` | src/extract.ts |
+| `isIncluded` | function | `function isIncluded(config: ResolvedConfig, path: string)` | src/extract.ts |
+| `scanCode` | function | `function scanCode(code: string, file: string, relativePath: string, offset: number, source: string, lang: 'js' \| 'jsx' \| 'ts' \| 'tsx')` | src/extract.ts |
+| `unescapeTemplate` | function | `function unescapeTemplate(raw: string)` | src/extract.ts |
+| `walkAst` | function | `function walkAst(node: AstNode, visit: (node: AstNode) => void)` | src/extract.ts |
+| `DocumentSurface` | type | `type DocumentSurface = 'file' \| 'tag' \| 'script' \| 'gql-block';` | src/extract.ts |
+| `ExtractOptions` | interface | `interface ExtractOptions { readonly files?: readonly string[]; }` | src/extract.ts |
+| `ExtractResult` | interface | `interface ExtractResult { readonly documents: readonly RawDocument[]; readonly diagnostics: readonly Diagnostic[]; readonly imports: readonly…` | src/extract.ts |
+| `GqlImport` | interface | `interface GqlImport { readonly file: string; readonly relativePath: string; readonly specifier: string; readonly resolved: string \| undefined;…` | src/extract.ts |
+| `RawDocument` | interface | `interface RawDocument { readonly name: string; readonly kind: ArtifactKind; readonly raw: string; readonly file: string; readonly relativePath:…` | src/extract.ts |
+| `ScanResult` | interface | `interface ScanResult { readonly candidates: readonly Candidate[]; readonly diagnostics: readonly Diagnostic[]; readonly imports: readonly…` | src/extract.ts |
+| `analyzeVueSfc` | function | `function analyzeVueSfc(source: string, filename: string)` | src/sfc.ts |
+| `createVueAnalyzer` | function | `function createVueAnalyzer()` | src/sfc.ts |
+| `deriveBlockName` | function | `function deriveBlockName(content: string, attrs: Readonly<Record<string, string \| true>>)` | src/sfc.ts |
+| `SfcAnalysis` | interface | `interface SfcAnalysis { readonly scripts: readonly SfcScriptBlock[]; readonly customBlocks: readonly SfcCustomBlock[]; }` | src/sfc.ts |
+| `SfcAnalyzer` | interface | `interface SfcAnalyzer { readonly name: SfcAnalyzerName; analyze(source: string, filename: string): SfcAnalysis; }` | src/sfc.ts |
+| `SfcAnalyzerName` | type | `type SfcAnalyzerName = 'vize' \| 'vue-compiler-sfc';` | src/sfc.ts |
+| `SfcCustomBlock` | interface | `interface SfcCustomBlock { readonly type: string; readonly content: string; readonly offset: number; readonly index: number; readonly attrs:…` | src/sfc.ts |
+| `SfcScriptBlock` | interface | `interface SfcScriptBlock { readonly kind: 'setup' \| 'script'; readonly content: string; readonly offset: number; readonly lang: 'js' \| 'jsx' \| 'ts' \|…` | src/sfc.ts |
+| `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'required', 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'optimisticKey', 'listID',…` | src/validate.ts |
+| `SUPPORTED_DIRECTIVES` | const | `const SUPPORTED_DIRECTIVES: readonly string[] = [ 'loading', 'paginate', 'list', 'mask_enable', 'mask_disable', 'cache', 'dedupe', 'prepend',…` | src/validate.ts |
+| `PASS_THROUGH_DIRECTIVES` | const | `const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];` | src/validate.ts |
+| `compilerVersionMajor` | function | `function compilerVersionMajor()` | src/validate.ts |
+| `directiveArguments` | function | `function directiveArguments(directive: DirectiveNode)` | src/validate.ts |
+| `directiveHasArgument` | function | `function directiveHasArgument(directive: DirectiveNode \| undefined, name: string)` | src/validate.ts |
+| `directiveIntArgument` | function | `function directiveIntArgument(directive: DirectiveNode \| undefined, name: string)` | src/validate.ts |
+| `directiveStringArgument` | function | `function directiveStringArgument(directive: DirectiveNode \| undefined, name: string)` | src/validate.ts |
+| `documentWithFragments` | function | `function documentWithFragments(document: RawDocument, index: DocumentIndex)` | src/validate.ts |
+| `findDirective` | function | `function findDirective(node: ASTNode, name: string)` | src/validate.ts |
+| `findFragmentCycle` | function | `function findFragmentCycle(name: string, index: DocumentIndex)` | src/validate.ts |
+| `indexProject` | function | `function indexProject(documents: readonly RawDocument[], schema: SchemaIndex, diagnostics: Diagnostic[])` | src/validate.ts |
+| `listElementType` | function | `function listElementType(type: GraphQLOutputType, schema: SchemaIndex)` | src/validate.ts |
+| `listFragmentAction` | function | `function listFragmentAction(name: string)` | src/validate.ts |
+| `validateProject` | function | `function validateProject(options: ValidateOptions)` | src/validate.ts |
+| `valueNodeToGraphQLValue` | function | `function valueNodeToGraphQLValue(node: ValueNode)` | src/validate.ts |
+| `DocumentIndex` | interface | `interface DocumentIndex { readonly operations: readonly RawDocument[]; readonly fragments: ReadonlyMap<string, FragmentDefinition>; readonly lists:…` | src/validate.ts |
+| `FragmentDefinition` | interface | `interface FragmentDefinition { readonly name: string; readonly typeCondition: string; readonly ast: FragmentDefinitionNode; readonly document:…` | src/validate.ts |
+| `ListRegistration` | interface | `interface ListRegistration { readonly name: string; readonly type: string; readonly connection: boolean; readonly document: RawDocument; readonly…` | src/validate.ts |
+| `ValidateOptions` | interface | `interface ValidateOptions { readonly config: ResolvedConfig; readonly schema: SchemaIndex; readonly documents: readonly RawDocument[]; readonly…` | src/validate.ts |
+| `buildIr` | function | `function buildIr(document: RawDocument, index: DocumentIndex, schema: SchemaIndex, config: ResolvedConfig)` | src/ir.ts |
+| `printRaw` | function | `function printRaw(document: RawDocument, definition: OperationDefinitionNode \| FragmentDefinitionNode, index: DocumentIndex, schema: SchemaIndex,…` | src/ir.ts |
+| `transitiveSpreads` | function | `function transitiveSpreads(definition: OperationDefinitionNode \| FragmentDefinitionNode, index: DocumentIndex)` | src/ir.ts |
+| `IrDocument` | interface | `interface IrDocument { readonly name: string; readonly kind: ArtifactKind; readonly raw: string; readonly hash: string; readonly file: string;…` | src/ir.ts |
+| `COMPILER_VERSION` | const | `const COMPILER_VERSION = '0.0.0';` | src/emit.ts |
+| `RUNTIME_VERSION` | const | `const RUNTIME_VERSION = '0.0.0';` | src/emit.ts |
+| `emitAmbient` | function | `function emitAmbient(documents: readonly IrDocument[])` | src/emit.ts |
+| `emitArtifact` | function | `function emitArtifact(document: IrDocument, schema: SchemaIndex, config: ResolvedConfig)` | src/emit.ts |
+| `emitEnums` | function | `function emitEnums(schema: SchemaIndex)` | src/emit.ts |
+| `emitIndex` | function | `function emitIndex(documents: readonly IrDocument[])` | src/emit.ts |
+| `emitInputs` | function | `function emitInputs(schema: SchemaIndex)` | src/emit.ts |
+| `emitManifest` | function | `function emitManifest(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig, persisted = false)` | src/emit.ts |
+| `emitRuntimeIndex` | function | `function emitRuntimeIndex(schema: SchemaIndex, config: ResolvedConfig)` | src/emit.ts |
+| `emitSchemaFile` | function | `function emitSchemaFile(schema: SchemaIndex)` | src/emit.ts |
+| `emitTree` | function | `function emitTree(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig, options: { readonly persisted?: boolean } = {})` | src/emit.ts |
+| `emitTsconfig` | function | `function emitTsconfig()` | src/emit.ts |
+| `compileDocuments` | function | `async function compileDocuments(config: ResolvedConfig)` | src/generate.ts |
+| `compileProject` | function | `async function compileProject(config: ResolvedConfig, options: GenerateOptions = {})` | src/generate.ts |
+| `emitProject` | function | `async function emitProject(result: RunResult, options: GenerateOptions = {})` | src/generate.ts |
+| `generate` | function | `async function generate(projectDirOrConfig: string \| ResolvedConfig \| FlammeConfig, options: GenerateOptions = {})` | src/generate.ts |
+| `relativePath` | function | `function relativePath(config: ResolvedConfig, absolute: string)` | src/generate.ts |
+| `CodegenResult` | interface | `interface CodegenResult { readonly artifacts: readonly CompiledArtifact[]; readonly diagnostics: readonly Diagnostic[]; readonly written: readonly…` | src/generate.ts |
+| `CompiledArtifact` | interface | `interface CompiledArtifact { readonly name: string; readonly kind: IrDocument['kind']; readonly hash: string; readonly raw: string; readonly file:…` | src/generate.ts |
+| `CompiledProject` | interface | `interface CompiledProject { readonly documents: readonly IrDocument[]; readonly diagnostics: readonly Diagnostic[]; readonly schema: SchemaIndex \|…` | src/generate.ts |
+| `GenerateOptions` | interface | `interface GenerateOptions { readonly files?: readonly string[]; readonly update?: boolean; readonly check?: boolean; readonly persisted?: boolean; }` | src/generate.ts |
+| `artifactTypeNames` | function | `function artifactTypeNames(name: string, kind: ArtifactKind)` | src/inspect.ts |
+| `explainDocument` | function | `function explainDocument(document: IrDocument, schema: SchemaIndex)` | src/inspect.ts |
+| `explainDocumentOf` | function | `async function explainDocumentOf(config: ResolvedConfig, name: string, options: { readonly fragment?: boolean } = {})` | src/inspect.ts |
+| `findFragmentReferences` | function | `function findFragmentReferences(fragment: string, documents: readonly IrDocument[])` | src/inspect.ts |
+| `findReferences` | function | `async function findReferences(config: ResolvedConfig, fragment: string)` | src/inspect.ts |
+| `DocumentExplanation` | interface | `interface DocumentExplanation { readonly name: string; readonly kind: ArtifactKind; readonly rootType: string; readonly hash: string; readonly…` | src/inspect.ts |
+| `ExplainKey` | interface | `interface ExplainKey { readonly path: readonly string[]; readonly type: string; readonly fields: readonly string[]; readonly injected: boolean; }` | src/inspect.ts |
+| `ExplainList` | interface | `interface ExplainList { readonly name: string; readonly type: string; readonly connection: boolean; }` | src/inspect.ts |
+| `ExplainResult` | interface | `interface ExplainResult { readonly explanation?: DocumentExplanation; readonly names: readonly string[]; readonly diagnostics: readonly Diagnostic[];…` | src/inspect.ts |
+| `ExplainSelection` | interface | `interface ExplainSelection { readonly key: string; readonly kind: 'field' \| 'fragment' \| 'inline'; readonly type: string; readonly modifiers: string;…` | src/inspect.ts |
+| `ExplainVariable` | interface | `interface ExplainVariable { readonly name: string; readonly type: string; readonly hasDefault: boolean; }` | src/inspect.ts |
+| `FragmentDefinitionSite` | interface | `interface FragmentDefinitionSite { readonly file: string; readonly line: number; readonly column: number; readonly onType: string; }` | src/inspect.ts |
+| `FragmentReferences` | interface | `interface FragmentReferences { readonly fragment: string; readonly definition?: FragmentDefinitionSite; readonly references: readonly…` | src/inspect.ts |
+| `FragmentSpreadSite` | interface | `interface FragmentSpreadSite { readonly document: string; readonly kind: ArtifactKind; readonly file: string; readonly line: number; readonly column:…` | src/inspect.ts |
+| `ReferencesResult` | interface | `interface ReferencesResult extends FragmentReferences { readonly diagnostics: readonly Diagnostic[]; }` | src/inspect.ts |
+| `artifactModulePath` | function | `function artifactModulePath(name: string)` | src/naming.ts |
+| `base36` | function | `function base36(value: number, length: number)` | src/naming.ts |
+| `canonicalJson` | function | `function canonicalJson(value: GraphQLValue \| Readonly<Record<string, GraphQLValue>>)` | src/naming.ts |
+| `cloneFragmentName` | function | `function cloneFragmentName(name: string, args: Readonly<Record<string, GraphQLValue>>)` | src/naming.ts |
+| `fnv1a32` | function | `function fnv1a32(input: string)` | src/naming.ts |
+| `isIdentifier` | function | `function isIdentifier(name: string)` | src/naming.ts |
+| `hashDocument` | function | `function hashDocument(raw: string)` | src/hash.ts |
+| `PERSISTED_ID_RULE` | const | `const PERSISTED_ID_RULE = 'sha256(raw)';` | src/persisted.ts |
+| `PERSISTED_MANIFEST_FILE` | const | `const PERSISTED_MANIFEST_FILE = 'persisted.json';` | src/persisted.ts |
+| `buildPersistedManifest` | function | `function buildPersistedManifest(documents: readonly IrDocument[], compiler: string)` | src/persisted.ts |
+| `emitPersistedManifest` | function | `function emitPersistedManifest(documents: readonly IrDocument[], compiler: string)` | src/persisted.ts |
+| `persistedIdDrift` | function | `function persistedIdDrift(documents: readonly IrDocument[], committed: string \| undefined)` | src/persisted.ts |
+| `persistedIdMap` | function | `function persistedIdMap(documents: readonly IrDocument[])` | src/persisted.ts |
+| `persistedIdOf` | function | `function persistedIdOf(document: IrDocument)` | src/persisted.ts |
+| `persistedManifestDiagnostic` | function | `function persistedManifestDiagnostic(documents: readonly IrDocument[], path: string, committed: string \| undefined)` | src/persisted.ts |
+| `PersistedManifest` | interface | `interface PersistedManifest { readonly format: 'flamme-persisted-query-manifest'; readonly version: 1; readonly idRule: typeof PERSISTED_ID_RULE;…` | src/persisted.ts |
+| `PersistedOperation` | interface | `interface PersistedOperation { readonly id: string; readonly name: string; readonly type: Exclude<ArtifactKind, 'fragment'>; readonly body: string; }` | src/persisted.ts |
+| `buildLineIndex` | function | `function buildLineIndex(text: string)` | src/offsets.ts |
+| `columnAt` | function | `function columnAt(lineIndex: readonly number[], offset: number)` | src/offsets.ts |
+| `lineAt` | function | `function lineAt(lineIndex: readonly number[], offset: number)` | src/offsets.ts |
+| `locationAt` | function | `function locationAt(text: string, file: string, offset: number, length = 1)` | src/offsets.ts |
+| `nodeRange` | function | `function nodeRange(node: { readonly loc?: { readonly start: number; readonly end: number } \| undefined }, text: string)` | src/offsets.ts |
+| `toPosix` | function | `function toPosix(path: string)` | src/offsets.ts |
+| `expandBraces` | function | `function expandBraces(pattern: string)` | src/glob.ts |
+| `globToRegExp` | function | `function globToRegExp(pattern: string)` | src/glob.ts |
+| `matchesAny` | function | `function matchesAny(patterns: readonly string[], path: string)` | src/glob.ts |
+| `matchesGlob` | function | `function matchesGlob(pattern: string, path: string)` | src/glob.ts |
+| `walkFiles` | function | `async function walkFiles(root: string, include: readonly string[], exclude: readonly string[], diagnostics: Diagnostic[] = [], reportFile =…` | src/glob.ts |
+| `DiscoveredFile` | interface | `interface DiscoveredFile { readonly absolute: string; readonly relative: string; }` | src/glob.ts |
+| `version` | const | `const COMPILER_VERSION = '0.0.0';` | src/emit.ts |
 
 ## `@flamme/runtime`
 
-The client, document store, plugin pipeline, normalized cache and the artifact/result types every other
-package compiles against. No workspace dependencies.
+The client, document store, plugin pipeline and normalized cache. Framework-agnostic and free of workspace dependencies.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `isLoaded` | fn | `export function isLoaded<T>(value: T): value is LoadedBranchOf<T>` | loading.ts |
-| `isPending` | fn | `export function isPending<T>(value: T): value is T & LoadingType` | loading.ts |
-| `LOADING_FRAME` | const | `unique symbol = Symbol.for('flamme.loadingFrame')` | loading.ts |
-| `markLoadingFrame` | fn | `markLoadingFrame<T extends object>(frame: T): T` | loading.ts |
-| `isLoadingFrame` | fn | `isLoadingFrame(value: unknown): value is Record<string, unknown>` | loading.ts |
-| `Pending` | class | `export class Pending { declare private readonly __brand: typeof brand; private constructor() {} static { pendingValue = new Pending(); Object.freeze(pendingValue); } }` | loading.ts |
-| `PendingValue` | const | `export const PendingValue: Pending = pendingValue;` | loading.ts |
-| `fragmentKey` | const | `export const fragmentKey = ' $fragments';` | mask.ts |
-| `isFragmentRef` | fn | `export function isFragmentRef(value: unknown): value is FragmentRef` | mask.ts |
-| `ClientDisposedError` | class | `class ClientDisposedError extends FlammeRuntimeError { readonly code = 'FLM4006'; constructor(message: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `FrozenSnapshotError` | class | `class FrozenSnapshotError extends FlammeRuntimeError { readonly code = 'FLM4008'; readonly recordId: RecordId; constructor(message: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `GraphQLHttpError` | class | `class GraphQLHttpError extends FlammeRuntimeError { readonly code = 'FLM3003'; readonly status: number; readonly body: string; constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `FlammeRuntimeError` | class | `abstract class FlammeRuntimeError extends Error { abstract readonly code: FLM${number}; declare readonly hint?: string; protected constructor(message: string, options: FlammeRuntimeErrorOptions) }` | errors.ts |
-| `HttpError` | class | `class HttpError extends FlammeRuntimeError { readonly code = 'FLM3002'; readonly status: number; readonly body: string; constructor(message: string, status: number, body: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `MaskedFieldReadError` | class | `class MaskedFieldReadError extends FlammeRuntimeError { readonly code = 'FLM4007'; readonly field: string; readonly recordId: RecordId; constructor(message: string, field: string, recordId: RecordId, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `MissingFragmentSpreadError` | class | `class MissingFragmentSpreadError extends FlammeRuntimeError { readonly code = 'FLM4002'; readonly fragment: string; readonly parent: RecordId; constructor(message: string, fragment: string, parent: RecordId, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `MissingRecordError` | class | `class MissingRecordError extends FlammeRuntimeError { readonly code = 'FLM4001'; readonly type: string; constructor(message: string, type: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `NetworkError` | class | `class NetworkError extends FlammeRuntimeError { readonly code = 'FLM3001'; declare readonly cause?: unknown; constructor(message: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `SnapshotVersionMismatchError` | class | `class SnapshotVersionMismatchError extends FlammeRuntimeError { readonly code = 'FLM4005'; readonly found: number; readonly expected = 1; constructor(message: string, found: number, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `SubscriptionTransportError` | class | `class SubscriptionTransportError extends FlammeRuntimeError { readonly code = 'FLM3004'; constructor(message: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `UnknownListError` | class | `class UnknownListError extends FlammeRuntimeError { readonly code = 'FLM4003'; readonly list: string; constructor(message: string, list: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `UnknownPaginationError` | class | `class UnknownPaginationError extends FlammeRuntimeError { readonly code = 'FLM4004'; readonly artifact: string; constructor(message: string, artifact: string, options: FlammeRuntimeErrorOptions = {}) }` | errors.ts |
-| `Artifact` | interface | `interface Artifact<K extends ArtifactKind = ArtifactKind, TData = unknown, TInput = unknown, TKey = unknown> { readonly name: string; readonly kind: K; readonly hash: string; readonly raw: string; readonly rootType: string; readonly selection: SubscriptionSelection; readonly input?: InputObject; readonly stripVariables: readonly string[]; readonly refetch?: RefetchSpec; readonly operations?: readonly ListOperation[]; readonly pluginData: Readonly<Record<string, unknown>>; readonly policy?: CachePolicy; readonly partial?: boolean; readonly enableLoadingState?: 'local' \| 'global'; readonly optimisticKeys?: boolean; readonly __data?: TData; readonly __input?: TInput; readonly __key?: TKey; }` | artifact.ts |
-| `ArtifactData` | type | `type ArtifactData<A> = A extends { readonly __data?: infer D } ? D : never` | artifact.ts |
-| `ArtifactInput` | type | `type ArtifactInput<A> = A extends { readonly __input?: infer I } ? I : never` | artifact.ts |
-| `ArtifactKey` | type | `type ArtifactKey<A> = A extends { readonly __key?: infer K } ? K : never` | artifact.ts |
-| `ArtifactKind` | type | `type ArtifactKind = 'query' \| 'fragment' \| 'mutation' \| 'subscription'` | artifact.ts |
-| `CachePolicy` | type | `type CachePolicy = 'CacheOrNetwork' \| 'NetworkOnly' \| 'CacheAndNetwork' \| 'CacheOnly'` | artifact.ts |
-| `DataSource` | type | `type DataSource = 'cache' \| 'network' \| 'partial' \| 'optimistic'` | artifact.ts |
-| `DirectiveSpec` | interface | `interface DirectiveSpec { readonly name: string; readonly arguments: Readonly<Record<string, GraphQLValue>>; }` | artifact.ts |
-| `FieldSpec` | interface | `interface FieldSpec { readonly type: string; readonly modifiers: string; readonly keyRaw: string; readonly selection?: SubscriptionSelection; readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>; readonly nullable?: boolean; readonly required?: boolean; readonly visible?: boolean; readonly abstract?: boolean; readonly abstractHasRequired?: boolean; readonly directives?: readonly DirectiveSpec[]; readonly loading?: LoadingSpec; readonly list?: ListSpec; readonly filters?: Readonly<Record<string, GraphQLValue>>; readonly pagination?: PaginationSpec; readonly updates?: readonly ('append' \| 'prepend')[]; readonly operations?: readonly ListOperation[]; readonly optimisticKey?: boolean; }` | artifact.ts |
-| `FragmentKey` | type | `type FragmentKey = string` | artifact.ts |
-| `FragmentMarker` | type | `type FragmentMarker = Readonly<Record<string, FragmentReference>>` | artifact.ts |
-| `FragmentRef` | type | `type FragmentRef = FragmentReference` | artifact.ts |
-| `FragmentReference` | interface | `interface FragmentReference { readonly parent: RecordId; readonly variables: Variables; }` | artifact.ts |
-| `FragmentSpec` | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; }` | artifact.ts |
-| `FrameKey` | interface | `interface FrameKey { readonly ' $loadingFrame'?: undefined; }` | artifact.ts |
-| `GraphQLValue` | type | `type GraphQLValue = { readonly kind: 'Variable'; readonly name: string } \| { readonly kind: 'IntValue' \| 'FloatValue'; readonly value: string } \| { readonly kind: 'StringValue' \| 'EnumValue'; readonly value: string } \| { readonly kind: 'BooleanValue'; readonly value: boolean } \| { readonly kind: 'NullValue' } \| { readonly kind: 'ListValue'; readonly values: readonly GraphQLValue[] } \| { readonly kind: 'ObjectValue'; readonly fields: Readonly<Record<string, GraphQLValue>> }` | artifact.ts |
-| `InputObject` | interface | `interface InputObject { readonly fields: Readonly<Record<string, string>>; readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>; readonly defaults: Readonly<Record<string, unknown>>; readonly runtimeScalars: Readonly<Record<string, string>>; }` | artifact.ts |
-| `ListOperation` | interface | `interface ListOperation { readonly action: 'insert' \| 'remove' \| 'delete' \| 'toggle' \| 'modify' \| 'upsert'; readonly list: string; readonly position?: 'first' \| 'last'; readonly target?: 'all' \| 'single'; readonly path?: readonly string[]; }` | artifact.ts |
-| `ListSpec` | interface | `interface ListSpec { readonly name: string; readonly connection: boolean; readonly type: string; readonly includeListID?: boolean; }` | artifact.ts |
-| `LoadingSpec` | interface | `interface LoadingSpec { readonly kind: 'value' \| 'continue'; readonly list?: { readonly depth: number; readonly count: number }; }` | artifact.ts |
-| `PaginationSpec` | interface | `interface PaginationSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly pageSize: number; readonly embedded: boolean; readonly targetType: string; readonly paginated: boolean; readonly direction: 'forward' \| 'backward' \| 'both'; readonly supportsForward: boolean; readonly supportsBackward: boolean; readonly cursorType?: string; }` | artifact.ts |
-| `RecordId` | type | `type RecordId = string` | artifact.ts |
-| `RefetchSpec` | interface | `interface RefetchSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly pageSize: number; readonly embedded: boolean; readonly targetType: string; readonly paginated: boolean; readonly direction: 'forward' \| 'backward' \| 'both'; }` | artifact.ts |
-| `SubscriptionSelection` | interface | `interface SubscriptionSelection { readonly fields?: Readonly<Record<string, FieldSpec>>; readonly fragments?: Readonly<Record<string, FragmentSpec>>; readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>; }` | artifact.ts |
-| `Variables` | type | `type Variables = Readonly<Record<string, unknown>>` | artifact.ts |
-| `LoadedBranchOf` | type | `type LoadedBranchOf<T> = Exclude<T, { readonly ' $loadingFrame': true }>` | loading.ts |
-| `LoadingType` | type | `type LoadingType = Pending` | loading.ts |
-| `Client` | class | `class Client { readonly cache: Cache; readonly config: ResolvedClientConfig; constructor(config: ClientConfig) }` | client.ts |
-| `clientRequests` | fn | `export function clientRequests(client: Client): RequestRegistry` | client.ts |
-| `createClient` | fn | `export function createClient(config: ClientConfig): Client` | client.ts |
-| `isClientDisposed` | fn | `export function isClientDisposed(client: Client): boolean` | client.ts |
-| `pluginsFor` | fn | `export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[]` | client.ts |
-| `ClientConfig` | interface | `interface ClientConfig { readonly fetch: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly ClientPlugin[]; readonly cachePolicy?: CachePolicy; readonly partial?: boolean; readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly enabled?: boolean; readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>; readonly throwOnError?: boolean; }` | client.ts |
-| `GraphQLResponseError` | interface | `interface GraphQLResponseError { readonly message: string; readonly path?: readonly (string \| number)[]; readonly locations?: readonly { readonly line: number; readonly column: number }[]; readonly extensions?: Readonly<Record<string, unknown>>; }` | client.ts |
-| `MutationOptions` | interface | `interface MutationOptions { readonly variables: Variables; readonly optimistic?: Readonly<Record<string, unknown>>; }` | client.ts |
-| `ObserveOptions` | interface | `interface ObserveOptions<TData> { readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables; readonly initialValue?: TData \| null; readonly fetching?: boolean; readonly policy?: CachePolicy; readonly reference?: FragmentReference; }` | client.ts |
-| `QueryOptions` | interface | `interface QueryOptions { readonly variables?: Variables; readonly policy?: CachePolicy; readonly setup?: boolean; readonly signal?: AbortSignal; readonly fetch?: TransportFn; readonly sendOptions?: { readonly silenceEcho?: boolean; readonly cacheParams?: { readonly disableSubscriptions?: boolean; readonly applyUpdates?: readonly ('append' \| 'prepend')[] }; readonly optimistic?: Readonly<Record<string, unknown>> }; }` | client.ts |
-| `ResolvedClientConfig` | interface | `interface ResolvedClientConfig extends ClientConfig { readonly cache: Cache; readonly plugins: readonly ClientPlugin[]; readonly cachePolicy: CachePolicy; readonly partial: boolean; readonly keys: Readonly<Record<string, readonly string[]>>; readonly defaultKeys: readonly string[]; readonly scalars: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly enabled: boolean; readonly lifecycle: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>; }` | client.ts |
-| `SubscribeFn` | type | `type SubscribeFn = (request: TransportRequest, handlers: { readonly next: (value: TransportResponse) => void; readonly error: (error: unknown) => void; readonly complete: () => void }) => () => void` | client.ts |
-| `SubscriptionHandlers` | interface | `interface SubscriptionHandlers<TData = unknown> { next(result: QueryResult<TData>): void; open?(): void; close?(): void; }` | client.ts |
-| `TransportFn` | type | `type TransportFn = (request: TransportRequest, signal: AbortSignal) => Promise<TransportResponse>` | client.ts |
-| `TransportRequest` | interface | `interface TransportRequest { readonly query: string; readonly operationName: string; readonly hash: string; readonly variables: Readonly<Record<string, unknown>>; readonly artifact: Artifact; }` | client.ts |
-| `TransportResponse` | interface | `interface TransportResponse { readonly data?: Readonly<Record<string, unknown>> \| null; readonly errors?: readonly GraphQLResponseError[] \| null; readonly extensions?: Readonly<Record<string, unknown>> \| null; }` | client.ts |
-| `cleanupPlugins` | fn | `export function cleanupPlugins<TData>(plugins: readonly ClientPlugin[], ctx: RequestContext<TData> \| null): void` | pipeline.ts |
-| `createRequestContext` | fn | `export function createRequestContext<TData>(init: RequestContextInit<TData>): RequestContext<TData>` | pipeline.ts |
-| `requestStateOf` | fn | `export function requestStateOf<TData>(ctx: RequestContext<TData>): RequestState<TData>` | pipeline.ts |
-| `runPipeline` | fn | `export async function runPipeline<TData>(plugins: readonly ClientPlugin[], ctx: RequestContext<TData>, options: { readonly setup?: boolean } = {}): Promise<void>` | pipeline.ts |
-| `REQUEST_STATE` | const | `export const REQUEST_STATE: unique symbol = Symbol.for('flamme.requestState');` | pipeline.ts |
-| `ClientPlugin` | interface | `interface ClientPlugin { readonly name: string; start?(ctx: RequestContext): void \| Promise<void>; beforeNetwork?(ctx: RequestContext): void \| Promise<void>; network?(ctx: RequestContext): void \| Promise<void>; afterNetwork?(ctx: RequestContext): void \| Promise<void>; end?(ctx: RequestContext): void \| Promise<void>; cleanup?(ctx: RequestContext): void; }` | pipeline.ts |
-| `PipelineStage` | type | `type PipelineStage = 'start' \| 'beforeNetwork' \| 'network' \| 'afterNetwork' \| 'end'` | pipeline.ts |
-| `RequestContext` | interface | `interface RequestContext<TData = unknown> { readonly client: Client; readonly cache: Cache; readonly artifact: Artifact<ArtifactKind, TData>; readonly variables: Variables; readonly policy: CachePolicy; readonly signal: AbortSignal; readonly requestId: number; readonly setup: boolean; readonly silenceEcho: boolean; readonly layer: CacheLayer \| null; readonly result: QueryResult<TData>; commit(patch: Partial<QueryResult<TData>>): void; fetchNetwork(): Promise<TransportResponse>; }` | pipeline.ts |
-| `RequestState` | interface | `interface RequestState<TData = unknown> { readonly requestVariables: Variables; readonly storeVariables: Variables; readonly pageRequest: boolean; readonly pageUpdates: readonly ('append' \| 'prepend')[]; readonly setup: boolean; readonly silenceEcho: boolean; readonly optimistic: Readonly<Record<string, unknown>> \| undefined; readonly fetcher: TransportFn \| undefined; readonly reference: FragmentReference \| null; layer: CacheLayer \| null; beforeData: TData \| null \| undefined; read: { readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean } \| null; response: TransportResponse \| null; shouldFetch: boolean; fetched: boolean; error: unknown; aborted: boolean; abortReason: unknown; closeSubscription: (() => void) \| null; readonly installSubscription: (dispose: () => void) => void; readonly commitBackground: (patch: Partial<QueryResult<TData>>) => void; readonly resend: (policy: CachePolicy) => void; readonly onSubscriptionOpen: (() => void) \| undefined; readonly onSubscriptionClose: (() => void) \| undefined; subscriptionClosed: boolean; }` | pipeline.ts |
-| `createQueryLifecycle` | fn | `export function createQueryLifecycle<TData>(options: QueryLifecycleOptions<TData>): QueryLifecycle<TData>` | lifecycle.ts |
-| `DefaultQueryLifecycle` | const + interface | `const DefaultQueryLifecycle: typeof DefaultLifecycle; interface DefaultQueryLifecycle<TData = unknown> extends QueryLifecycle<TData> {}` | lifecycle.ts / lifecycle.ts |
-| `isStoreLifecycle` | fn | `export function isStoreLifecycle<TData>(lifecycle: QueryLifecycle<TData>): lifecycle is StoreLifecycle<TData>` | lifecycle.ts |
-| `QueryLifecycle` | interface | `interface QueryLifecycle<TData = unknown> { readonly result: QueryResult<TData>; readonly snapshot: unknown; subscribe(listener: (result: QueryResult<TData>) => void): () => void; fetch(variables: Variables, options?: QueryOptions): Promise<QueryResult<TData>>; invalidate(): void; dispose(): void; }` | lifecycle.ts |
-| `QueryLifecycleOptions` | interface | `interface QueryLifecycleOptions<TData> { readonly client: Client; readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables; readonly initialValue?: TData \| null; readonly fetching?: boolean; readonly plugins: readonly ClientPlugin[]; readonly requests?: RequestRegistry; readonly reference?: FragmentReference; readonly onSubscriptionOpen?: () => void; readonly onSubscriptionClose?: () => void; }` | lifecycle.ts |
-| `RequestOutcome` | interface | `interface RequestOutcome<TData> { readonly result: QueryResult<TData>; readonly failure: unknown; readonly aborted: boolean; readonly abortReason: unknown; }` | lifecycle.ts |
-| `StoreLifecycle` | interface | `interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> { setResult(value: QueryResult<TData>): void; }` | lifecycle.ts |
-| `DocumentStore` | class | `class DocumentStore<TData = unknown> with constructor(options: DocumentStoreOptions<TData>); get state(): QueryResult<TData>; get snapshot(): unknown; subscribe(run: (value: QueryResult<TData>) => void): () => void; send(options: SendOptions = {}): Promise<QueryResult<TData>>; set(value: QueryResult<TData>): void; cleanup(): void; get subscriberCount(): number` | store.ts |
-| `DocumentStoreOptions` | interface | `interface DocumentStoreOptions<TData> { readonly client: Client; readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables; readonly initialValue?: TData \| null; readonly fetching?: boolean; readonly enabled?: boolean; readonly plugins: readonly ClientPlugin[]; readonly lifecycle?: QueryLifecycle<TData>; readonly policy?: CachePolicy; readonly reference?: FragmentReference; }` | store.ts |
-| `SendOptions` | interface | `interface SendOptions { readonly variables?: Variables; readonly policy?: CachePolicy; readonly setup?: boolean; readonly silenceEcho?: boolean; readonly cacheParams?: { readonly disableSubscriptions?: boolean; readonly applyUpdates?: readonly ('append' \| 'prepend')[] }; readonly optimistic?: Readonly<Record<string, unknown>>; }` | store.ts |
-| `QueryResult` | interface | `interface QueryResult<TData = unknown> { readonly data: TData \| null; readonly errors: readonly GraphQLResponseError[] \| null; readonly fetching: boolean; readonly partial: boolean; readonly stale: boolean; readonly source: DataSource \| null; readonly variables: Variables \| null; readonly extensions: Readonly<Record<string, unknown>> \| null; }` | result.ts |
-| `DisposalStack` | class | `class DisposalStack with push(dispose: () => void): void; dispose(): void; get size(): number` | disposal.ts |
-| `RequestRegistry` | class | `class RequestRegistry with create<TData>(key: string, requestId: number, controller: AbortController): InFlightRequest<TData>; get<TData>(key: string): InFlightRequest<TData> \| undefined; release(entry: InFlightRequest<unknown>): void; cancel(entry: InFlightRequest<unknown>): void; abortAll(): void; get size(): number` | requests.ts |
-| `dedupeConfigOf` | fn | `export function dedupeConfigOf(artifact: Artifact): DedupeConfig` | requests.ts |
-| `requestKey` | fn | `export function requestKey(artifact: Artifact, variables: Variables): string` | requests.ts |
-| `resolveCachePolicy` | fn | `export function resolveCachePolicy(explicit: CachePolicy \| undefined, artifact: Artifact, fallback: CachePolicy): CachePolicy` | requests.ts |
-| `stableStringify` | fn | `export function stableStringify(value: unknown): string` | requests.ts |
-| `DedupeConfig` | interface | `interface DedupeConfig { readonly cancelFirst: boolean; readonly match: 'variables' \| 'all'; }` | requests.ts |
-| `InFlightRequest` | interface | `interface InFlightRequest<TData> { readonly key: string; readonly controller: AbortController; readonly promise: Promise<QueryResult>; readonly requestId: number; refs: number; failure: unknown; result: QueryResult<TData> \| null; readonly resolve: (result: QueryResult) => void; }` | requests.ts |
-| `CACHE_MISS` | const | `export const CACHE_MISS: GraphQLResponseError = Object.freeze({ message: 'CacheMiss' });` | plugins/cache.ts |
-| `applyOperations` | fn | `export function applyOperations(cache: Cache, artifact: Artifact, data: unknown, variables: Variables, layer: CacheLayer): void` | plugins/mutation.ts |
-| `cachePlugin` | fn | `export function cachePlugin(): ClientPlugin` | plugins/cache.ts |
-| `defaultPlugins` | fn | `export function defaultPlugins(kind: ArtifactKind, options: DefaultPluginsOptions = {}): readonly ClientPlugin[]` | plugins/index.ts |
-| `fetchPlugin` | fn | `export function fetchPlugin(): ClientPlugin` | plugins/fetch.ts |
-| `fragmentPlugin` | fn | `export function fragmentPlugin(): ClientPlugin` | plugins/fragment.ts |
-| `isAbortError` | fn | `export function isAbortError(error: unknown, signal: AbortSignal): boolean` | plugins/fetch.ts |
-| `isCacheMiss` | fn | `export function isCacheMiss(error: GraphQLResponseError): boolean` | plugins/cache.ts |
-| `kindPlugin` | fn | `export function kindPlugin(kind: ArtifactKind): ClientPlugin` | plugins/index.ts |
-| `mutationPlugin` | fn | `export function mutationPlugin(): ClientPlugin` | plugins/mutation.ts |
-| `queryPlugin` | fn | `export function queryPlugin(): ClientPlugin` | plugins/query.ts |
-| `requiresNetwork` | fn | `export function requiresNetwork(policy: CachePolicy, read: DocumentRead<unknown> \| null): boolean` | plugins/cache.ts |
-| `subscriptionPlugin` | fn | `export function subscriptionPlugin(): ClientPlugin` | plugins/subscription.ts |
-| `throwOnError` | fn | `export function throwOnError(options: ThrowOnErrorOptions = {}): ClientPlugin` | plugins/throwOnError.ts |
-| `DefaultPluginsOptions` | interface | `interface DefaultPluginsOptions { readonly userPlugins?: readonly ClientPlugin[]; readonly throwOnError?: boolean; }` | plugins/index.ts |
-| `ThrowOnErrorOptions` | interface | `interface ThrowOnErrorOptions { readonly enabled?: boolean; }` | plugins/throwOnError.ts |
-| `createFetchTransport` | fn | `export function createFetchTransport(options: FetchTransportOptions): TransportFn` | network/transport.ts |
-| `FetchLike` | type | `type FetchLike = (input: string, init: RequestInit) => Promise<Response>` | network/transport.ts |
-| `FetchTransportOptions` | interface | `interface FetchTransportOptions { readonly url: string; readonly fetch?: FetchLike; readonly headers?: Readonly<Record<string, string>>; readonly credentials?: RequestCredentials; readonly body?: Readonly<Record<string, unknown>>; readonly bodyLimit?: number; }` | network/transport.ts |
-| `marshalInputs` | fn | `export function marshalInputs<TData>(artifact: Artifact<ArtifactKind, TData>, variables: Variables = {}): Variables` | variables.ts |
-| `devWarn` | fn | `export function devWarn(message: string, hint?: string): void` | dev.ts |
-| `isProduction` | fn | `export function isProduction(): boolean` | dev.ts |
-| `readDocument` | fn | `export function readDocument<TData>(cache: Cache, artifact: Artifact<ArtifactKind, TData>, variables: Variables, options: ReadDocumentOptions = {}): DocumentRead<TData>` | reader.ts |
-| `reportPartial` | fn | `export function reportPartial(partial: boolean, partialAllowed: boolean): boolean` | reader.ts |
-| `writeDocument` | fn | `export function writeDocument(cache: Cache, artifact: Artifact, data: unknown, variables: Variables, options: WriteDocumentOptions = {}): void` | reader.ts |
-| `ROOT_RECORD` | const | `export const ROOT_RECORD: RecordId = '_ROOT_';` | reader.ts |
-| `DocumentRead` | interface | `interface DocumentRead<TData> { readonly data: TData \| null; readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean; }` | reader.ts |
-| `ReadDocumentOptions` | interface | `interface ReadDocumentOptions { readonly parent?: RecordId; readonly loading?: boolean; readonly previous?: unknown; readonly layer?: CacheLayer; }` | reader.ts |
-| `WriteDocumentOptions` | interface | `interface WriteDocumentOptions { readonly parent?: RecordId; readonly layer?: CacheLayer; readonly applyUpdates?: readonly ('append' \| 'prepend')[]; }` | reader.ts |
-| `Cache` | class | `class Cache { readonly config: CacheConfig; readonly storage = new InMemoryStorage(); readonly lists: ListManager; readonly subscriptions: CacheSubscriptions; readonly stale: StaleManager; readonly gc: GarbageCollector; constructor(config: CacheConfig, clock: () => number = systemClock) }` | cache/index.ts |
-| `CacheSubscriptions` | class | `class CacheSubscriptions with constructor(options: CacheSubscriptionsOptions = {}); onListenerError: ((error: unknown, key: FragmentKey) => void) \| undefined; subscribe(spec: SubscriptionSpec): () => void; markDirty(keys: Iterable<FragmentKey>): void; flush(): void; clear(): void; get size(): number; get flushes(): number; keysForChanges(changes: Iterable<FieldRef>): FragmentKey[]; keysForRecords(records: Iterable<RecordId>): FragmentKey[]; pinnedRecords(): ReadonlySet<RecordId>` | cache/subscriptions.ts |
-| `GarbageCollector` | class | `class GarbageCollector with constructor(options: GarbageCollectorOptions = {}); touch(recordId: RecordId): void; get recordCount(): number; get maxRecords(): number; collect(): void; pin(recordId: RecordId): void; unpin(recordId: RecordId): void; forget(recordId: RecordId): void; clear(): void` | cache/gc.ts |
-| `InMemoryStorage` | class | `class InMemoryStorage with readonly layers: CacheLayer[]; topLayer(): CacheLayer; baseLayer(): CacheLayer; createLayer(optimistic: boolean): CacheLayer; resolveLayer(layer: CacheLayer): void; removeLayer(layer: CacheLayer): void; isDetached(layer: CacheLayer): boolean; resolve(recordId: RecordId, field: string, top?: CacheLayer): ResolvedField; get(recordId: RecordId, field: string, top?: CacheLayer): unknown; getLink(recordId: RecordId, field: string, top?: CacheLayer): string \| readonly string[] \| null; has(recordId: RecordId, field: string, top?: CacheLayer): boolean; hasRecord(recordId: RecordId, top?: CacheLayer): boolean; set(recordId: RecordId, field: string, value: unknown, layer: CacheLayer): void; setLink(recordId: RecordId, field: string, target: string \| readonly string[] \| null, layer: CacheLayer): void; deleteRecord(recordId: RecordId, layer: CacheLayer): void; records(top?: CacheLayer): ReadonlyMap<RecordId, Readonly<Record<string, unknown>>>; links(top?: CacheLayer): ReadonlyMap<RecordId, Readonly<Record<string, string \| string[] \| null>>>; knownRecords(): ReadonlySet<RecordId>; forget(recordId: RecordId): void; serialize(top?: CacheLayer): StorageSnapshot; hydrate(snapshot: StorageSnapshot): void; get typeIndex(): ReadonlyMap<string, ReadonlySet<RecordId>>; reset(): void; recordOperation(layer: CacheLayer, operation: ListOperation): void` | cache/storage.ts |
-| `ListManager` | class | `class ListManager with constructor(storage: InMemoryStorage, options: ListManagerOptions = {}); register(name: string, spec: ListSpec): void; has(name: string): boolean; spec(name: string): ListSpec \| null; list(name: string): ListHandle; ids(name: string, layer?: CacheLayer): readonly RecordId[]; seed(name: string, ids: readonly RecordId[], layer: CacheLayer): void; snapshot(name: string, mask?: boolean): ListSnapshot \| null; apply(operation: ListOperation, target: RecordId, layer: CacheLayer): void; remove(recordId: RecordId, layer: CacheLayer): void; get names(): readonly string[]; clear(): void` | cache/lists.ts |
-| `StaleManager` | class | `class StaleManager with constructor(options: StaleManagerOptions = {}); markRecordStale(recordId: RecordId): void; markFieldStale(recordId: RecordId, field: string): void; markTypeStale(type: string): void; getFieldTime(recordId: RecordId, field: string): number \| null; setFieldTime(recordId: RecordId, field: string, time: number): void; markFresh(recordId: RecordId, field: string, layer: number): void; dropLayer(layer: number): void; refresh(recordId: RecordId \| readonly RecordId[]): void; isStale(recordId: RecordId, field: string, staleTime: number \| 'infinite'): boolean; clear(): void; forget(recordId: RecordId): void; setSnapshotTime(time: number): void; fetchedAt(baseLayer?: number): number` | cache/stale.ts |
-| `computeID` | fn | `export function computeID(config: CacheConfig, type: string, data: unknown): string` | cache/keys.ts |
-| `computeKey` | fn | `export function computeKey(field: string, args?: Readonly<Record<string, GraphQLValue>>): string` | cache/keys.ts |
-| `cursorHandlers` | fn | `export function cursorHandlers(artifact: Artifact, client: Client): { loadNextPage(variables: Variables): Promise<void>; loadPreviousPage(variables: Variables): Promise<void>; nextCursor(variables: Variables): string \| null; previousCursor(variables: Variables): string \| null }` | cache/pages.ts |
-| `evaluateKey` | fn | `export function evaluateKey(keyRaw: string, variables: Variables): string` | cache/keys.ts |
-| `extractPageInfo` | fn | `export function extractPageInfo(data: unknown, path: readonly string[]): PageInfo` | cache/pages.ts |
-| `keyFieldsForType` | fn | `export function keyFieldsForType(config: CacheConfig, type: string): readonly string[]` | cache/keys.ts |
-| `CacheConfig` | interface | `interface CacheConfig { readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly staleTime?: number \| 'infinite'; readonly gc?: { readonly maxRecords?: number }; }` | cache.ts |
-| `CacheLayer` | interface | `interface CacheLayer { readonly id: number; readonly optimistic: boolean; readonly fields: Map<string, Map<string, unknown>>; readonly links: Map<string, Map<string, string \| string[] \| null>>; readonly deleted: Set<RecordId>; readonly operations: readonly ListOperation[]; }` | cache.ts |
-| `CacheMessage` | type | `type CacheMessage = { readonly kind: 'update'; readonly data: unknown } \| { readonly kind: 'refetch'; readonly session?: unknown }` | cache.ts |
-| `ConnectionSnapshot` | interface | `interface ConnectionSnapshot { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor: string \| null; readonly id: RecordId }[]; readonly pageInfo: PageInfo; readonly complete: boolean; }` | cache.ts |
-| `ListHandle` | interface | `interface ListHandle { readonly name: string; readonly type: string; readonly connection: boolean; insert(recordId: RecordId, position: 'first' \| 'last', options?: { layer?: CacheLayer }): void; remove(recordId: RecordId, options?: { layer?: CacheLayer }): void; toggle(recordId: RecordId, options?: { layer?: CacheLayer }): void; upsert(recordId: RecordId, position: 'first' \| 'last', options?: { layer?: CacheLayer }): void; delete(recordId: RecordId, options?: { layer?: CacheLayer }): void; modify(recordId: RecordId, fields: Readonly<Record<string, unknown>>, options?: { layer?: CacheLayer }): void; ids(): readonly RecordId[]; }` | cache.ts |
-| `ListSnapshot` | interface | `interface ListSnapshot { readonly name: string; readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; }` | cache.ts |
-| `PageInfo` | interface | `interface PageInfo { readonly startCursor: string \| null; readonly endCursor: string \| null; readonly hasNextPage: boolean; readonly hasPreviousPage: boolean; }` | cache.ts |
-| `ReadOptions` | interface | `interface ReadOptions { readonly selection: SubscriptionSelection; readonly parent?: RecordId; readonly variables?: Variables; readonly mask?: boolean; readonly loading?: boolean; readonly previous?: unknown; readonly layer?: CacheLayer; }` | cache.ts |
-| `ReadResult` | interface | `interface ReadResult<TData> { readonly data: TData \| null; readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean; readonly readFields: readonly string[]; }` | cache.ts |
-| `StorageSnapshot` | interface | `interface StorageSnapshot { readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>; readonly links: Readonly<Record<RecordId, Readonly<Record<string, string \| readonly string[] \| null>>>>; }` | cache.ts |
-| `SubscriptionSpec` | interface | `interface SubscriptionSpec { readonly key: FragmentKey; readonly rootType: string; readonly selection: SubscriptionSelection; readonly parentID: RecordId; readonly variables: () => Variables; readonly onMessage: (message: CacheMessage) => void; }` | cache.ts |
-| `WriteOptions` | interface | `interface WriteOptions { readonly selection: SubscriptionSelection; readonly data: unknown; readonly parent?: RecordId; readonly variables?: Variables; readonly layer?: CacheLayer; readonly applyUpdates?: readonly ('append' \| 'prepend')[]; }` | cache.ts |
-| `WriteResult` | interface | `interface WriteResult { readonly records: readonly RecordId[]; readonly fields: readonly string[]; readonly dirty: readonly FragmentKey[]; }` | cache.ts |
-| `PageKey` | type | `type PageKey = string` | serialize.ts |
-| `SerializedCache` | interface | `interface SerializedCache { readonly v: 1; readonly compiler: string; readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>; readonly links: Readonly<Record<RecordId, Readonly<Record<string, string \| readonly string[] \| null>>>>; readonly lists: Readonly<Record<string, { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }>>; readonly pages: Readonly<Record<PageKey, SerializedPage>>; readonly fetchedAt: number; }` | serialize.ts |
-| `SerializedPage` | interface | `interface SerializedPage { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor: string \| null; readonly id: RecordId }[]; readonly pageInfo: PageInfo; readonly complete: boolean; readonly mode: 'SinglePage' \| 'Infinite'; }` | serialize.ts |
-| `FlammeRuntimeErrorOptions` | interface | `interface FlammeRuntimeErrorOptions { readonly hint?: string; readonly cause?: unknown; }` | errors.ts |
+| `isLoaded` | function | `function isLoaded<T>(value: T)` | src/loading.ts |
+| `isLoadingFrame` | function | `function isLoadingFrame(value: unknown)` | src/loading.ts |
+| `isPending` | function | `function isPending<T>(value: T)` | src/loading.ts |
+| `LOADING_FRAME` | const | `const LOADING_FRAME: unique symbol = Symbol.for('flamme.loadingFrame');` | src/loading.ts |
+| `markLoadingFrame` | function | `function markLoadingFrame<T extends object>(frame: T)` | src/loading.ts |
+| `Pending` | class | `class Pending { declare private readonly __brand: typeof brand; private constructor() {} static { pendingValue = new Pending();…` | src/loading.ts |
+| `PendingValue` | const | `const PendingValue: Pending = pendingValue;` | src/loading.ts |
+| `fragmentKey` | const | `const fragmentKey = ' $fragments';` | src/mask.ts |
+| `isFragmentRef` | function | `function isFragmentRef(value: unknown)` | src/mask.ts |
+| `ClientDisposedError` | class | `class ClientDisposedError extends FlammeRuntimeError { readonly code = 'FLM4006'; constructor(message: string, options: FlammeRuntimeErrorOptions =…` | src/errors.ts |
+| `FrozenSnapshotError` | class | `class FrozenSnapshotError extends FlammeRuntimeError { readonly code = 'FLM4008'; readonly recordId: RecordId; constructor(message: string, recordId:…` | src/errors.ts |
+| `GraphQLHttpError` | class | `class GraphQLHttpError extends FlammeRuntimeError { readonly code = 'FLM3003'; readonly status: number; readonly body: string; constructor(message:…` | src/errors.ts |
+| `FlammeRuntimeError` | class | `abstract class FlammeRuntimeError extends Error { abstract readonly code: `FLM${number}`; declare readonly hint?: string; protected…` | src/errors.ts |
+| `HttpError` | class | `class HttpError extends FlammeRuntimeError { readonly code = 'FLM3002'; readonly status: number; readonly body: string; constructor(message: string,…` | src/errors.ts |
+| `MaskedFieldReadError` | class | `class MaskedFieldReadError extends FlammeRuntimeError { readonly code = 'FLM4007'; readonly field: string; readonly recordId: RecordId;…` | src/errors.ts |
+| `MissingFragmentSpreadError` | class | `class MissingFragmentSpreadError extends FlammeRuntimeError { readonly code = 'FLM4002'; readonly fragment: string; readonly parent: RecordId;…` | src/errors.ts |
+| `MissingRecordError` | class | `class MissingRecordError extends FlammeRuntimeError { readonly code = 'FLM4001'; readonly type: string; constructor(message: string, type: string,…` | src/errors.ts |
+| `NetworkError` | class | `class NetworkError extends FlammeRuntimeError { readonly code = 'FLM3001'; declare readonly cause?: unknown; constructor(message: string, options:…` | src/errors.ts |
+| `SnapshotVersionMismatchError` | class | `class SnapshotVersionMismatchError extends FlammeRuntimeError { readonly code = 'FLM4005'; readonly found: number; readonly expected = 1;…` | src/errors.ts |
+| `SubscriptionTransportError` | class | `class SubscriptionTransportError extends FlammeRuntimeError { readonly code = 'FLM3004'; constructor(message: string, options:…` | src/errors.ts |
+| `UnknownListError` | class | `class UnknownListError extends FlammeRuntimeError { readonly code = 'FLM4003'; readonly list: string; constructor(message: string, list: string,…` | src/errors.ts |
+| `UnknownPaginationError` | class | `class UnknownPaginationError extends FlammeRuntimeError { readonly code = 'FLM4004'; readonly artifact: string; constructor(message: string,…` | src/errors.ts |
+| `Artifact` | interface | `interface Artifact< K extends ArtifactKind = ArtifactKind, TData = unknown, TInput = unknown, TKey = unknown, > { readonly name: string; readonly…` | src/artifact.ts |
+| `ArtifactData` | type | `type ArtifactData<A> = A extends { readonly __data?: infer D } ? D : never;` | src/artifact.ts |
+| `ArtifactInput` | type | `type ArtifactInput<A> = A extends { readonly __input?: infer I } ? I : never;` | src/artifact.ts |
+| `ArtifactKey` | type | `type ArtifactKey<A> = A extends { readonly __key?: infer K } ? K : never;` | src/artifact.ts |
+| `ArtifactKind` | type | `type ArtifactKind = 'query' \| 'fragment' \| 'mutation' \| 'subscription';` | src/artifact.ts |
+| `CachePolicy` | type | `type CachePolicy = 'CacheOrNetwork' \| 'NetworkOnly' \| 'CacheAndNetwork' \| 'CacheOnly';` | src/artifact.ts |
+| `DataSource` | type | `type DataSource = 'cache' \| 'network' \| 'partial' \| 'optimistic';` | src/artifact.ts |
+| `DirectiveSpec` | interface | `interface DirectiveSpec { readonly name: string; readonly arguments: Readonly<Record<string, GraphQLValue>>; }` | src/artifact.ts |
+| `FieldSpec` | interface | `interface FieldSpec { readonly type: string; readonly modifiers: string; readonly keyRaw: string; readonly selection?: SubscriptionSelection;…` | src/artifact.ts |
+| `FragmentKey` | type | `type FragmentKey = string;` | src/artifact.ts |
+| `FragmentMarker` | type | `type FragmentMarker = Readonly<Record<string, FragmentReference>>;` | src/artifact.ts |
+| `FragmentRef` | type | `type FragmentRef = FragmentReference;` | src/artifact.ts |
+| `FragmentReference` | interface | `interface FragmentReference { readonly parent: RecordId; readonly variables: Variables; }` | src/artifact.ts |
+| `FragmentSpec` | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; }` | src/artifact.ts |
+| `FrameKey` | interface | `interface FrameKey { readonly ' $loadingFrame'?: undefined; }` | src/artifact.ts |
+| `GraphQLValue` | type | `type GraphQLValue = \| { readonly kind: 'Variable'; readonly name: string } \| { readonly kind: 'IntValue' \| 'FloatValue'; readonly value: string } \| {…` | src/artifact.ts |
+| `InputObject` | interface | `interface InputObject { readonly fields: Readonly<Record<string, string>>; readonly types: Readonly<Record<string, Readonly<Record<string,…` | src/artifact.ts |
+| `ListOperation` | interface | `interface ListOperation { readonly action: 'insert' \| 'remove' \| 'delete' \| 'toggle' \| 'modify' \| 'upsert'; readonly list: string; readonly…` | src/artifact.ts |
+| `ListSpec` | interface | `interface ListSpec { readonly name: string; readonly connection: boolean; readonly type: string; readonly includeListID?: boolean; }` | src/artifact.ts |
+| `LoadingSpec` | interface | `interface LoadingSpec { readonly kind: 'value' \| 'continue'; readonly list?: { readonly depth: number; readonly count: number }; }` | src/artifact.ts |
+| `PaginationSpec` | interface | `interface PaginationSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly…` | src/artifact.ts |
+| `RecordId` | type | `type RecordId = string;` | src/artifact.ts |
+| `RefetchSpec` | interface | `interface RefetchSpec { readonly path: readonly string[]; readonly method: 'cursor' \| 'offset'; readonly mode: 'SinglePage' \| 'Infinite'; readonly…` | src/artifact.ts |
+| `SubscriptionSelection` | interface | `interface SubscriptionSelection { readonly fields?: Readonly<Record<string, FieldSpec>>; readonly fragments?: Readonly<Record<string, FragmentSpec>>;…` | src/artifact.ts |
+| `Variables` | type | `type Variables = Readonly<Record<string, unknown>>;` | src/artifact.ts |
+| `LoadedBranchOf` | type | `type LoadedBranchOf<T> = Exclude<T, { readonly ' $loadingFrame': true }>;` | src/loading.ts |
+| `LoadingType` | type | `type LoadingType = Pending;` | src/loading.ts |
+| `Client` | class | `class Client { readonly cache: Cache; readonly config: ResolvedClientConfig; constructor(config: ClientConfig) { const cache = config.cache ?? new…` | src/client.ts |
+| `clientRequests` | function | `function clientRequests(client: Client)` | src/client.ts |
+| `createClient` | function | `function createClient(config: ClientConfig)` | src/client.ts |
+| `isClientDisposed` | function | `function isClientDisposed(client: Client)` | src/client.ts |
+| `pluginsFor` | function | `function pluginsFor(client: Client, kind: ArtifactKind)` | src/client.ts |
+| `ClientConfig` | interface | `interface ClientConfig { readonly fetch: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly…` | src/client.ts |
+| `GraphQLResponseError` | interface | `interface GraphQLResponseError { readonly message: string; readonly path?: readonly (string \| number)[]; readonly locations?: readonly { readonly…` | src/client.ts |
+| `MutationOptions` | interface | `interface MutationOptions { readonly variables: Variables; readonly optimistic?: Readonly<Record<string, unknown>>; }` | src/client.ts |
+| `ObserveOptions` | interface | `interface ObserveOptions<TData> { readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables; readonly initialValue?: TData \|…` | src/client.ts |
+| `PersistedQueryConfig` | type | `type PersistedQueryConfig = boolean \| PersistedQueryOptions;` | src/client.ts |
+| `PersistedQueryOptions` | interface | `interface PersistedQueryOptions { readonly retryOnNotFound?: boolean; }` | src/client.ts |
+| `PersistedQuerySpec` | interface | `interface PersistedQuerySpec { readonly mode: 'apq'; readonly hash: string; readonly sendDocument: boolean; readonly retryOnNotFound: boolean; }` | src/client.ts |
+| `QueryOptions` | interface | `interface QueryOptions { readonly variables?: Variables; readonly policy?: CachePolicy; readonly setup?: boolean; readonly signal?: AbortSignal;…` | src/client.ts |
+| `ResolvedClientConfig` | interface | `interface ResolvedClientConfig extends ClientConfig { readonly cache: Cache; readonly plugins: readonly ClientPlugin[]; readonly cachePolicy:…` | src/client.ts |
+| `ResolvedPersistedQueryConfig` | interface | `interface ResolvedPersistedQueryConfig { readonly mode: 'apq'; readonly retryOnNotFound: boolean; }` | src/client.ts |
+| `SubscribeFn` | type | `type SubscribeFn = (request: TransportRequest, handlers: { readonly next: (value: TransportResponse) => void; readonly error: (error: unknown) =>…` | src/client.ts |
+| `SubscriptionHandlers` | interface | `interface SubscriptionHandlers<TData = unknown> { next(result: QueryResult<TData>): void; open?(): void; close?(): void; }` | src/client.ts |
+| `TransportFn` | type | `type TransportFn = (request: TransportRequest, signal: AbortSignal) => Promise<TransportResponse>;` | src/client.ts |
+| `TransportRequest` | interface | `interface TransportRequest { readonly query: string; readonly operationName: string; readonly hash: string; readonly variables:…` | src/client.ts |
+| `TransportResponse` | interface | `interface TransportResponse { readonly data?: Readonly<Record<string, unknown>> \| null; readonly errors?: readonly GraphQLResponseError[] \| null;…` | src/client.ts |
+| `cleanupPlugins` | function | `function cleanupPlugins<TData>(plugins: readonly ClientPlugin[], ctx: RequestContext<TData> \| null)` | src/pipeline.ts |
+| `createRequestContext` | function | `function createRequestContext<TData>(init: RequestContextInit<TData>)` | src/pipeline.ts |
+| `requestStateOf` | function | `function requestStateOf<TData>(ctx: RequestContext<TData>)` | src/pipeline.ts |
+| `runPipeline` | function | `async function runPipeline<TData>(plugins: readonly ClientPlugin[], ctx: RequestContext<TData>, options: { readonly setup?: boolean } = {})` | src/pipeline.ts |
+| `REQUEST_STATE` | const | `const REQUEST_STATE: unique symbol = Symbol.for('flamme.requestState');` | src/pipeline.ts |
+| `ClientPlugin` | interface | `interface ClientPlugin { readonly name: string; start?(ctx: RequestContext): void \| Promise<void>; beforeNetwork?(ctx: RequestContext): void \|…` | src/pipeline.ts |
+| `PipelineStage` | type | `type PipelineStage = 'start' \| 'beforeNetwork' \| 'network' \| 'afterNetwork' \| 'end';` | src/pipeline.ts |
+| `RequestContext` | interface | `interface RequestContext<TData = unknown> { readonly client: Client; readonly cache: Cache; readonly artifact: Artifact<ArtifactKind, TData>;…` | src/pipeline.ts |
+| `RequestState` | interface | `interface RequestState<TData = unknown> { readonly requestVariables: Variables; readonly storeVariables: Variables; readonly pageRequest: boolean;…` | src/pipeline.ts |
+| `createQueryLifecycle` | function | `function createQueryLifecycle<TData>(options: QueryLifecycleOptions<TData>)` | src/lifecycle.ts |
+| `DefaultQueryLifecycle` | interface | `interface DefaultQueryLifecycle<TData = unknown> extends QueryLifecycle<TData> {}` | src/lifecycle.ts |
+| `isStoreLifecycle` | function | `function isStoreLifecycle<TData>(lifecycle: QueryLifecycle<TData>)` | src/lifecycle.ts |
+| `QueryLifecycle` | interface | `interface QueryLifecycle<TData = unknown> { readonly result: QueryResult<TData>; readonly snapshot: unknown; subscribe(listener: (result:…` | src/lifecycle.ts |
+| `QueryLifecycleOptions` | interface | `interface QueryLifecycleOptions<TData> { readonly client: Client; readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables;…` | src/lifecycle.ts |
+| `RequestOutcome` | interface | `interface RequestOutcome<TData> { readonly result: QueryResult<TData>; readonly failure: unknown; readonly aborted: boolean; readonly abortReason:…` | src/lifecycle.ts |
+| `StoreLifecycle` | interface | `interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> { setResult(value: QueryResult<TData>): void; }` | src/lifecycle.ts |
+| `DocumentStore` | class | `class DocumentStore<TData = unknown> { readonly #client: Client; readonly #lifecycle: QueryLifecycle<TData>; readonly #policy: CachePolicy \|…` | src/store.ts |
+| `DocumentStoreOptions` | interface | `interface DocumentStoreOptions<TData> { readonly client: Client; readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables;…` | src/store.ts |
+| `SendOptions` | interface | `interface SendOptions { readonly variables?: Variables; readonly policy?: CachePolicy; readonly setup?: boolean; readonly silenceEcho?: boolean;…` | src/store.ts |
+| `QueryResult` | interface | `interface QueryResult<TData = unknown> { readonly data: TData \| null; readonly errors: readonly GraphQLResponseError[] \| null; readonly fetching:…` | src/result.ts |
+| `DisposalStack` | class | `class DisposalStack { readonly #entries: (() => void)[] = []; #disposed = false; #error: unknown; push(dispose: () => void): void { if…` | src/disposal.ts |
+| `RequestRegistry` | class | `class RequestRegistry { readonly #entries = new Map<string, InFlightRequest<unknown>>(); create<TData>(key: string, requestId: number, controller:…` | src/requests.ts |
+| `dedupeConfigOf` | function | `function dedupeConfigOf(artifact: Artifact)` | src/requests.ts |
+| `requestKey` | function | `function requestKey(artifact: Artifact, variables: Variables)` | src/requests.ts |
+| `resolveCachePolicy` | function | `function resolveCachePolicy(explicit: CachePolicy \| undefined, artifact: Artifact, fallback: CachePolicy)` | src/requests.ts |
+| `stableStringify` | function | `function stableStringify(value: unknown)` | src/requests.ts |
+| `DedupeConfig` | interface | `interface DedupeConfig { readonly cancelFirst: boolean; readonly match: 'variables' \| 'all'; }` | src/requests.ts |
+| `InFlightRequest` | interface | `interface InFlightRequest<TData> { readonly key: string; readonly controller: AbortController; readonly promise: Promise<QueryResult>; readonly…` | src/requests.ts |
+| `CACHE_MISS` | const | `const CACHE_MISS: GraphQLResponseError = Object.freeze({ message: 'CacheMiss' });` | src/plugins/cache.ts |
+| `applyOperations` | function | `function applyOperations(cache: Cache, artifact: Artifact, data: unknown, variables: Variables, layer: CacheLayer)` | src/plugins/mutation.ts |
+| `cachePlugin` | function | `function cachePlugin()` | src/plugins/cache.ts |
+| `defaultPlugins` | function | `function defaultPlugins(kind: ArtifactKind, options: DefaultPluginsOptions = {})` | src/plugins/index.ts |
+| `fetchPlugin` | function | `function fetchPlugin()` | src/plugins/fetch.ts |
+| `fragmentPlugin` | function | `function fragmentPlugin()` | src/plugins/fragment.ts |
+| `isAbortError` | function | `function isAbortError(error: unknown, signal: AbortSignal)` | src/plugins/fetch.ts |
+| `isCacheMiss` | function | `function isCacheMiss(error: GraphQLResponseError)` | src/plugins/cache.ts |
+| `kindPlugin` | function | `function kindPlugin(kind: ArtifactKind)` | src/plugins/index.ts |
+| `mutationPlugin` | function | `function mutationPlugin()` | src/plugins/mutation.ts |
+| `queryPlugin` | function | `function queryPlugin()` | src/plugins/query.ts |
+| `requiresNetwork` | function | `function requiresNetwork(policy: CachePolicy, read: DocumentRead<unknown> \| null)` | src/plugins/cache.ts |
+| `subscriptionPlugin` | function | `function subscriptionPlugin()` | src/plugins/subscription.ts |
+| `throwOnError` | function | `function throwOnError(options: ThrowOnErrorOptions = {})` | src/plugins/throwOnError.ts |
+| `DefaultPluginsOptions` | interface | `interface DefaultPluginsOptions { readonly userPlugins?: readonly ClientPlugin[]; readonly throwOnError?: boolean; }` | src/plugins/index.ts |
+| `ThrowOnErrorOptions` | interface | `interface ThrowOnErrorOptions { readonly enabled?: boolean; }` | src/plugins/throwOnError.ts |
+| `createFetchTransport` | function | `function createFetchTransport(options: FetchTransportOptions)` | src/network/transport.ts |
+| `isPersistedQueryMiss` | function | `function isPersistedQueryMiss(payload: unknown)` | src/network/transport.ts |
+| `FetchLike` | type | `type FetchLike = (input: string, init: RequestInit) => Promise<Response>;` | src/network/transport.ts |
+| `FetchTransportOptions` | interface | `interface FetchTransportOptions { readonly url: string; readonly fetch?: FetchLike; readonly headers?: Readonly<Record<string, string>>; readonly…` | src/network/transport.ts |
+| `marshalInputs` | function | `function marshalInputs<TData>(artifact: Artifact<ArtifactKind, TData>, variables: Variables = {})` | src/variables.ts |
+| `devWarn` | function | `function devWarn(message: string, hint?: string)` | src/dev.ts |
+| `isProduction` | function | `function isProduction()` | src/dev.ts |
+| `readDocument` | function | `function readDocument<TData>(cache: Cache, artifact: Artifact<ArtifactKind, TData>, variables: Variables, options: ReadDocumentOptions = {})` | src/reader.ts |
+| `reportPartial` | function | `function reportPartial(partial: boolean, partialAllowed: boolean)` | src/reader.ts |
+| `writeDocument` | function | `function writeDocument(cache: Cache, artifact: Artifact, data: unknown, variables: Variables, options: WriteDocumentOptions = {})` | src/reader.ts |
+| `ROOT_RECORD` | const | `const ROOT_RECORD: RecordId = '_ROOT_';` | src/reader.ts |
+| `DocumentRead` | interface | `interface DocumentRead<TData> { readonly data: TData \| null; readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean; }` | src/reader.ts |
+| `ReadDocumentOptions` | interface | `interface ReadDocumentOptions { readonly parent?: RecordId; readonly loading?: boolean; readonly previous?: unknown; readonly layer?: CacheLayer; }` | src/reader.ts |
+| `WriteDocumentOptions` | interface | `interface WriteDocumentOptions { readonly parent?: RecordId; readonly layer?: CacheLayer; readonly applyUpdates?: readonly ('append' \| 'prepend')[]; }` | src/reader.ts |
+| `Cache` | class | `class Cache { readonly config: CacheConfig; readonly storage = new InMemoryStorage(); readonly lists: ListManager; readonly subscriptions:…` | src/cache/index.ts |
+| `CacheSubscriptions` | class | `class CacheSubscriptions { readonly #entries = new Map<FragmentKey, Entry>(); readonly #fieldSubs = new Map<RecordId, Map<string,…` | src/cache/subscriptions.ts |
+| `GarbageCollector` | class | `class GarbageCollector { readonly #maxRecords: number; readonly #records: (() => Iterable<RecordId>) \| undefined; readonly #pins: (() =>…` | src/cache/gc.ts |
+| `InMemoryStorage` | class | `class InMemoryStorage { readonly layers: CacheLayer[] = []; constructor() { const base = emptyLayer(0, false); this.layers.push(base);…` | src/cache/storage.ts |
+| `ListManager` | class | `class ListManager { readonly #storage: InMemoryStorage; readonly #onChange: ((refs: readonly FieldRef[]) => void) \| undefined; readonly…` | src/cache/lists.ts |
+| `StaleManager` | class | `class StaleManager { readonly #clock: () => number; readonly #typeIndex: (() => ReadonlyMap<string, ReadonlySet<RecordId>>) \| undefined; readonly…` | src/cache/stale.ts |
+| `computeID` | function | `function computeID(config: CacheConfig, type: string, data: unknown)` | src/cache/keys.ts |
+| `computeKey` | function | `function computeKey(field: string, args?: Readonly<Record<string, GraphQLValue>>)` | src/cache/keys.ts |
+| `cursorHandlers` | function | `function cursorHandlers(artifact: Artifact, client: Client)` | src/cache/pages.ts |
+| `evaluateKey` | function | `function evaluateKey(keyRaw: string, variables: Variables)` | src/cache/keys.ts |
+| `extractPageInfo` | function | `function extractPageInfo(data: unknown, path: readonly string[])` | src/cache/pages.ts |
+| `keyFieldsForType` | function | `function keyFieldsForType(config: CacheConfig, type: string)` | src/cache/keys.ts |
+| `CacheConfig` | interface | `interface CacheConfig { readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?:…` | src/cache.ts |
+| `CacheLayer` | interface | `interface CacheLayer { readonly id: number; readonly optimistic: boolean; readonly fields: Map<string, Map<string, unknown>>; readonly links:…` | src/cache.ts |
+| `CacheMessage` | type | `type CacheMessage = \| { readonly kind: 'update'; readonly data: unknown } \| { readonly kind: 'refetch'; readonly session?: unknown };` | src/cache.ts |
+| `ConnectionSnapshot` | interface | `interface ConnectionSnapshot { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor:…` | src/cache.ts |
+| `ListHandle` | interface | `interface ListHandle { readonly name: string; readonly type: string; readonly connection: boolean; insert(recordId: RecordId, position: 'first' \|…` | src/cache.ts |
+| `ListSnapshot` | interface | `interface ListSnapshot { readonly name: string; readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; }` | src/cache.ts |
+| `PageInfo` | interface | `interface PageInfo { readonly startCursor: string \| null; readonly endCursor: string \| null; readonly hasNextPage: boolean; readonly hasPreviousPage:…` | src/cache.ts |
+| `ReadOptions` | interface | `interface ReadOptions { readonly selection: SubscriptionSelection; readonly parent?: RecordId; readonly variables?: Variables; readonly mask?:…` | src/cache.ts |
+| `ReadResult` | interface | `interface ReadResult<TData> { readonly data: TData \| null; readonly partial: boolean; readonly stale: boolean; readonly hasData: boolean; readonly…` | src/cache.ts |
+| `StorageSnapshot` | interface | `interface StorageSnapshot { readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>; readonly links: Readonly<…` | src/cache.ts |
+| `SubscriptionSpec` | interface | `interface SubscriptionSpec { readonly key: FragmentKey; readonly rootType: string; readonly selection: SubscriptionSelection; readonly parentID:…` | src/cache.ts |
+| `WriteOptions` | interface | `interface WriteOptions { readonly selection: SubscriptionSelection; readonly data: unknown; readonly parent?: RecordId; readonly variables?:…` | src/cache.ts |
+| `WriteResult` | interface | `interface WriteResult { readonly records: readonly RecordId[]; readonly fields: readonly string[]; readonly dirty: readonly FragmentKey[]; }` | src/cache.ts |
+| `PageKey` | type | `type PageKey = string;` | src/serialize.ts |
+| `SerializedCache` | interface | `interface SerializedCache { readonly v: 1; readonly compiler: string; readonly records: Readonly<Record<RecordId, Readonly<Record<string,…` | src/serialize.ts |
+| `SerializedPage` | interface | `interface SerializedPage { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor: string \|…` | src/serialize.ts |
+| `FlammeRuntimeErrorOptions` | interface | `interface FlammeRuntimeErrorOptions { readonly hint?: string; readonly cause?: unknown; }` | src/errors.ts |
 
 ## `@flamme/vue`
 
-The app plugin and the four composables.
+The app plugin and the four composables, plus the runtime bindings a template needs.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `FLAMME_KEY` | const | `InjectionKey<Client> = Symbol.for('flamme')` | client.ts |
-| `FlammePlugin` | const | `{ install(app: App, options: FlammePluginOptions): void }` | client.ts |
-| `createFlamme` | fn | `createFlamme(options: FlammeOptions): FlammeApp` | client.ts |
-| `useFlamme` | fn | `useFlamme(): Client` | client.ts |
-| `useQuery` | fn | `useQuery<A extends Artifact<'query'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>, options?: UseQueryOptions): QueryHandle<ArtifactData<A>>` | query.ts |
-| `useFragment` | fn | `useFragment<A extends Artifact<'fragment'>>(reference: MaybeRefOrGetter<ArtifactKey<A> \| null \| undefined>, artifact: A): FragmentHandle<ArtifactData<A>>` | fragment.ts |
-| `useMutation` | fn | `useMutation<A extends Artifact<'mutation'>>(artifact: A): MutationHandle<ArtifactData<A>, ArtifactInput<A>>` | mutation.ts |
-| `useSubscription` | fn | `useSubscription<A extends Artifact<'subscription'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>): SubscriptionHandle<ArtifactData<A>>` | subscription.ts |
-| `Pending` | class | `re-exported from @flamme/runtime` | index.ts |
-| `PendingValue` | const | `re-exported from @flamme/runtime` | index.ts |
-| `isLoaded` | fn | `re-exported from @flamme/runtime` | index.ts |
-| `isPending` | fn | `re-exported from @flamme/runtime` | index.ts |
-| `fragmentKey` | const | `re-exported from @flamme/runtime` | index.ts |
-| `isFragmentRef` | fn | `re-exported from @flamme/runtime` | index.ts |
-| `FlammeApp` | interface | `{ readonly client: Client; readonly plugin: { install(app: App): void }; readonly scope: EffectScope; dispose(): void }` | client.ts |
-| `FlammeOptions` | interface | `{ readonly client?: Client; readonly createClient?: (config: ClientConfig) => Client; readonly fetch?: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly ClientPlugin[]; readonly cachePolicy?: CachePolicy; readonly keys?: Readonly<Record<string, readonly string[]>>; readonly defaultKeys?: readonly string[]; readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>; readonly hydrate?: SerializedCache }` | client.ts |
-| `FlammePluginOptions` | interface | `{ readonly client: Client }` | client.ts |
-| `QueryHandle` | interface | `{ readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly fetching: ComputedRef<boolean>; readonly partial: ComputedRef<boolean>; readonly stale: ComputedRef<boolean>; readonly source: ComputedRef<DataSource \| null>; readonly variables: ShallowRef<Variables \| null>; readonly pageInfo: ComputedRef<PageInfo \| null>; readonly hasNextPage: ComputedRef<boolean>; readonly hasPreviousPage: ComputedRef<boolean>; readonly loadingNextPage: ComputedRef<boolean>; readonly loadingPreviousPage: ComputedRef<boolean>; loadNextPage(): Promise<void>; loadPreviousPage(): Promise<void>; refetch(): Promise<void>; readonly store: DocumentStore<TData> }` | query.ts |
-| `UseQueryOptions` | interface | `{ readonly policy?: CachePolicy; readonly enabled?: MaybeRefOrGetter<boolean>; readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean }` | query.ts |
-| `FragmentHandle` | interface | `{ readonly data: ComputedRef<TData \| null>; readonly pending: ComputedRef<boolean> }` | fragment.ts |
-| `DeepPartial` | type | `T extends readonly (infer U)[] ? readonly DeepPartial<U>[] : T extends object ? { readonly [K in keyof T]?: DeepPartial<T[K]> } : T` | mutation.ts |
-| `MutateOptions` | interface | `{ readonly variables: TInput; readonly optimistic?: DeepPartial<TData>; readonly throwOnError?: boolean }` | mutation.ts |
-| `MutationHandle` | interface | `{ mutate(options: MutateOptions<TData, TInput>): Promise<TData \| null>; readonly pending: ComputedRef<boolean>; readonly fetching: ComputedRef<boolean>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly data: ShallowRef<TData \| null> }` | mutation.ts |
-| `SubscriptionHandle` | interface | `{ readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly connected: ShallowRef<boolean>; close(): void }` | subscription.ts |
-| `Artifact` | type | `re-exported from @flamme/runtime` | index.ts |
-| `ArtifactData` | type | `re-exported from @flamme/runtime` | index.ts |
-| `ArtifactInput` | type | `re-exported from @flamme/runtime` | index.ts |
-| `ArtifactKey` | type | `re-exported from @flamme/runtime` | index.ts |
-| `CachePolicy` | type | `re-exported from @flamme/runtime` | index.ts |
-| `Client` | class | `re-exported from @flamme/runtime` | index.ts |
-| `DataSource` | type | `re-exported from @flamme/runtime` | index.ts |
-| `FragmentRef` | type | `re-exported from @flamme/runtime` | index.ts |
-| `FragmentReference` | interface | `re-exported from @flamme/runtime` | index.ts |
-| `GraphQLResponseError` | interface | `re-exported from @flamme/runtime` | index.ts |
-| `LoadedBranchOf` | type | `re-exported from @flamme/runtime` | index.ts |
-| `LoadingType` | type | `re-exported from @flamme/runtime` | index.ts |
-| `PageInfo` | interface | `re-exported from @flamme/runtime` | index.ts |
-| `QueryResult` | interface | `re-exported from @flamme/runtime` | index.ts |
-| `SerializedCache` | interface | `re-exported from @flamme/runtime` | index.ts |
-| `Variables` | type | `re-exported from @flamme/runtime` | index.ts |
+| `FLAMME_KEY` | const | `const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');` | src/client.ts |
+| `FlammePlugin` | const | `const FlammePlugin: { install(app: App, options: FlammePluginOptions): void } = { install(app: App, options: FlammePluginOptions): void {…` | src/client.ts |
+| `createFlamme` | function | `function createFlamme(options: FlammeOptions)` | src/client.ts |
+| `useFlamme` | function | `function useFlamme()` | src/client.ts |
+| `FlammeApp` | interface | `interface FlammeApp { readonly client: Client; readonly plugin: { install(app: App): void }; readonly scope: EffectScope; dispose(): void; }` | src/client.ts |
+| `FlammeOptions` | interface | `interface FlammeOptions { readonly client?: Client; readonly createClient?: (config: ClientConfig) => Client; readonly fetch?: TransportFn; readonly…` | src/client.ts |
+| `FlammePluginOptions` | interface | `interface FlammePluginOptions { readonly client: Client; }` | src/client.ts |
+| `useQuery` | function | `function useQuery<A extends Artifact<'query'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>, options?: UseQueryOptions)` | src/query.ts |
+| `QueryHandle` | interface | `interface QueryHandle<TData> { readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly…` | src/query.ts |
+| `UseQueryOptions` | interface | `interface UseQueryOptions { readonly policy?: CachePolicy; readonly enabled?: MaybeRefOrGetter<boolean>; readonly fetchOnMount?: boolean; readonly…` | src/query.ts |
+| `useFragment` | function | `function useFragment<A extends Artifact<'fragment'>>(reference: MaybeRefOrGetter<ArtifactKey<A> \| null \| undefined>, artifact: A)` | src/fragment.ts |
+| `FragmentHandle` | interface | `interface FragmentHandle<TData> { readonly data: ComputedRef<TData \| null>; readonly pending: ComputedRef<boolean>; }` | src/fragment.ts |
+| `useMutation` | function | `function useMutation<A extends Artifact<'mutation'>>(artifact: A)` | src/mutation.ts |
+| `DeepPartial` | type | `type DeepPartial<T> = T extends readonly (infer U)[] ? readonly DeepPartial<U>[] : T extends object ? { readonly [K in keyof T]?: DeepPartial<T[K]> }…` | src/mutation.ts |
+| `MutateOptions` | interface | `interface MutateOptions<TData, TInput> { readonly variables: TInput; readonly optimistic?: DeepPartial<TData>; readonly throwOnError?: boolean; }` | src/mutation.ts |
+| `MutationHandle` | interface | `interface MutationHandle<TData, TInput> { mutate(options: MutateOptions<TData, TInput>): Promise<TData \| null>; readonly pending:…` | src/mutation.ts |
+| `useSubscription` | function | `function useSubscription<A extends Artifact<'subscription'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>)` | src/subscription.ts |
+| `SubscriptionHandle` | interface | `interface SubscriptionHandle<TData> { readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>;…` | src/subscription.ts |
+
+Re-exported from `@flamme/runtime`, documented in that section:
+
+`Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`, `Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `CachePolicy`, `Client`, `DataSource`, `FragmentRef`, `FragmentReference`, `GraphQLResponseError`, `LoadedBranchOf`, `LoadingType`, `PageInfo`, `QueryResult`, `SerializedCache`, `Variables`.
 
 ## `@flamme/vite`
 
-The Vite plugin, the codegen integration and the analysis seams.
+One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, and the seams they are built from.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `flamme` | function | `export function flamme(options: FlammePluginOptions = {}): Plugin[]` | plugin.ts |
-| `FlammePluginOptions` | interface | `{ readonly config?: FlammeConfig; readonly configFile?: string; readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler'; readonly skipCodegen?: boolean }` | options.ts |
-| `ARTIFACT_UPDATE_EVENT` | const | `export const ARTIFACT_UPDATE_EVENT = 'flamme:artifact-update'` | names.ts |
-| `CODEGEN_PLUGIN_NAME` | const | `export const CODEGEN_PLUGIN_NAME = 'vite:flamme'` | names.ts |
-| `TRANSFORM_PLUGIN_NAME` | const | `export const TRANSFORM_PLUGIN_NAME = 'vite:flamme:transform'` | names.ts |
-| `VizeSeamError` | class | `export class VizeSeamError extends Error; readonly code = 'FLM2004' as const; readonly hint: string \| undefined; constructor(message: string, options: { readonly hint?: string; readonly cause?: unknown } = {}); format(): string` | errors.ts |
-| `FLAMME_ALIAS` | const | `export const FLAMME_ALIAS = '$flamme'` | aliases.ts |
-| `flammeAliases` | function | `export function flammeAliases(runtimeDir: string): readonly Alias[]` | aliases.ts |
-| `injectAliases` | function | `export function injectAliases(userConfig: UserConfigLike, runtimeDir: string): AliasOptions` | aliases.ts |
-| `BLOCK_VIRTUAL_PREFIX` | const | `export const BLOCK_VIRTUAL_PREFIX = '\0flamme:block:'` | virtual.ts |
-| `MANIFEST_VIRTUAL_ID` | const | `export const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest'` | virtual.ts |
-| `MANIFEST_RESOLVED_ID` | const | `export const MANIFEST_RESOLVED_ID = '\0flamme:manifest'` | virtual.ts |
-| `blockRequestId` | function | `export function blockRequestId(file: string, index: number): string` | virtual.ts |
-| `srcBlockRequestId` | function | `export function srcBlockRequestId(target: string, index: number): string` | virtual.ts |
-| `blockVirtualId` | function | `export function blockVirtualId(file: string, index: number, flags: { readonly global?: boolean; readonly src?: boolean } = {}): string` | virtual.ts |
-| `parseBlockVirtualId` | function | `export function parseBlockVirtualId(id: string): BlockVirtualId \| undefined` | virtual.ts |
-| `parseBlockRequest` | function | `export function parseBlockRequest(id: string): BlockRequest \| undefined` | virtual.ts |
-| `splitId` | function | `export function splitId(id: string): { readonly file: string; readonly query: string \| undefined }` | virtual.ts |
-| `vizeCompiledFile` | function | `export function vizeCompiledFile(id: string): string \| undefined` (the `.vue` behind Vize's `<abs>.vue.ts?vue&vize` module id) | virtual.ts |
-| `BlockRequest` | interface | `{ readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean }` | virtual.ts |
-| `BlockVirtualId` | interface | `{ readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean }` | virtual.ts |
-| `VIZE_NATIVE_SPECIFIER` | const | `export const VIZE_NATIVE_SPECIFIER = '@vizejs/native'` | analyzer.ts |
-| `asVizeNativeApi` | function | `export function asVizeNativeApi(module: unknown): VizeNativeApi \| undefined` | analyzer.ts |
-| `createVizeAnalyzer` | function | `export function createVizeAnalyzer(api: VizeNativeApi): SfcAnalyzer` | analyzer.ts |
-| `createVueAnalyzer` | function | `createVueAnalyzer(): SfcAnalyzer` | analyzer.ts |
-| `loadVizeNative` | function | `export async function loadVizeNative(loader: ModuleLoader = defaultLoader): Promise<VizeNativeApi \| undefined>` | analyzer.ts |
-| `readVizeVersion` | function | `export async function readVizeVersion(resolveEntry: EntryResolver = defaultEntryResolver): Promise<string \| undefined>` | analyzer.ts |
-| `scriptBlocks` | function | `export function scriptBlocks(source: string): readonly SfcScriptBlock[]` | analyzer.ts |
-| `selectAnalyzer` | function | `export async function selectAnalyzer(options: SelectAnalyzerOptions): Promise<AnalyzerChoice>` | analyzer.ts |
-| `AnalyzerChoice` | interface | `{ readonly analyzer: SfcAnalyzer; readonly vizeVersion: string \| undefined; readonly reason: AnalyzerReason }` | analyzer.ts |
-| `AnalyzerReason` | type | `export type AnalyzerReason = 'forced-vize' \| 'forced-vue-compiler' \| 'vize-installed' \| 'vize-not-installed' \| 'vize-not-in-plugin-list' \| 'vize-load-failed'` | analyzer.ts |
-| `ModuleLoader` | type | `export type ModuleLoader = (specifier: string) => Promise<unknown>` | analyzer.ts |
-| `SelectAnalyzerOptions` | interface | `{ readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler'; readonly hasVizePlugin: boolean; readonly loader?: ModuleLoader; readonly versionLoader?: () => Promise<string \| undefined> }` | analyzer.ts |
-| `VizeCustomBlock` | interface | `{ readonly blockType: string; readonly content: string; readonly attrs: readonly { readonly name: string; readonly value: string }[]; readonly index: number; readonly src?: string }` | analyzer.ts |
-| `VizeNativeApi` | interface | `{ extractSfcCustomBlocks(source: string, filename: string): readonly VizeCustomBlock[] }` | analyzer.ts |
-| `artifactSpecifier` | function | `export function artifactSpecifier(record: ArtifactRecord): string` | indexes.ts |
-| `createArtifactIndex` | function | `export function createArtifactIndex(records: readonly ArtifactRecord[]): ArtifactIndex` | indexes.ts |
-| `documentNameOf` | function | `export function documentNameOf(text: string): string \| undefined` | indexes.ts |
-| `indexFromCodegen` | function | `export function indexFromCodegen(result: CodegenResult): ArtifactIndex` | indexes.ts |
-| `indexFromManifest` | function | `export async function indexFromManifest(projectDir: string, runtimeDir: string): Promise<ArtifactIndex>` | indexes.ts |
-| `ArtifactIndex` | interface | `{ readonly size: number; readonly records: readonly ArtifactRecord[]; byName(name: string): ArtifactRecord \| undefined; byFile(absolute: string): ArtifactRecord \| undefined }` | indexes.ts |
-| `ArtifactRecord` | interface | `{ readonly name: string; readonly artifactFile: string; readonly file?: string; readonly source?: string }` | indexes.ts |
-| `SKIP_GENERATE_ENV` | const | `export const SKIP_GENERATE_ENV = 'FLAMME_SKIP_GENERATE'` | actions.ts |
-| `skipGenerateEnv` | function | `export function skipGenerateEnv(): boolean` | actions.ts |
-| `createPluginState` | function | `createPluginState(options: FlammePluginOptions = {}): PluginState` | state.ts (also re-exported from actions.ts) |
-| `isOwnWrite` | function | `export function isOwnWrite(state: PluginState, file: string): boolean` | actions.ts |
-| `registerBlocks` | function | `export function registerBlocks(state: PluginState, file: string, analysis: SfcAnalysis): BlockNames` | actions.ts |
-| `assertBlocksServed` | function | `export function assertBlocksServed(input: { readonly files: readonly string[]; readonly handled: ReadonlySet<string>; readonly vizeVersion: string \| undefined; }): void` | actions.ts |
-| `runConfig` | function | `export async function runConfig(state: PluginState, userConfig: UserConfigLike): Promise<UserConfig>` | actions.ts |
-| `runConfigResolved` | function | `export async function runConfigResolved(state: PluginState, config: ResolvedConfigLike): Promise<void>` | actions.ts |
-| `runBuildStart` | function | `export async function runBuildStart(state: PluginState, context: ErrorContextLike): Promise<void>` | actions.ts |
-| `runConfigureServer` | function | `export async function runConfigureServer(state: PluginState, server: DevServerLike, context: ErrorContextLike): Promise<void>` | actions.ts |
-| `runResolveId` | function | `export function runResolveId(state: PluginState, id: string): string \| null` | actions.ts |
-| `runLoad` | function | `export async function runLoad(state: PluginState, context: TransformContextLike, id: string): Promise<string \| null>` | actions.ts |
-| `runTransform` | function | `export async function runTransform(state: PluginState, context: TransformContextLike, code: string, id: string): Promise<TransformOutput>` | actions.ts |
-| `runHotUpdate` | function | `export async function runHotUpdate(state: PluginState, event: HotUpdateLike): Promise<HotUpdateReturn>` | actions.ts |
-| `runBuildEnd` | function | `export function runBuildEnd(state: PluginState, moduleIds: Iterable<string>): void` | actions.ts |
-| `BlockNames` | interface | `{ readonly byType: ReadonlyMap<number, string \| undefined>; readonly byGlobal: ReadonlyMap<number, string \| undefined> }` | state.ts |
-| `PluginState` | interface | `{ readonly options: FlammePluginOptions; root: string; command: 'build' \| 'serve'; config: ResolvedConfig \| undefined; configError: unknown; analyzer: SfcAnalyzer; analyzerReason: AnalyzerReason; vizeVersion: string \| undefined; hasVizePlugin: boolean; index: ArtifactIndex; blocks: Map<string, BlockNames>; hashes: Map<string, string>; gqlBlockFiles: Set<string>; handled: Set<string>; documentFiles: Map<string, Set<string>>; ownWrites: Map<string, number>; warn: ((message: string) => void) \| undefined; server: DevServerLike \| undefined; runner: HmrRunner \| undefined }` | state.ts |
-| `createHmrRunner` | function | `export function createHmrRunner(options: HmrRunnerOptions): HmrRunner` | hmr.ts |
-| `ChangedArtifact` | interface | `{ readonly path: string; readonly name: string; readonly hash: string }` | hmr.ts |
-| `HmrEvent` | interface | `{ readonly file: string; readonly type: HmrEventType }` | hmr.ts |
-| `HmrRunner` | interface | `{ ownership(file: string): Promise<Ownership>; enqueue(event: HmrEvent): void; flush(): Promise<void>; readonly pending: number }` | hmr.ts |
-| `Ownership` | type | `export type Ownership = 'generated' \| 'owned' \| 'other'` | hmr.ts |
-| `rewriteFile` | function | `export function rewriteFile(source: string, options: RewriteOptions): RewriteResult` | rewrite.ts |
-| `blockRequestFor` | function | `export function blockRequestFor(file: string, block: SfcCustomBlock, index: ArtifactIndex): BlockImport \| undefined` | rewrite.ts |
-| `BlockImport` | interface | `{ readonly name: string; readonly specifier: string }` | rewrite.ts |
-| `RewriteBlock` | interface | `{ readonly index: number; readonly name: string \| undefined; readonly empty: boolean }` | rewrite.ts |
-| `RewriteDocument` | interface | `{ readonly name: string; readonly local: string; readonly surface: DocumentSurface; readonly blockIndex: number \| undefined }` | rewrite.ts |
-| `RewriteResult` | interface | `{ readonly code: string; readonly changed: boolean; readonly documents: readonly RewriteDocument[]; readonly blocks: readonly RewriteBlock[]; readonly map: SourceMap \| undefined }` | rewrite.ts |
-| `scanBlock` | function | `export function scanBlock(args: ScanBlockArgs): BlockScan` | scan.ts |
-| `BlockScan` | interface | `{ readonly ranges: readonly DocumentRange[]; readonly imports: readonly ImportRange[]; readonly diagnostics: readonly Diagnostic[] }` | scan.ts |
-| `DocumentRange` | interface | `{ readonly start: number; readonly end: number; readonly text: string; readonly kind: 'tag' \| 'call'; readonly form: 'template' \| 'string' }` | scan.ts |
-| `formatCompileError` | function | `export function formatCompileError(error: CompileError): string` | codegen.ts |
-| `formatDiagnosticList` | function | `export function formatDiagnosticList(diagnostics: readonly Diagnostic[]): string` | codegen.ts |
-| `runCodegen` | function | `export async function runCodegen(options: CodegenOptions): Promise<CodegenRun>` | codegen.ts |
-| `CodegenRun` | interface | `{ readonly result: CodegenResult; readonly index: ArtifactIndex; readonly gqlBlockFiles: readonly string[]; readonly blocks: BlockRegistry }` | codegen.ts |
-| `warnOnPluginOrder` | function | `export function warnOnPluginOrder(plugins: readonly { readonly name: string }[], warn: (message: string) => void): void` | options.ts |
+| `flamme` | function | `function flamme(options: FlammePluginOptions = {})` | src/plugin.ts |
+| `FlammePluginOptions` | interface | `interface FlammePluginOptions { readonly config?: FlammeConfig; readonly configFile?: string; readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler';…` | src/options.ts |
+| `ARTIFACT_UPDATE_EVENT` | const | `const ARTIFACT_UPDATE_EVENT = 'flamme:artifact-update';` | src/names.ts |
+| `CODEGEN_PLUGIN_NAME` | const | `const CODEGEN_PLUGIN_NAME = 'vite:flamme';` | src/names.ts |
+| `TRANSFORM_PLUGIN_NAME` | const | `const TRANSFORM_PLUGIN_NAME = 'vite:flamme:transform';` | src/names.ts |
+| `VizeSeamError` | class | `class VizeSeamError extends Error { readonly code = 'FLM2004' as const; readonly hint: string \| undefined; constructor(message: string, options: {…` | src/errors.ts |
+| `FLAMME_ALIAS` | const | `const FLAMME_ALIAS = '$flamme';` | src/aliases.ts |
+| `flammeAliases` | function | `function flammeAliases(runtimeDir: string)` | src/aliases.ts |
+| `injectAliases` | function | `function injectAliases(userConfig: UserConfigLike, runtimeDir: string)` | src/aliases.ts |
+| `BLOCK_VIRTUAL_PREFIX` | const | `const BLOCK_VIRTUAL_PREFIX = '\0flamme:block:';` | src/virtual.ts |
+| `MANIFEST_RESOLVED_ID` | const | `const MANIFEST_RESOLVED_ID = '\0flamme:manifest';` | src/virtual.ts |
+| `MANIFEST_VIRTUAL_ID` | const | `const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest';` | src/virtual.ts |
+| `blockRequestId` | function | `function blockRequestId(file: string, index: number)` | src/virtual.ts |
+| `blockVirtualId` | function | `function blockVirtualId(file: string, index: number, flags: { readonly global?: boolean; readonly src?: boolean } = {})` | src/virtual.ts |
+| `parseBlockRequest` | function | `function parseBlockRequest(id: string)` | src/virtual.ts |
+| `parseBlockVirtualId` | function | `function parseBlockVirtualId(id: string)` | src/virtual.ts |
+| `splitId` | function | `function splitId(id: string)` | src/virtual.ts |
+| `srcBlockRequestId` | function | `function srcBlockRequestId(target: string, index: number)` | src/virtual.ts |
+| `vizeCompiledFile` | function | `function vizeCompiledFile(id: string)` | src/virtual.ts |
+| `BlockRequest` | interface | `interface BlockRequest { readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean; }` | src/virtual.ts |
+| `BlockVirtualId` | interface | `interface BlockVirtualId { readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean; }` | src/virtual.ts |
+| `VIZE_NATIVE_SPECIFIER` | const | `const VIZE_NATIVE_SPECIFIER = '@vizejs/native';` | src/analyzer.ts |
+| `asVizeNativeApi` | function | `function asVizeNativeApi(module: unknown)` | src/analyzer.ts |
+| `createVizeAnalyzer` | function | `function createVizeAnalyzer(api: VizeNativeApi)` | src/analyzer.ts |
+| `loadVizeNative` | function | `async function loadVizeNative(loader: ModuleLoader = defaultLoader)` | src/analyzer.ts |
+| `readVizeVersion` | function | `async function readVizeVersion(resolveEntry: EntryResolver = defaultEntryResolver)` | src/analyzer.ts |
+| `scriptBlocks` | function | `function scriptBlocks(source: string)` | src/analyzer.ts |
+| `selectAnalyzer` | function | `async function selectAnalyzer(options: SelectAnalyzerOptions)` | src/analyzer.ts |
+| `AnalyzerChoice` | interface | `interface AnalyzerChoice { readonly analyzer: SfcAnalyzer; readonly vizeVersion: string \| undefined; readonly reason: AnalyzerReason; }` | src/analyzer.ts |
+| `AnalyzerReason` | type | `type AnalyzerReason = \| 'forced-vize' \| 'forced-vue-compiler' \| 'vize-installed' \| 'vize-not-installed' \| 'vize-not-in-plugin-list' \|…` | src/analyzer.ts |
+| `ModuleLoader` | type | `type ModuleLoader = (specifier: string) => Promise<unknown>;` | src/analyzer.ts |
+| `SelectAnalyzerOptions` | interface | `interface SelectAnalyzerOptions { readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler'; readonly hasVizePlugin: boolean; readonly loader?: ModuleLoader;…` | src/analyzer.ts |
+| `VizeCustomBlock` | interface | `interface VizeCustomBlock { readonly blockType: string; readonly content: string; readonly attrs: readonly { readonly name: string; readonly value:…` | src/analyzer.ts |
+| `VizeNativeApi` | interface | `interface VizeNativeApi { extractSfcCustomBlocks(source: string, filename: string): readonly VizeCustomBlock[]; }` | src/analyzer.ts |
+| `artifactSpecifier` | function | `function artifactSpecifier(record: ArtifactRecord)` | src/indexes.ts |
+| `createArtifactIndex` | function | `function createArtifactIndex(records: readonly ArtifactRecord[])` | src/indexes.ts |
+| `documentNameOf` | function | `function documentNameOf(text: string)` | src/indexes.ts |
+| `indexFromCodegen` | function | `function indexFromCodegen(result: CodegenResult)` | src/indexes.ts |
+| `indexFromManifest` | function | `async function indexFromManifest(projectDir: string, runtimeDir: string)` | src/indexes.ts |
+| `ArtifactIndex` | interface | `interface ArtifactIndex { readonly size: number; readonly records: readonly ArtifactRecord[]; byName(name: string): ArtifactRecord \| undefined;…` | src/indexes.ts |
+| `ArtifactRecord` | interface | `interface ArtifactRecord { readonly name: string; readonly artifactFile: string; readonly file?: string; readonly source?: string; }` | src/indexes.ts |
+| `SKIP_GENERATE_ENV` | const | `const SKIP_GENERATE_ENV = 'FLAMME_SKIP_GENERATE';` | src/actions.ts |
+| `assertBlocksServed` | function | `function assertBlocksServed(input: { readonly files: readonly string[]; readonly handled: ReadonlySet<string>; readonly vizeVersion: string \|…` | src/actions.ts |
+| `createPluginState` | function | `function createPluginState(options: FlammePluginOptions = {})` | src/state.ts |
+| `isOwnWrite` | function | `function isOwnWrite(state: PluginState, file: string)` | src/actions.ts |
+| `registerBlocks` | function | `function registerBlocks(state: PluginState, file: string, analysis: SfcAnalysis)` | src/actions.ts |
+| `runBuildEnd` | function | `function runBuildEnd(state: PluginState, moduleIds: Iterable<string>)` | src/actions.ts |
+| `runBuildStart` | function | `async function runBuildStart(state: PluginState, context: ErrorContextLike)` | src/actions.ts |
+| `runConfig` | function | `async function runConfig(state: PluginState, userConfig: UserConfigLike)` | src/actions.ts |
+| `runConfigResolved` | function | `async function runConfigResolved(state: PluginState, config: ResolvedConfigLike)` | src/actions.ts |
+| `runConfigureServer` | function | `async function runConfigureServer(state: PluginState, server: DevServerLike, context: ErrorContextLike)` | src/actions.ts |
+| `runHotUpdate` | function | `async function runHotUpdate(state: PluginState, event: HotUpdateLike)` | src/actions.ts |
+| `runLoad` | function | `async function runLoad(state: PluginState, context: TransformContextLike, id: string)` | src/actions.ts |
+| `runResolveId` | function | `function runResolveId(state: PluginState, id: string)` | src/actions.ts |
+| `runTransform` | function | `async function runTransform(state: PluginState, context: TransformContextLike, code: string, id: string)` | src/actions.ts |
+| `skipGenerateEnv` | function | `function skipGenerateEnv()` | src/actions.ts |
+| `BlockNames` | interface | `interface BlockNames { readonly byType: ReadonlyMap<number, string \| undefined>; readonly byGlobal: ReadonlyMap<number, string \| undefined>; }` | src/state.ts |
+| `PluginState` | interface | `interface PluginState { readonly options: FlammePluginOptions; root: string; command: 'build' \| 'serve'; config: ResolvedConfig \| undefined;…` | src/state.ts |
+| `createHmrRunner` | function | `function createHmrRunner(options: HmrRunnerOptions)` | src/hmr.ts |
+| `ChangedArtifact` | interface | `interface ChangedArtifact { readonly path: string; readonly name: string; readonly hash: string; }` | src/hmr.ts |
+| `HmrEvent` | interface | `interface HmrEvent { readonly file: string; readonly type: HmrEventType; }` | src/hmr.ts |
+| `HmrRunner` | interface | `interface HmrRunner { ownership(file: string): Promise<Ownership>; enqueue(event: HmrEvent): void; flush(): Promise<void>; readonly pending: number; }` | src/hmr.ts |
+| `Ownership` | type | `type Ownership = 'generated' \| 'owned' \| 'other';` | src/hmr.ts |
+| `rewriteFile` | function | `function rewriteFile(source: string, options: RewriteOptions)` | src/rewrite.ts |
+| `blockRequestFor` | function | `function blockRequestFor(file: string, block: SfcCustomBlock, index: ArtifactIndex)` | src/rewrite.ts |
+| `BlockImport` | interface | `interface BlockImport { readonly name: string; readonly specifier: string; }` | src/rewrite.ts |
+| `RewriteBlock` | interface | `interface RewriteBlock { readonly index: number; readonly name: string \| undefined; readonly empty: boolean; }` | src/rewrite.ts |
+| `RewriteDocument` | interface | `interface RewriteDocument { readonly name: string; readonly local: string; readonly surface: DocumentSurface; readonly blockIndex: number \|…` | src/rewrite.ts |
+| `RewriteResult` | interface | `interface RewriteResult { readonly code: string; readonly changed: boolean; readonly documents: readonly RewriteDocument[]; readonly blocks: readonly…` | src/rewrite.ts |
+| `scanBlock` | function | `function scanBlock(args: ScanBlockArgs)` | src/scan.ts |
+| `BlockScan` | interface | `interface BlockScan { readonly ranges: readonly DocumentRange[]; readonly imports: readonly ImportRange[]; readonly diagnostics: readonly…` | src/scan.ts |
+| `DocumentRange` | interface | `interface DocumentRange { readonly start: number; readonly end: number; readonly text: string; readonly kind: 'tag' \| 'call'; readonly form:…` | src/scan.ts |
+| `formatCompileError` | function | `function formatCompileError(error: CompileError)` | src/codegen.ts |
+| `formatDiagnosticList` | function | `function formatDiagnosticList(diagnostics: readonly Diagnostic[])` | src/codegen.ts |
+| `runCodegen` | function | `async function runCodegen(options: CodegenOptions)` | src/codegen.ts |
+| `CodegenRun` | interface | `interface CodegenRun { readonly result: CodegenResult; readonly index: ArtifactIndex; readonly gqlBlockFiles: readonly string[]; readonly blocks:…` | src/codegen.ts |
+| `warnOnPluginOrder` | function | `function warnOnPluginOrder(plugins: readonly { readonly name: string }[], warn: (message: string) => void)` | src/options.ts |
 
 ## `@flamme/cli`
 
-The `flamme` executable and its programmatic surface.
+The `flamme` executable and its programmatic surface: generate, check, explain, refs and init.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `EXIT_CODES` | const | `export const EXIT_CODES = { success: 0, compileError: 1, configError: 2, schemaError: 3, internalError: 4 } as const` | exit-codes.ts |
-| `ExitCode` | type | `export type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES]` | exit-codes.ts |
-| `exitMessage` | function | `export function exitMessage(code: ExitCode): string` | exit-codes.ts |
-| `parseArgs` | function | `export function parseArgs(argv: readonly string[]): ParseResult` | args.ts |
-| `CommandName` | type | `export type CommandName = 'generate' \| 'check' \| 'init'` | args.ts |
-| `GenerateArgs` | interface | `{ readonly command: 'generate'; readonly configFile: string \| undefined; readonly watch: boolean; readonly force: boolean; readonly silent: boolean }` | args.ts |
-| `CheckArgs` | interface | `{ readonly command: 'check'; readonly configFile: string \| undefined }` | args.ts |
-| `InitArgs` | interface | `{ readonly command: 'init'; readonly dryRun: boolean }` | args.ts |
-| `ParsedArgs` | type | `export type ParsedArgs = GenerateArgs \| CheckArgs \| InitArgs` | args.ts |
-| `ParseResult` | type | `export type ParseResult = { readonly kind: 'command'; readonly args: ParsedArgs } \| { readonly kind: 'help'; readonly command: CommandName \| undefined } \| { readonly kind: 'version' } \| { readonly kind: 'usage-error'; readonly command: CommandName \| undefined; readonly message: string }` | args.ts |
-| `main` | function | `export async function main(argv: readonly string[], io: CliIo = {}, options: RunOptions = {}): Promise<ExitCode>` | main.ts |
-| `run` | const | `export const run = main;` | main.ts |
-| `RunOptions` | interface | `{ readonly signal?: AbortSignal \| undefined }` | main.ts |
-| `CliIo` | interface | `{ readonly cwd?: string; readonly stdout?: (line: string) => void; readonly stderr?: (line: string) => void }` | io.ts |
-| `formatCliDiagnostic` | function | `export function formatCliDiagnostic(diagnostic: Diagnostic): string` | diagnostics-output.ts |
-| `formatCliDiagnostics` | function | `export function formatCliDiagnostics(diagnostics: readonly Diagnostic[]): readonly string[]` | diagnostics-output.ts |
-| `createPipelineLock` | function | `export function createPipelineLock(): PipelineLock` | pipeline.ts |
-| `PipelineLock` | interface | `{ run<T>(task: () => Promise<T>): Promise<T> }` | pipeline.ts |
-| `WATCH_DEBOUNCE_MS` | const | `export const WATCH_DEBOUNCE_MS = 50` | watch.ts |
-| `watchDirectory` | function | `export function watchDirectory(options: WatchOptions): WatchSession` | watch.ts |
-| `WatchFactory` | type | `export type WatchFactory = (directory: string, listener: (filename: string \| null) => void) => WatchHandle` | watch.ts |
-| `WatchHandle` | interface | `{ close(): void }` | watch.ts |
-| `WatchOptions` | interface | `{ readonly directory: string; readonly onChange: (files: readonly string[]) => void \| Promise<void>; readonly debounceMs?: number; readonly ignore?: (relativePath: string) => boolean; readonly signal?: AbortSignal \| undefined; readonly createWatcher?: WatchFactory }` | watch.ts |
-| `WatchSession` | interface | `{ readonly closed: Promise<void>; close(): void }` | watch.ts |
-| `cliVersion` | function | `export function cliVersion(): string` | version.ts |
+| `EXIT_CODES` | const | `const EXIT_CODES = { success: 0, compileError: 1, configError: 2, schemaError: 3, internalError: 4, } as const;` | src/exit-codes.ts |
+| `exitMessage` | function | `function exitMessage(code: ExitCode)` | src/exit-codes.ts |
+| `ExitCode` | type | `type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES];` | src/exit-codes.ts |
+| `parseArgs` | function | `function parseArgs(argv: readonly string[])` | src/args.ts |
+| `CheckArgs` | interface | `interface CheckArgs { readonly command: 'check'; readonly configFile: string \| undefined; readonly json: boolean; readonly persisted: boolean; }` | src/args.ts |
+| `CommandName` | type | `type CommandName = 'generate' \| 'check' \| 'explain' \| 'refs' \| 'init';` | src/args.ts |
+| `ExplainArgs` | interface | `interface ExplainArgs { readonly command: 'explain'; readonly configFile: string \| undefined; readonly document: string \| undefined; readonly…` | src/args.ts |
+| `GenerateArgs` | interface | `interface GenerateArgs { readonly command: 'generate'; readonly configFile: string \| undefined; readonly watch: boolean; readonly force: boolean;…` | src/args.ts |
+| `InitArgs` | interface | `interface InitArgs { readonly command: 'init'; readonly dryRun: boolean; }` | src/args.ts |
+| `ParseResult` | type | `type ParseResult = \| { readonly kind: 'command'; readonly args: ParsedArgs } \| { readonly kind: 'help'; readonly command: CommandName \| undefined } \|…` | src/args.ts |
+| `ParsedArgs` | type | `type ParsedArgs = GenerateArgs \| CheckArgs \| ExplainArgs \| RefsArgs \| InitArgs;` | src/args.ts |
+| `RefsArgs` | interface | `interface RefsArgs { readonly command: 'refs'; readonly configFile: string \| undefined; readonly fragment: string; }` | src/args.ts |
+| `main` | function | `async function main(argv: readonly string[], io: CliIo = {}, options: RunOptions = {})` | src/main.ts |
+| `run` | const | `const run = main;` | src/main.ts |
+| `RunOptions` | interface | `interface RunOptions { readonly signal?: AbortSignal \| undefined; }` | src/main.ts |
+| `CliIo` | interface | `interface CliIo { readonly cwd?: string; readonly stdout?: (line: string) => void; readonly stderr?: (line: string) => void; }` | src/io.ts |
+| `formatCliDiagnostic` | function | `function formatCliDiagnostic(diagnostic: Diagnostic)` | src/diagnostics-output.ts |
+| `formatCliDiagnostics` | function | `function formatCliDiagnostics(diagnostics: readonly Diagnostic[])` | src/diagnostics-output.ts |
+| `formatExplanation` | function | `function formatExplanation(explanation: DocumentExplanation)` | src/inspect-output.ts |
+| `formatReferences` | function | `function formatReferences(references: FragmentReferences)` | src/inspect-output.ts |
+| `jsonDiagnostics` | function | `function jsonDiagnostics(diagnostics: readonly Diagnostic[])` | src/commands/report.ts |
+| `JsonDiagnostic` | interface | `interface JsonDiagnostic { readonly code: string; readonly severity: 'error' \| 'warning' \| 'info'; readonly message: string; readonly file: string;…` | src/commands/report.ts |
+| `createPipelineLock` | function | `function createPipelineLock()` | src/pipeline.ts |
+| `PipelineLock` | interface | `interface PipelineLock { run<T>(task: () => Promise<T>): Promise<T>; }` | src/pipeline.ts |
+| `WATCH_DEBOUNCE_MS` | const | `const WATCH_DEBOUNCE_MS = 50;` | src/watch.ts |
+| `watchDirectory` | function | `function watchDirectory(options: WatchOptions)` | src/watch.ts |
+| `WatchFactory` | type | `type WatchFactory = (directory: string, listener: (filename: string \| null) => void) => WatchHandle;` | src/watch.ts |
+| `WatchHandle` | interface | `interface WatchHandle { close(): void; }` | src/watch.ts |
+| `WatchOptions` | interface | `interface WatchOptions { readonly directory: string; readonly onChange: (files: readonly string[]) => void \| Promise<void>; readonly debounceMs?:…` | src/watch.ts |
+| `WatchSession` | interface | `interface WatchSession { readonly closed: Promise<void>; close(): void; }` | src/watch.ts |
+| `cliVersion` | function | `function cliVersion()` | src/version.ts |
 
 ## `@flamme/router`
 
-Placeholder on this branch. See [router.md](router.md) for the planned API.
+The vue-router data-loader adapter and the loader-backed query handle.
 
 | Export | Kind | Signature | File |
 | --- | --- | --- | --- |
-| `PlaceholderRouteStore` | interface | `{ readonly name: string; keys(): readonly string[] }` | src/index.ts |
-| `RouteLoader` | interface | `{ readonly name: string; load(): PlaceholderRouteStore }` | src/index.ts |
-| `createRouteLoader` | fn | `createRouteLoader(name: string): RouteLoader` | src/index.ts |
+| `QueryLoaderError` | class | `class QueryLoaderError extends Error { readonly errors: readonly GraphQLResponseError[]; constructor(errors: readonly GraphQLResponseError[],…` | src/loader.ts |
+| `prefetch` | function | `function prefetch<A extends Artifact<'query'>>(client: Client, artifact: A, variables: ArtifactInput<A>, options: PrefetchOptions = {})` | src/loader.ts |
+| `prefetchFragment` | function | `async function prefetchFragment<F extends Artifact<'fragment'>, P extends Artifact<'query'>>(client: Client, fragment: F, reference:…` | src/loader.ts |
+| `queryLoader` | function | `function queryLoader<A extends Artifact<'query'>>(options: QueryLoaderOptions<A>)` | src/loader.ts |
+| `PrefetchFragmentOptions` | interface | `interface PrefetchFragmentOptions<P extends Artifact<'query'>> { readonly parent: P; readonly variables: ArtifactInput<P>; readonly policy?:…` | src/loader.ts |
+| `PrefetchOptions` | interface | `interface PrefetchOptions { readonly policy?: CachePolicy; readonly signal?: AbortSignal; }` | src/loader.ts |
+| `QueryLoader` | type | `type QueryLoader<TData> = UseDataLoaderBasic_LaxData<TData \| null>;` | src/loader.ts |
+| `QueryLoaderOptions` | interface | `interface QueryLoaderOptions<A extends Artifact<'query'>> { readonly client: Client; readonly artifact: A; readonly variables?: ArtifactInput<A> \|…` | src/loader.ts |
+| `RouteQueryDefinition` | interface | `interface RouteQueryDefinition<TData> { readonly artifact: Artifact<'query', TData>; readonly variables: (route: RouteLocationNormalizedLoaded) =>…` | src/loader.ts |
+| `RouteQueryLoader` | type | `type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;` | src/loader.ts |
+| `createRouteLoaders` | function | `function createRouteLoaders(client: Client)` | src/loaders.ts |
+| `routeLoadersKey` | function | `function routeLoadersKey<TMap extends object>()` | src/loaders.ts |
+| `useRouteLoaders` | function | `function useRouteLoaders<TMap extends object>(key: InjectionKey<TMap>)` | src/loaders.ts |
+| `QueryDefinitionOptions` | type | `type QueryDefinitionOptions<A extends Artifact<'query'>> = Omit< QueryLoaderOptions<A>, 'client' >;` | src/loaders.ts |
+| `RouteLoaders` | interface | `interface RouteLoaders { readonly client: Client; query<A extends Artifact<'query'>>(options: QueryDefinitionOptions<A>):…` | src/loaders.ts |
+| `useRouteQuery` | function | `function useRouteQuery<TData>(loader: RouteQueryLoader<TData>, options: UseRouteQueryOptions = {})` | src/query.ts |
+| `RouteQueryHandle` | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts |
+| `UseRouteQueryOptions` | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; }` | src/query.ts |
 
 ## Related pages
 

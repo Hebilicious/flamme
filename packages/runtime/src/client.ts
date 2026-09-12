@@ -35,6 +35,45 @@ export interface TransportRequest {
   readonly hash: string;
   readonly variables: Readonly<Record<string, unknown>>;
   readonly artifact: Artifact;
+  /**
+   * Present when the client is configured for persisted queries (additive, §5.1). A transport reads
+   * it to decide between sending the id and sending the document; `undefined` means "send the
+   * document exactly as before".
+   */
+  readonly persistedQuery?: PersistedQuerySpec;
+}
+
+/**
+ * The APQ marker on a transport request (`research/answers-report.md` Q4): the id is
+ * `artifact.hash` (`sha256` of the printed document), sent as
+ * `extensions.persistedQuery = { version: 1, sha256Hash }`, and the retry sends the same extension
+ * alongside the full document.
+ */
+export interface PersistedQuerySpec {
+  /** The only mode in this slice; the Apollo APQ shape. */
+  readonly mode: 'apq';
+  /** `sha256` hex of `query`, which is `artifact.hash`. */
+  readonly hash: string;
+  /** `false` sends the id alone; `true` sends the document too (the retry). */
+  readonly sendDocument: boolean;
+  /** `true` lets the transport/plugin retry once with `sendDocument: true` on a miss. */
+  readonly retryOnNotFound: boolean;
+}
+
+/** `persistedQueries` after the defaults are applied; `undefined` keeps the pre-persisted behaviour. */
+export interface ResolvedPersistedQueryConfig {
+  readonly mode: 'apq';
+  /** Default `true`: one retry with the full document when the server does not know the id. */
+  readonly retryOnNotFound: boolean;
+}
+
+/** `persistedQueries: true` or `{ retryOnNotFound }` enables APQ for every request of a client. */
+export type PersistedQueryConfig = boolean | PersistedQueryOptions;
+
+/** Options form of {@link PersistedQueryConfig}. */
+export interface PersistedQueryOptions {
+  /** Retry once with the full document on `PersistedQueryNotFound`. Default `true`. */
+  readonly retryOnNotFound?: boolean;
 }
 
 export interface TransportResponse {
@@ -96,6 +135,14 @@ export interface ClientConfig {
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
   /** `false` makes `send` resolve with the errors in the state instead of rejecting (additive, §12.1). */
   readonly throwOnError?: boolean;
+  /**
+   * Persisted queries (`research/answers-report.md` Q4): send
+   * `{ variables, extensions: { persistedQuery: { version: 1, sha256Hash } } }` with the document
+   * left out, and retry once with the full document when the server answers
+   * `PersistedQueryNotFound`. Absent or `false` (the default) leaves every request byte-identical
+   * to the pre-persisted behaviour.
+   */
+  readonly persistedQueries?: PersistedQueryConfig;
 }
 
 /**
@@ -112,6 +159,8 @@ export interface ResolvedClientConfig extends ClientConfig {
   readonly scalars: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
   readonly enabled: boolean;
   readonly lifecycle: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>;
+  /** Resolved {@link PersistedQueryConfig}; absent when persisted queries are off. */
+  readonly persistedQueries?: ResolvedPersistedQueryConfig;
 }
 
 /** The client: the cache, the plugin list and the §5.6 in-flight table (one per app or SSR request). */
@@ -128,8 +177,11 @@ export class Client {
         ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
       });
     this.cache = cache;
+    const persisted = resolvePersistedQueries(config.persistedQueries);
+    const { persistedQueries: _configured, ...rest } = config;
+    void _configured;
     this.config = {
-      ...config,
+      ...rest,
       cache,
       plugins: config.plugins ?? [],
       cachePolicy: config.cachePolicy ?? 'CacheOrNetwork',
@@ -140,6 +192,7 @@ export class Client {
       enabled: config.enabled ?? true,
       lifecycle: config.lifecycle ?? ((options) => new DefaultQueryLifecycle(options)),
       throwOnError: config.throwOnError ?? true,
+      ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
     Object.defineProperty(this, INTERNALS, {
       value: {
@@ -398,6 +451,19 @@ export class Client {
 /** The constructor function equivalent; this is what the Vue plugin calls. */
 export function createClient(config: ClientConfig): Client {
   return new Client(config);
+}
+
+/** `persistedQueries` normalized to the resolved shape; `false`/absent means off. */
+function resolvePersistedQueries(
+  config: PersistedQueryConfig | undefined,
+): ResolvedPersistedQueryConfig | undefined {
+  if (config === undefined || config === false) {
+    return undefined;
+  }
+  if (config === true) {
+    return { mode: 'apq', retryOnNotFound: true };
+  }
+  return { mode: 'apq', retryOnNotFound: config.retryOnNotFound ?? true };
 }
 
 export interface ObserveOptions<TData> {

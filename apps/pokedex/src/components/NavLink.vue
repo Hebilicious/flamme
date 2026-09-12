@@ -6,16 +6,22 @@
  */
 import { RouterLink, type RouteLocationRaw } from 'vue-router';
 
-const props = withDefaults(defineProps<{ readonly to: RouteLocationRaw; readonly disabled?: boolean }>(), {
-  disabled: false,
-});
+const props = withDefaults(
+  defineProps<{
+    readonly to: RouteLocationRaw;
+    readonly disabled?: boolean;
+    /** Warms the destination on hover; `useSpeciesPrefetch` is what the app passes here. */
+    readonly prefetch?: () => void;
+  }>(),
+  { disabled: false },
+);
 </script>
 
 <template>
   <span v-if="props.disabled" class="nav-link disabled" aria-disabled="true" data-disabled="true">
     <slot />
   </span>
-  <RouterLink v-else class="nav-link" :to="props.to">
+  <RouterLink v-else class="nav-link" :to="props.to" @mouseenter="props.prefetch?.()">
     <slot />
   </RouterLink>
 </template>

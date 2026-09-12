@@ -18,9 +18,11 @@
     "lint": "moon run :lint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "moon run :lint :typecheck :test :build",
+    "check": "moon run :lint :typecheck :test :build --concurrency 2",
     "graph": "moon query projects",
-    "docs:site": "node docs/site/build.mjs"
+    "docs:site": "node docs/site/build.mjs && node docs/site/verify.mjs",
+    "docs:api": "node docs/site/api-rows.mjs --write",
+    "check:all": "moon run :lint :typecheck :test :build"
   },
   "devDependencies": {
     "@types/node": "22.20.2",
@@ -31,6 +33,7 @@
     "oxlint": "1.82.0",
     "oxlint-tsgolint": "7.0.2001",
     "prettier": "3.9.6",
+    "shiki": "1.29.2",
     "typescript": "5.9.3",
     "vite": "8.3.0",
     "vitest": "5.0.0",

@@ -1,124 +1,251 @@
 # Router integration
 
-`@flamme/router` is one thin adapter package over `vue-router`'s experimental data loaders. It
-uses level 1 integration (`defineBasicLoader`), whose only contract is "return the data", rather than
-reimplementing the loader internals (`LOADER_ENTRIES_KEY`, `STAGED_NO_VALUE`, `entry.commit`,
-`IS_USE_DATA_LOADER_KEY`), none of which are public API.
+`@flamme/router` connects a route to a GraphQL query. It is a small package with one job: make
+navigation itself issue the request, so the page renders from a warm cache instead of mounting into
+a loading state.
 
-`packages/router/src/loader.ts` is the only file in the repository that imports
-`vue-router/experimental`; the package index re-exports from it, so an app installs the plugin and
-defines a loader from `@flamme/router` and never touches the experimental subpath.
+The narrative version, with the request-count walkthrough, is
+[Route loading and fragments](route-loading-and-fragments.md). This page is the reference: the API,
+the semantics table and the edge cases.
+
+## The problem it solves
+
+A page component that calls `useQuery` in `setup()` starts its request after the router has already
+committed the navigation. The user sees the new URL with a spinner. Worse, each component that needs
+data starts its own request, so a page with a header query, a body query and a sidebar query makes
+three round trips in sequence.
+
+A route loader moves the request to navigation time. The router waits for it, the components read
+the cache, and one navigation is one request (plus whatever genuinely depends on it).
+
+## Mental model
+
+There are three pieces, and each exists for a reason:
+
+- **`createRouteLoaders(client)`** binds the client once. A loader runs outside any component, so it
+  has no injection context and cannot call `useFlamme()`; the factory is how the client reaches it
+  without every call site naming it.
+- **`loaders.query({ artifact, variables })`** builds the loader itself. The route lists it in
+  `meta.loaders` so the navigation guard runs it, and a page hands it to `useRouteQuery` so the page
+  renders the same read without declaring the document a second time.
+- **`useRouteQuery(loader)`** is the page's handle on that read. It is `useQuery`'s handle (data,
+  errors, fetching, pagination, `refetch`) plus the loader's own failure merged into `errors`.
 
 ## API
 
-```ts
-// packages/router/src/loader.ts: the only file that imports `vue-router/experimental`.
-import { defineBasicLoader, reroute } from 'vue-router/experimental';
-import type { RouteLocationNormalizedLoaded } from 'vue-router';
+```ts:@flamme/router
+/** Binds a client once; every loader from the factory needs no client argument. */
+export function createRouteLoaders(client: Client): RouteLoaders;
+
+export interface RouteLoaders {
+  readonly client: Client;
+  query<A extends Artifact<'query'>>(options: QueryDefinitionOptions<A>): RouteQueryLoader<ArtifactData<A>>;
+  prefetch<A extends Artifact<'query'>>(
+    artifact: A,
+    variables: ArtifactInput<A>,
+    options?: PrefetchOptions,
+  ): Promise<QueryResult<ArtifactData<A>>>;
+  prefetchFragment<F extends Artifact<'fragment'>, P extends Artifact<'query'>>(
+    fragment: F,
+    reference: FragmentReference | null | undefined,
+    options: PrefetchFragmentOptions<P>,
+  ): Promise<QueryResult<ArtifactData<F>>>;
+}
+
+/** `queryLoader`'s options with the client already bound. */
+export type QueryDefinitionOptions<A extends Artifact<'query'>> = Omit<QueryLoaderOptions<A>, 'client'>;
 
 export interface QueryLoaderOptions<A extends Artifact<'query'>> {
   readonly client: Client;
   readonly artifact: A;
   /** Static variables, or a function of the resolved route. */
   readonly variables?: ArtifactInput<A> | ((route: RouteLocationNormalizedLoaded) => ArtifactInput<A>);
-  /** Overrides the artifact's and the client's cache policy for this loader's request. */
   readonly policy?: CachePolicy;
-  /** Skip the request for routes that cannot satisfy a precondition. */
   readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean;
 }
+
+/** What `queryLoader` returns: the vue-router loader plus the read's definition. */
+export type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;
+
+/** The injection key and accessor for the app's loader map. */
+export function routeLoadersKey<TMap extends object>(): InjectionKey<TMap>;
+export function useRouteLoaders<TMap extends object>(key: InjectionKey<TMap>): TMap;
+
+/** The page's handle on the loader's read. */
+export function useRouteQuery<TData>(
+  loader: RouteQueryLoader<TData>,
+  options?: UseRouteQueryOptions,
+): RouteQueryHandle<TData>;
+
+/** The client-first forms, for a call site that has no factory. */
+export function queryLoader<A extends Artifact<'query'>>(options: QueryLoaderOptions<A>): RouteQueryLoader<ArtifactData<A>>;
+export function prefetch<A extends Artifact<'query'>>(
+  client: Client,
+  artifact: A,
+  variables: ArtifactInput<A>,
+  options?: PrefetchOptions,
+): Promise<QueryResult<ArtifactData<A>>>;
+export function prefetchFragment<F extends Artifact<'fragment'>, P extends Artifact<'query'>>(
+  client: Client,
+  fragment: F,
+  reference: FragmentReference | null | undefined,
+  options: PrefetchFragmentOptions<P>,
+): Promise<QueryResult<ArtifactData<F>>>;
 
 export class QueryLoaderError extends Error {
   readonly errors: readonly GraphQLResponseError[];
 }
 
-export type QueryLoader<TData> = UseDataLoaderBasic_DefinedData<TData | null>;
-
-export function queryLoader<A extends Artifact<'query'>>(
-  options: QueryLoaderOptions<A>,
-): QueryLoader<ArtifactData<A>>;
-
-export function prefetch<A extends Artifact<'query'>>(
-  client: Client,
-  artifact: A,
-  variables: ArtifactInput<A>,
-  options?: { readonly policy?: CachePolicy; readonly signal?: AbortSignal },
-): Promise<QueryResult<ArtifactData<A>>>;
-
 export { DataLoaderPlugin, reroute };
 ```
 
-`queryLoader` takes an options object rather than `(artifact, variables)` because a loader runs during
-navigation, outside any component, so it has no injection context and the client must be passed
-explicitly (spec §11.1's caveat, resolved by D9's options-object shape).
+`QueryLoaderOptions` takes an options object rather than `(artifact, variables)` because a loader
+runs during navigation, outside any component, so it has no injection context and the client must be
+passed explicitly.
+
+`RouteQueryHandle` is `useQuery`'s handle with two changes: `errors` is a `ComputedRef` that also
+carries the loader's failure (deduplicated by message, because the page's read of the same document
+reports the same GraphQL errors), and `loaderError` exposes the `QueryLoaderError` alone.
 
 ## Usage
 
-The route lists the loader in `meta.loaders` and the app installs `DataLoaderPlugin` before the
-router, which is the order vue-router documents:
+```ts:src/loaders.ts
+import { createRouteLoaders, routeLoadersKey, useRouteLoaders } from '@flamme/router';
+import type { RouteLoaders, RouteQueryLoader } from '@flamme/router';
+import type { Client } from '@flamme/runtime';
+import { Info, type Info$result } from '$flamme';
+import { speciesIdOf } from './species-id.js';
 
-```ts
-// src/router.ts
-const info = queryLoader({
-  client,
-  artifact: Info,
-  variables: (route) => ({ id: Number(route.params.id ?? 1) }),
-});
+export interface AppLoaders extends RouteLoaders {
+  readonly info: RouteQueryLoader<Info$result>;
+}
 
-export const router = createRouter({
-  history: createWebHistory(),
-  routes: [{ path: '/:id?', component: SpeciesPage, meta: { loaders: [info] } }],
-});
+export const LOADERS_KEY = routeLoadersKey<AppLoaders>();
+
+export function createAppLoaders(client: Client): AppLoaders {
+  const loaders = createRouteLoaders(client);
+  return {
+    ...loaders,
+    info: loaders.query({
+      artifact: Info,
+      variables: (route) => ({ id: speciesIdOf(route.params['id']) }),
+    }),
+  };
+}
+
+export function useAppLoaders(): AppLoaders {
+  return useRouteLoaders(LOADERS_KEY);
+}
 ```
 
-```ts
-// main.ts
-app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
+```ts:src/router.ts
+import { QueryLoaderError } from '@flamme/router';
+import { createRouter, createWebHistory } from 'vue-router';
+import SpeciesPage from './pages/SpeciesPage.vue';
+import { createAppLoaders } from './loaders.js';
+
+export function createAppRouter(client: Client) {
+  const loaders = createAppLoaders(client);
+  const router = createRouter({
+    history: createWebHistory(),
+    routes: [
+      {
+        path: '/:id?',
+        name: 'species',
+        component: SpeciesPage,
+        // The loader is listed here, so navigation runs it before the page mounts.
+        meta: { loaders: [loaders.info] },
+        props: (route) => ({ id: speciesIdOf(route.params['id']) }),
+      },
+    ],
+  });
+  return { router, loaders };
+}
+
+/** A failed read must not cancel the navigation: the page renders the error. */
+export const dataLoaderOptions = (router) => ({ router, errors: [QueryLoaderError] });
+```
+
+```ts:src/main.ts
+const flamme = createAppClient();
+const { router, loaders } = createAppRouter(flamme.client);
+const app = createApp(App);
+
+app.use(flamme.plugin);
+app.provide(LOADERS_KEY, loaders);
+app.use(DataLoaderPlugin, dataLoaderOptions(router));   // before the router
 app.use(router);
+app.mount('#app');
 ```
 
-```vue
+```vue:src/pages/SpeciesPage.vue
 <script setup lang="ts">
-import { useQuery } from '@flamme/vue';
-import { Info } from '$flamme';
+import { useRouteQuery } from '@flamme/router';
+import { useAppLoaders } from '../loaders.js';
 
-const props = defineProps<{ id: number }>();
-
-// The loader already seeded the cache during navigation; this is a cache hit, not a request.
-const { data } = useQuery(Info, () => ({ id: props.id }));
+// The document, the variables and the policy are in loaders.ts. This page
+// declares the query zero times and still gets paging and refetch.
+const { data, errors, fetching, loadNextPage, hasNextPage } = useRouteQuery(useAppLoaders().info);
 </script>
 ```
 
-A loader can also be exported from a lazily-imported page module instead of listed in `meta.loaders`;
-the guard reads both.
+::: warning `DataLoaderPlugin` must be installed before the router
+It registers the navigation guards that run `meta.loaders`, and it creates the per-router entry a
+loader's refs live in. Installed after the router, or not at all, the loader never runs and
+`useRouteQuery` throws with a message naming the install order rather than failing deep inside
+vue-router.
+:::
 
 ## Semantics
 
 | Concern | Behavior |
 | --- | --- |
-| Install order | `app.use(DataLoaderPlugin, { router })` before the router is installed; the plugin registers the navigation guards. |
+| Install order | `app.use(DataLoaderPlugin, { router })` before `app.use(router)`. |
 | Loader context | Only `{ signal }`. No `from`, no `onCollected`, no deferred keys. |
-| Variables | Resolved from the resolved route, so an optional param default such as `Number(route.params.id ?? 1)` is the loader's job. |
-| Request | `client.query(artifact, { variables, policy, signal })`, with `context.signal` bridged into the request's `AbortController` so a canceled navigation aborts the fetch. |
+| Variables | Resolved from the resolved route, so an optional param default (`Number(route.params.id ?? 1)`) is the loader's job. |
+| Request | `client.query(artifact, { variables, policy, signal })`, with the loader context's `signal` bridged into the request so a canceled navigation aborts the fetch. |
 | Returned data | The cache read result the client just wrote, kept live by a cache subscription. The loader's `data` ref is a seed, not the source of truth. |
-| Commit mode | The loader default, `after-load`; the adapter never touches `entry.commit`. |
-| Live updates | The component's `useQuery` subscribes to the cache, so a later mutation updates the component even though the loader's ref was frozen at navigation time. |
-| Dedupe | A component `useQuery` for the same `(hash, variables)` joins the store that the loader's request started, so the page renders the loader's request and issues none of its own. |
-| Errors | A transport rejection, or a settled result carrying any non-`CacheOnly`-miss error, throws `QueryLoaderError` (a `partial` artifact accepts errors next to the data it resolved). The router puts it on the loader's `error` ref and reports it through `router.onError`; there is no `onDataLoaderError` hook. |
-| Expected errors | The loader passes `errors: true` to `defineBasicLoader`, which is what makes `DataLoaderPlugin({ errors: [...] })` apply: vue-router consults that list only when the loader opted in. With no list configured, a failed query still fails the navigation, as an unopted-in loader does. |
-| Redirects | Throw `reroute({ name, params })` to cancel the navigation and redirect. |
-| Abort | An aborted navigation's rejection is rethrown unchanged so the loader machinery swallows it; it is not wrapped in `QueryLoaderError`. |
-| Caching | The router's loader cache is irrelevant: the basic loader has no cache of its own and its `key` is only an SSR hydration slot. |
+| Commit mode | The loader default, `after-load`, and the adapter never touches `entry.commit`. |
+| Live updates | The page's `useRouteQuery` subscribes to the cache, so a later mutation updates the component even though the loader's ref was frozen at navigation time. |
+| Dedupe | A component read for the same `(hash, variables)` joins the store the loader's request started, so the page renders the loader's request and issues none of its own. |
+| Errors | A transport rejection, or a settled result carrying a non-`CacheOnly`-miss error, throws `QueryLoaderError`. The router puts it on the loader's `error` ref and reports it through `router.onError`. |
+| Expected errors | The loader passes `errors: true` to `defineBasicLoader`, which is what makes `DataLoaderPlugin({ errors: [...] })` apply; vue-router consults that list only for a loader that opted in. With no list configured, a failed query still fails the navigation. |
+| Redirects | Throw `reroute({ name, params })` from inside the loader. |
+| Abort | A canceled navigation's rejection is rethrown unchanged, so the loader machinery swallows it and it never becomes a `QueryLoaderError`. |
+| Caching | The router's loader cache is irrelevant: a basic loader has none, and its `key` is only an SSR hydration slot. |
 | SSR | Loaders run during the server navigation. The experimental package never assigns `SERVER_INITIAL_DATA_KEY`, so payload serialization is ours: `client.serialize()` after render. See [ssr.md](ssr.md). |
 
-## Preloading
+## Prefetching
 
-`prefetch(client, artifact, variables, { policy?, signal? })` is the imperative preload surface, for
-hover, idle or a guard. It shares the client's §5.6 in-flight table with every other request, so a
-prefetch that races a component's `useQuery` is one wire request. `QueryLoaderOptions.enabled` is the
-flag for skipping the request on routes that cannot satisfy a precondition.
+`prefetch` warms a whole query; `prefetchFragment` warms one fragment for a known parent reference.
+Both go through `client.query`, so both share the client's in-flight table: a prefetch that races the
+navigation's loader, or a component's own read, is one wire request.
+
+```ts:src/loaders.ts
+/** Hovering a species link warms that species' page through the fragment it renders first. */
+export function useSpeciesPrefetch(): (id: number) => void {
+  const loaders = useAppLoaders();
+  return (id: number): void => {
+    void loaders
+      .prefetchFragment(
+        SpeciesPreview,
+        { parent: `${SpeciesPreview.rootType}:${String(id)}`, variables: {} },
+        { parent: Info, variables: { id } },
+      )
+      .catch(() => undefined);   // a hover that fails is not an error the page renders
+  };
+}
+```
+
+A fragment has no request of its own, which is why `prefetchFragment` takes the parent document and
+its variables: warming the fragment means running the document that reaches it. Already-warm data
+returns without a request. `QueryLoaderOptions.enabled` is the flag for skipping the request on
+routes that cannot satisfy a precondition.
 
 ## Related pages
 
-- [getting-started.md](getting-started.md) for the client module the loader is constructed with.
+- [Route loading and fragments](route-loading-and-fragments.md) for the worked walkthrough and the
+  request counts.
+- [get-started](getting-started.md) for the client the loaders are constructed with.
 - [ssr.md](ssr.md) for the per-request client and the serialize/hydrate contract.
-- [api-reference.md](api-reference.md) for the exports that exist today.
+- [api-reference.md](api-reference.md) for every export with its declaration site.

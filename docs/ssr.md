@@ -122,7 +122,7 @@ import { createFlamme } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme/runtime';
 import App from './App.vue';
 
-const element = document.getElementById('__HOUDINI_VUE__');
+const element = document.getElementById('__FLAMME__');
 const snapshot = element?.textContent
   ? (JSON.parse(element.textContent) as SerializedCache)
   : undefined;
@@ -151,7 +151,7 @@ const page = `<!doctype html>
   <head><title>Pokedex</title></head>
   <body>
     <div id="app">${html}</div>
-    <script type="application/json" id="__HOUDINI_VUE__">${JSON.stringify(payload)}</script>
+    <script type="application/json" id="__FLAMME__">${JSON.stringify(payload)}</script>
     <script type="module" src="/src/entry-client.ts"></script>
   </body>
 </html>`;

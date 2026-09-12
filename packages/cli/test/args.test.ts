@@ -26,6 +26,7 @@ describe('parseArgs', () => {
         watch: false,
         force: false,
         silent: false,
+        persisted: false,
       },
     });
   });
@@ -41,6 +42,7 @@ describe('parseArgs', () => {
       watch: true,
       force: true,
       silent: true,
+      persisted: false,
     });
     expect(parsedCommand(parseArgs(['generate', '--config=other.ts']))?.configFile).toBe(
       'other.ts',
@@ -50,12 +52,44 @@ describe('parseArgs', () => {
   it('parses check and init with their own flags', () => {
     expect(parseArgs(['check', '--config', 'x.ts'])).toEqual({
       kind: 'command',
-      args: { command: 'check', configFile: 'x.ts' },
+      args: { command: 'check', configFile: 'x.ts', json: false, persisted: false },
     });
-    expect(parseArgs(['check'])).toEqual({
+    expect(parseArgs(['check', '--json', '--persisted'])).toEqual({
       kind: 'command',
-      args: { command: 'check', configFile: undefined },
+      args: { command: 'check', configFile: undefined, json: true, persisted: true },
     });
+    expect(parseArgs(['generate', '--persisted'])).toEqual({
+      kind: 'command',
+      args: {
+        command: 'generate',
+        configFile: undefined,
+        watch: false,
+        force: false,
+        silent: false,
+        persisted: true,
+      },
+    });
+    expect(parseArgs(['explain', 'Favorites'])).toEqual({
+      kind: 'command',
+      args: { command: 'explain', configFile: undefined, document: 'Favorites', fragment: undefined },
+    });
+    expect(parseArgs(['explain', '--fragment=Preview'])).toEqual({
+      kind: 'command',
+      args: { command: 'explain', configFile: undefined, document: undefined, fragment: 'Preview' },
+    });
+    expect(parseArgs(['refs', 'Preview', '--config', 'x.ts'])).toEqual({
+      kind: 'command',
+      args: { command: 'refs', configFile: 'x.ts', fragment: 'Preview' },
+    });
+    expect(usageError(parseArgs(['explain'])).message).toContain('--fragment');
+    expect(usageError(parseArgs(['refs'])).message).toContain('fragment name');
+    expect(usageError(parseArgs(['explain', '--fragment='])).message).toContain('--fragment');
+    expect(usageError(parseArgs(['explain', '--fragment'])).message).toContain('--fragment');
+    expect(usageError(parseArgs(['explain', 'A', 'B'])).message).toContain('one document name');
+    expect(usageError(parseArgs(['refs', 'A', 'B'])).message).toContain('one fragment name');
+    expect(usageError(parseArgs(['generate', 'stray'])).message).toContain('stray');
+    expect(usageError(parseArgs(['check', 'stray'])).message).toContain('stray');
+    expect(usageError(parseArgs(['init', 'stray'])).message).toContain('stray');
     expect(parseArgs(['init', '--dry-run'])).toEqual({
       kind: 'command',
       args: { command: 'init', dryRun: true },

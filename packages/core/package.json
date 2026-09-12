@@ -21,10 +21,10 @@
     "dist"
   ],
   "dependencies": {
-    "@babel/parser": "7.29.8",
     "@flamme/runtime": "workspace:*",
     "@vue/compiler-sfc": "3.5.42",
-    "graphql": "16.14.2"
+    "graphql": "16.14.2",
+    "oxc-parser": "0.149.0"
   },
   "devDependencies": {
     "@types/node": "22.20.2"
