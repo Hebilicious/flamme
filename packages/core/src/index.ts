@@ -125,6 +125,12 @@ export {
   type GenerateOptions,
 } from './generate.js';
 export {
+  emitPropsModule,
+  fragmentPropName,
+  type EmitPropsOptions,
+  type FragmentPropSpec,
+} from './props.js';
+export {
   artifactTypeNames,
   explainDocument,
   explainDocumentOf,

@@ -16,6 +16,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['isLoaded', runtime.isLoaded],
   ['fragmentKey', runtime.fragmentKey],
   ['isFragmentRef', runtime.isFragmentRef],
+  ['hasFragment', runtime.hasFragment],
   ['FlammeRuntimeError', runtime.FlammeRuntimeError],
   ['NetworkError', runtime.NetworkError],
   ['HttpError', runtime.HttpError],
@@ -45,6 +46,7 @@ describe('@flamme/runtime exports', () => {
     expect(typeof runtime.isPending).toBe('function');
     expect(typeof runtime.isLoaded).toBe('function');
     expect(typeof runtime.isFragmentRef).toBe('function');
+    expect(typeof runtime.hasFragment).toBe('function');
     expect(runtime.PendingValue).toBeInstanceOf(runtime.Pending);
     expect(runtime.fragmentKey).toBe(' $fragments');
     // the poison `__typename` an abstract `@required` parent reads as (a value that matches no

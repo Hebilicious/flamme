@@ -38,6 +38,32 @@ export interface DiagnosticSink {
   report(diagnostic: Diagnostic): void;
 }
 
+/**
+ * Filesystem routing conventions (`research/routing-report.md`, REQ-1).
+ *
+ * `src/pages/**` is the route table; this is the only knob the convention needs. It is declared
+ * structurally here rather than imported from `@flamme/router`, because the compiler must not
+ * depend on a runtime package: the router's `FlammeRoutingConfig` is assignable to this shape, so a
+ * config file can be typed with either.
+ */
+export interface RoutingConfig {
+  /** Directory that holds the pages, relative to `projectDir`. Default `src/pages`. */
+  readonly pagesDir?: string;
+  /** The colocated query document next to a page. Default `+page.gql`. */
+  readonly documentFile?: string;
+  /**
+   * Which surface a page's query comes from when it declares more than one. `auto` (the default)
+   * prefers a `<gql>` block; `colocated`, `tag` and `gql-block` pick that surface.
+   */
+  readonly document?: 'auto' | 'colocated' | 'tag' | 'gql-block';
+  /**
+   * Per-route param renames, keyed by the route's path pattern: `{ '/pokemon/:id': { pokemonId:
+   * 'id' } }` reads `params.pokemonId` into `$id`. The convention (a param named like the variable)
+   * covers everything else.
+   */
+  readonly params?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+
 /** What `beforeEmit`/`afterEmit` receive: the resolved config, the documents and the output tree. */
 export interface EmitContext {
   readonly config: ResolvedConfig;
@@ -100,6 +126,11 @@ export interface FlammeConfig {
   readonly defaultListTarget?: 'all' | 'single';
   /** Project-wide fragment masking default. */
   readonly defaultFragmentMasking?: 'enable' | 'disable';
+  /**
+   * Filesystem routing conventions (`research/routing-report.md`): the pages directory, the
+   * colocated document name and the per-route param renames. Read by the generator, validated here.
+   */
+  readonly routing?: RoutingConfig;
   /** Verbosity of the compiler's own reporting. */
   readonly logLevel?: 'error' | 'warn' | 'info' | 'debug';
   /** Compiler plugin hooks. Node-only; see §4.1.2. */
@@ -264,6 +295,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.plugins !== undefined && !Array.isArray(config.plugins)) {
     throw new ConfigError('FLM2001', '"plugins" must be an array of plugin objects.');
   }
+  if (config.routing !== undefined) {
+    assertRouting(config.routing);
+  }
 
   const runtimeDirOption = config.runtimeDir ?? DEFAULT_RUNTIME_DIR;
   const runtimeDir = isAbsolute(runtimeDirOption)
@@ -317,6 +351,47 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     logLevel: config.logLevel ?? 'info',
     plugins: config.plugins ?? [],
   };
+}
+
+/**
+ * Validates `routing`: an object with a non-empty `pagesDir`, a non-empty `documentFile`, a known
+ * `document` choice and string-to-string `params` entries. The plugin re-resolves the same shape
+ * defensively (a config file may be loaded by an older compiler), but a typo fails here first.
+ */
+function assertRouting(value: unknown): void {
+  if (typeof value !== 'object' || value === null) {
+    throw new ConfigError('FLM2001', '"routing" must be an object.');
+  }
+  for (const option of ['pagesDir', 'documentFile'] as const) {
+    const entry = Reflect.get(value, option);
+    if (entry !== undefined && (typeof entry !== 'string' || entry.length === 0)) {
+      throw new ConfigError('FLM2001', `"routing.${option}" must be a non-empty string.`);
+    }
+  }
+  const document = Reflect.get(value, 'document');
+  if (document !== undefined) {
+    assertOneOf(document, 'routing.document', ['auto', 'colocated', 'tag', 'gql-block']);
+  }
+  const params = Reflect.get(value, 'params');
+  if (params === undefined) {
+    return;
+  }
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    throw new ConfigError('FLM2001', '"routing.params" must be an object of rename maps.');
+  }
+  for (const [path, renames] of Object.entries(params)) {
+    if (typeof renames !== 'object' || renames === null || Array.isArray(renames)) {
+      throw new ConfigError('FLM2001', `"routing.params.${path}" must be an object.`);
+    }
+    for (const [param, variable] of Object.entries(renames)) {
+      if (typeof variable !== 'string' || variable.length === 0) {
+        throw new ConfigError(
+          'FLM2001',
+          `"routing.params.${path}.${param}" must be the GraphQL variable name (a string).`,
+        );
+      }
+    }
+  }
 }
 
 /** True when any include glob could match a source file inside `directory`. */

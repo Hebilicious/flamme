@@ -40,6 +40,7 @@
   "include": [
     "ambient.d.ts",
     "index.ts",
+    "props.ts",
     "runtime/index.ts",
     "artifacts/**/*.ts",
     "graphql/**/*.ts",

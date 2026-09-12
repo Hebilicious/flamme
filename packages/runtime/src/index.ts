@@ -14,7 +14,7 @@
 /* -------------------------------------------------------------------------- values (§2.1) */
 
 export { isLoaded, isLoadingFrame, isPending, LOADING_FRAME, markLoadingFrame, Pending, PendingValue } from './loading.js';
-export { fragmentKey, isFragmentRef } from './mask.js';
+export { fragmentKey, hasFragment, isFragmentRef } from './mask.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
   ClientDisposedError,
