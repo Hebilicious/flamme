@@ -11,12 +11,32 @@ import * as router from '../src/index.js';
 describe('@flamme/router public surface', () => {
   it('exports exactly the adapter bindings', () => {
     expect(Object.keys(router).toSorted()).toEqual(
-      ['DataLoaderPlugin', 'QueryLoaderError', 'prefetch', 'queryLoader', 'reroute'].toSorted(),
+      [
+        'DataLoaderPlugin',
+        'QueryLoaderError',
+        'createRouteLoaders',
+        'prefetch',
+        'prefetchFragment',
+        'queryLoader',
+        'reroute',
+        'routeLoadersKey',
+        'useRouteLoaders',
+        'useRouteQuery',
+      ].toSorted(),
     );
     expect(typeof router.queryLoader).toBe('function');
     expect(typeof router.prefetch).toBe('function');
+    expect(typeof router.prefetchFragment).toBe('function');
+    expect(typeof router.createRouteLoaders).toBe('function');
+    expect(typeof router.routeLoadersKey).toBe('function');
+    expect(typeof router.useRouteLoaders).toBe('function');
+    expect(typeof router.useRouteQuery).toBe('function');
     expect(typeof router.reroute).toBe('function');
     expect(typeof router.DataLoaderPlugin).toBe('function');
+  });
+
+  it('hands out one distinct injection key per call', () => {
+    expect(router.routeLoadersKey()).not.toBe(router.routeLoadersKey());
   });
 
   it('QueryLoaderError carries the errors, the first message and the cause', () => {

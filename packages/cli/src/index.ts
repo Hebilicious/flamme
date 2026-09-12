@@ -12,14 +12,18 @@ export {
   parseArgs,
   type CheckArgs,
   type CommandName,
+  type ExplainArgs,
   type GenerateArgs,
   type InitArgs,
   type ParseResult,
   type ParsedArgs,
+  type RefsArgs,
 } from './args.js';
 export { main, run, type RunOptions } from './main.js';
 export type { CliIo } from './io.js';
 export { formatCliDiagnostic, formatCliDiagnostics } from './diagnostics-output.js';
+export { formatExplanation, formatReferences } from './inspect-output.js';
+export { jsonDiagnostics, type JsonDiagnostic } from './commands/report.js';
 export { createPipelineLock, type PipelineLock } from './pipeline.js';
 export {
   WATCH_DEBOUNCE_MS,

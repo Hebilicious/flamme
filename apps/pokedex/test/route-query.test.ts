@@ -1,0 +1,436 @@
+/**
+ * REQ-1/REQ-3/REQ-5/REQ-6 through the app's own wiring: the route's `Info` loader is the page's one
+ * source of truth, and every fragment under it (page and layout) resolves out of the cache the
+ * loader filled.
+ *
+ * The decisive measurement is the request count. `mountRoute` mounts the real `SpeciesPage` through
+ * the app's router with **no layout**, so a navigation's network traffic is exactly the page's; each
+ * test then asserts how many requests that navigation cost, which is what separates "fragments
+ * resolve warm" from a waterfall.
+ */
+import { flushPromises, mount } from '@vue/test-utils';
+import { defineComponent, h, type App as VueApp, type Component } from 'vue';
+import {
+  RouterView,
+  createMemoryHistory,
+  createRouter,
+  type Router,
+} from 'vue-router';
+import { describe, expect, it } from 'vitest';
+
+import { DataLoaderPlugin } from '@flamme/router';
+import type { Client, TransportFn } from '@flamme/runtime';
+
+import FavoritePreview from '../src/components/FavoritePreview.vue';
+import SpeciesPage from '../src/pages/SpeciesPage.vue';
+import SpeciesPreview from '../src/components/SpeciesPreview.vue';
+import { createAppClient } from '../src/client.js';
+import FavoritesQuery from '../src/documents/Favorites.gql';
+import { LOADERS_KEY, createAppLoaders, type AppLoaders } from '../src/loaders.js';
+import { dataLoaderOptions, speciesIdOf } from '../src/router.js';
+import { Info, SpeciesPreview as SpeciesPreviewFragment, type Info$result } from '$flamme';
+import { RouteQueryHarness } from './helpers/harnesses.js';
+import { mountApp, waitFor, type MountPlugins } from './helpers/app.js';
+import {
+  FIXTURE_SPECIES,
+  createMockTransport,
+  type MockTransport,
+  type SpeciesFixture,
+} from './helpers/mock-transport.js';
+
+/** The plugin list type test-utils takes, named once for the fragment mounts below. */
+/** A shell that renders only the routed page, so the layout's own query is not part of a count. */
+const PageOnly = defineComponent({
+  name: 'PageOnly',
+  setup() {
+    return () => h(RouterView);
+  },
+});
+
+/** A route + app whose routed component is `component`, with the app's real loader wired in. */
+function mountRouteWith(
+  component: Component,
+  options: { readonly transport: TransportFn; readonly path: string },
+): {
+  readonly wrapper: ReturnType<typeof mount>;
+  readonly router: Router;
+  readonly client: Client;
+  readonly loaders: AppLoaders;
+  /** The client + router installs a fragment component mounted on its own needs. */
+  readonly fragmentPlugins: MountPlugins;
+  dispose(): void;
+} {
+  const flamme = createAppClient({ fetch: options.transport });
+  const loaders = createAppLoaders(flamme.client);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: '/:id?',
+        name: 'species',
+        component,
+        meta: { loaders: [loaders.info] },
+        props: (route) => ({ id: speciesIdOf(route.params['id']) }),
+      },
+    ],
+  });
+  const provideLoaders: { install(app: VueApp): void } = {
+    install(app: VueApp): void {
+      app.provide(LOADERS_KEY, loaders);
+    },
+  };
+  const plugins: MountPlugins = [
+    flamme.plugin,
+    provideLoaders,
+    [DataLoaderPlugin, dataLoaderOptions(router)],
+    router,
+  ];
+  const wrapper = mount(PageOnly, { global: { plugins } });
+  return {
+    wrapper,
+    router,
+    client: flamme.client,
+    loaders,
+    fragmentPlugins: [flamme.plugin, provideLoaders, router],
+    dispose(): void {
+      wrapper.unmount();
+      flamme.dispose();
+    },
+  };
+}
+
+/**
+ * Species 1 and 2 with a chain that does not contain 2, so the `next` navigation's record is cold:
+ * the page's own `Info` read never wrote it.
+ */
+function coldNextFixture(): readonly SpeciesFixture[] {
+  const first = FIXTURE_SPECIES[0];
+  const second = FIXTURE_SPECIES[1];
+  if (first === undefined || second === undefined) {
+    throw new Error('the shared fixture lost its first two species');
+  }
+  return [
+    { ...first, evolutionChain: [1] },
+    { ...second, evolutionChain: [1, 2] },
+  ];
+}
+
+/** Mounts the page at `path` and asserts the loader asked for `id`. */
+async function expectRouteId(mock: MockTransport, path: string, id: number): Promise<void> {
+  const app = await mountRoute({ transport: mock.transport, path });
+  await waitFor(() => dexOf(app.wrapper) === String(id), app.client, `dex ${id}`);
+  expect(mock.calls.at(-1)?.variables['id']).toBe(id);
+  expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+  app.dispose();
+}
+
+/** Mounts the real page under the app's router, with no layout. */
+async function mountRoute(options: {
+  readonly transport: TransportFn;
+  readonly path: string;
+}): Promise<ReturnType<typeof mountRouteWith>> {
+  const app = mountRouteWith(SpeciesPage, options);
+  await app.router.push(options.path);
+  await app.router.isReady();
+  return app;
+}
+
+/** Mounts the routed page inside the real layout. */
+async function mountWholeApp(options: {
+  readonly transport: TransportFn;
+  readonly path: string;
+}): Promise<Awaited<ReturnType<typeof mountApp>>> {
+  return mountApp({ transport: options.transport, path: options.path });
+}
+
+/** The dex number the visible page renders. */
+function dexOf(wrapper: ReturnType<typeof mount>): string {
+  return wrapper.find('[data-testid="dex-number"]').text();
+}
+
+/** Every request the mock transport recorded, with its operation. */
+function requests(mock: MockTransport): readonly string[] {
+  return mock.calls.map((call) => call.operationName);
+}
+
+/** Mounts one fragment component on the app's client and router, and nothing else. */
+function mountFragment(
+  component: Parameters<typeof mount>[0],
+  props: Readonly<Record<string, unknown>>,
+  plugins: MountPlugins,
+): ReturnType<typeof mount> {
+  return mount(component, { props, global: { plugins } });
+}
+
+describe('REQ-1: one source of truth per route', () => {
+  it('renders the loader’s query from the cache with exactly one request for the navigation', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+
+    // The loader ran during navigation, so the page is already rendered and nothing else was asked.
+    expect(requests(mock)).toEqual(['Info']);
+    expect(dexOf(app.wrapper)).toBe('1');
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
+
+    // The component's handle did read the document (it renders `Info` data) and still no second
+    // request went out: it is the same read, through the cache.
+    await flushPromises();
+    expect(requests(mock)).toEqual(['Info']);
+
+    app.dispose();
+  });
+
+  it('exposes useQuery’s whole handle, sourced from the loader', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = mountRouteWith(RouteQueryHarness, { transport: mock.transport, path: '/1' });
+    await app.router.push('/1');
+    await app.router.isReady();
+    await waitFor(
+      () => app.wrapper.find('[data-testid="rq-name"]').text() === 'Bulbasaur',
+      app.client,
+      'the harness species',
+    );
+
+    expect(app.wrapper.find('[data-testid="rq-name"]').text()).toBe('Bulbasaur');
+    expect(app.wrapper.find('[data-testid="rq-fetching"]').text()).toBe('false');
+    expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe('');
+    expect(app.wrapper.find('[data-testid="rq-source"]').text()).toBe('cache');
+    // `pageInfo` is the pagination surface: `Info` pages its moves one at a time.
+    expect(app.wrapper.find('[data-testid="rq-next"]').text()).toBe('true');
+
+    await app.wrapper.find('[data-testid="rq-load-next"]').trigger('click');
+    await waitFor(
+      () => mock.countPage('cursor:0') === 1,
+      app.client,
+      'the next move page',
+    );
+    await app.wrapper.find('[data-testid="rq-refetch"]').trigger('click');
+    await waitFor(() => mock.count('Info') >= 3, app.client, 'the refetch');
+
+    // the page handle pages and refetches through the loader's document, never its own
+    expect(requests(mock).every((operation) => operation === 'Info')).toBe(true);
+    app.dispose();
+  });
+});
+
+describe('REQ-3: fragments resolve warm after the loader, with no waterfall', () => {
+  it('mounts fragment children after the loader and issues no further request', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+    expect(requests(mock)).toEqual(['Info']);
+
+    // The page rendered its own fragment children (the evolution chain) out of the loader's data…
+    expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(3);
+
+    // …and mounting another consumer of the same colocated fragment, with the real reference the
+    // page's masked object carries, costs nothing: the fragment is already in the cache.
+    const data = app.client.readQuery<Info$result>(Info, { id: 1 }).data;
+    const form = data?.species?.evolution_chain[1];
+    expect(form).toBeDefined();
+    const child = mountFragment(SpeciesPreview, { species: form, number: 2 }, app.fragmentPlugins);
+
+    expect(child.find('a').attributes('href')).toBe('/2');
+    expect(child.find('img').attributes('src')).toContain('http');
+    expect(child.text()).toContain('Ivysaur');
+    await flushPromises();
+    expect(requests(mock)).toEqual(['Info']);
+
+    child.unmount();
+    app.dispose();
+  });
+
+  it('resolves a layout fragment and a page fragment from their own two requests', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, favorites: [2], delayMs: 5 });
+    const app = await mountWholeApp({ transport: mock.transport, path: '/1' });
+
+    // The layout's `Favorites` read and the route's `Info` read: the layout fragment (the bar) comes
+    // from the first, the page fragments from the second.
+    await waitFor(
+      () => app.wrapper.find('[data-testid="favorites-list"] img').exists(),
+      app.client,
+      'the favourites bar',
+    );
+    expect(requests(mock).toSorted()).toEqual(['Favorites', 'Info']);
+    expect(app.wrapper.find('#favorites img').attributes('src')).toContain('http');
+    expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('img')).toHaveLength(3);
+
+    // A second consumer of the layout fragment, mounted after both reads settled: still nothing.
+    const list = app.client.readQuery(FavoritesQuery, {}).data?.favorites;
+    const entry = Array.isArray(list) ? list[0] : undefined;
+    expect(entry).toBeDefined();
+    const child = mountFragment(FavoritePreview, { species: entry }, app.fragmentPlugins);
+
+    expect(child.find('img').attributes('src')).toContain('http');
+    await flushPromises();
+    expect(requests(mock).toSorted()).toEqual(['Favorites', 'Info']);
+
+    child.unmount();
+    app.dispose();
+  });
+});
+
+describe('REQ-4: fragment-aware prefetch', () => {
+  it('is a cache read, not a request, when the fragment is already warm', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+    expect(requests(mock)).toEqual(['Info']);
+
+    // Species 2's `SpeciesPreview` fields came with the page's own `Info` read (it is in the
+    // evolution chain), so the hover that warms them is a cache read: zero requests.
+    const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
+    await entries[1]?.trigger('mouseenter');
+    await flushPromises();
+    expect(requests(mock)).toEqual(['Info']);
+
+    const warm = app.client.readFragment(SpeciesPreviewFragment, {
+      parent: 'Species:2',
+      variables: {},
+    });
+    expect(warm.data?.name).toBe('Ivysaur');
+    app.dispose();
+  });
+
+  it('warms a species the page never loaded, and the click that follows costs no request', async () => {
+    // A chain that does not contain the next species, so its record is genuinely cold.
+    const species = coldNextFixture();
+    const mock = createMockTransport({ species, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+    expect(requests(mock)).toEqual(['Info']);
+
+    // Hovering `next` warms species 2 through its `SpeciesPreview` fragment: one request, for the
+    // target id, issued by the fragment prefetch.
+    const next = app.wrapper.find('nav a');
+    expect(next.attributes('href')).toBe('/2');
+    await next.trigger('mouseenter');
+    await waitFor(
+      () =>
+        app.client.readFragment(SpeciesPreviewFragment, {
+          parent: 'Species:2',
+          variables: {},
+        }).data?.name === 'Ivysaur',
+      app.client,
+      'the hover prefetch',
+    );
+    const afterHover = mock.calls.length;
+    expect(afterHover).toBe(2);
+    expect(mock.calls.at(-1)?.variables['id']).toBe(2);
+
+    // The fragment is warm: a consumer of it reads the cache without a request…
+    const prefetched = app.client.readFragment(SpeciesPreviewFragment, {
+      parent: 'Species:2',
+      variables: {},
+    });
+    expect(prefetched.data?.name).toBe('Ivysaur');
+    expect(mock.calls.length).toBe(afterHover);
+
+    // …and the navigation the hover was for is served from the same warm data.
+    await next.trigger('click');
+    await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
+
+    expect(mock.calls.length).toBe(afterHover);
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+    app.dispose();
+  });
+});
+
+describe('REQ-5: route params to variables', () => {
+  it('maps the route’s id segment into the loader’s variables', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+
+    // `/` (the absent segment), an explicit id, and a non-numeric segment that falls back to 1.
+    await expectRouteId(mock, '/', 1);
+    await expectRouteId(mock, '/2', 2);
+    await expectRouteId(mock, '/bulbasaur', 1);
+    expect(mock.count('Info')).toBe(3);
+  });
+
+  it('refetches when the id changes on the same route, without remounting the page', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+    const page = app.wrapper.findComponent(SpeciesPage);
+    expect(page.exists()).toBe(true);
+    const uid = page.vm.$.uid;
+
+    await app.router.push('/2');
+    await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
+
+    // the same component instance rendered the new id: no remount, no blank frame
+    expect(app.wrapper.findComponent(SpeciesPage).vm.$.uid).toBe(uid);
+    expect(mock.calls.filter((call) => call.variables['id'] === 2)).toHaveLength(1);
+    expect(mock.calls.filter((call) => call.variables['id'] === 1)).toHaveLength(1);
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
+
+    app.dispose();
+  });
+});
+
+describe('REQ-6: failure modes', () => {
+  it('shows a GraphQL error from the loader instead of blanking the app', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/999' });
+
+    await waitFor(
+      () => app.wrapper.find('[data-testid="error-panel"]').exists(),
+      app.client,
+      'the error panel',
+    );
+    expect(app.wrapper.text()).toContain('No Pokémon found with id 999');
+    app.dispose();
+  });
+
+  it('carries the loader’s GraphQL error on the handle, merged and deduplicated', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = mountRouteWith(RouteQueryHarness, { transport: mock.transport, path: '/999' });
+    await app.router.push('/999');
+    await app.router.isReady();
+    await waitFor(
+      () => app.wrapper.find('[data-testid="rq-loader-errors"]').text().length > 0,
+      app.client,
+      'the loader error on the handle',
+    );
+
+    // The loader's own failure is on the handle, and the merged surface carries it exactly once:
+    // the store's read of the same document reports the same message, which the composable folds in.
+    expect(app.wrapper.find('[data-testid="rq-loader-errors"]').text()).toBe(
+      'No Pokémon found with id 999',
+    );
+    expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe(
+      'No Pokémon found with id 999',
+    );
+    app.dispose();
+  });
+
+  it('keeps the out-of-range failure from cancelling the navigation', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+
+    await expect(app.router.push('/152')).resolves.toBeUndefined();
+    expect(app.router.currentRoute.value.path).toBe('/152');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="error-panel"]').exists(),
+      app.client,
+      'the error panel',
+    );
+    app.dispose();
+  });
+});
+
+describe('REQ-3: navigation edge cases', () => {
+  it('serves a back navigation from the cache with zero requests', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
+    const app = await mountRoute({ transport: mock.transport, path: '/1' });
+    await app.router.push('/2');
+    await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
+    const afterForward = mock.calls.length;
+    expect(afterForward).toBe(2);
+
+    app.router.back();
+    await waitFor(() => dexOf(app.wrapper) === '1', app.client, 'dex 1 again');
+
+    expect(mock.calls.length).toBe(afterForward);
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
+    app.dispose();
+  });
+
+
+});

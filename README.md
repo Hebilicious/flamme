@@ -53,6 +53,22 @@ apps/pokedex      example Vite + Vue Pokédex app
 
 Scope a single project with moon: `moon run core:test`, `moon run pokedex:build`.
 
+## Verification
+
+`pnpm check` runs the four gates with a bounded task concurrency:
+
+```sh
+pnpm check          # moon run :lint :typecheck :test :build --concurrency 2
+pnpm check:all      # the same at moon's default concurrency
+```
+
+The bound is deliberate. Every suite passes alone, but running all seven vitest
+projects plus the native lint helper (`oxlint`/`tsgolint`) and two Vite builds at
+once oversubscribes a development host: vitest reports worker-start timeouts and
+the lint helper intermittently dies with `SIGPIPE`, neither of which is a real
+failure. Two concurrent tasks is comfortably enough throughput and makes the
+result deterministic.
+
 ## Documentation site
 
 The markdown in `docs/` renders to a static, offline site (`docs/site/dist`, gitignored):

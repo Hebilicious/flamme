@@ -7,7 +7,7 @@ import { CACHE_MISS, type QueryResult } from '@flamme/runtime';
 import { describe, expect, it } from 'vitest';
 import type { RouteRecordRaw } from 'vue-router';
 
-import { QueryLoaderError, queryLoader, type QueryLoader } from '../src/loader.js';
+import { QueryLoaderError, queryLoader, reroute, type QueryLoader } from '../src/loader.js';
 import { asLoaderError } from './assert.js';
 import { FakeClient, emptyResult } from './fake-client.js';
 import {
@@ -367,5 +367,96 @@ describe('queryLoader — degenerate rejection values', () => {
 
     expect(error).toBeInstanceOf(QueryLoaderError);
     expect(asLoaderError(error).errors[0]?.message).toBe('[object Object]');
+  });
+});
+
+describe('queryLoader — route params and variables', () => {
+  it('re-resolves the getter and refetches when the param changes on the same route', async () => {
+    const client = new FakeClient().respondWith(async (call) => ({
+      ...emptyResult(),
+      data: { message: `id:${String(call.options.variables?.['id'])}` },
+    }));
+    const loader = queryLoader({
+      client,
+      artifact: helloArtifact(),
+      variables: (route) => ({ id: Number(route.params['id']) }),
+    });
+    const { app, router } = createHarness([helloRoute('/hello/:id', loader)]);
+
+    await router.push('/hello/1');
+    expect(dataOf(app, loader).value?.message).toBe('id:1');
+
+    // the same route record, a different param: the loader re-runs for the new variables
+    await router.push('/hello/2');
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]?.options.variables).toEqual({ id: 2 });
+    expect(dataOf(app, loader).value?.message).toBe('id:2');
+  });
+});
+
+describe('queryLoader — redirects and cancellation leave nothing loading', () => {
+  it('reroutes from the loader and stays settled, with no request issued', async () => {
+    const client = new FakeClient();
+    const redirecting = queryLoader({
+      client,
+      artifact: helloArtifact(),
+      variables: VARIABLES,
+      enabled: () => {
+        reroute({ path: '/fast' });
+        return true;
+      },
+    });
+    const fast = queryLoader({
+      client,
+      artifact: helloArtifact('Fast', 'fast-hash'),
+      variables: VARIABLES,
+    });
+    const { app, router } = createHarness([
+      helloRoute('/redirect', redirecting),
+      helloRoute('/fast', fast),
+    ]);
+
+    await router.push('/redirect');
+
+    expect(router.currentRoute.value.path).toBe('/fast');
+    // the redirect short-circuited before the request, and the handle is not left loading
+    expect(client.calls.filter((call) => call.artifact.name === 'Hello')).toHaveLength(0);
+    const state = app.runWithContext(() => redirecting());
+    expect(state.isLoading.value).toBe(false);
+    expect(state.error.value).toBeNull();
+  });
+
+  it('settles the loader of a navigation that was cancelled mid-flight', async () => {
+    const client = new FakeClient().respondWith(async (call) => {
+      if (call.artifact.name === 'Slow') {
+        return new Promise<QueryResult>((_resolve, reject) => {
+          call.options.signal?.addEventListener('abort', () => {
+            reject(call.options.signal?.reason);
+          });
+        });
+      }
+      return { ...emptyResult(), data: helloPayload('fast') };
+    });
+    const slow = queryLoader({
+      client,
+      artifact: helloArtifact('Slow', 'slow-hash'),
+      variables: VARIABLES,
+    });
+    const fast = queryLoader({
+      client,
+      artifact: helloArtifact('Fast', 'fast-hash'),
+      variables: VARIABLES,
+    });
+    const { app, router } = createHarness([helloRoute('/slow', slow), helloRoute('/fast', fast)]);
+
+    const first = router.push('/slow').catch(() => undefined);
+    await waitFor(() => client.calls.length === 1);
+    await router.push('/fast');
+    await first;
+
+    const state = app.runWithContext(() => slow());
+    expect(state.isLoading.value).toBe(false);
+    expect(state.error.value).toBeNull();
+    expect(client.calls[0]?.options.signal?.aborted).toBe(true);
   });
 });

@@ -5,46 +5,50 @@
  * that defaults to `1` in the route's `props` function. The species panel and the favourites bar both
  * live under this route, so the bar outlives navigation between species (spec §14.1 row 8).
  *
- * The route carries the `Info` document's data loader in `meta.loaders` (REQ-4.1): `queryLoader`
- * runs during navigation, so the request is issued before the page renders and the component's
- * `useQuery` reads the warm cache instead of issuing it. `DataLoaderPlugin` is installed with the
- * same router instance in `main.ts`; without it the loader is ignored, which is why the page keeps
- * `useQuery` as its render source rather than the loader's own `data`.
+ * The route carries the `Info` data loader in `meta.loaders` (REQ-4.1): `queryLoader` runs during
+ * navigation, so the request is issued before the page renders. `DataLoaderPlugin` is installed with
+ * the same router instance in `main.ts`; without it the loader is ignored by the navigation guard and
+ * the page's own read (`useRouteQuery`) is what sends the request.
+ *
+ * `createAppRouter` returns the loaders alongside the router because a loader is bound to the app's
+ * client: `main.ts` provides them so `SpeciesPage` can render the loader's query without naming the
+ * document, the variables or the client.
  */
-import { QueryLoaderError, queryLoader } from '@flamme/router';
-import type { DataLoaderPlugin } from '@flamme/router';
+import { QueryLoaderError, type DataLoaderPlugin } from '@flamme/router';
 import type { Client } from '@flamme/runtime';
-import { Info } from '$flamme';
 import { createRouter, createWebHistory, type Router, type RouterHistory } from 'vue-router';
 
+import { createAppLoaders, type AppLoaders } from './loaders.js';
 import SpeciesPage from './pages/SpeciesPage.vue';
+import { DEFAULT_SPECIES_ID, speciesIdOf } from './species-id.js';
 
-/** The `id` the route resolves to when the segment is absent. */
-export const DEFAULT_SPECIES_ID = 1;
+export { DEFAULT_SPECIES_ID, speciesIdOf };
 
 /**
- * Reads a route param as an integer. A missing or non-numeric segment falls back to the default
- * (spec §11.2 resolves `[[id]]` with `Number(route.params.id ?? 1)`); an out-of-range id is passed
- * through so the fixture answers with its `No Pokémon found with id N` error and the page renders
- * the error view (PoC behaviour 1).
+ * Options for {@link createAppRouter}: the client the loaders query through, and the history.
+ *
+ * The client is passed once, here. Every loader, prefetch and page read after it comes from
+ * `createRouteLoaders`, so no call site repeats it (REQ-2).
  */
-export function speciesIdOf(value: unknown): number {
-  const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
-  return Number.isInteger(parsed) ? parsed : DEFAULT_SPECIES_ID;
-}
-
-/** Options for {@link createAppRouter}: the client the loader queries through, and the history. */
 export interface AppRouterOptions {
-  /** The app's client; a loader runs outside any component, so it is passed explicitly. */
+  /** The app's client; the loaders are bound to it once, at router-creation time. */
   readonly client: Client;
   /** Defaults to `createWebHistory()`; tests pass a memory history. */
   readonly history?: RouterHistory;
   /**
-   * Install the route's `Info` loader. Default `true` (REQ-4.1). `false` builds the route without
-   * one, which is what exercises the page's own `useQuery` as the only read (behaviour 6's pending
-   * paint); it is not a production configuration.
+   * List the `Info` loader on the route. Default `true` (REQ-4.1). `false` leaves the loader off
+   * `meta.loaders`, so the page's own read (`useRouteQuery(loader)`) is what triggers it at mount:
+   * that is what behaviour 6's pending paint needs, and it is not a production configuration.
    */
   readonly loaders?: boolean;
+}
+
+/** The app's router and the loaders bound to its client. */
+export interface AppRouter {
+  /** The router, with `DataLoaderPlugin` installed against it by the caller. */
+  readonly router: Router;
+  /** The `Info` loader, ready for `meta.loaders` and for `useRouteQuery`. */
+  readonly loaders: AppLoaders;
 }
 
 /** The options `app.use(DataLoaderPlugin, …)` takes, without reaching into `vue-router/experimental`. */
@@ -53,7 +57,7 @@ export type DataLoaderOptions = Parameters<typeof DataLoaderPlugin>[1];
 /**
  * The `DataLoaderPlugin` install the app uses.
  *
- * A failed `Info` is the page's own business: the error view is rendered from `useQuery`'s errors
+ * A failed `Info` is the page's own business: the error view is rendered from the handle's errors
  * (behaviour 1's out-of-range id), so a `QueryLoaderError` must not abort the navigation. Without
  * this, `router.push('/152')` rejects and the application never reaches the error view.
  */
@@ -62,31 +66,27 @@ export function dataLoaderOptions(router: Router): DataLoaderOptions {
 }
 
 /**
- * Builds the app's router. A factory (not a module singleton) so every page load and every test gets
- * its own client, history and loader. The loader's variables resolve through the same
- * {@link speciesIdOf} the route's `props` function uses, so the loader's request and the component's
- * `useQuery` share one `(hash, variables)` entry in the client's in-flight table.
+ * Builds the app's router and its loaders. A factory (not a module singleton) so every page load and
+ * every test gets its own client, history and loader. The loader's variables resolve through the same
+ * {@link speciesIdOf} the route's `props` function uses, so the loader's request and the page's read
+ * share one `(hash, variables)` entry in the client's in-flight table.
  */
-export function createAppRouter(options: AppRouterOptions): Router {
+export function createAppRouter(options: AppRouterOptions): AppRouter {
   const withLoader = options.loaders ?? true;
-  const info = withLoader
-    ? queryLoader({
-        client: options.client,
-        artifact: Info,
-        variables: (route) => ({ id: speciesIdOf(route.params['id']) }),
-      })
-    : undefined;
+  const loaders = createAppLoaders(options.client);
 
-  return createRouter({
+  const router = createRouter({
     history: options.history ?? createWebHistory(),
     routes: [
       {
         path: '/:id?',
         name: 'species',
         component: SpeciesPage,
-        meta: info === undefined ? {} : { loaders: [info] },
+        meta: withLoader ? { loaders: [loaders.info] } : {},
         props: (route) => ({ id: speciesIdOf(route.params['id']) }),
       },
     ],
   });
+
+  return { router, loaders };
 }

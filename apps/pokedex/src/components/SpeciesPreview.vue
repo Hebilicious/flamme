@@ -9,6 +9,7 @@ import { graphql } from '$flamme';
 import type { SpeciesPreview$key } from '$flamme';
 import { computed } from 'vue';
 
+import { useSpeciesPrefetch } from '../loaders.js';
 import Display from './Display.vue';
 import NavLink from './NavLink.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
@@ -31,6 +32,20 @@ const document = graphql(`
 
 const { data, pending } = useFragment(() => props.species, document);
 
+/** Hovering this entry warms that species' page through its own `SpeciesPreview` fragment. */
+const prefetchSpecies = useSpeciesPrefetch();
+
+/**
+ * The hover handler `NavLink` calls. It is guarded because the template's `form` is nullable while
+ * the fragment is pending, even though the link itself only renders once it is loaded.
+ */
+function prefetchThisForm(): void {
+  const value = form.value;
+  if (value !== null) {
+    prefetchSpecies(value.pokedexNumber);
+  }
+}
+
 /** The loaded leaves plus the masked object `Sprite` needs, or `null` while pending. */
 const form = computed(() => {
   const value = data.value;
@@ -48,7 +63,12 @@ const form = computed(() => {
 
 <template>
   <SpeciesPreviewPlaceholder v-if="!form" :number="props.number" loading />
-  <NavLink v-else class="preview" :to="{ name: 'species', params: { id: form.pokedexNumber } }">
+  <NavLink
+    v-else
+    class="preview"
+    :to="{ name: 'species', params: { id: form.pokedexNumber } }"
+    :prefetch="prefetchThisForm"
+  >
     <SpeciesPreviewNumber :value="props.number" />
     <Sprite class="preview-sprite" :species="form.masked" />
     <Display :message="form.name" />

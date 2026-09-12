@@ -114,14 +114,33 @@ export {
   emitTsconfig,
 } from './emit.js';
 export {
+  compileDocuments,
   compileProject,
   emitProject,
   generate,
   relativePath,
   type CodegenResult,
   type CompiledArtifact,
+  type CompiledProject,
   type GenerateOptions,
 } from './generate.js';
+export {
+  artifactTypeNames,
+  explainDocument,
+  explainDocumentOf,
+  findFragmentReferences,
+  findReferences,
+  type DocumentExplanation,
+  type ExplainKey,
+  type ExplainList,
+  type ExplainResult,
+  type ExplainSelection,
+  type ExplainVariable,
+  type FragmentDefinitionSite,
+  type FragmentReferences,
+  type FragmentSpreadSite,
+  type ReferencesResult,
+} from './inspect.js';
 export {
   artifactModulePath,
   base36,
@@ -131,6 +150,18 @@ export {
   isIdentifier,
 } from './naming.js';
 export { hashDocument } from './hash.js';
+export {
+  PERSISTED_ID_RULE,
+  PERSISTED_MANIFEST_FILE,
+  buildPersistedManifest,
+  emitPersistedManifest,
+  persistedIdDrift,
+  persistedIdMap,
+  persistedIdOf,
+  persistedManifestDiagnostic,
+  type PersistedManifest,
+  type PersistedOperation,
+} from './persisted.js';
 export { buildLineIndex, columnAt, lineAt, locationAt, nodeRange, toPosix } from './offsets.js';
 export {
   expandBraces,

@@ -5,6 +5,7 @@
  */
 import { computed } from 'vue';
 
+import { useSpeciesPrefetch } from '../loaders.js';
 import type { InfoSpecies, MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
 import MoveDisplay from './MoveDisplay.vue';
@@ -24,6 +25,9 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ readonly next: []; readonly previous: [] }>();
+
+/** Hovering a species link warms that species' page through its `SpeciesPreview` fragment. */
+const prefetchSpecies = useSpeciesPrefetch();
 
 /**
  * `moves(first: 1)` in `SinglePage` mode replaces the edge, so the first edge is the page. A page
@@ -49,10 +53,19 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
     <Shimmer v-else width="100%" height="8em" />
 
     <nav class="species-nav">
-      <NavLink :to="{ name: 'species', params: { id: props.id - 1 } }" :disabled="props.id <= 1">
+      <NavLink
+        :to="{ name: 'species', params: { id: props.id - 1 } }"
+        :disabled="props.id <= 1"
+        :prefetch="() => prefetchSpecies(props.id - 1)"
+      >
         previous
       </NavLink>
-      <NavLink :to="{ name: 'species', params: { id: props.id + 1 } }">next</NavLink>
+      <NavLink
+        :to="{ name: 'species', params: { id: props.id + 1 } }"
+        :prefetch="() => prefetchSpecies(props.id + 1)"
+      >
+        next
+      </NavLink>
     </nav>
   </Panel>
 </template>

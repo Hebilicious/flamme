@@ -44,16 +44,31 @@ arguments: the wire document declares `$first: Int = 1, $after: String, $last: I
 itself, so the app writes no `$after`/`$last`/`$before` variables and still pages against the real
 fixture endpoint.
 
-## Route loader (REQ-4.1)
+## Route loader and the page's query handle (REQ-4.1)
 
-`src/router.ts` puts a `queryLoader` for `Info` in the route's `meta.loaders`, and `src/main.ts`
-installs `DataLoaderPlugin` before the router. Navigation therefore issues the `Info` request and the
-page renders from a warm cache without sending one of its own; `useQuery` stays the page's render
-source. `DataLoaderPlugin` is given `errors: [QueryLoaderError]`, so a missing species renders the
-page's error view instead of cancelling the navigation (`SpeciesPage` merges the loader's error into
-that view, because the loader's request is the store's first and only send). The loader's request and
-the page's read share one wire request, and an aborted navigation aborts the request it started;
-`test/router-loader.test.ts` asserts all three.
+`src/loaders.ts` declares the `Info` query once: `createRouteLoaders(client)` binds the client, and
+`loaders.query({ artifact: Info, variables: (route) => ({ id: speciesIdOf(route.params.id) }) })` is
+the route's read, listed in `meta.loaders` by `src/router.ts`. `src/main.ts` provides the loader map
+(`app.provide(LOADERS_KEY, loaders)`) and installs `DataLoaderPlugin` before the router, so
+navigation issues the `Info` request before the page renders.
+
+`SpeciesPage` renders that read through `useRouteQuery(useAppLoaders().info)`: no `useQuery`, no
+artifact, no client, no variables in the component. The handle is `useQuery`'s (data, errors,
+fetching, partial, stale, pageInfo, refetch, the paging pair), so the page renders and pages exactly
+as before, and the loader's own failure is merged into `errors` (deduplicated) — a missing species
+renders the error view instead of cancelling the navigation, which is why `DataLoaderPlugin` gets
+`errors: [QueryLoaderError]`.
+
+The request count is the point: one `Info` request per navigation, and every colocated fragment under
+the page (`SpeciesPreview → SpriteInfo`, `SpriteInfo`, `FavoritePreview` in the layout) resolves out
+of the cache the loader filled, with no request of its own. `test/route-query.test.ts` asserts the
+one-request count, the layout fragment alongside the page fragment, the param change without a
+remount, the loader error on the handle, the aborted navigation and the cache-only back navigation;
+`test/router-loader.test.ts` keeps the navigation-level loader assertions.
+
+Hovering a species link warms that species through `prefetchFragment`
+(`useSpeciesPrefetch` in `src/loaders.ts`): the fragment the target page renders first is in the
+cache, and the navigation's loader joins the same request.
 
 ## Layout
 
@@ -65,6 +80,8 @@ vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
 vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
 src/client.ts             createTransport('/graphql') + createAppClient()
+src/species-id.ts         the [[id]] → { id } mapping the loader and the route props share
+src/loaders.ts            the client-bound loaders (Info), the LOADERS_KEY, the hover prefetch
 src/router.ts             the /:id? route, id defaulting to 1, and the route's Info loader
 src/pages/SpeciesPage.vue Info + ToggleFavorite, the three-state view of spec §12.3
 src/components/           Sprite, SpeciesPreview(+Number/+Placeholder), MoveDisplay,

@@ -22,6 +22,12 @@ import { compareNames, isIdentifier, isUsableDocumentName } from './naming.js';
 void isUsableDocumentName;
 import { SCHEMA_DIRECTIVE_DEFINITIONS, type SchemaIndex } from './schema.js';
 import { isInjectedTypename, type IrDocument } from './ir.js';
+import {
+  PERSISTED_ID_RULE,
+  PERSISTED_MANIFEST_FILE,
+  emitPersistedManifest,
+  persistedIdMap,
+} from './persisted.js';
 
 /** Compiler version stamped into `manifest.json` and `runtime/index.ts`. */
 export const COMPILER_VERSION = '0.0.0';
@@ -1173,8 +1179,21 @@ export function emitIndex(documents: readonly IrDocument[]): string {
   lines.push(
     '}',
     '',
+    '/**',
+    ' * The `graphql()` fallback: the template text is not a key in `DocumentMap`.',
+    ' *',
+    ' * This type exists to be *named* in the error. A stale template (the document',
+    ' * was edited without running `flamme generate`) is the cause, so the fallback',
+    ' * type says so; a `never` fallback instead type-checked silently at the call',
+    ' * site and produced a misleading downstream error ("Property … does not exist',
+    ' * on type \'never\'").',
+    ' */',
+    'export interface FLM_DocumentNotInGeneratedMap {',
+    "  readonly ' $documentNotInGeneratedMap': 'run `flamme generate`: this document text is not in DocumentMap'",
+    '}',
+    '',
     'export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]',
-    'export function graphql(source: string): never',
+    'export function graphql(source: string): FLM_DocumentNotInGeneratedMap',
     'export function graphql(source: string): never {',
     "  throw new Error(`graphql() must be compiled away: ${source.slice(0, 40)}`)",
     '}',
@@ -1286,6 +1305,7 @@ export function emitManifest(
   documents: readonly IrDocument[],
   schema: SchemaIndex,
   config: ResolvedConfig,
+  persisted = false,
 ): string {
   const sorted = [...documents].toSorted((a, b) => compareNames(a.name, b.name));
   const lists: Record<string, { type: string; connection: boolean }> = {};
@@ -1321,6 +1341,15 @@ export function emitManifest(
     lists,
     fragments,
     paginated,
+    ...(persisted
+      ? {
+          persisted: {
+            file: PERSISTED_MANIFEST_FILE,
+            idRule: PERSISTED_ID_RULE,
+            operations: persistedIdMap(documents),
+          },
+        }
+      : {}),
     defaultKeys: config.defaultKeys,
   };
   return `${JSON.stringify(manifest, null, 2)}\n`;
@@ -1352,6 +1381,7 @@ export function emitTree(
   documents: readonly IrDocument[],
   schema: SchemaIndex,
   config: ResolvedConfig,
+  options: { readonly persisted?: boolean } = {},
 ): ReadonlyMap<string, string> {
   const files = new Map<string, string>();
   for (const document of documents) {
@@ -1364,6 +1394,9 @@ export function emitTree(
   files.set('graphql/inputs.ts', emitInputs(schema));
   files.set('ambient.d.ts', emitAmbient(documents));
   files.set('schema.graphql', emitSchemaFile(schema));
-  files.set('manifest.json', emitManifest(documents, schema, config));
+  files.set('manifest.json', emitManifest(documents, schema, config, options.persisted === true));
+  if (options.persisted === true) {
+    files.set(PERSISTED_MANIFEST_FILE, emitPersistedManifest(documents, COMPILER_VERSION));
+  }
   return files;
 }

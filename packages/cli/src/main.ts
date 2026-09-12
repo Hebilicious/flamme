@@ -8,8 +8,10 @@ import { CompileError, ConfigError, SchemaError } from '@flamme/core';
 
 import { parseArgs, usageLines, type CommandName, type ParsedArgs } from './args.js';
 import { runCheck } from './commands/check.js';
+import { runExplain } from './commands/explain.js';
 import { runGenerate } from './commands/generate.js';
 import { runInit } from './commands/init.js';
+import { runRefs } from './commands/refs.js';
 import { formatCliDiagnostics } from './diagnostics-output.js';
 import { errorText } from './errors.js';
 import { EXIT_CODES, type ExitCode } from './exit-codes.js';
@@ -65,11 +67,28 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         watch: args.watch,
         force: args.force,
         silent: args.silent,
+        persisted: args.persisted,
         signal: options.signal,
       });
     }
     if (args.command === 'check') {
-      return await runCheck({ io, configFile: args.configFile });
+      return await runCheck({
+        io,
+        configFile: args.configFile,
+        json: args.json,
+        persisted: args.persisted,
+      });
+    }
+    if (args.command === 'explain') {
+      return await runExplain({
+        io,
+        configFile: args.configFile,
+        document: args.document,
+        fragment: args.fragment,
+      });
+    }
+    if (args.command === 'refs') {
+      return await runRefs({ io, configFile: args.configFile, fragment: args.fragment });
     }
     return await runInit({ io, dryRun: args.dryRun });
   } catch (error) {

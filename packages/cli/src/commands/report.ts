@@ -30,6 +30,45 @@ function isWriteFailure(diagnostic: Diagnostic): boolean {
   return diagnostic.code === 'FLM2003';
 }
 
+/** One diagnostic in the `--json` shape; `hint` is always present, `null` when absent. */
+export interface JsonDiagnostic {
+  readonly code: string;
+  readonly severity: 'error' | 'warning' | 'info';
+  readonly message: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly hint: string | null;
+}
+
+/** Maps the diagnostics of one run to the machine-readable `--json` shape. */
+export function jsonDiagnostics(diagnostics: readonly Diagnostic[]): readonly JsonDiagnostic[] {
+  return sortDiagnostics(diagnostics).map((diagnostic) => ({
+    code: diagnostic.code,
+    severity: diagnostic.severity,
+    message: diagnostic.message,
+    file: diagnostic.location.file,
+    line: diagnostic.location.line,
+    column: diagnostic.location.column,
+    hint: diagnostic.hint ?? null,
+  }));
+}
+
+/**
+ * The `check --json` report: one JSON array on stdout, nothing else, and the
+ * same exit codes as the human format (schema failure `3`, any other error `1`).
+ */
+export function reportJson(result: CodegenResult, io: ResolvedIo): ExitCode {
+  io.stdout(JSON.stringify(jsonDiagnostics(result.diagnostics), null, 2));
+  if (result.diagnostics.some((diagnostic) => diagnostic.code === 'FLM2002')) {
+    return EXIT_CODES.schemaError;
+  }
+  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
+    return EXIT_CODES.compileError;
+  }
+  return EXIT_CODES.success;
+}
+
 /**
  * Prints every diagnostic and returns the exit code: `3` for a schema failure
  * (`FLM2002`), `1` for any other error diagnostic, `0` otherwise. In `generate`

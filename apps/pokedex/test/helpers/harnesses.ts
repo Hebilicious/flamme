@@ -8,6 +8,7 @@
  */
 import { computed, defineComponent, h, type ComputedRef } from 'vue';
 
+import { useRouteQuery } from '@flamme/router';
 import { isLoaded, useQuery } from '@flamme/vue';
 import { Favorites, Info } from '$flamme';
 
@@ -17,6 +18,7 @@ import MoveDisplay from '../../src/components/MoveDisplay.vue';
 import SpeciesPanel from '../../src/components/SpeciesPanel.vue';
 import SpeciesPreview from '../../src/components/SpeciesPreview.vue';
 import Sprite from '../../src/components/Sprite.vue';
+import { useAppLoaders } from '../../src/loaders.js';
 import type { EvolutionForm, InfoSpecies, MoveEntry } from '../../src/species-types.js';
 
 /** The loaded `Info.species` of a harness's query, or `null` while it is a loading frame. */
@@ -101,8 +103,7 @@ export const SpeciesPanelHarness = defineComponent({
   },
 });
 
-/** Mounts `MoveBrowser` with the query's species and the handle's pagination flags. */
-export const MoveBrowserHarness = defineComponent({
+/** Mounts `MoveBrowser` with the query's species and the handle's pagination flags. */export const MoveBrowserHarness = defineComponent({
   name: 'MoveBrowserHarness',
   props: { id: { type: Number, required: true } },
   setup(props) {
@@ -127,5 +128,62 @@ export const MoveBrowserHarness = defineComponent({
           void handle.loadPreviousPage();
         },
       });
+  },
+});
+
+/**
+ * Renders the route's `Info` handle field by field, so a test can assert the whole `useQuery`
+ * surface (data, fetching, partial, stale, pageInfo, refetch, paging) is what `useRouteQuery`
+ * returns — and that the loader's own failed read arrives in `errors`.
+ *
+ * `rq-loader-errors` is the loader's failure on its own, which is what makes the merge observable
+ * even when the store's own read reports the same document's error too.
+ */
+export const RouteQueryHarness = defineComponent({
+  name: 'RouteQueryHarness',
+  props: { fetchOnMount: { type: Boolean, default: true } },
+  setup(props) {
+    const handle = useRouteQuery(useAppLoaders().info, { fetchOnMount: props.fetchOnMount });
+    const messages = computed(() => (handle.errors.value ?? []).map((error) => error.message));
+    /** The loaded name, or `none`: a loading frame is not a name. */
+    const name = computed(() => {
+      const value = handle.data.value?.species?.name;
+      return typeof value === 'string' ? value : 'none';
+    });
+    return () =>
+      h('div', { 'data-testid': 'route-query' }, [
+        h('span', { 'data-testid': 'rq-name' }, name.value),
+        h('span', { 'data-testid': 'rq-fetching' }, String(handle.fetching.value)),
+        h('span', { 'data-testid': 'rq-partial' }, String(handle.partial.value)),
+        h('span', { 'data-testid': 'rq-stale' }, String(handle.stale.value)),
+        h('span', { 'data-testid': 'rq-errors' }, messages.value.join('|')),
+        h(
+          'span',
+          { 'data-testid': 'rq-loader-errors' },
+          (handle.loaderError.value?.errors ?? []).map((error) => error.message).join('|'),
+        ),
+        h('span', { 'data-testid': 'rq-next' }, String(handle.pageInfo.value?.hasNextPage ?? false)),
+        h('span', { 'data-testid': 'rq-source' }, handle.source.value ?? 'none'),
+        h(
+          'button',
+          {
+            'data-testid': 'rq-refetch',
+            onClick: () => {
+              void handle.refetch();
+            },
+          },
+          'refetch',
+        ),
+        h(
+          'button',
+          {
+            'data-testid': 'rq-load-next',
+            onClick: () => {
+              void handle.loadNextPage();
+            },
+          },
+          'next page',
+        ),
+      ]);
   },
 });

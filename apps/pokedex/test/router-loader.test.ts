@@ -87,15 +87,17 @@ describe('the route Info loader', () => {
     app.dispose();
   });
 
-  it('keeps the component as the render source when the loader is not installed', async () => {
-    // The loader's data is not the page's render source: without `DataLoaderPlugin` the same route
-    // still renders, from the component's own `useQuery` (`loaders: false` skips the plugin alone).
+  it('keeps the page’s own read as the trigger when the route does not list the loader', async () => {
+    // `loaders: false` leaves the loader off `meta.loaders`, so navigation does not wait for it: the
+    // page mounts, its `useRouteQuery` handle runs the loader, and that one request is what fills the
+    // page (behaviour 6's pending first paint).
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountApp({ transport: mock.transport, path: '/1', loaders: false });
 
     await waitFor(() => dexOf(app) === '1', app.client, 'dex 1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     expect(mock.count('Info')).toBe(1);
+    expect(app.loaderState().isLoading).toBe(false);
 
     app.dispose();
   });
@@ -120,6 +122,13 @@ describe('the route Info loader', () => {
     expect(cancelled?.signal?.aborted).toBe(true);
     // Only species 1 and 3 were answered; the aborted request never reached the fixture.
     expect(slow.answered()).toBe(2);
+
+    // The cancelled navigation left nothing behind: no shimmer, no page stuck in a loading state,
+    // and the loader's own refs are settled.
+    expect(app.wrapper.find('[data-testid="shimmer"]').exists()).toBe(false);
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('3');
+    expect(app.loaderState().isLoading).toBe(false);
+    expect(app.loaderState().error).toBeNull();
 
     app.dispose();
   });

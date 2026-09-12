@@ -3097,7 +3097,7 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    `SnapshotVersionMismatchError` (FLM4005)**, and the cache is left untouched: nothing from the
    snapshot is applied, rather than the mismatch being ignored with a warning.
 8. **The payload is JSON with data-only values, and the transport is
-   `<script type="application/json" id="__HOUDINI_VUE__">` read with `JSON.parse`.** There is no `devalue`
+   `<script type="application/json" id="__FLAMME__">` read with `JSON.parse`.** There is no `devalue`
    on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The
    round-trip test therefore asserts the *actual* contract — `structuredClone(JSON.parse(JSON.stringify(x)))`
    deep-equals `x`, and the payload contains no `Map`, `Set`, `Date`, `undefined`, function or symbol —
@@ -3523,8 +3523,8 @@ export async function render(url: string): Promise<{ html: string; payload: Seri
 
 ```ts
 // client.ts
-const hudiniData = JSON.parse(document.getElementById('__HOUDINI_VUE__')!.textContent!)
-const flamme = createFlamme({ fetch: transport, hydrate: hudiniData })
+const flammeData = JSON.parse(document.getElementById('__FLAMME__')!.textContent!)
+const flamme = createFlamme({ fetch: transport, hydrate: flammeData })
 createApp(App).use(flamme.plugin).mount('#app')
 ```
 
@@ -4064,7 +4064,7 @@ assignable; it is the reason a frame is typed `FragmentRef` rather than `Loading
 | Data | Route loaders / `serverPrefetch` fill the cache through the same `Client` API | `client.hydrate(payloadFromHtml)` **synchronously before `app.mount()`** `[vue-reactivity-ssr.md D.3 rule 3]` |
 | First render | Loader writes → `cache.read` in `setup` returns data; no `watch`, so SSR's "default-flush watches are no-ops" rule never applies `[vue-reactivity-ssr.md A.6, E.4]` | The same `setup` code path reads the hydrated cache, so the first client render produces the same values |
 | Notifications | Microtasks do not run during a synchronous render; the SSR path reads directly `[vue-reactivity-ssr.md B.3 failure 4]` | Normal coalesced notifications resume after mount |
-| Payload | After render: `toRaw(client).serialize()` into the SSR context, emitted as `<script type="application/json" id="__HOUDINI_VUE__">` | Parsed before `createFlamme({ hydrate })` |
+| Payload | After render: `toRaw(client).serialize()` into the SSR context, emitted as `<script type="application/json" id="__FLAMME__">` | Parsed before `createFlamme({ hydrate })` |
 | Freshness | `fetchedAt` is preserved so hydrated records are not immediately stale `[vue-reactivity-ssr.md D.3 rule 5]` | A hydrated read does not refetch on the first tick |
 | Teardown | Explicit `client.dispose()` after `renderToString` | `app.onUnmount` |
 | Forbidden | module-level `ref`/`reactive` holding cache records; a shared `App` across concurrent renders; a per-request store attached to a module-level scope `[vue-reactivity-ssr.md D.4 pitfalls 1–7]` | |
@@ -4243,7 +4243,7 @@ ignore the rest of their plugin array order.
 
 | Hook | Behaviour |
 |---|---|
-| `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; add `server.watch.ignored: ['**/.flamme/**', '**/*.houdini_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
+| `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; add `server.watch.ignored: ['**/.flamme/**', '**/*.flamme_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
 | `configResolved(config)` | resolve the project root, load `flamme.config.ts`, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
 | `configureServer(server)` | run the full pipeline once (dev), then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
 | `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `FLAMME_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |

@@ -1,156 +1,104 @@
-# Tutorial: the Pokedex example
+# Tutorial: build the Pokedex
 
-> **The application is not built yet.**
->
-> On branch `slice/contracts`, `apps/pokedex` is a placeholder shell. `src/App.vue` renders a counter and
-> a footer that says "Placeholder shell: the real Pokédex UI lands in a later slice". `src/main.ts` is
-> five lines with no client, no router and no hydration. There is no `flamme.config.ts`, no
-> `.flamme/` directory, no documents, and no `@flamme/vite`, `@flamme/cli`,
-> `@flamme/router` or `vue-router` dependency.
->
-> What **does** exist and is tested is the fixture GraphQL API under `apps/pokedex/server/` and the
-> dataset generator under `apps/pokedex/data/`. This page walks the intended example end to end, using
-> the repository's fixture and `research/pokedex-example-spec.md`. Every piece that is not in the
-> repository is called out.
+This is the worked example. It is the app in `apps/pokedex`, which is a Vue port of Houdini's
+official Pokedex: one route, three documents, five fragments, a paginated move browser, a favourite
+toggle and an error view. Every snippet below is the code that runs.
 
-The example is a Vue port of Houdini's official Pokedex from the `HoudiniGraphql/intro` repository. It
-keeps the same schema, the same single route and the same three operations.
+The order is the order you would actually build it: the route, then the documents, then the
+fragments that let each component read its own fields, then pagination, then the mutation that
+updates a list it does not own, then the error view.
 
-## What is in the repository
+## What you need first
 
-| Path | State |
-| --- | --- |
-| `apps/pokedex/server/schema.graphql` | The fixture SDL. Real. |
-| `apps/pokedex/server/resolvers.ts` | Resolvers for the queries, the mutation and the subscription. Real. |
-| `apps/pokedex/server/handler.ts` | The `/graphql` HTTP handler. Real. |
-| `apps/pokedex/server/connections.ts` | Relay-style cursor pagination over arrays. Real. |
-| `apps/pokedex/server/pubsub.ts` | In-process pub/sub for the subscription. Real. |
-| `apps/pokedex/data/generate.ts` | Deterministic dataset generator. Real. |
-| `apps/pokedex/data/dataset.json` | 151 species and 38 moves. Real. |
-| `apps/pokedex/src/App.vue`, `main.ts`, `counter.ts` | Placeholder shell. |
-| Documents, components, config | Not present. |
+A Vue app with `@flamme/vue`, `@flamme/runtime`, `@flamme/router`, `@flamme/vite` and the fixture
+GraphQL API. The setup is [getting started](getting-started.md); the app's own client is one file:
 
-## The fixture API
+```ts:src/client.ts
+import { HttpError, type TransportFn } from '@flamme/runtime';
+import { createFlamme, type FlammeApp } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme';
 
-The Vite config mounts `graphqlHandler` at `/graphql` in both the dev server and the preview server:
+export const ENDPOINT = '/graphql';
 
-```ts
-import vue from '@vitejs/plugin-vue';
-import { defineConfig, type Connect, type Plugin } from 'vite';
-
-import { graphqlHandler } from './server/handler.js';
-
-const mount: Connect.NextHandleFunction = (request, response) => {
-  void graphqlHandler(request, response);
+/** The app's transport: a POST of `{ query, variables, operationName }` to the fixture API. */
+export const transport: TransportFn = async (request, signal) => {
+  const response = await fetch(ENDPOINT, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: request.query,
+      variables: request.variables,
+      operationName: request.operationName,
+    }),
+    signal,
+  });
+  if (!response.ok) {
+    throw new HttpError(`the fixture API answered ${response.status}`, response.status, await response.text());
+  }
+  return await response.json();
 };
 
-function pokedexApi(): Plugin {
-  return {
-    name: 'pokedex-api',
-    configureServer(server) {
-      server.middlewares.use('/graphql', mount);
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use('/graphql', mount);
-    },
-  };
+export function createAppClient(options: { fetch?: TransportFn } = {}): FlammeApp {
+  return createFlamme({
+    fetch: options.fetch ?? transport,
+    keys: cacheKeys,
+    defaultKeys,
+  });
 }
-
-export default defineConfig({
-  plugins: [vue(), pokedexApi()],
-  build: { outDir: 'dist', sourcemap: true },
-});
 ```
 
-The handler accepts GET and POST, answers JSON, supports OPTIONS for CORS, returns 405 for other methods
-and 400 for a malformed body or a validation error. GraphQL execution errors are returned with HTTP 200,
-which is the normal GraphQL convention.
-
-The schema:
-
-```graphql
-scalar Map
-
-type Query {
-  pokemon(first: Int, after: String): SpeciesConnection!
-  species(id: Int!, delay: Int): Species
-  favorites: [Species!]!
-}
-
-type Species {
-  id: Int!
-  pokedexNumber: Int!
-  name: String!
-  flavor_text: String!
-  base_stats: Map!
-  favorite: Boolean!
-  evolution_chain: [Species!]!
-  moves(first: Int, after: String, last: Int, before: String): SpeciesMoveConnection!
-  types: [Type!]!
-  sprites: SpeciesSprites!
-}
-
-type SpeciesSprites { front: String!  back: String! }
-type SpeciesMove { learned_at: Int!  method: String!  move: Move! }
-type Move { name: String!  power: Int  accuracy: Int  pp: Int!  type: Type }
-
-enum Type { Grass Poison Fire Flying Water Bug Normal Electric Ground Fairy
-            Fighting Psychic Rock Steel Ice Ghost Dragon Dark }
-
-type SpeciesConnection { edges: [SpeciesEdge!]!  pageInfo: PageInfo!  totalCount: Int! }
-type SpeciesEdge { cursor: String  node: Species }
-type SpeciesMoveConnection { edges: [SpeciesMoveEdge!]!  pageInfo: PageInfo!  totalCount: Int! }
-type SpeciesMoveEdge { cursor: String  node: SpeciesMove }
-type PageInfo { endCursor: String  hasNextPage: Boolean!  hasPreviousPage: Boolean!  startCursor: String }
-
-type Mutation { toggleFavorite(id: Int!): ToggleFavoriteOutput }
-type ToggleFavoriteOutput { species: Species }
-
-type Subscription { speciesFavoriteToggled: SpeciesFavoriteToggledOutput! }
-type SpeciesFavoriteToggledOutput { species: Species! }
-```
-
-Notable resolver behavior:
-
-- `Query.species` sleeps for `delay` milliseconds when `delay` is truthy, then returns
-  `dataset.species[id - 1]`. It throws `new GraphQLError("No Pokémon found with id <id>")` when the entry
-  is missing, which is how the error view is exercised.
-- `Species.pokedexNumber` is the id; `name` and the type names are capitalised on read.
-- `Species.favorite` is computed from the request context's favorite id set.
-- `Mutation.toggleFavorite` toggles the id in that set and returns the species.
-- `Species.moves` wraps the species' move records in `connectionFromArray`.
-- Cursors are base64 strings of the form `offset:<zero-based index>`. `hasPreviousPage` is `start > 0`
-  and `hasNextPage` is `end < length`.
-
-The dataset generator is deterministic: a fixed seed, `mulberry32`, no clock and no randomness. Run it
-with:
-
-```sh
-pnpm --filter ./apps/pokedex generate
-```
-
-That runs `node --experimental-strip-types data/generate.ts` and rewrites `data/dataset.json`. A test
-fails when the committed file drifts from a fresh generation.
-
-The fixture has no configurable error injection. The only error paths are the out-of-range species id, a
-400 for a malformed request, and a 500 for an unexpected exception.
+Two details matter later. The client is built inside a function, never at module scope, so tests and
+server renders each get their own cache. And `keys: cacheKeys` is the compiler's per-type record key
+map: without it the cache would compute ids with the default `id` key and quietly key records
+differently from the documents.
 
 ## The route
 
-One route, `/[[id]]`, with an optional id that defaults to 1. There is no list route; the `pokemon`
-connection exists in the schema and no document uses it.
+One route, `/:id?`, with an optional segment that defaults to 1. The app resolves that segment in
+exactly one place:
 
-The route carries the `Info` query's data loader in `meta.loaders` and the app installs
-`DataLoaderPlugin` before the router, so navigation issues the request and the page renders from a warm
-cache. See [router.md](router.md) for the adapter and [ssr.md](ssr.md) for the prefetch pattern.
+```ts:src/species-id.ts
+export const DEFAULT_SPECIES_ID = 1;
 
-## The operations
+/** A missing or non-numeric segment falls back to the default; an out-of-range id passes through. */
+export function speciesIdOf(value: unknown): number {
+  const parsed = typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isInteger(parsed) ? parsed : DEFAULT_SPECIES_ID;
+}
+```
 
-### `Info`
+The route's `props` function and the `Info` loader's variables both call `speciesIdOf`, which is what
+makes the id the page renders and the id the loader fetches the same value:
 
-The main query. It selects the species, its sprite fragment, its evolution chain, and one page of moves.
+```ts:src/router.ts
+export function createAppRouter(options: { readonly client: Client; readonly history?: RouterHistory }) {
+  const loaders = createAppLoaders(options.client);
+  const router = createRouter({
+    history: options.history ?? createWebHistory(),
+    routes: [
+      {
+        path: '/:id?',
+        name: 'species',
+        component: SpeciesPage,
+        meta: { loaders: [loaders.info] },
+        props: (route) => ({ id: speciesIdOf(route.params['id']) }),
+      },
+    ],
+  });
+  return { router, loaders };
+}
+```
 
-```graphql
+Putting the loader in `meta.loaders` is what makes navigation issue the request. The narrative of
+that, with the request counts, is [Route loading and fragments](route-loading-and-fragments.md).
+
+## The documents
+
+Three documents, deliberately written in three different surfaces, because an app can mix them.
+
+**`Info`, the page query, as a `<gql>` block** in `SpeciesPage.vue`:
+
+```graphql:src/pages/SpeciesPage.vue
 query Info($id: Int! = 1) @loading {
   species(id: $id, delay: 500) {
     id
@@ -159,7 +107,7 @@ query Info($id: Int! = 1) @loading {
     flavor_text
     favorite
     ...SpriteInfo
-    evolution_chain {
+    evolution_chain @loading(count: 3) {
       id
       ...SpeciesPreview
     }
@@ -178,53 +126,22 @@ query Info($id: Int! = 1) @loading {
 }
 ```
 
-- `$id: Int! = 1` has a default, so the artifact's `$input` makes `id` optional at the call site
-  (`readonly id?: number`). `marshalInputs` applies the default.
-- `@loading` on the operation makes the artifact loading-aware. `evolution_chain` and the move edges get
-  placeholders while the request is in flight, so the shimmers have something to render.
-- `delay: 500` keeps the loading state visible; without it the local API answers inside one frame.
-- `@paginate(mode: SinglePage)` on `moves(first: 1)` gives the handle `pageInfo`, `hasNextPage`,
-  `hasPreviousPage`, `loadNextPage()` and `loadPreviousPage()`. The compiler injects `id`, `__typename`
-  and `cursor` into the connection as needed.
+Each line is doing something:
 
-A component:
+- `$id: Int! = 1` has a default, so the generated `$input` makes `id` optional at the call site and
+  `marshalInputs` applies the default.
+- `@loading` on the operation makes the artifact loading-aware: the read produces placeholder frames
+  while the request is in flight, which is what the shimmers render.
+- `delay: 500` is the fixture's sleep, kept so the loading state is visible; without it the local API
+  answers inside one frame.
+- `@paginate(mode: SinglePage)` gives the handle `pageInfo`, `hasNextPage`, `hasPreviousPage`,
+  `loadNextPage()` and `loadPreviousPage()`, and makes the compiler inject the connection's `id`,
+  `__typename` and `cursor` fields.
+- The three spreads are the fragments the components declare for themselves.
 
-```vue
-<script setup lang="ts">
-import { useQuery } from '@flamme/vue';
-import { Info } from '$flamme';
-import Sprite from './Sprite.vue';
-import SpeciesPreview from './SpeciesPreview.vue';
+**`Favorites`, the layout query, as a `.gql` file** so the favourites bar outlives navigation:
 
-const props = defineProps<{ id: number }>();
-
-const { data, errors, fetching } = useQuery(Info, () => ({ id: props.id }));
-</script>
-
-<template>
-  <p v-if="fetching && !data">Loading</p>
-  <p v-else-if="errors">{{ errors[0]?.message }}</p>
-  <template v-else-if="data">
-    <h1>{{ data.species?.name }}</h1>
-    <Sprite v-if="data.species" :species="data.species" />
-    <SpeciesPreview
-      v-for="form in data.species?.evolution_chain ?? []"
-      :key="form.id"
-      :species="form"
-    />
-  </template>
-</template>
-```
-
-`useQuery` watches the variables getter and re-points the handle at a second store when `id` changes,
-keeping the previous data on screen until the new one settles (`keepPreviousData`, on by default). That
-is what makes previous and next navigation smooth.
-
-### `Favorites`
-
-The favorites bar lives in a layout query, so it outlives navigation between species.
-
-```graphql
+```graphql:src/documents/Favorites.gql
 query Favorites @loading {
   favorites @list(name: "FavoriteSpecies") {
     id
@@ -233,10 +150,178 @@ query Favorites @loading {
 }
 ```
 
-`@list(name: "FavoriteSpecies")` registers an ordered list. The first response seeds its membership;
-after that only list operations change it.
+`@list(name: "FavoriteSpecies")` registers an ordered list under that name. The first response seeds
+its membership; after that only list operations change it, which a later section uses.
 
-### `ToggleFavorite`
+**`ToggleFavorite`, as a `graphql()` template** in the page component, because it is a one-off:
+
+```ts:src/pages/SpeciesPage.vue
+const toggleFavoriteDocument = graphql(`
+  mutation ToggleFavorite($id: Int!) {
+    toggleFavorite(id: $id) {
+      species {
+        id
+        favorite
+        ...FavoriteSpecies_toggle
+      }
+    }
+  }
+`);
+```
+
+## The fragments
+
+Five fragments, four of them hand-written next to their components. This table is the whole
+fragment graph; the "consumed by" column is what the compiler resolves for you.
+
+| Fragment | On type | Declared in | Spread by |
+| --- | --- | --- | --- |
+| `SpriteInfo` | `Species` | `Sprite.vue` | `Info`, and `SpeciesPreview` |
+| `SpeciesPreview` | `Species` | `SpeciesPreview.vue` | `Info` under `species.evolution_chain` |
+| `MoveDisplay` | `SpeciesMove` | `MoveDisplay.vue` | `Info` under `species.moves.edges.node` |
+| `FavoritePreview` | `Species` | `FavoritePreview.vue` | `favorites @list(name: "FavoriteSpecies")` |
+| `FavoriteSpecies_toggle` | `Species` | generated from `@list` | `ToggleFavorite` |
+
+The leaf component declares its fragment with `graphql()` and reads it with `useFragment`:
+
+```vue:src/components/Sprite.vue
+<script setup lang="ts">
+import { computed } from 'vue';
+import { isPending, useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { SpriteInfo$key } from '$flamme';
+
+const document = graphql(`
+  fragment SpriteInfo on Species @loading {
+    name
+    sprites {
+      front
+    }
+  }
+`);
+
+const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
+const { data, pending } = useFragment(() => props.species, document);
+
+/** The loaded leaves, or `null` while the read is a placeholder. */
+const info = computed(() => {
+  const value = data.value;
+  if (value === null || pending.value) return null;
+  const name = value.name;
+  const front = value.sprites.front;
+  return isPending(name) || isPending(front) ? null : { name, front };
+});
+</script>
+
+<template>
+  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
+</template>
+```
+
+`useFragment` returns `$data` whose leaves are `LoadingType | T`, because a fragment read can mix a
+loaded field with a pending one. `isPending` narrows a leaf to its loaded branch, and the `computed`
+is where that narrowing happens once instead of in the template.
+
+Where the masking bites: `SpeciesPanel.vue` receives the `Info` read and can only reach the fields
+`Info` selected. It passes the same masked object down to `Sprite` and to each `SpeciesPreview`:
+
+```vue:src/components/SpeciesPanel.vue
+<script setup lang="ts">
+import type { InfoSpecies } from '../species-types.js';
+import Sprite from './Sprite.vue';
+import SpeciesPreview from './SpeciesPreview.vue';
+
+const props = defineProps<{ readonly species: InfoSpecies | null; readonly loading: boolean }>();
+
+// props.species.sprites.front   <-- not selected by Info directly, so not readable here
+</script>
+
+<template>
+  <Sprite :species="props.species" class="species-sprite" />
+  <SpeciesPreview v-for="form in props.species?.evolution_chain ?? []" :key="form.id" :species="form" />
+</template>
+```
+
+`InfoSpecies` is derived from the artifact rather than hand-written, which is how a panel's prop type
+stays in step with the document:
+
+```ts:src/species-types.ts
+import type { Info$result, LoadedBranchOf } from '$flamme';
+
+/** The loaded form of `Info.species`: no loading frame, no null. */
+export type InfoSpecies = NonNullable<LoadedBranchOf<Info$result['species']>>;
+```
+
+::: warning The one embedded-type exception
+`SpeciesMove` has no key field, so it has no record id and cannot carry a ` $fragments` reference.
+The compiler reports that as `FLM1023`: the `...MoveDisplay` spread is inlined into the parent's read
+instead. `MoveBrowser` therefore reads the move fields from `Info` directly, through the
+`MoveEntry` alias, rather than calling `useFragment`. This is the documented boundary of masking, not
+a bug in the app.
+:::
+
+## Pagination: the move browser
+
+`moves(first: 1) @paginate(mode: SinglePage)` keeps one cached page per cursor window, so the arrow
+buttons move through a single-move window. The page does not track a cursor:
+
+```vue:src/components/MoveBrowser.vue
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { InfoSpecies, MoveEntry } from '../species-types.js';
+
+const props = defineProps<{
+  readonly species: InfoSpecies | null;
+  readonly loading: boolean;
+  readonly hasNextPage: boolean;
+  readonly hasPreviousPage: boolean;
+  readonly loadingNextPage: boolean;
+  readonly loadingPreviousPage: boolean;
+}>();
+
+const emit = defineEmits<{ readonly next: []; readonly previous: []; }>();
+
+/** In `SinglePage` mode the connection is replaced, so the first edge is the current page. */
+const firstMove = computed<MoveEntry | null>(() => props.species?.moves.edges[0]?.node ?? null);
+</script>
+
+<template>
+  <button type="button" :disabled="loading || loadingPreviousPage || !hasPreviousPage" @click="emit('previous')">
+    previous
+  </button>
+  <button type="button" :disabled="loading || loadingNextPage || !hasNextPage" @click="emit('next')">
+    next
+  </button>
+</template>
+```
+
+The page wires those events to the handle it already has:
+
+```vue:src/pages/SpeciesPage.vue
+<MoveBrowser
+  :id="props.id"
+  :species="species"
+  :has-next-page="hasNextPage"
+  :has-previous-page="hasPreviousPage"
+  :loading-next-page="loadingNextPage"
+  :loading-previous-page="loadingPreviousPage"
+  @next="loadNextPage()"
+  @previous="loadPreviousPage()"
+/>
+```
+
+Three behaviours are worth knowing. A page request runs on a second document store with
+subscriptions disabled, so fetching a page does not flip the main handle's `fetching`; that is why
+the arrows read `loadingNextPage` instead. In `SinglePage` mode, moving back to a window that is
+already cached adopts it without a request. And a page request materializes the
+`@loading(count: 1)` placeholder list, which yields no node, so the previous page's stats are
+replaced by a shimmer rather than by a layout jump.
+
+## The favourite mutation and its list fragment
+
+The star is the interesting mutation, because the thing it must update is in a different component
+that owns a different document. The layout query registered the list; the mutation spreads the list's
+generated fragment:
 
 ```graphql
 mutation ToggleFavorite($id: Int!) {
@@ -250,237 +335,116 @@ mutation ToggleFavorite($id: Int!) {
 }
 ```
 
-The payload selects `id` and `favorite`, which is what writes the toggled flag back into the species
-record, and spreads the generated `FavoriteSpecies_toggle` fragment, which is what inserts or removes the
-species from the favorites list. Because the list fragment is applied through the cache, the layout
-query updates without a refetch.
+`@list(name: "FavoriteSpecies")` generated `FavoriteSpecies_insert`, `FavoriteSpecies_remove` and
+`FavoriteSpecies_toggle`. Spreading `_toggle` in the payload is what inserts or removes the species,
+so the bar updates with no refetch and no manual list surgery.
 
-The component uses the optimistic payload so the star flips immediately:
+The component uses an optimistic payload so the star flips immediately:
 
-```vue
-<script setup lang="ts">
-import { useMutation } from '@flamme/vue';
-import { ToggleFavorite } from '$flamme';
+```ts:src/pages/SpeciesPage.vue
+const { mutate, pending } = useMutation(toggleFavoriteDocument);
+const mutationError = shallowRef<string | null>(null);
 
-const props = defineProps<{ id: number; favorite: boolean }>();
-
-const { mutate, pending, errors } = useMutation(ToggleFavorite);
-
-async function toggle(): Promise<void> {
-  await mutate({
-    variables: { id: props.id },
-    optimistic: { toggleFavorite: { species: { id: props.id, favorite: !props.favorite } } },
-  });
-}
-</script>
-
-<template>
-  <button type="button" :disabled="pending" @click="toggle">
-    {{ favorite ? 'Unfavorite' : 'Favorite' }}
-  </button>
-</template>
-```
-
-`optimistic` is written as a layer before the request. On success the layer is resolved and the data is
-committed as `source: 'network'`. On failure the layer is rolled back, the affected data is marked
-`stale`, and `mutate` rejects with the first error.
-
-## The fragment graph
-
-| Fragment | On type | Declared in | Consumed by |
-| --- | --- | --- | --- |
-| `SpriteInfo` | `Species` | `Sprite.vue` | `Info` directly, and `SpeciesPreview` |
-| `SpeciesPreview` | `Species` | `SpeciesPreview.vue` | `Info` under `species.evolution_chain` |
-| `MoveDisplay` | `SpeciesMove` | `MoveDisplay.vue` | `Info` under `species.moves.edges.node` |
-| `FavoritePreview` | `Species` | `FavoritePreview.vue` | `favorites @list(name: "FavoriteSpecies")` |
-| `FavoriteSpecies_toggle` | `Species` | generated from `@list` | `ToggleFavorite` under `toggleFavorite.species` |
-
-The four hand-written fragments are colocated with their components:
-
-```graphql
-fragment SpriteInfo on Species {
-  name
-  sprites {
-    front
+async function toggleFavorite(): Promise<void> {
+  const current = species.value;
+  if (current === null) return;
+  mutationError.value = null;
+  try {
+    await mutate({
+      variables: { id: current.id },
+      optimistic: {
+        toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
+      },
+    });
+  } catch (error) {
+    mutationError.value = error instanceof Error ? error.message : 'the favourite could not be saved';
   }
 }
 ```
 
-```graphql
-fragment SpeciesPreview on Species {
-  name
-  id
-  pokedexNumber
-  ...SpriteInfo
-}
+`optimistic` is written as a cache layer before the request. On success the layer is resolved and the
+data is committed as `source: 'network'`. On failure the layer is rolled back, the affected data is
+marked `stale`, and `mutate` rejects with the first error. See [cache.md](cache.md) for the layer
+mechanics.
+
+## The loading and error views
+
+`Info` has three states, and the page computes which one it is showing:
+
+```ts:src/pages/SpeciesPage.vue
+/** `isLoaded` removes the loading frame, so the panels only ever see readable fields. */
+const species = computed(() => {
+  const value = data.value?.species ?? null;
+  return value !== null && isLoaded(value) ? value : null;
+});
+
+/** The error row: no data, no request in flight, and at least one error. */
+const failed = computed(() => species.value === null && !fetching.value && (errors.value?.length ?? 0) > 0);
+
+/** Shimmer state: no readable species and no error to show. */
+const loading = computed(() => species.value === null && !failed.value);
 ```
-
-```graphql
-fragment MoveDisplay on SpeciesMove {
-  learned_at
-  method
-  move {
-    name
-    accuracy
-    power
-    pp
-    type
-  }
-}
-```
-
-```graphql
-fragment FavoritePreview on Species {
-  id
-  pokedexNumber
-  name
-  sprites {
-    front
-  }
-}
-```
-
-`SpeciesPreview` spreads `SpriteInfo`, so its generated `$key` includes both names and its masked read
-carries a ` $fragments` entry for `SpriteInfo`. That lets the preview pass its own `data` straight to the
-sprite component without the parent reading the sprite fields. See [fragments.md](fragments.md).
-
-Each leaf component follows the `$key` contract:
-
-```vue
-<script setup lang="ts">
-import { useFragment } from '@flamme/vue';
-import { SpriteInfo } from '$flamme';
-import type { SpriteInfo$key } from '$flamme';
-
-const props = defineProps<{ species: SpriteInfo$key }>();
-
-const { data, pending } = useFragment(() => props.species, SpriteInfo);
-</script>
-
-<template>
-  <span v-if="pending">Loading</span>
-  <img v-else-if="data" :src="data.sprites.front" :alt="data.name" />
-</template>
-```
-
-## Pagination
-
-The move browser shows one move per page with previous and next arrows.
-
-- `moves(first: 1) @paginate(mode: SinglePage)` keeps one cached page per cursor window.
-- `pageInfo.hasNextPage` and `pageInfo.hasPreviousPage` come from the connection at
-  `artifact.refetch.path` and gate the arrows.
-- `loadNextPage()` and `loadPreviousPage()` fetch and adopt a page. In `SinglePage` mode a cached page is
-  adopted without a request, so going back and forward re-uses what is already stored.
-- A page request runs on a second store with subscriptions disabled, so it does not flip the main
-  handle's `fetching`. Use `loadingNextPage` and `loadingPreviousPage` for the arrows' pending state.
-
-```vue
-<script setup lang="ts">
-import { useQuery } from '@flamme/vue';
-import { Info } from '$flamme';
-
-const props = defineProps<{ id: number }>();
-
-const { hasNextPage, hasPreviousPage, loadingNextPage, loadingPreviousPage, loadNextPage,
-        loadPreviousPage } = useQuery(Info, () => ({ id: props.id }));
-</script>
-
-<template>
-  <button type="button" :disabled="!hasPreviousPage || loadingPreviousPage" @click="loadPreviousPage">
-    Previous
-  </button>
-  <button type="button" :disabled="!hasNextPage || loadingNextPage" @click="loadNextPage">
-    Next
-  </button>
-</template>
-```
-
-The React example's `types: { SpeciesMove: { keys: ['name'] } }` config entry is a no-op here:
-`SpeciesMove` has no `name` field. Correct move paging rests on the page cache, not on that entry. See
-[limitations.md](limitations.md).
-
-## The error view
-
-`Info` has three states:
 
 | State | Condition | UI |
 | --- | --- | --- |
-| Data | `data.species !== null` and `errors === null` | The species panel and shimmers. |
-| Partial | `data.species !== null` and `errors !== null` | The panel plus an inline warning row. |
-| Error | `data.species === null` and `errors !== null` | The error panel, with a retry that calls `refetch()`. |
+| Data | `species !== null` and no errors | Species panel and move browser. |
+| Partial | `species !== null` and errors | The same, plus an inline warning row. |
+| Error | `species === null`, not fetching, errors present | The error panel, whose retry calls `refetch()`. |
 
-The fixture answers an out-of-range id, for example `/152`, with
-`{ "data": null, "errors": [{ "message": "No Pokémon found with id 152" }] }`, because the resolver
-throws a `GraphQLError`. The `data: null, errors: null` combination is unreachable for this query.
+The fixture answers an out-of-range id, `/152`, with
+`{ "data": null, "errors": [{ "message": "No Pokémon found with id 152" }] }`. The error view is a
+component that takes the errors and a retry:
 
-A minimal error panel:
-
-```vue
-<script setup lang="ts">
-import type { GraphQLResponseError } from '@flamme/runtime';
-
-const props = defineProps<{
-  errors: readonly GraphQLResponseError[] | null;
-  retry?: () => void;
-}>();
-</script>
-
-<template>
-  <section v-if="errors">
-    <p>Something went wrong.</p>
-    <ul>
-      <li v-for="(error, index) in errors" :key="index">{{ error.message }}</li>
-    </ul>
-    <button v-if="retry" type="button" @click="retry">Retry</button>
-  </section>
-</template>
+```vue:src/pages/SpeciesPage.vue
+<ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
+<Container v-else>
+  <p v-if="mutationError" class="warning">{{ mutationError }}</p>
+  <p v-else-if="(errors?.length ?? 0) > 0" class="warning">{{ errors?.[0]?.message }}</p>
+  <!-- panels -->
+</Container>
 ```
 
-A transport failure never reaches `errors` as a GraphQL message from the server; it is a
-`FlammeRuntimeError` subclass in the same list. See [errors.md](errors.md).
+The error view is reachable because the app tells the router that a failed read is expected. Without
+`errors: [QueryLoaderError]`, the failed loader would cancel the navigation and the user would never
+see the page:
 
-## The intended config
-
-The source example's Houdini config maps to this:
-
-```ts
-import { defineConfig } from '@flamme/core';
-
-export default defineConfig({
-  url: '/graphql',
-  schemaPath: './server/schema.graphql',
-  include: ['src/**/*.{vue,ts,graphql,gql}'],
-  exclude: ['server/schema.graphql'],
-  types: { SpeciesMove: { keys: ['name'] } },
-});
+```ts:src/router.ts
+export function dataLoaderOptions(router: Router) {
+  return { router, errors: [QueryLoaderError] };
+}
 ```
 
-Two caveats. The fixture schema is a local file, so `schemaPath` is enough and `url` is unused for
-codegen; the app still needs `createFetchTransport({ url: '/graphql' })` at runtime. And the `types`
-entry is the no-op described above; it is kept only for fidelity with the original example.
+## Wrapping up: what each piece bought you
 
-The app also needs `@flamme/vite` in `vite.config.ts` (`plugins: [flamme(), vue(), pokedexApi()]`)
-or a `flamme generate` step, plus `@flamme/vue` and `@flamme/runtime` as dependencies.
+- The route loader means navigation issues the request, so the first paint has data or an error
+  rather than a spinner.
+- The fragments mean each component declares its own fields; adding one field to `Sprite` is a
+  one-file change that widens every operation that spreads it.
+- The masking means `SpeciesPanel` cannot read `sprites.front`, which is what keeps the panel from
+  growing a dependency on its child's data.
+- The list fragment means the favourite toggle updates a bar in a different component with no
+  refetch and no shared state.
+- The pagination surface means the move browser has no cursor state of its own.
 
-## Running the pieces that exist
+## Running it
 
-```sh
-# Fixture API plus the placeholder shell
+```bash
+# Vite dev server with the fixture API mounted at /graphql, plus codegen
 pnpm --filter ./apps/pokedex dev
-# Rewrite data/dataset.json from the deterministic generator
-pnpm --filter ./apps/pokedex generate
-# Fixture server tests
-pnpm --filter ./apps/pokedex test
-```
 
-Once the documents and config exist, add `moon run pokedex:typecheck` after codegen, as
-[getting-started.md](getting-started.md) describes.
+# Regenerate the deterministic dataset (151 species, 38 moves)
+pnpm --filter ./apps/pokedex generate
+
+# The app's tests, including the fixture server and the acceptance behaviours
+pnpm --filter ./apps/pokedex test
+
+# Compile without writing, the way CI does
+pnpm --filter ./apps/pokedex exec flamme check
+```
 
 ## Related pages
 
-- [getting-started.md](getting-started.md) for install, config and codegen.
-- [fragments.md](fragments.md) for the `$key` contract and masking.
+- [fragments.md](fragments.md) for the concept behind the component boundaries.
+- [route-loading-and-fragments.md](route-loading-and-fragments.md) for the loader walkthrough.
 - [cache.md](cache.md) for lists, pagination and optimistic layers.
-- [errors.md](errors.md) for the error-view states.
-- [limitations.md](limitations.md) for what is not built.
+- [errors.md](errors.md) for the error states and the diagnostic table.

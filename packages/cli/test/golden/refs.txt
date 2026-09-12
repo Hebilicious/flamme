@@ -1,0 +1,4 @@
+SpeciesPreview — fragment on Species
+definition  src/SpeciesPreview.gql:1:1
+spreads     1
+  Favorites                 src/Favorites.gql:4:3  query

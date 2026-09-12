@@ -44,26 +44,34 @@
  * what the transform reuses and what gives `useQuery` its generated types (spec §9.3, §14.2
  * row 31). The `ToggleFavorite` mutation is colocated as a `graphql()` tagged template, and the
  * layout's favourites query is a `.gql` file, so all three document surfaces are exercised.
+ *
+ * The page declares **no** query of its own: `useRouteQuery(loader)` renders the read the route's
+ * loader owns (REQ-1). The document, the variables (the route's `[[id]]` segment) and the policy live
+ * in `src/loaders.ts`; the handle below is `useQuery`'s handle, so the template renders, pages and
+ * refetches exactly as before, and the loader's failed read arrives in the same `errors`.
  */
 import { computed, shallowRef } from 'vue';
-import { useRoute } from 'vue-router';
 
-import type { GraphQLResponseError } from '@flamme/runtime';
-import { QueryLoaderError } from '@flamme/router';
-import { isLoaded, useMutation, useQuery } from '@flamme/vue';
-import { Info, graphql } from '$flamme';
+import { useRouteQuery } from '@flamme/router';
+import { isLoaded, useMutation } from '@flamme/vue';
+import { graphql } from '$flamme';
 
 import Container from '../components/Container.vue';
 import ErrorPanel from '../components/ErrorPanel.vue';
 import MoveBrowser from '../components/MoveBrowser.vue';
 import SpeciesPanel from '../components/SpeciesPanel.vue';
+import { useAppLoaders } from '../loaders.js';
 
 const props = defineProps<{ readonly id: number }>();
 
 /**
- * Paging is the query handle's own surface (`loadNextPage`/`loadPreviousPage` plus
- * `loadingNextPage`/`loadingPreviousPage` and `hasNextPage`/`hasPreviousPage`), exactly as spec §8.3
- * documents it. The app keeps no cursor state of its own.
+ * The route's `Info` read, sourced from the loader and therefore from the cache. Paging is the
+ * handle's own surface (`loadNextPage`/`loadPreviousPage` plus `loadingNextPage`/
+ * `loadingPreviousPage` and `hasNextPage`/`hasPreviousPage`), exactly as spec §8.3 documents it; the
+ * app keeps no cursor state of its own.
+ *
+ * `errors` is already the page's whole error surface: the loader's failure and this read's own
+ * errors, merged and deduplicated by the composable.
  */
 const {
   data,
@@ -76,7 +84,7 @@ const {
   loadingPreviousPage,
   loadNextPage,
   loadPreviousPage,
-} = useQuery(Info, () => ({ id: props.id }));
+} = useRouteQuery(useAppLoaders().info);
 
 const toggleFavoriteDocument = graphql(`
 	mutation ToggleFavorite($id: Int!) {
@@ -99,29 +107,9 @@ const species = computed(() => {
   return value !== null && isLoaded(value) ? value : null;
 });
 
-/**
- * The route's `Info` loader owns this page's first read (REQ-4.1): its request marks the shared
- * `(Info, variables)` store started, so this handle's `useQuery` never sends a second time and a
- * *failed* navigation read lives on the loader instead. Reading the loader's handle once here (in
- * setup, where its injection context exists) merges that failure into the error view; data still
- * renders from the handle above.
- */
-const routeLoader = useRoute().meta.loaders?.[0];
-const loaderHandle = routeLoader === undefined ? undefined : routeLoader();
-const loaderErrors = computed<readonly GraphQLResponseError[]>(() => {
-  const error: unknown = loaderHandle?.error.value;
-  return error instanceof QueryLoaderError ? error.errors : [];
-});
-
-/** Every error the page renders: this handle's own, plus the route loader's failed read. */
-const pageErrors = computed<readonly GraphQLResponseError[]>(() => [
-  ...(errors.value ?? []),
-  ...loaderErrors.value,
-]);
-
 /** The error row of §12.3: no data, no request in flight, and at least one error. */
 const failed = computed(
-  () => species.value === null && !fetching.value && pageErrors.value.length > 0,
+  () => species.value === null && !fetching.value && (errors.value?.length ?? 0) > 0,
 );
 
 /** Shimmer state: no readable species and no error to show. */
@@ -153,11 +141,11 @@ async function toggleFavorite(): Promise<void> {
 </script>
 
 <template>
-  <ErrorPanel v-if="failed" :errors="pageErrors" :retry="refetch" />
+  <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
   <Container v-else>
     <p v-if="mutationError" class="warning" data-testid="mutation-error">{{ mutationError }}</p>
-    <p v-else-if="pageErrors.length > 0" class="warning" data-testid="partial-warning">
-      {{ pageErrors[0]?.message }}
+    <p v-else-if="(errors?.length ?? 0) > 0" class="warning" data-testid="partial-warning">
+      {{ errors?.[0]?.message }}
     </p>
 
     <SpeciesPanel

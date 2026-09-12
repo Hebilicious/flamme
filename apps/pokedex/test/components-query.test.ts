@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 import FavoritesContainer from '../src/components/FavoritesContainer.vue';
 import MoveDisplay from '../src/components/MoveDisplay.vue';
-import SpeciesPage from '../src/pages/SpeciesPage.vue';
 import { mountApp, mountWithClient, waitFor } from './helpers/app.js';
 import {
   FavoritePreviewHarness,
@@ -220,8 +219,10 @@ describe('FavoritesContainer', () => {
 
 describe('SpeciesPage', () => {
   it('renders the species returned for the route id', async () => {
+    // The page's variables come from the route (the loader owns them), so it is mounted through the
+    // whole app rather than with props alone.
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
-    const mounted = mountWithClient(SpeciesPage, { transport: mock.transport, props: { id: 1 } });
+    const mounted = await mountApp({ transport: mock.transport, path: '/1' });
     await waitFor(() => mounted.wrapper.text().includes('Bulbasaur'), mounted.client);
     expect(mounted.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
     expect(mounted.wrapper.find('#species-sprite img').exists()).toBe(true);
@@ -230,7 +231,7 @@ describe('SpeciesPage', () => {
 
   it('renders the error panel for an unknown id', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
-    const mounted = mountWithClient(SpeciesPage, { transport: mock.transport, props: { id: 999 } });
+    const mounted = await mountApp({ transport: mock.transport, path: '/999' });
     await waitFor(() => mounted.wrapper.find('[data-testid="error-panel"]').exists(), mounted.client);
     expect(mounted.wrapper.text()).toContain('No Pokémon found with id 999');
     mounted.dispose();

@@ -73,8 +73,12 @@ export type {
   GraphQLResponseError,
   MutationOptions,
   ObserveOptions,
+  PersistedQueryConfig,
+  PersistedQueryOptions,
+  PersistedQuerySpec,
   QueryOptions,
   ResolvedClientConfig,
+  ResolvedPersistedQueryConfig,
   SubscribeFn,
   SubscriptionHandlers,
   TransportFn,
@@ -120,7 +124,7 @@ export {
 } from './plugins/index.js';
 export type { DefaultPluginsOptions, ThrowOnErrorOptions } from './plugins/index.js';
 
-export { createFetchTransport } from './network/transport.js';
+export { createFetchTransport, isPersistedQueryMiss } from './network/transport.js';
 export type { FetchLike, FetchTransportOptions } from './network/transport.js';
 
 export { marshalInputs } from './variables.js';

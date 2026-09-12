@@ -1,0 +1,39 @@
+Favorites — query
+rootType    Query
+hash        00bb2c1bd9ee49a905f68614d45637874226b23f2b0eb1cedb9a558a95ecb40d
+source      src/Favorites.gql
+types       Favorites$result, Favorites$input, Favorites$unmasked, Favorites$artifact
+variables   (none)
+loading     global
+policy      CacheOrNetwork
+partial     false
+lists       (none)
+pagination  (none)
+keys        species  Species  id
+            species.sprites  SpeciesSprites  (none)
+raw:
+  query Favorites {
+      species(id: 1) {
+          __typename
+          id
+          ...SpeciesPreview
+      }
+  }
+
+  fragment SpeciesPreview on Species {
+      __typename
+      name
+      sprites {
+          __typename
+          front
+      }
+  }
+selection:
+species                   Species  nullable @loading(continue)
+  __typename                String!
+  id                        ID!  key @loading(value)
+  name                      String!  visible=false @loading(value)
+  sprites                   SpeciesSprites!  visible=false @loading(continue)
+    __typename                String!  visible=false
+    front                     String!  visible=false @loading(value)
+  ...SpeciesPreview         on Species  visible=false @loading(value)

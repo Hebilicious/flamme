@@ -12,5 +12,8 @@
     "paths": {}
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../runtime/tsconfig.build.json" }]
+  "references": [
+    { "path": "../runtime/tsconfig.build.json" },
+    { "path": "../vue/tsconfig.build.json" }
+  ]
 }
