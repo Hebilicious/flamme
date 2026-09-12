@@ -152,7 +152,7 @@ must be repeated for every paginated field.
 - SSR: composables register `onServerPrefetch` automatically (`useQuery.ts:1489-1500`), and the docs
   describe serializing cache state into the payload and restoring it client-side
   (`packages/docs/ssr/overview.md`). Nuxt users get `@nuxtjs/apollo`'s `useAsyncQuery`, which does
-  **not** use that mechanism (see §A7).
+  **not** use that mechanism (see §A8).
 - `@defer`/`@stream`: real support exists via `src/incremental/` + the
   `hasIncrementalDirective` branch in `QueryManager.getObservableFromLink`
   (`src/core/QueryManager.ts:900-955`), surfaced in Vue as `resultState: 'streaming'`. But SSR
@@ -886,9 +886,10 @@ with no entity key stay inline and are returned verbatim (`if (!isFragmentRef(fr
 fallback `fragmentExchange` hands the raw `{__fragmentRef, __fragmentVars}` object to the component,
 contradicting the docs' "cache is completely optional".
 
-**Cache.** Normalized storage `Record<`${string}:${string}` | '__root', Fields>` with
-`EntityLinkKey = '__ref'`, `FragmentRefKey = '__fragmentRef'`, `FragmentVarsKey = '__fragmentVars'`
-(`cache/types.ts`, `cache/constants.ts`). Entity identity comes from schema metadata
+**Cache.** Normalized storage typed `Record<StorageKey, Fields>` with `StorageKey = EntityKey | '__root'`
+and `EntityKey = \`${string}:${string}\``, plus `EntityLinkKey = '__ref'`, `FragmentRefKey = '__fragmentRef'`
+and `FragmentVarsKey = '__fragmentVars'` (`cache/types.ts`, `cache/constants.ts`). Entity identity comes
+from schema metadata
 (`normalize.ts:47-59` reads `entityMeta.keyFields`), not from an id heuristic, and links are
 `{ __ref: entityKey }`. Optimistic writes are a copy-on-write per-field stack with rollback
 (`cache/optimistic.ts` `OptimisticStack.push(key, changes)`). Also present: typed invalidation targets,

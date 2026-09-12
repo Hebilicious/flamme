@@ -1,0 +1,52 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'application'
+language: 'typescript'
+stack: 'frontend'
+tags: ['typescript', 'application', 'vue']
+
+# The fixture API (`server/**`) and its vendored dataset (`data/**`) are task
+# inputs, on top of the groups inherited from `.moon/tasks/all.yml`.
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'server/**/*.ts'
+    - 'server/schema.graphql'
+    - 'data/**/*'
+  tests:
+    - 'test/**/*'
+    - 'server/test/**/*'
+  configs:
+    - 'package.json'
+    - 'tsconfig*.json'
+    - 'server/tsconfig.json'
+    - 'server/vitest.config.ts'
+
+tasks:
+  test:
+    # `server/vitest.config.ts` declares both suites: the app (jsdom, `test/`)
+    # and the fixture API (node, `server/test/`), so one run covers the project.
+    options:
+      mergeArgs: 'replace'
+    args:
+      - 'run'
+      - '--config'
+      - 'server/vitest.config.ts'
+      - '--coverage'
+  typecheck:
+    # The inherited task type-checks the Vue app (`vue-tsc -p tsconfig.json`);
+    # the fixture API is a strict Node project with its own tsconfig.
+    deps:
+      - 'typecheck-server'
+  typecheck-server:
+    command: 'tsc'
+    args:
+      - '-p'
+      - 'server/tsconfig.json'
+  lint:
+    options:
+      mergeArgs: 'replace'
+    args:
+      - '--type-aware'
+      - '--deny-warnings'
+      - '.'

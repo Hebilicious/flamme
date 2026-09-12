@@ -7,10 +7,10 @@ precise meaning in this document are defined in `spec/glossary.md`.
 
 Conventions used below:
 
-* `$houdini` is the runtime alias; `.houdini/` is the generated directory (same names as Houdini so our
-  artifacts can be diffed against its golden files, per D2). This is a naming decision taken here; the
-  research report leaves the name open and warns that `$graphql` collides with the common local binding
-  `graphql` and `.graphql/` collides with the file extension `[extraction-and-vite.md §Naming convention]`.
+* `$houdini-vue` is the public document alias; `.houdini-vue/` is the generated directory. The generated
+  artifacts keep Houdini's *shapes* (so they can be diffed against its golden files, per D2) but not its
+  names: `$graphql` would collide with the ubiquitous local binding `graphql`, and `.graphql/` is confusable
+  with the `.graphql` document extension `[extraction-and-vite.md §Naming convention]`. Exact wiring: §2.4.
 * "artifact" = one generated `.ts` module describing one operation or fragment (D2).
 * `readonly` in a type means the value is frozen (`Object.freeze`) or never mutated after construction.
 
@@ -55,7 +55,7 @@ Three commitments, in priority order:
  3                               │ walk → extract offsets → Babel scan → validate → name →   │
  4                               │ print+hash → emit artifact(.ts)+types+tsconfig+manifest   │
  5                               └───────────────────────────┬──────────────────────────────┘
- 6  @houdini-vue/vite: transform (tag → artifact import)      │  .houdini/artifacts/<Name>.ts
+ 6  @houdini-vue/vite: transform (tag → artifact import)      │  .houdini-vue/artifacts/<Name>.ts
  7  @houdini-vue/cli:  same pipeline for CI                   ▼
  8  component  ◄── composables ◄──────── Client ──────► DocumentStore ──► plugin pipeline
  9     ▲           @houdini-vue/vue   @houdini-vue/runtime   (start|beforeNetwork|network|
@@ -76,9 +76,10 @@ In: the six package layout of §2, the artifact format of §3, the compiler of �
 §10, the router adapter of §11, the error taxonomy of §12 and the PoC of §14.
 
 Out of v1 (declared and rejected with a clear compile error rather than silently ignored): `@defer`/`@stream`,
-persisted-query manifests, subscriptions over `graphql-ws` beyond a pluggable `subscribe` transport, an
-editor language-service plugin (D7 forbids it as the primary mechanism because `vue-tsc` ignores
-`compilerOptions.plugins` `[extraction-and-vite.md D.2]`), and a second cache backend.
+fragment-level pagination (§14.3), persisted-query manifests, subscriptions over `graphql-ws` beyond a
+pluggable `subscribe` transport, an editor language-service plugin (D7 forbids it as the primary mechanism
+because `vue-tsc` ignores `compilerOptions.plugins` `[extraction-and-vite.md D.2]`), and a second cache
+backend. Each of these is listed in `docs/limitations.md` (§13.8).
 
 ---
 
@@ -88,10 +89,10 @@ editor language-service plugin (D7 forbids it as the primary mechanism because `
 
 | Package | Vue-aware | Runtime peer | Exports (public surface) |
 |---|---|---|---|
-| `@houdini-vue/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `HoudiniVueConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `SchemaIndex`, `loadSchema`, artifact types (`Artifact`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `RefetchSpec`, `PaginationSpec`, `ListSpec`, `LoadingSpec`, `InputObject`, `GraphQLValue`), `printDocument`, `hashDocument`, `fnv1a32`, error classes |
-| `@houdini-vue/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer` |
-| `@houdini-vue/runtime` | no | none | `Client`, `createClient`, `ClientConfig`, `TransportFn`, `ClientPlugin`, `RequestContext`, `QueryResult`, `QueryLifecycle`, `DocumentStore`, `Cache`, `CachePolicy`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `fragmentKey`, `FragmentReference`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, `SerializedCache`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`) |
-| `@houdini-vue/vue` | yes | `vue@3.5.42` | `createHoudini`, `HoudiniVue`, `HOUDINI_KEY`, `useHoudini`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `FragmentHandle`, `MutationHandle`, `SubscriptionHandle`, `HoudiniOptions`, `HoudiniApp` |
+| `@houdini-vue/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `HoudiniVueConfig`, `ResolvedConfig`, `CacheConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, error classes. **No artifact types** (they live in `runtime`) |
+| `@houdini-vue/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer` |
+| `@houdini-vue/runtime` | no | none | **All artifact and runtime types**: `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `SerializedCache`, `FragmentReference`, `FragmentKey`, plus the values `Client`, `createClient`, `ClientConfig`, `TransportFn`, `ClientPlugin`, `RequestContext`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`) |
+| `@houdini-vue/vue` | yes | `vue@3.5.42` | `createHoudini`, `HoudiniVue`, `HOUDINI_KEY`, `useHoudini`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `FragmentHandle`, `MutationHandle`, `SubscriptionHandle`, `HoudiniOptions`, `HoudiniApp` (re-exports `isPending`, `Pending`, `LoadingType` for template use) |
 | `@houdini-vue/vite` | yes (bundler layer) | `vite@8.3.0` | `houdiniVue(options)`, `HoudiniVuePluginOptions`, `runCodegen`, `virtualIds` (`\0houdini-vue:block`), `VIRTUAL_MODULE_ID` |
 | `@houdini-vue/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `houdini-vue`) |
 | `@houdini-vue/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `HoudiniLoader` |
@@ -101,28 +102,35 @@ Example app: `apps/pokedex` (`@houdini-vue/pokedex`, `layer: application`).
 ### 2.2 Dependency direction
 
 ```
-core/sfc ──► core            (@vue/compiler-sfc | @vizejs/native: optional peers, lazy import)
-runtime  ──► core            (type-only import; erased at build)
-vue      ──► runtime, vue    (vue is a peer, never bundled)
-vite     ──► core, core/sfc, vite (peer)
-cli      ──► core, core/sfc
+runtime  ──► (nothing in the workspace)
+core     ──► runtime            IMPORT TYPE ONLY, erased at build
+core/sfc ──► core               (@vue/compiler-sfc | @vizejs/native: optional peers, lazy import)
+vue      ──► runtime, vue       (vue is a peer, never bundled)
+vite     ──► core, runtime (types), core/sfc, vite (peer)
+cli      ──► core, runtime (types), core/sfc
 router   ──► runtime, vue-router (peer)
-pokedex  ──► vue, router, vite (dev), cli (dev)
+pokedex  ──► vue, router, core (dev: `defineConfig` in houdini-vue.config.ts), vite (dev), cli (dev)
 ```
 
 Rules enforced by lint and by review:
 
-1. **No cycles.** `core` has zero workspace dependencies. `runtime` imports `core` with `import type` only,
-   so a published `runtime` bundle never contains compiler code.
-2. **`core` must not import `runtime`.** The artifact types live in `core`; `runtime` re-exports them
-   (`export type { Artifact, … } from '@houdini-vue/core'`) so app code has one import site for types.
-3. **`runtime` must not import `vue`.** This is what keeps REQ-2.9 honest: the lifecycle, the cache and the
-   subscription registry are plain TypeScript, and `@houdini-vue/vue` is the only place a `ref` exists.
-4. **`vue-router/experimental` is imported in exactly one file**, `packages/router/src/loader.ts`
+1. **Artifact and runtime type definitions live in `@houdini-vue/runtime`.** Generated artifacts import
+   their helpers and types from `@houdini-vue/runtime` directly, exactly as Houdini's artifacts import from
+   `houdini/runtime` `[houdini-architecture.md G]`. User code imports *documents* from `$houdini-vue`.
+2. **`core` imports `runtime` with `import type` only.** The allowed edge is `core → runtime`
+   (type-only, erased); `runtime` never imports `core`. This keeps the graph acyclic and keeps compiler code
+   out of the runtime bundle. Verified by a test that asserts `packages/core/dist/index.js` and
+   `packages/core/dist/sfc.js` contain no `@houdini-vue/runtime` specifier.
+3. **`runtime` must not import `vue` and must not import `core`.** This is what keeps REQ-2.9 honest: the
+   lifecycle, the cache and the subscription registry are plain TypeScript, and `@houdini-vue/vue` is the
+   only place a `ref` exists.
+4. **`@houdini-vue/vue` may not depend on `core`** (nor may `router`). The Vue layer has no compiler
+   knowledge; it consumes artifact *values* and runtime *types* only.
+5. **`vue-router/experimental` is imported in exactly one file**, `packages/router/src/loader.ts`
    (D9, `[router-loaders-and-rstore.md A.9]`).
 
-Framework-agnostic packages: `core`, `core/sfc` (compiler-only, it never touches the Vue runtime), `runtime`,
-`cli`. Vue-specific: `vue`, `vite`, `router`.
+Framework-agnostic packages: `runtime`, `core`, `core/sfc` (compiler-only, it never touches the Vue
+runtime), `cli`. Vue-specific: `vue`, `vite`, `router`.
 
 ### 2.3 Package manifests (deltas from the scaffold)
 
@@ -131,13 +139,3755 @@ The scaffold already provides the six package directories, `moon.yml` per projec
 
 | Project | Change |
 |---|---|
-| `packages/core` | add deps `graphql@16.x`; add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc` |
-| `packages/runtime` | dependency on `@houdini-vue/core` stays; no runtime deps |
-| `packages/vue` | peer `vue@3.5.42`; dependency `@houdini-vue/runtime` |
-| `packages/vite` | deps `@houdini-vue/core`, `@houdini-vue/core/sfc`; peer `vite@8.3.0`, optional peer `@vizejs/native`, `@vue/compiler-sfc` |
-| `packages/cli` | deps `@houdini-vue/core`, `@houdini-vue/core/sfc`; add `"bin": { "houdini-vue": "./bin.js" }` |
-| `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@houdini-vue/runtime` |
-| `apps/pokedex` | deps `@houdini-vue/vue`, `@houdini-vue/router`, `vue-router@5.0.0`; devDeps `@houdini-vue/vite`, `@houdini-vue/cli`, `vize` + `@vizejs/vite-plugin` (optional, second config uses `@vitejs/plugin-vue`) |
+| `packages/runtime` | **remove** the `@houdini-vue/core` dependency; no deps at all |
+| `packages/core` | add deps `graphql@16.x` and `@houdini-vue/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
+| `packages/vue` | peer `vue@3.5.42`; dependency `@houdini-vue/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
+| `packages/vite` | deps `@houdini-vue/core`, `@houdini-vue/runtime` (types), `@houdini-vue/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
+| `packages/cli` | deps `@houdini-vue/core`, `@houdini-vue/runtime` (types), `@houdini-vue/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "houdini-vue": "./bin.js" }` |
+| `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@houdini-vue/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
+| `apps/pokedex` | deps `@houdini-vue/vue`, `@houdini-vue/router`, `vue-router@5.0.0`; devDeps `@houdini-vue/core` (for `defineConfig`), `@houdini-vue/vite`, `@houdini-vue/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
+| root | `@vue/test-utils` devDependency, `@vitejs/plugin-vue` registered in `vitest.config.ts` (§13.9), and `typescript/no-explicit-any` + `typescript/ban-ts-comment` set to `error` in `.oxlintrc.json` (REQ-1.5 enforcement) |
 
-`.gitignore` gains `.houdini/`. `.prettierignore` and `.oxlintrc.json` `ignorePatterns` gain `.houdini/**`
-(generated code is not ours to format or lint).
+The scaffold's `tsconfig.base.json` sets `"types": []`, which is correct for `runtime`/`vue` but makes
+`node:fs`, `node:path`, `node:crypto` and `process` unusable in `core`, `vite` and `cli`; the three
+Node-side packages re-add node types explicitly rather than weakening the base
+(`research/scaffold-verification.md` MAJOR 3).
+
+The generated tree and the alias are gitignored; `.prettierignore` and `.oxlintrc.json` `ignorePatterns`
+gain `.houdini-vue/**` (generated code is not ours to format or lint):
+
+```gitignore
+# generated GraphQL artifacts
+.houdini-vue/
+```
+
+### 2.4 The `$houdini-vue` alias: three surfaces
+
+A bare specifier must resolve in three places, and all three are generated or plugin-injected so the user
+edits nothing beyond one `extends` line `[extraction-and-vite.md E.1, D.1]`:
+
+1. **Vite dev/build.** `houdiniVue()` injects `resolve.alias`, handling both the object form and the array
+   form of `userConfig.resolve.alias` (Vite 8 allows either; Houdini handles both and breaks consumers who
+   use the array form if it does not `[extraction-and-vite.md E.1]`):
+
+```ts
+const aliases = {
+  '$houdini-vue': runtimeDir,                  // <root>/.houdini-vue
+  '$houdini-vue/*': path.join(runtimeDir, '*'),
+}
+```
+
+2. **TypeScript.** Declared as `paths` in the **generated** `.houdini-vue/tsconfig.json`; the app's
+   tsconfig is a one-line `extends` of it. Relative `baseUrl`/`paths`/`include` resolve relative to the file
+   that declares them, so the app does not have to restate anything.
+
+3. **Generated-code-internal imports.** Generated modules import each other by *relative* path inside
+   `.houdini-vue/` (`./artifacts/Info`) and import runtime helpers from the real specifier
+   `@houdini-vue/runtime`. They never import through `$houdini-vue` themselves, which keeps them resolvable
+   by plain `tsc` even when the alias is not configured.
+
+Exact generated `.houdini-vue/tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "$houdini-vue": ["./index.ts"],
+      "$houdini-vue/*": ["./*"]
+    },
+    "rootDirs": ["..", "."],
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "resolveJsonModule": true,
+    "types": [],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "useUnknownInCatchVariables": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "ambient.d.ts",
+    "index.ts",
+    "runtime/index.ts",
+    "artifacts/**/*.ts",
+    "graphql/**/*.ts",
+    "../src/**/*.ts",
+    "../src/**/*.vue",
+    "../test/**/*.ts",
+    "../vite.config.ts"
+  ]
+}
+```
+
+Notes on the generated tsconfig:
+
+* `include` **must** list the generated declarations explicitly: generated `.d.ts`/`.ts` files are only
+  visible to `tsc` when reachable from `include` or imported, which is exactly why Houdini generates the
+  tsconfig and has the app extend it rather than asking the user to add globs
+  `[extraction-and-vite.md D.2]`.
+* `rootDirs: ["..", "."]` is declared for the route-types extension point (Houdini's `$types` mechanism,
+  which merges `.houdini/types/` with the project root `[extraction-and-vite.md D.1]`). It is inert in v1
+  because the PoC generates no per-route types; it is present so that adding them is not a breaking change
+  to every app's tsconfig.
+* `skipLibCheck: true` matters: the artifact modules are part of the program (159 documents in the PoC
+  fixture), and checking the generated declarations again costs time without adding information.
+* No `declare module '*.vue'` shim is generated. `vue-tsc` resolves `.vue` imports itself, and a wildcard
+  shim would make them `any` under plain `tsc` and mask real errors `[extraction-and-vite.md E.2]`.
+
+`apps/pokedex/tsconfig.json` becomes a two-line file. `extends` takes an array (TypeScript 5.0+; the repo
+pins 5.9.3): the repo base first, the generated config second so it wins. Neither `include` nor `exclude` is
+restated, so the generated config's `include` applies to the app:
+
+```json
+{
+  "extends": ["../../tsconfig.base.json", "./.houdini-vue/tsconfig.json"],
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"]
+  }
+}
+```
+
+`paths`, `include` and `rootDirs` are neither inherited-and-restated nor duplicated in the app with
+`vite-tsconfig-paths`: the plugin injects the Vite alias and the generated config owns the TypeScript side
+`[extraction-and-vite.md E.1]`. `vue-tsc` invoked from the app directory therefore picks up the generated
+program with no extra arguments, and `include` is not restated anywhere (a derived tsconfig inherits
+`include`/`files`/`exclude` from its base when it does not declare them, which is exactly how Houdini's
+one-line app tsconfig works `[extraction-and-vite.md D.1]`).
+
+---
+
+## 3. The artifact format
+
+Houdini's artifact is one TS/JS module per document carrying the printed document, a content hash, a
+normalized selection tree, the variables spec and the argument metadata, with **no separate `.d.ts`**
+(`ArtifactTypePath` returns the same path) `[houdini-architecture.md B.3, B.4]`. We adopt that shape (D2),
+emit `.ts` instead of `.js` + `.d.ts` (D2, REQ-1.2), and use lowercase `kind` strings.
+
+### 3.1 The module contract
+
+Every artifact module has exactly this shape:
+
+```ts
+const artifact = { /* literal, `as const` */ } as const   // one object literal, no imports at runtime
+
+export default document                                    // the typed handle: Artifact<K, $data, $input, $key>
+export type <Name>$artifact = typeof artifact              // literal type (name + hash are literal types)
+export type <Name> = Artifact<'query'|'fragment'|'mutation'|'subscription', <Name>$data, <Name>$input, <Name>$key>
+export type <Name>$data = …                                // masked result (query/mutation/subscription) or own fields (fragment)
+export type <Name>$unmasked = …                            // operations only: same selection with masking disabled
+export type <Name>$input = …                               // variables; `never` for a fragment with no variables
+export type <Name>$optimistic = …                          // mutations only
+```
+
+`<Name>$artifact` is `typeof artifact` (Houdini's form) so the *literal* `name`/`hash` are part of the type;
+the runtime uses that for cache-type matching exactly as Houdini's `CacheTypeDef` tuple list does
+`[houdini-architecture.md C, G]`. The default export is the same object **cast** to the handle type, so the
+phantom carriers (`__data`, `__input`, `__key`) exist for inference only and never at runtime. This is the
+`TypedDocumentNode` technique (`@graphql-typed-document-node/core` declares
+`__apiType?: (variables: TVariables) => TResult`), used because a phantom *declared property* is what makes
+`typeof import('./Info').default` usable as a hook argument.
+
+Type-only imports are allowed at the top of an artifact (they are erased); **value imports are not** — an
+artifact module must be evaluable standalone, which is what lets the CLI and the Vite plugin write it
+independently and what keeps HMR scoped to one document.
+
+### 3.2 Types
+
+All of these are exported from `@houdini-vue/runtime` — the canonical site for artifact and runtime types.
+`@houdini-vue/core` imports them with `import type` only (§2.2 rule 2), and generated artifacts import them
+from `@houdini-vue/runtime` directly.
+
+```ts
+/** The four document kinds. Lowercase deliberately (D2); Houdini's literals are HoudiniQuery, … */
+export type ArtifactKind = 'query' | 'fragment' | 'mutation' | 'subscription'
+
+/** Cache policies (D5). */
+export type CachePolicy = 'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'
+
+/** Where a cache read's data came from. */
+export type DataSource = 'cache' | 'network' | 'partial' | 'optimistic'
+
+/**
+ * One compiler output. Framework-agnostic and frozen; the runtime never mutates an artifact.
+ * `__data`, `__input` and `__key` are phantom carriers: they are declared here and added by the
+ * generated cast, never present on the runtime object.
+ */
+export interface Artifact<
+  K extends ArtifactKind = ArtifactKind,
+  TData = unknown,
+  TInput = unknown,
+  TKey = unknown,
+> {
+  readonly name: string
+  readonly kind: K
+  /** sha256 hex of `raw.trim()`; the document id used for dedupe, persisted queries and HMR. */
+  readonly hash: string
+  /** The operation plus every transitively referenced fragment, printed and sorted by name. */
+  readonly raw: string
+  readonly rootType: string
+  readonly selection: SubscriptionSelection
+  readonly input?: InputObject
+  /** Variables that survive printing but are unused by the operation. */
+  readonly stripVariables: readonly string[]
+  readonly refetch?: RefetchSpec
+  readonly operations?: readonly ListOperation[]
+  readonly pluginData: Readonly<Record<string, unknown>>
+  /** Queries only. */
+  readonly policy?: CachePolicy
+  readonly partial?: boolean
+  /** Present when the document or any selection carries `@loading`. */
+  readonly enableLoadingState?: 'local' | 'global'
+  readonly optimisticKeys?: boolean
+
+  /** @internal phantom result carrier — never present at runtime. */
+  readonly __data?: TData
+  /** @internal phantom variables carrier — never present at runtime. */
+  readonly __input?: TInput
+  /** @internal phantom fragment-reference carrier — never present at runtime. */
+  readonly __key?: TKey
+}
+
+export type ArtifactData<A> = A extends { readonly __data?: infer D } ? D : never
+export type ArtifactInput<A> = A extends { readonly __input?: infer I } ? I : never
+export type ArtifactKey<A> = A extends { readonly __key?: infer K } ? K : never
+
+/** A normalized selection node: fields by response key, fragment spreads by name. */
+export interface SubscriptionSelection {
+  readonly fields?: Readonly<Record<string, FieldSpec>>
+  readonly fragments?: Readonly<Record<string, FragmentSpec>>
+  /** Inline fragments on abstract types, keyed by the concrete type condition. */
+  readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>
+}
+
+export interface FieldSpec {
+  /** The GraphQL type name of the field's value (before modifiers). */
+  readonly type: string
+  /** Field name plus arguments, before variable interpolation; `::paginated` for Infinite pagination. */
+  readonly keyRaw: string
+  readonly selection?: SubscriptionSelection
+  readonly abstractFields?: Readonly<Record<string, SubscriptionSelection>>
+  /** `true` when the schema type is nullable. */
+  readonly nullable?: boolean
+  /** `@required` was applied: the generated type is non-null and nullability bubbles up. */
+  readonly required?: boolean
+  /** Included in masked reads. `false`/absent for injected internal fields (`__typename`). */
+  readonly visible?: boolean
+  /** The field's value type is an interface or union. */
+  readonly abstract?: boolean
+  readonly abstractHasRequired?: boolean
+  readonly directives?: readonly DirectiveSpec[]
+  /** Loading metadata. Absent when the field takes no part in a loading state. */
+  readonly loading?: LoadingSpec
+  /** `@list` specification. */
+  readonly list?: ListSpec
+  /** Arguments currently applied to a `@list` field, serialized for the list manager. */
+  readonly filters?: Readonly<Record<string, GraphQLValue>>
+  /** `@paginate` specification (at most one per document, see §7.3). */
+  readonly pagination?: PaginationSpec
+  /** Merge direction for a connection field under Infinite pagination. */
+  readonly updates?: readonly ('append' | 'prepend')[]
+  /** `@list` insert operations produced by a mutation payload at this field. */
+  readonly operations?: readonly ListOperation[]
+  /** `@optimisticKey` (reserved). */
+  readonly optimisticKey?: boolean
+}
+
+export interface FragmentSpec {
+  /** Evaluated fragment arguments in GraphQL value form; `{}` when the fragment takes none. */
+  readonly arguments: Readonly<Record<string, GraphQLValue>>
+  /** The spread sits under a loading state: the reference is a placeholder while loading. */
+  readonly loading?: boolean
+}
+
+export interface DirectiveSpec {
+  readonly name: string
+  readonly arguments: Readonly<Record<string, GraphQLValue>>
+}
+
+/**
+ * A serialized GraphQL value. Deliberately flatter than Houdini's value nodes: a `Variable` carries
+ * its name as a string rather than a nested `{kind:'Name', value}` node (see §14).
+ */
+export type GraphQLValue =
+  | { readonly kind: 'Variable'; readonly name: string }
+  | { readonly kind: 'IntValue' | 'FloatValue'; readonly value: string }
+  | { readonly kind: 'StringValue' | 'EnumValue'; readonly value: string }
+  | { readonly kind: 'BooleanValue'; readonly value: boolean }
+  | { readonly kind: 'NullValue' }
+  | { readonly kind: 'ListValue'; readonly values: readonly GraphQLValue[] }
+  | { readonly kind: 'ObjectValue'; readonly fields: Readonly<Record<string, GraphQLValue>> }
+
+/** `@loading`. `value` replaces the field with a Pending sentinel; `continue` descends into it. */
+export interface LoadingSpec {
+  readonly kind: 'value' | 'continue'
+  /** Present for list fields under `@loading(count: n)`: `count` placeholders at `depth` list levels. */
+  readonly list?: { readonly depth: number; readonly count: number }
+}
+
+/** `@list(name:)`. */
+export interface ListSpec {
+  readonly name: string
+  /** `true` when the list field is a connection (edges/pageInfo) rather than a plain list. */
+  readonly connection: boolean
+  /** The element type name. */
+  readonly type: string
+  readonly includeListID?: boolean
+}
+
+/** A cache mutation carried by a mutation payload for a `@list`. */
+export interface ListOperation {
+  readonly action: 'insert' | 'remove' | 'delete' | 'toggle' | 'modify' | 'upsert'
+  readonly list: string
+  readonly position?: 'first' | 'last'
+  readonly target?: 'all' | 'single'
+  readonly path?: readonly string[]
+}
+
+/** `@paginate`. Attached to the paginated field; the artifact-level `refetch` is derived from it. */
+export interface PaginationSpec {
+  /** Field path from the artifact root to the connection field. */
+  readonly path: readonly string[]
+  readonly method: 'cursor' | 'offset'
+  readonly mode: 'SinglePage' | 'Infinite'
+  readonly pageSize: number
+  /** `true` when the paginated field is inside the document's own selection (a fragment). */
+  readonly embedded: boolean
+  /** The type the page query is rooted at (`Query` for an operation, the owner type for a fragment). */
+  readonly targetType: string
+  /** The paginated field's value type is a connection. */
+  readonly paginated: boolean
+  readonly direction: 'forward' | 'backward' | 'both'
+  readonly supportsForward: boolean
+  readonly supportsBackward: boolean
+  readonly cursorType?: string
+}
+
+/** The projection the runtime's page handlers consume; generated from `PaginationSpec`. */
+export interface RefetchSpec {
+  readonly path: readonly string[]
+  readonly method: 'cursor' | 'offset'
+  readonly mode: 'SinglePage' | 'Infinite'
+  readonly pageSize: number
+  readonly embedded: boolean
+  readonly targetType: string
+  readonly paginated: boolean
+  readonly direction: 'forward' | 'backward' | 'both'
+}
+
+/** Variables spec. `fields` maps a variable name to its GraphQL type string. */
+export interface InputObject {
+  readonly fields: Readonly<Record<string, string>>
+  /** Input object types reachable from the variables: type name → field name → type string. */
+  readonly types: Readonly<Record<string, Readonly<Record<string, string>>>>
+  /** Default values, already marshalled to plain JSON. */
+  readonly defaults: Readonly<Record<string, unknown>>
+  /** `@__runtimeScalar` variable mappings (reserved; emitted empty in v1). */
+  readonly runtimeScalars: Readonly<Record<string, string>>
+}
+
+/** A normalized record id: `Type:id` (key fields joined by `__`) or `_ROOT_`. */
+export type RecordId = string
+/** A document's variables, already marshalled from `$input`. */
+export type Variables = Readonly<Record<string, unknown>>
+/** A fragment subscription key: `${RecordId}::${Artifact['hash']}` or `List:<name>::<hash>`. */
+export type FragmentKey = string
+
+/**
+ * The payload stored under one ` $fragments` entry. This object plus its key is the entire coupling
+ * between a parent's data and a child's fragment read (D2, houdini-architecture.md B.5).
+ */
+export interface FragmentReference {
+  readonly parent: RecordId
+  readonly variables: Variables
+}
+
+/** The runtime shape of the marker key itself; `fragmentKey = ' $fragments'` (leading space). */
+export interface FragmentMarker {
+  /** `true` while the parent is rendering a loading frame. */
+  readonly loading: boolean
+  readonly values: Readonly<Record<string, FragmentReference>>
+}
+```
+
+### 3.3 Worked example: `Info`
+
+Source document (the PoC's page query, `research/pokedex-example-spec.md C.1`, minus the `delay` argument
+that only the React fixture implements):
+
+```graphql
+query Info($id: Int! = 1) @loading {
+  species(id: $id) { id pokedexNumber name flavor_text ...SpriteInfo ...SpeciesPreview favorite }
+}
+```
+
+with the two colocated fragments it references:
+
+```graphql
+fragment SpriteInfo on Species @loading { name sprites { front } }
+fragment SpeciesPreview on Species @loading { name id pokedexNumber ...SpriteInfo }
+```
+
+The compiler resolves the transitive fragment set (per §4.4), strips compiler-only directives
+(`@loading`, `@paginate`, `@list`, `@key`), injects `__typename` on every composite selection and the key
+field (`id`, or the configured keys) on every composite that lacks it, prints, sorts definitions by name,
+and emits `.houdini-vue/artifacts/Info.ts`. The hash below is the real sha256 of the `raw` text shown (verified
+with `sha256sum` over the exact bytes between the backticks).
+
+```ts
+// GENERATED by @houdini-vue/core — do not edit.
+// source: src/routes/Info.gql
+import type { Artifact, LoadingType } from '@houdini-vue/runtime'
+
+const artifact = {
+    "name": "Info",
+    "kind": "query",
+    "hash": "3a4cc715e9d139215cb55497514186221cb39c42f1c626972cab5f52c19a2849",
+    "raw": `query Info($id: Int! = 1) {
+    species(id: $id) {
+        id
+        pokedexNumber
+        name
+        flavor_text
+        ...SpriteInfo
+        ...SpeciesPreview
+        favorite
+        __typename
+    }
+}
+
+fragment SpeciesPreview on Species {
+    name
+    id
+    pokedexNumber
+    ...SpriteInfo
+    __typename
+}
+
+fragment SpriteInfo on Species {
+    name
+    sprites {
+        front
+        __typename
+    }
+    __typename
+}
+`,
+
+    "rootType": "Query",
+    "stripVariables": [] as Array<string>,
+
+    "selection": {
+        "fields": {
+            "species": {
+                "type": "Species",
+                "keyRaw": "species(id: $id)",
+                "nullable": true,
+
+                "selection": {
+                    "fields": {
+                        "__typename": {
+                            "type": "String",
+                            "keyRaw": "__typename",
+                        },
+
+                        "favorite": {
+                            "type": "Boolean",
+                            "keyRaw": "favorite",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": true,
+                        },
+
+                        "flavor_text": {
+                            "type": "String",
+                            "keyRaw": "flavor_text",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": true,
+                        },
+
+                        "id": {
+                            "type": "ID",
+                            "keyRaw": "id",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": true,
+                        },
+
+                        "name": {
+                            "type": "String",
+                            "keyRaw": "name",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": true,
+                        },
+
+                        "pokedexNumber": {
+                            "type": "Int",
+                            "keyRaw": "pokedexNumber",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": true,
+                        },
+                    },
+
+                    "fragments": {
+                        "SpeciesPreview": {
+                            "arguments": {},
+                            "loading": true,
+                        },
+
+                        "SpriteInfo": {
+                            "arguments": {},
+                            "loading": true,
+                        },
+                    },
+                },
+
+                "loading": {
+                    "kind": "continue",
+                },
+                "visible": true,
+            },
+        },
+    },
+
+    "input": {
+        "fields": {
+            "id": "Int!",
+        },
+
+        "types": {},
+
+        "defaults": {
+            "id": 1,
+        },
+
+        "runtimeScalars": {},
+    },
+
+    "pluginData": {},
+    "enableLoadingState": "global",
+    "policy": "CacheOrNetwork",
+    "partial": false
+} as const
+
+export type Info$artifact = typeof artifact
+
+/** Runtime handle for `Info`. This is what a `.gql` import or the generated barrel yields. */
+export type Info = Artifact<'query', Info$result, Info$input, never>
+
+export type Info$result = {
+	readonly species: {
+		readonly id: number;
+		readonly pokedexNumber: number;
+		readonly name: string;
+		readonly flavor_text: string;
+		readonly favorite: boolean;
+		readonly " $fragments": {
+			SpeciesPreview: {};
+			SpriteInfo: {};
+		};
+	} | null;
+} | {
+	readonly species: {
+		readonly id: LoadingType;
+		readonly pokedexNumber: LoadingType;
+		readonly name: LoadingType;
+		readonly flavor_text: LoadingType;
+		readonly favorite: LoadingType;
+		readonly " $fragments": {
+			SpeciesPreview: LoadingType;
+			SpriteInfo: LoadingType;
+		};
+	};
+};
+
+export type Info$input = {
+	readonly id?: number;
+};
+
+export type Info$unmasked = {
+	readonly species: {
+		readonly __typename: "Species";
+		readonly id: number;
+		readonly pokedexNumber: number;
+		readonly name: string;
+		readonly flavor_text: string;
+		readonly favorite: boolean;
+		readonly sprites: {
+			readonly __typename: "SpeciesSprites";
+			readonly front: string;
+		};
+	} | null;
+};
+
+const document: Info = artifact as unknown as Info
+
+export default document
+```
+
+### 3.4 Worked example: the `SpriteInfo` fragment artifact
+
+`fragment SpriteInfo on Species @loading { name sprites { front } }` compiles to a *document* like any other
+(`rootType` is the type condition) `[houdini-architecture.md C]`. Hash = sha256 of the `raw` shown.
+
+```ts
+// GENERATED by @houdini-vue/core — do not edit.
+// source: src/components/Sprite.vue
+import type { Artifact, LoadingType } from '@houdini-vue/runtime'
+
+const artifact = {
+    "name": "SpriteInfo",
+    "kind": "fragment",
+    "hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c",
+    "raw": `fragment SpriteInfo on Species {
+    name
+    sprites {
+        front
+        __typename
+    }
+    __typename
+}
+`,
+
+    "rootType": "Species",
+    "stripVariables": [] as Array<string>,
+
+    "selection": {
+        "fields": {
+            "__typename": {
+                "type": "String",
+                "keyRaw": "__typename",
+            },
+
+            "id": {
+                "type": "ID",
+                "keyRaw": "id",
+                "loading": {
+                    "kind": "value",
+                },
+                "visible": true,
+            },
+
+            "name": {
+                "type": "String",
+                "keyRaw": "name",
+                "loading": {
+                    "kind": "value",
+                },
+                "visible": true,
+            },
+
+            "sprites": {
+                "type": "SpeciesSprites",
+                "keyRaw": "sprites",
+
+                "selection": {
+                    "fields": {
+                        "__typename": {
+                            "type": "String",
+                            "keyRaw": "__typename",
+                        },
+
+                        "front": {
+                            "type": "String",
+                            "keyRaw": "front",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": true,
+                        },
+                    },
+                },
+
+                "loading": {
+                    "kind": "continue",
+                },
+                "visible": true,
+            },
+        },
+    },
+
+    "pluginData": {},
+    "enableLoadingState": "global"
+} as const
+
+export type SpriteInfo$artifact = typeof artifact
+
+/** The masked marker a parent must carry to hand this fragment to a child (gql.tada's hard brand). */
+export type SpriteInfo$key = {
+	readonly " $fragments": {
+		readonly SpriteInfo: { readonly "expected a SpriteInfo fragment spread"?: never };
+	};
+};
+
+/** The fragment's own view: what the component that declares it may read. */
+export type SpriteInfo$data = {
+	readonly name: LoadingType | string;
+	readonly sprites: {
+		readonly front: LoadingType | string;
+	};
+};
+
+export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo$key>
+
+const document: SpriteInfo = artifact as unknown as SpriteInfo
+
+export default document
+```
+
+A fragment with no variables gets `$input = never` `[houdini-architecture.md G]`. `$data` carries the union
+`LoadingType | string` rather than a `normal | loading` union because a fragment read at fragment granularity
+can legitimately mix a loaded field with a pending one (SSR hydration plus a later page append).
+
+### 3.5 What the compiler injects, and why
+
+| Injection | Where | Why |
+|---|---|---|
+| `__typename` | every composite selection in `raw`, and in `selection.fields` with `visible: false` | Normalization needs a concrete type to select the key fields and to resolve `abstractFields`; masked reads must not see it, and neither may `$result` `[houdini-architecture.md B.4]` |
+| key field (`id`, else `config.types[T].keys`, else `@key`) | every composite that lacks it; `visible: true`, `loading` metadata like any user field | A record id must be computable from any payload fragment, including a mutation payload; `$result` must expose it so a component can key a `v-for`. Non-`id` and composite key sets are required by D4 and covered by unit tests; the example's `SpeciesMove: { keys: ['name'] }` entry is a verified no-op (`research/verification-findings.md` §2) and no PoC behaviour depends on it |
+| ` $fragments` marker (leading space, `fragmentKey`) | runtime, on every masked read of a selection that has `fragments` | The single channel between a parent's data and a child's fragment store; each entry is `{parent, variables}` `[houdini-architecture.md B.5, OPEN QUESTIONS #4]` |
+| `fragments` map | every selection with a spread, with `arguments` and `loading` | Lets a parent declare a dependency without shipping the child's fields; `arguments` are evaluated against the parent's variables at read time |
+| `pageInfo` + `cursor` + `id` + `__typename` | injects into a `@paginate` connection | Cursor bookkeeping needs `pageInfo.{startCursor,endCursor,hasNextPage,hasPreviousPage}` and each edge's `cursor` even when the user did not write them `[houdini-architecture.md B.5]` |
+| `::paginated` on `keyRaw` + `updates` | Infinite pagination only | All pages accumulate under one stable cache key; SinglePage keeps per-cursor keys so back-navigation is a cache hit (D4, `[houdini-architecture.md E.3]`) |
+| `loading` metadata | every `visible` field (and every spread) under a loading state | Drives `getSelection({loading:true})` (which fields become `Pending`) and the generated loading variant (D3) |
+| `pluginData: {}` | every artifact | Reserved extension channel for plugins; emitted as `{}` in v1 except for `dedupe` (§7.9) |
+
+---
+
+## 4. Compiler pipeline
+
+The compiler lives in `@houdini-vue/core` and is framework-agnostic; the only Vue-aware part is the SFC
+analysis layer in `@houdini-vue/core/sfc`, reached through the `SfcAnalyzer` interface. `@houdini-vue/vite`
+and `@houdini-vue/cli` are thin drivers over the same `compileProject()` entry point, which is what makes
+build-vs-CI output identical (REQ-2.9, D7).
+
+### 4.1 Config: `houdini-vue.config.ts`
+
+One config file per app, at the app root, default-exported through `defineConfig`. TypeScript (`esm`) only:
+the loader imports the `.ts` file directly, which works on the pinned Node 22.23.2 because type stripping is
+enabled by default from Node 22.18. The config file therefore uses type annotations only — no `enum`,
+`namespace` or decorator, because Node strips types without transforming them (`.mjs`/`.js` remain accepted).
+
+```ts
+import type { CachePolicy } from '@houdini-vue/runtime'
+
+export interface HoudiniVueConfig {
+  /** Path to an SDL file. Relative to `projectDir`. Mutually exclusive with `url`/`schema`. */
+  readonly schemaPath?: string
+  /** Introspection JSON file path, or an in-memory SDL string. */
+  readonly schema?: string
+  /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
+  readonly url?: string
+  readonly headers?: Readonly<Record<string, string>>
+  /** Glob(s) to discover documents in. */
+  readonly include?: readonly string[]
+  readonly exclude?: readonly string[]
+  /** App root. Defaults to the config file's directory. */
+  readonly projectDir?: string
+  /** Generated directory. Defaults to `<projectDir>/.houdini-vue`. */
+  readonly runtimeDir?: string
+  /** Custom scalar mapping. `type` is the TS type; `module` emits an import. */
+  readonly scalars?: Readonly<Record<string, ScalarConfig>>
+  /** Per-type cache-key configuration. */
+  readonly types?: Readonly<Record<string, TypeConfig>>
+  /** Fallback key fields for every type. Default `['id']`. */
+  readonly defaultKeys?: readonly string[]
+  readonly defaultCachePolicy?: CachePolicy
+  readonly defaultPartial?: boolean
+  readonly defaultPaginateMode?: 'SinglePage' | 'Infinite'
+  readonly defaultListPosition?: 'first' | 'last'
+  readonly defaultListTarget?: 'all' | 'single'
+  readonly defaultFragmentMasking?: 'enable' | 'disable'
+  readonly logLevel?: 'error' | 'warn' | 'info' | 'debug'
+  /** Compiler plugin hooks. Node-only; see §4.1.2. */
+  readonly plugins?: readonly CompilerPlugin[]
+}
+
+export interface ScalarConfig {
+  /** TypeScript type of a parsed value. */
+  readonly type: string
+  /** Module to import `type` from (e.g. `decimal.js`); emitted as `import type { Decimal } from 'decimal.js'`. */
+  readonly module?: string
+  /** Import as a default export. */
+  readonly default?: boolean
+}
+
+export interface TypeConfig {
+  /** Fields that make up the record id, in order. */
+  readonly keys?: readonly string[]
+  /** `@key`-equivalent override used when the schema has no `id`. */
+}
+
+export interface CompilerPlugin {
+  readonly name: string
+  config?(config: HoudiniVueConfig): HoudiniVueConfig | undefined
+  schema?(schema: SchemaIndex, projectDir: string): void
+  afterExtract?(documents: readonly RawDocument[], projectDir: string): void
+  validate?(document: CompiledDocument, diagnostics: DiagnosticSink): void
+  beforeEmit?(context: EmitContext): void
+  afterEmit?(context: EmitContext): void
+}
+
+export const defineConfig: (config: HoudiniVueConfig) => HoudiniVueConfig
+export function loadConfig(projectDir: string): Promise<ResolvedConfig>
+export function resolveConfig(config: HoudiniVueConfig, projectDir: string): ResolvedConfig
+```
+
+Defaults (every option that has one):
+
+| Option | Default | Why |
+|---|---|---|
+| `schemaPath` | `./schema.graphql` if it exists, else required | Houdini's convention-based fallback `[houdini-architecture.md F]` |
+| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]` |
+| `exclude` | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Generated code must never be re-extracted; a feedback loop here is silent |
+| `projectDir` | config file directory | |
+| `runtimeDir` | `.houdini-vue` | §2.4 |
+| `scalars` | `{}` plus built-ins (`String→string`, `ID→string`, `Int/Float→number`, `Boolean→boolean`) | Houdini's mapping, with `config.scalars` taking precedence `[houdini-architecture.md G]` |
+| `types` | `{}` | |
+| `defaultKeys` | `['id']` | Houdini's `keyFieldsForType` falls back to `defaultKeys ?? ['id']` `[houdini-architecture.md D]` |
+| `defaultCachePolicy` | `CacheOrNetwork` | D4/D5 |
+| `defaultPartial` | `false` | |
+| `defaultPaginateMode` | `SinglePage` | Matches the PoC; Houdini's default is Infinite, see §14 |
+| `defaultListPosition` | `last` | Houdini's `defaultListPosition` `[houdini-architecture.md F]` |
+| `defaultListTarget` | `single` | Houdini's `defaultListTarget` |
+| `defaultFragmentMasking` | `enable` | D3, REQ-2.3 |
+| `logLevel` | `info` | |
+| `plugins` | `[]` | |
+
+The PoC's config, verbatim:
+
+```ts
+import { defineConfig } from '@houdini-vue/core'
+
+export default defineConfig({
+  schemaPath: './server/schema.graphql',
+  url: '/graphql',
+  include: ['src/**/*.{vue,ts,graphql,gql}'],
+  exclude: ['server/schema.graphql'],
+  // Reproduced for fidelity with Houdini's react-final config. VERIFIED NO-OP
+  // (research/verification-findings.md §2): SpeciesMove has no `name` field and
+  // no document selects one, so this changes nothing. The cache must support
+  // non-`id` and composite keys (and §13.1 tests that), but the PoC does not
+  // depend on this entry, and pagination is not built on it.
+  types: {
+    SpeciesMove: { keys: ['name'] },
+  },
+})
+```
+
+#### 4.1.2 Compiler plugin seam (REQ-2.9)
+
+`plugins` is an ordered array of Node-side objects; hooks are optional and called in array order except
+`validate`, which is called for every plugin per document. A plugin cannot change the artifact shape (the
+emitter is closed); it can change config (`config`), observe/replace the schema before compilation
+(`schema`), add documents (`afterExtract`), add diagnostics (`validate`) and write extra files
+(`beforeEmit`/`afterEmit`). This is deliberately smaller than Houdini's Go plugin SDK, which proves the
+hooks are enough to build a framework layer `[houdini-architecture.md F]`; a Vue framework layer does not
+need a plugin because artifacts and types already exist.
+
+### 4.2 Discovery
+
+Step 1 of the six-step algorithm: a filesystem walk of `include` minus `exclude`, sorted by posix path so
+the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Three surfaces are recognized:
+
+| Surface | Discovery | Offset basis |
+|---|---|---|
+| `.graphql` / `.gql` file | whole file is one document | `0:0` `[extraction-and-vite.md B.1]` |
+| `graphql()` tag or call in `.ts`/`.tsx` | Babel scan of the whole file | `0`, file text is the script |
+| `graphql()` tag/call inside `<script setup>` / `<script>` | Babel scan of the block | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
+| `<gql>` SFC custom block | SFC custom-block scan | block content starts at the block's own offset; diagnostic positions are mapped through the block start |
+
+Files whose extension is in `include` but which contain no document are not an error. Files that contain a
+document but are *not* in `include` are reported only when a `.gql` import resolves to them (HV1017).
+
+### 4.3 The six-step extraction algorithm, specialized to Vue
+
+**Step 1 — walk.** As §4.2; paths are normalized to posix in one place and every generated import specifier
+uses posix separators `[extraction-and-vite.md F risk 13]`.
+
+**Step 2 — extract offsets.** For `.vue` we call `parse(source)` from the analyzer and take
+`descriptor.scriptSetup` (falling back to `descriptor.script`). `loc` is built from `node.innerLoc`, so
+`loc.start.offset` is the offset of the **first character of the script content**, not of the `<script>` tag,
+and `content` is literally `source.slice(loc.start.offset, loc.end.offset)`. Therefore any offset `n` inside
+`content` maps to `loc.start.offset + n` in the file with no line/column conversion
+`[extraction-and-vite.md A.1]`. Our analyzer interface exposes exactly that:
+
+```ts
+export interface SfcScriptBlock {
+  readonly kind: 'setup' | 'script'
+  /** The script text, identical to `source.slice(loc.start.offset, loc.end.offset)`. */
+  readonly content: string
+  /** Absolute offset of `content[0]` in the .vue file. */
+  readonly offset: number
+  readonly lang: 'js' | 'jsx' | 'ts' | 'tsx'
+  readonly attrs: Readonly<Record<string, string | true>>
+}
+export interface SfcCustomBlock {
+  readonly type: string            // 'gql' for us
+  readonly content: string
+  /** Absolute offset of `content[0]` in the .vue file. */
+  readonly offset: number
+  /** Normalized from Vize's `{ name, value }[]` and from `@vue/compiler-sfc`'s record into one shape. */
+  readonly attrs: Readonly<Record<string, string | true>>
+}
+export interface SfcAnalysis {
+  readonly scripts: readonly SfcScriptBlock[]
+  readonly customBlocks: readonly SfcCustomBlock[]
+}
+export interface SfcAnalyzer {
+  readonly name: 'vize' | 'vue-compiler-sfc'
+  analyze(source: string, filename: string): SfcAnalysis
+}
+```
+
+Two traps, both mandatory to handle:
+
+* **The `pad` trap.** `parse()` has a `pad` option that prepends padding to `block.content` *without
+  adjusting `loc`*; with padding enabled, `content` no longer begins at `loc.start.offset` and all offset
+  arithmetic silently breaks. We never pass `pad` and never index `content` without its `offset`
+  `[extraction-and-vite.md A.2, F risk 7]`.
+* **`compileScript` / `genDefaultAs`.** `@vitejs/plugin-vue` does not expose `genDefaultAs` or
+  `inlineTemplate` (its `Options.script` omits both), so nothing we can pass can steer how the script is
+  compiled `[extraction-and-vite.md A.3]`. The consequence is a design constraint, not a bug: **all
+  rewriting happens to the source text before plugin-vue sees it**, which is exactly what `enforce: 'pre'`
+  on our transform plugin guarantees `[extraction-and-vite.md A.5]`. We therefore never call
+  `compileScript`; `parse()` also does not populate `scriptAst`/`scriptSetupAst` (only `compileScript`
+  does), so we Babel-parse the block ourselves `[extraction-and-vite.md A.1]`.
+
+Additional block rules:
+
+* `<script setup>` wins over `<script>` when both exist; documents may appear in either. A document in
+  `<script setup>` and one in `<script>` of the same file are separate documents in the same file.
+* `<script src="...">` / `<gql src="...">`: the block's content is empty and the real text lives elsewhere.
+  We follow `src` through the analyzer when it resolves inside `projectDir`, otherwise fail with HV1011
+  (`[extraction-and-vite.md F risk 6]`).
+* `<script setup generic="...">` needs no special handling (we do not use Svelte's blanking trick; Vue's
+  `innerLoc` gives the bounds directly `[extraction-and-vite.md B.3]`).
+
+**Step 3 — scan.** Babel-parse the block with the block's own `lang` and walk the AST for
+`TaggedTemplateExpression` whose tag is the `graphql` identifier, `graphql(...)` calls, and
+`GraphQL<\`...\`>` TS property signatures `[extraction-and-vite.md Appendix step 3]`.
+
+* **Binding resolution is required.** Houdini matches the identifier *text* `graphql` in both its regex and
+  its Babel walker, so any local variable named `graphql` is picked up; its own corpus asserts that matching
+  inside a string literal is intended `[extraction-and-vite.md B.1, F risk 14]`. We do the opposite: the tag
+  is ours only when the identifier resolves to an `ImportDeclaration` whose source is `$houdini-vue` (or to
+  a `require('$houdini-vue')` binding). Unresolved `graphql` identifiers are ignored, and the compiler emits
+  a `logLevel: 'warn'` diagnostic naming the file so a mis-import is visible rather than silent.
+* Only a single `quasi` with no expressions is supported; `${…}` interpolation inside a document is an
+  error (HV1011 detail: "graphql`…` must be a static string").
+* The template content is taken from `quasi.quasis[0].value.raw` (escaping preserved) and `\`` unescaped
+  exactly as Houdini does `[extraction-and-vite.md B.1 step, B.2]`.
+* Each string is parsed with `graphql.parse` and must contain **exactly one** definition, which must be an
+  operation or a fragment (a document with two definitions, or with only a type-system definition, is
+  HV1011).
+
+**Step 4 — parse, validate, name, emit.** §4.4–§4.7.
+
+**Step 5 — rewrite.** In the `enforce: 'pre'` transform:
+
+1. Replace the tag node with a reference to the artifact import: `graphql(\`…\`)` → the imported identifier
+   (`InfoDocument`), `new`-free. Nothing else changes.
+2. Insert `import InfoDocument from '$houdini-vue/artifacts/Info'` with `ensure_imports`: walk existing
+   `ImportDeclaration` specifiers, reuse a compatible local name, alias on collision, and `unshift` a new
+   declaration when needed `[extraction-and-vite.md B.5]`.
+3. In a `.vue`, re-emit the whole SFC: `source.slice(0, block.offset) + rewrittenScript + source.slice(block.offset + block.content.length)`.
+   With MagicString this is `s.update(offset, offset + content.length, rewritten)` so the untouched
+   template/style text keeps its positions.
+4. Return `{ code, map }` with the sourcemap shifted by the number of lines before the script block **on
+   both sides** (generated and original). Houdini's own comment records a real bug where only the generated
+   side was shifted; getting this wrong does not fail the build, it silently misroutes template errors and
+   stack traces `[extraction-and-vite.md B.4, F risk 5]`. A test maps a generated position back to a known
+   line inside `<script setup>` of a fixture that has template content before the script.
+5. For each `<gql>` block in the file, ensure a module-level import of the artifact under the document's
+   name: reuse an existing import from `$houdini-vue` when the file has one, otherwise append
+   `import <Name> from '$houdini-vue/artifacts/<Name>'`. When the project never imports that name anywhere,
+   emit the warning diagnostic HV1018 (§4.5) so the DX gap is visible rather than silent; typed access from
+   a component always comes from the explicit import (§9.3, §10.3).
+6. `this.addWatchFile(<abs artifact path>)` for each document so the artifact is a watched dependency of
+   the module that referenced it `[extraction-and-vite.md B.5, C.4]`.
+
+**Step 6 — incremental rebuild and HMR.** §4.8.
+
+### 4.4 Fragments: injection, reachability, generation
+
+Three separate mechanisms share the word "injection"; they are specified separately because they fail
+differently.
+
+**(a) Transitive inclusion into `raw`.** When document `D` spreads fragment `F`, `D`'s `raw` contains the
+printed `F` definition and, transitively, every fragment `F` spreads. `raw` holds the operation plus all
+transitively referenced fragments, sorted by definition name and joined with a blank line, with a trailing
+newline; `hash` is the sha256 of `raw.trim()` `[houdini-architecture.md B.4]`. Fragment *definitions are
+never textually injected into application source*: the parent's source keeps `...SpriteInfo` and the
+artifact carries the resolved set. This is essential for colocation, because the fragment lives in a
+component file the parent never imports.
+
+**(b) Name resolution is project-global.** A fragment declared on any surface is visible to any document by
+name; there is no import statement for fragments and no per-file scoping. Consequences:
+
+* Two fragments with the same name in different files is HV1004 DuplicateDocumentName (error), with both
+  file locations and the original definition's location.
+* A spread with no definition anywhere is HV1001 UnknownFragment. The message includes the spread's
+  `file:line:column`, computed from the document offset plus the block offset (`loc.start.offset + n`, then
+  a line/column binary search over newline offsets, as Houdini does `[extraction-and-vite.md B.1]`).
+* A fragment that no root operation can reach is HV1002 UnusedFragment (error, not a warning). The Pokedex
+  requirement is explicit that a fragment used by a child but not reachable from a route document must fail
+  the build `[pokedex-example-spec.md H.1]`, and colocation makes dead fragments common
+  `[fragments-first-class.md F risk 8]`.
+* Reachability is computed over the spread graph from every operation (query, mutation, subscription) in the
+  project, following spreads inside fragments. A project with **zero** operations and at least one fragment
+  reports every fragment as unreachable, with a hint naming the likely cause (`include` glob mismatch).
+
+**(c) Generated list fragments.** `@list(name: "X")` makes three synthetic fragments available for
+mutation payloads, named `X_insert`, `X_remove` and `X_toggle`, each on the list's element type and each
+selecting the key field. The PoC's mutation spreads `...FavoriteSpecies_toggle`
+`[pokedex-example-spec.md C.7]`. They are *not* artifacts and are not emitted as documents; they are
+resolved during validation into list operations on the mutation artifact (§7.4). A spread of `X_toggle`
+where `X` is not a registered list name is HV1016 UnknownListFragment. Two `@list` directives with the same
+name on different element types is HV1012 ListNameCollision.
+
+### 4.5 Validation
+
+Schema validation runs `graphql.validate` with the standard rule set plus our rules; every diagnostic is
+mapped back to a source position. Custom rules and their codes:
+
+| Code | Condition | Message template |
+|---|---|---|
+| HV1001 | spread with no matching fragment | `Unknown fragment "SpriteInfo" spread by "Info" at src/routes/Info.gql:4:18.` |
+| HV1002 | fragment unreachable from any operation | `Fragment "FavoritePreview" (src/components/FavoritePreview.vue:11:1) is never spread by an operation; add it to a query or delete it.` |
+| HV1003 | operation without a name | `Anonymous operations are not supported; name the query at src/routes/+page.gql:1:1.` |
+| HV1004 | duplicate operation or fragment name | `Duplicate document name "Info": first declared at src/routes/Info.gql:1:1, redeclared at src/pages/Info2.gql:1:1.` |
+| HV1005 | a composite selection has no key field available | `Type "SpeciesMove" has no "id" field and no key is configured; add `types: { SpeciesMove: { keys: ['name'] } }` to houdini-vue.config.ts.` |
+| HV1006 | fragment spread cycle | `Fragment cycle detected: SpriteInfo → SpeciesPreview → SpriteInfo.` |
+| HV1007 | any `graphql.validate` failure (unknown field, unknown argument, unknown type, missing required argument, wrong argument type, undefined/unused variable, impossible fragment spread) | the `graphql` message, prefixed with the source position |
+| HV1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by houdini-vue 0.x; it is reserved (see spec/spec.md §7.12).` |
+| HV1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
+| HV1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
+| HV1011 | malformed input surface (`${}` in a document, zero or multiple definitions, unresolvable `<script src>`, non-static tag) | surface-specific text |
+| HV1012 | `@list` name reused for a different element type | `List "FavoriteSpecies" is also declared on type "Move" at …` |
+| HV1013 | `@loading(count:)` on a non-list field | `@loading(count: 3) requires a list field; "name" is Species.name.` |
+| HV1014 | both `@mask_enable` and `@mask_disable` on one spread | `Conflicting mask directives on the spread of "SpriteInfo".` |
+| HV1015 | `@key` on a field that is not a selectable scalar, or on a non-composite field | `@key is only allowed on scalar fields of composite types; "moves" is a connection.` |
+| HV1016 | spread of an unknown list pseudo-fragment | `Unknown list fragment "Favorites_toggle"; no @list(name: "Favorites") exists.` |
+| HV1017 | an import of a `.gql`/`.graphql` file that resolves outside `include`, or to a file with no document | `src/other/Query.gql is imported by src/routes/Info.ts but is not matched by include; add it to houdini-vue.config.ts.` |
+| HV1018 (**warning**, not an error) | a `<gql>` block's document name is never imported from `$houdini-vue` anywhere in the project | `src/components/Sprite.vue declares <gql> "SpriteInfo" but never imports it from '$houdini-vue'; the block compiles, but the component has no typed handle for it.` |
+
+Validation is total: after it, every reachable fragment has a definition, every selection has a key field,
+every list name has one element type, and every document has exactly one paginated field at most. Anything
+that would produce a runtime `undefined` is a build error (D7).
+
+### 4.6 Naming and hashing
+
+| Thing | Rule |
+|---|---|
+| Document name | the operation name, or the fragment name. Exactly one definition per document, so this is unambiguous `[extraction-and-vite.md B.6]` |
+| Artifact path | `<runtimeDir>/artifacts/<Name>.ts` |
+| Artifact file for a fragment-argument clone | `<runtimeDir>/artifacts/<Name>_<hash>.ts` (§7.12 reserved; emitted as `Name_` + 6 base36 chars of FNV-1a-32 over the canonical JSON of the resolved arguments) |
+| `hash` | `sha256(raw.trim())`, lowercase hex, 64 chars. It is the document id for dedupe, for the persisted-query manifest (future) and for HMR. Precomputed at build time so the browser never prints or hashes a document `[houdini-architecture.md B.4; vue-graphql-prior-art.md D3, D4]` |
+| Cache subscription key | `` `${recordId}::${artifact.hash}` `` where `recordId` is `Type:id` or `ROOT` (§6.5) |
+| Trailing marker | **Deliberately omitted.** Houdini appends a `"HoudiniHash=<hash>"` string statement; verification showed nothing in its pipeline reads it (it drove legacy build stats) `[research/verification-findings.md §1]`. Our artifact ends with the type exports, and the `hash` field plus `manifest.json` carry everything change detection and HMR need (§4.8) |
+
+Determinism rules (a golden test compares two consecutive runs byte-for-byte): `selection.fields` keys are
+sorted by response key (aliases included) after `__typename`; `selection.fragments` keys are sorted by
+fragment name; `raw` preserves source order for fields and sorts definitions by name; `input.fields`,
+`input.types` and `input.defaults` keys are sorted; array order in `updates`, `path` and `operations` is
+semantic and never sorted.
+
+### 4.7 The generated tree
+
+```
+.houdini-vue/
+├── ambient.d.ts          # module declarations for .gql/.graphql imports (one per basename, HV1010)
+├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
+├── runtime/index.ts      # re-export of @houdini-vue/runtime + the generated cacheKeys/defaultKeys constants
+│                         #   and the compiler/runtime version stamps
+├── artifacts/
+│   ├── Info.ts
+│   ├── SpriteInfo.ts
+│   ├── SpeciesPreview.ts
+│   ├── MoveDisplay.ts
+│   ├── FavoritePreview.ts
+│   ├── Favorites.ts
+│   └── ToggleFavorite.ts
+├── graphql/
+│   ├── enums.ts          # `Type$options` unions, one per enum used
+│   └── inputs.ts         # input object types used by documents
+├── schema.graphql        # the schema this artifact set was compiled against
+├── manifest.json         # machine-readable index for the runtime, HMR and the CLI
+└── tsconfig.json         # §2.4
+```
+
+`index.ts` is the only module users import:
+
+```ts
+export * from './runtime/index'   // also re-exports `cacheKeys`, `defaultKeys`, `COMPILER_VERSION`
+
+export { default as Info } from './artifacts/Info'
+export type { Info$result, Info$input, Info$unmasked, Info$artifact } from './artifacts/Info'
+export { default as SpriteInfo } from './artifacts/SpriteInfo'
+export type { SpriteInfo$data, SpriteInfo$key, SpriteInfo$artifact } from './artifacts/SpriteInfo'
+// …one value line plus one type line per artifact…
+
+/** Typed `graphql()`: a keyed lookup, not an overload table. */
+export interface DocumentMap {
+  "query Info($id: Int! = 1) @loading {\n\tspecies(id: $id) { … }\n}": typeof import('./artifacts/Info').default
+  // …one key per document…
+}
+export function graphql<T extends keyof DocumentMap>(source: T): DocumentMap[T]
+export function graphql(source: string): never
+```
+
+Documents are re-exported as **values**; the `$`-suffixed names are re-exported as **types**. A document's
+handle type is reachable as `typeof Info` (or via `import type { Info } from '../artifacts/Info'` inside the
+generated tree), which avoids a value/type name collision in the barrel.
+
+The keyed lookup is chosen over graphql-code-generator's one-overload-per-document table because overload
+tables must be enumerated by the checker and their own source comment warns about signature length
+`[extraction-and-vite.md D.1, F risk 11]`. Keys are the *exact* source string (whitespace included, tabs as
+written); the compiler emits them from the extracted `quasi.value.raw`. A string that is not in the map
+resolves to the second signature and yields `never`, so passing it to a hook is a type error rather than an
+`any`.
+
+`ambient.d.ts` makes `.gql` imports typeable without a wildcard-to-`any` shim:
+
+```ts
+declare module '*/Info.gql' {
+	const document: typeof import('./artifacts/Info')['default']
+	export default document
+}
+```
+
+`manifest.json` (consumed by the dev server for ownership checks, by the CLI for `check`, and by the router
+adapter for prefetch):
+
+```json
+{
+  "version": 1,
+  "compiler": "0.0.0",
+  "runtime": "0.0.0",
+  "schemaHash": "9c1f0f0c53d4a2f0c4d1e3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c5",
+  "documents": [
+    { "name": "Info", "kind": "query", "hash": "3a4cc715e1…", "file": "artifacts/Info.ts", "sources": ["src/routes/Info.gql"] },
+    { "name": "SpriteInfo", "kind": "fragment", "hash": "24dc349133…", "file": "artifacts/SpriteInfo.ts", "sources": ["src/components/Sprite.vue"] }
+  ],
+  "lists": { "FavoriteSpecies": { "type": "Species", "connection": false } },
+  "fragments": { "SpriteInfo": "Species", "SpeciesPreview": "Species", "MoveDisplay": "SpeciesMove", "FavoritePreview": "Species" },
+  "paginated": { "Info": ["species", "moves"] }
+}
+```
+
+Writes are atomic (`.tmp` sibling then `rename`) because the Vite plugin and the CLI can target the same
+file, and Houdini's own schema writer does exactly this `[extraction-and-vite.md B.1, fragments-first-class.md F risk 7]`.
+An artifact file is skipped when its bytes are unchanged, matching Houdini's `writeSelectionDocument`
+`[houdini-architecture.md B.3]`.
+
+### 4.8 Incremental rebuild and HMR
+
+The dev loop reuses steps 3–5 and re-runs generation only for affected documents:
+
+1. `hotUpdate({ type, file, read, server })` — `hotUpdate`, not `handleHotUpdate`, because the legacy hook
+   only fires for `update` and a brand-new `.gql` file (`type: 'create'`) would be ignored
+   `[extraction-and-vite.md B.7]`. Vite 8 calls it once per environment (client and SSR), so "already
+   handled" state is kept in a timestamp map rather than a consumed-once `Set`; a `Set` causes an infinite
+   loop on the second call `[extraction-and-vite.md B.7, F risk 3]`.
+2. Ownership: `.gql`/`.graphql` files inside `include` are ours; for other files, read the content and claim
+   it when it contains `$houdini-vue` **or** when the document store still has rows for that path (so a file
+   that *lost* its last document still triggers cleanup) `[extraction-and-vite.md B.7]`. Files inside
+   `runtimeDir` return `[]` to suppress Vite's default cascade; we drive invalidation ourselves after the
+   pipeline finishes, which is what prevents `ssrLoadModule` from reading a half-written `manifest.json`
+   `[extraction-and-vite.md B.7]`.
+3. Debounce 50 ms, batch, and take a pipeline lock so two batches cannot interleave
+   `[extraction-and-vite.md B.7]`.
+4. On `delete`, remove that file's documents *before* re-extraction, then prune dangling state: spreads that
+   referenced a deleted fragment are re-resolved (an unresolvable one becomes HV1001), and artifacts whose
+   documents no longer exist are deleted. A rename arrives as delete + create in one batch
+   `[extraction-and-vite.md B.6]`.
+5. Re-extract only the changed paths, then re-generate every document that transitively depends on them.
+   This is a graph walk, not a per-file operation, because a fragment edit invalidates every parent that
+   spreads it `[extraction-and-vite.md C.5 step 5]`.
+6. Push updates: `server.moduleGraph.invalidateModule(mod)` for each changed artifact, then
+   `server.ws.send({ type: 'update', updates: [{ type: 'js-update', path, acceptedPath, timestamp }] })`, and
+   additionally a `custom` event `houdini-vue:artifact-update` listing changed document hashes. The custom
+   event is not optional: query artifacts are held in the router's and the client's caches keyed by document
+   name, so no module swap can reach them and the client would keep rendering the old document
+   `[extraction-and-vite.md C.5 step 7]`.
+7. Guard against our own writes (timestamp map) so a codegen-then-write step does not retrigger the pipeline,
+   and add `server.watch.ignored: ['**/.houdini-vue/**']` `[extraction-and-vite.md F risk 9]`.
+8. In-memory incremental state: the document store is a `Map<filePath, RawDocument[]>` plus a reverse index
+   `fragmentName → filePath` and `filePath → documentNames`. Extraction is incremental in the compiler
+   process, which is why a full SQLite IR is not needed: the IR is the parsed document set, and rebuilding
+   the affected artifact set is O(dependents) `[houdini-architecture.md B.2]`.
+
+Because the transform plugin rewrites source text during `transform`, Vite's normal module invalidation for
+the `.vue` file re-runs our rewrite for free; the codegen plugin only has to guarantee that the artifact a
+rewritten import points at exists before the reload happens. The pipeline lock plus pushing updates only
+after generation is that guarantee `[extraction-and-vite.md C.5]`.
+
+### 4.9 Error types
+
+```ts
+export type DiagnosticSeverity = 'error' | 'warning' | 'info'
+
+export interface SourceLocation {
+  readonly file: string
+  readonly line: number      // 1-based
+  readonly column: number    // 1-based
+  readonly length: number
+}
+
+export interface Diagnostic {
+  readonly code: `HV${number}`
+  readonly severity: DiagnosticSeverity
+  readonly message: string
+  readonly location: SourceLocation
+  readonly related?: readonly { readonly message: string; readonly location: SourceLocation }[]
+  readonly hint?: string
+}
+
+/** Thrown by compileProject/validateProject when at least one error diagnostic exists. */
+export class CompileError extends Error {
+  readonly diagnostics: readonly Diagnostic[]
+  constructor(diagnostics: readonly Diagnostic[])
+}
+
+export class ConfigError extends Error { readonly code: 'HV2001' | 'HV2002' | 'HV2004' }
+export class SchemaError extends Error { readonly code: 'HV2002' }
+export class EmitError extends Error { readonly code: 'HV2003' }
+```
+
+All four are exported from `@houdini-vue/core`. `CompileError.diagnostics` is stable-sorted by
+`(file, line, column, code)` so CI output is diffable. Runtime errors are in §12.
+
+---
+
+## 5. Runtime
+
+`@houdini-vue/runtime` is plain TypeScript: no `vue` import, no `graphql` import, no DOM assumption. It is
+the whole framework-agnostic half of the client, and it is where the artifact *types* live (§2.2).
+
+### 5.1 `Client`
+
+```ts
+export interface TransportRequest {
+  /** `artifact.raw` — the operation plus its transitive fragments, already printed. */
+  readonly query: string
+  readonly operationName: string
+  /** `artifact.hash`; the document id used for dedupe and persisted queries. */
+  readonly hash: string
+  readonly variables: Readonly<Record<string, unknown>>
+  readonly artifact: Artifact
+}
+
+export interface TransportResponse {
+  readonly data?: Readonly<Record<string, unknown>> | null
+  readonly errors?: readonly GraphQLResponseError[] | null
+  readonly extensions?: Readonly<Record<string, unknown>> | null
+}
+
+export interface GraphQLResponseError {
+  readonly message: string
+  readonly path?: readonly (string | number)[]
+  readonly locations?: readonly { readonly line: number; readonly column: number }[]
+  readonly extensions?: Readonly<Record<string, unknown>>
+}
+
+/** The transport seam. Always receives a signal; must reject with an AbortError when aborted. */
+export type TransportFn = (request: TransportRequest, signal: AbortSignal) => Promise<TransportResponse>
+export type SubscribeFn = (
+  request: TransportRequest,
+  handlers: {
+    readonly next: (value: TransportResponse) => void
+    readonly error: (error: unknown) => void
+    readonly complete: () => void
+  },
+) => () => void
+
+export interface ClientConfig {
+  readonly fetch: TransportFn
+  readonly subscribe?: SubscribeFn
+  readonly cache?: Cache
+  readonly plugins?: readonly ClientPlugin[]
+  readonly cachePolicy?: CachePolicy
+  readonly partial?: boolean
+  /** Cache-key configuration: type name → key fields. The compiler merges schema `@key` with `config.types`. */
+  readonly keys?: Readonly<Record<string, readonly string[]>>
+  readonly defaultKeys?: readonly string[]
+  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
+  /** `false` disables all fetching (tests, SSR of a fully hydrated page). */
+  readonly enabled?: boolean
+}
+
+export class Client {
+  constructor(config: ClientConfig)
+
+  readonly cache: Cache
+  readonly config: ResolvedClientConfig
+  /** Monotonic counter bumped whenever a notification flush completes. */
+  readonly epoch: number
+
+  /** Constructs a store without sending anything (Houdini's `observe`). */
+  observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>
+
+  /** One-shot: observe, send, dispose. */
+  query<TData>(artifact: Artifact<'query', TData>, options?: QueryOptions): Promise<QueryResult<TData>>
+  mutate<TData>(artifact: Artifact<'mutation', TData>, options: MutationOptions): Promise<QueryResult<TData>>
+  subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void
+
+  /** Masked read plus a subscription at fragment granularity. */
+  readFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference | null | undefined,
+  ): QueryResult<TData>
+  subscribeFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference,
+    listener: (result: QueryResult<TData>) => void,
+  ): () => void
+
+  readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData>
+  readConnection<TData>(artifact: Artifact<'query', TData>, variables: Variables): ConnectionSnapshot
+
+  fetchNextPage(artifact: Artifact, variables: Variables): Promise<void>
+  fetchPreviousPage(artifact: Artifact, variables: Variables): Promise<void>
+
+  serialize(): SerializedCache
+  hydrate(snapshot: SerializedCache): void
+
+  /** Deliver coalesced notifications now instead of on the next microtask. */
+  flushNow(): void
+  /** Register a disposable that outlives no component (detached composable use). */
+  retain(disposable: { dispose(): void }): void
+
+  dispose(): void
+}
+
+export interface ObserveOptions<TData> {
+  readonly artifact: Artifact<ArtifactKind, TData>
+  readonly variables?: Variables
+  readonly initialValue?: TData | null
+  readonly fetching?: boolean
+  readonly policy?: CachePolicy
+}
+
+export interface QueryOptions {
+  readonly variables?: Variables
+  readonly policy?: CachePolicy
+  /** Skip the forward pass: install state and subscriptions without a request. */
+  readonly setup?: boolean
+  /** Bridged into the request's `AbortController` (used by the router adapter). */
+  readonly signal?: AbortSignal
+  readonly fetch?: TransportFn
+}
+
+export interface MutationOptions {
+  readonly variables: Variables
+  /** Applied as an optimistic layer before the request and rolled back on error. */
+  readonly optimistic?: Readonly<Record<string, unknown>>
+  /** Streamed into the layer when the response arrives with `hasNext`. */
+  readonly stream?: boolean
+}
+
+export type Variables = Readonly<Record<string, unknown>>
+```
+
+`createClient(config)` is the constructor function equivalent and is what the Vue plugin calls. `Client`
+never touches `window`, so it runs under Node unchanged (REQ-3.4, REQ-2.9).
+
+### 5.2 The plugin pipeline
+
+```ts
+export type PipelineStage = 'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end'
+
+export interface RequestContext<TData = unknown> {
+  readonly client: Client
+  readonly cache: Cache
+  readonly artifact: Artifact<ArtifactKind, TData>
+  readonly variables: Variables
+  readonly policy: CachePolicy
+  readonly signal: AbortSignal
+  /** Monotonic per store; a plugin that sees a different id has been superseded. */
+  readonly requestId: number
+  /** The request was created with `setup: true`. */
+  readonly setup: boolean
+  /** Suppress a write when the new data is identical to the previous data. */
+  readonly silenceEcho: boolean
+  /** The optimistic layer currently open for this request, if any. */
+  readonly layer: CacheLayer | null
+  readonly result: QueryResult<TData>
+  /** Merge a partial result into the store and notify subscribers. */
+  commit(patch: Partial<QueryResult<TData>>): void
+  /** Perform the transport call (only meaningful inside `network`). */
+  fetchNetwork(): Promise<TransportResponse>
+}
+
+export interface ClientPlugin {
+  readonly name: string
+  start?(ctx: RequestContext): void | Promise<void>
+  beforeNetwork?(ctx: RequestContext): void | Promise<void>
+  network?(ctx: RequestContext): void | Promise<void>
+  afterNetwork?(ctx: RequestContext): void | Promise<void>
+  end?(ctx: RequestContext): void | Promise<void>
+  /** Called when the last subscriber leaves, or on `client.dispose()`. */
+  cleanup?(ctx: RequestContext): void
+}
+```
+
+Execution model, copied from the verified Houdini pipeline `[houdini-architecture.md E.1]`:
+
+| Pass | Stages | Order |
+|---|---|---|
+| forward | `start`, `beforeNetwork`, `network` | plugin array order (index 0 first) |
+| backward | `end`, `afterNetwork` | reverse array order (last plugin first) |
+
+* `setup: true` skips the **forward pass entirely** and runs the backward pass with the caller's seeded
+  state. This is how a fragment composable installs a cache subscription with no network request, and how an
+  SSR-hydrated query primes a store from the serialized cache `[houdini-architecture.md E.1]`.
+* `silenceEcho` is honoured at the tail of `send`: when the produced data is `Object.is`-equal to the store's
+  current data, `set` is skipped. It exists so a pagination request that only touches an existing page does
+  not re-notify the document `[houdini-architecture.md E.1]`.
+* `commit` is the only way a plugin writes state, so every write goes through one freeze-and-notify path.
+  Ordering invariant for the writer: **mutate the cache → rebuild snapshots → notify** (never notify then
+  mutate), because a `computed` selector reads the cache when it re-evaluates
+  `[vue-reactivity-ssr.md F risk 4]`.
+* Default plugin order: `cachePlugin`, then `queryPlugin` | `fragmentPlugin` | `mutationPlugin` |
+  `subscriptionPlugin`, then user plugins, then `throwOnError` last (so it sees the final state). The
+  behaviour of every feature lives in these plugins, mirroring Houdini's `houdini-core/runtime/plugins/**`
+  `[houdini-architecture.md H item 3]`.
+
+Plugin responsibilities:
+
+| Plugin | Stage work |
+|---|---|
+| `cachePlugin` | `beforeNetwork`: apply `@cache` policy/partial from the artifact into `ctx.result`; masked read of the selection rooted at the artifact's root record with the artifact's `policy`; sets `partial`/`stale`. `afterNetwork`: `cache.write(selection, data, {layer})` |
+| `queryPlugin` | `network` when the policy requires it; `end`: `cache.subscribe(spec)` once, with `onMessage` resolving a cache update into the store. Handles `kind: 'refetch'` messages by re-sending with `NetworkOnly` `[houdini-architecture.md D]` |
+| `fragmentPlugin` | no network path at all; registers one `SubscriptionSpec` keyed by `parentID` and resolves `update` messages straight into the store `[houdini-architecture.md C]` |
+| `mutationPlugin` | opens an optimistic layer (`storage.createLayer(true)`), writes `optimistic` into it, threads the layer through the context, clears/resolves it after the response `[houdini-architecture.md D]`; applies list operations from `artifact.operations` |
+| `subscriptionPlugin` | opens the `subscribe` transport, writes each payload into the cache, closes on teardown |
+| `fetchPlugin` | the default `network` implementation: builds the `TransportRequest`, calls `config.fetch(request, signal)` |
+| `throwOnError` | `end`: rejects the returned promise when `errors` is non-empty and `data` is null; otherwise resolves (Houdini ships the same plugin `[houdini-architecture.md H item 3]`) |
+
+### 5.3 `DocumentStore`
+
+```ts
+export class DocumentStore<TData = unknown> {
+  constructor(options: DocumentStoreOptions<TData>)
+
+  /** Frozen snapshot. Replaced (never mutated) on every notification. */
+  get state(): QueryResult<TData>
+
+  /** Subscribe to result changes. The first subscriber starts the store; the last unsubscribe tears it down. */
+  subscribe(run: (value: QueryResult<TData>) => void): () => void
+
+  /** Run the pipeline. Resolves with the final result of this request (or the shared in-flight one). */
+  send(options: SendOptions<TData>): Promise<QueryResult<TData>>
+
+  /** Write a new result and notify. Frozen before delivery. */
+  set(value: QueryResult<TData>): void
+
+  /** Abort in-flight work, drop the cache subscription, dispose the request's layer. Idempotent. */
+  cleanup(): void
+
+  readonly subscriberCount: number
+}
+
+export interface DocumentStoreOptions<TData> {
+  readonly client: Client
+  readonly artifact: Artifact<ArtifactKind, TData>
+  readonly variables?: Variables
+  readonly initialValue?: TData | null
+  readonly fetching?: boolean
+  readonly enabled?: boolean
+  readonly plugins: readonly ClientPlugin[]
+}
+
+export interface SendOptions<TData> {
+  readonly variables?: Variables
+  readonly policy?: CachePolicy
+  readonly setup?: boolean
+  readonly silenceEcho?: boolean
+  readonly cacheParams?: {
+    /** Do not register a cache subscription for this request (page requests). */
+    readonly disableSubscriptions?: boolean
+    /** Merge directions to apply when writing the payload. */
+    readonly applyUpdates?: readonly ('append' | 'prepend')[]
+  }
+  readonly optimistic?: Readonly<Record<string, unknown>>
+}
+```
+
+Teardown contract, copied from Houdini's vendored `Writable` and its `DocumentStore`
+`[houdini-architecture.md E.1]`:
+
+* `fetching` defaults to `true` for queries only, and only before the first result
+  (`fetching ??= artifact.kind === 'query'`).
+* Subscribing runs `run(state)` immediately, so a Vue composable gets a synchronous first value during
+  `setup()` (Vue pauses tracking around `setup`, so this read creates no dependency
+  `[vue-reactivity-ssr.md A.6]`).
+* When the subscriber set becomes empty, the store calls its own `cleanup()`: every plugin's `cleanup(ctx)`
+  runs (the query/fragment plugin unsubscribes its cache spec), the request's optimistic layer is disposed,
+  and in-flight requests are aborted. A store can be re-started by a later `subscribe`.
+
+### 5.4 `QueryResult`: four independent flags
+
+```ts
+export interface QueryResult<TData = unknown> {
+  readonly data: TData | null
+  readonly errors: readonly GraphQLResponseError[] | null
+  /** A request is in flight for these variables. */
+  readonly fetching: boolean
+  /** Some selected fields are absent from the cache. */
+  readonly partial: boolean
+  /** The data is present but known to be out of date (invalidated, or a layer was rolled back). */
+  readonly stale: boolean
+  readonly source: DataSource | null
+  readonly variables: Variables | null
+  readonly extensions: Readonly<Record<string, unknown>> | null
+}
+```
+
+The flags are independent by design: `fetching` is not `!data`, `partial` is not an error, and `stale` is not
+`fetching`. Houdini models exactly these dimensions and its own statechart-shaped attempt concluded they are
+context flags rather than states `[xstate-effect.md D.1, E.4 item 2]`. A `computed` may combine them, but the
+store never collapses them: `useQuery` exposes all of them (§8.3) and `isPending` is orthogonal to all of
+them (it is about placeholder values, not network state).
+
+### 5.5 Cache policies
+
+```ts
+export type CachePolicy = 'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'
+```
+
+| Policy | Read | Network | When it settles | `source` |
+|---|---|---|---|---|
+| `CacheOrNetwork` (default) | always | only when the read is missing fields (`partial`) or `stale` | after the network result, or immediately on a complete cache hit | `'cache'` or `'network'` |
+| `NetworkOnly` | skipped for the result, used for the write | always | after the network result; a network failure surfaces as `errors` with `data: null` | `'network'` |
+| `CacheAndNetwork` | always, delivered first | always | resolves after the **cache** value; the store keeps updating when the network lands | `'cache'` then `'network'` |
+| `CacheOnly` | always | never | immediately; a missing selection yields `partial: true` and `errors: [CacheMiss]` | `'cache'` |
+
+Policy precedence: `@cache(policy:)` on the document > `send({policy})` > `config.cachePolicy` >
+`defaultCachePolicy` from the compiler config (baked into `artifact.policy`). Pagination forces
+`NetworkOnly` for Infinite mode and uses `artifact.policy` (that is, the per-cursor cache key) for
+SinglePage, which is what makes back-navigation a cache hit `[houdini-architecture.md E.3]`.
+
+### 5.6 Dedupe, request ids, abort
+
+```ts
+interface InFlightRequest {
+  readonly key: string
+  readonly controller: AbortController
+  readonly promise: Promise<QueryResult<unknown>>
+  readonly requestId: number
+  refs: number
+}
+```
+
+* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` ``. Houdini builds the equivalent key
+  from the document and variables and aborts an in-flight request with the same `controllerKey` when
+  `@dedupe(cancelFirst: true)` is set `[houdini-architecture.md C table]`. Our default is *share, not
+  cancel*: two components asking for the same document and variables share one network request and both
+  stores receive the result. `@dedupe(cancelFirst: true)` switches to cancel-and-replace.
+* **Monotonic request ids**: every store increments `#requestId` before a request and drops any response
+  whose id is no longer current (`if (requestId !== this.#requestId) return`). This is the concrete mechanism
+  behind REQ-2.5's deduplication and the reason a superseded navigation cannot overwrite fresh data
+  `[xstate-effect.md F.2 item 2, D.4]`.
+* **Abort**: one `AbortController` per in-flight request, threaded into `fetch(request, signal)`. It is
+  aborted by (a) teardown of the last subscriber, (b) a replacing request when `cancelFirst`, (c)
+  `client.dispose()`. Aborting is not an error: the store keeps its last state and does not set `errors`
+  `[xstate-effect.md F.2 item 1]`. The router's `context.signal` is bridged into the same controller (§11),
+  so a cancelled navigation cancels the request.
+* **Refcounting**: the in-flight entry is released when every store that joined it has settled or cleaned up;
+  the entry's controller is aborted only when the refcount reaches zero *and* the request was superseded.
+
+### 5.7 The disposal stack
+
+```ts
+export class DisposalStack {
+  push(dispose: () => void): void
+  dispose(): void          // LIFO, each entry at most once, errors aggregated
+  readonly size: number
+}
+```
+
+Three owners: the client (app/request scope), each `DocumentStore`, and the cache. Registration is LIFO so
+dependents unwind before their dependencies (a store's cache subscription is removed before the cache clears
+its listener registry). `dispose()` is idempotent and never throws: the first error is retained and rethrown
+after every entry has run. This is the one idea from Effect's `Scope` that transfers for free
+`[xstate-effect.md F.2 item 3]`.
+
+### 5.8 `QueryLifecycle`: the seam for a future `@houdini-vue/xstate`
+
+The lifecycle is hand-rolled (D5): `xstate` and Effect are rejected because the only integration package is
+unpublished and targets unreleased majors, and because the hard parts (dedupe, fragment granularity,
+optimistic rollback, SSR serialization) are cache design, which neither library touches
+`[xstate-effect.md F.1, E.4]`. The door stays open through an interface, not through a dependency:
+
+```ts
+export interface QueryLifecycle<TData = unknown> {
+  /** Current result. Plain object; never a Vue ref (this package does not import vue). */
+  readonly result: QueryResult<TData>
+  /** Frozen snapshot identity that changes only when the result changes. */
+  readonly snapshot: unknown
+  subscribe(listener: (result: QueryResult<TData>) => void): () => void
+  fetch(variables: Variables, options?: QueryOptions): Promise<QueryResult<TData>>
+  /** Mark the data stale and re-read; does not necessarily hit the network. */
+  invalidate(): void
+  dispose(): void
+}
+
+/** What `DocumentStore` implements. */
+export interface DefaultQueryLifecycle<TData> extends QueryLifecycle<TData> {}
+```
+
+The Vue layer wraps it rather than extending it, so a replacement implementation needs no Vue changes:
+
+```ts
+// @houdini-vue/vue
+export interface ReactiveQueryLifecycle<TData> extends QueryLifecycle<TData> {
+  readonly ref: Readonly<ShallowRef<QueryResult<TData>>>
+}
+```
+
+Two hedges are mandatory and cost nothing: `fetch` stays injectable as `(request, signal) => Promise<TransportResponse>`
+at the transport seam, and the lifecycle is constructed by a factory (`createQueryLifecycle`) that the
+`Client` accepts, so `@houdini-vue/xstate` can be added later as a peer-`xstate@^5` package without touching
+the cache (REQ-2.9). The flip condition that would reopen the decision is recorded in `decisions.md` D5 and
+`[xstate-effect.md F.4]`.
+
+---
+
+## 6. Cache
+
+A custom normalized cache (D4). `@rstore/vue` is rejected as the cache layer because it cannot express
+fragments, masking or cursors and adopting it inverts inference to schema-first; three of its ideas are
+adopted: cache layers for optimistic writes, field-level read tracking, and transport hooks with
+`setResult`/`abort` `[router-loaders-and-rstore.md D]`. The cache is plain TypeScript, never wrapped in `reactive`/`ref`, so raw
+writes cannot bypass bookkeeping and reads cannot hit a proxy `[vue-reactivity-ssr.md D.4 pitfall 3]`.
+
+### 6.1 Storage layout
+
+```ts
+export type RecordId = string                       // `Type:id` or `_ROOT_`
+export type FragmentKey = string                    // `${RecordId}::${artifactHash}`
+
+export interface CacheLayer {
+  readonly id: number
+  readonly optimistic: boolean
+  readonly fields: Map<string, Map<string, unknown>>          // recordId → field → value
+  readonly links: Map<string, Map<string, string | string[] | null>>  // recordId → field → record id(s)
+  readonly deleted: Set<RecordId>
+  readonly operations: readonly ListOperation[]
+}
+
+export interface StorageSnapshot {
+  readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>
+  readonly links: Readonly<Record<RecordId, Readonly<Record<string, string | readonly string[] | null>>>>
+}
+
+export class InMemoryStorage {
+  /** Layer 0 is the base; every optimistic layer sits above it. */
+  readonly layers: readonly CacheLayer[]
+  topLayer(): CacheLayer
+  createLayer(optimistic: boolean): CacheLayer
+  /** Merge an optimistic layer into the layer below it and splice it out. */
+  resolveLayer(layer: CacheLayer): void
+  get(recordId: RecordId, field: string): unknown
+  getLink(recordId: RecordId, field: string): string | readonly string[] | null
+  set(recordId: RecordId, field: string, value: unknown, layer: CacheLayer): void
+  setLink(recordId: RecordId, field: string, target: string | readonly string[] | null, layer: CacheLayer): void
+  deleteRecord(recordId: RecordId, layer: CacheLayer): void
+  /** Flattened, layer-resolved view used by reads and serialization. */
+  records(): ReadonlyMap<RecordId, Readonly<Record<string, unknown>>>
+  serialize(): StorageSnapshot
+  hydrate(snapshot: StorageSnapshot): void
+  readonly typeIndex: ReadonlyMap<string, ReadonlySet<RecordId>>
+  reset(): void
+}
+```
+
+The `Cache` facade over that storage is the only object the rest of the runtime touches:
+
+```ts
+export class Cache {
+  constructor(config: CacheConfig)
+
+  readonly config: CacheConfig
+  /** Monotonic; bumped once per notification flush. */
+  readonly epoch: number
+
+  read<TData>(options: ReadOptions): ReadResult<TData>
+  write(options: WriteOptions): WriteResult
+  subscribe(spec: SubscriptionSpec): () => void
+  list(name: string): ListHandle
+  /** Marks the records and every key that reads them dirty, bypassing the field test. */
+  refresh(recordId: RecordId | readonly RecordId[]): void
+  markRecordStale(recordId: RecordId): void
+  markTypeStale(type: string): void
+  getFieldTime(recordId: RecordId, field: string): number | null
+  delete(recordId: RecordId, options?: { layer?: CacheLayer }): void
+
+  createLayer(optimistic: boolean): CacheLayer
+  clearLayer(layer: CacheLayer, options?: { resolve?: boolean }): void
+
+  serialize(): SerializedCache
+  hydrate(snapshot: SerializedCache): void
+  /** Deliver pending notifications now. */
+  flush(): void
+  reset(): void
+  dispose(): void
+}
+```
+
+Data lives in `Record<recordId, Record<field, value>>` plus a link table for references (a field whose value
+is a composite is stored as a link to the target record id, not as a nested object), exactly as Houdini's
+`InMemoryStorage` does with `fields`/`links` per layer `[houdini-architecture.md D]`. Two indexes are
+maintained: `typeIndex` (`type → set of recordIds`, updated on write and used by `markTypeStale` and GC) and
+the reverse subscription index (§6.6). Root fields (`species(id: $id)`, `favorites`, `Query`-level mutation
+results) live under the fixed record id `_ROOT_` `[houdini-architecture.md D]`.
+
+Indexed writes keep the change cost proportional to the payload, not to the cache: writing a `Species`
+payload touches only that record's field map, its link entries and the index entries for records that
+appeared or disappeared.
+
+### 6.2 Layers and optimistic writes
+
+`Cache.createLayer(true)` pushes a layer. Every read resolves from the top layer down, so a layer is a set of
+overrides, not a copy `[houdini-architecture.md D]`. The mutation plugin's sequence, copied from Houdini:
+
+```
+createLayer(optimistic)         → layer L
+write(selection, optimistic, {layer: L})
+  commit(result with source 'optimistic', layer L)   → subscribers see the optimistic values
+await fetch
+  success: clearLayer(L, {resolve: true})            → L merges down, subscribers see the real values
+  failure: clearLayer(L, {resolve: false})           → L is dropped, subscribers see the previous values
+```
+
+Rollback is LIFO across concurrent mutations: each layer records the id of the layer it was created above, and
+`clearLayer` refuses to resolve out of order (a resolving layer must be the topmost), so mutation B's
+rollback cannot resurrect mutation A's optimistic values. A rolled-back layer marks its records stale so a
+later `CacheOrNetwork` read refetches. Graphcache's warning that a surviving optimistic updater is not
+recalculated after a rollback is the failure mode this ordering avoids `[vue-graphql-prior-art.md C7, D9]`.
+
+Optimistic resolvers are synchronous by construction: `optimistic` is plain data written through the same
+`write()` path, never a function, so an `async` value cannot reach the layer
+`[vue-graphql-prior-art.md D9]`.
+
+### 6.3 The key maker
+
+```ts
+export function computeKey(field: string, args?: Readonly<Record<string, GraphQLValue>>): string
+export function evaluateKey(keyRaw: string, variables: Variables): string
+export function computeID(config: CacheConfig, type: string, data: unknown): string
+export function keyFieldsForType(config: CacheConfig, type: string): readonly string[]
+
+export interface CacheConfig {
+  /** Type name → key fields. Produced by the compiler (schema `@key` wins over `config.types`) and passed in. */
+  readonly keys?: Readonly<Record<string, readonly string[]>>
+  readonly defaultKeys?: readonly string[]
+  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
+  /** Milliseconds after which a read is stale. Default `'infinite'`: staleness is invalidation-driven. */
+  readonly staleTime?: number | 'infinite'
+  readonly gc?: { readonly maxRecords?: number }
+}
+```
+
+* `computeKey` builds a field key from the field name and its arguments with **argument names sorted**, so
+  `species(id: $id)` and a hand-written `species(id: 1)` collide correctly; values are stringified with the
+  same rules graphql-js uses for literals `[houdini-architecture.md D]`.
+* `keyRaw` in the artifact is `computeKey`'s output *before* variable interpolation;
+  `evaluateKey(keyRaw, variables)` resolves `$var` occurrences while tracking string state so a `$` inside a
+  quoted string is left alone `[houdini-architecture.md D]`.
+* `computeID(config, type, data)` joins the key field values with `__` and strips the trailing separator.
+  `keyFieldsForType` resolves `config.keys[type]` → `config.defaultKeys` → `['id']`; the *merge* of schema
+  `@key` and `config.types[T].keys` happens in the compiler, which emits the resulting map as
+  `runtime/index.ts#cacheKeys` (§4.7) so the runtime needs no schema and no duplicate configuration
+  `[houdini-architecture.md D]`. A composite payload with no key field value present is HV1005 at
+  compile time; at runtime it raises `MissingRecordError` (HV4001) in dev and falls back to
+  `<type>:<__typename>-<hash of payload>` in production, so a bad payload degrades instead of crashing.
+* `@key` is a **type-system** directive (`@key(fields: [String!]!)` on an object or interface), merged in by
+  the schema index; it never appears in a document (§7.5).
+* The PoC reproduces the example's `types: { SpeciesMove: { keys: ['name'] } }` entry for fidelity, but it
+  is a **verified no-op** there (`SpeciesMove` has no `name` field and no document selects one), so nothing
+  in the design may depend on it. The mechanism it exercises — a non-`id`, possibly composite key set — is
+  still implemented and unit-tested, because the schema is the contract, not the example
+  (`research/verification-findings.md` §2, D4).
+
+### 6.4 `read`, `write`, `mask`
+
+```ts
+export interface ReadOptions {
+  readonly selection: SubscriptionSelection
+  readonly parent?: RecordId                 // default `_ROOT_`
+  readonly variables?: Variables
+  /** `true` (the default) returns only `visible` fields plus the ` $fragments` marker. */
+  readonly mask?: boolean
+  /** Produce a loading frame instead of stored values (D3). */
+  readonly loading?: boolean
+  /** Previous snapshot for structural sharing. */
+  readonly previous?: unknown
+  readonly layer?: CacheLayer
+}
+
+export interface ReadResult<TData> {
+  readonly data: TData | null
+  readonly partial: boolean
+  readonly stale: boolean
+  readonly hasData: boolean
+  /** Field keys actually resolved; the registry uses this for field-level granularity. */
+  readonly readFields: readonly string[]
+}
+
+export interface WriteOptions {
+  readonly selection: SubscriptionSelection
+  readonly data: unknown
+  readonly parent?: RecordId
+  readonly variables?: Variables
+  readonly layer?: CacheLayer
+  readonly applyUpdates?: readonly ('append' | 'prepend')[]
+}
+
+export interface WriteResult {
+  readonly records: readonly RecordId[]
+  readonly fields: readonly string[]
+  /** Fragment keys whose data changed because of this write (§6.12). */
+  readonly dirty: readonly FragmentKey[]
+}
+```
+
+`read` walks the selection against the storage:
+
+* a field whose selection entry is missing from the record sets `partial = true` and is omitted (masked) or
+  emitted as `null` (unmasked) `[houdini-architecture.md D]`;
+* `visible === false` fields are skipped when `mask` is true — this is the runtime half of D3 and REQ-2.3, and
+  it is why a parent can never read a sibling fragment's field even though the field is on the same record
+  `[houdini-architecture.md C, D]`;
+* a selection with `fragments` gets ` $fragments` with one entry per fragment, each
+  `{ parent: RecordId, variables }` evaluated from the artifact's `arguments` map
+  `[houdini-architecture.md B.5]`; in a loading frame only fragments with `loading: true` appear, and the
+  marker object itself carries `loading: true`;
+* `@include`/`@skip` are evaluated against `variables` at read time and skip the field entirely;
+* `getFieldTime(recordId, field)` feeds the staleness computation; a record older than `staleTime` sets
+  `stale = true`.
+
+`write` walks the payload and the selection together:
+
+* computes each record's id from the key fields, creates the record if absent, and writes scalars directly and
+  composites as links;
+* stores connection fields as id arrays and merges them according to `applyUpdates` (`append`/`prepend`) and
+  the `updates` metadata emitted by `@paginate` `[houdini-architecture.md B.5, E.3]`;
+* applies `artifact.operations` (list inserts/removes/toggles) through the `ListManager` after the payload is
+  written `[houdini-architecture.md D]`;
+* returns the touched record/field sets and the dirty keys, so the caller can notify once.
+
+### 6.5 Structural sharing
+
+Five rules, all enforced by tests:
+
+1. A read that returns objects builds them **copy-on-write** from the previous snapshot for the same
+   `FragmentKey`: a nested object is reused by identity when every value it contains is `Object.is`-equal to
+   the previous one; only the containing objects on the path from the root to a changed leaf are rebuilt.
+2. An append/prepend produces a **new array identity** (`[...prev, ...added]`) while element identities are
+   reused. This is load-bearing: if the cache mutated the array in place, `shallowRef.value` would never be
+   written and a `v-for` list would freeze `[vue-reactivity-ssr.md E.3]`.
+3. Every returned snapshot (and every nested object in it) is `Object.freeze`d. This is what makes the
+   `readonly` in the public types honest and what turns an accidental in-place edit into a loud error instead
+   of a silently missed re-render.
+4. `readFragment(key) === readFragment(key)` after an unrelated write, by identity. This is the property that
+   keeps `computed` selectors from re-rendering; without it the design degenerates to a whole-store
+   `shallowRef` `[vue-reactivity-ssr.md B.4, F risk 1]`.
+5. A `computed` selector's identity gate is the second line of defence: it re-evaluates whenever its source
+   shallowRef changes but only propagates when its *output* fails `Object.is`
+   `[vue-reactivity-ssr.md A.0, E.2]`.
+
+### 6.6 Subscription registry, coalescing, refcounting
+
+```ts
+export interface SubscriptionSpec {
+  readonly key: FragmentKey
+  readonly rootType: string
+  readonly selection: SubscriptionSelection
+  readonly parentID: RecordId
+  readonly variables: () => Variables
+  readonly onMessage: (message: CacheMessage) => void
+}
+
+export type CacheMessage =
+  | { readonly kind: 'update'; readonly data: unknown }
+  | { readonly kind: 'refetch'; readonly session?: unknown }
+
+export class CacheSubscriptions {
+  subscribe(spec: SubscriptionSpec): () => void
+  /** Called by the writer with the exact keys whose data changed. */
+  markDirty(keys: Iterable<FragmentKey>): void
+  /** Deliver pending notifications now instead of on the next microtask. */
+  flush(): void
+  clear(): void
+  readonly size: number
+}
+```
+
+* **Key**: `` `${parentID}::${artifact.hash}` `` for a fragment or query selection rooted at a record;
+  `List:<name>::<artifact.hash>` for a list selection. Normalizing the key is mandatory; two components
+  reading the same fragment from the same record must produce the same key or listeners multiply
+  `[vue-reactivity-ssr.md B.3 failure 3]`.
+* **Field granularity**: `subscribe` walks the selection once and records `(recordId, field) → key` in
+  `fieldSubs`, so a write computes the dirty set in O(changed fields), not O(all subscriptions). The naive
+  "re-read every live key" implementation is O(N) per write and is the first performance cliff
+  `[vue-reactivity-ssr.md F risk 2]`.
+* **Refcounting**: the key's `Set<callback>` size is the refcount; when it reaches zero the entry is removed
+  from both `listeners` and every `fieldSubs` bucket. The registry is never a GC barrier for records.
+* **Coalescing**: `markDirty` adds to a pending set and schedules exactly one `queueMicrotask`, so N writes in
+  one tick produce one notification per key. `flush()` copies the listener set before iterating, because a
+  listener may unsubscribe during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
+* **Ordering**: the writer mutates, rebuilds snapshots, then calls `markDirty`. A `computed` re-evaluating
+  during a notification therefore sees the new values `[vue-reactivity-ssr.md F risk 4]`.
+* **`flushNow()`** exists for the one case coalescing cannot serve: imperative code that writes and then
+  immediately reads a `shallowRef` (not the cache) sees stale data otherwise
+  `[vue-reactivity-ssr.md F risk 3]`. The mutation path calls it at the end of application.
+* **SSR**: microtasks do not run during a synchronous server render, so the SSR path reads directly rather
+  than relying on notifications `[vue-reactivity-ssr.md B.3 failure 4]`.
+
+### 6.7 `ListManager`
+
+```ts
+export class ListManager {
+  register(name: string, spec: ListSpec): void
+  list(name: string): ListHandle
+  snapshot(name: string, mask?: boolean): ListSnapshot | null
+  /** Apply a mutation-payload operation recorded in `artifact.operations`. */
+  apply(operation: ListOperation, target: RecordId, layer: CacheLayer): void
+  remove(recordId: RecordId, layer: CacheLayer): void
+  readonly names: readonly string[]
+}
+
+export interface ListHandle {
+  readonly name: string
+  readonly type: string
+  readonly connection: boolean
+  insert(recordId: RecordId, position: 'first' | 'last', options?: { layer?: CacheLayer }): void
+  remove(recordId: RecordId, options?: { layer?: CacheLayer }): void
+  toggle(recordId: RecordId, options?: { layer?: CacheLayer }): void
+  upsert(recordId: RecordId, position: 'first' | 'last', options?: { layer?: CacheLayer }): void
+  delete(recordId: RecordId, options?: { layer?: CacheLayer }): void
+  /** In-place field edit on a list entry, applied as a layer write. */
+  modify(recordId: RecordId, fields: Readonly<Record<string, unknown>>, options?: { layer?: CacheLayer }): void
+  ids(): readonly RecordId[]
+}
+
+export interface ListSnapshot {
+  readonly name: string
+  readonly type: string
+  readonly connection: boolean
+  readonly ids: readonly RecordId[]
+}
+```
+
+`@list(name: "FavoriteSpecies")` registers a named list whose membership is an ordered id array stored under
+the synthetic record `List:FavoriteSpecies`. A list field is *not* a set of records: it is an ordered list of
+ids plus a type, and the ids resolve through the normal records, so a list entry is a masked read like any
+other `[houdini-architecture.md D]`. The compiler exposes three generated pseudo-fragments per list
+(`X_insert`, `X_remove`, `X_toggle`) whose spreads in a mutation payload produce
+`artifact.operations` entries (§4.4c). `toggle` adds when absent and removes when present, which is exactly
+what the PoC's star button needs `[houdini-architecture.md D]`. All six operations are available imperatively
+through `ListHandle` for REQ-2.6, and every one of them takes an optional layer so an optimistic list change
+rolls back with the rest of the layer.
+
+### 6.8 Pagination storage
+
+```ts
+export interface PageInfo {
+  readonly startCursor: string | null
+  readonly endCursor: string | null
+  readonly hasNextPage: boolean
+  readonly hasPreviousPage: boolean
+}
+
+export interface ConnectionSnapshot {
+  readonly path: readonly string[]
+  readonly ids: readonly RecordId[]
+  readonly edges: readonly { readonly cursor: string | null; readonly id: RecordId }[]
+  readonly pageInfo: PageInfo
+  readonly complete: boolean
+}
+
+export function extractPageInfo(data: unknown, path: readonly string[]): PageInfo
+export function cursorHandlers(artifact: Artifact, client: Client): {
+  loadNextPage(variables: Variables): Promise<void>
+  loadPreviousPage(variables: Variables): Promise<void>
+  pageInfo(variables: Variables): PageInfo | null
+  readonly fetchingForward: boolean
+  readonly fetchingBackward: boolean
+}
+```
+
+Storage is by cache key, and the two modes differ only in how the key is built
+`[houdini-architecture.md B.5, E.3]`:
+
+| Mode | Cache key | Merge | Policy on a page request |
+|---|---|---|---|
+| `SinglePage` | `field(first: 1, after: null, last: null, before: null, <user args>)` — all four cursor args present, missing ones as `null`, in canonical order, so the first page written by the parent query and the first page written by a page request share one key | none; each page is its own record value | `artifact.policy` (a cached page is a hit) |
+| `Infinite` | `field(<user args>)::paginated` — pagination args stripped | `updates: ['append'|'prepend']` on edges/pageInfo fields | `NetworkOnly` |
+
+Consequences that the PoC depends on: back/forward navigation in SinglePage mode is a cache read with no
+network request (`[pokedex-example-spec.md H.5]`, `[houdini-architecture.md E.3]`), and an Infinite list
+appends without refetching because `pageInfo` fields carry direction-specific `updates` (`pageInfo.endCursor`
+and `hasNextPage` only `append`; `startCursor` and `hasPreviousPage` only `prepend`)
+`[houdini-architecture.md B.5]`.
+
+Navigation stacks (`previousCursors`/`nextCursors`) live in the Vue layer's query handle, not in the cache,
+matching Houdini where the framework layer owns them and the core owns `cursorHandlers`
+`[houdini-architecture.md E.3]`. Page requests use a second `DocumentStore` with
+`cacheParams: { disableSubscriptions: true, applyUpdates }` and local forward/backward pending flags, so a
+page fetch does not flip the document's `fetching` `[houdini-architecture.md E.2]`.
+
+### 6.9 Stale manager
+
+```ts
+export class StaleManager {
+  markRecordStale(recordId: RecordId): void
+  markTypeStale(type: string): void
+  getFieldTime(recordId: RecordId, field: string): number | null
+  setFieldTime(recordId: RecordId, field: string, time: number): void
+  /** Mark every record touched by these ids dirty and notify, bypassing the field test. */
+  refresh(recordId: RecordId | readonly RecordId[]): void
+  isStale(recordId: RecordId, field: string, staleTime: number | 'infinite'): boolean
+}
+```
+
+* Staleness is invalidation-driven by default (`staleTime: 'infinite'`): a record becomes stale when a
+  mutation writes to it, when its optimistic layer is rolled back, or when `refresh`/`markTypeStale` is
+  called. This is what makes PoC behaviour 7 ("navigate away and back with no duplicate network requests")
+  true without a time heuristic.
+* `markTypeStale(T)` walks `typeIndex`.
+* `refresh` notifies every spec touching the records **including masked parents**, which is the mechanism by
+  which a mutation tells dependent documents to refetch; subscriptions are skipped because their data is
+  pushed, not pulled `[houdini-architecture.md D]`.
+* Hydration registers one timestamp for the whole snapshot (`fetchedAt`) and materializes per-field times
+  lazily, so hydration is O(1) `[houdini-architecture.md D]`. A hydrated record is fresh until `staleTime`
+  elapses, which is what prevents the first client tick from refetching and re-rendering the hydrated HTML
+  `[vue-reactivity-ssr.md D.3 rule 5]`.
+
+### 6.10 Serialize and hydrate
+
+```ts
+export interface SerializedCache {
+  readonly v: 1
+  readonly compiler: string
+  readonly records: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>
+  readonly lists: Readonly<
+    Record<string, { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }>
+  >
+  readonly pages: Readonly<
+    Record<
+      string,
+      {
+        readonly edges: readonly { readonly cursor: string | null; readonly id: RecordId }[]
+        readonly pageInfo: PageInfo
+        readonly complete: boolean
+      }
+    >
+  >
+  readonly fetchedAt: number
+}
+```
+
+Example payload for the PoC after rendering `/1` on the server:
+
+```json
+{
+  "v": 1,
+  "compiler": "0.0.0",
+  "records": {
+    "_ROOT_": {
+      "species(id: $id)": "Species:1",
+      "favorites": ["Species:1", "Species:4"],
+      "toggleFavorite(id: $id)": { "species": "Species:1" }
+    },
+    "Species:1": {
+      "__typename": "Species",
+      "id": 1,
+      "pokedexNumber": 1,
+      "name": "Bulbasaur",
+      "flavor_text": "Dex 1. Leafy starter; authored flavour text lives in data/dataset.json.",
+      "favorite": true,
+      "sprites": "SpeciesSprites:1",
+      "evolution_chain": ["Species:1", "Species:2", "Species:3"],
+      "moves(first: 1, after: null, last: null, before: null)": "SpeciesMoveConnection:1:1:null:null:null"
+    },
+    "SpeciesSprites:1": { "__typename": "SpeciesSprites", "front": "https://…/1.png" },
+    "SpeciesMoveConnection:1:1:null:null:null": {
+      "__typename": "SpeciesMoveConnection",
+      "edges": ["SpeciesMoveEdge:1:tackle"],
+      "pageInfo": "PageInfo:SpeciesMoveConnection:1:1:null:null:null"
+    },
+    "SpeciesMoveEdge:1:tackle": { "__typename": "SpeciesMoveEdge", "cursor": "0", "node": "SpeciesMove:tackle" },
+    "SpeciesMove:tackle": { "__typename": "SpeciesMove", "name": "tackle", "learned_at": 1, "method": "level-up", "move": "Move:tackle" },
+    "Move:tackle": { "__typename": "Move", "name": "tackle", "power": 40, "accuracy": 100, "pp": 35, "type": "Normal" },
+    "PageInfo:SpeciesMoveConnection:1:1:null:null:null": {
+      "__typename": "PageInfo",
+      "startCursor": "0",
+      "endCursor": "0",
+      "hasNextPage": true,
+      "hasPreviousPage": false
+    }
+  },
+  "lists": {
+    "FavoriteSpecies": { "type": "Species", "connection": false, "ids": ["Species:1", "Species:4"] }
+  },
+  "pages": {
+    "Info.species.moves|species(id: $id)": {
+      "edges": [{ "cursor": "0", "id": "SpeciesMoveEdge:1:tackle" }],
+      "pageInfo": { "startCursor": "0", "endCursor": "0", "hasNextPage": true, "hasPreviousPage": false },
+      "complete": false
+    }
+  },
+  "fetchedAt": 1757692800000
+}
+```
+
+Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr.md D.3, D.4]`:
+
+1. **Data only.** Abort controllers, in-flight promises, listeners, `Ref`s and functions are never
+   serialized; `parse`+`print` and document text are not in the payload because they are not in the cache.
+2. `toRaw()` runs over the snapshot before encoding (a guard: the cache is never Vue-reactive, but a caller
+   could have wrapped it).
+3. **Hydrate synchronously before `app.mount()`**, before any component that reads the cache is set up;
+   `await`ing inside a component's setup would produce a hydration mismatch.
+4. **Order matters**: records, then lists, then pages, so a list read never sees a dangling id.
+5. `fetchedAt` is preserved and treated as the write time of every hydrated record, so the first client tick
+   does not refetch and re-render the server HTML.
+6. Optimistic layers are dropped at serialize time (only the resolved base layer is written); an in-flight
+   mutation is not part of the payload.
+7. A version mismatch (`snapshot.v !== 1`, or a `compiler` major change) is ignored with a dev warning
+   (`SnapshotVersionMismatchError`, HV4005) rather than throwing, and the cache starts empty.
+8. The round-trip test uses `devalue`-equivalent semantics, not `JSON.parse(JSON.stringify(...))`, so a
+   `Map`/`Set`/`Date` leak fails the test.
+
+### 6.11 Garbage collection
+
+```ts
+export class GarbageCollector {
+  /** Called by the writer for every record it touches. */
+  touch(recordId: RecordId): void
+  /** Runs when the record count exceeds `maxRecords` (default 10 000) or on `client.dispose()`. */
+  collect(): void
+  pin(recordId: RecordId): void
+  unpin(recordId: RecordId): void
+  readonly recordCount: number
+}
+```
+
+Eviction is least-recently-touched first, subject to three pins: a record with a live subscription is pinned
+(its key is in the registry), a record referenced by a `List` snapshot is pinned, and a record referenced by a
+page snapshot or by the `_ROOT_` selection of a mounted query is pinned. Touching a record updates its
+lifetime counter; the counter is a plain integer, not a timestamp, so GC cannot be the source of a
+non-deterministic test. The subscription registry is deliberately not itself a GC barrier (it holds keys, not
+records), so a cache that leaks listeners would show up as unbounded growth, which is what the leak test in
+§13 asserts against. Running GC marks the surviving dirty keys after eviction, so a component subscribed to an
+evicted record re-reads and gets `partial: true` rather than a stale identity.
+
+### 6.12 Exact invalidation rules
+
+After `write()` returns `(records, fields, dirty)`:
+
+| # | Rule | Consequence |
+|---|---|---|
+| 1 | The writer collects the set of `(recordId, writtenField)` pairs from the payload and the selection. | The unit of invalidation is a field, not a record, so writing `Species:1.favorite` cannot re-render a component that selects only `Species:1.name`. |
+| 2 | A key becomes dirty iff one of its registered fields is in the written field set of a record it reads. | No over-invalidation: `[vue-reactivity-ssr.md E.3]`'s requirement that appending a page does not re-render row components holds because only the connection key's fields changed. |
+| 3 | `delete`/`remove`/layer rollback/GC eviction mark **every** key touching the affected records dirty. | Field precision is impossible when fields disappear. |
+| 4 | A write that only sets `__typename` dirties keys whose selection reads `__typename`. | Types participate in the same rules as any other field. |
+| 5 | A `@list` write marks `List:<name>::<hash>` dirty and, transitively, any query key that reads the list field. | The favourites bar updates live after a toggle with no refetch (PoC behaviour 5). |
+| 6 | Applying an optimistic layer marks the union of keys the layer's writes touch dirty; rolling it back marks the same union again. | Subscribers see optimistic values then real values with no special-casing `[houdini-architecture.md D]`. |
+| 7 | `refresh(ids)` ignores the field test and dirties every key touching those records, including masked parents. | Used by `@refetch` and by mutations that need broad invalidation `[houdini-architecture.md D]`. |
+| 8 | `markTypeStale(T)` marks every record of `T` stale and dirties the keys that read them. | A type-level invalidation is expressible without knowing record ids. |
+| 9 | After rebuilding a key's snapshot, if the new snapshot is `Object.is`-equal to the previous one the listener is **not** called; the version counter still advances. | Over-triggering costs selector re-evaluation, not re-render `[vue-reactivity-ssr.md A.0]`. |
+| 10 | Exactly one notification per key per microtask; `flushNow()` forces the pending set out early. | N writes in one tick produce one render `[vue-reactivity-ssr.md E.1]`. |
+
+Fragment keys are therefore `dirty` exactly when a field they selected changed. As a worked case, after the
+`ToggleFavorite` mutation writes `Species:1.favorite`, `Species:1.__typename`, and the
+`FavoriteSpecies` list membership:
+
+| Key | Dirty? | Why |
+|---|---|---|
+| `Species:1::<Info hash>` | yes | `Info` selects `favorite` |
+| `Species:1::<SpriteInfo hash>` | no | `SpriteInfo` selects `name`, `sprites.front`, `id`, `__typename` |
+| `Species:1::<SpeciesPreview hash>` | no | selects `name`, `id`, `pokedexNumber`, `__typename` |
+| `List:FavoriteSpecies::<Favorites hash>` | yes | membership changed (rule 5) |
+| `List:FavoriteSpecies::<FavoritePreview hash>` | yes | the entry's `favorite`/membership changed |
+| `_ROOT_::<Favorites hash>` | yes | the `favorites` link field was rewritten |
+
+---
+
+## 7. Directives reference
+
+Directives fall into three groups: **compiler directives** (`@loading`, `@paginate`, `@list`, `@key`,
+`@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`), which are stripped from `raw`
+and recorded in the artifact; **pass-through directives** (`@include`, `@skip`), which remain in `raw` and are
+also recorded so the cache can evaluate them at read time; and **reserved** directives, which are parsed and
+rejected with HV1008 rather than silently ignored (§7.11).
+
+The generated `.houdini-vue/schema.graphql` is the user's schema plus these definitions, so an editor with
+schema awareness completes them and a plain `graphql` validation pass accepts them:
+
+```graphql
+directive @loading(count: Int, cascade: Boolean) on QUERY | MUTATION | SUBSCRIPTION | FIELD | FRAGMENT_DEFINITION | FRAGMENT_SPREAD
+directive @paginate(mode: PaginateMode = SinglePage) on FIELD
+directive @list(name: String!, connection: Boolean) on FIELD
+directive @key(fields: [String!]!) on OBJECT | INTERFACE
+directive @mask_enable on FRAGMENT_SPREAD
+directive @mask_disable on FRAGMENT_SPREAD
+directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION
+directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION
+directive @prepend on FRAGMENT_SPREAD
+directive @append on FRAGMENT_SPREAD
+enum PaginateMode { SinglePage Infinite }
+enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }
+enum DedupeMatchMode { variables all }
+```
+
+### 7.1 `@loading`
+
+| | |
+|---|---|
+| Syntax | `query Info($id: Int! = 1) @loading { … }`, `species @loading { … }`, `fragment SpriteInfo on Species @loading { … }`, `...SpriteInfo @loading` |
+| Locations | `QUERY`, `MUTATION`, `SUBSCRIPTION`, `FIELD`, `FRAGMENT_DEFINITION`, `FRAGMENT_SPREAD` |
+| Semantics | Marks a subtree as eligible for placeholder values. On a document it cascades to every field and spread in the document (we call this **global** loading); on a field/spread/definition it applies to that selection (**local** loading). |
+| Artifact | `enableLoadingState: 'global'` for a document-level directive, `'local'` otherwise. Each affected visible field gets `loading: { kind }`: `kind: 'value'` for a leaf (the field's whole value becomes the `Pending` sentinel) and `kind: 'continue'` for a composite with a selection (descend and let the children supply placeholders). Each affected spread gets `loading: true`. |
+| Runtime | `cache.read({ selection, loading: true })` returns a **loading frame**: fields with `kind: 'value'` are `PendingValue`; composites with `kind: 'continue'` are objects whose leaves are `PendingValue`; only fragment entries with `loading: true` appear in ` $fragments`, and the marker object itself is `{ loading: true, values: {…} }`. `isPending(value)` detects a `Pending` at any depth of a frame, including inside arrays. |
+| Consequence of `continue` | A composite keeps its **shape** while loading, so "is this level loading?" is asked at the level being rendered: `isPending(species)` is true while `species` is a frame and **false once the composite resolves, even if a nested leaf is still pending**; the nested check is `isPending(species.moves)`. This is the deliberate difference from `kind: 'value'`, which would make the whole subtree unusable (§8.7 property 1, §14 row 17, pinned by a test in §13.1) |
+| Generated types | `$result = <normal> | <loading variant>`; in the loading variant every `kind: 'value'` field is `LoadingType`, composites recurse, and `loading: true` spreads are `LoadingType`. Field nullability is not repeated in the loading variant. `LoadingType` is exported from `@houdini-vue/runtime` and is imported by the artifact module. |
+| Misuse | `@loading` on a spread whose fragment has no `@loading` is legal and produces `loading: true`; `@loading` on a selection that has neither children nor a spread (an empty selection set) is HV1011. |
+
+PoC usage: the page query is `@loading` at the document level (React final) or on selected fields (Svelte
+final); both are supported and produce the same shimmer behaviour
+`[pokedex-example-spec.md C.1, C.4]`.
+
+### 7.2 `@loading(count:)`, `@loading(cascade:)`
+
+| | |
+|---|---|
+| Syntax | `edges @loading(count: 3) { node { ...MoveDisplay } }`, `species @loading(cascade: true) { … }` |
+| Locations | `FIELD` (and document level for `cascade`, where it is implied) |
+| Semantics | `count: n` makes a **list** field produce `n` placeholder entries at that list depth instead of a single `Pending`; the loading frame is a list of `n` sentinels so a template renders `n` shimmers (`[pokedex-example-spec.md H.7]`, D3). `cascade: true` extends the global cascade into the field's subtree (this is how a field-level directive can still produce a fully cascaded loading frame). |
+| Artifact | `loading: { kind: 'value'|'continue', list: { depth, count } }`, `depth` = number of `]` in the type modifiers, `count` = the literal (default 3). |
+| Runtime | The frame builds a `depth`-nested array of `count` `PendingValue`s at that field, so `isPending(edges)` is true for the placeholder list and false for a list that has resolved (§8.7 property 1). |
+| Generated types | `LoadingType[]` at the same list depth. |
+| Misuse | `count:` on a non-list field is HV1013; a non-integer or non-literal argument is HV1011. |
+
+### 7.3 `@paginate`
+
+| | |
+|---|---|
+| Syntax | `moves(first: 1) @paginate(mode: SinglePage) { edges { node { ...MoveDisplay } } pageInfo { … } }` |
+| Locations | `FIELD` whose type is a connection (a type with `edges`/`pageInfo`, or a list when `method: 'offset'` is inferred from `limit`/`offset` arguments) |
+| Semantics | Marks the field as pageable. Exactly **one** `@paginate` field per document (HV1009) because the artifact's refetch projection is singular. Injects `pageInfo { startCursor endCursor hasNextPage hasPreviousPage }`, `cursor` on each edge, and `id`/`__typename` on the node, into `raw` and into the selection. |
+| Artifact | `pagination: PaginationSpec` on the field and a derived artifact-level `refetch: RefetchSpec`; `directives: [{ name: 'paginate', arguments: { mode } }]`; `updates` on the connection's mergeable fields (Infinite only); `keyRaw` gets `::paginated` and drops pagination args (Infinite only) or gains all four cursor args in canonical order (SinglePage, §6.8). `mode` defaults to `defaultPaginateMode` (`SinglePage`). |
+| Runtime | `cursorHandlers` (§6.8). SinglePage page requests use per-cursor cache keys with `artifact.policy`; Infinite requests are forced to `NetworkOnly` and merge via `updates` `[houdini-architecture.md E.3]`. |
+| Generated types | The `$result`/`$data` type gains the injected `pageInfo`, even when the user did not select it (it is `visible: false` and therefore absent from `$result` unless the user wrote it; the *handle* always exposes `pageInfo`, §8.3). |
+| `@paginate` on a non-connection is HV1007-adjacent (HV1007 with a hint listing the missing `pageInfo` field); two paginated fields is HV1009. |
+| Fragment pagination | `@paginate` inside a **fragment definition** is reserved in v1 (HV1008) and names the companion document it would generate: `<FragmentName>_Pagination_Query` (Houdini's suffix, `[fragments-first-class.md D]`; the `$PaginationQuery` spelling in `houdini-architecture.md` is wrong, `research/verification-findings.md` §1, D2). Reserving it keeps the naming decision fixed so adding fragment pagination later does not change any generated path or type name. The PoC paginates inside the `Info` query, not inside a fragment |
+
+### 7.4 `@list`
+
+| | |
+|---|---|
+| Syntax | `favorites @list(name: "FavoriteSpecies") { id ...FavoritePreview }` |
+| Locations | `FIELD` whose type is a list or connection |
+| Semantics | Registers the field's value as a named, ordered list in the cache, so any mutation payload can insert into, remove from, or toggle membership of that list by spreading one of the generated pseudo-fragments `X_insert`, `X_remove`, `X_toggle`. `connection: true` marks the field as a connection whose entries are `edges[].node`. |
+| Artifact | `list: { name, connection, type, includeListID? }` on the field; `filters` when the field has arguments; on a mutation, `operations: [{ action, list, position?, target? }]` on the payload field that carries the spread. |
+| Runtime | `ListManager` (§6.7). Writing the list field seeds membership from the payload ids; a mutation's `operations` apply `insert`/`remove`/`toggle`/`upsert`/`delete`/`modify` to the named list inside the request's layer, so an optimistic toggle and its rollback are one layer operation. |
+| Generated types | No new types. The list field's element type in `$result` is unchanged; the metadata is runtime-only. `X_toggle` is never a document and therefore never has a `$data` type. |
+| Misuse | A spread of `X_*` with no matching list is HV1016; two lists with one name on different element types is HV1012; `@list` on a field whose type is neither a list nor a connection is HV1007. |
+
+PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query and
+`...FavoriteSpecies_toggle` in the mutation payload; the cached list updates with no refetch
+`[pokedex-example-spec.md C.2, C.3, C.7]`.
+
+### 7.5 `@key`
+
+| | |
+|---|---|
+| Syntax | `type SpeciesMove @key(fields: ["name"]) { … }` in the **schema**, not in a document |
+| Locations | `OBJECT`, `INTERFACE` (schema only) |
+| Semantics | Declares the fields that make up a record id for the type. Precedence: schema `@key` → `config.types[T].keys` → `config.defaultKeys` → `['id']`. Houdini has no `@key` directive (its keys are config-driven only) `[houdini-architecture.md D]`; we add one because a schema SDL is a better home for an identity decision than a compiler config, and because D4 names it. |
+| Artifact | Nothing per document: the key fields determine which fields are injected into every composite selection and are recorded implicitly by their presence. |
+| Runtime | `keyFieldsForType` reads the merged configuration; `computeID` joins the values `[houdini-architecture.md D]`. |
+| Generated types | None. |
+| Misuse | `@key` in a document is HV1008; `@key` naming a field that is not a scalar or not on the type is HV1015; two `@key` directives on one type is HV1015. |
+| Coexistence | The compiler injects the definition above into the generated `schema.graphql` only when the schema does not already define `@key`. A schema that already has one (Apollo Federation's `@key(fields: String!)`) is used as-is when its single string argument parses as a whitespace-separated field list; any other shape is HV2002 with a hint to use `config.types[T].keys` instead |
+
+### 7.6 `@include` / `@skip`
+
+| | |
+|---|---|
+| Syntax | `sprite @include(if: $withSprite)`, `flavor_text @skip(if: $terse)` |
+| Locations | `FIELD`, `FRAGMENT_SPREAD`, `INLINE_FRAGMENT` (standard GraphQL) |
+| Semantics | Conditional selection. The directive stays in `raw` and is recorded in the artifact so the cache can evaluate it against runtime variables, which is what allows one artifact to serve several variable sets `[houdini-architecture.md D]`. |
+| Artifact | `directives: [{ name: 'include'|'skip', arguments: { if: <GraphQLValue> } }]` on the field or spread. |
+| Runtime | At read time, `include(if: false)` and `skip(if: true)` remove the field from the result entirely (not `null`), and the `readFields` set omits it, so a variable change re-registers the subscription. |
+| Generated types | The field is generated as optional (`?`) in `$result`/`$data` because it may be absent. |
+| Misuse | Standard graphql-js validation (unknown argument, wrong type, undefined variable) → HV1007. |
+
+### 7.7 `@mask_enable` / `@mask_disable`
+
+| | |
+|---|---|
+| Syntax | `...SpriteInfo @mask_disable` |
+| Locations | `FRAGMENT_SPREAD` |
+| Semantics | Per-spread override of `defaultFragmentMasking`. `@mask_disable` inlines the fragment's fields into the parent's result (and into its type); `@mask_enable` forces masking on when the project default is off. Houdini has the same pair `[houdini-architecture.md C, directive table]`; the fragments research recommends opting out at the **spread** rather than the definition so a review sees every unmasked use site `[fragments-first-class.md E.4c]`. |
+| Artifact | The spread contributes its fields to the parent's selection with `visible: true` and no ` $fragments` entry for that fragment (masking disabled means the fields are the parent's own). The directive itself is not emitted. |
+| Runtime | Nothing at runtime: the fields are in the parent's selection, so a masked read returns them. |
+| Generated types | With `@mask_disable` the fragment's fields appear in the parent's `$result`; the ` $fragments` marker for that fragment is absent from the type, so the child composable cannot be used with the parent's data (which is the point). |
+| Misuse | Both directives on one spread is HV1014. |
+
+### 7.8 `@cache`
+
+| | |
+|---|---|
+| Syntax | `query Info($id: Int! = 1) @cache(policy: CacheOnly) { … }` |
+| Locations | `QUERY`, `MUTATION`, `SUBSCRIPTION` (policy only affects queries; on the others a `logLevel: 'warn'` diagnostic is emitted and the directive is recorded) |
+| Semantics | Overrides the artifact's `policy`/`partial` (§5.5). |
+| Artifact | `policy: "<CachePolicy>"` and `partial: <boolean>` (queries only). |
+| Runtime | The cache plugin reads `artifact.policy` as the default for every send of that document; `send({ policy })` still wins. |
+| Generated types | None. |
+| Misuse | An unknown policy value is HV1007; `@cache` on a fragment is HV1008. |
+
+### 7.9 `@dedupe`
+
+| | |
+|---|---|
+| Syntax | `mutation ToggleFavorite($id: Int!) @dedupe(cancelFirst: true) { … }` |
+| Locations | `QUERY`, `MUTATION` |
+| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same `(hash, variables)`. `cancelFirst: true` aborts the older request and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
+| Artifact | `pluginData.dedupe: { cancelFirst: boolean, match: 'variables'|'all' }` (reserved namespace; the runtime reads it from `pluginData` so the artifact's top-level shape stays closed). |
+| Runtime | The corresponding behaviour in the dedupe table. |
+| Generated types | None. |
+
+### 7.10 `@prepend` / `@append`
+
+| | |
+|---|---|
+| Syntax | `species { id ...FavoriteSpecies_insert @prepend }` |
+| Locations | `FRAGMENT_SPREAD` inside a mutation payload |
+| Semantics | Set the position of the generated `@list` insert operation. Default comes from `defaultListPosition` (`last`). Houdini's `@prepend`/`@append` do exactly this `[houdini-architecture.md directive table]`. |
+| Artifact | `operations: [{ action, list, position: 'first'|'last' }]` on the payload field. |
+| Runtime | `ListManager.insert(recordId, position, { layer })`. |
+| Generated types | None. |
+| Misuse | On a spread that is not a generated list pseudo-fragment, it is HV1008. |
+
+### 7.11 Reserved directives
+
+These are recognized by the parser and **rejected with HV1008** at compile time, each with the reason and the
+tracking pointer. Rejecting loudly is deliberate: silently dropping a directive that changes data selection
+would under-fetch, which is the failure mode this library exists to prevent (D8's "silent data loss is
+unacceptable" argument, applied to the compiler).
+
+| Directive | Why it is not in v1 |
+|---|---|
+| `@required` | Changes nullability and bubbles it up the selection; needs its own type-generation pass `[houdini-architecture.md directive table]` |
+| `@plural` | A list-shaped fragment needs a per-array-slot subscription and a `readonly T[]` reference type `[houdini-architecture.md C]` |
+| `@refetch`, `@refetchable` | Generates companion query documents; depends on fragment arguments landing first |
+| `@arguments`, `@with` | Fragment arguments require per-argument-set document cloning `[houdini-architecture.md C]`; the naming/hashing rule is specified (§4.6) but not implemented |
+| `@optimisticKey`, `@listID`, `@parentID`, `@includeListID` | Optimistic id remapping and pinned list targets; the `keyMap` hook exists in the cache but is inert |
+| `@when`, `@when_not`, `@allLists`, `@listTarget` | Conditional/targeted list operations |
+| `@endpoint`, `@session`, `@componentField` | Progressive-enhancement forms, app session writes, component-valued fields |
+| `@__runtimeScalar` | Runtime scalar variable mapping; `input.runtimeScalars` is emitted empty |
+
+### 7.12 Summary
+
+| Directive | Locations | Artifact field | Runtime effect | Types |
+|---|---|---|---|---|
+| `@loading` | doc, field, fragment def, spread | `enableLoadingState`, `FieldSpec.loading`, `FragmentSpec.loading` | loading frame (`PendingValue`, cascading, count) | `normal \| loading` union, `LoadingType` |
+| `@loading(count:)` | field (list) | `loading.list = { depth, count }` | `count` placeholders per list level | `LoadingType[]` |
+| `@loading(cascade:)` | field | `loading.kind = 'continue'` | descend instead of replacing | nested loading shape |
+| `@paginate` | field | `pagination`, `refetch`, `updates`, `keyRaw` suffix | cursor handlers, page cache | injected `pageInfo` on the handle |
+| `@list` | field | `list`, `filters`, `operations` | `ListManager` mutations | none |
+| `@key` | schema object/interface | (injected key fields) | `computeID` | none |
+| `@include` / `@skip` | field, spread, inline fragment | `directives` | read-time skip | field optional |
+| `@mask_enable` / `@mask_disable` | spread | inlined selection or ` $fragments` entry | read-time field visibility | fragment fields in `$result` or not |
+| `@cache` | operation | `policy`, `partial` | policy selection | none |
+| `@dedupe` | query, mutation | `pluginData.dedupe` | share or cancel in-flight | none |
+| `@prepend` / `@append` | spread | `operations[].position` | list insert position | none |
+
+---
+
+## 8. Vue API
+
+Import discipline for users, stated once because it is the most common source of confusion:
+
+| What | From |
+|---|---|
+| Documents and `graphql()` | `$houdini-vue` (generated) |
+| Generated types (`Info$result`, `SpriteInfo$key`, …) | `$houdini-vue` |
+| Composables, `createHoudini`, `isPending` | `@houdini-vue/vue` |
+| Artifact/runtime types (`Artifact`, `QueryResult`, `CachePolicy`) | `@houdini-vue/runtime` |
+| Router adapter | `@houdini-vue/router` |
+
+### 8.1 The app plugin
+
+```ts
+import type { App, EffectScope, InjectionKey, ShallowRef } from 'vue'
+import type { CachePolicy, Client, ClientPlugin, SerializedCache, SubscribeFn, TransportFn } from '@houdini-vue/runtime'
+
+/** Injection key for the per-app (per-request on the server) client. */
+export const HOUDINI_KEY: InjectionKey<Client> = Symbol.for('houdini-vue') as InjectionKey<Client>
+
+export interface HoudiniOptions {
+  readonly fetch: TransportFn
+  readonly subscribe?: SubscribeFn
+  readonly cache?: Cache
+  readonly plugins?: readonly ClientPlugin[]
+  readonly cachePolicy?: CachePolicy
+  /** Type name → key fields; pass the generated `cacheKeys` (§4.7). */
+  readonly keys?: Readonly<Record<string, readonly string[]>>
+  readonly defaultKeys?: readonly string[]
+  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
+  /** Hydrated synchronously, before the app mounts. */
+  readonly hydrate?: SerializedCache
+}
+
+export interface HoudiniApp {
+  readonly client: Client
+  /** `app.use(houdini.plugin)`. */
+  readonly plugin: { install(app: App): void }
+  /** The detached scope the client was created in. */
+  readonly scope: EffectScope
+  /** Aborts in-flight work, disposes the stack LIFO, stops the scope. Idempotent. */
+  dispose(): void
+}
+
+export function createHoudini(options: HoudiniOptions): HoudiniApp
+
+export interface HoudiniVueOptions {
+  readonly client: Client
+}
+/** Installs an existing client: `app.use(HoudiniVue, { client })`. */
+export const HoudiniVue: { install(app: App, options: HoudiniVueOptions): void }
+
+declare module 'vue' {
+  interface ComponentCustomProperties {
+    readonly $houdiniVue: Client
+  }
+}
+```
+
+The PoC's client module is the whole transport + key configuration, and it takes the key map from the
+generated tree so the compiler config is never duplicated at runtime:
+
+```ts
+// apps/pokedex/src/client.ts
+import { createHoudini } from '@houdini-vue/vue'
+import { cacheKeys, defaultKeys, type SerializedCache } from '$houdini-vue'
+
+const ENDPOINT = '/graphql'
+
+async function transport({ query, variables, operationName }: TransportRequest, signal: AbortSignal) {
+  const response = await fetch(ENDPOINT, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables, operationName }),
+    signal,
+  })
+  if (!response.ok) throw new HttpError(response.status, await response.text())
+  return (await response.json()) as TransportResponse
+}
+
+export function createAppClient(hydrate?: SerializedCache) {
+  return createHoudini({
+    fetch: transport,
+    keys: cacheKeys,          // { SpeciesMove: ['name'], … } — generated from @key + config.types
+    defaultKeys,
+    hydrate,
+  })
+}
+```
+
+`createHoudini` is the canonical construction path and does four things, in order (D6,
+`[vue-reactivity-ssr.md D.2]`):
+
+```ts
+export function createHoudini(options: HoudiniOptions): HoudiniApp {
+  const scope = effectScope(true)                       // (1) detached, like createPinia()
+  const client = scope.run(() => createClient(options))! // (2) cache + network live in the scope
+  if (options.hydrate) client.hydrate(options.hydrate)  // (3) synchronous, before mount
+  const plugin = {
+    install(app: App) {
+      app.provide(HOUDINI_KEY, client)
+      app.config.globalProperties.$houdiniVue = client
+      app.onUnmount(() => app.dispose())                // (4) app-scoped teardown
+    },
+  }
+  return { client, plugin, scope, dispose: () => client.dispose() }
+}
+```
+
+Why each piece is not optional:
+
+* **Detached `effectScope`.** A non-detached scope links itself into the active parent, so a per-request
+  store created during SSR would append to a module-level scope and every request would retain the previous
+  request's effects `[vue-reactivity-ssr.md D.1.5, D.4 pitfall 7]`.
+* **`scope.run(() => createClient(...))`.** Any `computed`/`watch` the runtime creates is owned by the scope
+  and dies with `dispose()`; Pinia uses the identical shape `[vue-reactivity-ssr.md D.2]`.
+* **`app.provide` on a symbol.** The client is reachable only through injection, never through a module
+  binding, so the SSR cross-request-pollution failure mode cannot occur
+  `[vue-reactivity-ssr.md D.1.1, D.1.3]`.
+* **`app.onUnmount`.** Vue runs plugin cleanups on `app.unmount()`; this is the app-scoped analogue of
+  Pinia's `disposePinia` `[vue-reactivity-ssr.md A.2]`.
+* **`markRaw`.** `createClient` returns a `markRaw`-ed object, so `reactive({ houdini })` is a no-op instead
+  of silently deep-proxying the cache `[vue-reactivity-ssr.md D.2]`.
+
+**Per-request scope on the server.** `createHoudini()` is called once per request inside the app factory and
+never at module scope. In a plain Vite SSR entry:
+
+```ts
+// server.ts
+export async function render(url: string): Promise<{ html: string; payload: SerializedCache }> {
+  const houdini = createHoudini({ fetch: transport, hydrate: undefined })
+  const app = createSSRApp(App)
+  app.use(houdini.plugin)
+  const ctx: SSRContext = {}
+  const html = await renderToString(app, ctx)
+  const payload = toRaw(houdini.client).serialize()   // after render, before dispose
+  houdini.dispose()
+  return { html, payload }
+}
+```
+
+```ts
+// client.ts
+const hudiniData = JSON.parse(document.getElementById('__HOUDINI_VUE__')!.textContent!)
+const houdini = createHoudini({ fetch: transport, hydrate: hudiniData })
+createApp(App).use(houdini.plugin).mount('#app')
+```
+
+`toRaw` before serializing is a guard, not a fix-up: the cache is never reactive, so it is a no-op today and
+a bug-catcher tomorrow `[vue-reactivity-ssr.md D.3 rule 2]`. `dispose()` is explicit because SSR never stops
+component scopes, so `onScopeDispose` is not a teardown mechanism on the server
+`[vue-reactivity-ssr.md A.2, D.4 pitfall 5]`.
+
+### 8.2 The reactivity contract
+
+| Event | Re-render? | Mechanism |
+|---|---|---|
+| A write changes a field the component's fragment/query selection reads | yes | cache key becomes dirty → snapshot rebuilt → new identity → `shallowRef.value` written → its dep triggers |
+| A write changes a different record, or a field the selection does not read | no | dirty set is field-scoped (§6.12 rules 1–2); the key's listener is never called |
+| A write produces a snapshot `Object.is`-equal to the previous one | no | registry skips the callback (rule 9); even if it fired, `computed`'s identity gate would block propagation `[vue-reactivity-ssr.md A.0]` |
+| A sibling component's mutation appends a page to a list | only list consumers | new array identity for the connection, element identities reused `[vue-reactivity-ssr.md E.3]` |
+| `fetching`/`errors`/`stale` change on a query | yes, that component only | the query store's `shallowRef` result is replaced |
+| A component reads the raw cache object directly and mutates it | n/a | snapshots are frozen; the write throws in dev |
+| A cache write followed by reading a `shallowRef` in the same tick | no (stale read) | notifications are coalesced into one microtask; call `client.flushNow()` first `[vue-reactivity-ssr.md F risk 3]` |
+| A `watch` on a query `data` ref | fires when the whole result object is replaced | the ref is `shallowRef`, so `watch(data, cb)` fires on replacement, not on deep change |
+| Any change to an unrelated fragment on the same record | no | fragment granularity: `SpriteInfo` and `SpeciesPreview` on `Species:1` are separate keys (§6.12 worked case) |
+
+Granularity is therefore: **per fragment subscription**, with field-level precision available for free in
+components that add `computed` selectors over a snapshot. There are no per-field `customRef`s, because
+`customRef` cannot observe the loss of its last subscriber and every variant of it needs an external
+refcount `[vue-reactivity-ssr.md A.4, F risk 9]`.
+
+### 8.3 `useQuery`
+
+```ts
+export interface QueryHandle<TData> {
+  readonly data: ShallowRef<TData | null>
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
+  readonly fetching: ComputedRef<boolean>
+  readonly partial: ComputedRef<boolean>
+  readonly stale: ComputedRef<boolean>
+  readonly source: ComputedRef<DataSource | null>
+  readonly variables: ShallowRef<Variables | null>
+  /** Pagination surface (present when the artifact has a `refetch` spec). */
+  readonly pageInfo: ComputedRef<PageInfo | null>
+  readonly hasNextPage: ComputedRef<boolean>
+  readonly hasPreviousPage: ComputedRef<boolean>
+  readonly loadingNextPage: ComputedRef<boolean>
+  readonly loadingPreviousPage: ComputedRef<boolean>
+  loadNextPage(): Promise<void>
+  loadPreviousPage(): Promise<void>
+  /** Re-send with `NetworkOnly` and replace the data. */
+  refetch(): Promise<void>
+  /** Imperative access to the underlying store (advanced). */
+  readonly store: DocumentStore<TData>
+}
+
+export interface UseQueryOptions {
+  readonly policy?: CachePolicy
+  /** `false` pauses the query without unsubscribing (the data stays). */
+  readonly enabled?: MaybeRefOrGetter<boolean>
+  /** Default `true`; `false` defers the first request to `refetch()`. */
+  readonly fetchOnMount?: boolean
+  /** Keep the previous data visible while a variable change is in flight. Default `true`. */
+  readonly keepPreviousData?: boolean
+}
+
+export function useQuery<A extends Artifact<'query', unknown, unknown>>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseQueryOptions,
+): QueryHandle<ArtifactData<A>>
+```
+
+* `variables` accepts a ref or getter; a change re-runs the request through a `watch` on the resolved value
+  with `flush: 'pre'`. `keepPreviousData` is why the PoC shows shimmers over the old species rather than
+  blanking the panel.
+* The underlying store is shared per `(artifact.hash, variables)`: two components calling `useQuery(Info, () => ({ id: 1 }))`
+  get one store, one cache subscription and one network request. This is the Vue equivalent of React's
+  observer registry, which exists there for a different reason (mount/suspend/replay) but is needed here for
+  dedupe and teardown `[houdini-architecture.md H item 2]`.
+* Pagination is part of this handle and nothing else: `pageInfo`, `hasNextPage`, `hasPreviousPage`,
+  `loadingNextPage`, `loadingPreviousPage`, `loadNextPage()` and `loadPreviousPage()` are the complete
+  pagination surface. The page controls belong to the query that owns the connection; a second entry point
+  would duplicate the store, the variable watching and the pending flags. `loadNextPage` runs a page request
+  through a second store with `cacheParams: { disableSubscriptions: true, applyUpdates }` and local pending
+  flags, so a page fetch does not flip `fetching`
+  `[houdini-architecture.md E.2]`.
+* `pageInfo` is `computed` over `extractPageInfo(data, refetch.path)` so it survives an appended page without
+  a separate state slot `[houdini-architecture.md E.3]`.
+
+PoC page usage:
+
+```vue
+<script setup lang="ts">
+import { computed } from 'vue'
+import { isPending, useQuery } from '@houdini-vue/vue'
+import { Info } from '$houdini-vue'
+
+const props = defineProps<{ id: number }>()
+
+const {
+  data, fetching, pageInfo, hasPreviousPage, hasNextPage, loadingNextPage, loadingPreviousPage,
+  loadNextPage, loadPreviousPage,
+} = useQuery(Info, () => ({ id: props.id }))
+
+const species = computed(() => data.value?.species ?? null)
+/** Shimmer while the whole subtree is a loading frame, or while a leaf is a placeholder. */
+const loading = computed(() => !species.value || isPending(species.value))
+const pokedexNumber = computed(() => {
+  const s = species.value
+  return !s || isPending(s.pokedexNumber) ? '-' : s.pokedexNumber
+})
+</script>
+
+<template>
+  <Panel side="left">
+    <Shimmer v-if="loading" width="90%" height="90%" />
+    <Sprite v-else :species="species" />
+    <button id="favorite" :disabled="fetching">★</button>
+  </Panel>
+  <Panel side="right">
+    <UpButton :disabled="!hasPreviousPage || loadingPreviousPage" @click="loadPreviousPage()" />
+    <DownButton :disabled="!hasNextPage || loadingNextPage" @click="loadNextPage()" />
+    <span>{{ pokedexNumber }}</span>
+  </Panel>
+</template>
+```
+
+### 8.4 `useFragment`
+
+```ts
+export interface FragmentHandle<TData> {
+  readonly data: ComputedRef<TData | null>
+  /** The parent's frame for this fragment is a placeholder. */
+  readonly pending: ComputedRef<boolean>
+}
+
+export function useFragment<A extends Artifact<'fragment', unknown, unknown, unknown>>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+): FragmentHandle<ArtifactData<A>>
+```
+
+Semantics (D3, `[houdini-architecture.md C]`):
+
+* `reference` is the parent's masked object (or a `null` when the parent's frame is absent). The composable
+  reads `` reference[` $fragments`][<Name>] `` to get `{ parent, variables }`; if the entry is missing it
+  returns `{ data: computed(() => null), pending: computed(() => false) }` and warns once in dev
+  (`MissingFragmentSpreadError`, HV4002). The warning exists because a parent that forgot the spread is a
+  compile error in the types but not in JavaScript.
+* The first value is a **synchronous** `cache.read({ selection, parent, variables, mask: true })` during
+  setup, so SSR and hydration need no second pass `[vue-reactivity-ssr.md E.4]`.
+* It then subscribes at fragment granularity by keying the cache subscription on the parent record and the
+  *fragment's* hash, not the query's. This is the whole point: `Species:1::<SpriteInfo hash>` and
+  `Species:1::<SpeciesPreview hash>` are independent.
+* `reference` is watched; when it changes (a different species, or the parent's variables changed) the store
+  is re-read and the subscription is re-registered. This is strictly easier than React's rules-of-hooks
+  workaround, and it is what the Svelte version needed `$derived` for
+  `[houdini-architecture.md H item 3; pokedex-example-spec.md H.3]`.
+* `pending` is `true` when the marker object carries `loading: true` (the parent's frame is a placeholder) or
+  when the read produces a `loading` frame. The type system already prevents passing a `LoadingType` marker as
+  a `$key`; `pending` covers the frame case where the read has not happened yet.
+
+```vue
+<!-- src/components/Sprite.vue -->
+<script setup lang="ts">
+import { useFragment } from '@houdini-vue/vue'
+import { SpriteInfo } from '$houdini-vue'
+import type { SpriteInfo$key } from '$houdini-vue'
+
+// The prop is the generated concrete key alias: no conditional types in defineProps, or
+// @vue/compiler-sfc fails with "Unresolvable type" (vue-graphql-prior-art.md D2).
+const props = defineProps<{ species: SpriteInfo$key | null }>()
+
+const { data, pending } = useFragment(() => props.species, SpriteInfo)
+</script>
+
+<template>
+  <Shimmer v-if="!data || pending" width="90%" height="90%" />
+  <img v-else class="h-full" :src="data.sprites.front" :alt="`${data.name} sprite`" />
+</template>
+```
+
+The parent mounts it only when the frame is not a placeholder, which is the price of a required brand and
+exactly the shimmer behaviour the PoC needs:
+
+```vue
+<template>
+  <Sprite v-if="!loading && species" :species="species" />
+  <Shimmer v-else />
+</template>
+```
+
+### 8.5 `useMutation`
+
+```ts
+export type DeepPartial<T> = T extends readonly (infer U)[]
+  ? readonly DeepPartial<U>[]
+  : T extends object
+    ? { readonly [K in keyof T]?: DeepPartial<T[K]> }
+    : T
+
+export interface MutateOptions<TData, TInput> {
+  readonly variables: TInput
+  /** Written as an optimistic layer before the request; rolled back on error. */
+  readonly optimistic?: DeepPartial<TData>
+  /** Reject instead of resolving with `null` data when the response carries errors. Default `true`. */
+  readonly throwOnError?: boolean
+}
+
+export interface MutationHandle<TData, TInput> {
+  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>
+  readonly pending: ComputedRef<boolean>
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
+}
+
+export function useMutation<A extends Artifact<'mutation', unknown, unknown>>(
+  artifact: A,
+): MutationHandle<ArtifactData<A>, ArtifactInput<A>>
+```
+
+`mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
+(`{ mutate, pending, errors }`) is chosen over React's tuple because Vue has no destructuring-with-rename
+idiom and because `errors` is needed alongside `pending` for the error view (§12). The list effect requires no
+user code: `...FavoriteSpecies_toggle` in the payload produces `artifact.operations`, and the mutation plugin
+applies the toggle to the `FavoriteSpecies` list inside the request's layer, so the favourites bar updates
+live with no refetch and rolls back on error (REQ-2.6, PoC behaviour 5).
+
+```vue
+<script setup lang="ts">
+import { useMutation } from '@houdini-vue/vue'
+import { ToggleFavorite } from '$houdini-vue'
+
+const { mutate, pending, errors } = useMutation(ToggleFavorite)
+
+async function toggle(id: number) {
+  await mutate({
+    variables: { id },
+    // The star flips before the network answers; a failure rolls the layer back.
+    optimistic: { toggleFavorite: { species: { id, favorite: true } } },
+  })
+}
+</script>
+
+<template>
+  <button id="favorite" :disabled="pending" @click="toggle(species.id)">★</button>
+</template>
+```
+
+### 8.6 `useSubscription`
+
+```ts
+export interface SubscriptionHandle<TData> {
+  readonly data: ShallowRef<TData | null>
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
+  readonly connected: ShallowRef<boolean>
+  close(): void
+}
+
+export function useSubscription<A extends Artifact<'subscription', unknown, unknown>>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+): SubscriptionHandle<ArtifactData<A>>
+```
+
+Requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
+warning (HV3004). Each payload is written into the cache through the subscription's own selection, so any
+mounted fragment or query that reads the same records updates without the subscription knowing about them
+`[houdini-architecture.md D]`. Teardown closes the transport on scope dispose. The PoC does not use
+subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
+`[pokedex-example-spec.md B]`), so this is specified but exercised only by unit tests.
+
+```ts
+const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id: props.id }))
+```
+
+### 8.7 `isPending`
+
+```ts
+/** True when the value is a `Pending` placeholder, or a loading frame that contains one. */
+export function isPending<T>(value: T): value is Exclude<T, LoadingType>
+```
+
+Three properties, each tested:
+
+1. **Frame-aware recursion.** It returns true when the value is a `Pending`, when it is an array containing a
+   `Pending` at any depth, and when it is a loading-frame object that contains one. Frames are marked
+   internally (a non-enumerable `LOADING_FRAME` symbol on the object a loading read returns for a composite
+   with `loading.kind === 'continue'`), so the walk follows exactly the containers a frame produced. The
+   observable consequence, stated explicitly because it is the point of `continue`: **`isPending(species)` is
+   false once the composite resolves, even if a nested leaf is still pending, and `isPending(species.moves)`
+   is the check for that nested field.** `@loading(count: n)` makes `isPending(edges)` true for a list of `n`
+   placeholders (D3, `[pokedex-example-spec.md H.7]`; §7.1 "Consequence of `continue`").
+2. **Narrowing.** The predicate is `value is Exclude<T, LoadingType>`, so `isPending(s.pokedexNumber)` narrows
+   `number | LoadingType` to `number` and the `else` branch is usable without a cast. It cannot narrow a
+   *frame container*; for those, check the leaf you are about to render.
+3. **Total.** It never throws: `null`, `undefined`, a symbol, a function and a cyclic object are all handled
+   (cycles are cut with a `WeakSet`). Houdini's version is total for the same reason
+   `[houdini-architecture.md C]`.
+
+`Pending` is a class with a private constructor, so the only value of type `LoadingType` in existence is the
+exported `PendingValue` singleton:
+
+```ts
+export declare class Pending {
+  private constructor()
+  private readonly __brand: unique symbol
+}
+export const PendingValue: Pending
+export type LoadingType = Pending
+```
+
+Usage with `@loading(count: 3)` on the evolution chain, where the component renders one placeholder per
+missing form:
+
+```vue
+<script setup lang="ts">
+import { isPending } from '@houdini-vue/vue'
+import type { Info$result } from '$houdini-vue'
+
+const props = defineProps<{ chain: NonNullable<Info$result['species']>['evolution_chain'] }>()
+</script>
+
+<template>
+  <template v-for="(form, i) in props.chain" :key="i">
+    <SpeciesPreviewPlaceholder v-if="isPending(form)" />
+    <SpeciesPreview v-else :species="form" :number="i + 1" />
+  </template>
+</template>
+```
+
+A class instance (rather than a bare `Symbol`) is chosen deliberately: it makes `LoadingType` a *non-object*
+type for brand purposes while remaining a real runtime value that can be stored in the cache, put inside
+arrays, compared by identity and printed by Vue as an empty string rather than crashing
+(D3, `[houdini-architecture.md OPEN QUESTIONS #5]`). `Object.freeze(PendingValue)` prevents accidental
+mutation.
+
+### 8.8 `useHoudini`
+
+```ts
+export function useHoudini(): Client
+```
+
+```ts
+export function useHoudini(): Client {
+  if (!hasInjectionContext()) throw new Error('useHoudini() must be called inside setup() or a plugin install')
+  const client = inject(HOUDINI_KEY)
+  if (!client) throw new Error('no houdini-vue client found; call app.use(createHoudini({ … }).plugin)')
+  return client
+}
+```
+
+Both failures are loud because both are silent misconfigurations otherwise: a composable called outside a
+setup context has no component scope to dispose it, and a missing provider means every hook would create its
+own client `[vue-reactivity-ssr.md D.2]`. `hasInjectionContext()` (not `getCurrentInstance()`) is the check,
+because a plugin's `install` and a route loader also have a valid injection context.
+
+Realistic use: an imperative cache edit from a component, with no query involved.
+
+```vue
+<script setup lang="ts">
+import { useHoudini } from '@houdini-vue/vue'
+
+const client = useHoudini()
+
+async function markAllRead(ids: number[]) {
+  // Imperative cache mutation (REQ-2.6): layer-scoped, so an error rolls it back.
+  const layer = client.cache.createLayer(true)
+  try {
+    for (const id of ids) client.cache.list('FavoriteSpecies').remove(`Species:${id}`, { layer })
+    await client.flushNow()
+  } catch (error) {
+    client.cache.clearLayer(layer, { resolve: false })
+    throw error
+  }
+  client.cache.clearLayer(layer, { resolve: true })
+}
+</script>
+```
+
+### 8.9 The masked types users see
+
+```ts
+// $houdini-vue
+export type Info$result = { … }            // masked: the parent's own fields + ` $fragments`
+export type Info$unmasked = { … }          // same selection with masking off; for tests and devtools
+export type SpriteInfo$key = { … }         // the required brand a parent must carry
+export type SpriteInfo$data = { … }        // what the declaring component may read
+export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo$key>
+```
+
+| User-visible type | Meaning | Where it is used |
+|---|---|---|
+| `Info$result` | what a query component may read: its own fields, plus a marker per spread | `useQuery` data, `data` in templates |
+| `Info$unmasked` | the flat selection with fragment fields inlined | tests, devtools, cache assertions; never in component code |
+| `SpriteInfo$key` | proof that a parent spread `SpriteInfo`; assignable from the parent's masked object, not assignable from `LoadingType` or from a hand-written `{}` | the fragment component's `defineProps` |
+| `SpriteInfo$data` | the fragment's own fields, with `LoadingType | T` per field | inside the fragment component |
+| `SpriteInfo` | the artifact value (and its phantom carriers) | the second argument of `useFragment` |
+| `LoadingType` | the placeholder type | only in `isPending` signatures and generated unions |
+
+Two guarantees, both from the fragments research: the brand is **required** (gql.tada's design) rather than
+codegen's all-optional `{ ' $fragmentRefs'?: … }`, which `{}` satisfies and which therefore lets a caller pass
+raw query data and unmask it `[fragments-first-class.md E.2]`; and the key is a **concrete alias** per
+fragment, because `@vue/compiler-sfc` resolves prop types through a fixed node set and rejects conditional
+types in `defineProps` with `Unresolvable type` `[vue-graphql-prior-art.md D2]`.
+
+### 8.10 Teardown contract
+
+| Situation | What happens |
+|---|---|
+| A composable is called inside `setup()` | `onScopeDispose(unsubscribe)`; the component instance's own detached scope is stopped on unmount, which runs the callback deterministically `[vue-reactivity-ssr.md A.2]` |
+| A composable is called outside any scope (a plain function, a test, a route loader) | `getCurrentScope()` is `null`, so the subscription is registered with `client.retain(disposable)` and disposed with the client; a DEV warning names the call site |
+| Multiple composables share one query store | The store's subscriber set is refcounted; the last unsubscribe runs `DocumentStore.cleanup()`, which aborts in-flight requests and removes the cache subscription `[houdini-architecture.md E.1]` |
+| The app unmounts | `app.onUnmount(() => dispose())`: in-flight requests abort, stores clean up, the disposal stack runs LIFO, the detached scope stops `[vue-reactivity-ssr.md A.2]` |
+| A page request is in flight when the component unmounts | The page store is owned by the query handle, so it is disposed with it; the in-flight page request aborts and its result is dropped |
+| SSR | Nothing is torn down by Vue (no `scope.stop()` exists in the server renderer); the request's `dispose()` is explicit `[vue-reactivity-ssr.md A.2]` |
+| A leak test mounts and unmounts N components | `cache.subscriptions.size` returns to its baseline; this is an asserted invariant, not a hope `[vue-reactivity-ssr.md F risk 9]` |
+
+### 8.11 SSR contract
+
+| Phase | Server | Client |
+|---|---|---|
+| Container | `createHoudini()` once per request, inside the app factory; never a module-level client (D6, `[vue-reactivity-ssr.md D.1.1]`) | `createHoudini()` once per page load |
+| Data | Route loaders / `serverPrefetch` fill the cache through the same `Client` API | `client.hydrate(payloadFromHtml)` **synchronously before `app.mount()`** `[vue-reactivity-ssr.md D.3 rule 3]` |
+| First render | Loader writes → `cache.read` in `setup` returns data; no `watch`, so SSR's "default-flush watches are no-ops" rule never applies `[vue-reactivity-ssr.md A.6, E.4]` | The same `setup` code path reads the hydrated cache, so the first client render produces the same values |
+| Notifications | Microtasks do not run during a synchronous render; the SSR path reads directly `[vue-reactivity-ssr.md B.3 failure 4]` | Normal coalesced notifications resume after mount |
+| Payload | After render: `toRaw(client).serialize()` into the SSR context, emitted as `<script type="application/json" id="__HOUDINI_VUE__">` | Parsed before `createHoudini({ hydrate })` |
+| Freshness | `fetchedAt` is preserved so hydrated records are not immediately stale `[vue-reactivity-ssr.md D.3 rule 5]` | A hydrated read does not refetch on the first tick |
+| Teardown | Explicit `client.dispose()` after `renderToString` | `app.onUnmount` |
+| Forbidden | module-level `ref`/`reactive` holding cache records; a shared `App` across concurrent renders; a per-request store attached to a module-level scope `[vue-reactivity-ssr.md D.4 pitfalls 1–7]` | |
+
+---
+
+## 9. Type generation
+
+Types are derived from two inputs: the schema (scalars, enums, inputs, possible types) and each document's
+flattened selection. Both are written *into the artifact module itself* (D2), so a document has exactly one
+file and the checker never has to correlate two generated outputs
+`[houdini-architecture.md G; fragments-first-class.md E.6]`.
+
+### 9.1 Schema-derived types
+
+`.houdini-vue/graphql/enums.ts` and `graphql/inputs.ts` are generated once per build, not per document:
+
+```ts
+// graphql/enums.ts
+export type Type$options =
+  | 'Grass' | 'Poison' | 'Fire' | 'Flying' | 'Water' | 'Bug' | 'Normal' | 'Electric'
+  | 'Ground' | 'Fairy' | 'Fighting' | 'Psychic' | 'Rock' | 'Steel' | 'Ice' | 'Ghost' | 'Dragon'
+
+// graphql/inputs.ts
+export interface SpeciesFilter {
+  readonly name?: string | null
+  readonly types?: readonly Type$options[] | null
+}
+```
+
+| GraphQL | TypeScript | Note |
+|---|---|---|
+| `String` | `string` | |
+| `ID` | `string` (output) / `string | number` (input) | Houdini's split `[houdini-architecture.md G]` |
+| `Int`, `Float` | `number` | |
+| `Boolean` | `boolean` | |
+| custom scalar | `config.scalars[name].type`, else `unknown` | `module` emits an `import type`; `unmarshal` is runtime-only and never appears in a type |
+| enum | `<Name>$options` union of literals | imported from `graphql/enums.ts` |
+| input object | generated interface, `readonly` fields, `?` for nullable | imported from `graphql/inputs.ts` |
+| object / interface / union | a selection-derived object type (§9.2) | |
+| `possibleTypes` | a generated `Record<string, readonly string[]>` in the manifest and in `SchemaIndex` | needed for abstract unions and for `@list` element typing `[vue-graphql-prior-art.md D8]` |
+
+Nullability and arrays come from a compact type-modifier string in which `!` means non-null and `]` closes a
+list, the same encoding Houdini uses `[houdini-architecture.md G]`: `Int!` → `number`; `[Species!]!` →
+`readonly Species[]`; `[Species!]` → `readonly (Species)[] | null`. Lists are `readonly` arrays because
+snapshots are frozen.
+
+No `any` is ever emitted: an unknown scalar is `unknown`, and an unresolvable type is a build error
+(HV1007) rather than a fallback.
+
+### 9.2 Document-derived types
+
+For a document, the compiler flattens its selection twice, exactly as Houdini does
+`[houdini-architecture.md B.2]`: once with the project's masking setting for `$result`/`$data`, once with
+masking disabled for `$unmasked`.
+
+| Emitted type | Source selection | Contents |
+|---|---|---|
+| `<Name>$result` | masked flatten | the document's own visible fields; each spread becomes `$fragments: { <Frag>: {} }` and contributes no fields |
+| `<Name>$unmasked` | unmasked flatten | the same selection with every spread inlined and `__typename` present with a literal type |
+| `<Name>$data` | masked flatten (fragments) | the fragment's own fields; used as the fragment's reader view |
+| `<Name>$input` | the document's variable definitions | `never` for a fragment with no variables; `null \| undefined` for an operation with no variables |
+| `<Name>$optimistic` | masked flatten, all leaves optional, recursive | mutations only |
+| `<Name>$key` | the fragment's name | the required brand (§8.9) |
+| `<Name>$artifact` | `typeof artifact` | literal `name`/`hash` for runtime matching |
+| `<Name>` | the handle | `Artifact<K, <Name>$data, <Name>$input, <Name>$key>` |
+
+Rules:
+
+* `__typename` is emitted with a **literal** type when the concrete type is known (`"Species"`) and
+  `string` for an abstract selection.
+* Inline fragments on an abstract type produce a **total** discriminated union with `__typename` as the
+  discriminant and an explicit `"%other"` fallback branch, so an exhaustive `switch` is possible without a
+  default and a new schema type cannot silently break a component. Every mainstream Vue client gets this
+  wrong or requires a hand-maintained `possibleTypes` map `[vue-graphql-prior-art.md C5, D8]`.
+* A field carrying `@include`/`@skip` is optional (`?`); a field whose schema type is nullable is `| null`;
+  a field under `@loading` is `LoadingType` in the loading variant (§7.1).
+* Variables with a default are **optional** in `$input` (the artifact carries the default and `marshalInputs`
+  applies it), which is a deliberate departure from Houdini's "required unless nullable" rule — see §14.
+* Mutations additionally get `$optimistic` (recursively optional) used by `MutateOptions.optimistic`.
+
+### 9.3 How `graphql()` and `.gql` imports are typed
+
+| Surface | Runtime resolution | Type resolution |
+|---|---|---|
+| `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$houdini-vue` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
+| `import Info from './Info.gql'` | the transform rewrites the specifier to `$houdini-vue/artifacts/Info` | the per-basename `declare module '*/Info.gql'` in `.houdini-vue/ambient.d.ts`; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
+| `import { Info } from '$houdini-vue'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
+| `<gql>` SFC block | the transform appends an artifact import under the document's name and serves the block request from its own `load` (§10.3) | **not typed by the block itself**: the component must also import the document name from `$houdini-vue` for typed access, and the transform reuses that import instead of appending a duplicate (§10.3). `vue-tsc` and `vize check` both ignore the block content. When the name is never imported in the project the compiler emits the warning HV1018 (§4.5) so the gap is visible; the limitation is restated in §14 row 31 and §14.3 |
+
+A `graphql()` string that is not in `DocumentMap` resolves to the `never` overload, so passing it to a hook
+is a compile error; there is no `any` escape.
+
+### 9.4 Generated `tsconfig.json` and how the checkers see it
+
+The generated `.houdini-vue/tsconfig.json` is specified verbatim in §2.4. Its job is to make
+`vue-tsc --noEmit` and `vize check` see the generated tree without any user configuration:
+
+* `paths` provides `$houdini-vue` for both the barrel and the artifact subpaths. `rootDirs` is reserved for a
+  future `$types` mechanism and is inert today.
+* `include` lists `ambient.d.ts`, `index.ts`, `runtime/index.ts`, `artifacts/**/*.ts`, `graphql/**/*.ts` and
+  the app's sources, because generated declarations are only visible to `tsc` when reachable from `include`
+  or imported `[extraction-and-vite.md D.2]`.
+* `skipLibCheck: true` keeps the check proportional to app code, not to 159 generated documents.
+* `vue-tsc` resolves `.vue` imports itself, so no `declare module '*.vue'` shim is emitted; a wildcard shim
+  would make `.vue` imports `any` under plain `tsc` and mask real errors `[extraction-and-vite.md E.2]`.
+* `vize check` follows the same `paths`/`baseUrl` resolution: Canon's import rewriter deliberately keeps
+  generated GraphQL modules on their real path instead of mirroring them into a virtual namespace, and there
+  is a dedicated regression test for a `.vue` file importing generated GraphQL schema types through a `~`
+  alias `[vize.md F.3]`. Our generated types therefore survive `vize check` with no special configuration.
+* A single-document-per-artifact layout (rather than codegen's one big `graphql.ts`) keeps HMR scoped to the
+  changed document and lets a bundler drop documents a route never imports
+  `[fragments-first-class.md E.6]`.
+
+---
+
+## 10. Vite plugin, CLI and Vize
+
+### 10.1 One factory, two plugins
+
+```ts
+export interface HoudiniVuePluginOptions {
+  /** Overrides for the config file (mainly for tests and for the second PoC config). */
+  readonly config?: HoudiniVueConfig
+  /** Path to the config file. Default `<root>/houdini-vue.config.ts`. */
+  readonly configFile?: string
+  /** Force the SFC analyzer. Default: Vize when installed and `vize()` is in the plugin list, else @vue/compiler-sfc. */
+  readonly sfc?: 'auto' | 'vize' | 'vue-compiler'
+  /** Skip codegen entirely (CI already ran the CLI). */
+  readonly skipCodegen?: boolean
+}
+
+export function houdiniVue(options?: HoudiniVuePluginOptions): Plugin[]
+```
+
+`houdiniVue()` returns exactly two plugins, following Houdini's split between a `pre` tag rewriter and a
+codegen/HMR plugin `[extraction-and-vite.md B.0, C.1]`:
+
+| # | Name | Order | Responsibility |
+|---|---|---|---|
+| 1 | `vite:houdini-vue:transform` | `enforce: 'pre'` | rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; `this.addWatchFile` each artifact; append `<gql>` block imports to Vize's compiled module; serve `?vue&type=gql` requests |
+| 2 | `vite:houdini-vue` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId`/`load` (virtual modules) |
+
+`enforce: 'pre'` beats `@vitejs/plugin-vue` only because plugin-vue sets no `enforce` at all; within the
+`pre` group, array order decides, so the documented usage is `plugins: [houdiniVue(), vize()]` or
+`plugins: [houdiniVue(), vue()]` `[extraction-and-vite.md A.5]`. `configResolved` detects the reverse order
+(our plugin after the Vue compiler) and warns; a user who hits it can also call `houdiniVue()` first and
+ignore the rest of their plugin array order.
+
+### 10.2 Hook-by-hook behaviour
+
+| Hook | Behaviour |
+|---|---|
+| `config(userConfig)` | inject `resolve.alias` for `$houdini-vue` and `$houdini-vue/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; add `server.watch.ignored: ['**/.houdini-vue/**', '**/*.houdini_tmp']`; write `.houdini-vue/tsconfig.json` if absent or stale |
+| `configResolved(config)` | resolve the project root, load `houdini-vue.config.ts`, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
+| `configureServer(server)` | run the full pipeline once (dev), then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
+| `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `HOUDINI_VUE_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |
+| `transform(code, id)` | the six-step algorithm's step 5; returns `{ code, map }` or `null` when the file has no document |
+| `resolveId(id)` | `?vue&type=gql&index=n` → `\0houdini-vue:block:<abs>.vue&index=n`; other ids → `null` |
+| `load(id)` | for `\0houdini-vue:block:*`, return `export { default } from '$houdini-vue/artifacts/<Name>'`; for the virtual manifest id (`virtual:houdini-vue/manifest`), return the inlined `manifest.json` (dev only; never needed on disk) |
+| `hotUpdate(options)` | §4.8, in full: ownership test, `[]` for generated paths, debounce + lock, delete handling, transitive regeneration, module invalidation, `ws` update plus the `houdini-vue:artifact-update` custom event, own-write guard |
+| `handleHotUpdate` | not implemented; `hotUpdate` supersedes it and is the only hook that sees `create`/`delete` `[extraction-and-vite.md B.7]` |
+| `buildEnd` | nothing; artifacts are already on disk before the bundle is written, which is why `buildStart` (not `buildEnd`) runs codegen |
+
+`this.emitFile` is never used for artifacts: it is a warned no-op in the dev server, and `tsc` cannot see
+virtual modules, so artifacts must be real files on disk `[extraction-and-vite.md C.3, F risk 8]`.
+
+### 10.3 The Vize composition protocol
+
+Verified in the Vize research with a working probe, in dev and in build `[vize.md E.2b, F.1]`. Vize offers
+**no compiler seam**: it parses custom blocks, hands them back in `customBlocks`, and discards them — a
+`<gql>` block produces no `?vue&type=gql` request and the string is absent from the bundle, with no warning
+`[vize.md E.1, F.1, G.4]`. The integration is therefore one-directional: **we consume Vize, Vize consumes
+nothing from us** `[vize.md F.4]`.
+
+Protocol, step by step:
+
+1. **Analysis.** When `@vizejs/native` is installed, `createVizeAnalyzer()` calls
+   `extractSfcCustomBlocks(source, filename)` for `<gql>` blocks and `parseSfc` for script offsets. The NAPI
+   result is `[{ blockType, content, src?, attrs, index }]`, which is exactly the compiler's input
+   `[vize.md C.2, F.1.2]`. Do not use the NAPI `parseSfc` for custom blocks: it returns `{type, content}` with
+   no `src` and no `attrs` and is typed `any` `[vize.md C.2]`. Do not rely on the `include_custom_blocks`
+   flag: the published binary returns blocks whether the option is set, unset or `false` `[vize.md C.2]`.
+2. **Typed access and the HV1018 warning.** A `<gql>` block compiles and runs, but the component gains a typed
+   handle only through an explicit `import { <Name> } from '$houdini-vue'`; the transform reuses such an
+   import instead of appending a duplicate, and the compiler emits the warning HV1018 (§4.5) when no file in
+   the project imports the name. A warning, not an error: the document is valid and the runtime is correct;
+   only the authoring convenience is missing, and a hard error would make `<gql>` unusable for
+   template-only documents.
+3. **Composition.** Our plugins are listed after `vize()` in the same `plugins` array, which is enough for
+   Vite's ordering `[vize.md E.2a]`. Our transform appends an artifact import onto the module whose id ends
+   with `.vue.ts?vue&vize` — Vize's plugin-visible virtual id for a compiled SFC
+   `[vize.md D, E.2b]` — using the verified shape:
+
+   ```ts
+   // transform(code, id)
+   if (id.endsWith('.vue.ts?vue&vize')) {
+     const file = id.slice(0, -'?vue&vize'.length).replace(/\.vue\.ts$/, '.vue')
+     const block = analyze(file).customBlocks.find((b) => b.type === 'gql')
+     if (!block) return null
+     if (alreadyImports(file, block.name)) return null       // reuse the user's import (typed path)
+     return {
+       code: `${code}\nimport ${block.name} from ${JSON.stringify(`${id.split('?')[0]}?vue&type=gql&index=${block.index}`)};\n`,
+       map: null,
+     }
+   }
+   ```
+4. **Serving the block.** Our `resolveId` claims `?vue&type=gql&index=n` and returns a `\0houdini-vue:block:`
+   id; `load` returns `export { default } from '$houdini-vue/artifacts/<Name>'`. Vize's resolver returns
+   `null` for any non-style `?vue&` query, so the request falls through to us; in build mode the fallthrough
+   is guaranteed because Vize's early `normalizedFsId` return only fires for `/@fs` ids
+   `[vize.md E.2b]`.
+5. **Feature-detect, then fail loudly.** The `?vue&vize` id shape is undocumented and carries no stability
+   promise, so it is matched by suffix and never by version `[vize.md F.1.5, G.3]`. If a `.vue` file that
+   contains a `<gql>` block is loaded as a module and our transform never appended its import, we throw
+   `VizeSeamError` (HV2004) at build time naming the file and the Vize version, instead of letting the block
+   vanish `[vize.md G.4]`. The same guard covers the case where Vize later adds first-party custom-block
+   support and the id shape changes.
+6. **Watch path.** Vize hashes script/template/style for HMR and has no notion of custom-block content, so an
+   edit confined to a `<gql>` block may not invalidate the module `[vize.md F.1.7, G.14]`. Our watcher
+   registers every `.vue` file we extracted from (`addWatchFile`) and re-runs codegen on any change, which
+   makes `<gql>` edits reliable regardless of Vize's heuristics.
+7. **Lint friction.** Under Vize's `opinionated` preset, `vue/warn-custom-block` fires on `<gql>`; the
+   documented guidance is `linter.rules: { 'vue/warn-custom-block': 'off' }` (D8, `[vize.md G.13]`).
+
+`@vizejs/composable` is **not** adopted: it is untiered and undocumented, and Vize's roadmap claims the
+async-data lane this library occupies `[vize.md F.2, G.12]`.
+
+### 10.4 Fallback: `@vue/compiler-sfc`
+
+The fallback is not a degraded mode; it is the other half of the bundler-neutrality proof (D8). When Vize is
+absent, `createVueAnalyzer()` uses `parse()` from `@vue/compiler-sfc` and the same
+`SfcAnalyzer` interface, with these differences:
+
+| Concern | Vize | `@vue/compiler-sfc` |
+|---|---|---|
+| Script offsets | `parseSfc` → block offsets | `descriptor.scriptSetup.loc.start.offset` (inner loc, absolute) `[extraction-and-vite.md A.1]` |
+| Custom blocks | `extractSfcCustomBlocks` | `descriptor.customBlocks` (same `type`/`content`/`attrs`) |
+| `<gql>` block modules | we append an artifact import named after the document to the compiled module whose id ends `.vue.ts?vue&vize`, and serve `?vue&type=gql&index=n` from our `resolveId`/`load` | plugin-vue already emits `import block0 from '<file>.vue?vue&type=gql&index=0'` (its sub-request carries an extra `&lang.gql` suffix, so the matcher must test the query parameters, not the whole string) and calls the binding only when it is a function; we claim that request in `resolveId`/`load` and return the artifact re-export, so the block is compiled either way but only the Vize path yields a usable document-named binding `[vize.md E.2b; research/verification-findings.md §3]` |
+| `pad` | n/a | never pass `pad`; it prepends padding without adjusting `loc` `[extraction-and-vite.md A.2]` |
+| `genDefaultAs` | n/a | not reachable through plugin-vue options, which is why we rewrite source text before plugin-vue runs `[extraction-and-vite.md A.3]` |
+
+The PoC ships two Vite configs (`vite.config.ts` with `vize()`, `vite.plain.config.ts` with
+`@vitejs/plugin-vue`) and CI builds both (D8, REQ-5.5).
+
+### 10.5 CLI
+
+```
+houdini-vue generate [--config <path>] [--watch] [--force] [--silent]
+houdini-vue check    [--config <path>]           # validate + report, writes nothing
+houdini-vue init     [--dry-run]                 # create config, tsconfig extends, .gitignore entry
+```
+
+| Command | Behaviour | Exit codes |
+|---|---|---|
+| `generate` | load config → load schema → `compileProject` → emit the whole tree; `--force` rewrites unchanged files too; `--watch` re-runs incrementally on changes (the same debounce/lock as the Vite plugin) | `0` success · `1` compile error diagnostics · `2` config/usage error (HV2001) · `3` schema load failure (HV2002) · `4` internal error (stack printed) |
+| `check` | the same pipeline without writing; prints diagnostics in `file:line:col  HVxxxx  message` form, sorted | `0` no errors (warnings allowed) · `1` errors · `2`/`3` as above |
+| `init` | writes `houdini-vue.config.ts`, adds the `extends` line to the app tsconfig, adds `.houdini-vue/` to `.gitignore`; idempotent; `--dry-run` prints the diff | `0` · `2` |
+
+`generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
+"artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
+drivers byte-for-byte.
+
+### 10.6 moon wiring
+
+`.moon/workspace.yml` already sets `hasher.walkStrategy: 'glob'`, which is required: with the default `vcs`
+hasher moon enumerates files via `git ls-files`, so a gitignored generated directory would be invisible to
+glob inputs `[extraction-and-vite.md E.4]`.
+
+```yaml
+# apps/pokedex/moon.yml — ADD the codegen task; the existing test / typecheck /
+# typecheck-server / lint tasks and the server+data fileGroups stay as they are.
+tasks:
+  codegen:
+    command: 'houdini-vue'
+    args: ['generate']
+    inputs:
+      - '@group(sources)'
+      - 'houdini-vue.config.ts'
+      - 'server/schema.graphql'
+      - '.houdini-vue/**/*'     # literal path: hashed even though gitignored
+    outputs:
+      - '.houdini-vue/**'       # must cover the WHOLE tree; hydration deletes non-matching files
+  typecheck:
+    # merges with the existing `deps: ['typecheck-server']`
+    deps: ['typecheck-server', '~:codegen']
+```
+
+```yaml
+# .moon/tasks/application.yml (inherited by layer: application)
+tasks:
+  typecheck:
+    command: 'vue-tsc'
+    deps: ['~:codegen']
+    inputs:
+      - '@group(sources)'
+      - '@group(configs)'
+      - '/tsconfig.base.json'
+      - '.houdini-vue/**/*'
+  build:
+    command: 'vite'
+    args: ['build']
+    # `~:typecheck` is required: the scaffold's build is not type-gated, and a real
+    # type error was observed being bundled successfully (scaffold-verification.md MAJOR 4).
+    deps: ['^:build', '~:codegen', '~:typecheck']
+    inputs: ['index.html', 'vite.config.ts', '.houdini-vue/**/*']
+    outputs: ['dist']
+    options:
+      mergeArgs: 'replace'
+```
+
+Three details that are easy to get wrong and are therefore binding
+`[extraction-and-vite.md E.4, E.5]`: `outputs` must be the whole generated tree (a narrower glob deletes
+`.houdini-vue/tsconfig.json` on a cache hit); `typecheck`/`build` must list `.houdini-vue/**/*` as an
+**input** so a codegen change invalidates them; and `deps: ['~:codegen']` is the same-project form, with no
+`optional: true`, because every application must have a `codegen` task and a missing one should fail loudly.
+`moon run` fails fast by default, so a broken document stops before `vue-tsc` runs.
+
+### 10.7 The exact dev, build and HMR sequences
+
+**Dev start.** `vite` → `config()` (aliases, tsconfig) → `configResolved()` (config load, analyzer choice) →
+`configureServer()` → full pipeline (walk, extract, validate, emit; two concurrent worker-free passes for
+documents and runtime files, mirroring Houdini's parallel `GenerateDocuments`/`GenerateRuntime`
+`[houdini-architecture.md B.1]`) → watcher wired → browser request for `/src/main.ts` → module graph loads
+`$houdini-vue` → artifact modules resolve from disk.
+
+**Editing a document in a `.vue` file.** Save → our `pre` transform re-runs on the module → tag rewritten →
+artifact import present → Vite's module invalidation for that `.vue` re-executes the component module (HMR
+accepts it because plugin-vue's descriptor comparison is computed on the **raw** source, so our rewrite is
+invisible to it and a document-only edit looks like a script change on both sides
+`[extraction-and-vite.md A.6]`). `hotUpdate` also fires: the file is ours (it contains `$houdini-vue`),
+the changed path is re-extracted, the fragment graph walk finds dependents, artifacts are rewritten, changed
+artifact modules are invalidated, and the `houdini-vue:artifact-update` custom event tells the client to drop
+cached documents. Ordering is guaranteed by the pipeline lock: no client update is pushed before generation
+completes `[extraction-and-vite.md C.5]`.
+
+**Adding a new `.gql` file.** `hotUpdate` with `type: 'create'` (the reason `hotUpdate` is used at all) →
+debounced → extracted → validated → artifact emitted → `typecheck` and `build` inputs change → module graph
+updated. Deleting it removes the document rows first, then prunes spreads that referenced it (HV1001 if a
+parent still spreads it) and deletes the orphaned artifact `[extraction-and-vite.md B.6]`.
+
+**Build.** `vite build` → `config()` → `buildStart()` → full pipeline (no watcher) → transform plugin runs per
+module → Rollup bundles real files → `dist`. CI ordering is `moon run pokedex:codegen pokedex:typecheck
+pokedex:build` or just `moon run pokedex:build` with the `deps` wiring above; `moon run pokedex:typecheck`
+alone still generates first because of `deps: ['~:codegen']`.
+
+---
+
+## 11. Router integration
+
+One thin adapter package, `@houdini-vue/router`, pinning `vue-router >= 5.0.0` and importing
+`vue-router/experimental` in exactly one file (D9, `[router-loaders-and-rstore.md A.1, A.9]`). The adapter
+uses **level 1 integration**: it wraps `defineBasicLoader`, whose only contract is "return the data". Level 2
+(reimplementing the Pinia-Colada loader) would depend on `LOADER_ENTRIES_KEY`, `STAGED_NO_VALUE`,
+`entry.commit` and `IS_USE_DATA_LOADER_KEY`, none of which are public API and all of which can change
+without a major `[router-loaders-and-rstore.md A.9]`.
+
+### 11.1 API
+
+```ts
+import { defineBasicLoader } from 'vue-router/experimental'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
+
+export interface QueryLoaderOptions<A extends Artifact<'query', unknown, unknown>> {
+  readonly client: Client
+  readonly artifact: A
+  /** Static variables, or a function of the resolved route. */
+  readonly variables?: ArtifactInput<A> | ((route: RouteLocationNormalizedLoaded) => ArtifactInput<A>)
+  readonly policy?: CachePolicy
+  /** Skip the request for routes that cannot satisfy a precondition. */
+  readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean
+}
+
+export class QueryLoaderError extends Error {
+  readonly errors: readonly GraphQLResponseError[]
+}
+
+/** A basic loader: `.data`, `.isLoading`, `.error`, `.reload()`. */
+export function queryLoader<A extends Artifact<'query', unknown, unknown>>(
+  options: QueryLoaderOptions<A>,
+): ReturnType<typeof defineBasicLoader<ArtifactData<A>>>
+
+/** Imperative prefetch with no loader involved (hover, idle, a guard). */
+export function prefetch<A extends Artifact<'query', unknown, unknown>>(
+  client: Client,
+  artifact: A,
+  variables: ArtifactInput<A>,
+  options?: { readonly policy?: CachePolicy; readonly signal?: AbortSignal },
+): Promise<QueryResult<ArtifactData<A>>>
+
+/** Re-exported so applications never import `vue-router/experimental` themselves (D9). */
+export { reroute } from 'vue-router/experimental'
+```
+
+Usage in a route component:
+
+```ts
+// src/routes/[[id]]/+page.ts
+import { queryLoader } from '@houdini-vue/router'
+import { Info } from '$houdini-vue'
+import { client } from '../client'
+
+export const useInfo = queryLoader({
+  client,
+  artifact: Info,
+  variables: (route) => ({ id: Number(route.params.id ?? 1) }),
+})
+```
+
+```vue
+<script setup lang="ts">
+import { useQuery } from '@houdini-vue/vue'
+import { Info } from '$houdini-vue'
+import { useInfo } from './+page'
+
+const props = defineProps<{ id: number }>()
+// The loader already seeded the cache during navigation; this is a cache hit, not a request.
+const { data } = useQuery(Info, () => ({ id: props.id }))
+</script>
+```
+
+### 11.2 Semantics
+
+| Concern | Behaviour | Evidence |
+|---|---|---|
+| Install order | `app.use(DataLoaderPlugin, { router })` **before** the router is installed; the plugin registers navigation guards | `[router-loaders-and-rstore.md A.2]` |
+| Loader context | only `{ signal }`; there is no `from`, no `onCollected`, no deferred keys | `[router-loaders-and-rstore.md A.3]` |
+| Variables | resolved from the resolved route, so `[[id]]` defaults are the loader's job (`Number(route.params.id ?? 1)`) | `[pokedex-example-spec.md H.1]` |
+| Request | `client.query(artifact, { variables, policy, signal })`; `context.signal` is bridged into the request's `AbortController`, so a cancelled navigation aborts the fetch | §5.6, `[router-loaders-and-rstore.md A.7]` |
+| Data returned | the **cache read result** (`result.data`), which the client just wrote; the loader's `data` ref is a seed | D9 |
+| Commit mode | the loader default, `after-load`; we do not reach into `entry.commit` | `[router-loaders-and-rstore.md A.7, A.9]` |
+| Live updates | the component's `useQuery` subscribes to the cache; a later mutation updates the component even though the loader's ref is frozen at navigation time. The loader's ref is never the source of truth | D9 |
+| Dedupe | a component `useQuery` for the same `(hash, variables)` as the loader either joins the in-flight request or hits the complete, non-stale cache entry; the loader does not need to know | §5.6 |
+| Errors | a response with errors and no data throws `QueryLoaderError`; the router puts it on the loader's `error` ref and reports it through `router.onError`. There is no `onDataLoaderError` and no `errors` option to rely on | `[router-loaders-and-rstore.md A.2, A.7]` |
+| Redirects | throw `reroute({ name, params })`: it cancels the navigation and redirects (`NavigationResult`); the adapter re-exports it | `[router-loaders-and-rstore.md A.2, A.7]` |
+| Abort | an aborted navigation's rejection is rethrown unchanged so the loader machinery swallows it; it must not be wrapped in `QueryLoaderError` | `[router-loaders-and-rstore.md A.7]` |
+| Caching | the router's loader cache is irrelevant to us: the basic loader has no cache of its own and its `key` is only an SSR hydration slot | `[router-loaders-and-rstore.md A.5, A.8]` |
+| SSR | loaders run during the server navigation; `SERVER_INITIAL_DATA_KEY` is never assigned by the experimental package (there is a skipped test for it), so payload serialization is ours: `client.serialize()` after render (§8.1) | `[router-loaders-and-rstore.md A.8]` |
+| Versioning | `vue-router` is pinned exactly (`5.3.1` at the time of writing; the minimum that has the loaders is `5.0.0`, D9); the experimental subpath carries no semver promise | `[router-loaders-and-rstore.md A.1, E; verification-findings.md §4]` |
+
+---
+
+## 12. Error handling
+
+### 12.1 Taxonomy
+
+| Class | Codes | Where it surfaces | What the user sees |
+|---|---|---|---|
+| **Compile-time** | HV1001–HV1017 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  HV1005  Type "SpeciesMove" has no "id" field and no key is configured; add types: { SpeciesMove: { keys: ['name'] } } …` with a hint. The build fails; nothing is emitted for the failing document |
+| **Config / IO** | HV2001 invalid option, HV2002 schema load, HV2003 artifact write, HV2004 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
+| **Transport** | HV3001 `NetworkError` (fetch rejected), HV3002 `HttpError` (non-2xx, carries `status` and `body`), HV3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), HV3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
+| **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
+| **Cache / masking misuse** | HV4001 `MissingRecordError`, HV4002 `MissingFragmentSpreadError`, HV4003 `UnknownListError`, HV4004 `UnknownPaginationError`, HV4005 `SnapshotVersionMismatchError`, HV4006 `ClientDisposedError`, HV4007 `MaskedFieldReadError`, HV4008 `FrozenSnapshotError` | DEV-only `console.warn` with a code and a fix; HV4006/HV4008 throw in every build | a developer-facing message, never a user-facing one |
+
+Three rules make the taxonomy usable:
+
+1. **Never swallow**: a transport error is always in `errors`; the `throwOnError` plugin only decides whether
+   the *promise* rejects, and it rejects only when `data` is null. A component can therefore always render
+   something.
+2. **Never guess**: HV4002 (a parent did not spread the fragment) warns once per fragment key, not once per
+   render, and names the fragment and the parent record id.
+3. **Never leak internals to users**: the PoC's error view shows `errors[].message` verbatim. GraphQL
+   messages from the fixture API are already user-facing (`No Pokémon found with id 152`), and a transport
+   error is rendered as a generic "Could not load data" with the technical detail behind a disclosure.
+
+### 12.2 Cache and masking misuse in detail
+
+| Code | Trigger | Consequence if ignored | Detection |
+|---|---|---|---|
+| HV4001 | a payload has no value for any configured key field | the record is unkeyed, so a later read misses it | dev warning; in production a `<type>:<typename>-<hash>` fallback id is used |
+| HV4002 | `useFragment` is given a reference whose ` $fragments` lacks the fragment | the component renders nothing | dev warning naming the fragment and the parent id; returns `null` data |
+| HV4003 | `@list` name with no registration (e.g. a hand-written artifact) | list operations are dropped | dev warning; the mutation still writes its payload |
+| HV4004 | `fetchNextPage` on an artifact with no `refetch` spec | no-op | dev warning; the returned promise resolves |
+| HV4005 | `hydrate` with an unknown snapshot version or a different compiler major | wrong data shapes | warning, the snapshot is ignored, the cache starts empty |
+| HV4006 | any store call after `client.dispose()` | a request that can never be delivered | throws in every build (`ClientDisposedError`) |
+| HV4007 | a read of a field that masking excluded (only reachable through a hand-built selection) | cross-fragment data leak | throws in DEV; returns `undefined` in production |
+| HV4008 | a write into a frozen snapshot | a silently missed re-render | throws in every build |
+
+### 12.3 The PoC error view contract
+
+`apps/pokedex/src/components/ErrorPanel.vue` is the single error surface:
+
+```vue
+<script setup lang="ts">
+import type { GraphQLResponseError } from '@houdini-vue/runtime'
+const props = defineProps<{
+  readonly errors: readonly GraphQLResponseError[] | null
+  readonly retry?: () => void
+}>()
+</script>
+
+<template>
+  <Panel side="left" id="error">
+    <Display message="Something went wrong." />
+    <ul>
+      <li v-for="(error, i) in props.errors ?? []" :key="i">{{ error.message }}</li>
+    </ul>
+    <button v-if="props.retry" @click="props.retry()">Retry</button>
+  </Panel>
+</template>
+```
+
+The route component decides which of the three states it is in:
+
+| State | Condition | Rendered |
+|---|---|---|
+| Data | `data.species !== null` and `errors === null` | the species panel |
+| Partial | `data.species !== null` and `errors !== null` | the species panel plus an inline warning row |
+| Error | `data.species === null` and `errors !== null` | `ErrorPanel` with `errors[].message` and a retry that calls `refetch()` |
+| Not found | `data.species === null` and `errors === null` (an id outside 1..151) | `ErrorPanel` with `No Pokémon found with id {{ id }}` |
+
+The 152 case is produced end to end by the fixture API throwing a `GraphQLError`, so it exercises the real
+GraphQL path rather than a client-side branch (`[pokedex-example-spec.md B feature 12, H.9]`).
+
+---
+
+## 13. Testing strategy
+
+Four layers, all in the scaffold's vitest projects (`core`, `runtime`, `vue`, `vite`, `router`, `cli`,
+`pokedex`), with `moon run :test` as the gate (D10, REQ-1.3).
+
+### 13.1 Unit (per package)
+
+| Package | Covered |
+|---|---|
+| `core` | schema indexing (`possibleTypes`, key fields, `@key` merge), each of the six extraction steps, offset arithmetic for `<script setup>` after template content, the `pad` trap guard, `raw` printing and definition ordering, hashing (fixed vectors), fragment reachability, list pseudo-fragment generation, every HV1xxx diagnostic, config defaults and precedence, deterministic re-emission |
+| `runtime` | storage read/write, layer resolve and LIFO rollback, `computeKey`/`evaluateKey`/`computeID` precedence, masked reads, `@include`/`@skip` evaluation, structural sharing (`readFragment(key) === readFragment(key)`), registry refcounts and coalescing, `ListManager` (all six operations, layer-scoped), cursor handlers in both modes, `extractPageInfo`, stale manager, serialize/hydrate round-trip, GC pins, dedupe and request-id supersession, disposal stack ordering |
+| `vue` (jsdom) | composable setup/teardown, reactivity granularity (one field write re-renders one component), fragment pending frames, pagination pending flags (and the absence of any other pagination entry point), `isPending` totality and frame recursion, SSR `renderToString` + hydrate, the leak test (mount/unmount N components, `cache.subscriptions.size` back to baseline). One test pins the `continue` consequence of §7.1/§8.7: with a document-level `@loading`, `isPending(species)` is `true` while `species` is a frame; after the species data resolves while `species.moves` is still a `@loading(count: 1)` frame, `isPending(species)` is `false` and `isPending(species.moves)` is `true` |
+| `vite` | transform output for each surface, sourcemap position mapping, alias injection for both `resolve.alias` shapes, the two-plugin ordering, `hotUpdate` ownership/debounce/delete behaviour against a fake plugin context |
+| `router` | adapter variables resolution, abort bridging, `QueryLoaderError`, prefetch dedupe |
+| `cli` | exit codes, `check` writes nothing, `generate` byte-identical to the plugin driver |
+
+### 13.2 Golden tests
+
+Fixtures under `packages/core/test/golden/` hold byte-exact expected output for a small corpus (the PoC
+documents plus synthetic cases for directives, abstract types, pagination and lists). The corpus is chosen so
+that every semantic we copied from Houdini can be diffed against Houdini's own golden tests
+(`selection_*.go`, `masking_test.go`) `[houdini-architecture.md B.4, OPEN QUESTIONS #2]`. Goldens cover: the
+artifact `.ts` file byte-for-byte, the `raw` text, the `selection` tree, the emitted types, the generated
+`tsconfig.json`, `manifest.json`, and a determinism check that compiling twice produces identical bytes.
+Golden files are updated only by an explicit `--update` run, never silently.
+
+### 13.3 Integration
+
+* **Fixture API.** The PoC ships an **independently authored** fixture under `apps/pokedex/{server,data}`.
+  The dataset is not vendored: `data/generate.ts` is a deterministic generator that produces the committed
+  `data/dataset.json` from our own inputs (real species names and dex numbers, authored flavour text,
+  synthesized types/stats/moves/evolution, sprite URLs only), so no all-rights-reserved dataset is copied
+  into the repository. The SDL and resolvers in `server/` are an independent reimplementation of the same
+  *shape* (the React branch's documents must validate against it), and relay-style cursor pagination
+  (`server/connections.ts`) is our own implementation, not a copy of graphql-relay-js. What is preserved
+  verbatim because the PoC spec depends on it: the schema and field names (§7.3/§14.1 and
+  `research/pokedex-example-spec.md` D), the `species(id: Int!, delay: Int)` signature, the
+  `No Pokémon found with id 152` error message, in-memory favourites, the GET + POST `{ data }` / `{ errors }`
+  handler (`server/handler.ts`, `createGraphqlHandler()`), and a strict per-server `tsconfig.json` plus its
+  own vitest project. In dev the app's `vite.config.ts` mounts `graphqlHandler` as connect middleware at
+  `/graphql`; integration tests call `createGraphqlHandler()` directly through `fetch`-shaped requests, so
+  the transport is exercised without a socket. `apps/pokedex/moon.yml` keeps a `typecheck-server` task
+  alongside `codegen`.
+* **Behaviour matrix.** Every PoC acceptance behaviour (1–7) has an integration test that asserts both the
+  rendered output and the request count, using the mock transport for counting.
+* **SSR.** A test renders the app with `renderToString`, serializes, hydrates into a fresh client, renders
+  again, and asserts the two HTML strings are identical and that no request was issued on the client.
+* **Cross-package.** The CLI and the Vite plugin generate the same tree for the same input (byte compare).
+
+### 13.4 End-to-end
+
+One browser smoke test (Playwright, via `playwright-cli`) against the built app with a request counter:
+
+1. load `/` → the species named at dex 1 with its sprite, no error panel (real species names and dex
+   numbers come from our generator, §13.3);
+2. press next → dex 2, prev enabled; navigate back to dex 1 and press prev again → the control is disabled
+   at dex 1;
+3. move the pagination arrows up and down → each unique cursor requests at most once;
+4. toggle the star → the star flips before the response resolves and the favourites bar gains the species
+   with no additional request;
+5. navigate to id 2 and back to id 1 → zero new requests for `Info`;
+6. visit `/152` → the error panel shows `No Pokémon found with id 152`;
+7. shimmers are present while `fetching`.
+
+The same suite runs against a production build (`vite build` + `vite preview`), and the SPA build is built
+twice, once under `vize()` and once under `@vitejs/plugin-vue` (D8, REQ-5.5). The preview server mounts the
+same fixture through `configurePreviewServer`, so the smoke test is genuinely end to end (real HTTP, real
+bundle) without depending on an external service.
+
+### 13.5 Mock transport
+
+```ts
+// packages/runtime/test/helpers/mockTransport.ts
+export interface MockResponse {
+  readonly data?: Readonly<Record<string, unknown>> | null
+  readonly errors?: readonly GraphQLResponseError[] | null
+  readonly delayMs?: number
+  readonly fail?: 'network' | { readonly status: number }
+}
+export interface MockTransport {
+  readonly fetch: TransportFn
+  readonly requests: readonly TransportRequest[]
+  readonly inFlight: number
+  respond(operationName: string, response: MockResponse | ((request: TransportRequest) => MockResponse)): void
+  reset(): void
+}
+export function createMockTransport(): MockTransport
+```
+
+Runtime tests never touch the network (D10). The mock records every request, supports per-operation queued
+responses, delays (for abort and supersession tests), failures (for the error taxonomy) and a signal-aware
+rejection so abort tests assert an `AbortError` and that no state was written.
+
+### 13.6 Mutation-testing spot checks
+
+Mutation testing is a **spot check on the two riskiest modules**, not a gate (a full run costs more than the
+suite it validates): `packages/runtime/src/cache/**` and `packages/core/src/compile/**`, run by
+`pnpm mutation:spot` (Stryker) with these mutants required to be killed:
+
+| Mutant | Killed by |
+|---|---|
+| Remove the `visible` check in a masked read | the masking test that reads a sibling fragment's field |
+| Replace the `Object.is` identity gate with "always notify" | the granularity test (one field write re-renders one component) |
+| Remove the refcount decrement on unsubscribe | the leak test |
+| Swap `append` for `prepend` on an Infinite page | the pagination integration test |
+| Off-by-one in `@loading(count:)` placeholder count | the shimmer test asserting exactly `n` placeholders |
+| Skip the key-field injection | the HV1005 diagnostic test and the `$result` golden |
+
+A 60 % mutation score floor applies to those two directories when the check is run; a regression below it is
+a release blocker.
+
+### 13.7 Coverage policy
+
+The scaffold's thresholds are binding: **lines 90, functions 90, branches 85, statements 90**, measured per
+project through the `moon` `test` task arguments, excluding generated code (`.houdini-vue/**` is not in
+`coverage.include`). Additional policies:
+
+* every HV1xxx diagnostic has a test that asserts the code **and** the message prefix;
+* every public export has at least one test that calls it (exported-but-untested is a review finding);
+* no `istanbul ignore` / `v8 ignore` comments in `packages/*/src` without a linked justification in the PR;
+* the PoC app is covered by its own project and its `main.ts` is the only excluded file.
+
+Three scaffold gaps are fixed as part of this spec rather than worked around
+(`research/scaffold-verification.md`):
+
+| Gap | Fix (required for this strategy) |
+|---|---|
+| `vitest.config.ts` enables `typecheck` for `core` without `typecheck.tsconfig`, so vitest runs `tsc` against the empty root `tsconfig.json` and type tests silently pass (BLOCKER 1) | add `tsconfig: \`${dir}/tsconfig.json\`` to the `project()` typecheck block; assert the fix with one deliberately wrong `expectTypeOf` in CI |
+| no Vue plugin in the vitest config and no `@vue/test-utils`, so no SFC can be imported in a test (MAJOR 5) | `plugins: [vue()]` on the root `defineConfig` (project entries use `extends: true`) and `@vue/test-utils` in root devDependencies |
+| the app's own vitest config declares no `thresholds`, so `moon run :test` passes below the policy (BLOCKER 2) | add the 90/90/85/90 thresholds to `apps/pokedex/server/vitest.config.ts`, and extend the app's coverage include to `src/**/*.vue` (`.vue` files are currently invisible to coverage) |
+
+Type-level assertions do not rely on vitest alone: `moon run :typecheck` (`vue-tsc` for the app, `tsc` for
+packages) is the authority, and a `test/types/` fixture per package is compiled by it, so a broken
+`ArtifactData`/`ArtifactInput`/`ArtifactKey` inference fails the gate even if the vitest typecheck path
+regresses again.
+
+### 13.8 Documentation deliverables (REQ-5.3)
+
+Docs live in `docs/`: `getting-started.md`, `fragments-and-colocation.md`, `cache-and-directives.md`,
+`ssr-and-loaders.md`, `api.md`, and `limitations.md` — the last one states the v1 limitations of §14.3
+verbatim (fragment-level pagination rejected with HV1008, the reserved directive list, `<gql>` blocks needing
+an explicit import for typed access, no `@defer`/`@stream`, no persisted-query manifest, no editor
+language-service plugin) so a reader never has to infer them from an error message. Every code block that is claimed to run is extracted from a file under
+`apps/pokedex/src` or `apps/pokedex/test` and is compiled by `moon run pokedex:typecheck` and exercised by the
+tests in §13.3; a code block that cannot be traced to a test file is not allowed in `docs/`. This is the
+mechanical half of REQ-5.3 ("runnable examples that are executed by tests").
+
+---
+
+## 14. Deviations from the Houdini example
+
+Two kinds of deviation are listed together because a reviewer needs one place to check them: deviations from
+the `HoudiniGraphql/intro` example (allowed only where the example depends on SvelteKit or React specifics,
+per D11) and deliberate departures from Houdini's own implementation where `decisions.md` chose differently or
+where Houdini's runtime and type generator disagree.
+
+### 14.1 Framework-specific replacements (allowed by D11)
+
+| # | Example (React/Svelte) | PoC (Vue) | Justification |
+|---|---|---|---|
+| 1 | SvelteKit `+page.js` load / React adapter route props | `@houdini-vue/router` `queryLoader` + `useQuery` in the component | D9: vue-router data loaders are the supported seam; the loader seeds the cache and the component reads it |
+| 2 | React `<Link to params disabled>` | `RouterLink` plus a 20-line `NavLink.vue` that suppresses navigation when `disabled` | No Vue equivalent ships the `disabled`-that-still-renders behaviour; the semantics (PoC behaviour 2) are preserved |
+| 3 | `const [toggleFavorite, pending] = useMutation(doc)` (React tuple), `new ToggleFavoriteStore()` (Svelte) | `const { mutate, pending, errors } = useMutation(doc)` | Vue has no tuple-destructuring idiom; `errors` is needed by the error view and a tuple would have to grow a third slot |
+| 4 | `useFragment(value, doc)` returns a value; Svelte wraps in `$derived` | `useFragment(() => props.species, doc)` returns `{ data, pending }` and watches the reference | Prop identity changes are a `watch`, which is strictly simpler than React's rules-of-hooks workaround `[houdini-architecture.md H item 3]`; `pending` is needed because a required brand forbids passing a loading frame |
+| 5 | Route query props (`PageProps`) in React, store class + `load_Info` in Svelte | `useQuery` with a reactive variables getter | The only Vue-idiomatic option; `keepPreviousData` reproduces the React behaviour the shimmers depend on |
+| 6 | `Info$handle.loadNext()` (React) / `Info.loadNextPage()` (Svelte) | `loadNextPage()` on the `useQuery` handle | One spelling; pagination belongs to the query that owns the connection (§8.3) |
+| 7 | SvelteKit `throw error(400, …)` / React `+error.tsx` | `ErrorPanel.vue` + the four-state contract of §12.3, plus `router.onError` | SvelteKit's error boundary does not exist in a Vite SPA |
+| 8 | Layout query (`+layout.gql` in React) vs everything in `Info` (Svelte) | React's split: `Info`, `Favorites` (layout), `ToggleFavorite` | D11 names the same three operations; the split is what makes the favourites bar outlive navigation, which PoC behaviours 5 and 7 depend on |
+| 9 | Svelte schema has no `delay`; React's does | `delay: 500` kept in the fixture SDL and used by `Info` | PoC behaviour 6 requires *visible* shimmers; without a delay the local API answers inside one frame |
+| 10 | SvelteKit SSR of `Info` | SPA PoC plus a Vite SSR entry and an SSR smoke test | A full SSR dev server is out of scope for the PoC; REQ-3.4 is still verified end to end (§13.3) |
+
+### 14.2 Deliberate departures from Houdini's implementation
+
+| # | Houdini | This spec | Justification |
+|---|---|---|---|
+| 11 | `.houdini/` + `$houdini` | `.houdini-vue/` + `$houdini-vue` | `$graphql` collides with the ubiquitous local `graphql` binding and `.graphql/` with the document extension `[extraction-and-vite.md §Naming convention]` |
+| 12 | `kind: 'HoudiniQuery' \| …` | `kind: 'query' \| 'fragment' \| 'mutation' \| 'subscription'` | D2 specifies the lowercase union |
+| 13 | Artifacts are `.js` + `.d.ts` on the JS path (`.ts` on the Go path) | one `.ts` per artifact, no `.d.ts` | D2, REQ-1.2; one file keeps the generated tsconfig wiring simple |
+| 14 | `pluginData: Record<string, any>` | `Readonly<Record<string, unknown>>` | REQ-1.5 forbids `any` in a public type |
+| 15 | Fragment argument values serialize to nested GraphQL AST nodes (`{"kind":"Variable","name":{"kind":"Name","value":"x"}}`) | `GraphQLValue` with `name` as a string | No consumer of the artifact needs the nested `Name` node; the flat form is smaller and directly usable |
+| 16 | `input.defaults` holds stringified value nodes | plain JSON | The runtime applies defaults directly; a value node would have to be decoded first |
+| 17 | A document-level `@loading` marks every field `kind: 'value'` | composites with a selection get `kind: 'continue'`, leaves get `'value'` | Houdini's runtime then replaces a composite with a `Pending` symbol while its own loading *type* generator emits a nested object shape for the same document; the two disagree. We resolve in favour of the type shape, which is what the example components are written against (they check `isPending(species)` and then read `species.pokedexNumber`) |
+| 18 | `$input` marks a variable optional only when its type is nullable | a variable **with a default** is optional | The artifact carries the default and `marshalInputs` applies it, so requiring it at the call site is wrong; `$id: Int! = 1` becomes `readonly id?: number` |
+| 19 | a trailing `"HoudiniHash=<hash>"` string statement | **no trailer at all**; the artifact ends with the type exports | Verification showed Houdini's trailer has no reader in its current pipeline (legacy build stats only) `[verification-findings.md §1]`. Keeping a look-alike would be cargo cult; `hash` + `manifest.json` carry the same information and HMR uses module invalidation plus the custom artifact event (§4.8, §10.7) |
+| 20 | Extraction matches the identifier text `graphql` (and deliberately matches inside string literals) | the tag is ours only when `graphql` resolves to an import from `$houdini-vue` | Houdini needs a golden parity test between two extractors precisely because text matching drifts `[extraction-and-vite.md F risks 1, 14]` |
+| 21 | Cache keys are config-only | `@key` schema directive, config, then `defaultKeys` | D4 names a `@key` directive; a schema is a better home for identity than a compiler config |
+| 22 | Multiple `@paginate` fields are implicitly limited by the singular `refetch` block | more than one is HV1009 (error) | An implicit limitation surfaces as a silently wrong refetch path; we make it explicit |
+| 23 | `@plural`, `@refetchable`, `@arguments`/`@with`, `@required`, `@session`, `@endpoint`, … are implemented | reserved and rejected with HV1008 | An unimplemented directive that changes selection must not be dropped; failing loudly is the whole point of a compiler (D8's argument, applied to documents) |
+| 24 | Load-time hashing plus a persisted-query manifest | artifact `hash` is emitted but no manifest in v1 | The hash is the enabler; a persisted-query manifest needs a server contract the PoC does not have |
+| 25 | Fragment handle type is `{ input?/result }` / `{ shape?, " $fragments" }` with an *optional* `never` brand | `Artifact<K, $data, $input, $key>` with a **required** brand and a concrete `<Name>$key` alias whose type is a plain object shape | Measured on `@vue/compiler-sfc`: `defineProps<{ species: FragmentType<X> }>()` is silently degraded to `{ type: null }`, and a top-level conditional type in `defineProps<…>()` hard-fails, while the `$key` alias compiles to `{ type: Object }`. gql.tada's required brand is also the only one that `{}` cannot satisfy `[fragments-first-class.md E.2; vue-graphql-prior-art.md C, D2; decisions.md D3]` |
+| 26 | `$unmasked` exists for operations; fragments read `$data` | same, plus `$data` carries `LoadingType | T` per field | A fragment read can mix a loaded field with a pending one (SSR hydration plus a later page append), which a single `normal \| loading` union cannot express |
+| 27 | Dedupe cancels only under `@dedupe(cancelFirst: true)`; sharing is implicit | sharing is the default and is specified; cancel requires `@dedupe(cancelFirst: true)` | Sharing is what REQ-2.5 asks for ("request deduplication"); cancelling is the exception |
+| 28 | React-shaped SSR streaming hydration | `createHoudini` per request + `serialize()`/`hydrate()` + a synchronous hydrate before mount | Houdini prescribes no SSR contract for a non-React host `[houdini-architecture.md OPEN QUESTIONS #7]`; D6 fixes ours |
+| 29 | `graphql()` typed by one injected overload per document | a keyed `DocumentMap` lookup | Overload tables do not scale and their own generator warns about signature length `[extraction-and-vite.md F risk 11]` |
+| 30 | A list fragment's entry type is inferred from the list field | same, and `X_toggle`/`X_insert`/`X_remove` are validated against registered lists (HV1016) | Silent no-op list mutations are the failure mode the PoC's behaviour 5 would mask |
+| 31 | `<gql>`-block documents are typed through Vize's own tooling | the block compiles and runs, typed access requires an explicit import of the document name from `$houdini-vue` (the transform reuses it), and a project that never imports the name gets the **warning** HV1018 | `vue-tsc` and `vize check` both ignore custom-block content, and we refuse to fake a file-scoped ambient declaration; a warning keeps the gap visible without making `<gql>` unusable for template-only documents |
+| 32 | D9 sketches `queryLoader(artifact, vars)` | `queryLoader({ client, artifact, variables, policy })` | A loader runs during navigation, outside any component, so it has no injection context; the client must be passed explicitly, and an options object keeps room for `enabled`/`policy` without a fourth positional argument |
+| 33 | `houdini-architecture.md` states the paginated-fragment refetch path keys on a `*$PaginationQuery` fragment name | the suffix is `_Pagination_Query` (`FragmentPaginationQueryName = name + suffix`) | The two research reports contradict each other; the verification pass resolved it in favour of `fragments-first-class.md` and made it binding in D2. Reserving the name now (HV1008) means enabling fragment pagination later changes no generated path |
+| 34 | The example sets `types: { SpeciesMove: { keys: ['name'] } }` and the pokedex report calls it required for correct move paging | reproduced verbatim in `houdini-vue.config.ts`, documented as a **verified no-op**, and load-bearing nowhere | `SpeciesMove` has no `name` field and no document selects one (`verification-findings.md` §2). Keeping the entry preserves example fidelity; the non-`id`/composite key mechanism it exercises is implemented and unit-tested independently, and pagination correctness rests on the cache-key and page-cache design of §6.8, not on this entry |
+
+### 14.3 v1 limitations (declared, user-visible)
+
+These are accepted gaps, not oversights. Each one is either a compile error with its own code or a warning,
+and each is restated in `docs/limitations.md` (§13.8) so users meet them in prose before they meet them in an
+error message.
+
+| Limitation | Behaviour in v1 | Why, and what it would take |
+|---|---|---|
+| **Fragment-level pagination** | `@paginate` inside a `fragment` definition is rejected at compile time with **HV1008** and the message names the companion document it would generate (`<FragmentName>_Pagination_Query`, §7.3). Query-level pagination is fully supported, which is what the PoC uses | A paginated fragment needs a generated companion query artifact, a per-array-slot subscription, and a page store composable. The naming decision is fixed now so enabling it later changes no generated path or type name |
+| Editor language-service plugin | not shipped; `vue-tsc` and `vize check` are the type authorities | `vue-tsc` ignores `compilerOptions.plugins`, so an editor-only mechanism is invisible to CI (D7, `[extraction-and-vite.md D.2]`) |
+| `<gql>` blocks and typed access | compiled and running; typed access needs an explicit import of the document name, otherwise **HV1018** (warning) | `vue-tsc`/Canon generate virtual documents only for template/script/style, and a file-scoped ambient declaration cannot be faked (§9.3, §14 row 31) |
+| `@defer` / `@stream` | not supported; a document using them is HV1007 (unknown directive) | Incremental delivery changes the result type (`Incremental<T>`) and the SSR payload contract; the mask reference would have to be allowed to exist while its fields are still absent `[fragments-first-class.md F risk 9]` |
+| Persisted-query manifest | not emitted; `hash` is on every artifact and in `manifest.json` | Needs a server-side contract the PoC does not have; the enabling identifier is already in place (§4.6) |
+| Reserved directives | the set in §7.11 is rejected with **HV1008** | Each one changes what data is fetched or written; silently ignoring it would under-fetch |
+| Second cache backend | none; `InMemoryStorage` only | The storage interface is internal so a backend can be added without touching the cache facade (§6.1) |
+| Devtools | no Vue DevTools panel | The data needed (record → fragment key → subscribers) already exists in the registry; §6.6's `fieldSubs` index is the query a panel would use `[vue-graphql-prior-art.md C8]` |
+
+---
+
+## 15. Traceability matrix
+
+Every REQ id, the section that satisfies it, and the package that implements it. "PoC-n" refers to the
+numbered behaviours in `requirements.md`'s acceptance test.
+
+### 15.1 Requirements
+
+| REQ | Satisfied by | Package(s) |
+|---|---|---|
+| REQ-1.1 proto/moon/pnpm monorepo | §2.3, §10.6 | all (scaffold) |
+| REQ-1.2 TypeScript only | §3.1 (artifacts are `.ts`), §2.3 | core, vite, cli |
+| REQ-1.3 TDD red-green | §13 (per-slice tests first) | all |
+| REQ-1.4 lint/typecheck/test/build gates | §10.6, §13.7 | all |
+| REQ-1.5 strict TS, no `any` in public types | §2.4 (base tsconfig), §3.2, §9.1 | core, runtime, vue, vite, router, cli |
+| REQ-2.1 compiler-first extraction | §1.2, §4.2–§4.3, §10.1–§10.2 | core, vite, cli |
+| REQ-2.2 fragments first-class and colocated | §4.4, §3.4, §8.4; fragment-level **pagination** is a declared v1 limitation (§14.3, HV1008) pending the REQ-2.2 amendment | core, runtime, vue |
+| REQ-2.3 runtime-enforced masking | §6.4 (`mask`/`visible`), §8.9 | runtime, vue, core |
+| REQ-2.4 normalized cache, `@key`, fragment-granular subscriptions, no over-invalidation | §6.1, §6.3, §6.6, §6.12 | runtime |
+| REQ-2.5 lifecycle flags, dedupe, abort, refetch on invalidation | §5.4, §5.6, §6.9, §6.12 | runtime |
+| REQ-2.6 optimistic mutations and cache mutations with rollback | §6.2, §6.7, §8.5 | runtime, vue |
+| REQ-2.7 cursor pagination without refetching loaded pages | §6.8, §7.3, §8.3 | runtime, vue, core |
+| REQ-2.8 end-to-end type safety incl. abstract narrowing | §9.1, §9.2, §3.3 | core, runtime |
+| REQ-2.9 plugin/extension seams without forking | §4.1.2, §5.2, §5.8, §7.11, §2.2 | core, runtime |
+| REQ-3.1 idiomatic composables in `<script setup>` and plain setup | §8.3–§8.8 | vue |
+| REQ-3.2 granular reactivity | §6.5, §8.2 | runtime, vue |
+| REQ-3.3 correct teardown, scope-aware, no listener leaks | §8.10, §5.3, §5.7 | vue, runtime |
+| REQ-3.4 SSR-safe, serializable, no cross-request leakage | §8.1, §8.11, §6.10 | vue, runtime |
+| REQ-3.5 Vize integration with an explicit seam or fallback | §10.3, §10.4 | vite |
+| REQ-4.1 vue-router loader integration | §11 | router |
+| REQ-4.2 xstate/Effect verdict recorded with evidence | D5 in `decisions.md`; seam in §5.8 | runtime (no new dependency) |
+| REQ-4.3 rstore verdict recorded | D4 in `decisions.md`; adopted ideas in §6 (layers, field tracking, layer-scoped mutations) | runtime |
+| REQ-4.4 gql.tada / codegen fragment ideas evaluated | §8.9 (required brand, concrete key), §14 rows 25–26 | vue, core |
+| REQ-5.1 `spec/spec.md` | this document | n/a |
+| REQ-5.2 `spec/decisions.md` | `decisions.md` (D1–D11) | n/a |
+| REQ-5.3 documentation with runnable examples | §13.8 | docs/ + pokedex |
+| REQ-5.4 working PoC at `apps/pokedex` | §11.1, §14.1, §13.3 | pokedex |
+| REQ-5.5 PoC verified end to end (dev, build, browser) | §13.4 | pokedex, vite |
+| REQ-6.1–REQ-6.3 process | not a design concern; gates in §10.6 and §13 | n/a |
+
+### 15.2 PoC acceptance behaviours
+
+| # | Behaviour | Section | Automated by |
+|---|---|---|---|
+| 1 | `/` shows name, dex number, flavour text, front sprite; ids outside 1..151 show `No Pokémon found with id 152` | §3.3, §8.3, §12.3 | §13.3 fixture API; §13.4 steps 1 and 6 |
+| 2 | prev/next navigation, prev disabled at id 1 | §8.3, §14.1 row 2 | §13.4 step 2 |
+| 3 | evolution chain up to 3 forms with placeholders | §4.4 (nested fragments), §8.4 | §13.3 (fixture data) |
+| 4 | moves one per page with working arrows; fetched pages not refetched | §7.3, §6.8, §8.3 | §13.4 step 3 (request count per cursor) |
+| 5 | optimistic favourite toggle; favourites bar updates live with no refetch | §8.5, §6.7, §6.2, §6.12 rule 5 | §13.4 step 4 |
+| 6 | shimmers instead of layout jumps while pending | §7.1, §7.2, §8.7 | §13.4 step 7 |
+| 7 | navigate away and back with no duplicate network requests | §5.6, §6.9 | §13.4 step 5 |
+| — | fragment structure `Info → SpriteInfo/SpeciesPreview/MoveDisplay`, `ToggleFavorite → FavoriteSpecies_toggle` | §3.3, §4.4, §7.4 | §13.2 golden corpus |
+| — | directives `@loading`, `@loading(count:)`, `@paginate(mode: SinglePage)`, `@list(name:)` | §7.1–§7.4 | §13.2, §13.6 |
+| — | cache key override `SpeciesMove: { keys: ["name"] }` | §6.3, §4.1 | §13.1 (core + runtime; the override is reproduced for fidelity and is a **verified no-op** in the example, `verification-findings.md` §2, so no PoC behaviour depends on it) |
+| — | fragment pagination naming fixed as `<FragmentName>_Pagination_Query` | §7.3 | reserved (HV1008) |
