@@ -1,16 +1,121 @@
-import { expectTypeOf, test } from 'vitest';
-import type { Ref } from 'vue';
+/**
+ * Behaviour 5 and the public type surface, checked by `vue-tsc` (the vitest `vue` project's
+ * `typecheck.checker` and `moon run vue:typecheck` both run it over `test/**`).
+ *
+ * The handoff proof itself lives in `fixtures/TypeHandoffParent.vue` /
+ * `fixtures/TypeHandoffChild.vue`: the parent passes the field's loaded-or-frame union to a child
+ * whose prop is `SpriteInfo$key`, and the negative control is the `@ts-expect-error` there and below.
+ */
+import { mount } from '@vue/test-utils';
+import { expect, expectTypeOf, test } from 'vitest';
+import type { ComputedRef, ShallowRef } from 'vue';
 
-import { useStore, type PlaceholderStore, type StoreHandle } from '../src/index.js';
+import {
+  isLoaded,
+  isPending,
+  useFragment,
+  useMutation,
+  useQuery,
+  useSubscription,
+  type FragmentHandle,
+  type LoadingType,
+  type MutationHandle,
+  type PageInfo,
+  type QueryHandle,
+  type SubscriptionHandle,
+  type Variables,
+} from '../src/index.js';
+import {
+  Info,
+  SpeciesFavoriteToggled,
+  SpeciesPreview,
+  SpriteInfo,
+  ToggleFavorite,
+} from './fakes/artifacts.js';
+import type {
+  Info$result,
+  LoadedSpecies,
+  LoadingSpecies,
+  SpeciesFavoriteToggled$result,
+  SpeciesPreview$data,
+  SpeciesPreview$key,
+  SpriteInfo$data,
+  SpriteInfo$key,
+  ToggleFavorite$result,
+} from './fakes/artifacts.js';
+import TypeHandoffChild from './fixtures/TypeHandoffChild.vue';
 
-test('useStore returns a StoreHandle with a reactive key list', () => {
-  expectTypeOf(useStore).parameter(0).toHaveProperty('keys');
-  expectTypeOf(useStore).returns.toEqualTypeOf<StoreHandle>();
-  expectTypeOf<StoreHandle['keys']>().toEqualTypeOf<Ref<readonly string[]>>();
-  expectTypeOf<StoreHandle['refresh']>().toEqualTypeOf<() => void>();
+test('the frame and the loaded branch are both `$key`s, a raw object is not', () => {
+  expectTypeOf<LoadingSpecies>().toExtend<SpriteInfo$key>();
+  expectTypeOf<LoadedSpecies>().toExtend<SpriteInfo$key>();
+  // the frame's discriminant is what makes `isLoaded` decidable, and it is not what `$key` requires
+  expectTypeOf<LoadingSpecies>().not.toExtend<{ readonly ' $loadingFrame'?: undefined }>();
+  expectTypeOf<{ id: number; name: string }>().not.toExtend<SpriteInfo$key>();
+  expectTypeOf<Record<string, never>>().not.toExtend<SpriteInfo$key>();
 });
 
-test('useStore accepts any store-shaped source', () => {
-  expectTypeOf<PlaceholderStore['name']>().toEqualTypeOf<string>();
-  expectTypeOf<PlaceholderStore['keys']>().returns.toEqualTypeOf<readonly string[]>();
+test('a raw unmasked object cannot be handed to the fragment component', () => {
+  const raw = { id: 1, name: 'Bulbasaur', sprites: { front: '/x.png' } };
+  // @ts-expect-error the prop is the fragment `$key`, not an unmasked payload
+  const wrapper = mount(TypeHandoffChild, { props: { species: raw } });
+  // the runtime path a JavaScript caller reaches: no marker, so no data and a shimmer
+  expect(wrapper.get('[data-testid="sprite"]').text()).toBe('-');
+  wrapper.unmount();
+});
+
+const narrowLeaf = (value: number | LoadingType): number => (isPending(value) ? 0 : value);
+const narrowBranch = (value: LoadedSpecies | LoadingSpecies): number =>
+  isLoaded(value) ? value.pokedexNumber : 0;
+
+test('isPending narrows a leaf, isLoaded narrows a branch', () => {
+  const leaf = narrowLeaf;
+  const branch = narrowBranch;
+  expectTypeOf(leaf).returns.toEqualTypeOf<number>();
+  expectTypeOf(branch).returns.toEqualTypeOf<number>();
+});
+
+test('useQuery returns the §8.3 handle over the artifact’s own data type', () => {
+  const handle = useQuery(Info, () => ({ id: 1 }));
+  expectTypeOf(handle).toEqualTypeOf<QueryHandle<Info$result>>();
+  expectTypeOf(handle.data).toEqualTypeOf<ShallowRef<Info$result | null>>();
+  expectTypeOf(handle.fetching).toEqualTypeOf<ComputedRef<boolean>>();
+  expectTypeOf(handle.partial).toEqualTypeOf<ComputedRef<boolean>>();
+  expectTypeOf(handle.stale).toEqualTypeOf<ComputedRef<boolean>>();
+  expectTypeOf(handle.variables).toEqualTypeOf<ShallowRef<Variables | null>>();
+  expectTypeOf(handle.pageInfo).toEqualTypeOf<ComputedRef<PageInfo | null>>();
+  expectTypeOf<QueryHandle<Info$result>['loadNextPage']>().returns.toEqualTypeOf<Promise<void>>();
+  expectTypeOf<QueryHandle<Info$result>['loadPreviousPage']>().returns.toEqualTypeOf<Promise<void>>();
+  expectTypeOf<QueryHandle<Info$result>['refetch']>().returns.toEqualTypeOf<Promise<void>>();
+});
+
+test('useMutation and useSubscription are typed by their artifacts', () => {
+  const mutation = useMutation(ToggleFavorite);
+  expectTypeOf(mutation).toEqualTypeOf<MutationHandle<ToggleFavorite$result, { id: number }>>();
+  expectTypeOf<MutationHandle<ToggleFavorite$result, { id: number }>['mutate']>()
+    .parameter(0)
+    .toHaveProperty('variables');
+  expectTypeOf(mutation.pending).toEqualTypeOf<ComputedRef<boolean>>();
+  expectTypeOf(mutation.fetching).toEqualTypeOf<ComputedRef<boolean>>();
+  expectTypeOf<MutationHandle<ToggleFavorite$result, { id: number }>['mutate']>().returns.toEqualTypeOf<
+    Promise<ToggleFavorite$result | null>
+  >();
+
+  const subscription = useSubscription(SpeciesFavoriteToggled, () => ({ id: 1 }));
+  expectTypeOf(subscription).toEqualTypeOf<
+    SubscriptionHandle<SpeciesFavoriteToggled$result>
+  >();
+  expectTypeOf(subscription.connected).toEqualTypeOf<ShallowRef<boolean>>();
+  expectTypeOf<SubscriptionHandle<SpeciesFavoriteToggled$result>['close']>().returns.toEqualTypeOf<void>();
+});
+
+test('useFragment is typed by its artifact, including nested composition', () => {
+  const fragment = useFragment(() => null as SpriteInfo$key | null, SpriteInfo);
+  expectTypeOf(fragment).toEqualTypeOf<FragmentHandle<SpriteInfo$data>>();
+  expectTypeOf(fragment.data).toEqualTypeOf<ComputedRef<SpriteInfo$data | null>>();
+  expectTypeOf(fragment.pending).toEqualTypeOf<ComputedRef<boolean>>();
+
+  const nested = useFragment(() => null as SpeciesPreview$key | null, SpeciesPreview);
+  expectTypeOf(nested.data).toEqualTypeOf<ComputedRef<SpeciesPreview$data | null>>();
+  // the nested handoff: a fragment's own `$data` is a valid `$key` for the fragment it spreads
+  expectTypeOf<SpeciesPreview$data>().toExtend<SpriteInfo$key>();
 });
