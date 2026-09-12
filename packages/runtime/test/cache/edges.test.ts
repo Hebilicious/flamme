@@ -1336,7 +1336,7 @@ describe('branch edges: writer, lists, pages, reader', () => {
     ).toBe('moves(first: {"limit":2}, after: null, last: null, before: [1,2])');
   });
 
-  it('a marker for an inlined object carries no record reference', () => {
+  it('an inlined object carries no marker: it is not addressable as a record (K1)', () => {
     const cache = seeded();
     const selection = {
       fields: {
@@ -1357,7 +1357,7 @@ describe('branch edges: writer, lists, pages, reader', () => {
       parent: SPECIES,
       variables: {},
     });
-    expect(asRecord(asRecord(data?.['sprites'])[' $fragments'])).toEqual({});
+    expect(Object.hasOwn(asRecord(data?.['sprites']), ' $fragments')).toBe(false);
   });
 
   it('a frame read does not require the record to exist: the values are placeholders anyway', () => {

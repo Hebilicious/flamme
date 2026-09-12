@@ -4,8 +4,8 @@
  * a fake context and no Vite server. `plugin.ts` only wires them up.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import {
   CompileError,
@@ -33,6 +33,7 @@ import type {
 } from './context.js';
 import { VizeSeamError } from './errors.js';
 import { createHmrRunner, type ChangedArtifact } from './hmr.js';
+import { CODEGEN_PLUGIN_NAME } from './names.js';
 import { artifactSpecifier, documentNameOf, indexFromManifest } from './indexes.js';
 import {
   defaultRuntimeDir,
@@ -41,13 +42,12 @@ import {
   missingConfigError,
   warnOnPluginOrder,
 } from './options.js';
-import { rewriteFile } from './rewrite.js';
+import { rewriteFile, blockRequestFor } from './rewrite.js';
 import { selectAnalyzer } from './analyzer.js';
 import { createPluginState, includeGlobs, type BlockNames, type PluginState } from './state.js';
 import {
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
-  blockRequestId,
   blockVirtualId,
   parseBlockRequest,
   parseBlockVirtualId,
@@ -191,6 +191,28 @@ function reportWarnings(state: PluginState, diagnostics: readonly Diagnostic[]):
   }
 }
 
+/**
+ * Reports a failed codegen pass without throwing (`research/review-slice25-correctness.md`
+ * C4): the diagnostics go through the logger and the dev-server error overlay, so a dev
+ * server whose project is momentarily broken keeps running and the next edit recovers.
+ */
+function reportCompileFailure(state: PluginState, error: CompileError): void {
+  const message = formatCompileError(error);
+  state.warn?.(message);
+  const server = state.server;
+  if (server === undefined) {
+    return;
+  }
+  server.ws.send({
+    type: 'error',
+    err: {
+      message,
+      stack: '',
+      plugin: CODEGEN_PLUGIN_NAME,
+    },
+  });
+}
+
 /** Loads the artifact index from `manifest.json` when codegen is skipped. */
 async function loadIndexFromManifest(state: PluginState): Promise<void> {
   const config = state.config;
@@ -259,10 +281,14 @@ export async function runConfigureServer(
   try {
     await prepare(state);
   } catch (error) {
-    if (error instanceof CompileError) {
-      context.error(formatCompileError(error));
+    // A broken project (a deleted document still imported, a field that no longer
+    // exists) must not kill the dev server: report the diagnostics and wire the
+    // HMR runner anyway, so the next edit recovers (`research/review-slice25-correctness.md`
+    // C4). Build mode still fails loudly in `runBuildStart`.
+    if (!(error instanceof CompileError)) {
+      throw error;
     }
-    throw error;
+    reportCompileFailure(state, error);
   }
   state.runner = createHmrRunner({
     projectDir: state.config?.projectDir ?? state.root,
@@ -272,11 +298,22 @@ export async function runConfigureServer(
     readFile: (file) => readFile(file, 'utf8').catch(() => undefined),
     isKnownDocumentFile: (file) => state.documentFiles.has(file),
     isOwnWrite: (file) => isOwnWrite(state, file),
-    onDelete: (files) => {
-      for (const file of files) {
-        state.documentFiles.delete(file);
-        state.blocks.delete(file);
-      }
+    onDelete: async (files) => {
+      const runtimeDir = state.config?.runtimeDir;
+      await Promise.all(
+        files.map(async (file) => {
+          // Prune the deleted document's artifact before regeneration: when the
+          // batch also carries unrelated codegen errors, `generate` returns before
+          // its stale-artifact sweep, and the stale module would otherwise survive
+          // the delete forever (`research/review-slice25-correctness.md` C4).
+          const record = state.index.byFile(file);
+          if (record !== undefined && runtimeDir !== undefined) {
+            await rm(join(runtimeDir, record.artifactFile), { force: true }).catch(() => undefined);
+          }
+          state.documentFiles.delete(file);
+          state.blocks.delete(file);
+        }),
+      );
     },
     invalidate: (artifacts) => invalidateArtifacts(server, artifacts),
     send: (payload) => server.ws.send(payload),
@@ -293,10 +330,21 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
   // the *whole* document set, so a `files`-restricted run would delete every
   // artifact the batch did not mention.
   void files;
-  const run = await runCodegen({
-    config,
-    analyze: (source, filename) => state.analyzer.analyze(source, filename),
-  });
+  let run: CodegenRun;
+  try {
+    run = await runCodegen({
+      config,
+      analyze: (source, filename) => state.analyzer.analyze(source, filename),
+    });
+  } catch (error) {
+    // The batch must resolve (an unhandled rejection inside the debounce timer has
+    // no visible cause) and the diagnostics must reach the logger and the overlay.
+    if (!(error instanceof CompileError)) {
+      throw error;
+    }
+    reportCompileFailure(state, error);
+    return [];
+  }
   reportWarnings(state, run.result.diagnostics);
   const changed: ChangedArtifact[] = [];
   for (const artifact of run.result.artifacts) {
@@ -428,11 +476,11 @@ async function secondaryTransform(
   const blocks = analysis.customBlocks.filter((block) => block.type === 'gql');
   let out = code;
   for (const block of blocks) {
-    const name = block.name ?? documentNameOf(block.content);
-    if (name === undefined || state.index.byName(name) === undefined || alreadyImports(out, name)) {
+    const request = blockRequestFor(file, block, state.index);
+    if (request === undefined || alreadyImports(out, request.name)) {
       continue;
     }
-    out += `\nimport ${name} from '${blockRequestId(file, block.index)}';\n`;
+    out += `\nimport ${request.name} from '${request.specifier}';\n`;
   }
   state.handled.add(file);
   return out === code ? null : { code: out, map: null };
@@ -517,7 +565,12 @@ export function runResolveId(state: PluginState, id: string): string | null {
     return MANIFEST_RESOLVED_ID;
   }
   const request = parseBlockRequest(id);
-  return request === undefined ? null : blockVirtualId(request.file, request.index);
+  return request === undefined
+    ? null
+    : blockVirtualId(request.file, request.index, {
+        global: request.global,
+        src: request.src,
+      });
 }
 
 /** The inlined `manifest.json` module (dev only, §10.2 `load`). */
@@ -530,12 +583,21 @@ async function manifestModule(state: PluginState): Promise<string | null> {
   return text === undefined ? 'export default null' : `export default ${text}`;
 }
 
-/** Serves one `<gql>` block request, whatever id shape it arrived under. */
+/**
+ * Serves one `<gql>` block request, whatever id shape it arrived under.
+ *
+ * `global` selects the numbering `index` is in (`spec/spec.md` §4.3): our own
+ * rewrite emits the per-type index with no `lang` query parameter, while
+ * `@vitejs/plugin-vue` numbers custom blocks across *all* types and marks its
+ * requests with `&lang.<lang>` (`research/review-slice25-adversarial.md` §1.3
+ * F2). Picking the wrong map serves the wrong document.
+ */
 async function serveBlock(
   state: PluginState,
   context: TransformContextLike,
   file: string,
   index: number,
+  global: boolean,
 ): Promise<string> {
   const known = await ensureBlocks(state, file);
   if (known === undefined) {
@@ -545,23 +607,75 @@ async function serveBlock(
       { hint: 'Check that the file exists and is a valid Vue single-file component.' },
     );
   }
-  const hasBlock = known.byType.has(index) || known.byGlobal.has(index);
-  if (!hasBlock) {
+  const names = global ? known.byGlobal : known.byType;
+  if (!names.has(index)) {
     throw new VizeSeamError(`No <gql> block with index ${index} exists in "${file}".`, {
       hint:
         'A plugin requested a custom block that is not there; check the SFC and the ' +
         'houdiniVue() plugin order.',
     });
   }
-  const name = known.byType.get(index) ?? known.byGlobal.get(index);
+  const name = names.get(index);
   if (name === undefined) {
     return 'export default null';
   }
   const record = state.index.byName(name);
   if (record === undefined) {
-    return 'export default null';
+    // A named block with no artifact is the `skipCodegen` stale-manifest hole: the
+    // old code served `export default null` and shipped an uncompiled document with
+    // a green build (`research/review-slice25-adversarial.md` F3). Fail loudly.
+    throw new VizeSeamError(
+      `The <gql> block "${name}" in "${file}" has no compiled artifact.`,
+      {
+        hint:
+          'The document is not in the generated manifest. Run codegen before the bundler, or ' +
+          'drop `skipCodegen` so the block is compiled before it is served.',
+      },
+    );
   }
   watchArtifacts(state, context, [name]);
+  return `export { default } from '${artifactSpecifier(record)}'`;
+}
+
+/**
+ * Serves a `<gql src="…">` sub-request from the **target document's** artifact
+ * (`spec/spec.md` §4.3): the request's file is the target, not an SFC, so it is
+ * never SFC-parsed. A target that codegen did not compile (a path outside the
+ * project, or an owning `.vue` that `include` does not match) is reported by
+ * name instead of surfacing as an SFC parse failure
+ * (`research/review-slice25-adversarial.md` §1.3 F1).
+ */
+async function serveSrcBlock(
+  state: PluginState,
+  context: TransformContextLike,
+  target: string,
+): Promise<string> {
+  const config = state.config;
+  if (config !== undefined) {
+    const relativePath = toPosix(relative(config.projectDir, target));
+    if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
+      throw new VizeSeamError(
+        `The <gql src> target "${target}" resolves outside the project and cannot be served.`,
+        {
+          hint:
+            'A src block must point at a file inside the project directory; codegen reports ' +
+            'HV1011 for a target that escapes it.',
+        },
+      );
+    }
+  }
+  const record = state.index.byFile(target);
+  if (record === undefined) {
+    throw new VizeSeamError(
+      `The <gql src> target "${target}" has no compiled artifact and cannot be served.`,
+      {
+        hint:
+          'Run codegen before the bundler, and make sure the .vue file that owns the block is ' +
+          'matched by include, so its src target is compiled.',
+      },
+    );
+  }
+  watchArtifacts(state, context, [record.name]);
   return `export { default } from '${artifactSpecifier(record)}'`;
 }
 
@@ -581,11 +695,15 @@ export async function runLoad(
   }
   const parsed = parseBlockVirtualId(id);
   if (parsed !== undefined) {
-    return serveBlock(state, context, parsed.file, parsed.index);
+    return parsed.src
+      ? serveSrcBlock(state, context, parsed.file)
+      : serveBlock(state, context, parsed.file, parsed.index, parsed.global);
   }
   const request = parseBlockRequest(id);
   if (request !== undefined) {
-    return serveBlock(state, context, request.file, request.index);
+    return request.src
+      ? serveSrcBlock(state, context, request.file)
+      : serveBlock(state, context, request.file, request.index, request.global);
   }
   const { file, query } = splitId(id);
   if ((query === undefined || query.length === 0) && /\.(gql|graphql)$/.test(file)) {

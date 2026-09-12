@@ -19,7 +19,7 @@ import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
 import type { FieldRef, ReadContext } from './internal.js';
-import { evaluateKey, isRecord } from './keys.js';
+import { evaluateKey, isRecord, keyFieldsForType } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId } from './lists.js';
 
 /** The mutable state of one read; `refs` is the field list the registry indexes. */
@@ -47,7 +47,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
   const state = createState(context, options);
 
   if (options.loading === true) {
-    const frame = buildFrame(state, options.selection, parent);
+    const frame = buildFrame(state, options.selection, parent, true);
     return {
       data: frame,
       partial: false,
@@ -94,6 +94,10 @@ function readRecord(
   previous: unknown,
 ): Record<string, unknown> | null {
   if (!state.context.storage.hasRecord(recordId, state.top)) {
+    // A missing record still resolves *which* fields the selection reads. Returning without the
+    // refs (the pre-fix behaviour) dropped the key from the registry's reverse index, so a later
+    // write of the record could never dirty it again (C1): the index has to outlive the data.
+    pushSelectionRefs(state, selection, recordId);
     state.partial = true;
     return null;
   }
@@ -124,7 +128,9 @@ function readRecord(
     out[name] = result.value;
   }
 
-  if (selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
+  // The marker is the **masked** read's channel to a child fragment (§3.5, §6.4): an unmasked read
+  // inlines the spread's fields instead (`$unmasked` declares no marker), so it must not carry one.
+  if (state.mask && selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
     out[fragmentKey] = reuseMarker(
       previousValue(previous, fragmentKey),
       buildMarker(selection, recordId, state.variables, false),
@@ -136,6 +142,32 @@ function readRecord(
     return null;
   }
   return reuse(previous, out);
+}
+
+/**
+ * The `(record, field)` pairs a selection reads from one record, for a record that is not there yet.
+ *
+ * Masking and `@include`/`@skip` are honoured exactly as the value walk honours them, so the index a
+ * missing record leaves behind is the index a present one would have produced (C1).
+ */
+function pushSelectionRefs(
+  state: ReadState,
+  selection: SubscriptionSelection,
+  recordId: RecordId,
+): void {
+  for (const spec of Object.values(selection.fields ?? {})) {
+    if (state.mask && spec.visible !== true) {
+      continue;
+    }
+    if (!isIncluded(spec, state.variables)) {
+      continue;
+    }
+    if (spec.list !== undefined) {
+      state.refs.push([listRecordId(spec.list.name), LIST_IDS_FIELD]);
+      continue;
+    }
+    state.refs.push([recordId, evaluateKey(spec.keyRaw, state.variables)]);
+  }
 }
 
 /** One field: a list, an inline embedded value, a link, or a scalar. */
@@ -261,15 +293,13 @@ function readInlineObject(
     found += 1;
     out[name] = field;
   }
-  if (selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
-    out[fragmentKey] = reuseMarker(
-      previousValue(previous, fragmentKey),
-      buildMarker(selection, null, state.variables, false),
-    );
-    found += 1;
-  }
+  // No ` $fragments` marker here: an inlined object is not addressable as a record, so a reference
+  // has no `parent` to point at. The compiler stops promising one at such a position (K1), and the
+  // fragment's fields stay readable through the unmasked read, which inlines the spread (§6.4).
   if (found === 0) {
-    return {};
+    // an inlined selection that resolved nothing reads as an empty object; `reuse` keeps its
+    // identity stable across reads so every enclosing container keeps its own (§6.5 rule 1)
+    return reuse(previous, {});
   }
   return reuse(previous, out);
 }
@@ -279,6 +309,7 @@ function buildFrame(
   state: ReadState,
   selection: SubscriptionSelection,
   recordId: RecordId | null,
+  addressable: boolean,
 ): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   let found = 0;
@@ -292,7 +323,7 @@ function buildFrame(
     const fieldKey = recordId === null ? spec.keyRaw : evaluateKey(spec.keyRaw, state.variables);
     // a frame for a composite belongs to the *target* record, which is where a child fragment
     // subscribes: `species`'s frame carries the `Species:1` reference (§4.5.1, D3)
-    const targetId = frameTarget(state, spec, recordId, fieldKey);
+    const target = frameTarget(state, spec, recordId, fieldKey);
 
     if (spec.loading === undefined) {
       // a field outside the loading subtree keeps its stored value in the frame
@@ -309,12 +340,18 @@ function buildFrame(
       found += 1;
       continue;
     }
-    out[name] = placeholder(state, spec, targetId);
+    out[name] = placeholder(state, spec, target.id, addressable && target.addressable);
     found += 1;
   }
 
-  if (selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
-    out[fragmentKey] = buildMarker(selection, recordId, state.variables, true);
+  if (state.mask && selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
+    // §7.1/§8.7: a frame keeps its `FragmentRef`s so it is assignable to a child's `$key`; a
+    // composite the compiler does not promise a reference for keeps the key count the generated
+    // frame type has and carries no marker (K1/K1c).
+    const marker = buildMarker(selection, recordId, state.variables, true);
+    if (addressable && Object.keys(marker).length > 0) {
+      out[fragmentKey] = marker;
+    }
     found += 1;
   }
   if (found === 0) {
@@ -324,29 +361,45 @@ function buildFrame(
   return freeze(out);
 }
 
-/** The record a nested frame stands for: the field's link target when there is one. */
+/** Where a nested frame stands: the link target when the field is a record, else the parent. */
 function frameTarget(
   state: ReadState,
   spec: FieldSpec,
   recordId: RecordId | null,
   fieldKey: string,
-): RecordId | null {
+): { readonly id: RecordId | null; readonly addressable: boolean } {
   if (recordId === null || spec.selection === undefined) {
-    return recordId;
+    return { id: recordId, addressable: false };
   }
   const link = state.context.storage.getLink(recordId, fieldKey, state.top);
-  return typeof link === 'string' ? link : recordId;
+  if (typeof link === 'string') {
+    return { id: link, addressable: true };
+  }
+  if (state.context.storage.has(recordId, fieldKey, state.top)) {
+    // an inlined (embedded) value has no record of its own, and neither does anything below it
+    return { id: recordId, addressable: false };
+  }
+  // nothing written yet: the artifact's key configuration is the only signal the runtime has
+  return {
+    id: recordId,
+    addressable: keyFieldsForType(state.context.config, spec.type).length > 0,
+  };
 }
 
 /** One placeholder: `PendingValue`, or `depth` nested arrays of `count` of them (§7.2). */
-function placeholder(state: ReadState, spec: FieldSpec, recordId: RecordId | null): unknown {
+function placeholder(
+  state: ReadState,
+  spec: FieldSpec,
+  recordId: RecordId | null,
+  addressable: boolean,
+): unknown {
   const meta = spec.loading?.list;
   const continues = spec.loading?.kind === 'continue' && spec.selection !== undefined;
   const build = (): unknown => {
     if (!continues) {
       return PendingValue;
     }
-    return buildFrame(state, spec.selection ?? {}, recordId);
+    return buildFrame(state, spec.selection ?? {}, recordId, addressable);
   };
 
   if (meta === undefined) {

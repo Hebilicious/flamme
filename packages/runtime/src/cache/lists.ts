@@ -119,9 +119,13 @@ export class ListManager {
     };
   }
 
-  /** The current membership, resolved through the layer stack. */
-  ids(name: string): readonly RecordId[] {
-    const stored = this.#storage.getLink(listRecordId(name), LIST_IDS_FIELD);
+  /**
+   * The current membership, resolved through the layer stack. Pass `layer` to resolve at that layer
+   * only, which is what `serialize()` does: an unresolved optimistic insert must not reach the wire
+   * (§6.10 rule 6, C1).
+   */
+  ids(name: string, layer?: CacheLayer): readonly RecordId[] {
+    const stored = this.#storage.getLink(listRecordId(name), LIST_IDS_FIELD, layer);
     return Array.isArray(stored) ? stored : [];
   }
 

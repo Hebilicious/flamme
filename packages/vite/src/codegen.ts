@@ -83,6 +83,12 @@ export async function collectGqlBlocks(
     const byType = new Map<number, string | undefined>();
     const byGlobal = new Map<number, string | undefined>();
     analysis.customBlocks.forEach((block, globalIndex) => {
+      // Only `<gql>` blocks belong in either map: a later block of another type
+      // would otherwise clobber the gql block's per-type index
+      // (`research/review-slice25-adversarial.md` §1.3 F5).
+      if (block.type !== 'gql') {
+        return;
+      }
       const name = block.name ?? documentNameOf(block.content);
       byType.set(block.index, name);
       byGlobal.set(globalIndex, name);

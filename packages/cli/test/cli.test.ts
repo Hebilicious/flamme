@@ -124,6 +124,21 @@ describe('check', () => {
     expect(await project.exists('.houdini-vue')).toBe(false);
   });
 
+  it('writes nothing on a dirty tree, where generate would rewrite files', async () => {
+    const project = await fixture();
+    expect(await run(['generate'], project.io)).toBe(0);
+    const before = await project.snapshot('.houdini-vue');
+    expect(Object.keys(before).length).toBeGreaterThan(0);
+
+    // A source change that a `generate` would turn into a different tree.
+    await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }\n');
+    project.clear();
+
+    expect(await run(['check'], project.io)).toBe(0);
+    expect(await project.snapshot('.houdini-vue')).toEqual(before);
+    expect(await project.exists('.houdini-vue')).toBe(true);
+  });
+
   it('accepts an explicit --config path', async () => {
     const project = await fixture({
       'houdini-vue.config.ts': null,
@@ -151,7 +166,7 @@ describe('exit codes', () => {
     const project = await fixture({ 'houdini-vue.config.ts': null });
     expect(await run(['generate'], project.io)).toBe(2);
     expect(project.err).toHaveLength(1);
-    expect(project.err[0]).toMatch(/^houdini-vue: HV2004: /);
+    expect(project.err[0]).toMatch(/^houdini-vue: HV2001: /);
     expect(project.out).toEqual([]);
     expect(hasStack(project.err)).toBe(false);
   });
@@ -159,6 +174,7 @@ describe('exit codes', () => {
   it('exits 2 for an explicit --config that does not exist', async () => {
     const project = await fixture();
     expect(await run(['generate', '--config', 'nope.ts'], project.io)).toBe(2);
+    expect(project.err.join('\n')).toContain('HV2001');
     expect(project.err.join('\n')).toContain('nope.ts');
     expect(hasStack(project.err)).toBe(false);
   });

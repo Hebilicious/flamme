@@ -238,7 +238,7 @@ async function prepareServer(project: TempProject) {
   });
   const { server, sent, invalidated } = fakeServer();
   await runConfigureServer(state, server, context);
-  return { state, server, sent, invalidated };
+  return { state, server, sent, invalidated, warnings };
 }
 
 describe('the hotUpdate hook', () => {
@@ -332,6 +332,54 @@ describe('the hotUpdate hook', () => {
       await state.runner?.flush();
 
       await expect(project.exists('.houdini-vue/artifacts/Gone.ts')).resolves.toBe(false);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('reports a failing regeneration after a delete instead of rejecting', async () => {
+    // The deleted document is still imported by `main.ts`, so codegen fails.
+    // The batch must report that (logger + overlay), keep the debounce chain
+    // alive, and prune the deleted document's artifact anyway (review C4).
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
+      {
+        path: 'src/main.ts',
+        content: ["import Info from './Info.gql'", 'console.log(Info)', ''].join('\n'),
+      },
+    ]);
+    try {
+      const { state, sent, warnings } = await prepareServer(project);
+      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(true);
+
+      const { rm } = await import('node:fs/promises');
+      await rm(join(project.dir, 'src/Info.gql'));
+
+      const result = await runHotUpdate(state, {
+        type: 'delete',
+        file: join(project.dir, 'src/Info.gql'),
+        timestamp: 4,
+        read: async () => '',
+      });
+      expect(result).toEqual([]);
+
+      // The batch resolves; a rejection here is an unhandled rejection in the
+      // debounced timer with no visible cause.
+      await expect(state.runner?.flush()).resolves.toBeUndefined();
+
+      expect(warnings.join('\n')).toContain('HV1017');
+      expect(warnings.join('\n')).toContain('src/Info.gql');
+      expect(
+        sent.some(
+          (payload) =>
+            typeof payload === 'object' &&
+            payload !== null &&
+            Reflect.get(payload, 'type') === 'error',
+        ),
+      ).toBe(true);
+      await expect(project.exists('.houdini-vue/artifacts/Info.ts')).resolves.toBe(false);
     } finally {
       await project.cleanup();
     }

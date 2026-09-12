@@ -8,11 +8,18 @@ import {
   blockVirtualId,
   parseBlockRequest,
   parseBlockVirtualId,
+  srcBlockRequestId,
 } from '../src/index.js';
 
 describe('block module ids', () => {
   it('builds the request id the transform appends', () => {
     expect(blockRequestId('/app/src/App.vue', 0)).toBe('/app/src/App.vue?vue&type=gql&index=0');
+  });
+
+  it('builds the src-target request id the transform appends', () => {
+    expect(srcBlockRequestId('/app/src/Something.gql', 1)).toBe(
+      '/app/src/Something.gql?vue&type=gql&index=1&src=true',
+    );
   });
 
   it('builds the resolved id our resolver returns', () => {
@@ -24,13 +31,44 @@ describe('block module ids', () => {
   it('round-trips a resolved id', () => {
     const id = blockVirtualId('/app/src/App.vue', 1);
 
-    expect(parseBlockVirtualId(id)).toEqual({ file: '/app/src/App.vue', index: 1 });
+    expect(parseBlockVirtualId(id)).toEqual({ file: '/app/src/App.vue', index: 1, global: false, src: false });
   });
 
-  it('accepts the extra &lang.gql plugin-vue appends', () => {
-    expect(parseBlockRequest('/app/src/App.vue?vue&type=gql&index=0&lang.gql')).toEqual({
+  it('round-trips the global-index and src flags', () => {
+    const global = blockVirtualId('/app/src/App.vue', 3, { global: true });
+    const src = blockVirtualId('/app/src/Something.gql', 0, { src: true });
+
+    expect(parseBlockVirtualId(global)).toEqual({
       file: '/app/src/App.vue',
+      index: 3,
+      global: true,
+      src: false,
+    });
+    expect(parseBlockVirtualId(src)).toEqual({
+      file: '/app/src/Something.gql',
       index: 0,
+      global: false,
+      src: true,
+    });
+  });
+
+  it('reads the plugin-vue &lang marker as a global index', () => {
+    expect(parseBlockRequest('/app/src/App.vue?vue&type=gql&index=1&lang.gql')).toEqual({
+      file: '/app/src/App.vue',
+      index: 1,
+      global: true,
+      src: false,
+    });
+  });
+
+  it('reads a src request as pointing at the target document', () => {
+    expect(
+      parseBlockRequest('/app/src/Something.gql?vue&type=gql&index=0&src=true&lang.gql'),
+    ).toEqual({
+      file: '/app/src/Something.gql',
+      index: 0,
+      global: true,
+      src: true,
     });
   });
 
@@ -38,6 +76,8 @@ describe('block module ids', () => {
     expect(parseBlockRequest('/app/src/App.vue?index=3&type=gql&vue=1')).toEqual({
       file: '/app/src/App.vue',
       index: 3,
+      global: false,
+      src: false,
     });
   });
 

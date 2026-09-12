@@ -6,7 +6,16 @@
 import { rm } from 'node:fs/promises';
 import { relative } from 'node:path';
 
-import { ConfigError, generate, toPosix, type ResolvedConfig } from '@houdini-vue/core';
+import {
+  CompileError,
+  ConfigError,
+  createDiagnostic,
+  generate,
+  toPosix,
+  type ResolvedConfig,
+} from '@houdini-vue/core';
+
+import { errorText } from '../errors.js';
 
 import type { ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
@@ -38,7 +47,9 @@ export function isIgnoredWatchPath(file: string, runtimeDir: string): boolean {
 
 /**
  * Deletes the generated directory for `--force`, so the next emit rewrites every
- * file. Refuses to touch anything outside the project directory.
+ * file. Refuses to touch anything outside the project directory. A directory
+ * that cannot be cleared (a read-only tree, a full disk) is reported as the same
+ * `HV2003` write diagnostic the emitter uses, never as an internal error (A3).
  */
 async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   const relativeDir = toPosix(relative(config.projectDir, config.runtimeDir));
@@ -48,7 +59,18 @@ async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
       `refusing to --force a runtimeDir outside the project directory: "${config.runtimeDir}"`,
     );
   }
-  await rm(config.runtimeDir, { recursive: true, force: true });
+  try {
+    await rm(config.runtimeDir, { recursive: true, force: true });
+  } catch (error) {
+    throw new CompileError([
+      createDiagnostic({
+        code: 'HV2003',
+        severity: 'error',
+        message: `cannot clear ${relativeDir}: ${errorText(error)}`,
+        location: { file: 'houdini-vue.config.ts', line: 1, column: 1, length: 1 },
+      }),
+    ]);
+  }
 }
 
 /** One full pipeline run: optional clean, compile, write, report. */

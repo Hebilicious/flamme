@@ -208,3 +208,21 @@ dataset, `connectionFromArray`), the same single route `/[[id]]`, the same opera
 `@paginate(mode: SinglePage)`, `@list(name: "FavoriteSpecies")`), and the cache-key override
 `SpeciesMove: { keys: ['name'] }`. Deviations are allowed only where the example depends on
 SvelteKit/React specifics; each must be listed in `spec/spec.md` under "Deviations".
+
+## D12. Web-platform types in the runtime surface (added during integration)
+
+`@houdini-vue/runtime` types its transport against web-platform names (`fetch`, `RequestInit`,
+`Response`, `RequestCredentials`, `AbortSignal`) because that is the only portable request abstraction
+across Node 22 and the browser. Workspace typechecking resolves `@houdini-vue/runtime` to its **source**
+through the `tsconfig.base.json` paths map (fast iteration, cross-package edits caught immediately), so
+the runtime's source is part of every dependent package's program and its web-platform types must be
+satisfied there too.
+
+Decision: the Node-side build packages (`core`, `cli`, `vite`) include `"DOM"` in `lib` as well.
+Consequence and rule for reviewers: DOM globals are therefore visible inside those packages, so a
+reviewer must reject any use of `document`, `window`, `localStorage`, `navigator` or similar in
+`core`/`cli`/`vite` source. The alternative (resolving the runtime through its built `dist/*.d.ts`
+and relying on `skipLibCheck`) was rejected for now because it would hide cross-package type breaks
+until a rebuild and would oblige every typecheck to depend on a build.
+
+Recorded because it is a deliberate, reviewable trade-off, not an accident.

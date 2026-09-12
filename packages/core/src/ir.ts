@@ -691,7 +691,7 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   if (node.name.value === '__typename') {
     return context.responseKey === '__typename'
       ? TYPENAME
-      : { type: 'String', modifiers: 'String!', keyRaw: context.responseKey, visible: true };
+      : { type: 'String', modifiers: 'String!', keyRaw: '__typename', visible: true };
   }
   const fieldType = state.schema.fieldType(context.parentType, node.name.value);
   if (fieldType === undefined) {
@@ -763,7 +763,11 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   return {
     type: named.name,
     modifiers: typeRefString(fieldType),
-    keyRaw: keyRawFor(context.responseKey, pagination, args),
+    // §3.2: `keyRaw` is the **field name** plus arguments, never the response key. Two documents
+    // that alias the same schema field share one cache slot (`title: name` updates `name`), two
+    // aliases of different fields never collide, and the runtime can find an aliased connection's
+    // `edges`/`pageInfo` by field name and index them by response key (C3, C7).
+    keyRaw: keyRawFor(node.name.value, pagination, args),
     ...(context.responseKey === 'pageInfo' &&
     state.paginated.some((entry) => key(entry.path) === key(context.path))
       ? { visible: false }

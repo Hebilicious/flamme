@@ -18,7 +18,7 @@ import type { Client } from '../client.js';
 import type { CacheConfig, ConnectionSnapshot, PageInfo } from '../cache.js';
 import { UnknownPaginationError } from '../errors.js';
 import type { PageKey, SerializedPage } from '../serialize.js';
-import { asRecord, evaluateKey, isRecord, recordIdFor } from './keys.js';
+import { asRecord, evaluateKey, isRecord, recordIdFor, responseKeyFor } from './keys.js';
 
 /** The four cursor arguments, in the compiler's canonical order (§6.8). */
 const CURSOR_ARGS = ['first', 'after', 'last', 'before'] as const;
@@ -54,7 +54,7 @@ export function extractPageInfo(data: unknown, path: readonly string[]): PageInf
   if (connection === null) {
     return NULL_PAGE_INFO;
   }
-  return pageInfoOf(connection['pageInfo']);
+  return pageInfoOfConnection(undefined, connection);
 }
 
 /**
@@ -182,9 +182,33 @@ export function readConnection(
     path: [],
     ids,
     edges: buildEdges(cache.config, field, connection, connectionId),
-    pageInfo: pageInfoOf(connection['pageInfo']),
+    pageInfo: pageInfoOfConnection(field, connection),
     complete: !read.partial,
   };
+}
+
+/**
+ * The connection's `pageInfo`: the standard entry when the selection says where it is, else the one
+ * page-info-shaped value of the object (an aliased response key, `extractPageInfo`'s path-only call).
+ */
+function pageInfoOfConnection(
+  field: FieldSpec | undefined,
+  connection: Readonly<Record<string, unknown>>,
+): PageInfo {
+  const name = responseKeyFor(field?.selection, 'pageInfo');
+  const direct = name === undefined ? connection['pageInfo'] : connection[name];
+  if (asRecord(direct) !== null) {
+    return pageInfoOf(direct);
+  }
+  if (name === undefined) {
+    for (const value of Object.values(connection)) {
+      const entry = asRecord(value);
+      if (entry !== null && typeof entry['hasNextPage'] === 'boolean') {
+        return pageInfoOf(entry);
+      }
+    }
+  }
+  return { ...NULL_PAGE_INFO };
 }
 
 /** The wire form of an in-memory connection snapshot, carrying the pagination mode (§6.10). */
@@ -353,19 +377,29 @@ function buildEdges(
   connection: Readonly<Record<string, unknown>>,
   connectionId: RecordId,
 ): { cursor: string | null; id: RecordId }[] {
-  const raw = connection['edges'];
+  // the payload is keyed by response key while the selection keeps the field name, so an aliased
+  // `myEdges: edges` has to be located by name and indexed by its response key (C3)
+  const edgesName = responseKeyFor(field.selection, 'edges');
+  if (edgesName === undefined) {
+    return [];
+  }
+  const raw = connection[edgesName];
   if (!Array.isArray(raw)) {
     return [];
   }
-  const nodeSpec = field.selection?.fields?.['edges']?.selection?.fields?.['node'];
+  const edgesField = field.selection?.fields?.[edgesName];
+  const nodeName = responseKeyFor(edgesField?.selection, 'node');
+  const cursorName = responseKeyFor(edgesField?.selection, 'cursor');
+  const nodeSpec = nodeName === undefined ? undefined : edgesField?.selection?.fields?.[nodeName];
   const edges: { cursor: string | null; id: RecordId }[] = [];
   for (const entry of raw) {
     const edge = asRecord(entry);
     if (edge === null) {
       continue;
     }
-    const cursor = typeof edge['cursor'] === 'string' ? edge['cursor'] : null;
-    const node = asRecord(edge['node']);
+    const cursorValue = cursorName === undefined ? undefined : edge[cursorName];
+    const cursor = typeof cursorValue === 'string' ? cursorValue : null;
+    const node = nodeName === undefined ? null : asRecord(edge[nodeName]);
     let id = connectionId;
     if (node !== null && nodeSpec !== undefined) {
       const type =

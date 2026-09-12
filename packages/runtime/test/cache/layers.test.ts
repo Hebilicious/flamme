@@ -180,6 +180,53 @@ describe('property 4 — optimistic layers (§6.2)', () => {
     cache.clearLayer(layer, { resolve: false });
     expect(readFavorite(cache)).toBe(true);
   });
+
+  it('C5: a dropped layer’s records leave the GC candidate set', () => {
+    const layer = cache.createLayer(true);
+    cache.write({
+      selection: speciesSelection,
+      data: { __typename: 'Species', id: 9, name: 'Ghost' },
+      parent: 'Species:9',
+      variables: VARIABLES,
+      layer,
+    });
+    expect(cache.storage.knownRecords().has('Species:9')).toBe(true);
+
+    cache.clearLayer(layer, { resolve: false });
+
+    expect(cache.storage.hasRecord('Species:9')).toBe(false);
+    // `knownRecords` is the GC's candidate universe: a record no remaining layer holds must not
+    // inflate `gc.recordCount` (correctness review C5)
+    expect(cache.storage.knownRecords().has('Species:9')).toBe(false);
+  });
+
+  it('C6: reset() with a layer in flight keeps the late write and rollback is a no-op', () => {
+    const layer = cache.createLayer(true);
+    cache.write({
+      selection: speciesSelection,
+      data: { __typename: 'Species', id: 1, name: 'Early' },
+      parent: SPECIES,
+      variables: VARIABLES,
+      layer,
+    });
+
+    cache.reset();
+
+    // the layer was detached by reset(), so the late write lands in the new base layer instead of
+    // vanishing silently: the mutation's own response is not lost (C6)
+    cache.write({
+      selection: speciesSelection,
+      data: { __typename: 'Species', id: 1, name: 'Late' },
+      parent: SPECIES,
+      variables: VARIABLES,
+      layer,
+    });
+    expect(cache.storage.records().get(SPECIES)?.['name']).toBe('Late');
+
+    // the rollback the caller performs afterwards is a no-op, never a raw LIFO Error
+    expect(() => cache.clearLayer(layer, { resolve: false })).not.toThrow();
+    expect(cache.storage.records().get(SPECIES)?.['name']).toBe('Late');
+  });
 });
 
 describe('property 5 — list operations are layer-scoped and snapshot-safe (§6.7)', () => {

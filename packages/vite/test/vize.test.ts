@@ -17,6 +17,7 @@ import {
   runConfig,
   runConfigResolved,
   runLoad,
+  runResolveId,
   runTransform,
   scriptBlocks,
   selectAnalyzer,
@@ -393,11 +394,23 @@ describe('the fail-loudly seam guard', () => {
       await runBuildStart(state, context());
 
       const file = join(project.dir, 'src/Mixed.vue');
-      // plugin-vue numbers custom blocks globally: the second gql block is 2.
-      await expect(runLoad(state, context(), blockVirtualId(file, 2))).resolves.toBe(
-        "export { default } from '$houdini-vue/artifacts/Second'",
-      );
+      // plugin-vue numbers custom blocks globally (`<art>` is 0, so `First` is
+      // 1) and marks its request with `&lang.gql`; ours uses the per-type index
+      // and no `lang`. The two must not be confused (review §1.3 F2).
+      const globalRequest = (index: number): string =>
+        `${file}?vue&type=gql&index=${index}&lang.gql`;
+
+      await expect(
+        runLoad(state, context(), runResolveId(state, globalRequest(1)) ?? ''),
+      ).resolves.toBe("export { default } from '$houdini-vue/artifacts/First'");
+      await expect(
+        runLoad(state, context(), runResolveId(state, globalRequest(2)) ?? ''),
+      ).resolves.toBe("export { default } from '$houdini-vue/artifacts/Second'");
+
       // Our own imports use the per-type index.
+      await expect(runLoad(state, context(), blockVirtualId(file, 0))).resolves.toBe(
+        "export { default } from '$houdini-vue/artifacts/First'",
+      );
       await expect(runLoad(state, context(), blockVirtualId(file, 1))).resolves.toBe(
         "export { default } from '$houdini-vue/artifacts/Second'",
       );

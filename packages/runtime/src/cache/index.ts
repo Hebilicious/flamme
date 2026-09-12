@@ -9,6 +9,7 @@
 import type {
   Artifact,
   FieldSpec,
+  FragmentKey,
   ListSpec,
   RecordId,
   SubscriptionSelection,
@@ -29,7 +30,7 @@ import { SnapshotVersionMismatchError } from '../errors.js';
 import type { PageKey, SerializedCache, SerializedPage } from '../serialize.js';
 import { GarbageCollector } from './gc.js';
 import type { ReadContext, WriteContext } from './internal.js';
-import { isRecord } from './keys.js';
+import { fieldNameOf, isRecord } from './keys.js';
 import { ListManager } from './lists.js';
 import {
   buildConnection,
@@ -70,6 +71,22 @@ export class Cache {
   readonly stale: StaleManager;
   /** The garbage collector behind the record budget (§6.11). */
   readonly gc: GarbageCollector;
+
+  /**
+   * Optional sink for a listener that threw during a flush (§6.6): the flush always finishes and
+   * every other listener still runs. Without a sink the failures are reported once through
+   * `console.error`; install one to route them to an error reporter (C2).
+   *
+   * The registry owns the value; this is a forwarding accessor so `cache.onListenerError = …`
+   * reaches it without the facade having to install a hook that would suppress the fallback.
+   */
+  get onListenerError(): ((error: unknown, key: FragmentKey) => void) | undefined {
+    return this.subscriptions.onListenerError;
+  }
+
+  set onListenerError(hook: ((error: unknown, key: FragmentKey) => void) | undefined) {
+    this.subscriptions.onListenerError = hook;
+  }
 
   /** Fragment name → selection, so a spread's fields can be written (§6.4). */
   readonly #fragments = new Map<string, SubscriptionSelection>();
@@ -187,6 +204,11 @@ export class Cache {
    * out-of-order rollback so mutation B cannot resurrect mutation A's optimistic values.
    */
   clearLayer(layer: CacheLayer, options: { resolve?: boolean } = {}): void {
+    if (this.storage.isDetached(layer)) {
+      // `reset()`/`dispose()` already dropped the layer while a mutation was in flight: resolving
+      // or rolling it back afterwards is a no-op, never a raw Error (C6)
+      return;
+    }
     if (options.resolve === true) {
       this.storage.resolveLayer(layer);
       this.#markRecordsDirty(recordsOf(layer));
@@ -206,9 +228,16 @@ export class Cache {
     this.#markRecordsDirty(affected);
   }
 
-  /** The one wire format: the base layer's two tables plus lists, pages and `fetchedAt` (§6.10). */
+  /**
+   * The one wire format: the base layer's two tables plus lists, pages and `fetchedAt` (§6.10).
+   *
+   * Every part is **base-layer only** (rule 6): the record/link tables come from `storage.serialize`,
+   * list membership resolves at the base layer, and a page whose records exist only in an open
+   * optimistic layer is left out, so an unresolved layer can never put a dangling id on the wire.
+   */
   serialize(): SerializedCache {
-    const snapshot = this.storage.serialize(this.storage.baseLayer());
+    const base = this.storage.baseLayer();
+    const snapshot = this.storage.serialize(base);
 
     const lists: Record<
       string,
@@ -219,13 +248,22 @@ export class Cache {
       if (spec === null) {
         continue;
       }
-      lists[name] = { type: spec.type, connection: spec.connection, ids: [...this.lists.ids(name)] };
+      lists[name] = {
+        type: spec.type,
+        connection: spec.connection,
+        ids: [...this.lists.ids(name, base)],
+      };
     }
 
     const pages: Record<PageKey, SerializedPage> = {};
     for (const key of [...this.#pages.keys()].toSorted()) {
       const entry = this.#pages.get(key);
       if (entry === undefined || entry.current === null) {
+        continue;
+      }
+      // a page built while an optimistic layer was open can point at layer-only records; it is not
+      // part of the persisted base state until the layer resolves (rule 6, C1)
+      if (!this.#pageIsBaseOnly(entry.current, base)) {
         continue;
       }
       pages[key] = toSerializedPage(entry.current, entry.mode);
@@ -390,6 +428,16 @@ export class Cache {
     if (target === null) {
       return false;
     }
+    if (
+      entry.current !== null &&
+      pageSignature(target.after, target.before) === pageSignature(entry.after, entry.before)
+    ) {
+      // The target is the page that is already current, so adopting it is a no-op. On a
+      // server whose cursor repeats (or is `null` while `hasNextPage` stays true) the old
+      // code returned `true` here, `loadNextPage` fetched nothing, and pagination stalled
+      // silently (`research/review-slice25-adversarial.md` C5). `false` makes the caller fetch.
+      return false;
+    }
 
     // SinglePage: repoint the document's connection link at the adopted page's record
     const pageId = target.snapshot.ids[0];
@@ -451,6 +499,21 @@ export class Cache {
       this.#pages.set(key, entry);
     }
     return entry;
+  }
+
+  /** `true` when every record a page points at exists in the base layer (rule 6, C1). */
+  #pageIsBaseOnly(page: ConnectionSnapshot, base: CacheLayer): boolean {
+    for (const id of page.ids) {
+      if (!this.storage.hasRecord(id, base)) {
+        return false;
+      }
+    }
+    for (const edge of page.edges) {
+      if (!this.storage.hasRecord(edge.id, base)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** Drops every record, listener, list, page and fragment registration. */
@@ -597,9 +660,9 @@ function neighbourPage(
   return null;
 }
 
-/** The response key of a paginated field: the field's own name is not carried on the spec. */
+/** The field name of a paginated field: the response key is never carried on the spec (§3.2). */
 function pageKeyName(field: FieldSpec): string {
-  return field.keyRaw.slice(0, field.keyRaw.indexOf('(') < 0 ? undefined : field.keyRaw.indexOf('('));
+  return fieldNameOf(field.keyRaw);
 }
 
 /** Every record a layer wrote or deleted, for record-level invalidation. */

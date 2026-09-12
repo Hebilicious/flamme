@@ -69,6 +69,32 @@ function infiniteMovesField() {
   return { ...movesField(), keyRaw: 'moves(first: 1)::paginated', selection: infiniteConnectionSelection };
 }
 
+/** One page whose `endCursor` is null while `hasNextPage` is true (C5's degenerate server). */
+function nullCursorPage(): Record<string, unknown> {
+  return {
+    __typename: 'SpeciesMoveConnection',
+    edges: [
+      {
+        __typename: 'SpeciesMoveEdge',
+        cursor: 'x',
+        node: {
+          __typename: 'SpeciesMove',
+          learned_at: 1,
+          method: 'level-up',
+          move: { __typename: 'Move', name: 'tackle', power: 40 },
+        },
+      },
+    ],
+    pageInfo: {
+      __typename: 'PageInfo',
+      startCursor: 'x',
+      endCursor: null,
+      hasNextPage: true,
+      hasPreviousPage: false,
+    },
+  };
+}
+
 /** Writes one Infinite page into the single `::paginated` connection record (§6.8). */
 function writeInfinitePage(
   cache: Cache,
@@ -221,6 +247,55 @@ describe('property 6 — pagination serves cached pages and replaces in SinglePa
 
     await cursorHandlers(infoArtifact(), lastClient).loadNextPage(VARIABLES);
     expect(lastClient.fetches).toHaveLength(0);
+  });
+
+  it('C5: a server whose endCursor repeats keeps being fetched', async () => {
+    client.onFetchPage((_direction, variables) => {
+      const after = typeof variables['after'] === 'string' ? variables['after'] : null;
+      // the server always answers with the same endCursor and `hasNextPage: true`
+      writePage(cache, after, { cursor: '0', hasNextPage: true, moveName: 'loop' });
+    });
+    const handlers = cursorHandlers(infoArtifact(), client);
+
+    await handlers.loadNextPage(VARIABLES);
+    await handlers.loadNextPage(VARIABLES);
+    await handlers.loadNextPage(VARIABLES);
+
+    expect(client.fetches).toHaveLength(3);
+  });
+
+  it('C5: `hasNextPage: true` with a null endCursor keeps being fetched', async () => {
+    cache.write({
+      selection: { fields: { moves: pageField(PAGE_1) } },
+      parent: SPECIES,
+      data: { moves: nullCursorPage() },
+      variables: {},
+    });
+    client.onFetchPage(() => {
+      cache.write({
+        selection: { fields: { moves: pageField(PAGE_1) } },
+        parent: SPECIES,
+        data: { moves: nullCursorPage() },
+        variables: {},
+      });
+    });
+    const handlers = cursorHandlers(infoArtifact(), client);
+
+    await handlers.loadNextPage(VARIABLES);
+    await handlers.loadNextPage(VARIABLES);
+    await handlers.loadNextPage(VARIABLES);
+
+    expect(client.fetches).toHaveLength(3);
+  });
+
+  it('C5: `adoptPage` is false when the page variables address the current page', () => {
+    expect(
+      cache.adoptPage(infoArtifact(), VARIABLES, {
+        direction: 'forward',
+        pageVariables: { after: null },
+      }),
+    ).toBe(false);
+    expect(client.fetches).toHaveLength(0);
   });
 
   it('the page snapshot is recorded under the page key and round-trips through serialize', async () => {

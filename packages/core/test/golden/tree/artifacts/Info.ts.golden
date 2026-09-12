@@ -604,11 +604,7 @@ export type Info$result = {
 		}>;
 		readonly moves: {
 			readonly edges: ReadonlyArray<{
-				readonly node: {
-					readonly " $fragments": {
-						MoveDisplay: FragmentRef;
-					};
-				} | null;
+				readonly node: Record<string, never> | null;
 			}>;
 			readonly pageInfo: {
 				readonly hasNextPage: boolean;
@@ -638,11 +634,9 @@ export type Info$result = {
 		readonly moves: {
 			readonly edges: ReadonlyArray<{
 				readonly node: {
-					readonly " $fragments": {
-						MoveDisplay: LoadingType;
-					};
 					readonly " $loadingFrame": true;
 				} | null;
+				readonly " $loadingFrame": true;
 			}>;
 			readonly pageInfo: {
 				readonly hasNextPage: LoadingType;

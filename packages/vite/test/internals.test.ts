@@ -90,12 +90,23 @@ describe('collectGqlBlocks', () => {
       { path: 'houdini-vue.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Plain.vue', content: '<script setup>const a = 1</script>\n' },
       { path: 'src/WithGql.vue', content: '<script setup>const a = 1</script>\n<gql>query Info { species(id: 1) { id } }</gql>\n' },
+      {
+        path: 'src/Mixed.vue',
+        content: [
+          '<script setup>const a = 1</script>',
+          '<art name="card">x</art>',
+          '<gql>query Second { species(id: 1) { id } }</gql>',
+          '<i18n>en</i18n>',
+          '',
+        ].join('\n'),
+      },
     ]);
     try {
       const files = [
         join(project.dir, 'src/Missing.vue'),
         join(project.dir, 'src/Plain.vue'),
         join(project.dir, 'src/WithGql.vue'),
+        join(project.dir, 'src/Mixed.vue'),
         join(project.dir, 'src/not-a-vue.ts'),
       ];
 
@@ -106,8 +117,19 @@ describe('collectGqlBlocks', () => {
         return analyzeVueSfc(source, filename);
       });
 
-      expect(collected.gqlBlockFiles).toEqual([join(project.dir, 'src/WithGql.vue')]);
+      expect(collected.gqlBlockFiles).toEqual([
+        join(project.dir, 'src/WithGql.vue'),
+        join(project.dir, 'src/Mixed.vue'),
+      ]);
       expect(collected.blocks.get(join(project.dir, 'src/WithGql.vue'))?.byType.get(0)).toBe('Info');
+
+      // Only `<gql>` blocks are registered, under both index shapes: a trailing
+      // non-gql block must not clobber the per-type map (review §1.3 F5).
+      const mixed = collected.blocks.get(join(project.dir, 'src/Mixed.vue'));
+      expect(mixed?.byType.get(0)).toBe('Second');
+      expect(mixed?.byGlobal.get(1)).toBe('Second');
+      expect(mixed?.byGlobal.has(0)).toBe(false);
+      expect(mixed?.byGlobal.get(2)).toBeUndefined();
 
       const throwing = await collectGqlBlocks(files, () => {
         throw new Error('analyzer exploded');

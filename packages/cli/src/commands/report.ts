@@ -10,6 +10,7 @@ import {
   sortDiagnostics,
   toPosix,
   type CodegenResult,
+  type Diagnostic,
   type ResolvedConfig,
 } from '@houdini-vue/core';
 
@@ -19,6 +20,15 @@ import type { ResolvedIo } from '../io.js';
 
 /** Which command is reporting; it decides the destination of the diagnostics. */
 export type ReportMode = 'generate' | 'check';
+
+/**
+ * True when a diagnostic reports a failure to write the generated tree
+ * (`HV2003`). Such a run can leave a half-updated tree behind, so the summary
+ * must not promise that nothing was written (A2).
+ */
+function isWriteFailure(diagnostic: Diagnostic): boolean {
+  return diagnostic.code === 'HV2003';
+}
 
 /**
  * Prints every diagnostic and returns the exit code: `3` for a schema failure
@@ -45,11 +55,16 @@ export function reportResult(
 
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
   if (errors > 0) {
-    sink(
-      mode === 'generate'
-        ? `houdini-vue: ${errors} error diagnostic(s); nothing was written.`
-        : `houdini-vue: ${errors} error diagnostic(s).`,
-    );
+    // A write failure (`HV2003`) may have rewritten part of the tree before it
+    // failed, so only a run that never reached the emitter can say that
+    // "nothing was written".
+    if (mode !== 'generate') {
+      sink(`houdini-vue: ${errors} error diagnostic(s).`);
+    } else if (diagnostics.some(isWriteFailure)) {
+      sink(`houdini-vue: ${errors} error diagnostic(s); the generated tree may be incomplete.`);
+    } else {
+      sink(`houdini-vue: ${errors} error diagnostic(s); nothing was written.`);
+    }
     return EXIT_CODES.compileError;
   }
 
