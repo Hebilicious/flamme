@@ -85,27 +85,7 @@ marked `visible: true` in the artifact. A field contributed by a masked spread i
 `visible: false` at every depth. A masked read skips every field whose `visible` is not `true`.
 
 ::: diagram The fragment masking boundary
-  Info.gql (parent)                      Sprite.vue (child)
-  ----------------------------------     ----------------------------------
-  query Info { species(id: $id) {        fragment SpriteInfo on Species {
-    id            <- visible: true         name            <- visible: true
-    name          <- visible: true         sprites { front } <- visible: true
-    ...SpriteInfo <- masked                  }
-  } }                                    }
-
-  data.species, from the parent's read:
-  {
-    id: 1,
-    name: "Bulbasaur",
-    ' $fragments': {                     <-- a reference, not data
-      SpriteInfo: { parent: 'Species:1', variables: {} }
-    }
-    ---------------------------------
-    sprites: undefined                   <-- the mask removed it
-  }
-
-  typed:   Info$result['species']  =  { id, name } & SpriteInfo$key
-  runtime: reading .sprites        =  undefined  (FLM4007 is reserved for this)
+fragment-masking
 :::
 
 The concrete consequences, in the order you will hit them:
@@ -229,19 +209,7 @@ lists its own name plus every transitively spread name, sorted, so one masked ob
 down one level at a time.
 
 ::: diagram Nested fragments hand off one level at a time
-  Info (query)
-    |
-    |  selects id, name
-    |  spreads SpeciesPreview  ->  SpeciesPreview$key = { SpeciesPreview, SpriteInfo }
-    v
-  SpeciesPreview.vue        reads name, pokedexNumber
-    |                       passes its own data down unchanged
-    v
-  Sprite.vue                reads sprites.front
-    |
-    ' $fragments on SpeciesPreview's data:
-        { SpeciesPreview: { parent: 'Species:1', variables: {} },
-          SpriteInfo:     { parent: 'Species:1', variables: {} } }
+nested-fragments
 :::
 
 Because the key carries the transitive set, the middle component never has to know which fields the

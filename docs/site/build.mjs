@@ -14,7 +14,9 @@
  *   - highlights every fenced code block at BUILD time with Shiki, emitting both a light
  *     and a dark theme as CSS variables, so the served page ships no highlighting runtime;
  *   - turns `::: note|tip|warning|danger` blocks into callouts and `::: diagram` blocks into
- *     numbered figures with an inline SVG icon;
+ *     numbered figures whose drawing is inline SVG rendered from `docs/site/figures.mjs`;
+ *     the SVG is part of the built HTML, so a figure needs no client JavaScript and no image
+ *     file, and it inherits the page's theme through CSS custom properties;
  *   - renders the sidebar, the per-page "on this page" list, previous/next navigation and
  *     heading anchor links into the HTML, plus a small `search-index.json` for the
  *     client-side filter;
@@ -29,6 +31,8 @@ import { fileURLToPath } from 'node:url';
 
 import { Marked } from 'marked';
 import { createHighlighter } from 'shiki';
+
+import { FIGURE_NAMES, renderFigure } from './figures.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const docsDir = resolve(here, '..');
@@ -227,10 +231,10 @@ const rewriteHref = (href) => href.replace(/^([^#?]*?)\.md(?=([#?]|$))/, '$1.htm
  * The lines that take part in markdown structure: everything outside a fence and outside a
  * `:::` directive block.
  *
- * Both exclusions are load-bearing. A diagram is ASCII art whose separator rows look exactly
- * like a markdown table separator and whose header line looks like a table header, and a
- * callout body is rendered by a nested parse of its own. Counting either here would make the
- * self-check compare the render against syntax that markdown never had.
+ * Both exclusions are load-bearing. A diagram's body is a figure name (and used to be ASCII art
+ * whose separator rows looked exactly like a markdown table separator), and a callout body is
+ * rendered by a nested parse of its own. Counting either here would make the self-check compare
+ * the render against syntax that markdown never had.
  */
 function structuralLines(markdown) {
   const lines = markdown.split('\n');
@@ -388,17 +392,25 @@ function directiveExtension(ctx) {
           if (token.kind === 'diagram') {
             ctx.figure += 1;
             const figure = ctx.figure;
-            const index = ctx.slots.length;
-            ctx.slots.push(undefined);
-            ctx.pending.push(
-              highlight(ctx.highlighter, token.body.trim(), 'text').then((body) => {
-                ctx.slots[index] = `<figure class="diagram" id="figure-${figure}">
-  <div class="diagram-head">${ICONS.diagram}<span>Figure ${figure}${token.title === '' ? '' : ` &middot; ${escapeHtml(token.title)}`}</span></div>
-  <div class="diagram-body">${body}</div>
-</figure>`;
-              }),
-            );
-            return `\n<pre class="code-slot" data-slot="${index}"></pre>\n`;
+            // The body names one of the hand-written figures; the directive's title line is the
+            // caption, so the two cannot drift apart. A name that does not exist is a build
+            // failure, not an empty frame.
+            const name = token.body.trim();
+            const caption = `Figure ${figure}${token.title === '' ? '' : ` &middot; ${escapeHtml(token.title)}`}`;
+            let drawing;
+            try {
+              drawing = renderFigure(name);
+            } catch (error) {
+              ctx.figureErrors.push(error instanceof Error ? error.message : String(error));
+              drawing = `<p class="diagram-error">This figure could not be rendered: ${escapeHtml(name)}</p>`;
+            }
+            ctx.figureIds.push(name);
+            return `
+<figure class="diagram" id="figure-${figure}">
+  <div class="diagram-head">${ICONS.diagram}<span>${caption}</span></div>
+  <div class="diagram-body">${drawing}</div>
+</figure>
+`;
           }
           const label = CALLOUT_LABELS[token.kind];
           // The body is markdown of its own: parse it with the same tokenizer set so a code
@@ -518,6 +530,8 @@ async function renderMarkdown(markdown, highlighter) {
     slots: [],
     pending: [],
     figure: 0,
+    figureIds: [],
+    figureErrors: [],
     codeBlocks: 0,
     highlightedBlocks: 0,
   };
@@ -549,6 +563,8 @@ async function renderMarkdown(markdown, highlighter) {
     codeBlocks: ctx.codeBlocks,
     highlightedBlocks: ctx.highlightedBlocks,
     langUse: ctx.langUse,
+    figureIds: ctx.figureIds,
+    figureErrors: ctx.figureErrors,
   };
 }
 
@@ -778,15 +794,36 @@ async function main() {
 
   for (const page of PAGES) {
     const markdown = readFileSync(join(docsDir, page.file), 'utf8');
-    const { html, headings, tables, codeBlocks, highlightedBlocks, langUse } = await renderMarkdown(
-      markdown,
-      highlighter,
-    );
+    const { html, headings, tables, codeBlocks, highlightedBlocks, langUse, figureIds, figureErrors } =
+      await renderMarkdown(markdown, highlighter);
     const out = pageHtml(page, html, headings);
     writeFileSync(join(distDir, page.out), out, 'utf8');
 
     // Self-checks: the site must not silently drop content, must highlight what it can, and
     // must stay offline.
+    for (const message of figureErrors) {
+      failures.push(`${page.file}: ${message}`);
+    }
+    const wantFigures = expectedDiagrams(markdown);
+    if (figureIds.length !== wantFigures) {
+      failures.push(
+        `${page.file}: rendered ${figureIds.length} figures, markdown has ${wantFigures}`,
+      );
+    }
+    // A figure is only a figure if its drawing arrived: inline SVG, a screen-reader title and
+    // description, and real text nodes rather than a picture of text.
+    for (const match of out.matchAll(/<figure class="diagram"[\s\S]*?<\/figure>/g)) {
+      const block = match[0];
+      if (!/<svg[\s>][^>]*class="figure-svg"/.test(block)) {
+        failures.push(`${page.file}: a figure has no inline SVG drawing`);
+      }
+      if (!/<title id="[^"]+">/.test(block) || !/<desc id="[^"]+">/.test(block)) {
+        failures.push(`${page.file}: a figure is missing its <title>/<desc>`);
+      }
+      if (!/<text /.test(block)) {
+        failures.push(`${page.file}: a figure has no selectable <text>`);
+      }
+    }
     const rows = (out.match(/<tr>/g) ?? []).length;
     const wantRows = expectedTableRows(markdown);
     const wantTables = expectedTables(markdown);

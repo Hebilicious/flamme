@@ -12,19 +12,7 @@ diagnostics it produced. Most GraphQL clients only expose that knowledge through
 build log. Here it is a file tree and an exit code, which is what a CI job or an agent can use.
 
 ::: diagram Where the scriptable surfaces come from
-  flamme.config.ts + src/**
-          |
-          v
-   generate(config, { check })        <-- one entry point, writes nothing in check mode
-          |
-          +--> diagnostics[]  ---->  file:line:col  FLMxxxx  message       (text)
-          |                          { file, line, column, code, ... }    (--json, planned)
-          |
-          +--> .flamme/manifest.json  -> the document index an agent can read
-          +--> .flamme/artifacts/*.ts -> the selection each document compiled to
-          |
-          v
-   exit code: 0 ok · 1 compile error · 2 config/usage · 3 schema load · 4 internal
+scriptable-surfaces
 :::
 
 ## Exit codes
@@ -266,6 +254,14 @@ Without it, unchanged files are skipped, which is what a local watch loop wants.
 flamme generate --watch     # dev loop, 50 ms debounce
 flamme check                # CI, writes nothing
 ```
+
+### This repository's own workflow
+
+The commands on this page are the library's, and they work in any project. Building *this*
+repository is a separate matter: its tasks are run by moon (`.moon/`, `moon.yml`), this
+repository's internal task runner. Task names like `moon run pokedex:build` are how this repo
+builds its own example app; a Flamme user never needs them, and nothing in a user project depends
+on moon.
 
 ## Programmatic use
 

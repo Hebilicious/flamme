@@ -67,8 +67,8 @@ for (const name of html) {
 
 // Every code block must carry a highlighted body or be a deliberate plain block.
 for (const name of html) {
-  // A figure's ASCII body is a Shiki-highlighted `<pre>` too, so it is removed before counting
-  // code blocks: the count is about `.code-block` wrappers, which are what carry a copy button.
+  // A figure is inline SVG inside its own frame, so it is removed before counting code blocks:
+  // the count is about `.code-block` wrappers, which are what carry a copy button.
   const text = readFileSync(join(distDir, name), 'utf8').replace(
     /<figure class="diagram"[\s\S]*?<\/figure>/g,
     '',

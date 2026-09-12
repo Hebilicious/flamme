@@ -47,9 +47,22 @@ Body markdown, including fenced code blocks.
 :::
 
 ::: diagram The pipeline   <!-- diagram | figure, numbered per page -->
-  ascii art, rendered in a themed <pre>
+compile-pipeline           <!-- the name of a figure in docs/site/figures.mjs -->
 :::
 ````
+
+A `::: diagram` body names one figure in `docs/site/figures.mjs`; the directive's title line is the
+caption (`Figure N · Title`). Each figure is a hand-written drawing rendered to **inline SVG** at
+build time: rounded boxes, arrows with arrowheads, nested groupings and real `<text>` (selectable and
+searchable), plus a `<title>`/`<desc>` pair for screen readers. The SVG carries no colour of its own:
+every fill, stroke and label is one of the site's CSS custom properties applied through a class, so a
+figure follows `[data-theme]` the same way the Shiki tokens and callouts do, and the served page
+ships no client JavaScript for a figure.
+
+Adding a figure means adding a builder to `figures.mjs` and naming it from a page. The build fails on
+a body that names an unknown figure and on a label that would draw outside the figure's canvas, and
+it asserts one rendered figure per `::: diagram` block, each with an inline SVG, a `<title>`/`<desc>`
+and at least one `<text>` node.
 
 The landing page (`docs/README.md`) uses raw HTML for its hero, comparison rows, step cards and
 package tiles. Those class names are defined in `assets/style.css`.

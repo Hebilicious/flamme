@@ -14,7 +14,7 @@ Notes:
 - A symbol exported from a module but not re-exported by an `index.ts` is not public; the
   [limitations page](limitations.md) explains why deep imports are unsupported.
 
-Export counts: `@flamme/core` 153, `@flamme/runtime` 158, `@flamme/vue` 40, `@flamme/vite` 77, `@flamme/cli` 31, `@flamme/router` 18. Total 477.
+Export counts: `@flamme/core` 157, `@flamme/runtime` 159, `@flamme/vue` 40, `@flamme/vite` 77, `@flamme/cli` 31, `@flamme/router` 18. Total 482.
 
 ## `@flamme/core`
 
@@ -130,6 +130,10 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `CompiledArtifact` | interface | `interface CompiledArtifact { readonly name: string; readonly kind: IrDocument['kind']; readonly hash: string; readonly raw: string; readonly file:…` | src/generate.ts |
 | `CompiledProject` | interface | `interface CompiledProject { readonly documents: readonly IrDocument[]; readonly diagnostics: readonly Diagnostic[]; readonly schema: SchemaIndex \|…` | src/generate.ts |
 | `GenerateOptions` | interface | `interface GenerateOptions { readonly files?: readonly string[]; readonly update?: boolean; readonly check?: boolean; readonly persisted?: boolean; }` | src/generate.ts |
+| `emitPropsModule` | function | `function emitPropsModule(fragments: readonly FragmentPropSpec[], options: EmitPropsOptions = {})` | src/props.ts |
+| `fragmentPropName` | function | `function fragmentPropName(rootType: string)` | src/props.ts |
+| `EmitPropsOptions` | interface | `interface EmitPropsOptions { readonly artifactModule?: (name: string) => string; }` | src/props.ts |
+| `FragmentPropSpec` | interface | `interface FragmentPropSpec { readonly name: string; readonly rootType: string; }` | src/props.ts |
 | `artifactTypeNames` | function | `function artifactTypeNames(name: string, kind: ArtifactKind)` | src/inspect.ts |
 | `explainDocument` | function | `function explainDocument(document: IrDocument, schema: SchemaIndex)` | src/inspect.ts |
 | `explainDocumentOf` | function | `async function explainDocumentOf(config: ResolvedConfig, name: string, options: { readonly fragment?: boolean } = {})` | src/inspect.ts |
@@ -190,6 +194,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `Pending` | class | `class Pending { declare private readonly __brand: typeof brand; private constructor() {} static { pendingValue = new Pending();…` | src/loading.ts |
 | `PendingValue` | const | `const PendingValue: Pending = pendingValue;` | src/loading.ts |
 | `fragmentKey` | const | `const fragmentKey = ' $fragments';` | src/mask.ts |
+| `hasFragment` | function | `function hasFragment(value: unknown, name: string)` | src/mask.ts |
 | `isFragmentRef` | function | `function isFragmentRef(value: unknown)` | src/mask.ts |
 | `REQUIRED_MISSING_TYPENAME` | const | `const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match this";` | src/required.ts |
 | `ClientDisposedError` | class | `class ClientDisposedError extends FlammeRuntimeError { readonly code = 'FLM4006'; constructor(message: string, options: FlammeRuntimeErrorOptions =…` | src/errors.ts |

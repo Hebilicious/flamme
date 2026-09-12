@@ -428,6 +428,10 @@ export function dataLoaderOptions(router: Router) {
 
 ## Running it
 
+The tutorial builds this repository's example app, so the commands below select it by path. In an
+app of your own they are the scripts in `package.json` (`vite`, `vite build`, `vitest`,
+`flamme check`).
+
 ```bash
 # Vite dev server with the fixture API mounted at /graphql, plus codegen
 pnpm --filter ./apps/pokedex dev
