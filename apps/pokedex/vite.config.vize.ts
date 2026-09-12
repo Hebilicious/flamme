@@ -14,13 +14,11 @@ import { pokedexApi } from './vite.fixture-api.js';
  *
  * `moon run pokedex:build-vize` builds it; `pnpm dev:vize` serves it.
  *
- * **Known failure (reported, not silently dropped).** The bundle *builds*, but it
- * is broken at runtime: under `vize@0.419.0` the `houdiniVue()` transform never
- * rewrites the `graphql()` tags in `.vue` files, so the shipped bundle contains
- * the uncompiled tag source and throws `graphql() must be compiled away: …` before
- * the app mounts. `vize({ scanPatterns: [] })` (disable startup pre-compilation)
- * and `houdiniVue({ sfc: 'vue-compiler' })` were both tried and neither changed
- * the result. Details and evidence are in `research/slice7-report.md`.
+ * Vize composes as an ordinary Vite plugin, but it resolves every `.vue` request to its own
+ * compiled id (`<abs>.vue.ts?vue&vize`) before our transform sees the SFC. `houdiniVue()` detects
+ * that id and rewrites the surviving `graphql()` tags and `.gql` specifiers in the compiled module,
+ * then asserts that no tag survived: a bundle with an uncompiled document fails the build with
+ * HV2004 instead of shipping and throwing at runtime.
  */
 export default defineConfig({
   plugins: [houdiniVue(), vize(), pokedexApi()],
