@@ -37,11 +37,23 @@ tasks:
       - '/tsconfig.base.json'
   test:
     command: 'vitest'
+    # The coverage gate (90 lines / 90 functions / 85 branches / 90 statements)
+    # is repeated here as CLI arguments on purpose. `coverage` is a root-only
+    # option in vitest, so a project that supplies its own config file replaces
+    # the root `coverage` object outright and would silently drop its
+    # `thresholds`. CLI arguments win over any config file, and a project that
+    # overrides `args` (via `options.mergeArgs: 'replace'`) must repeat these
+    # four flags to keep its own gate. Keep in sync with `COVERAGE_THRESHOLDS` in
+    # `/vitest.config.ts`.
     args:
       - 'run'
       - '--root'
       - '../..'
       - '--coverage'
+      - '--coverage.thresholds.lines=90'
+      - '--coverage.thresholds.functions=90'
+      - '--coverage.thresholds.branches=85'
+      - '--coverage.thresholds.statements=90'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
