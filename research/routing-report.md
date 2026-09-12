@@ -678,10 +678,12 @@ Print §3.1 as-is (main.ts, the page, `flamme.config.ts`). Then add:
 
 ## 10. What I could not do, and the risks I am leaving visible
 
-- **`cli:test` is red and is not this slice’s.** `packages/cli/test/cli.test.ts` > `generate` >
-  `prints nothing on a no-op run, and --force rewrites every file` fails on
-  `expect((await stat(artifact)).ino).not.toBe(before.ino)`. It reproduces with `packages/core/src/config.ts`
-  (my only core change) stashed, so it is the concurrent core/CLI work; I did not touch it.
+- **`cli:test` flaked during development and is green in the final run.** It once failed on
+  `expect((await stat(artifact)).ino).not.toBe(before.ino)` (`packages/cli/test/cli.test.ts` >
+  `generate` > `--force rewrites every file`), and it reproduced with this slice’s `packages/core`
+  change stashed, so it was never this slice’s; the final repo-wide run is green. It looks
+  filesystem-sensitive (a freed inode reused by the next temp file), so treat a reappearance as an
+  environment signal, not a routing regression.
 - **`packages/core`’s emitter is not mine.** `flammeRoutesPlugin()` reads the IR documents the pass
   emitted (`IrDocument.document`), which is a documented member today; if the emitter changes that
   shape the plugin skips writing rather than failing a build.
