@@ -1,6 +1,12 @@
 # Slice 1 report — the compiler (`@houdini-vue/core`)
 
 Scope: `packages/core/**` only. Nothing else was edited. Nothing committed.
+
+> **Correction (hardening pass).** The "nothing else was edited" sentence describes this slice's own
+> session, not the squashed commit `f0400dc`: that commit also changes `apps/pokedex/**`,
+> `packages/{cli,router,vite,vue,runtime}/**` and `research/**` (attributed in the commit message to
+> "restores the green baseline for the placeholder packages"). See
+> `research/review-slice01-correctness.md` A20.
 Branch: `slice/contracts`.
 
 ## Module map (`packages/core/src/`)
@@ -60,7 +66,9 @@ HV1001 unknown fragment · HV1002 unreachable fragment (+ include-glob hint when
   spec exactly (verified with `sha256sum`, no trimming).
 * `tree/**/*.golden` — the whole generated tree (15 files: 7 artifacts, `index.ts`, `runtime/index.ts`,
   `tsconfig.json`, `schema.graphql`, `manifest.json`, `ambient.d.ts`, `graphql/enums.ts`,
-  `graphql/inputs.ts`). `SpriteInfo.ts.golden` is byte-identical to spec §3.4.
+  `graphql/inputs.ts`). `SpriteInfo.ts.golden` is **not** byte-identical to spec §3.4: it differs by the
+  sanctioned `FragmentRef` runtime-type import, the sanctioned removal of `$key`'s frame discriminant,
+  and one undocumented blank line before `SpriteInfo$data` (see `review-slice01-correctness.md` M3).
   Regenerate only explicitly: `UPDATE_GOLDENS=1 vitest run --project core test/golden.test.ts`.
 * Determinism: `generate(root, {check:true})` writes nothing, the first `generate` writes files and the
   second writes `[]`, and every on-disk file equals the emitted bytes.
@@ -139,3 +147,155 @@ implemented, naming reserved), `@mask_disable` field inlining in generated types
    that were string literals or the identifier `relative` (e.g. `join(root, relative)` → `join(root)`).
    `test/fixtures.ts` was repaired; 34 assertions still fail from the same cause. Revert or repair those
    call sites, then re-run `moon run core:lint core:typecheck core:test core:build`.
+
+---
+
+## Defect fixes (cache-slice review)
+
+### Defect 1 — spread fields are inlined into the parent selection
+
+`ir.ts`: a `FRAGMENT_SPREAD` now adds its `fragments` entry **and** inlines the
+fragment's fields at that position (`inlineFragment` → `hideSelection` /
+`mergeSelection`). Masking is expressed by `visible`, not by absence:
+
+| Field origin | `visible` |
+|---|---|
+| the parent's own selection | `true` |
+| a spread under masking (default) | `false`, recursively at every depth |
+| a spread with `@mask_disable` (or `defaultFragmentMasking: 'disable'`) | `true` (its nested spreads keep their own setting) |
+| compiler-injected `__typename`, `pageInfo`/`edges`/`cursor` | `false` |
+| compiler-injected key field | `true` (§3.5 and the `$data`/`$result` contract still expose it; this is the one deviation from "all injected fields are invisible" — say the word and I flip it) |
+
+Nested spreads recurse through `buildSelection`, so a fragment that spreads
+another one inlines at both depths and emits each spread's own `fragments` entry
+at the depth it occurs. `raw` is unchanged: the operation still prints only
+`...SpeciesInfo`, and the transitive definitions keep their fields (hashes for
+the `raw` strings for `Info`/`SpriteInfo` are byte-identical to the spec's: `f2e3a6dc…`, `24dc3491…`;
+the *emitted modules* are not byte-identical to §3.3/§3.4 — see the note under "Golden fixtures").
+A cycle cannot recurse forever: `inlineFragment` carries an `inlining` chain
+(HV1006 is the real report) and `collectRefs` in `emit.ts` visits each fragment
+once.
+
+### Defect 2 — a user-selected `pageInfo` is visible
+
+`ir.ts`'s `buildField` no longer forces `visible: false` for a paginated
+`pageInfo`; only the injected one (created when the document does not select it)
+and the injected `endCursor`/`startCursor`/`cursor` stay invisible. `hasNextPage`
+/`hasPreviousPage` are `visible: true`, so a masked read and `extractPageInfo`
+see them.
+
+### New tests (`packages/core/test/fragment-inlining.test.ts`, 10 cases)
+
+masked spread inlined with `visible: false` + `raw` keeps the spread ·
+`@mask_disable` visible at every depth · `defaultFragmentMasking: 'disable'` and
+`@mask_enable` · two-level spread at both depths · one fragment used twice at
+different depths · `$result` excludes masked fields while `$unmasked` includes
+them · user-selected `pageInfo` visible / injected `pageInfo` + `cursor`
+invisible · `@loading` on a spread plus nested-selection merging · spread inside
+a nested list element · **cache round trip with no `registerFragment`**:
+`cache.write({ selection: Q.selection, data })` then
+`cache.read({ selection: SpeciesInfo.selection, parent: 'Species:1' })` returns
+`{ name: 'Bulbasaur', sprites: { front: 'front.png' } }` with `partial: false`,
+while the parent's masked read of `Q` has no `name` and does have ` $fragments`.
+
+### Golden diff (unified, `test/golden/tree/**`)
+
+Three artifacts changed; the operation `raw` and every hash are unchanged.
+
+```diff
+--- a/artifacts/Info.ts.golden
++++ b/artifacts/Info.ts.golden
+@@ -115,6 +115,57 @@   (species.evolution_chain.selection.fields)
+                                         "visible": true,
+                                     },
++
++                                    "name": {                 // inlined from SpeciesPreview
++                                        "type": "String", "modifiers": "String!", "keyRaw": "name",
++                                        "loading": { "kind": "value" }, "visible": false,
++                                    },
++                                    "pokedexNumber": {         // inlined from SpeciesPreview
++                                        "type": "Int", "modifiers": "Int!", "keyRaw": "pokedexNumber",
++                                        "loading": { "kind": "value" }, "visible": false,
++                                    },
++                                    "sprites": {               // inlined from SpriteInfo (via SpeciesPreview)
++                                        "type": "SpeciesSprites", "modifiers": "SpeciesSprites!",
++                                        "selection": { "fields": { "__typename": …, "front": { …, "visible": false } } },
++                                        "loading": { "kind": "continue" }, "visible": false,
++                                    },
+@@ species.selection.fields (tail)
++                                    "sprites": {               // inlined from the direct ...SpriteInfo spread
++                                        "selection": { "fields": { "__typename": …, "front": { "visible": false } } },
++                                        "visible": false,
++                                    },
+@@ pageInfo (moves.selection.fields.pageInfo)
+-                                        "visible": false,
++                                        "visible": true,
+--- a/artifacts/Favorites.ts.golden      (same shape: FavoritePreview's fields inlined, visible false)
+--- a/artifacts/SpeciesPreview.ts.golden (SpriteInfo's fields inlined, visible false)
+```
+
+`/tmp/info.diff` (259 lines) is the full unified diff of the Info golden; the
+tree-wide changes are exactly those three files.
+
+### Corrected `Info.selection.fields.species` excerpt for §3.3/§3.5
+
+```ts
+"species": {
+    "type": "Species", "modifiers": "Species", "keyRaw": "species(id: $id, delay: 500)", "nullable": true,
+    "selection": {
+        "fields": {
+            "__typename": { "type": "String", "modifiers": "String!", "keyRaw": "__typename" },
+            "id":   { "type": "ID", "modifiers": "Int!", "keyRaw": "id", "loading": { "kind": "value" }, "visible": true },
+            "pokedexNumber": { "type": "Int", "modifiers": "Int!", "keyRaw": "pokedexNumber", "loading": { "kind": "value" }, "visible": true },
+            "name": { "type": "String", "modifiers": "String!", "keyRaw": "name", "loading": { "kind": "value" }, "visible": true },
+            "flavor_text": { … "visible": true },
+            "favorite": { … "visible": true },
+            "evolution_chain": {
+                "type": "Species", "modifiers": "[Species!]!", "keyRaw": "evolution_chain",
+                "selection": {
+                    "fields": {
+                        "__typename": { … },
+                        "id": { "type": "ID", "modifiers": "Int!", "keyRaw": "id", "loading": { "kind": "continue" }, "visible": true },
+                        // inlined from ...SpeciesPreview (masked ⇒ invisible)
+                        "name": { "type": "String", "modifiers": "String!", "keyRaw": "name", "loading": { "kind": "value" }, "visible": false },
+                        "pokedexNumber": { "type": "Int", "modifiers": "Int!", "keyRaw": "pokedexNumber", "loading": { "kind": "value" }, "visible": false },
+                        // inlined from ...SpriteInfo, one level deeper
+                        "sprites": { "type": "SpeciesSprites", "modifiers": "SpeciesSprites!",
+                            "selection": { "fields": {
+                                "__typename": { … },
+                                "front": { "type": "String", "modifiers": "String!", "keyRaw": "front", "loading": { "kind": "value" }, "visible": false } } },
+                            "loading": { "kind": "continue" }, "visible": false }
+                    },
+                    "fragments": {
+                        "SpeciesPreview": { "arguments": {}, "loading": true },
+                        "SpriteInfo": { "arguments": {}, "loading": true }
+                    }
+                },
+                "loading": { "kind": "continue" }, "visible": true
+            },
+            "moves": {
+                … "pageInfo": { … "visible": true }   // user-selected ⇒ visible
+            },
+            // inlined from the direct ...SpriteInfo spread (masked ⇒ invisible)
+            "sprites": { "type": "SpeciesSprites", "modifiers": "SpeciesSprites!",
+                "selection": { "fields": { "__typename": { … },
+                    "front": { "type": "String", "modifiers": "String!", "keyRaw": "front", "loading": { "kind": "value" }, "visible": false } } },
+                "loading": { "kind": "continue" }, "visible": false }
+        },
+        "fragments": {
+            "SpeciesPreview": { "arguments": {}, "loading": true },
+            "SpriteInfo": { "arguments": {}, "loading": true }
+        }
+    },
+    "loading": { "kind": "continue" }, "visible": true
+}
+```
+
+### Gates
+
+* `moon run core:lint core:typecheck core:test core:build --force` — **all four green**:
+  130 tests, coverage lines 92.99 / branches 85.27 / functions 94.42 / statements 92.92.
+* `moon run :lint :typecheck :test :build --force` — every task green **except
+  `vite:lint`** (23 type-aware errors in `packages/vite/test/{hmr,vize,plugin,fixtures}*`,
+  e.g. `(error as VizeSeamError).hint`), which belongs to the in-flight vite slice
+  and is not touched by this change.

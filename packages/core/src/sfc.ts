@@ -11,6 +11,42 @@ import { Kind, parse as parseGraphQL, type DocumentNode } from 'graphql';
 
 import { errorMessage } from './diagnostics.js';
 
+/** The 1-based position an SFC parse error points at, without asserting its shape. */
+function sfcErrorPosition(error: unknown): { readonly line: number; readonly column: number } {
+  if (typeof error !== 'object' || error === null || !('loc' in error)) {
+    return { line: 1, column: 1 };
+  }
+  const loc = error.loc;
+  if (typeof loc !== 'object' || loc === null || !('start' in loc)) {
+    return { line: 1, column: 1 };
+  }
+  const start = loc.start;
+  if (typeof start !== 'object' || start === null) {
+    return { line: 1, column: 1 };
+  }
+  const line = 'line' in start ? start.line : undefined;
+  const column = 'column' in start ? start.column : undefined;
+  return {
+    line: typeof line === 'number' ? line : 1,
+    column: typeof column === 'number' ? column : 1,
+  };
+}
+
+/** An SFC that does not parse, with the position of the offending tag (F6). */
+export class SfcParseError extends Error {
+  /** 1-based line of the offending tag in the `.vue` file. */
+  readonly line: number;
+  /** 1-based column of the offending tag in the `.vue` file. */
+  readonly column: number;
+
+  constructor(message: string, line: number, column: number) {
+    super(message);
+    this.name = 'SfcParseError';
+    this.line = line;
+    this.column = column;
+  }
+}
+
 /** One `<script>`/`<script setup>` block, in the form the scanner needs. */
 export interface SfcScriptBlock {
   /** Which block this is. */
@@ -135,7 +171,10 @@ export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
   const { descriptor, errors } = parseSfc(source, { filename });
   if (errors.length > 0) {
     const first = errors[0];
-    throw new Error(`${filename}: ${first?.message ?? 'invalid SFC'}`);
+    // Report the offending tag, not an I/O failure at 1:1 with the absolute path
+    // (F6): the SFC error carries its own source position.
+    const at = sfcErrorPosition(first);
+    throw new SfcParseError(first?.message ?? 'invalid SFC', at.line, at.column);
   }
 
   const scripts: SfcScriptBlock[] = [];

@@ -24,8 +24,9 @@ import type { ArtifactKind } from './contract.js';
 import type { ResolvedConfig } from './config.js';
 import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
 import { matchesAny, walkFiles, type DiscoveredFile } from './glob.js';
+import { compareNames } from './naming.js';
 import { locationAt, toPosix } from './offsets.js';
-import { analyzeVueSfc, type SfcScriptBlock } from './sfc.js';
+import { analyzeVueSfc, SfcParseError, type SfcScriptBlock } from './sfc.js';
 
 /** Which surface a document was extracted from (`spec/spec.md` §4.2). */
 export type DocumentSurface = 'file' | 'tag' | 'script' | 'gql-block';
@@ -46,6 +47,16 @@ export interface RawDocument {
   readonly surface: DocumentSurface;
   /** Absolute offset of `raw[0]` in the file the document came from. */
   readonly offset: number;
+  /** Absolute offset of the document's first **source** byte (before unescaping). */
+  readonly start: number;
+  /** Absolute offset just past the document's last source byte. */
+  readonly end: number;
+  /**
+   * `sourceOffsets[i]` is the absolute file offset of `raw[i]`; the last entry is
+   * `end`. `source.slice(start, end)` is the document exactly as written in the
+   * file, which is what the Vite transform rewrites (A5).
+   */
+  readonly sourceOffsets: readonly number[];
   /** Index among the file's `<gql>` blocks, for the `gql-block` surface only. */
   readonly blockIndex?: number;
   /** The parsed document; extraction always parses, because naming needs it. */
@@ -127,21 +138,6 @@ function numberField(node: BabelNode | undefined, key: string): number {
   return typeof value === 'number' ? value : 0;
 }
 
-/**
- * The `raw` text of a template element. `TemplateElement.value` is `{ raw, cooked }`
- * and carries no `type`, so it must not go through `childNode`.
- */
-function templateRaw(quasi: BabelNode | undefined): string {
-  const value = quasi?.['value'];
-  if (typeof value === 'object' && value !== null) {
-    const raw = (value as { readonly raw?: unknown }).raw;
-    if (typeof raw === 'string') {
-      return raw;
-    }
-  }
-  return '';
-}
-
 const SKIPPED_KEYS = new Set(['loc', 'start', 'end', 'range', 'extra', 'errors', 'tokens']);
 
 /** Depth-first walk over every node reachable from `node`, in source order. */
@@ -182,10 +178,95 @@ function pluginsFor(lang: 'js' | 'jsx' | 'ts' | 'tsx'): readonly ParserPlugin[] 
 
 /** One string literal discovered by the scanner, before parsing. */
 interface Candidate {
-  /** The document text, with `` \` `` unescaped exactly once. */
+  /** The document text, with JS escape sequences resolved (`\n`, `` \` ``, `\$`, …). */
   readonly text: string;
   /** Absolute offset of the text's first character in the file. */
   readonly offset: number;
+  /**
+   * `sourceOffsets[i]` is the absolute file offset of `text[i]`, and the last entry
+   * is the end of the document's source span. Positions are therefore always derived
+   * from the unmodified file bytes, even for CRLF files and escaped templates (A5).
+   */
+  readonly sourceOffsets: readonly number[];
+}
+
+/**
+ * Resolves the JavaScript escape sequences of a template quasi (or string literal)
+ * and records where each produced character came from.
+ *
+ * Babel's `quasi.value.raw` normalises `\r\n` to `\n` and leaves `` \` `` escaped,
+ * which is why the offset of a token inside the template cannot be computed by
+ * adding the token's index to the file offset (A5/A12/F2/F3). Cooking the *source*
+ * slice here keeps a per-character map back to the file.
+ */
+export function cookTemplate(
+  slice: string,
+  start: number,
+): { readonly text: string; readonly sourceOffsets: readonly number[] } {
+  let text = '';
+  const offsets: number[] = [];
+  const push = (value: string, at: number): void => {
+    text += value;
+    offsets.push(at);
+  };
+  const simple: Readonly<Record<string, string>> = {
+    n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', '0': '\0',
+    '`': '`', '\\': '\\', $: '$', "'": "'", '"': '"',
+  };
+  let index = 0;
+  while (index < slice.length) {
+    const char = slice[index] ?? '';
+    if (char !== '\\') {
+      // A line terminator cooks to LF: CRLF, and a lone CR as well.
+      if (char === '\r') {
+        const crlf = slice[index + 1] === '\n';
+        push('\n', start + (crlf ? index + 1 : index));
+        index += crlf ? 2 : 1;
+        continue;
+      }
+      push(char, start + index);
+      index += 1;
+      continue;
+    }
+    const at = start + index;
+    const next = slice[index + 1];
+    if (next === undefined) {
+      index += 1;
+      continue;
+    }
+    // A line continuation produces nothing.
+    if (next === '\n') {
+      index += 2;
+      continue;
+    }
+    if (next === '\r' && slice[index + 2] === '\n') {
+      index += 3;
+      continue;
+    }
+    const replacement = simple[next];
+    if (replacement !== undefined) {
+      push(replacement, at);
+      index += 2;
+      continue;
+    }
+    if (next === 'x' || next === 'u') {
+      const braced = next === 'u' && slice[index + 2] === '{';
+      const raw = braced
+        ? (slice.slice(index + 3).split('}')[0] ?? '')
+        : slice.slice(index + 2, index + (next === 'x' ? 4 : 6));
+      const code = Number.parseInt(raw, 16);
+      if (raw.length > 0 && !Number.isNaN(code)) {
+        push(String.fromCodePoint(code), at);
+        index += braced ? 4 + raw.length : 2 + raw.length;
+        continue;
+      }
+    }
+    // An unrecognised escape is the escaped character itself (JavaScript semantics).
+    push(next, at);
+    index += 2;
+  }
+  offsets.push(start + slice.length);
+  return { text, sourceOffsets: offsets };
 }
 
 /** Unescapes a template quasi the way the reference implementation does. */
@@ -351,10 +432,10 @@ export function scanCode(
         return;
       }
       if (args.length === 1 && argument?.type === 'StringLiteral' && typeof argument['value'] === 'string') {
-        candidates.push({
-          text: argument['value'],
-          offset: offset + numberField(argument, 'start') + 1,
-        });
+        const start = offset + numberField(argument, 'start') + 1;
+        const end = offset + numberField(argument, 'end') - 1;
+        const cooked = cookTemplate(source.slice(start, end), start);
+        candidates.push({ ...cooked, offset: start });
         return;
       }
       diagnostics.push(
@@ -377,27 +458,24 @@ export function scanCode(
       return;
     }
     const parameters = childNode(type, 'typeParameters');
-    const first = parameters === undefined ? undefined : childNodes(parameters, 'params')[0];
-    if (first?.type !== 'TSTemplateLiteralType') {
+    if (parameters === undefined) {
+      // A bare `GraphQL` reference (no type argument) is not a document surface at
+      // all: it is some other type, and it stays ignored.
       return;
     }
-    const quasis = childNodes(first, 'quasis');
-    const quasi = quasis[0];
-    if (quasi === undefined || quasis.length !== 1) {
-      diagnostics.push(
-        createDiagnostic({
-          code: 'HV1011',
-          severity: 'error',
-          message: `${relativePath}: GraphQL<…> must be a static string.`,
-          location: locationAt(source, relativePath, offset + numberField(first, 'start')),
-        }),
-      );
-      return;
-    }
-    candidates.push({
-      text: unescapeTemplate(templateRaw(quasi)),
-      offset: offset + numberField(quasi, 'start'),
-    });
+    // `GraphQL<\`…\`>` is not a document surface: the compiler does not extract it and
+    // the transform has no rewrite branch for it, so it is reported rather than
+    // silently ignored (orchestrator ruling; the code used to be silently skipped
+    // when the type argument was not a template literal).
+    const where = locationAt(source, relativePath, offset + numberField(node, 'start'));
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1022',
+        severity: 'error',
+        message: `${where.file}:${where.line}:${where.column} GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql\`…\` template, or a <gql> block.`,
+        location: where,
+      }),
+    );
   });
 
   return { candidates, diagnostics, imports, importedNames, unbound };
@@ -427,10 +505,10 @@ function readTemplate(
     );
     return undefined;
   }
-  return {
-    text: unescapeTemplate(templateRaw(first)),
-    offset: offset + numberField(first, 'start'),
-  };
+  const start = offset + numberField(first, 'start');
+  const end = offset + numberField(first, 'end');
+  const cooked = cookTemplate(source.slice(start, end), start);
+  return { ...cooked, offset: start };
 }
 
 function kindOf(definition: DocumentNode['definitions'][number]): ArtifactKind | undefined {
@@ -472,28 +550,35 @@ function documentFromCandidate(
   surface: DocumentSurface,
   diagnostics: Diagnostic[],
   blockIndex?: number,
+  declaredName?: string,
 ): RawDocument | undefined {
   let ast: DocumentNode;
   try {
     ast = parseGraphQL(candidate.text);
   } catch (error) {
+    // The parser's own position is the offending character, so map it back to the
+    // file instead of reporting the document start (F7).
+    const position = parserLocation(error);
+    const local = position === undefined ? 0 : localIndex(candidate, position.line, position.column);
+    const where = locationAt(source, relativePath, absoluteAt(candidate, local));
     diagnostics.push(
       createDiagnostic({
         code: 'HV1011',
         severity: 'error',
-        message: `${relativePath}: cannot parse the document: ${errorMessage(error)}`,
-        location: locationAt(source, relativePath, candidate.offset),
+        message: `${where.file}:${where.line}:${where.column} cannot parse the document: ${errorMessage(error)}`,
+        location: where,
       }),
     );
     return undefined;
   }
   if (ast.definitions.length !== 1) {
+    const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
         code: 'HV1011',
         severity: 'error',
-        message: `${relativePath}: a document must contain exactly one operation or fragment, found ${ast.definitions.length}.`,
-        location: locationAt(source, relativePath, candidate.offset),
+        message: `${where.file}:${where.line}:${where.column} a document must contain exactly one operation or fragment, found ${ast.definitions.length}.`,
+        location: where,
       }),
     );
     return undefined;
@@ -501,28 +586,80 @@ function documentFromCandidate(
   const definition = ast.definitions[0];
   const kind = definition === undefined ? undefined : kindOf(definition);
   if (definition === undefined || kind === undefined) {
+    const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
         code: 'HV1011',
         severity: 'error',
-        message: `${relativePath}: only operations and fragments can be compiled into artifacts.`,
-        location: locationAt(source, relativePath, candidate.offset),
+        message: `${where.file}:${where.line}:${where.column} only operations and fragments can be compiled into artifacts.`,
+        location: where,
       }),
     );
     return undefined;
   }
   return {
-    name: nameOf(definition),
+    name: declaredName !== undefined && declaredName.length > 0 ? declaredName : nameOf(definition),
     kind,
     raw: candidate.text,
     file,
     relativePath,
     surface,
     offset: candidate.offset,
+    start: candidate.sourceOffsets[0] ?? candidate.offset,
+    end: candidate.sourceOffsets[candidate.text.length] ?? candidate.offset,
+    sourceOffsets: candidate.sourceOffsets,
     ...(blockIndex === undefined ? {} : { blockIndex }),
     ast,
     source,
   };
+}
+
+/**
+ * A candidate whose text is already the source text (a `.gql` file or a `<gql>`
+ * block body): every character maps to itself and the span is `[start, start + len]`.
+ */
+function plainCandidate(text: string, start: number): Candidate {
+  const sourceOffsets = Array.from({ length: text.length + 1 }, (_, index) => start + index);
+  return { text, offset: start, sourceOffsets };
+}
+
+/** The first `locations[0]` of a `graphql` syntax error, without asserting its shape. */
+function parserLocation(error: unknown): { readonly line: number; readonly column: number } | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const locations = (error as { readonly locations?: unknown }).locations;
+  if (!Array.isArray(locations)) {
+    return undefined;
+  }
+  const first: unknown = locations[0];
+  if (typeof first !== 'object' || first === null) {
+    return undefined;
+  }
+  const line = (first as { readonly line?: unknown }).line;
+  const column = (first as { readonly column?: unknown }).column;
+  return typeof line === 'number' && typeof column === 'number' ? { line, column } : undefined;
+}
+
+/** The file offset of the character at `line`/`column` (1-based) of a document. */
+function localIndex(candidate: Candidate, line: number, column: number): number {
+  let currentLine = 1;
+  let index = 0;
+  for (; index < candidate.text.length; index += 1) {
+    if (currentLine === line) {
+      break;
+    }
+    if (candidate.text[index] === '\n') {
+      currentLine += 1;
+    }
+  }
+  return Math.min(candidate.text.length, index + Math.max(0, column - 1));
+}
+
+/** The absolute file offset of the document's character at `index`. */
+export function absoluteAt(candidate: Candidate, index: number): number {
+  const clamped = Math.max(0, Math.min(index, candidate.text.length));
+  return candidate.sourceOffsets[clamped] ?? candidate.offset;
 }
 
 /**
@@ -568,7 +705,7 @@ export async function extractProject(
     documents.push(document);
   };
 
-  for (const { entry, source: fileSource, readError, blockSources, diagnostics: fileDiagnostics } of prepared) {
+  for (const { entry, source: fileSource, readError, parseError, blockSources, diagnostics: fileDiagnostics } of prepared) {
     diagnostics.push(...fileDiagnostics);
     const extension = extname(entry.relative).toLowerCase();
     if (fileSource === undefined) {
@@ -576,8 +713,16 @@ export async function extractProject(
         createDiagnostic({
           code: 'HV1011',
           severity: 'error',
-          message: `${entry.relative}: cannot read the file: ${readError ?? 'unknown error'}`,
-          location: { file: entry.relative, line: 1, column: 1, length: 1 },
+          message:
+            parseError === undefined
+              ? `${entry.relative}: cannot read the file: ${readError ?? 'unknown error'}`
+              : `${entry.relative}: cannot parse the single file component: ${(readError ?? 'invalid SFC').replace(`${entry.absolute}: `, '')}`,
+          location: {
+            file: entry.relative,
+            line: parseError?.line ?? 1,
+            column: parseError?.column ?? 1,
+            length: 1,
+          },
         }),
       );
       continue;
@@ -588,7 +733,7 @@ export async function extractProject(
       if (source.trim().length > 0) {
         push(
           documentFromCandidate(
-            { text: source, offset: 0 },
+            plainCandidate(source, 0),
             entry.absolute,
             entry.relative,
             source,
@@ -649,11 +794,39 @@ export async function extractProject(
         }
       }
 
+      const analysedGql = analysis.customBlocks.filter((block) => block.type === 'gql').length;
+      const rawGql = rawGqlBlockOffsets(source);
+      for (let index = analysedGql; index < rawGql.length; index += 1) {
+        const at = rawGql[index] ?? 0;
+        const where = locationAt(source, entry.relative, at);
+        diagnostics.push(
+          createDiagnostic({
+            code: 'HV1011',
+            severity: 'error',
+            message: `${where.file}:${where.line}:${where.column} an empty <gql> block declares no document; give it a body, a src attribute, or delete it.`,
+            location: where,
+          }),
+        );
+      }
+
       for (const block of analysis.customBlocks) {
         if (block.type !== 'gql') {
           continue;
         }
         if (block.src !== undefined) {
+          if (block.content.trim().length > 0) {
+            const where = locationAt(source, entry.relative, block.offset);
+            diagnostics.push(
+              createDiagnostic({
+                code: 'HV1011',
+                severity: 'error',
+                message: `${where.file}:${where.line}:${where.column} a <gql src="…"> block must be empty; its content is read from the file it points at.`,
+                location: where,
+                hint: 'delete the block body or the src attribute',
+              }),
+            );
+            continue;
+          }
           const resolved = resolveBlockTarget(block.src, entry, source, block.offset, config, diagnostics);
           if (resolved === undefined) {
             continue;
@@ -671,15 +844,19 @@ export async function extractProject(
             continue;
           }
           const content = preparedBlock.content;
+          // A `src` block's content lives elsewhere, but its `name` attribute still
+          // names the artifact (§4.3 rule 1).
+          const declared = block.attrs['name'];
           push(
             documentFromCandidate(
-              { text: content, offset: 0 },
+              plainCandidate(content, 0),
               resolved.absolute,
               resolved.relativePath,
               content,
               'gql-block',
               diagnostics,
               block.index,
+              typeof declared === 'string' ? declared : undefined,
             ),
           );
           continue;
@@ -688,25 +865,27 @@ export async function extractProject(
           continue;
         }
         if (block.name === undefined) {
+          const where = locationAt(source, entry.relative, block.offset);
           diagnostics.push(
             createDiagnostic({
               code: 'HV1011',
               severity: 'error',
-              message: `${entry.relative}: ${describeBlockFailure(block.content, block.attrs)}`,
-              location: locationAt(source, entry.relative, block.offset),
+              message: `${where.file}:${where.line}:${where.column} ${describeBlockFailure(block.content, block.attrs)}`,
+              location: where,
             }),
           );
           continue;
         }
         push(
           documentFromCandidate(
-            { text: block.content, offset: block.offset },
+            plainCandidate(block.content, block.offset),
             entry.absolute,
             entry.relative,
             source,
             'gql-block',
             diagnostics,
             block.index,
+            block.name,
           ),
         );
       }
@@ -759,13 +938,30 @@ export async function extractProject(
 
   return {
     documents: documents.toSorted(
-      (a, b) => a.relativePath.localeCompare(b.relativePath) || a.offset - b.offset,
+      (a, b) => compareNames(a.relativePath, b.relativePath) || a.offset - b.offset,
     ),
     diagnostics,
     imports,
     importedNames: [...new Set(importedNames)],
     files: allFiles,
   };
+}
+
+/**
+ * Offsets of every `<gql` tag in an SFC's source, ignoring HTML comments.
+ * `@vue/compiler-sfc` omits *empty* custom blocks from `descriptor.customBlocks`, so
+ * an empty `<gql>` would otherwise be ignored with no diagnostic at all.
+ */
+export function rawGqlBlockOffsets(source: string): readonly number[] {
+  const withoutComments = source.replaceAll(/<!--[\s\S]*?-->/g, (match) => ' '.repeat(match.length));
+  const offsets: number[] = [];
+  const pattern = /<gql(?=[\s/>])/g;
+  let match = pattern.exec(withoutComments);
+  while (match !== null) {
+    offsets.push(match.index);
+    match = pattern.exec(withoutComments);
+  }
+  return offsets;
 }
 
 function unboundTagDiagnostic(relativePath: string, source: string, offset: number): Diagnostic {
@@ -791,6 +987,8 @@ interface PreparedFile {
   readonly entry: DiscoveredFile;
   readonly source: string | undefined;
   readonly readError: string | undefined;
+  /** Position of an SFC parse error, so it is not reported as I/O at 1:1 (F6). */
+  readonly parseError?: { readonly line: number; readonly column: number };
   readonly blockSources: ReadonlyMap<string, { readonly content: string } | { readonly error: string }>;
   readonly diagnostics: readonly Diagnostic[];
 }
@@ -822,6 +1020,9 @@ async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promi
       entry,
       source: undefined,
       readError: errorMessage(error),
+      ...(error instanceof SfcParseError
+        ? { parseError: { line: error.line, column: error.column } }
+        : {}),
       blockSources: new Map(),
       diagnostics,
     };
@@ -833,7 +1034,7 @@ async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promi
   ];
   const entries = await Promise.all(
     targets.map(async (src): Promise<readonly [string, { content: string } | { error: string }]> => {
-      const resolved = resolveBlockTarget(src, entry, source, 0, config, diagnostics);
+      const resolved = resolveBlockTarget(src, entry, source, 0, config, []);
       if (resolved === undefined) {
         return [src, { error: 'resolves outside the project' }];
       }
@@ -929,8 +1130,10 @@ function describeBlockFailure(
     return `cannot parse the <gql> block: ${errorMessage(error)}`;
   }
   const declared = attrs['name'];
-  const suffix = typeof declared === 'string' ? `, and the block declares name="${declared}"` : '';
-  return `a <gql> block must contain exactly one operation or fragment, or declare \`name\`; found ${count}${suffix}.`;
+  if (typeof declared === 'string') {
+    return `a <gql> block must contain exactly one operation or fragment; found ${count}, and the block declares name="${declared}".`;
+  }
+  return `a <gql> block must contain exactly one operation or fragment, or declare \`name\`; found ${count}.`;
 }
 
 /** True when `path` is matched by the project's `include` globs and not by `exclude`. */

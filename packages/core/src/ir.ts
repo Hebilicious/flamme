@@ -20,6 +20,7 @@ import {
   type DocumentNode,
   type FieldNode,
   type FragmentDefinitionNode,
+  type FragmentSpreadNode,
   type GraphQLType,
   type OperationDefinitionNode,
   type SelectionNode,
@@ -46,8 +47,14 @@ import type {
 import type { ResolvedConfig } from './config.js';
 import type { RawDocument } from './extract.js';
 import { hashDocument } from './hash.js';
+import { compareNames } from './naming.js';
 import { listDepth, typeRefString, type SchemaIndex } from './schema.js';
-import { findDirective, listFragmentAction, type DocumentIndex } from './validate.js';
+import {
+  findDirective,
+  listFragmentAction,
+  type DocumentIndex,
+  type FragmentDefinition,
+} from './validate.js';
 
 /** A compiled document: everything the emitter and `manifest.json` need. */
 export interface IrDocument {
@@ -136,7 +143,6 @@ export function buildIr(
   });
   if (isFragment) {
     selection = injectKeys(selection, state, rootType, [], loading === 'global');
-    selection = propagateFragments(selection, rootType, state, loading === 'global');
   }
 
   const fragmentSelections = new Map<string, SubscriptionSelection>();
@@ -395,8 +401,12 @@ interface Context {
   readonly path: readonly string[];
   readonly cascade: boolean;
   readonly root: boolean;
+  /** The GraphQL field name whose selection this is (`myEdges` aliases `edges`). */
+  readonly fieldName?: string;
   /** True inside the element selection of a list field that is itself a frame. */
   readonly frameList?: boolean;
+  /** Fragments currently being inlined, so a cycle cannot recurse forever. */
+  readonly inlining?: readonly string[];
 }
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
@@ -411,8 +421,14 @@ function buildSelection(
   const fields: Record<string, FieldSpec> = {};
   const fragments: Record<string, FragmentSpec> = {};
   const injections: Record<string, FieldSpec> = {};
+  // Fields every possible type of the parent has, i.e. everything not contributed
+  // by an inline fragment: the `%other` branch of the §9.2 union and the common
+  // part of every concrete branch.
+  const common: Record<string, FieldSpec> = {};
+  const branches: Record<string, SubscriptionSelection> = {};
   if (context.root || context.path.length > 0) {
     fields['__typename'] = TYPENAME;
+    common['__typename'] = TYPENAME;
   }
 
   for (const selection of selectionSet.selections) {
@@ -420,7 +436,10 @@ function buildSelection(
       const responseKey = selection.alias?.value ?? selection.name.value;
       const spec = buildField(selection, state, { ...context, responseKey });
       if (spec !== undefined) {
-        fields[responseKey] = spec;
+        // A repeated response key merges its sub-selection instead of replacing it
+        // (two mergeable selections are one response key, §9.2).
+        fields[responseKey] = mergeFieldSpec(fields[responseKey], spec);
+        common[responseKey] = mergeFieldSpec(common[responseKey], spec);
       }
       continue;
     }
@@ -440,30 +459,76 @@ function buildSelection(
         state.operations.set(key(context.path), operations);
         continue;
       }
-      if (state.index.fragments.get(selection.name.value) === undefined) {
+      const fragment = state.index.fragments.get(selection.name.value);
+      if (fragment === undefined) {
         continue;
       }
       const loading = context.cascade || findDirective(selection, 'loading') !== undefined;
-      fragments[selection.name.value] = {
-        arguments: {},
-        ...(loading ? { loading: true } : {}),
-      };
+      const masked = spreadIsMasked(selection, state);
+      // §7.12: an unmasked spread contributes its fields as the parent's own and
+      // gets **no** ` $fragments` entry: the child composable cannot be used with
+      // the parent's data, which is the point of `@mask_disable`.
+      if (masked) {
+        fragments[selection.name.value] = {
+          arguments: {},
+          ...(loading ? { loading: true } : {}),
+        };
+      }
+      // The spread's fields are inlined into this selection; masking is a
+      // read-time concern expressed by the `visible` flag (D3, §3.5). A cycle is
+      // HV1006 and never reaches here for a valid project, but the reference
+      // stays in `fragments` rather than recursing forever.
+      if (context.inlining?.includes(fragment.name) !== true) {
+        inlineFragment(
+          fields,
+          fragments,
+          common,
+          fragment,
+          state,
+          {
+            parentType: fragment.typeCondition,
+            path: context.path,
+            cascade: loading,
+            root: false,
+            ...(context.fieldName === undefined ? {} : { fieldName: context.fieldName }),
+            inlining: [...(context.inlining ?? []), fragment.name],
+          },
+          masked,
+        );
+      }
       continue;
     }
-    const nested = buildSelection(selection.selectionSet, state, context);
+    // An inline fragment: its type condition becomes the parent type of the nested
+    // selection, so a field that exists only on the concrete type is kept (A1), and
+    // the branch is recorded for the §9.2 discriminated union.
+    const condition = selection.typeCondition?.name.value;
+    const nested = buildSelection(selection.selectionSet, state, {
+      ...context,
+      parentType: condition ?? context.parentType,
+    });
     for (const [name, spec] of Object.entries(nested.fields ?? {})) {
-      if (name !== '__typename' && fields[name] === undefined) {
-        fields[name] = spec;
+      if (name === '__typename') {
+        continue;
+      }
+      fields[name] = mergeFieldSpec(fields[name], spec);
+      if (condition === undefined) {
+        common[name] = mergeFieldSpec(common[name], spec);
       }
     }
     for (const [name, spec] of Object.entries(nested.fragments ?? {})) {
-      fragments[name] = spec;
+      fragments[name] ??= spec;
+    }
+    if (condition !== undefined) {
+      branches[condition] = mergeSelection(
+        branches[condition] ?? { fields: {} },
+        withoutTypename(nested),
+      );
     }
   }
 
   // Injections sit directly after `__typename` (§3.5, and the golden layout).
   const parentPath = context.path.slice(0, -1);
-  const fieldName = context.path[context.path.length - 1] ?? '';
+  const fieldName = context.fieldName ?? '';
   if (fieldName === 'edges' && isPaginated(state, parentPath)) {
     const cursor = state.schema.fieldType(context.parentType, 'cursor');
     injections['cursor'] = {
@@ -486,12 +551,72 @@ function buildSelection(
     };
   }
 
-  const operations = state.operations.get(key(context.path));
+  const abstractFields = abstractFieldsOf(withInjections(common, injections), branches);
   return {
     fields: withInjections(fields, injections),
     ...(Object.keys(fragments).length === 0 ? {} : { fragments }),
-    ...(operations === undefined ? {} : { operations }),
+    ...(abstractFields === undefined ? {} : { abstractFields }),
   };
+}
+
+/**
+ * The §9.2 abstract union: one branch per inline-fragment condition, each the
+ * parent's own fields plus that branch's, and an explicit `%other` fallback so an
+ * exhaustive `switch` needs no default and a new schema type cannot silently
+ * change a component's behaviour.
+ */
+function abstractFieldsOf(
+  common: Readonly<Record<string, FieldSpec>>,
+  branches: Readonly<Record<string, SubscriptionSelection>>,
+): Record<string, SubscriptionSelection> | undefined {
+  const conditions = Object.keys(branches);
+  if (conditions.length === 0) {
+    return undefined;
+  }
+  const result: Record<string, SubscriptionSelection> = {};
+  const base: SubscriptionSelection = { fields: { ...common } };
+  for (const condition of conditions) {
+    result[condition] = mergeSelection(base, withoutTypename(branches[condition] ?? { fields: {} }));
+  }
+  result['%other'] = base;
+  return result;
+}
+
+function withoutTypename(selection: SubscriptionSelection): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = {};
+  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+    if (name !== '__typename') {
+      fields[name] = spec;
+    }
+  }
+  return {
+    fields,
+    ...(selection.fragments === undefined ? {} : { fragments: selection.fragments }),
+    ...(selection.abstractFields === undefined ? {} : { abstractFields: selection.abstractFields }),
+  };
+}
+
+/**
+ * Merges two specs for the same response key, deep-merging their selections (A6).
+ *
+ * Visibility is a union, not a race: a field selected directly (visible) and again
+ * through a masked spread (invisible) is the parent's own visible field, and losing
+ * that would drop it from `$result` entirely.
+ */
+function mergeFieldSpec(existing: FieldSpec | undefined, spec: FieldSpec): FieldSpec {
+  if (existing === undefined) {
+    return spec;
+  }
+  const base = existing.visible === true || spec.visible !== true ? existing : spec;
+  const left = existing.selection;
+  const right = spec.selection;
+  if (left === undefined && right === undefined) {
+    return base;
+  }
+  if (left === undefined || right === undefined) {
+    return { ...base, selection: left ?? right ?? { fields: {} } };
+  }
+  return { ...base, selection: mergeSelection(left, right) };
 }
 
 function withInjections(
@@ -503,7 +628,9 @@ function withInjections(
   }
   const result: Record<string, FieldSpec> = {};
   if (fields['__typename'] !== undefined) {
-    result['__typename'] = TYPENAME;
+    // Keep the selection's own spec: a user field aliased *to* `__typename` is a
+    // normal selected field and must stay `visible` (A15).
+    result['__typename'] = fields['__typename'];
   }
   Object.assign(result, injections);
   for (const [name, spec] of Object.entries(fields)) {
@@ -558,6 +685,14 @@ interface FieldContext extends Context {
 }
 
 function buildField(node: FieldNode, state: State, context: FieldContext): FieldSpec | undefined {
+  // `__typename` is a meta field: it is not in the schema's field map, but it is
+  // selectable (and aliasable) like any other field (A15). The unaliased form keeps
+  // the shared constant, which is how the emitter recognises the injected field.
+  if (node.name.value === '__typename') {
+    return context.responseKey === '__typename'
+      ? TYPENAME
+      : { type: 'String', modifiers: 'String!', keyRaw: context.responseKey, visible: true };
+  }
   const fieldType = state.schema.fieldType(context.parentType, node.name.value);
   if (fieldType === undefined) {
     return undefined;
@@ -582,14 +717,12 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
           path,
           cascade,
           root: false,
+          fieldName: node.name.value,
           frameList: isFrameList(node, fieldType, cascade),
         });
 
   if (child !== undefined && !isLeafType(named)) {
     child = injectKeys(child, state, named.name, path, cascade);
-  }
-  if (child !== undefined) {
-    child = propagateFragments(child, named.name, state, context.cascade);
   }
   if (child !== undefined && pagination !== undefined && child.fields?.['pageInfo'] === undefined) {
     const ordered: Record<string, FieldSpec> = { __typename: TYPENAME };
@@ -620,11 +753,15 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     context.frameList === true,
   );
   const directives = recordedDirectives(node);
-  const updates = updatesFor(state, path, child);
+  const updates = updatesFor(state, path, child, node.name.value);
   const args = node.arguments ?? [];
+  const operations = state.operations.get(key(path));
+  const abstract =
+    state.schema.possibleTypes[named.name] !== undefined &&
+    (state.schema.possibleTypes[named.name]?.length ?? 0) > 0;
 
   return {
-    type: context.responseKey === 'id' ? 'ID' : named.name,
+    type: named.name,
     modifiers: typeRefString(fieldType),
     keyRaw: keyRawFor(context.responseKey, pagination, args),
     ...(context.responseKey === 'pageInfo' &&
@@ -638,10 +775,9 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
         : { nullable: false }
       : { nullable: true }),
     ...(loading === undefined ? {} : { loading }),
-    visible: !(
-      context.responseKey === 'pageInfo' &&
-      state.paginated.some((entry) => key(entry.path) === key(context.path))
-    ),
+    // A field the user selected is visible; only compiler-injected fields
+    // (`__typename`, injected keys, injected `pageInfo`/`edges`) are not.
+    visible: true,
     ...(list === undefined ? {} : { list }),
     ...(list === undefined || args.length === 0
       ? {}
@@ -649,6 +785,10 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     ...(pagination === undefined ? {} : { pagination }),
     ...(updates === undefined ? {} : { updates }),
     ...(directives.length === 0 ? {} : { directives }),
+    ...(operations === undefined ? {} : { operations }),
+    ...(abstract && child?.abstractFields !== undefined
+      ? { abstract: true, abstractFields: child.abstractFields }
+      : {}),
   };
 }
 
@@ -683,55 +823,96 @@ function injectKeys(
   return { ...selection, fields: withInjections(selection.fields ?? {}, injections) };
 }
 
-/**
- * Adds spreads found in same-type descendant selections to this selection's
- * `fragments` map: the golden's `species` carries `SpeciesPreview`, which is
- * spread one level down on `evolution_chain` (same type), while `MoveDisplay`
- * (a different type) stays where it is.
- */
-function propagateFragments(
-  selection: SubscriptionSelection,
-  typeName: string,
-  state: State,
-  cascade: boolean,
-): SubscriptionSelection {
-  const found: Record<string, FragmentSpec> = {};
-  const walk = (current: SubscriptionSelection, depth: number): void => {
-    for (const [name, spec] of Object.entries(current.fragments ?? {})) {
-      const condition = state.index.fragments.get(name)?.typeCondition;
-      if (condition !== undefined && intersectsTypes(state, condition, typeName)) {
-        found[name] = spec;
-      }
-    }
-    if (depth >= 6) {
-      return;
-    }
-    for (const field of Object.values(current.fields ?? {})) {
-      if (field.selection !== undefined) {
-        walk(field.selection, depth + 1);
-      }
-    }
-  };
-  for (const field of Object.values(selection.fields ?? {})) {
-    if (field.selection !== undefined) {
-      walk(field.selection, 0);
-    }
+/** True when the spread's fields stay hidden from the parent's own result (D3). */
+function spreadIsMasked(node: FragmentSpreadNode, state: State): boolean {
+  if (findDirective(node, 'mask_disable') !== undefined) {
+    return false;
   }
-  const additions: Record<string, FragmentSpec> = {};
-  for (const name of Object.keys(found)) {
-    if (selection.fragments?.[name] === undefined) {
-      additions[name] = cascade ? { arguments: {}, loading: true } : { arguments: {} };
-    }
+  if (findDirective(node, 'mask_enable') !== undefined) {
+    return true;
   }
-  return Object.keys(additions).length === 0
-    ? selection
-    : { ...selection, fragments: { ...selection.fragments, ...additions } };
+  return state.config.defaultFragmentMasking === 'enable';
 }
 
-function intersectsTypes(state: State, a: string, b: string): boolean {
-  const left = state.schema.possibleTypes[a] ?? [a];
-  const right = state.schema.possibleTypes[b] ?? [b];
-  return left.some((name) => right.includes(name));
+/**
+ * Inlines one spread's fields into the enclosing selection. Masked spreads
+ * contribute their fields with `visible: false`, so a masked read drops them
+ * while the cache still writes them; `@mask_disable` keeps them visible. Nested
+ * spreads recurse through `buildSelection`, which emits their own `fragments`
+ * entry at the depth they occur (§3.5, §7.7).
+ */
+function inlineFragment(
+  fields: Record<string, FieldSpec>,
+  fragments: Record<string, FragmentSpec>,
+  common: Record<string, FieldSpec>,
+  fragment: FragmentDefinition,
+  state: State,
+  context: Context,
+  masked: boolean,
+): void {
+  const raw = buildSelection(fragment.ast.selectionSet, state, context);
+  // Masking is recursive: every field the spread contributes, at every depth,
+  // stays out of the parent's own result.
+  const built = masked ? hideSelection(raw) : raw;
+  for (const [name, spec] of Object.entries(built.fields ?? {})) {
+    if (name === '__typename') {
+      fields[name] ??= spec;
+      continue;
+    }
+    fields[name] = mergeFieldSpec(fields[name], spec);
+    common[name] = mergeFieldSpec(common[name], spec);
+  }
+  for (const [name, spec] of Object.entries(built.fragments ?? {})) {
+    fragments[name] ??= spec;
+  }
+}
+
+/** A copy of `selection` with every field hidden from the parent's masked read. */
+function hideSelection(selection: SubscriptionSelection): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = {};
+  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+    fields[name] =
+      spec.selection === undefined
+        ? { ...spec, visible: false }
+        : { ...spec, visible: false, selection: hideSelection(spec.selection) };
+  }
+  return {
+    ...(Object.keys(fields).length === 0 ? {} : { fields }),
+    ...(selection.fragments === undefined ? {} : { fragments: selection.fragments }),
+  };
+}
+
+/** Merges `source` into `target` keeping the target's own entries first. */
+function mergeSelection(
+  target: SubscriptionSelection,
+  source: SubscriptionSelection,
+): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = { ...target.fields };
+  const fragments: Record<string, FragmentSpec> = { ...target.fragments };
+  for (const [name, spec] of Object.entries(source.fields ?? {})) {
+    if (name === '__typename') {
+      fields[name] ??= spec;
+      continue;
+    }
+    const existing = fields[name];
+    if (existing === undefined) {
+      fields[name] = spec;
+      continue;
+    }
+    if (existing.selection !== undefined && spec.selection !== undefined) {
+      fields[name] = {
+        ...existing,
+        selection: mergeSelection(existing.selection, spec.selection),
+      };
+    }
+  }
+  for (const [name, spec] of Object.entries(source.fragments ?? {})) {
+    fragments[name] ??= spec;
+  }
+  return {
+    ...(Object.keys(fields).length === 0 ? {} : { fields }),
+    ...(Object.keys(fragments).length === 0 ? {} : { fragments }),
+  };
 }
 
 function loadingSpec(
@@ -867,6 +1048,7 @@ function updatesFor(
   state: State,
   path: readonly string[],
   child: SubscriptionSelection | undefined,
+  fieldName: string,
 ): readonly ('append' | 'prepend')[] | undefined {
   if (child === undefined) {
     return undefined;
@@ -878,7 +1060,7 @@ function updatesFor(
   if (!infinite) {
     return undefined;
   }
-  const name = path[path.length - 1] ?? '';
+  const name = fieldName;
   if (name === 'edges' || name === 'endCursor' || name === 'hasNextPage') {
     return ['append'];
   }
@@ -1104,10 +1286,10 @@ function sortEntries(entries: readonly Entry[]): readonly Entry[] {
   const typename = entries.filter((entry) => !entry.spread && entry.name === '__typename');
   const fields = entries
     .filter((entry) => !entry.spread && entry.name !== '__typename')
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+    .toSorted((a, b) => compareNames(a.name, b.name));
   const spreads = entries
     .filter((entry) => entry.spread)
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+    .toSorted((a, b) => compareNames(a.name, b.name));
   return [...typename, ...fields, ...spreads];
 }
 
@@ -1157,3 +1339,18 @@ function printNode(node: SelectionNode): string {
 
 /** Re-exported for the emitter's `@pageInfo` injection and for tests. */
 export { TYPENAME as typenameFieldSpec };
+
+/**
+ * True for the compiler-injected `__typename` spec (by identity). A user field the
+ * document aliases *to* `__typename` looks the same structurally but is a normal
+ * selected field, so it must keep its `visible: true` in the artifact.
+ */
+export function isInjectedTypename(spec: FieldSpec): boolean {
+  // Identity is the fast path; the structural form also matches the copies
+  // `hideSelection` makes of a masked spread's fields. A user field aliased to
+  // `__typename` is built with `visible: true`, so it never matches.
+  return (
+    spec === TYPENAME ||
+    (spec.keyRaw === '__typename' && spec.visible !== true && spec.selection === undefined)
+  );
+}

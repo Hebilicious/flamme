@@ -20,6 +20,7 @@ import {
   isListType,
   isNonNullType,
   isObjectType,
+  isUnionType,
   printSchema,
   type GraphQLNamedType,
   type GraphQLOutputType,
@@ -275,7 +276,7 @@ export function buildSchemaIndex(
     }
     if (isObjectType(type)) {
       possibleTypes[type.name] = [type.name];
-    } else if (isInterfaceType(type)) {
+    } else if (isInterfaceType(type) || isUnionType(type)) {
       possibleTypes[type.name] = schema.getPossibleTypes(type).map((entry) => entry.name);
     } else if (isEnumType(type)) {
       enums[type.name] = type.getValues().map((entry) => entry.name);
@@ -349,6 +350,9 @@ export interface SchemaSource {
   /** Used to resolve relative paths. */
   readonly projectDir: string;
 }
+
+/** How long an introspection request may take before it is aborted (E4). */
+export const INTROSPECTION_TIMEOUT_MS = 30_000;
 
 /** The standard introspection query used when `url` is the schema source. */
 export const INTROSPECTION_QUERY = `query IntrospectionQuery {
@@ -433,13 +437,18 @@ async function readSchemaSource(
   if (source.url !== undefined) {
     let response: Response;
     try {
+      // An endpoint that accepts the connection and never answers must not hang the
+      // build forever: the fetch carries an abort timeout (E4).
       response = await fetch(source.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...source.headers },
         body: JSON.stringify({ query: INTROSPECTION_QUERY }),
+        signal: AbortSignal.timeout(INTROSPECTION_TIMEOUT_MS),
       });
     } catch (error) {
-      throw new SchemaError(`Cannot introspect "${source.url}": ${errorMessage(error)}`);
+      throw new SchemaError(
+        `Cannot introspect "${source.url}": ${errorMessage(error)} (timeout ${INTROSPECTION_TIMEOUT_MS} ms).`,
+      );
     }
     if (!response.ok) {
       throw new SchemaError(`Cannot introspect "${source.url}": HTTP ${response.status}.`);

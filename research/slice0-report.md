@@ -187,9 +187,10 @@ rule 3). Their consumers above are placeholder files owned by the vue/router/pok
   `GraphQLResponseError`, and §12.1 says it is not a class.
 * No default error messages or hints, no `ResolvedPolicy`-style helper types, no speculative
   aliases; the surface is the spec's names plus `isFragmentRef`.
-* `packages/runtime/package.json` still lists `@houdini-vue/core` as a workspace dependency. §2.3
-  says to remove it, but removing it makes `pnpm-lock.yaml` stale and regenerating the lockfile
-  (`pnpm install --lockfile-only`) edits a file outside this slice's allowed scope; the manifest is
-  currently byte-identical to `HEAD`, so `pnpm install --frozen-lockfile` still passes. Source
-  imports and the tsconfig build reference are already gone. Integrator follow-up: drop
-  `dependencies` from `packages/runtime/package.json` and regenerate the lockfile.
+* ~~`packages/runtime/package.json` still lists `@houdini-vue/core` as a workspace dependency.~~
+  **Superseded (correction, hardening pass): this described the slice session, not commit `f0400dc`.**
+  At that commit `packages/runtime/package.json` has no `dependencies` block at all, so there is
+  nothing left to drop. The rest of this section's export table is likewise superseded: the commit
+  ships `Cache`, `InMemoryStorage`, `computeKey`, … as *values*, not as `declare`-only stubs (the
+  declared-stub design applies only to the client/plugin surface listed there). See
+  `research/review-slice01-adversarial.md` A19.

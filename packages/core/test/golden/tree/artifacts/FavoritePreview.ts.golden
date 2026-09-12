@@ -30,7 +30,7 @@ const artifact = {
             },
 
             "id": {
-                "type": "ID",
+                "type": "Int",
                 "modifiers": "Int!",
                 "keyRaw": "id",
                 "loading": {

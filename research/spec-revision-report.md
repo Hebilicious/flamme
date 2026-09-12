@@ -81,9 +81,13 @@ $ cd /tmp/hv-spec-fix/proof/old && /tmp/hv-spec-fix/node_modules/.bin/vue-tsc --
 Parent.vue(27,46): error TS2322: Type 'LoadedSpecies | LoadingSpecies' is not assignable to type 'SpriteInfo$key | null'.
   Type 'LoadedSpecies' is not assignable to type 'SpriteInfo$key'.
     The types of '' $fragments'.SpriteInfo' are incompatible between these types.
-      Type 'FragmentReference' has no properties in common with type '{ readonly 'expected a SpriteInfo fragment spread'?: never; }'.
+      Type 'Pending' has no properties in common with type '{ readonly 'expected a SpriteInfo fragment spread'?: never; }'.
 (exit=2)
 ```
+
+(`old/artifacts.ts` is also generated from the revised spec: the only differences are the pre-review
+`$key` brand, the pre-review loading branch's ` $fragments` entries typed `LoadingType` instead of
+`FragmentRef`, and the absence of the ` $loadingFrame` discriminant.)
 
 The new tree also proves the two properties that must survive: `Child.vue`'s
 `defineProps<{ species: SpriteInfo$key | null }>()` resolves (no `Unresolvable type`), and the child reads
@@ -131,7 +135,7 @@ $ cd /tmp/hv-spec-fix/extract && node extract.mjs
 ts fences total: 55
 candidate snippets: 52
 
-$ ./run.sh
+$ ./run.sh          # one `tsc -p bNNN/tsconfig.json --noEmit` per snippet, ~3 min
 === pass=52 fail=0 ===
 ```
 
@@ -168,8 +172,9 @@ neg4/snippet.ts(12,9): error TS2322: Type 'Species' is not assignable to type 'S
   Type 'LoadedSpecies' is not assignable to type 'SpriteInfo$key'. …
 ```
 
-None of the eight error codes the reviewer listed appears in the 52 revised snippets; they appear only in
-the negative controls. The remaining non-compiling fences in the document are the ones the review also
+None of the eight error codes the reviewer listed (TS1331, TS1155, TS2300, TS2304, TS2552, TS2739,
+TS2339, TS2322) appears in the 52 revised snippets; each appears only in a negative control that
+deliberately restores the pre-review declaration. The remaining non-compiling fences in the document are the ones the review also
 skipped (generated artifact modules as a whole, the `*.gql` ambient declaration, moon YAML, `.vue`
 templates, and elided snippets such as `export type Info$result = { … }`), which are checked by §3's
 vue-tsc run where they are executable.

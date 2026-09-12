@@ -35,6 +35,7 @@ import type { GraphQLValue, ListSpec } from './contract.js';
 import type { ResolvedConfig } from './config.js';
 import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
 import type { RawDocument, GqlImport } from './extract.js';
+import { isUsableDocumentName } from './naming.js';
 import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
 import type { SchemaIndex } from './schema.js';
 
@@ -270,8 +271,11 @@ export function indexProject(
     if (definition === undefined || definition.kind !== Kind.OPERATION_DEFINITION) {
       continue;
     }
-    const name = definition.name?.value;
-    if (name === undefined || name.length === 0) {
+    // The *document's* name, not the AST operation name: a `<gql name="X">` block
+    // around an anonymous or differently named operation names its artifact X
+    // (§4.3), and the duplicate rule must key on the artifact name.
+    const name = operation.name;
+    if (name.length === 0) {
       continue;
     }
     const existing = operationNames.get(name);
@@ -293,6 +297,35 @@ export function indexProject(
       continue;
     }
     operationNames.set(name, operation);
+  }
+
+  // HV1020: an operation and a fragment may legally share a name in GraphQL, but they
+  // are two artifacts: keying both by the bare name would overwrite one module with
+  // the other and emit a barrel that does not link (E1).
+  for (const [name, operation] of operationNames) {
+    const fragment = fragments.get(name);
+    if (fragment === undefined) {
+      continue;
+    }
+    const where = locationAt(operation.source, operation.relativePath, operation.offset);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1020',
+        severity: 'error',
+        message: `Operation "${name}" and fragment "${name}" collide onto one artifact name; rename one of them (they are separate documents).`,
+        location: where,
+        related: [
+          {
+            message: 'the fragment with the same name',
+            location: locationAt(
+              fragment.document.source,
+              fragment.document.relativePath,
+              fragment.document.offset,
+            ),
+          },
+        ],
+      }),
+    );
   }
 
   // HV1010: two standalone documents share a basename, so `./Info.gql` is ambiguous.
@@ -345,16 +378,25 @@ function collectSpreadNames(selectionSet: SelectionSetNode): readonly string[] {
   return names;
 }
 
-/** A location inside a document, resolved through the document's file offset. */
+/**
+ * The absolute file offset of a raw-document offset. Conversions always go through
+ * `sourceOffsets`, because the document text is the *cooked* source: CRLF and escape
+ * sequences make `offset + index` wrong (A5/A12/F2/F3).
+ */
+export function fileOffsetOf(document: RawDocument, index: number): number {
+  const clamped = Math.max(0, Math.min(index, document.raw.length));
+  return document.sourceOffsets[clamped] ?? document.offset;
+}
+
+/** A location inside a document, resolved through the document's source map. */
 function documentLocation(document: RawDocument, node: ASTNode | undefined): SourceLocation {
-  const local = node?.loc?.start ?? 0;
-  return locationAt(document.source, document.relativePath, document.offset + local);
+  return locationAt(document.source, document.relativePath, fileOffsetOf(document, node?.loc?.start ?? 0));
 }
 
 function localOffset(document: RawDocument, line: number, column: number): number {
   const index = buildLineIndex(document.raw);
   const start = index[line - 1] ?? 0;
-  return document.offset + start + column - 1;
+  return fileOffsetOf(document, start + column - 1);
 }
 
 /** Options for `validateProject`. */
@@ -393,7 +435,11 @@ export function validateProject(options: ValidateOptions): readonly Diagnostic[]
     diagnostics.push(...prepared.diagnostics);
     index = prepared.index;
   } else {
+    // The index may come from `prepareProject`, but an index built by hand (the
+    // public `validateProject({ index })` entry point) must still see every
+    // `@list` registration, so `@list` fields are not silently unregistered (A17).
     index = options.index;
+    registerLists(documents, schema, index, diagnostics);
   }
 
   const cycles = new Set<string>();
@@ -418,7 +464,25 @@ function validateDocument(
   if (definition === undefined) {
     return;
   }
-  if (definition.kind === Kind.OPERATION_DEFINITION && (definition.name?.value ?? '').length === 0) {
+  // HV1019: a document name that cannot be a TypeScript type alias or a barrel
+  // binding would emit a module that does not parse, with no other diagnostic (A11).
+  if (document.name.length > 0 && !isUsableDocumentName(document.name)) {
+    const where = documentLocation(document, definition);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'HV1019',
+        severity: 'error',
+        message: `Document name "${document.name}" (${document.relativePath}) cannot be used as a TypeScript identifier; rename the ${document.kind}.`,
+        location: where,
+        hint: `for example "${document.name}$doc"`,
+      }),
+    );
+  }
+  if (
+    definition.kind === Kind.OPERATION_DEFINITION &&
+    (definition.name?.value ?? '').length === 0 &&
+    document.name.length === 0
+  ) {
     const where = documentLocation(document, definition);
     diagnostics.push(
       createDiagnostic({
@@ -488,6 +552,25 @@ function validateDocument(
     const responseKey = field.alias?.value ?? field.name.value;
     const fieldType = schema.fieldType(parentType?.name ?? '', field.name.value);
     const named = fieldType === undefined ? undefined : getNamedType(fieldType);
+
+    // HV1021: the cache computes a record id from the payload's key fields, so an
+    // alias that renames a *different* field to a key field name makes the id read
+    // the wrong value (E5).
+    if (
+      parentType !== undefined &&
+      field.alias !== undefined &&
+      field.alias.value !== field.name.value &&
+      schema.keyFieldsForType(parentType.name).includes(field.alias.value)
+    ) {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'HV1021',
+          severity: 'error',
+          message: `"${field.name.value}" is aliased to "${field.alias.value}", which is a key field of "${parentType.name}"; the cache would compute record ids from the alias. Select the real key field or rename the alias.`,
+          location: documentLocation(document, field),
+        }),
+      );
+    }
 
     for (const directive of field.directives ?? []) {
       const name = directive.name.value;
@@ -756,6 +839,12 @@ export function documentWithFragments(document: RawDocument, index: DocumentInde
   )) {
     walk(spread);
   }
+  // A fragment that takes part in a cycle reaches itself through its spreads; it is
+  // already the first definition, so including it again reports "only one fragment
+  // named" noise on top of the real HV1006 (M6).
+  if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+    names.delete(definition.name.value);
+  }
   const extra = [...names]
     .toSorted()
     .flatMap((name) => index.fragments.get(name)?.ast ?? []);
@@ -989,8 +1078,8 @@ function registerLists(
             document,
             listName,
             element.type,
-            element.connection || directiveHasArgument(directive, 'connection'),
-            document.offset + (directive.loc?.start ?? 0),
+            directiveBooleanArgument(directive, 'connection') ?? element.connection,
+            fileOffsetOf(document, directive.loc?.start ?? 0),
           );
         }
       }

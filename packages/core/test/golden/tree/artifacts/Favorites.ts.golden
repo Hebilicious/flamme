@@ -45,13 +45,64 @@ fragment FavoritePreview on Species {
                         },
 
                         "id": {
-                            "type": "ID",
+                            "type": "Int",
                             "modifiers": "Int!",
                             "keyRaw": "id",
                             "loading": {
                                 "kind": "continue",
                             },
                             "visible": true,
+                        },
+
+                        "name": {
+                            "type": "String",
+                            "modifiers": "String!",
+                            "keyRaw": "name",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": false,
+                        },
+
+                        "pokedexNumber": {
+                            "type": "Int",
+                            "modifiers": "Int!",
+                            "keyRaw": "pokedexNumber",
+                            "loading": {
+                                "kind": "value",
+                            },
+                            "visible": false,
+                        },
+
+                        "sprites": {
+                            "type": "SpeciesSprites",
+                            "modifiers": "SpeciesSprites!",
+                            "keyRaw": "sprites",
+
+                            "selection": {
+                                "fields": {
+                                    "__typename": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "__typename",
+                                    },
+
+                                    "front": {
+                                        "type": "String",
+                                        "modifiers": "String!",
+                                        "keyRaw": "front",
+                                        "loading": {
+                                            "kind": "value",
+                                        },
+                                        "visible": false,
+                                    },
+                                },
+                            },
+
+                            "loading": {
+                                "kind": "continue",
+                            },
+                            "visible": false,
                         },
                     },
 
@@ -119,12 +170,12 @@ export type Favorites$input = Record<string, never>;
 
 export type Favorites$unmasked = {
 	readonly favorites: ReadonlyArray<{
-		readonly __typename: string;
+		readonly __typename: "Species";
 		readonly id: number;
 		readonly pokedexNumber: number;
 		readonly name: string;
 		readonly sprites: {
-			readonly __typename: string;
+			readonly __typename: "SpeciesSprites";
 			readonly front: string;
 		};
 	}>;
