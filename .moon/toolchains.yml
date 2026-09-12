@@ -10,4 +10,4 @@ node:
   version: '22.23.2'
 
 pnpm:
-  version: '11.7.0'
+  version: '12.4.1'
