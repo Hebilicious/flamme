@@ -23,6 +23,34 @@ const repoRoot = resolve(here, '../..');
 
 const PACKAGES = ['core', 'runtime', 'vue', 'vite', 'cli', 'router'];
 
+/**
+ * The subpath entries, which are as public as a package root.
+ *
+ * `@flamme/router/auto` is what an app imports (the generated route module imports it too) and
+ * `@flamme/router/codegen` is the Node-side generator; `@flamme/core/sfc` is the SFC analyzer seam.
+ * A package root's section does not describe them, so each gets its own.
+ */
+const SUBENTRIES = [
+  {
+    key: 'router/auto',
+    title: '@flamme/router/auto',
+    file: 'packages/router/src/auto.ts',
+    blurb: '**The entry an app imports.** Filesystem routing with automatic loaders: `createFlammeRouter`, `usePageQuery`, the route table types and the generator\'s runtime contract.',
+  },
+  {
+    key: 'router/codegen',
+    title: '@flamme/router/codegen',
+    file: 'packages/router/src/codegen.ts',
+    blurb: '**Node only.** The filesystem route generator: the conventions, the planner and the two emitters `@flamme/vite` and `flammeRoutesPlugin()` call.',
+  },
+  {
+    key: 'core/sfc',
+    title: '@flamme/core/sfc',
+    file: 'packages/core/src/sfc.ts',
+    blurb: '**Node only.** The SFC analyzer seam: the Vize and `@vue/compiler-sfc` backends behind one interface.',
+  },
+];
+
 /** Names re-exported from another package, which the owning package's section documents. */
 const FOREIGN = new Set(['Pending', 'PendingValue', 'isLoaded', 'isPending', 'fragmentKey', 'isFragmentRef', 'DataLoaderPlugin', 'reroute']);
 
@@ -226,14 +254,13 @@ const resolveSpecifier = (file, specifier) =>
   specifier === '.' ? file : join(dirname(file), specifier.replace(/\.js$/, '.ts'));
 
 /**
- * Builds one package's public surface by walking the re-export graph from `src/index.ts`.
+ * Builds one entry point's public surface by walking its re-export graph.
  *
  * A name re-exported from another workspace package is recorded as `foreign`; the owning
  * package's section documents it, and the vue/router sections also list the bindings they
  * republish, so the check compares against those names too.
  */
-function publicSurface(pkg) {
-  const entry = join(repoRoot, 'packages', pkg, 'src', 'index.ts');
+function publicSurface(entry) {
   const entries = new Map();
   const foreign = new Set();
   const missing = [];
@@ -396,7 +423,7 @@ const generate = () => {
   const lines = [];
   lines.push('# API reference');
   lines.push('');
-  lines.push('Every symbol re-exported by each package\'s `src/index.ts`, with the declaration as written');
+  lines.push('Every symbol re-exported by each package root and subpath entry, with the declaration as written');
   lines.push('at its declaration site. The tables are generated from the source by');
   lines.push('`node docs/site/api-rows.mjs`; `pnpm docs:site` fails when this page and the packages disagree,');
   lines.push('so a new export cannot land without a row and a removed one cannot leave a stale row.');
@@ -407,26 +434,38 @@ const generate = () => {
   lines.push('  `import type { ... }`.');
   lines.push('- A symbol whose owning package is another package is counted once, in that package\'s section.');
   lines.push('  The `@flamme/vue` and `@flamme/router` sections list the bindings they republish as "re-exported".');
-  lines.push('- A symbol exported from a module but not re-exported by an `index.ts` is not public; the');
-  lines.push('  [limitations page](limitations.md) explains why deep imports are unsupported.');
+  lines.push('- A symbol exported from a module but not re-exported by an entry point is not public; the');
+  lines.push('  [limitations page](limitations.md) explains why other deep imports are unsupported.');
+  lines.push('- The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)');
+  lines.push('  have their own sections: an app imports `@flamme/router/auto`, not the package root.');
   lines.push('');
   const surface = {};
   let total = 0;
-  for (const pkg of PACKAGES) surface[pkg] = publicSurface(pkg);
-  const counts = PACKAGES.map((pkg) => {
-    const own = surface[pkg].entries.size;
-    const republished = (pkg === 'vue' || pkg === 'router')
-      ? [...surface[pkg].foreign].filter((name) => /from @flamme\/runtime/.test(name)).length
+  const rootEntries = PACKAGES.map((pkg) => ({
+    key: pkg,
+    title: `@flamme/${pkg}`,
+    file: `packages/${pkg}/src/index.ts`,
+    ...(() => {
+      const [title, blurb] = PKG_TITLES[pkg];
+      return { title, blurb };
+    })(),
+  }));
+  const sections = [...rootEntries, ...SUBENTRIES];
+  for (const section of sections) surface[section.key] = publicSurface(join(repoRoot, section.file));
+  const counts = sections.map((section) => {
+    const own = surface[section.key].entries.size;
+    const republished = (section.key === 'vue' || section.key === 'router')
+      ? [...surface[section.key].foreign].filter((name) => /from @flamme\/runtime/.test(name)).length
       : 0;
     total += own + republished;
-    return `\`@flamme/${pkg}\` ${own + republished}`;
+    return `\`${section.title}\` ${own + republished}`;
   });
   lines.push(`Export counts: ${counts.join(', ')}. Total ${total}.`);
   lines.push('');
-  for (const pkg of PACKAGES) {
-    const { entries, foreign } = surface[pkg];
-    const ownForeign = [...foreign].filter((name) => (pkg === 'vue' || pkg === 'router') && /from @flamme\/runtime/.test(name)).map((name) => name.replace(/ \(from .*\)$/, ''));
-    const [title, blurb] = PKG_TITLES[pkg];
+  for (const section of sections) {
+    const { entries, foreign } = surface[section.key];
+    const ownForeign = [...foreign].filter((name) => (section.key === 'vue' || section.key === 'router') && /from @flamme\/runtime/.test(name)).map((name) => name.replace(/ \(from .*\)$/, ''));
+    const { title, blurb } = section;
     lines.push(`## \`${title}\``);
     lines.push('');
     lines.push(blurb);
@@ -457,11 +496,15 @@ const check = process.argv.includes('--check');
 const write = process.argv.includes('--write');
 
 if (!check && !write) {
+  const sections = [
+    ...PACKAGES.map((pkg) => ({ key: pkg, title: `@flamme/${pkg}`, file: `packages/${pkg}/src/index.ts` })),
+    ...SUBENTRIES,
+  ];
   const surface = {};
-  for (const pkg of PACKAGES) surface[pkg] = publicSurface(pkg);
-  for (const pkg of PACKAGES) {
-    const { entries, missing } = surface[pkg];
-    console.log(`@flamme/${pkg}: ${entries.size} declarations`);
+  for (const section of sections) surface[section.key] = publicSurface(join(repoRoot, section.file));
+  for (const section of sections) {
+    const { entries, missing } = surface[section.key];
+    console.log(`${section.title}: ${entries.size} declarations`);
     for (const [name, entry] of entries) {
       console.log(`  ${name}\t${entry.kind}\t${entry.text.slice(0, 120)}\t${entry.file}`);
     }

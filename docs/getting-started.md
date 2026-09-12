@@ -85,8 +85,9 @@ to the CLI or `configFile` to the Vite plugin to override.
 | `defaultListPosition` | `'first' \| 'last'` | `'last'` | Position of a generated list insert without `@prepend`. |
 | `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation. `@listTarget` is reserved, so this is currently always the value used. |
 | `defaultFragmentMasking` | `'enable' \| 'disable'` | `'enable'` | Project-wide fragment-masking default. |
+| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](routing.md). |
 | `logLevel` | `'error' \| 'warn' \| 'info' \| 'debug'` | `'info'` | Verbosity of the compiler's own reporting. |
-| `plugins` | `readonly CompilerPlugin[]` | `[]` | Compiler plugin hooks. Node only. |
+| `plugins` | `readonly CompilerPlugin[]` | `[]` | Compiler plugin hooks. Node only. `flammeRoutesPlugin()` from `@flamme/vite` makes the CLI write the same route table the Vite plugin writes. |
 
 `ScalarConfig` is `{ type: string; module?: string; default?: boolean }`. `TypeConfig` is
 `{ keys?: readonly string[] }`.
@@ -216,6 +217,9 @@ Everything lands in `.flamme/` (`runtimeDir`). With documents `Info`, `SpriteInf
 | `graphql/enums.ts` | `<Enum>$options` unions for every schema enum. |
 | `graphql/inputs.ts` | An interface per input object type. |
 | `ambient.d.ts` | `declare module '*/<Name>.gql'` per non-fragment document. Only `.gql` is declared, not `.graphql`. |
+| `props.ts` | One runtime prop descriptor and validator per fragment for `defineProps(...)`; import from `$flamme/props`. Deliberately not re-exported from `index.ts`, so a project that never uses it pulls no `vue` type dependency. |
+| `routes.ts` | The filesystem route table, written when a `src/pages/` tree exists (or `routing.pagesDir` points at one): `records` (flat), `routes` (nested), `pages` (file, path, params, documents), `pageQueries` and the `FlammeGeneratedRoutes` augmentation. See [routing.md](routing.md). |
+| `auto-routes.ts` | The three-line shim `createFlammeRouter()` imports when nothing has installed the generated table yet. |
 | `schema.graphql` | Your SDL plus the compiler's directive and enum definitions. |
 | `manifest.json` | Machine-readable index: `version`, `compiler`, `runtime`, `schemaHash`, `documents`, `lists`, `fragments`, `paginated`, `defaultKeys`. |
 | `tsconfig.json` | The generated TypeScript project (see below). |
@@ -326,7 +330,56 @@ vite dev
 (The example app in this repository is a workspace package, so its copy is run as
 `pnpm --filter ./apps/pokedex dev`.)
 
-## 8. The `$flamme` alias
+## 8. Routing and data loading
+
+`src/pages/**` is the route table. Create a page, put a query in it, and the loader is generated and
+attached to the route for you: there is no route record to write and no `meta.loaders` to fill in.
+
+```vue:src/pages/[[id]].vue
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+
+// There is no argument: the composable reads the loader of the page
+// currently rendering from the route's own records.
+const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery();
+</script>
+```
+
+The setup is two lines in `main.ts`, after the client exists:
+
+```ts:src/main.ts
+import { DataLoaderPlugin } from '@flamme/router';
+import { createFlammeRouter } from '@flamme/router/auto';
+import App from './pages/+layout.vue';
+
+const flamme = createAppClient();
+const { router, dataLoader } = await createFlammeRouter({ client: flamme.client });
+
+app.use(flamme.plugin);
+app.use(DataLoaderPlugin, dataLoader()); // before the router
+app.use(router);
+```
+
+Three conventions do the wiring:
+
+- **The file is the route.** `index.vue` is `/`, `about.vue` is `/about`, `[id].vue` is `/:id`,
+  `[[id]].vue` is `/:id?`, `+layout.vue` wraps its directory, and `404.vue` is the catch-all.
+- **The page's query is its own.** A `+page.gql` beside it, a `graphql()` tag, or a `<gql>` block:
+  whichever it is, that document becomes the route's loader. You do not add `+page.gql` to `include`;
+  the convention does that.
+- **Params become variables by name**, coerced from the document's own variable types, so
+  `$id: Int!` turns the URL's `"152"` into `152`.
+
+::: tip Adding routing to an existing project
+Nothing in the pages convention is required. A project with a hand-written route table keeps it: the
+explicit `createRouteLoaders` / `queryLoader` / `useRouteQuery` API is documented on
+[router.md](router.md), and `prefetchFragment` is still how a hover warms a second document.
+:::
+
+[routing.md](routing.md) has the conventions table, the coercion rules, the generated module shapes
+and the request counts.
+
+## 9. The `$flamme` alias
 
 The Vite plugin injects two aliases into `resolve.alias`:
 
@@ -348,7 +401,7 @@ import type { Info$result, SpriteInfo$key } from '$flamme';
 
 Artifact modules are also reachable individually as `$flamme/artifacts/Info`.
 
-## 9. Type checking and the generated `tsconfig.json`
+## 10. Type checking and the generated `tsconfig.json`
 
 `.flamme/tsconfig.json` is written with `baseUrl: "."`, `rootDirs: ["..", "."]`, the two
 `$flamme` paths, and `include` entries for the generated files plus `../src/**/*.ts`,
@@ -382,8 +435,7 @@ decision.
 ## Where to go next
 
 - [fragments.md](fragments.md) for the concept the rest of the library is built on.
+- [routing.md](routing.md) for the conventions, the generated route table and the request counts.
 - [tutorial-pokedex.md](tutorial-pokedex.md) for the same setup inside a worked application.
-- [route-loading-and-fragments.md](route-loading-and-fragments.md) to make navigation issue the
-  request.
 - [cache.md](cache.md) for record keys, layers and the four result flags.
 - [errors.md](errors.md) for the diagnostic table and CLI exit codes.

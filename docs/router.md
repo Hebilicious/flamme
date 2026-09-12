@@ -1,12 +1,25 @@
-# Router integration
+# Router integration (explicit API)
 
-`@flamme/router` connects a route to a GraphQL query. It is a small package with one job: make
-navigation itself issue the request, so the page renders from a warm cache instead of mounting into
-a loading state.
+`@flamme/router` ships two layers. The default one is the filesystem convention: `src/pages/**` is
+the route table, the loaders are generated, and a page reads its own query with `usePageQuery()`. It
+is documented on [Routing and route loaders](routing.md), and **most apps never need this page**.
 
-The narrative version, with the request-count walkthrough, is
-[Route loading and fragments](route-loading-and-fragments.md). This page is the reference: the API,
-the semantics table and the edge cases.
+This page is the other layer: the explicit API you reach for when a route does not follow the
+convention. It is supported, tested and unchanged, and the Pokedex uses one of its pieces on purpose.
+
+## When to use which
+
+| Situation | Use |
+| --- | --- |
+| A page under `src/pages/` with a query in it, in `+page.gql`, or in a `graphql()` tag | the convention: `usePageQuery()`, nothing else |
+| A component that must warm a second document on hover or on mount | `prefetchFragment` (this page) |
+| A route table you build yourself, or routes outside `src/pages/` | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page) |
+| A page that must render only after an explicit `refetch()` | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery` |
+| Several queries in one page file | `routing.document` picks one; beyond that, this page |
+
+Both layers share one runtime: the page's data still comes from a cache the loader filled during
+navigation, and `usePageQuery` is `useRouteQuery` with the loader looked up from the route instead of
+passed in.
 
 ## The problem it solves
 
@@ -108,6 +121,9 @@ carries the loader's failure (deduplicated by message, because the page's read o
 reports the same GraphQL errors), and `loaderError` exposes the `QueryLoaderError` alone.
 
 ## Usage
+
+A hand-written route table, the way an app with routes outside `src/pages/` would build one. The
+file names here are illustrative: nothing about this layer depends on the pages convention.
 
 ```ts:src/loaders.ts
 import { createRouteLoaders, routeLoadersKey, useRouteLoaders } from '@flamme/router';
@@ -221,18 +237,23 @@ vue-router.
 Both go through `client.query`, so both share the client's in-flight table: a prefetch that races the
 navigation's loader, or a component's own read, is one wire request.
 
-```ts:src/loaders.ts
+```ts:src/prefetch.ts
+import { prefetchFragment } from '@flamme/router';
+import { useFlamme } from '@flamme/vue';
+import { Info, SpeciesPreview } from '$flamme';
+
 /** Hovering a species link warms that species' page through the fragment it renders first. */
 export function useSpeciesPrefetch(): (id: number) => void {
-  const loaders = useAppLoaders();
+  const client = useFlamme();
   return (id: number): void => {
-    void loaders
-      .prefetchFragment(
-        SpeciesPreview,
-        { parent: `${SpeciesPreview.rootType}:${String(id)}`, variables: {} },
-        { parent: Info, variables: { id } },
-      )
-      .catch(() => undefined);   // a hover that fails is not an error the page renders
+    void prefetchFragment(
+      client,
+      SpeciesPreview,
+      { parent: `${SpeciesPreview.rootType}:${String(id)}`, variables: {} },
+      { parent: Info, variables: { id } },
+    )
+      // a hover that fails is not an error the page renders: the navigation will fetch it itself
+      .catch(() => undefined);
   };
 }
 ```
@@ -244,8 +265,8 @@ routes that cannot satisfy a precondition.
 
 ## Related pages
 
-- [Route loading and fragments](route-loading-and-fragments.md) for the worked walkthrough and the
-  request counts.
-- [get-started](getting-started.md) for the client the loaders are constructed with.
+- [Routing and route loaders](routing.md) for the convention, the conventions table and the
+  request-count evidence.
+- [getting-started.md](getting-started.md) for the client the loaders are constructed with.
 - [ssr.md](ssr.md) for the per-request client and the serialize/hydrate contract.
 - [api-reference.md](api-reference.md) for every export with its declaration site.

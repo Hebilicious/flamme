@@ -61,6 +61,61 @@ has('CLI command set updated', declarations, 'explain, refs and init');
 has('persisted transport limitation kept', declarations, 'Persisted-query transport');
 has('reserved directives row kept', declarations, 'Reserved directives');
 has('remaining reserved set named in the page', declarations, '@optimisticKey');
+has('one-query-per-page limitation added', declarations, 'One query per page');
+has('lazy-route limitation added', declarations, 'No lazy route components');
+has('catch-all limitation added', declarations, 'Catch-alls are top-level');
+has('unmarked-value limitation added', declarations, 'No validator for an unmarked value');
+has('filesystem routing recorded as landed', declarations, 'Filesystem routing');
+has('runtime prop descriptors recorded as landed', declarations, 'Runtime prop descriptors');
+
+console.log('\n--- routing.html (served) ---');
+const routing = read('routing.html');
+const gs = read('getting-started.html');
+const fr = read('fragments.html');
+console.log(`     code blocks: ${(routing.match(/class="code-block"/g) ?? []).length} (shiki: ${(routing.match(/<pre class="shiki /g) ?? []).length}), tables: ${(routing.match(/<table>/g) ?? []).length}`);
+has('the page leads with the convention', routing, 'is the route table');
+has('conventions table: index.vue', routing, '<code>index.vue</code>');
+has('conventions table: [[id]].vue', routing, '<code>[[id]].vue</code>');
+has('conventions table: catch-all is top level', routing, '<code>[...rest].vue</code>');
+has('conventions table: +layout.vue', routing, '<code>+layout.vue</code>');
+has('conventions table: +page.gql', routing, '<code>+page.gql</code>');
+has('conventions table: 404.vue', routing, '<code>404.vue</code>');
+has('usage snippet: createFlammeRouter', routing, 'createFlammeRouter');
+has('usage snippet: usePageQuery with no argument', routing, 'usePageQuery()');
+has('usage snippet: the shim import', routing, "@flamme/router/auto");
+has('coercion table: Int', routing, '<code>Number(value)</code>');
+has('coercion table: refused 1.5', routing, '<code>&quot;1.5&quot;</code> is refused');
+has('coercion table: String stays a string', routing, '<code>&quot;7&quot;</code> → <code>&quot;7&quot;</code>');
+has('FLM3003 documented', routing, 'FLM3003');
+has('generated module table: records', routing, '<code>records</code>');
+has('generated module table: pageQueries', routing, '<code>pageQueries</code>');
+has('request counts: 0 extra for fragment children', routing, '<strong>0 extra</strong>');
+has('request counts: exactly 1 on a param change', routing, 'exactly <strong>1</strong>');
+has('escape hatch: prefetchFragment', routing, 'prefetchFragment');
+has('escape hatch: fetchOnMount', routing, 'fetchOnMount: false');
+has('FLM4010 documented', routing, 'FLM4010');
+has('FLM3001 documented', routing, 'FLM3001');
+
+console.log('\n--- fragments.html: the two prop paths (served) ---');
+has('the section exists', fr, 'id="two-ways-to-declare-the-prop"');
+has('the Vue compiler reason is stated', fr, 'a Vue compiler property, not a Flamme');
+has('the type-only form is kept', fr, 'defineProps&lt;{ species: SpriteInfo$key \| null }&gt;()');
+has('the descriptor form is shown', fr, 'defineProps(SpriteInfoProp)');
+has('the rename form is shown', fr, 'defineProps({ sprite: SpriteInfoProp.species })');
+has('the module path is stated', fr, '$flamme/props');
+has('the validator helper is named', fr, 'hasFragment');
+has('the predicate is shown', fr, 'isSpriteInfoKey');
+has('a plain object is rejected on purpose', fr, 'no marker, so <code>useFragment</code> would have no parent record');
+has('@when accepted, @mask_disable rejected', fr, 'writes <strong>no</strong> marker');
+has('the no-validator warning is present', fr, 'no validator can accept');
+
+console.log('\n--- getting-started.html: routing and props (served) ---');
+has('routing step exists', gs, 'id="8-routing-and-data-loading"');
+has('the two-line setup is stated', gs, 'DataLoaderPlugin, dataLoader()');
+has('the generated tree lists props.ts', gs, '<code>props.ts</code>');
+has('the generated tree lists routes.ts', gs, '<code>routes.ts</code>');
+has('the config table lists routing', gs, '<code>routing</code>');
+has('the config table lists pagesDir', gs, '<code>pagesDir</code>');
 
 console.log('\n--- agents-and-ci.html (served) ---');
 has('id-rule section', a, 'The id rule, and why it is not Apollo');
@@ -83,7 +138,7 @@ const figures = [
   ['fragments.html', 'fragment-masking', ['PARENT DOCUMENT', 'CHILD FRAGMENT', "' $fragments'", 'sprites: undefined', 'SpriteInfo$key']],
   ['fragments.html', 'nested-fragments', ['INFO · QUERY', 'SPECIESPREVIEW.VUE', 'SPRITE.VUE', "SpeciesPreview: {"]],
   ['cache.html', 'runtime-flow', ['DocumentStore', 'subscribe(key, selection)', 'ON A MISS ONLY', 'RE-READ']],
-  ['route-loading-and-fragments.html', 'route-loading', ['time', "push('/2')", 'the navigation guard runs the loader', 'useRouteQuery(loader)']],
+  ['routing.html', 'route-loading', ['time', "push('/2')", 'the navigation guard runs the loader', 'usePageQuery()', 'src/pages/** is the route table']],
   ['agents-and-ci.html', 'scriptable-surfaces', ['generate(config, { check })', 'diagnostics[]', 'manifest.json', 'exit code']],
 ];
 for (const [page, id, needles] of figures) {
@@ -122,7 +177,7 @@ const pages = [
   'cache.html',
   'directives.html',
   'tutorial-pokedex.html',
-  'route-loading-and-fragments.html',
+  'routing.html',
   'router.html',
   'ssr.html',
   'errors.html',

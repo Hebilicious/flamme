@@ -1,6 +1,6 @@
 # API reference
 
-Every symbol re-exported by each package's `src/index.ts`, with the declaration as written
+Every symbol re-exported by each package root and subpath entry, with the declaration as written
 at its declaration site. The tables are generated from the source by
 `node docs/site/api-rows.mjs`; `pnpm docs:site` fails when this page and the packages disagree,
 so a new export cannot land without a row and a removed one cannot leave a stale row.
@@ -11,10 +11,12 @@ Notes:
   `import type { ... }`.
 - A symbol whose owning package is another package is counted once, in that package's section.
   The `@flamme/vue` and `@flamme/router` sections list the bindings they republish as "re-exported".
-- A symbol exported from a module but not re-exported by an `index.ts` is not public; the
-  [limitations page](limitations.md) explains why deep imports are unsupported.
+- A symbol exported from a module but not re-exported by an entry point is not public; the
+  [limitations page](limitations.md) explains why other deep imports are unsupported.
+- The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)
+  have their own sections: an app imports `@flamme/router/auto`, not the package root.
 
-Export counts: `@flamme/core` 157, `@flamme/runtime` 159, `@flamme/vue` 40, `@flamme/vite` 77, `@flamme/cli` 31, `@flamme/router` 18. Total 482.
+Export counts: `@flamme/core` 157, `@flamme/runtime` 159, `@flamme/vue` 40, `@flamme/vite` 86, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 18, `@flamme/router/codegen` 38, `@flamme/core/sfc` 9. Total 556.
 
 ## `@flamme/core`
 
@@ -458,6 +460,15 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `runCodegen` | function | `async function runCodegen(options: CodegenOptions)` | src/codegen.ts |
 | `CodegenRun` | interface | `interface CodegenRun { readonly result: CodegenResult; readonly index: ArtifactIndex; readonly gqlBlockFiles: readonly string[]; readonly blocks:…` | src/codegen.ts |
 | `warnOnPluginOrder` | function | `function warnOnPluginOrder(plugins: readonly { readonly name: string }[], warn: (message: string) => void)` | src/options.ts |
+| `flammeRoutesPlugin` | function | `function flammeRoutesPlugin()` | src/plugin-config.ts |
+| `ROUTES_FILE` | const | `const ROUTES_FILE = 'routes.ts';` | src/routes.ts |
+| `ROUTES_SHIM_FILE` | const | `const ROUTES_SHIM_FILE = 'auto-routes.ts';` | src/routes.ts |
+| `generateRoutes` | function | `async function generateRoutes(options: GenerateRoutesOptions)` | src/routes.ts |
+| `routesAreCurrent` | function | `async function routesAreCurrent(run: RoutesRun, runtimeDir: string)` | src/routes.ts |
+| `writeRoutes` | function | `async function writeRoutes(run: RoutesRun, runtimeDir: string)` | src/routes.ts |
+| `GenerateRoutesOptions` | interface | `interface GenerateRoutesOptions { readonly config: ResolvedConfig; readonly documents: readonly RoutesDocument[]; readonly artifacts: readonly…` | src/routes.ts |
+| `RoutesDocument` | type | `type RoutesDocument = Parameters<typeof planRoutes>[0]['documents'][number];` | src/routes.ts |
+| `RoutesRun` | interface | `interface RoutesRun { readonly plan: RoutePlan; readonly files: ReadonlyMap<string, string>; readonly warnings: readonly RouteWarning[]; readonly…` | src/routes.ts |
 
 ## `@flamme/cli`
 
@@ -521,6 +532,92 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `useRouteQuery` | function | `function useRouteQuery<TData>(loader: RouteQueryLoader<TData>, options: UseRouteQueryOptions = {})` | src/query.ts |
 | `RouteQueryHandle` | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts |
 | `UseRouteQueryOptions` | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; }` | src/query.ts |
+
+## `@flamme/router/auto`
+
+**The entry an app imports.** Filesystem routing with automatic loaders: `createFlammeRouter`, `usePageQuery`, the route table types and the generator's runtime contract.
+
+| Export | Kind | Signature | File |
+| --- | --- | --- | --- |
+| `QueryLoaderError` | class | `class QueryLoaderError extends Error { readonly errors: readonly GraphQLResponseError[]; constructor(errors: readonly GraphQLResponseError[],…` | src/loader.ts |
+| `RouteQueryDefinition` | interface | `interface RouteQueryDefinition<TData> { readonly artifact: Artifact<'query', TData>; readonly variables: (route: RouteLocationNormalizedLoaded) =>…` | src/loader.ts |
+| `RouteQueryLoader` | type | `type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;` | src/loader.ts |
+| `createPageLoader` | function | `function createPageLoader<A extends Artifact<'query'>>(client: Client, artifact: A, params: readonly RouteParamSource[], policy?: Parameters<typeof…` | src/define.ts |
+| `defineFlammeRoutes` | function | `function defineFlammeRoutes(routes: readonly FlammeRoute[], client?: Client)` | src/define.ts |
+| `FlammeLoaderDefinition` | interface | `interface FlammeLoaderDefinition { readonly load: (client: Client) => RouteQueryLoader<unknown>; }` | src/define.ts |
+| `FlammeRoute` | interface | `interface FlammeRoute { readonly name: string; readonly path: string; readonly component: NonNullable<RouteRecordRaw['component']>; readonly parent?:…` | src/define.ts |
+| `PageLoader` | type | `type PageLoader = RouteQueryLoader<unknown>;` | src/define.ts |
+| `RouteQueryHandle` | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts |
+| `UseRouteQueryOptions` | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; }` | src/query.ts |
+| `FlammeGeneratedRoutes` | interface | `interface FlammeGeneratedRoutes {}` | src/auto.ts |
+| `PageData` | type | `type PageData<A extends Artifact<'query'>> = ArtifactData<A>;` | src/auto.ts |
+| `UsePageQueryOptions` | type | `type UsePageQueryOptions = UseRouteQueryOptions;` | src/auto.ts |
+| `usePageQuery` | function | `function usePageQuery(options?: UsePageQueryOptions)` | src/auto.ts |
+| `FlammeRouterOptions` | interface | `interface FlammeRouterOptions { readonly client: Client; readonly history?: RouterHistory; readonly routes?: readonly FlammeRoute[] \| undefined; }` | src/auto.ts |
+| `FlammeRouter` | interface | `interface FlammeRouter { readonly router: Router; readonly dataLoader: () => { readonly router: Router; readonly errors: (typeof QueryLoaderError)[];…` | src/auto.ts |
+| `createFlammeRouter` | function | `async function createFlammeRouter(options: FlammeRouterOptions)` | src/auto.ts |
+| `setGeneratedRoutes` | function | `function setGeneratedRoutes(routes: readonly FlammeRoute[])` | src/auto.ts |
+
+## `@flamme/router/codegen`
+
+**Node only.** The filesystem route generator: the conventions, the planner and the two emitters `@flamme/vite` and `flammeRoutesPlugin()` call.
+
+| Export | Kind | Signature | File |
+| --- | --- | --- | --- |
+| `planRoutes` | function | `function planRoutes(input: PlanRoutesInput)` | src/routes-plan.ts |
+| `resolveRoutingConfig` | function | `function resolveRoutingConfig(config: ResolvedConfig)` | src/routes-plan.ts |
+| `DocumentChoice` | type | `type DocumentChoice = 'auto' \| 'colocated' \| 'tag' \| 'gql-block';` | src/routes-plan.ts |
+| `PlannedLoader` | interface | `interface PlannedLoader { readonly document: string; readonly variables: readonly RouteVariable[]; readonly params: readonly RouteParamSource[];…` | src/routes-plan.ts |
+| `PlannedRoute` | interface | `interface PlannedRoute { readonly name: string; readonly path: string; readonly segment: string; readonly parent: string \| undefined; readonly kind:…` | src/routes-plan.ts |
+| `PlanRoutesInput` | interface | `interface PlanRoutesInput { readonly config: ResolvedConfig; readonly projectDir: string; readonly runtimeDir: string; readonly files:…` | src/routes-plan.ts |
+| `ResolvedRoutingConfig` | interface | `interface ResolvedRoutingConfig { readonly pagesDir: string; readonly documentFile: string; readonly layoutDocumentFile: string; readonly document:…` | src/routes-plan.ts |
+| `RoutePlan` | interface | `interface RoutePlan { readonly routes: readonly PlannedRoute[]; readonly roots: readonly string[]; readonly pagesDir: string; readonly projectDir:…` | src/routes-plan.ts |
+| `RouteWarning` | interface | `interface RouteWarning { readonly code: 'FLM3001' \| 'FLM3002' \| 'FLM3003' \| 'FLM3004'; readonly file: string; readonly message: string; }` | src/routes-plan.ts |
+| `emitRoutesModule` | function | `function emitRoutesModule(plan: RoutePlan)` | src/routes-module.ts |
+| `EmittedRoutes` | interface | `interface EmittedRoutes { readonly code: string; readonly artifacts: ReadonlyMap<string, string>; readonly components: ReadonlyMap<string, string>; }` | src/routes-module.ts |
+| `RouteImport` | interface | `interface RouteImport { readonly specifier: string; readonly local: string; readonly imported: string \| undefined; }` | src/routes-module.ts |
+| `emitRoutesShim` | function | `function emitRoutesShim()` | src/routes-shim.ts |
+| `GENERATED_ROUTES_SPECIFIER` | const | `const GENERATED_ROUTES_SPECIFIER = '$flamme/routes';` | src/routes-shim.ts |
+| `GENERATED_SHIM_SPECIFIER` | const | `const GENERATED_SHIM_SPECIFIER = '$flamme/auto-routes';` | src/routes-shim.ts |
+| `DEFAULT_PAGES_DIR` | const | `const DEFAULT_PAGES_DIR = 'src/pages';` | src/conventions.ts |
+| `LAYOUT_DOCUMENT_FILE` | const | `const LAYOUT_DOCUMENT_FILE = '+layout.gql';` | src/conventions.ts |
+| `LAYOUT_FILE` | const | `const LAYOUT_FILE = '+layout.vue';` | src/conventions.ts |
+| `NOT_FOUND_FILES` | const | `const NOT_FOUND_FILES = ['404.vue', '[...notFound].vue'] as const;` | src/conventions.ts |
+| `NOT_FOUND_ROUTE_NAME` | const | `const NOT_FOUND_ROUTE_NAME = 'not-found';` | src/conventions.ts |
+| `PAGE_DOCUMENT_FILE` | const | `const PAGE_DOCUMENT_FILE = '+page.gql';` | src/conventions.ts |
+| `canonicalName` | function | `function canonicalName(name: string)` | src/conventions.ts |
+| `isLayoutFile` | function | `function isLayoutFile(file: string)` | src/conventions.ts |
+| `isNotFoundFile` | function | `function isNotFoundFile(file: string)` | src/conventions.ts |
+| `isPageFile` | function | `function isPageFile(file: string)` | src/conventions.ts |
+| `nameOfLayout` | function | `function nameOfLayout(segments: readonly string[])` | src/conventions.ts |
+| `nameOfPage` | function | `function nameOfPage(segments: readonly string[], file: string)` | src/conventions.ts |
+| `parseSegment` | function | `function parseSegment(name: string)` | src/conventions.ts |
+| `pathOfPage` | function | `function pathOfPage(segments: readonly string[], file: string)` | src/conventions.ts |
+| `segmentPattern` | function | `function segmentPattern(segment: RouteSegment)` | src/conventions.ts |
+| `coerceParam` | function | `function coerceParam(value: unknown, coercion: VariableCoercion \| undefined)` | src/variables.ts |
+| `coercionOf` | function | `function coercionOf(namedType: string, config?: { readonly scalars?: Readonly<Record<string, { readonly type: string }>> })` | src/variables.ts |
+| `paramSources` | function | `function paramSources(pathPattern: string, variables: readonly RouteVariable[], params: readonly string[], overrides: RouteParamOverrides \| undefined)` | src/variables.ts |
+| `resolveRouteVariables` | function | `function resolveRouteVariables(sources: readonly RouteParamSource[], params: Readonly<Record<string, unknown>>)` | src/variables.ts |
+| `variablesOfDocument` | function | `function variablesOfDocument(source: string, config?: { readonly scalars?: Readonly<Record<string, { readonly type: string }>> })` | src/variables.ts |
+| `RouteParamSource` | interface | `interface RouteParamSource { readonly variable: string; readonly param: string; readonly coercion: VariableCoercion \| undefined; readonly required?:…` | src/variables.ts |
+| `RouteVariable` | interface | `interface RouteVariable { readonly name: string; readonly type: string; readonly namedType: string; readonly list: boolean; readonly required:…` | src/variables.ts |
+| `VariableCoercion` | type | `type VariableCoercion = 'int' \| 'float' \| 'string' \| 'boolean' \| 'unknown';` | src/variables.ts |
+
+## `@flamme/core/sfc`
+
+**Node only.** The SFC analyzer seam: the Vize and `@vue/compiler-sfc` backends behind one interface.
+
+| Export | Kind | Signature | File |
+| --- | --- | --- | --- |
+| `SfcParseError` | class | `class SfcParseError extends Error { readonly line: number; readonly column: number; constructor(message: string, line: number, column: number) {…` | src/sfc.ts |
+| `SfcScriptBlock` | interface | `interface SfcScriptBlock { readonly kind: 'setup' \| 'script'; readonly content: string; readonly offset: number; readonly lang: 'js' \| 'jsx' \| 'ts' \|…` | src/sfc.ts |
+| `SfcCustomBlock` | interface | `interface SfcCustomBlock { readonly type: string; readonly content: string; readonly offset: number; readonly index: number; readonly attrs:…` | src/sfc.ts |
+| `SfcAnalysis` | interface | `interface SfcAnalysis { readonly scripts: readonly SfcScriptBlock[]; readonly customBlocks: readonly SfcCustomBlock[]; }` | src/sfc.ts |
+| `SfcAnalyzerName` | type | `type SfcAnalyzerName = 'vize' \| 'vue-compiler-sfc';` | src/sfc.ts |
+| `SfcAnalyzer` | interface | `interface SfcAnalyzer { readonly name: SfcAnalyzerName; analyze(source: string, filename: string): SfcAnalysis; }` | src/sfc.ts |
+| `deriveBlockName` | function | `function deriveBlockName(content: string, attrs: Readonly<Record<string, string \| true>>)` | src/sfc.ts |
+| `analyzeVueSfc` | function | `function analyzeVueSfc(source: string, filename: string)` | src/sfc.ts |
+| `createVueAnalyzer` | function | `function createVueAnalyzer()` | src/sfc.ts |
 
 ## Related pages
 

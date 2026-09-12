@@ -203,8 +203,29 @@ on the client. A document that the server did not prefetch starts with `data: nu
 on the client, and the first client render differs from the server's. Prefetch every document the tree
 needs before `renderToString`, or accept a loading state.
 
-The router loader that would do this during navigation is not implemented on this branch. Until it lands,
-call `client.query(...)` in the server entry, as above. See [router.md](router.md).
+The route loaders do run during a server navigation, so a conventional app does not need that manual
+prefetch. Build the same router with a memory history and install `DataLoaderPlugin` before it:
+
+```ts:src/entry-server.ts
+import { DataLoaderPlugin } from '@flamme/router';
+import { createFlammeRouter, createMemoryHistory } from '@flamme/router/auto';
+import App from './pages/+layout.vue';
+
+const { router, dataLoader } = await createFlammeRouter({
+  client: flamme.client,
+  history: createMemoryHistory(),
+});
+app.use(DataLoaderPlugin, dataLoader());
+app.use(router);
+await router.push(url); // the navigation runs every matching route's generated loaders
+await router.isReady();
+const html = await renderToString(app);
+const payload = flamme.client.serialize();
+```
+
+A route with no query, and a component-level `useQuery`, still need `client.query(...)` in the server
+entry as above: nothing generates a loader for them. See [routing.md](routing.md) for the convention
+and [router.md](router.md) for the explicit API.
 
 ## Related pages
 

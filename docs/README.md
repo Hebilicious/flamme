@@ -123,14 +123,14 @@ const info = computed(() => {
 
 ```vue:SpeciesPanel.vue
 <script setup lang="ts">
-import { useRouteQuery } from '@flamme/router';
-import { useAppLoaders } from '../loaders.js';
+import { usePageQuery } from '@flamme/router/auto';
 import Sprite from './Sprite.vue';
 
-// No variables, no document, no fetch: the route's loader owns the read and
-// this is a cache subscription. `data.species` is typed as SpriteInfo$key, so
-// the only thing this component can do with it is hand it to Sprite.
-const { data, errors, fetching } = useRouteQuery(useAppLoaders().info);
+// No variables, no document, no fetch, no argument: the generated route loader
+// owns the read and this is a cache subscription. `data.species` is typed as
+// SpriteInfo$key, so the only thing this component can do with it is hand it
+// to Sprite.
+const { data, errors, fetching } = usePageQuery();
 </script>
 
 <template>
@@ -218,6 +218,10 @@ app.mount('#app');
 The Vite plugin runs codegen for you in dev; in CI, `flamme check` compiles without writing and
 exits non-zero on an error. See [For agents and CI](agents-and-ci.md).
 
+Routing is two more lines when you want it: put pages in `src/pages/`, then
+`const { router, dataLoader } = await createFlammeRouter({ client })`. Each page's query loads itself.
+See [Routing and route loaders](routing.md).
+
   </div>
 </div>
 
@@ -253,10 +257,10 @@ client.
     <p class="card-role">Command line</p>
     <p class="card-body">flamme generate, flamme check and flamme init, with documented exit codes.</p>
   </a>
-  <a class="card" href="./route-loading-and-fragments.html">
+  <a class="card" href="./routing.html">
     <p class="card-name">@flamme/router</p>
-    <p class="card-role">Route loading</p>
-    <p class="card-body">vue-router data loaders and the useRouteQuery composable, so navigation issues the request.</p>
+    <p class="card-role">Routing and loaders</p>
+    <p class="card-body">src/pages is the route table; each page's query loads itself. usePageQuery() takes no argument.</p>
   </a>
 </div>
 
@@ -267,7 +271,7 @@ client.
 | Install it and see the generated tree | [Getting started](getting-started.md) |
 | Understand why fragments come first | [Fragments](fragments.md) |
 | Build the worked example end to end | [Pokedex tutorial](tutorial-pokedex.md) |
-| Make navigation issue the request | [Route loading and fragments](route-loading-and-fragments.md) |
+| Learn the routing convention | [Routing and route loaders](routing.md) |
 | Know what the cache does with a write | [Cache](cache.md) |
 | Drive this from a script or an agent | [For agents and CI](agents-and-ci.md) |
 | Look up one export | [API reference](api-reference.md) |
