@@ -29,7 +29,9 @@ keeping it identical means Houdini's documented semantics transfer directly and 
 our artifacts against Houdini's golden files.
 
 - `kind: 'query' | 'fragment' | 'mutation' | 'subscription'`, `raw` (operation + all transitively
-  referenced fragments, printed, sorted by name), `hash` (sha256 of `raw`), `selection`,
+  referenced fragments, printed, sorted by name), `hash` (**sha256 of `raw` exactly as stored,
+trailing newline included; no `trim()`**, so emitter, CLI, plugin and tests hash identical bytes),
+`selection`,
   `rootType`, `stripVariables`, `pluginData`.
 - Selection tree carries `fields`, `fragments`, `keyRaw`, `type`, `directives`, `visible`,
   plus our `pagination`, `list`, and `loading` metadata.
@@ -60,17 +62,12 @@ our artifacts against Houdini's golden files.
 - **Loading frames carry the brand** (added after the spec review's F4): a `@loading` frame for a
   spread field also carries that field's ` $fragments` refs, so both branches of a loading union are
   assignable to the child's `$key` prop while a raw unmasked object (which has no ` $fragments`) is
-  still rejected. `isPending` stays a non-narrowing, total predicate; an exported `isLoaded` helper
-  narrows a field to its loaded branch so the PoC snippet typechecks under `vue-tsc` with no cast.
-  This is a *type-level* exception only; the runtime masking rule above is unchanged.
-- **Embedded types** (added after the spec review's F1): a composite type with no key field available
-  (no `id`, no config `types[...]` entry, no `@key`) is **embedded**. It is stored inline in its
-  parent record, is never given a record key, and is exempt from the "no key field" diagnostic;
-  that diagnostic fires only when a type declares or is configured with keys the selection cannot
-  provide. This is Houdini's `isEmbedded()` rule and it is what makes the PoC schema (which has
-  `SpeciesSprites`, `SpeciesMove`, `PageInfo`, the connection and edge types, and the mutation
-  outputs without ids) representable at all.
-
+  still rejected. `isPending<T>(value: T): value is T & LoadingType` is a real predicate for leaf
+  fields; `isLoaded<T>(value: T): value is LoadedBranchOf<T>` narrows a result or field union to its
+  loaded branch. Both are total. Every generated composite also carries the type-level
+  `' $loadingFrame'` discriminant (`undefined` when loaded, `true` on a frame), which is what makes
+  `isLoaded` decidable. The PoC snippet typechecks under `vue-tsc` with no cast. This is a *type-level*
+  exception only; the runtime masking rule above is unchanged.
 ## D4. Cache
 
 - Custom normalized cache. **rstore is rejected** as the cache layer
@@ -88,6 +85,15 @@ our artifacts against Houdini's golden files.
   `types: { SpeciesMove: { keys: ['name'] } }` config is a **no-op** there, because `SpeciesMove` has
   no `name` field and no document selects one. We reproduce the config in the PoC for fidelity but
   must not claim it changes behaviour, and must not build the pagination story on it.
+
+- **Embedded types** (added after the spec review's F1): a composite type with no key field available
+  (no `id`, no config `types[...]` entry, no `@key`) is **embedded**. It is stored inline in its
+  parent record, is never given a record key, and is exempt from the "no key field" diagnostic;
+  that diagnostic fires only when a type declares or is configured with keys the selection cannot
+  provide. This is Houdini's `isEmbedded()` rule and it is what makes the PoC schema (which has
+  `SpeciesSprites`, `SpeciesMove`, `PageInfo`, the connection and edge types, and the mutation
+  outputs without ids) representable at all. A connection under `@paginate`/`@list` whose element type is embedded still
+gets its own record (`<Type>:<parentId>:<keyRaw>`) so pages and list membership stay addressable.
 
 ## D5. Query lifecycle
 
@@ -151,7 +157,7 @@ One-directional, per `research/vize.md` F:
   `resolveId`/`load`/`transform`, depending on **zero Vize internals**. This follows Vize's own
   first-party precedent (`@vizejs/vite-plugin-musea` does exactly this for `<art>` blocks) and is
   therefore the variant least likely to break.
-- Secondary strategy, kept because it preserves `@vitejs/plugin-vue` `<gql>` ergonomics: append
+- **Secondary** strategy, kept because it preserves `@vitejs/plugin-vue` `<gql>` ergonomics: append
   artifact imports onto Vize's compiled module `<abs>.vue.ts?vue&vize` and serve those requests
   ourselves (Vize's resolver returns `null` for non-style `?vue&` queries). Verified working in build
   and dev, but it rests on an undocumented id convention.
@@ -179,7 +185,10 @@ One-directional, per `research/vize.md` F:
   `defineBasicLoader` and return a stable reactive object backed by our cache; commit mode stays the
   loader default (`after-load`), so the cache is the single source of truth and the loader's
   snapshot is a seed, not a copy.
-- Provide `queryLoader(artifact, vars)` plus an imperative `prefetch` for the PoC.
+- Provide `queryLoader({ client, artifact, variables?, policy?, enabled? })` plus an imperative
+  `prefetch` for the PoC. A loader runs during navigation, outside any component, so it has no
+  injection context: the client must be passed explicitly and an options object leaves room for
+  `policy`/`enabled` without a fourth positional argument (spec §11.1, §14.2 row 32).
 
 ## D10. Testing and quality
 
