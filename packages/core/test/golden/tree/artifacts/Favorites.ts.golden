@@ -49,7 +49,7 @@ fragment FavoritePreview on Species {
                             "modifiers": "Int!",
                             "keyRaw": "id",
                             "loading": {
-                                "kind": "continue",
+                                "kind": "value",
                             },
                             "visible": true,
                         },
@@ -115,7 +115,7 @@ fragment FavoritePreview on Species {
                 },
 
                 "loading": {
-                    "kind": "continue",
+                    "kind": "value",
                 },
                 "visible": true,
                 "list": {
@@ -157,13 +157,7 @@ export type Favorites$result = {
 		readonly " $loadingFrame"?: undefined;
 	}>;
 } | {
-	readonly favorites: ReadonlyArray<{
-		readonly id: LoadingType;
-		readonly " $fragments": {
-			FavoritePreview: FragmentRef;
-		};
-		readonly " $loadingFrame": true;
-	}>;
+	readonly favorites: LoadingType;
 };
 
 export type Favorites$input = Record<string, never>;

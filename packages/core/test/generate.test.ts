@@ -140,7 +140,9 @@ describe('generate', () => {
     const poc = await createPocProject();
     projects.push(poc);
     const result = await generate(poc.config);
-    expect(result.diagnostics).toEqual([]);
+    // The PoC's `...MoveDisplay` spread lands on the embedded `SpeciesMove`, which is the
+    // one HV1023 warning; nothing in the PoC project is an error.
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['HV1023']);
     const names = result.artifacts.map((artifact) => artifact.name);
     expect(names).toHaveLength(new Set(names).size);
     for (const expected of [

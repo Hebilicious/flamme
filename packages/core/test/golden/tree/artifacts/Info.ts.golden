@@ -6,8 +6,8 @@ import type { Type$options } from '../graphql/enums'
 const artifact = {
     "name": "Info",
     "kind": "query",
-    "hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76",
-    "raw": `query Info($id: Int! = 1) {
+    "hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50",
+    "raw": `query Info($id: Int! = 1, $first: Int = 1, $after: String, $last: Int, $before: String) {
     species(id: $id, delay: 500) {
         __typename
         evolution_chain {
@@ -18,7 +18,7 @@ const artifact = {
         favorite
         flavor_text
         id
-        moves(first: 1, after: null, last: null, before: null) {
+        moves(first: $first, after: $after, last: $last, before: $before) {
             __typename
             edges {
                 __typename
@@ -111,7 +111,7 @@ fragment SpriteInfo on Species {
                                         "modifiers": "Int!",
                                         "keyRaw": "id",
                                         "loading": {
-                                            "kind": "continue",
+                                            "kind": "value",
                                         },
                                         "visible": true,
                                     },
@@ -182,7 +182,7 @@ fragment SpriteInfo on Species {
                             },
 
                             "loading": {
-                                "kind": "continue",
+                                "kind": "value",
                             },
                             "visible": true,
                         },
@@ -220,7 +220,7 @@ fragment SpriteInfo on Species {
                         "moves": {
                             "type": "SpeciesMoveConnection",
                             "modifiers": "SpeciesMoveConnection!",
-                            "keyRaw": "moves(first: 1, after: null, last: null, before: null)",
+                            "keyRaw": "moves(first: $first, after: $after, last: $last, before: $before)",
                             "nullable": false,
 
                             "selection": {
@@ -554,12 +554,17 @@ fragment SpriteInfo on Species {
 
     "input": {
         "fields": {
+            "after": "String",
+            "before": "String",
+            "first": "Int",
             "id": "Int!",
+            "last": "Int",
         },
 
         "types": {},
 
         "defaults": {
+            "first": 1,
             "id": 1,
         },
 
@@ -623,14 +628,7 @@ export type Info$result = {
 		readonly name: LoadingType;
 		readonly flavor_text: LoadingType;
 		readonly favorite: LoadingType;
-		readonly evolution_chain: ReadonlyArray<{
-			readonly id: LoadingType;
-			readonly " $fragments": {
-				SpeciesPreview: FragmentRef;
-				SpriteInfo: FragmentRef;
-			};
-			readonly " $loadingFrame": true;
-		}>;
+		readonly evolution_chain: LoadingType;
 		readonly moves: {
 			readonly edges: ReadonlyArray<{
 				readonly node: {
@@ -653,7 +651,11 @@ export type Info$result = {
 };
 
 export type Info$input = {
+	readonly after?: string | null;
+	readonly before?: string | null;
+	readonly first?: number | null;
 	readonly id?: number;
+	readonly last?: number | null;
 };
 
 export type Info$unmasked = {

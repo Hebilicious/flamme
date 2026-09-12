@@ -16,6 +16,7 @@ import {
   isLeafType,
   isListType,
   isNonNullType,
+  print,
   specifiedRules,
   validate,
   type ASTNode,
@@ -37,6 +38,7 @@ import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.j
 import type { RawDocument, GqlImport } from './extract.js';
 import { isUsableDocumentName } from './naming.js';
 import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
+import { cursorArgumentPlan, cursorTypeCompatible } from './paginate.js';
 import type { SchemaIndex } from './schema.js';
 
 /** Directives the compiler implements and strips from `raw` (§7.1–§7.10). */
@@ -541,6 +543,16 @@ function validateDocument(
 
   const rootType = rootTypeOf(definition, schema);
   const documentName = document.name;
+  // The operation's own variable declarations, for the HV1024 cursor-name check.
+  const declaredVariables = new Map<string, { type: string; node: ASTNode }>();
+  if (definition.kind === Kind.OPERATION_DEFINITION) {
+    for (const variable of definition.variableDefinitions ?? []) {
+      declaredVariables.set(variable.variable.name.value, {
+        type: print(variable.type),
+        node: variable,
+      });
+    }
+  }
   let paginated = 0;
   let firstPaginated: string | undefined;
 
@@ -665,6 +677,25 @@ function validateDocument(
             }),
           );
         }
+        // HV1024: the cursor arguments are bound to the page variables the runtime sends
+        // (§6.8), so a document that already declares one of those names with another type
+        // would make the compiled `raw` invalid. Refuse to emit it instead.
+        if (definition.kind === Kind.OPERATION_DEFINITION) {
+          for (const binding of cursorArgumentPlan(field).variables) {
+            const declared = declaredVariables.get(binding.name);
+            if (declared === undefined || cursorTypeCompatible(declared.type, binding.type)) {
+              continue;
+            }
+            diagnostics.push(
+              createDiagnostic({
+                code: 'HV1024',
+                severity: 'error',
+                message: `Cannot bind the cursor variable "$${binding.name}": the document declares it as ${declared.type}, but @paginate sends ${binding.type} for "${binding.name}". Rename the variable or remove @paginate.`,
+                location: documentLocation(document, declared.node),
+              }),
+            );
+          }
+        }
       }
     }
 
@@ -740,6 +771,21 @@ function validateDocument(
               severity: 'error',
               message: `Unknown fragment "${name}" spread by "${documentName}" at ${document.relativePath}:${where.line}:${where.column}.`,
               location: where,
+            }),
+          );
+        } else if (parentType !== undefined && unaddressableType(schema, parentType)) {
+          // HV1023: an embedded composite is stored inline and has no record id, so the
+          // compiler emits no ` $fragments` reference for the spread (K1) and the child
+          // composable has nothing to read. The fields are still inlined, so the data is
+          // not lost — the warning is what makes the missing reference diagnosable.
+          const typeName = parentType.name;
+          diagnostics.push(
+            createDiagnostic({
+              code: 'HV1023',
+              severity: 'warning',
+              message: `Fragment "${name}" is spread on "${typeName}", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.`,
+              location: documentLocation(document, selection),
+              hint: `give "${typeName}" a key field (schema @key or types: { ${typeName}: { keys: ["id"] } }) to make the fragment addressable, or keep selecting its fields in the parent`,
             }),
           );
         }
@@ -888,6 +934,18 @@ function rootTypeOf(definition: DocumentNode['definitions'][number], schema: Sch
         ? schema.schema.getMutationType()
         : schema.schema.getSubscriptionType();
   return root ?? undefined;
+}
+
+/**
+ * True when nothing a spread can land on is addressable: every concrete type has no
+ * key fields, so no ` $fragments` reference can be produced (§4.5.1, K1). An interface
+ * with at least one keyed implementation still gets a reference on that branch, so it
+ * is not reported; a parent that is not a composite at all is a `graphql.validate`
+ * error (HV1007), not a fragment location.
+ */
+function unaddressableType(schema: SchemaIndex, type: GraphQLNamedType): boolean {
+  const concrete = schema.possibleTypes[type.name];
+  return concrete !== undefined && concrete.every((name) => schema.isEmbedded(name));
 }
 
 /**

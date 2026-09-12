@@ -37,7 +37,7 @@ export const INFO_QUERY = `query Info($id: Int! = 1) @loading {
 \t\tmoves(first: 1) @paginate(mode: SinglePage) {
 \t\t\tedges @loading(count: 1) {
 \t\t\t\tnode {
-\t\t\t\t\t...MoveDisplay
+\t\t\t\t\t...MoveDisplay @mask_enable
 \t\t\t\t}
 \t\t\t}
 \t\t\tpageInfo {
