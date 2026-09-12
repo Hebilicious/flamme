@@ -1,0 +1,276 @@
+/**
+ * `@houdini-vue/router`'s vue-router data-loader adapter. **The only file in this package that
+ * imports `vue-router/experimental`** (D9, §2.2 rule 5).
+ *
+ * Level 1 integration (`research/router-loaders-and-rstore.md` A.9): we wrap `defineBasicLoader`,
+ * whose only contract is "return the data". The loader context is only `{ signal }`; there is no
+ * `onDataLoaderError`, no `useDataLoader` and no `createDataLoader` factory in the published
+ * surface, so errors ride on the loader's own `error` ref plus `router.onError`, and redirects use
+ * `reroute` (§11.2).
+ *
+ * The cache is the single source of truth (D9): the loader's `data` is a stable Vue `reactive`
+ * object kept in sync with a cache read (`./view.js`), not a one-shot snapshot, and every request
+ * goes through `client.query` so the §5.6 in-flight table and the cache subscription do the work.
+ */
+import type { RouteLocationNormalizedLoaded } from 'vue-router';
+import {
+  DataLoaderPlugin,
+  defineBasicLoader,
+  reroute,
+  type UseDataLoaderBasic_DefinedData,
+} from 'vue-router/experimental';
+
+import {
+  ROOT_RECORD,
+  isAbortError,
+  isCacheMiss,
+  marshalInputs,
+  stableStringify,
+} from '@houdini-vue/runtime';
+import type {
+  Artifact,
+  ArtifactData,
+  ArtifactInput,
+  CachePolicy,
+  Client,
+  GraphQLResponseError,
+  QueryOptions,
+  QueryResult,
+  Variables,
+} from '@houdini-vue/runtime';
+
+import { createCacheView } from './view.js';
+
+/** The plugin that registers the loader guards, and the redirect helper a loader throws. */
+export { DataLoaderPlugin, reroute };
+
+/**
+ * The basic loader `queryLoader` returns: `.data`, `.isLoading`, `.error` and `.reload()`.
+ *
+ * `TData` is `null` before the cache holds the document, mirroring `QueryResult.data` (§11.2).
+ */
+export type QueryLoader<TData> = UseDataLoaderBasic_DefinedData<TData | null>;
+
+/** The options object `queryLoader` takes (a loader has no injection context, so the client is explicit). */
+export interface QueryLoaderOptions<A extends Artifact<'query'>> {
+  /** The client every request and cache read goes through. */
+  readonly client: Client;
+  /** The generated query artifact. */
+  readonly artifact: A;
+  /** Static variables, or a function of the resolved route. */
+  readonly variables?: ArtifactInput<A> | ((route: RouteLocationNormalizedLoaded) => ArtifactInput<A>);
+  /** Overrides the artifact's and the client's cache policy for this loader's request. */
+  readonly policy?: CachePolicy;
+  /** Skip the request for routes that cannot satisfy a precondition. */
+  readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean;
+}
+
+/** The typed error a failed query surfaces through the loader's `error` ref and `router.onError`. */
+export class QueryLoaderError extends Error {
+  /** The GraphQL or transport errors that failed the query, in arrival order. */
+  readonly errors: readonly GraphQLResponseError[];
+
+  constructor(errors: readonly GraphQLResponseError[], options?: ErrorOptions) {
+    super(errors[0]?.message ?? 'The query failed.', options);
+    this.name = 'QueryLoaderError';
+    this.errors = Object.freeze([...errors]);
+  }
+}
+
+/**
+ * Builds a vue-router basic data loader that seeds and follows the client's cache for one query.
+ *
+ * During navigation the loader resolves its variables from the route, subscribes to the document's
+ * cache read, calls `client.query({ variables, policy, signal })` and returns the stable reactive
+ * data object; a cancelled navigation's `signal` aborts the request and its rejection is rethrown
+ * unchanged so the loader machinery swallows it (§11.2).
+ */
+export function queryLoader<A extends Artifact<'query'>>(
+  options: QueryLoaderOptions<A>,
+): QueryLoader<ArtifactData<A>> {
+  const { client, artifact } = options;
+  const query = asQueryArtifact(artifact);
+  const view = createCacheView<ArtifactData<A>>();
+  let resolved: Variables = {};
+  let attached: string | null = null;
+  let stop: (() => void) | null = null;
+
+  /** Re-reads the cache into the view with the variables the current navigation resolved. */
+  function sync(): void {
+    view.sync(client.readQuery<ArtifactData<A>>(query, resolved).data);
+  }
+
+  /** Points the subscription at this navigation's variables (re-subscribing only when they change). */
+  function attach(route: RouteLocationNormalizedLoaded): Variables {
+    resolved = marshalInputs(artifact, resolveVariables(options.variables, route));
+    const key = stableStringify(resolved);
+    if (key !== attached) {
+      stop?.();
+      stop = client.cache.subscribe({
+        key: `${ROOT_RECORD}::${artifact.hash}`,
+        rootType: artifact.rootType,
+        selection: artifact.selection,
+        parentID: ROOT_RECORD,
+        variables: () => resolved,
+        onMessage: () => {
+          sync();
+        },
+      });
+      attached = key;
+    }
+    sync();
+    return resolved;
+  }
+
+  return defineBasicLoader<ArtifactData<A> | null>(async (route, context) => {
+    const variables = attach(route);
+    if (options.enabled !== undefined && !options.enabled(route)) {
+      return view.value;
+    }
+    const signal = context.signal;
+    try {
+      const result = await client.query<ArtifactData<A>>(
+        query,
+        requestOptions(variables, options.policy, signal),
+      );
+      if (result.data !== null) {
+        view.sync(result.data);
+        return view.value;
+      }
+      const failures = failuresOf(result);
+      if (failures.length > 0) {
+        throw new QueryLoaderError(failures);
+      }
+      return view.value;
+    } catch (error) {
+      if (signal?.aborted === true) {
+        // the loader machinery only swallows the rejection when it is the signal's own reason
+        throw signal.reason;
+      }
+      if (isAbortError(error, NEVER_ABORTED)) {
+        throw error;
+      }
+      if (error instanceof QueryLoaderError) {
+        throw error;
+      }
+      throw new QueryLoaderError(errorList(error), { cause: error });
+    }
+  });
+}
+
+/** A signal that can never abort, so `isAbortError` only inspects the error's own name. */
+const NEVER_ABORTED: AbortSignal = new AbortController().signal;
+
+/** The options {@link prefetch} takes. */
+export interface PrefetchOptions {
+  /** Overrides the artifact's and the client's cache policy for this request. */
+  readonly policy?: CachePolicy;
+  /** Cancels the request (a hover that ended, an aborted guard). */
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Imperatively fetches a query into the cache with no loader and no route involved (hover, idle, a
+ * navigation guard).
+ *
+ * Deduplication is the client's own §5.6 in-flight table (`packages/runtime/src/requests.ts`), so
+ * two prefetches of the same `(hash, variables)` share one wire request and a prefetch that races a
+ * component `useQuery` joins it; this adapter keeps no second table.
+ */
+export function prefetch<A extends Artifact<'query'>>(
+  client: Client,
+  artifact: A,
+  variables: ArtifactInput<A>,
+  options: PrefetchOptions = {},
+): Promise<QueryResult<ArtifactData<A>>> {
+  return client.query<ArtifactData<A>>(
+    asQueryArtifact(artifact),
+    requestOptions(asVariables(variables), options.policy, options.signal),
+  );
+}
+
+/** The variable option of this artifact as a plain `Variables` record. */
+function resolveVariables<A extends Artifact<'query'>>(
+  option: QueryLoaderOptions<A>['variables'],
+  route: RouteLocationNormalizedLoaded,
+): Variables {
+  if (option === undefined) {
+    return {};
+  }
+  if (isVariablesGetter<A>(option)) {
+    return asVariables(option(route));
+  }
+  return asVariables(option);
+}
+
+/** `true` when the variable option is a function of the route. */
+function isVariablesGetter<A extends Artifact<'query'>>(
+  option: unknown,
+): option is (route: RouteLocationNormalizedLoaded) => ArtifactInput<A> {
+  return typeof option === 'function';
+}
+
+/** Narrows an arbitrary resolved variable value to the `Variables` record the client takes. */
+function asVariables(value: unknown): Variables {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return {};
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a non-null, non-array object is a Variables record at runtime
+  return value as Variables;
+}
+
+/** The real errors of a settled result: a `CacheOnly` miss is an expected state, not a failure. */
+function failuresOf<TData>(result: QueryResult<TData>): readonly GraphQLResponseError[] {
+  if (result.data !== null || result.errors === null) {
+    return [];
+  }
+  return result.errors.filter((error) => !isCacheMiss(error));
+}
+
+/** The errors a rejection carries: the §5.2 error list, an `Error`, or any other thrown value. */
+function errorList(error: unknown): readonly GraphQLResponseError[] {
+  if (isResponseErrorList(error)) {
+    return error;
+  }
+  if (error instanceof Error) {
+    return [{ message: error.message }];
+  }
+  return [{ message: String(error) }];
+}
+
+/** `true` when a rejection value is the error list `throwOnError` produces for a GraphQL payload. */
+function isResponseErrorList(value: unknown): value is readonly GraphQLResponseError[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    return false;
+  }
+  return value.every((item: unknown) => isResponseError(item));
+}
+
+/** `true` for a `GraphQLResponseError`-shaped object. */
+function isResponseError(value: unknown): value is GraphQLResponseError {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  return typeof (value as { readonly message?: unknown }).message === 'string';
+}
+
+/** The `QueryOptions` one navigation builds; absent options are not sent (exactOptionalPropertyTypes). */
+function requestOptions(
+  variables: Variables,
+  policy: CachePolicy | undefined,
+  signal: AbortSignal | undefined,
+): QueryOptions {
+  return {
+    variables,
+    ...(policy === undefined ? {} : { policy }),
+    ...(signal === undefined ? {} : { signal }),
+  };
+}
+
+/** The artifact as the result-parameterised type `client.query`/`readQuery` take. */
+function asQueryArtifact<A extends Artifact<'query'>>(
+  artifact: A,
+): Artifact<'query', ArtifactData<A>> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom `__data` carrier is what makes the result type unnameable without this
+  return artifact as Artifact<'query', ArtifactData<A>>;
+}

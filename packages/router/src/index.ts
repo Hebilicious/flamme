@@ -1,41 +1,25 @@
 /**
- * `@houdini-vue/router` — vue-router data-loader adapter.
+ * `@houdini-vue/router` — the bridge between a route and a GraphQL query, built on vue-router's
+ * experimental data loaders (D9, spec §11).
  *
- * Scaffolding placeholder: navigation guards and route-level loaders land with
- * `slice/router-loaders`. This module deliberately imports no workspace package,
- * so another slice replacing a contract cannot break it.
+ * This entry re-exports the adapter and never imports `vue-router/experimental` itself: every
+ * experimental import lives in `./loader.js` (spec §2.2 rule 5). `DataLoaderPlugin` is re-exported
+ * so an app installs the plugin from this package instead of reaching into the experimental
+ * subpath, and `reroute` is re-exported so redirects from a loader keep the single-import invariant.
  */
 
-/**
- * The store a route loader hands back.
- *
- * Scaffolding placeholder for the runtime store contract; `slice/router-loaders`
- * replaces it with the real store type.
- */
-export interface PlaceholderRouteStore {
-  /** Store identifier, matching the route name. */
-  readonly name: string;
-  /** Keys currently held by the store, empty until the real loader lands. */
-  keys(): readonly string[];
-}
+/** The plugin that registers the loader navigation guards; install it before the router. */
+export {
+  DataLoaderPlugin,
+  /** The typed error a failed query surfaces through the loader's `error` ref and `router.onError`. */
+  QueryLoaderError,
+  /** Imperatively fetches a query into the cache (hover, idle, a guard), deduplicated by the client. */
+  prefetch,
+  /** Creates a basic data loader that seeds and follows the client's cache for one query. */
+  queryLoader,
+  /** Redirects (or cancels) a navigation from inside a loader. */
+  reroute,
+} from './loader.js';
 
-/** Loader returned by {@link createRouteLoader}. */
-export interface RouteLoader {
-  /** Route name the loader is bound to. */
-  readonly name: string;
-  /** Creates the store backing the route. */
-  load(): PlaceholderRouteStore;
-}
-
-/**
- * Creates a data loader for a single route.
- *
- * Scaffolding placeholder replaced by `slice/router-loaders`: the store it
- * creates is empty, so no route data is loaded yet.
- */
-export function createRouteLoader(name: string): RouteLoader {
-  return {
-    name,
-    load: () => ({ name, keys: () => [] }),
-  };
-}
+/** The adapter's public types: the loader result, its options and `prefetch` options. */
+export type { PrefetchOptions, QueryLoader, QueryLoaderOptions } from './loader.js';
