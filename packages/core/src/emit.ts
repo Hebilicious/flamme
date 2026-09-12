@@ -22,6 +22,7 @@ import { compareNames, isIdentifier, isUsableDocumentName } from './naming.js';
 void isUsableDocumentName;
 import { SCHEMA_DIRECTIVE_DEFINITIONS, type SchemaIndex } from './schema.js';
 import { isInjectedTypename, type IrDocument } from './ir.js';
+import { emitPropsModule, type FragmentPropSpec } from './props.js';
 import {
   PERSISTED_ID_RULE,
   PERSISTED_MANIFEST_FILE,
@@ -1185,6 +1186,7 @@ export function emitTsconfig(): string {
     include: [
       'ambient.d.ts',
       'index.ts',
+      'props.ts',
       'runtime/index.ts',
       'artifacts/**/*.ts',
       'graphql/**/*.ts',
@@ -1425,6 +1427,13 @@ function* allFields(selection: SubscriptionSelection): Generator<FieldSpec> {
   }
 }
 
+/** The fragments `props.ts` describes: one runtime prop descriptor per fragment document. */
+function fragmentPropSpecs(documents: readonly IrDocument[]): readonly FragmentPropSpec[] {
+  return documents
+    .filter((document) => document.kind === 'fragment')
+    .map((document) => ({ name: document.name, rootType: document.rootType }));
+}
+
 /** Every file of the generated tree, keyed by its path relative to `runtimeDir`. */
 export function emitTree(
   documents: readonly IrDocument[],
@@ -1438,6 +1447,7 @@ export function emitTree(
   }
   files.set('tsconfig.json', emitTsconfig());
   files.set('index.ts', emitIndex(documents));
+  files.set('props.ts', emitPropsModule(fragmentPropSpecs(documents)));
   files.set('runtime/index.ts', emitRuntimeIndex(schema, config));
   files.set('graphql/enums.ts', emitEnums(schema));
   files.set('graphql/inputs.ts', emitInputs(schema));

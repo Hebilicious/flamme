@@ -28,9 +28,11 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
  * directory and type-checked together with it. It pins the F4 handoff (ruling:
  * `$key` carries no frame discriminant) and that every emitted import resolves.
  */
-const CHECK_FILE = `import type { Artifact } from '@flamme/runtime'
+const CHECK_FILE = `import type { PropType } from 'vue'
+import type { Artifact } from '@flamme/runtime'
 import type { Info$result } from './artifacts/Info'
 import type { SpriteInfo$key } from './artifacts/SpriteInfo'
+import { SpriteInfoProp, isSpriteInfoKey } from './props'
 
 type SpeciesObject = NonNullable<Info$result['species']>
 type LoadedSpecies = Exclude<SpeciesObject, { readonly ' $loadingFrame': true }>
@@ -51,6 +53,15 @@ export const okFrame: SpriteInfo$key = frame
 // @ts-expect-error a raw unmasked object has no " $fragments" marker, so it is not a $key
 export const badRaw: SpriteInfo$key = rawUnmasked
 export const handle: Artifact = loaded as never
+
+/** The generated descriptor carries the generated type through \`PropType\`, not \`Object\`. */
+export const propType: PropType<SpriteInfo$key> = SpriteInfoProp.species.type
+/** And the validator it names is the generated predicate over the generated \`$key\`. */
+export const validated: boolean = isSpriteInfoKey(loaded)
+// @ts-expect-error the descriptor's prop is required and non-null, so \`null\` is not a \`$key\`
+export const badNull: SpriteInfo$key = null
+// @ts-expect-error a marker for another fragment only is not this fragment's \`$key\`
+export const badOther: SpriteInfo$key = { ' $fragments': { FavoritePreview: { parent: 'Species:1', variables: {} } } }
 `;
 
 const UPDATE = process.env['UPDATE_GOLDENS'] === '1' || process.argv.includes('--update');
@@ -125,6 +136,7 @@ describe('the generated tree', () => {
       'graphql/inputs.ts',
       'index.ts',
       'manifest.json',
+      'props.ts',
       'runtime/index.ts',
       'schema.graphql',
       'tsconfig.json',
@@ -212,6 +224,11 @@ describe('the generated tree', () => {
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,
     );
+    // `props.ts` imports `PropType` from `vue` (the descriptor is a Vue prop declaration), so the
+    // check resolves the real package the same way a user's project would.
+    await symlink(join(REPO_ROOT, 'node_modules/vue'), join(project.root, 'node_modules/vue'), 'dir').catch(
+      () => undefined,
+    );
     await writeFile(
       join(runtimeDir, 'tsconfig.check.json'),
       `${JSON.stringify(
@@ -244,6 +261,7 @@ describe('the generated tree', () => {
           include: [
             'ambient.d.ts',
             'index.ts',
+            'props.ts',
             'runtime/index.ts',
             'artifacts/**/*.ts',
             'graphql/**/*.ts',

@@ -8,7 +8,7 @@
  */
 import { mount } from '@vue/test-utils';
 import { expect, expectTypeOf, test } from 'vitest';
-import type { ComputedRef, ShallowRef } from 'vue';
+import type { ComputedRef, PropType, ShallowRef } from 'vue';
 
 import {
   isLoaded,
@@ -43,6 +43,8 @@ import type {
   SpriteInfo$key,
   ToggleFavorite$result,
 } from './fakes/artifacts.js';
+import { SpriteInfoProp } from './fakes/props.js';
+import PropsHandoffChild from './fixtures/PropsHandoffChild.vue';
 import TypeHandoffChild from './fixtures/TypeHandoffChild.vue';
 
 test('the frame and the loaded branch are both `$key`s, a raw object is not', () => {
@@ -61,6 +63,27 @@ test('a raw unmasked object cannot be handed to the fragment component', () => {
   // the runtime path a JavaScript caller reaches: no marker, so no data and a shimmer
   expect(wrapper.get('[data-testid="sprite"]').text()).toBe('-');
   wrapper.unmount();
+});
+
+test('the generated runtime descriptor is checked by vue-tsc exactly like the type-only form', () => {
+  const key: SpriteInfo$key = {
+    ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } },
+  };
+  // the descriptor form accepts the same `$key` the type-only form accepts
+  mount(PropsHandoffChild, { props: { species: key } });
+  // @ts-expect-error the descriptor's prop is required and non-null, so `null` is not a `$key`
+  mount(PropsHandoffChild, { props: { species: null } });
+  // @ts-expect-error a marker for another fragment only is not this fragment's `$key`
+  const wrongMarker: SpriteInfo$key[' $fragments'] = { NameOnly: { parent: 'Species:1', variables: {} } };
+  const wrongFragment: SpriteInfo$key = { ' $fragments': wrongMarker };
+  mount(PropsHandoffChild, { props: { species: wrongFragment } });
+  // @ts-expect-error a raw object with the right field names is not a `$key`
+  mount(PropsHandoffChild, { props: { species: { id: 1, name: 'Bulbasaur' } } });
+
+  expectTypeOf(SpriteInfoProp.species.type).toExtend<PropType<SpriteInfo$key>>();
+  expectTypeOf<typeof SpriteInfoProp.species.required>().toEqualTypeOf<true>();
+  // requirement 4: the generic form still works for a component that prefers `defineProps<...>()`
+  mount(TypeHandoffChild, { props: { species: key } });
 });
 
 const narrowLeaf = (value: number | LoadingType): number => (isPending(value) ? 0 : value);
