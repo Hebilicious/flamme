@@ -11,3 +11,6 @@ coverage/
 .vite/
 *.log
 .DS_Store
+
+# playwright-cli page snapshots (tool artifacts)
+.playwright-cli/
