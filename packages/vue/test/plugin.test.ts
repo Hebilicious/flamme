@@ -84,10 +84,11 @@ describe('createHoudini', () => {
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a missing client factory instead of building a bare client', () => {
-    expect(() => createHoudini({ fetch: new FakeClient().config.fetch })).toThrow(
-      /createClient/,
-    );
+  it('builds the client from { fetch } alone (§8.1, review B3)', () => {
+    // the entry point every app uses: no explicit factory, the runtime's `createClient` is used
+    const app = createHoudini({ fetch: new FakeClient().config.fetch });
+    expect(typeof app.client.readQuery).toBe('function');
+    app.dispose();
   });
 });
 

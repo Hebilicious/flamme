@@ -7,7 +7,7 @@
  * mutation's layer, so rolling the layer back restores the previous array without an undo log, and
  * serialization reads the same table the reads do.
  */
-import type { ListOperation, ListSpec, RecordId } from '../artifact.js';
+import type { ListOperation, ListSpec, RecordId, SubscriptionSelection } from '../artifact.js';
 import type { CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
 import { UnknownListError } from '../errors.js';
 import type { FieldRef } from './internal.js';
@@ -22,6 +22,31 @@ export const LIST_IDS_FIELD = 'ids';
 /** The record id of a named list. */
 export function listRecordId(name: string): RecordId {
   return `${LIST_PREFIX}${name}`;
+}
+
+/**
+ * The `ListSpec` a selection declares for a list name, or `null` when nothing declares it.
+ *
+ * The compiler emits `@list(name:)` on the field that declares the list, so a mutation whose
+ * payload carries an operation for that list also carries the registration. Both `writeSelection`
+ * (a query seeding membership) and `applyOperations` (a mutation operation arriving before the
+ * list's own query) register through this lookup, so an early click can never be dropped for a
+ * registration that only the *other* document happens to hold (`review-slice34-adversarial.md` M2).
+ */
+export function listSpecFor(selection: SubscriptionSelection, name: string): ListSpec | null {
+  for (const field of Object.values(selection.fields ?? {})) {
+    if (field.list?.name === name) {
+      return field.list;
+    }
+    if (field.selection === undefined) {
+      continue;
+    }
+    const nested = listSpecFor(field.selection, name);
+    if (nested !== null) {
+      return nested;
+    }
+  }
+  return null;
 }
 
 /** Callbacks the cache supplies so a list write participates in invalidation and GC. */

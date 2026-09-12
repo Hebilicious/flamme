@@ -29,7 +29,12 @@ export function writeSelection(context: WriteContext, options: WriteOptions): Wr
   const state: WriteState = {
     context,
     variables: options.variables ?? {},
-    layer: options.layer ?? context.storage.topLayer(),
+    // A payload with no explicit layer is a **confirmed** payload (a query, a page or a
+    // subscription response), and confirmed data belongs to the base layer. Defaulting to
+    // `topLayer()` made a request answered while a mutation's optimistic layer was open write
+    // *into* that layer: `serialize()` is base-only, so the confirmed data was missing from the
+    // wire snapshot, and the mutation's rollback destroyed it in memory (§6.2, §6.10 rule 6).
+    layer: options.layer ?? context.storage.baseLayer(),
     applyUpdates: options.applyUpdates ?? [],
     records: new Set(),
     fields: new Set(),
@@ -186,14 +191,30 @@ function writeArrayField(
   }
 }
 
-/** Seeds `@list` membership from a written payload (§6.7). */
+/**
+ * Seeds `@list` membership from a written payload (§6.7).
+ *
+ * On the base layer the payload *adds* to the membership instead of replacing it: the ids a
+ * payload lists are the server's confirmed membership, while ids already in the base came from a
+ * confirmed mutation operation. Overwriting would drop an id the server confirmed (the
+ * `optimistic` + response flow of §7.4, `review-slice34-adversarial.md` M2/M3), so the payload's
+ * ids keep their order and any confirmed id the payload does not mention follows them.
+ */
 function seedMembership(state: WriteState, spec: FieldSpec, ids: readonly RecordId[]): void {
   const list = spec.list;
   if (list === undefined) {
     return;
   }
   state.context.lists.register(list.name, list);
-  state.context.lists.seed(list.name, ids, state.layer);
+  const base = state.context.storage.baseLayer();
+  const stored = state.layer === base ? state.context.lists.ids(list.name, base) : [];
+  const next = [...ids];
+  for (const id of stored) {
+    if (!next.includes(id)) {
+      next.push(id);
+    }
+  }
+  state.context.lists.seed(list.name, next, state.layer);
 }
 
 /** The membership ids of a connection list: one per `edges[].node` (§7.4). */

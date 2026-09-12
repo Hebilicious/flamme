@@ -12,9 +12,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createHoudini, useQuery } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
-import { Info, infoPayload, registerFragments } from './fakes/artifacts.js';
+import {
+  Info,
+  infoPayload,
+  registerFragments,
+  speciesPayload,
+  type SpeciesPreview$key,
+} from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import QueryRow from './fixtures/QueryRow.vue';
+import FragmentHost from './fixtures/FragmentHost.vue';
+import FragmentInspector from './fixtures/FragmentInspector.vue';
 import RowsHost from './fixtures/RowsHost.vue';
 import SharedRows from './fixtures/SharedRows.vue';
 
@@ -90,6 +98,39 @@ describe('teardown', () => {
     wrapper.unmount();
     expect(client.cache.subscriptions.size).toBe(0);
   });
+});
+
+/** The masked parent object a fragment child reads its ` $fragments` entry from. */
+function parentFor(client: FakeClient, id: number): SpeciesPreview$key {
+  const species = client.readMasked<{ species?: SpeciesPreview$key }>(Info.selection, '_ROOT_', { id })
+    ?.species;
+  if (species === undefined) {
+    throw new Error(`no masked species for id ${String(id)}`);
+  }
+  return species;
+}
+
+describe('teardown while the app stays mounted', () => {
+  it('drops a fragment subscription when its subtree is removed (M9b)', async () => {
+    const { client, plugin } = harness();
+    client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
+
+    const wrapper = mount(FragmentHost, {
+      props: { species: parentFor(client, 1) },
+      global: { plugins: [plugin] },
+    });
+    expect(client.cache.subscriptions.size).toBe(1);
+    expect(wrapper.get('[data-testid="name"]').text()).toBe('Bulbasaur');
+
+    // the subtree goes away, the app stays mounted: the fragment's subscription must be dropped by
+    // its own scope dispose, not by the app-level `client.dispose()` of `wrapper.unmount()`
+    await wrapper.setProps({ species: null });
+    expect(wrapper.findComponent(FragmentInspector).exists()).toBe(false);
+    expect(client.cache.subscriptions.size).toBe(0);
+
+    wrapper.unmount();
+  });
+
 });
 
 describe('effectScope awareness', () => {

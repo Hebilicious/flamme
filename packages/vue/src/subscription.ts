@@ -97,6 +97,10 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       variables: vars,
       artifact: document,
     };
+    // the transport can fail or complete *inside* `subscribe`, before it returns; the handle must
+    // not report a connection the transport never accepted or already ended
+    // (`review-slice34-adversarial.md` M13)
+    let settled = false;
     closeTransport = subscribe(request, {
       next: (value) => {
         errors.value = value.errors ?? null;
@@ -106,14 +110,16 @@ export function useSubscription<A extends Artifact<'subscription'>>(
         }
       },
       error: (error) => {
+        settled = true;
         connected.value = false;
         errors.value = failure(error);
       },
       complete: () => {
+        settled = true;
         connected.value = false;
       },
     });
-    connected.value = true;
+    connected.value = !settled;
     readBack(vars);
   }
 

@@ -3,8 +3,9 @@
  *
  * One `shallowRef` for the store's snapshot, seeded synchronously from the cache read at setup so SSR
  * and the first client render see the same values, plus `computed` selectors the template reads.
- * The pagination surface lives here and nowhere else; a page request goes through
- * `Client.fetchNextPage` and never flips `fetching`.
+ * The pagination surface lives here and nowhere else; a page request runs through the runtime's
+ * `cursorHandlers` (§6.8), which owns the cursor arithmetic, the page-cache hit test and the
+ * arrow predicates, and never flips `fetching`.
  */
 import {
   computed,
@@ -18,11 +19,12 @@ import {
   type ShallowRef,
 } from 'vue';
 import {
-  extractPageInfo,
+  cursorHandlers,
   type Artifact,
   type ArtifactData,
   type ArtifactInput,
   type CachePolicy,
+  type ConnectionSnapshot,
   type DataSource,
   type DocumentStore,
   type GraphQLResponseError,
@@ -54,6 +56,8 @@ export interface QueryHandle<TData> {
   readonly variables: ShallowRef<Variables | null>;
   /** The paginated connection's `pageInfo`, or `null` when the artifact has no `refetch` spec. */
   readonly pageInfo: ComputedRef<PageInfo | null>;
+  /** The unmasked connection snapshot behind {@link QueryHandle.pageInfo}, or `null`. */
+  readonly connection: ComputedRef<ConnectionSnapshot | null>;
   /** `pageInfo.hasNextPage`, `false` when there is no pagination. */
   readonly hasNextPage: ComputedRef<boolean>;
   /** `pageInfo.hasPreviousPage`, `false` when there is no pagination. */
@@ -224,9 +228,54 @@ export function useQuery<A extends Artifact<'query'>>(
     );
   }
 
-  const pageInfo = computed(() =>
-    artifact.refetch === undefined ? null : extractPageInfo(data.value, artifact.refetch.path),
-  );
+  // The pagination surface is the runtime's `cursorHandlers` (§6.8): the cursor arithmetic, the
+  // page-cache hit test and the "is this arrow usable?" test all live there. `useQuery` supplies
+  // the variables and the reactive reads, and never re-implements a cursor rule (§8.3).
+  const pages = cursorHandlers(document, client);
+  const connection = computed<ConnectionSnapshot | null>(() => {
+    // the cache is not reactive (D6), so the one reactive dependency a connection read has is the
+    // store's own snapshot: reading it here re-runs this computation exactly when the page that is
+    // on screen changes, and never when an unrelated record does
+    void data.value;
+    return artifact.refetch === undefined || variablesRef.value === null
+      ? null
+      : client.readConnection<TData>(document, variablesRef.value);
+  });
+  const pageInfo = computed<PageInfo | null>(() => {
+    const snapshot = connection.value;
+    if (snapshot === null) {
+      return null;
+    }
+    const info = snapshot.pageInfo;
+    // A server that reports `hasNextPage: true` with a `null` `endCursor` would otherwise leave the
+    // arrow enabled forever: every click re-requests the page the document already has, because
+    // there is no cursor to build the next request from
+    // (`review-slice34-adversarial.md` M7). The arrow reports what pagination can actually do.
+    return {
+      ...info,
+      hasNextPage: info.hasNextPage && info.endCursor !== null,
+      hasPreviousPage: info.hasPreviousPage && info.startCursor !== null,
+    };
+  });
+
+  /** Runs one imperative page load with its own in-flight flag; the handle's `fetching` never flips. */
+  async function loadPage(
+    direction: 'forward' | 'backward',
+    loading: ShallowRef<boolean>,
+  ): Promise<void> {
+    loading.value = true;
+    try {
+      // the connection is read *outside* the loading flag's first render so the arrows reflect the
+      // page that is on screen now, not the one the click is about to fetch
+      if (variablesRef.value !== null) {
+        await (direction === 'forward'
+          ? pages.loadNextPage(variablesRef.value)
+          : pages.loadPreviousPage(variablesRef.value));
+      }
+    } finally {
+      loading.value = false;
+    }
+  }
 
   return {
     data,
@@ -236,26 +285,17 @@ export function useQuery<A extends Artifact<'query'>>(
     stale: computed(() => result.value.stale),
     source: computed(() => result.value.source),
     variables: variablesRef,
+    connection,
     pageInfo,
     hasNextPage: computed(() => pageInfo.value?.hasNextPage ?? false),
     hasPreviousPage: computed(() => pageInfo.value?.hasPreviousPage ?? false),
     loadingNextPage: computed(() => loadingNext.value),
     loadingPreviousPage: computed(() => loadingPrevious.value),
     async loadNextPage(): Promise<void> {
-      loadingNext.value = true;
-      try {
-        await client.fetchNextPage(document, variablesRef.value ?? {});
-      } finally {
-        loadingNext.value = false;
-      }
+      await loadPage('forward', loadingNext);
     },
     async loadPreviousPage(): Promise<void> {
-      loadingPrevious.value = true;
-      try {
-        await client.fetchPreviousPage(document, variablesRef.value ?? {});
-      } finally {
-        loadingPrevious.value = false;
-      }
+      await loadPage('backward', loadingPrevious);
     },
     async refetch(): Promise<void> {
       hasFetched = true;
