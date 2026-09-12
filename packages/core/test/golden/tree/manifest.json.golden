@@ -25,7 +25,7 @@
     {
       "name": "Info",
       "kind": "query",
-      "hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76",
+      "hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50",
       "file": "artifacts/Info.ts",
       "sources": [
         "src/routes/[[id]]/+page.gql"

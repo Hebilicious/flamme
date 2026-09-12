@@ -167,7 +167,7 @@ describe('the generated tree', () => {
     const info = await readFile(join(GOLDEN_DIR, '../info.raw.txt'), 'utf8');
     const sprite = await readFile(join(GOLDEN_DIR, '../spriteinfo.raw.txt'), 'utf8');
     expect(hashDocument(info)).toBe(
-      'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76',
+      'f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50',
     );
     expect(hashDocument(sprite)).toBe(
       '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
@@ -177,7 +177,7 @@ describe('the generated tree', () => {
     expect(info.endsWith('\n')).toBe(true);
     expect(info.endsWith('\n\n')).toBe(false);
     expect(hashDocument(info.trimEnd())).not.toBe(
-      'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76',
+      'f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50',
     );
     expect(hashDocument(sprite.trimEnd())).not.toBe(
       '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
@@ -190,7 +190,7 @@ describe('the generated tree', () => {
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     );
     const infoArtifact = files.get('artifacts/Info.ts') ?? '';
-    expect(infoArtifact).toContain('"hash": "f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76"');
+    expect(infoArtifact).toContain('"hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50"');
     const spriteArtifact = files.get('artifacts/SpriteInfo.ts') ?? '';
     expect(spriteArtifact).toContain('"hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c"');
   });

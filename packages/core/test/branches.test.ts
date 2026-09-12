@@ -285,7 +285,16 @@ describe('validation branches', () => {
     );
     const artifact = result.artifacts[0];
     const selection = JSON.stringify(artifact?.selection);
-    expect(selection).toContain('last: null, before: null');
+    // the user's literal `after: "c"` is bound to the page variable and kept as its default
+    expect(selection).toContain(
+      '"keyRaw":"moves(first: $first, after: $after, last: $last, before: $before)"',
+    );
+    expect(selection).not.toContain('last: null');
+    expect(artifact?.raw).toContain(
+      'moves(first: $first, after: $after, last: $last, before: $before)',
+    );
+    expect(artifact?.raw).toContain('$after: String = "c"');
+    expect(artifact?.input.defaults).toMatchObject({ first: 1, after: 'c' });
     expect(selection).not.toContain('name\\": {\\n                    \\"type');
   });
 

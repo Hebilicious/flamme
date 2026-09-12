@@ -23,7 +23,6 @@ import {
   type FragmentSpreadNode,
   type GraphQLType,
   type OperationDefinitionNode,
-  type SelectionNode,
   type SelectionSetNode,
   type TypeNode,
   type ValueNode,
@@ -48,10 +47,17 @@ import type { ResolvedConfig } from './config.js';
 import type { RawDocument } from './extract.js';
 import { hashDocument } from './hash.js';
 import { compareNames } from './naming.js';
+import {
+  CURSOR_ARGUMENTS,
+  cursorArgumentPlan,
+  type CursorArgumentPlan,
+  type CursorVariableBinding,
+} from './paginate.js';
 import { listDepth, typeRefString, type SchemaIndex } from './schema.js';
 import {
   findDirective,
   listFragmentAction,
+  PASS_THROUGH_DIRECTIVES,
   type DocumentIndex,
   type FragmentDefinition,
 } from './validate.js';
@@ -92,12 +98,16 @@ interface PaginatedField {
   readonly pageSize: number;
 }
 
+/** The cursor-variable bindings a `@paginate` field needs, keyed by argument name. */
+type InjectedVariables = ReadonlyMap<string, CursorVariableBinding>;
+
 interface State {
   readonly schema: SchemaIndex;
   readonly config: ResolvedConfig;
   readonly index: DocumentIndex;
   readonly isFragment: boolean;
   readonly injectedKeys: Map<string, string>;
+  readonly injectedVariables: Map<string, CursorVariableBinding>;
   readonly paginated: PaginatedField[];
   readonly lists: string[];
   readonly operations: Map<string, ListOperation[]>;
@@ -127,6 +137,7 @@ export function buildIr(
     index,
     isFragment,
     injectedKeys: new Map(),
+    injectedVariables: new Map(),
     paginated: [],
     lists: [],
     operations: new Map(),
@@ -163,7 +174,14 @@ export function buildIr(
   }
 
   const paginated = state.paginated.find((entry) => entry.mode === 'SinglePage');
-  const raw = printRaw(document, definition, index, schema, state.paginated.length > 0 ? state.paginated : []);
+  const raw = printRaw(
+    document,
+    definition,
+    index,
+    schema,
+    state.paginated.length > 0 ? state.paginated : [],
+    state.injectedVariables,
+  );
 
   return {
     name: document.name,
@@ -174,7 +192,7 @@ export function buildIr(
     source: document.relativePath,
     rootType,
     selection,
-    input: buildInput(definition, schema),
+    input: buildInput(definition, schema, state.injectedVariables),
     ...(paginated === undefined ? {} : { refetch: refetchOf(state, paginated) }),
     pluginData: buildPluginData(definition),
     ...(loading === undefined ? {} : { enableLoadingState: loading }),
@@ -300,6 +318,7 @@ function spreadNames(selectionSet: SelectionSetNode): readonly string[] {
 function buildInput(
   definition: OperationDefinitionNode | FragmentDefinitionNode,
   schema: SchemaIndex,
+  injected: InjectedVariables = new Map(),
 ): InputObject {
   const fields: Record<string, string> = {};
   const defaults: Record<string, unknown> = {};
@@ -312,6 +331,18 @@ function buildInput(
         defaults[name] = valueFromAst(variable.defaultValue);
       }
       collectInputTypes(variable.type, schema, types);
+    }
+    // §6.8/§7.3: the cursor variables `cursorHandlers` sends are part of the document's
+    // input, so a user may pass them and `marshalInputs` applies a literal's default.
+    for (const name of CURSOR_ARGUMENTS) {
+      const variable = injected.get(name);
+      if (variable === undefined || fields[name] !== undefined) {
+        continue;
+      }
+      fields[name] = variable.type;
+      if (variable.defaultValue !== undefined) {
+        defaults[name] = valueFromAst(variable.defaultValue);
+      }
     }
   }
   return { fields, types, defaults, runtimeScalars: {} };
@@ -403,14 +434,11 @@ interface Context {
   readonly root: boolean;
   /** The GraphQL field name whose selection this is (`myEdges` aliases `edges`). */
   readonly fieldName?: string;
-  /** True inside the element selection of a list field that is itself a frame. */
-  readonly frameList?: boolean;
   /** Fragments currently being inlined, so a cycle cannot recurse forever. */
   readonly inlining?: readonly string[];
 }
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
-const CURSOR_ARGUMENTS = ['after', 'last', 'before'] as const;
 
 /** Builds one selection set; insertion order is the source order (§4.6). */
 function buildSelection(
@@ -641,21 +669,6 @@ function withInjections(
   return result;
 }
 
-/**
- * True when a field's element selection is itself a loading frame: a list field
- * under a cascade with no `@loading(count:)`, whose elements are frames rather
- * than one placeholder list (`evolution_chain` in the golden, §7.2).
- */
-function isFrameList(node: FieldNode, fieldType: GraphQLType, cascade: boolean): boolean {
-  if (!cascade || listDepth(fieldType) === 0) {
-    return false;
-  }
-  const count = findDirective(node, 'loading')?.arguments?.find(
-    (entry) => entry.name.value === 'count',
-  );
-  return count === undefined;
-}
-
 function isPaginated(state: State, path: readonly string[]): boolean {
   return state.paginated.some((entry) => key(entry.path) === key(path));
 }
@@ -708,6 +721,13 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     paginateDirective === undefined
       ? undefined
       : registerPagination(state, node, named.name, path, context.parentType);
+  // §6.8/§7.3: a paginated connection's cursor arguments must be variables, because the
+  // runtime sends the page's cursors per request (`cursorHandlers`); frozen literals would
+  // make every page request identical. The bindings are recorded once per document.
+  const cursorPlan = pagination === undefined ? undefined : cursorArgumentPlan(node);
+  for (const variable of cursorPlan?.variables ?? []) {
+    state.injectedVariables.set(variable.name, variable);
+  }
 
   let child =
     node.selectionSet === undefined
@@ -718,7 +738,6 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
           cascade,
           root: false,
           fieldName: node.name.value,
-          frameList: isFrameList(node, fieldType, cascade),
         });
 
   if (child !== undefined && !isLeafType(named)) {
@@ -745,13 +764,7 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     };
   }
   const list = listDirective === undefined ? undefined : buildList(state, listDirective, fieldType);
-  const loading = loadingSpec(
-    loadingDirective,
-    cascade,
-    child !== undefined,
-    fieldType,
-    context.frameList === true,
-  );
+  const loading = loadingSpec(loadingDirective, cascade, child !== undefined, fieldType);
   const directives = recordedDirectives(node);
   const updates = updatesFor(state, path, child, node.name.value);
   const args = node.arguments ?? [];
@@ -767,7 +780,7 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     // that alias the same schema field share one cache slot (`title: name` updates `name`), two
     // aliases of different fields never collide, and the runtime can find an aliased connection's
     // `edges`/`pageInfo` by field name and index them by response key (C3, C7).
-    keyRaw: keyRawFor(node.name.value, pagination, args),
+    keyRaw: keyRawFor(node.name.value, pagination, args, cursorPlan),
     ...(context.responseKey === 'pageInfo' &&
     state.paginated.some((entry) => key(entry.path) === key(context.path))
       ? { visible: false }
@@ -924,16 +937,18 @@ function loadingSpec(
   cascade: boolean,
   composite: boolean,
   fieldType: GraphQLType,
-  frameList: boolean,
 ): LoadingSpec | undefined {
   if (!cascade && directive === undefined) {
     return undefined;
   }
   const count = directive?.arguments?.find((entry) => entry.name.value === 'count')?.value;
   const literal = count?.kind === Kind.INT ? Number.parseInt(count.value, 10) : undefined;
-  // A leaf inside the element selection of a frame-producing list is itself part
-  // of the frame, which is what the golden `evolution_chain { id }` records.
-  const kind = composite || frameList ? 'continue' : 'value';
+  // §7.2: `@loading(count: n)` is what turns a list field into `n` placeholder entries;
+  // without it a list is a single `Pending`, exactly like a leaf ("instead of a single
+  // Pending"). Only a non-list composite descends as an object frame, and a counted list
+  // descends per element so those elements are frames (K1d).
+  const list = listDepth(fieldType) > 0;
+  const kind = list && literal === undefined ? 'value' : composite ? 'continue' : 'value';
   return {
     kind,
     ...(literal === undefined ? {} : { list: { depth: listDepth(fieldType), count: literal } }),
@@ -1086,20 +1101,19 @@ function keyRawFor(
   responseKey: string,
   pagination: PaginationSpec | undefined,
   args: readonly ArgumentNode[],
+  cursorPlan: CursorArgumentPlan | undefined,
 ): string {
-  const printed = args.map((argument) => printAst(argument));
+  // SinglePage keys carry all four cursor arguments in canonical order, now bound to the
+  // page variables (§7.3); evaluating them yields the same literal key the old
+  // `after: null` form did, so the page cache is unchanged (§6.8).
+  const printed =
+    pagination?.mode === 'SinglePage' && cursorPlan !== undefined
+      ? [...cursorPlan.args]
+      : args.map((argument) => printAst(argument));
   if (pagination?.mode === 'Infinite') {
     return printed.length === 0
       ? `${responseKey}::paginated`
       : `${responseKey}(${printed.join(', ')})::paginated`;
-  }
-  if (pagination?.mode === 'SinglePage') {
-    const present = new Set(args.map((argument) => argument.name.value));
-    for (const name of CURSOR_ARGUMENTS) {
-      if (!present.has(name)) {
-        printed.push(`${name}: null`);
-      }
-    }
   }
   return printed.length === 0 ? responseKey : `${responseKey}(${printed.join(', ')})`;
 }
@@ -1113,6 +1127,8 @@ interface PrintState {
   readonly paginated: readonly PaginatedField[];
   readonly listFragments: ReadonlySet<string>;
   readonly index: DocumentIndex;
+  /** The cursor variables the operation has to declare for its `@paginate` field (§7.3). */
+  readonly injectedVariables: InjectedVariables;
 }
 
 /**
@@ -1125,12 +1141,14 @@ export function printRaw(
   index: DocumentIndex,
   schema: SchemaIndex,
   paginated: readonly PaginatedField[],
+  injectedVariables: InjectedVariables = new Map(),
 ): string {
   void document;
   const state: PrintState = {
     schema,
     paginated,
     index,
+    injectedVariables,
     listFragments: listFragmentNames(index),
   };
   const sourceOrder = definition.kind === Kind.FRAGMENT_DEFINITION;
@@ -1162,7 +1180,7 @@ function printDefinition(
   const header =
     definition.kind === Kind.FRAGMENT_DEFINITION
       ? `fragment ${definition.name.value} on ${definition.typeCondition.name.value}`
-      : `${definition.operation}${definition.name === undefined ? '' : ` ${definition.name.value}`}${printVariables(definition)}`;
+      : `${definition.operation}${definition.name === undefined ? '' : ` ${definition.name.value}`}${printVariables(definition, state)}`;
   const root =
     definition.kind === Kind.FRAGMENT_DEFINITION
       ? definition.typeCondition.name.value
@@ -1185,11 +1203,21 @@ function operationKind(operation: string): ArtifactKind {
       : 'query';
 }
 
-function printVariables(definition: OperationDefinitionNode): string {
+function printVariables(definition: OperationDefinitionNode, state: PrintState): string {
   const variables = definition.variableDefinitions ?? [];
-  return variables.length === 0
-    ? ''
-    : `(${variables.map((variable) => printAst(variable)).join(', ')})`;
+  const declared = new Set(variables.map((variable) => variable.variable.name.value));
+  const parts = variables.map((variable) => printAst(variable));
+  // The cursor variables a `@paginate` field binds are declared after the user's own,
+  // unless the document already declares that name (then its declaration is reused).
+  for (const name of CURSOR_ARGUMENTS) {
+    const variable = state.injectedVariables.get(name);
+    if (variable === undefined || declared.has(name)) {
+      continue;
+    }
+    const value = variable.defaultValue === undefined ? '' : ` = ${printAst(variable.defaultValue)}`;
+    parts.push(`$${name}: ${variable.type}${value}`);
+  }
+  return parts.length === 0 ? '' : `(${parts.join(', ')})`;
 }
 
 interface Entry {
@@ -1227,7 +1255,7 @@ function printSelections(
       if (state.listFragments.has(selection.name.value)) {
         continue;
       }
-      entries.push({ name: selection.name.value, text: printNode(selection), spread: true });
+      entries.push({ name: selection.name.value, text: printSpread(selection), spread: true });
       continue;
     }
     if (selection.kind === Kind.INLINE_FRAGMENT) {
@@ -1238,9 +1266,10 @@ function printSelections(
         depth: options.depth + 1,
         sourceOrder: options.sourceOrder,
       });
+      const head = `...${condition === undefined ? '' : ` on ${condition}`}${printPassThroughDirectives(selection)}`;
       entries.push({
         name: condition ?? '',
-        text: `...${condition === undefined ? '' : ` on ${condition}`} {\n${inner}\n${indent}}`,
+        text: `${head} {\n${inner}\n${indent}}`,
         spread: true,
       });
       continue;
@@ -1309,20 +1338,14 @@ function printField(
   responseKey: string,
 ): string {
   const path = [...options.path, responseKey];
-  const paginatedHere = state.paginated.find(
-    (entry) => key(entry.path) === key(path) && entry.mode === 'SinglePage',
-  );
-  const args = (node.arguments ?? []).map((argument) => printAst(argument));
-  if (paginatedHere !== undefined) {
-    const present = new Set((node.arguments ?? []).map((argument) => argument.name.value));
-    for (const name of CURSOR_ARGUMENTS) {
-      if (!present.has(name)) {
-        args.push(`${name}: null`);
-      }
-    }
-  }
+  const paginatedHere = state.paginated.some((entry) => key(entry.path) === key(path));
+  // A paginated field prints its cursor arguments as the page variables in both modes:
+  // the runtime varies them per request, so a literal could never advance a page (§7.3).
+  const args = paginatedHere
+    ? [...cursorArgumentPlan(node).args]
+    : (node.arguments ?? []).map((argument) => printAst(argument));
   const alias = node.alias === undefined ? '' : `${node.alias.value}: `;
-  const head = `${alias}${node.name.value}${args.length === 0 ? '' : `(${args.join(', ')})`}`;
+  const head = `${alias}${node.name.value}${args.length === 0 ? '' : `(${args.join(', ')})`}${printPassThroughDirectives(node)}`;
   if (node.selectionSet === undefined) {
     return head;
   }
@@ -1336,9 +1359,29 @@ function printField(
   return `${head} {\n${inner}\n${'    '.repeat(options.depth)}}`;
 }
 
-function printNode(node: SelectionNode): string {
-  const text = printAst(node);
-  return text.replaceAll(/\s*\n\s*/g, ' ');
+/**
+ * Prints a fragment spread without its directives; the caller appends the
+ * pass-through ones. `raw` is the document that goes over the wire, so a
+ * compiler-only directive left on a spread makes a real server reject the
+ * request with `Unknown directive "@…"` (F2). The IR still sees the directive,
+ * so `visible`/`fragments` decisions are unaffected (§7 intro, §7.7).
+ */
+function printSpread(node: FragmentSpreadNode): string {
+  return `...${node.name.value}${printPassThroughDirectives(node)}`;
+}
+
+/**
+ * The `@include`/`@skip` directives of a node, printed for `raw`. They are real
+ * GraphQL directives and must survive so the server applies them too; every other
+ * directive is compiler-only and is stripped (§7 intro, §7.6).
+ */
+function printPassThroughDirectives(node: {
+  readonly directives?: readonly DirectiveNode[];
+}): string {
+  return (node.directives ?? [])
+    .filter((directive) => PASS_THROUGH_DIRECTIVES.includes(directive.name.value))
+    .map((directive) => ` ${printAst(directive)}`)
+    .join('');
 }
 
 /** Re-exported for the emitter's `@pageInfo` injection and for tests. */

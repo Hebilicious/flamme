@@ -359,7 +359,75 @@ fragment FavoritePreview on Species { id }
     );
   });
 
-  it('accepts the whole PoC project without a single diagnostic', async () => {
+  it('HV1023: not reported for a keyed type or a keyed interface, and reported for an embedded interface', async () => {
+    const keyed = await diagnose({
+      'src/a.gql': 'query A { species(id: 1) { id ...Preview } }',
+      'src/Preview.gql': 'fragment Preview on Species { name }',
+    });
+    expect(keyed.map((entry) => entry.code)).toEqual([]);
+
+    const interfaceProject = await createFixtureProject({
+      'schema.graphql': `type Query { nodes: [Node!]! loose: [Loose!]! }
+interface Node { id: ID! }
+type Keyed implements Node { id: ID! label: String! }
+interface Loose { label: String! }
+type LooseImpl implements Loose { label: String! }`,
+      'src/I.gql': `query I { nodes { id ...Label } loose { ...Label } }`,
+      'src/Label.gql': 'fragment Label on Node { label }',
+    });
+    try {
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: [...INCLUDE] },
+        interfaceProject.root,
+      );
+      const interfaceSchema = await loadSchema(
+        { schemaPath: './schema.graphql', projectDir: interfaceProject.root },
+        { defaultKeys: ['id'] },
+      );
+      const extracted = await extractProject(config);
+      const diagnostics = validateProject({
+        config,
+        schema: interfaceSchema,
+        documents: extracted.documents,
+        imports: extracted.imports,
+        importedNames: extracted.importedNames,
+      });
+      // `Node`'s only implementation is keyed, so its reference is addressable; `Loose`'s
+      // only implementation has no key, so the spread there cannot be addressed.
+      const warnings = diagnostics.filter((entry) => entry.code === 'HV1023');
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.message).toContain('is spread on "Loose"');
+    } finally {
+      await interfaceProject.dispose();
+    }
+
+    // a spread whose parent is not a composite is HV1007, never HV1023
+    const scalar = await diagnose({
+      'src/a.gql': 'query A { species(id: 1) { name { ...Preview } } }',
+      'src/Preview.gql': 'fragment Preview on Species { name }',
+    });
+    expect(scalar.map((entry) => entry.code)).toEqual(['HV1007']);
+  });
+
+  it('HV1024: a cursor variable the document declares with another type', async () => {
+    const conflict = await diagnose({
+      'src/a.gql': `query A($after: Int) { species(id: $after) { moves @paginate { edges { node { learned_at } } } } }`,
+    });
+    const diagnostic = only(conflict, 'HV1024');
+    expect(diagnostic.severity).toBe('error');
+    expect(diagnostic.message).toContain('Cannot bind the cursor variable "$after"');
+    expect(diagnostic.message).toContain('declares it as Int');
+    expect(diagnostic.message).toContain('@paginate sends String');
+    expect(diagnostic.location.file).toBe('src/a.gql');
+
+    // a compatible declaration is reused, not reported
+    const compatible = await diagnose({
+      'src/a.gql': `query A($first: Int) { species(id: 1) { moves(first: $first) @paginate { edges { node { learned_at } } } } }`,
+    });
+    expect(compatible.map((entry) => entry.code)).toEqual([]);
+  });
+
+  it('accepts the whole PoC project; the embedded MoveDisplay spread is the one HV1023 warning', async () => {
     const project = await createPocProject();
     try {
       const extracted = await extractProject(project.config);
@@ -370,7 +438,12 @@ fragment FavoritePreview on Species { id }
         imports: extracted.imports,
         importedNames: extracted.importedNames,
       });
-      expect(diagnostics).toEqual([]);
+      expect(diagnostics.map((entry) => entry.code)).toEqual(['HV1023']);
+      const warning = diagnostics[0];
+      expect(warning?.severity).toBe('warning');
+      expect(warning?.message).toContain('Fragment "MoveDisplay" is spread on "SpeciesMove"');
+      expect(warning?.message).toContain('not addressable');
+      expect(warning?.message).toContain('inlined into the parent');
     } finally {
       await project.dispose();
     }

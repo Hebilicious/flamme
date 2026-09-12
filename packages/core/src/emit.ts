@@ -930,7 +930,14 @@ function renderField(
   if (mode !== 'unmasked' && !visible && field.selection === undefined) {
     return undefined;
   }
-  if (mode === 'frame' && field.loading !== undefined && field.selection === undefined) {
+  if (
+    mode === 'frame' &&
+    field.loading !== undefined &&
+    (field.selection === undefined || field.loading.kind === 'value')
+  ) {
+    // §7.1/§7.2: a `kind: 'value'` field is the `Pending` sentinel itself, whatever its
+    // shape. That includes a list field under a cascade with no `@loading(count:)`: the
+    // frame is a single `Pending`, not an array of frames (D3).
     return visible || name === '__typename'
       ? `${tab(depth)}readonly ${quoteIfNeeded(name)}: LoadingType;`
       : undefined;

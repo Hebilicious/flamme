@@ -1,4 +1,4 @@
-query Info($id: Int! = 1) {
+query Info($id: Int! = 1, $first: Int = 1, $after: String, $last: Int, $before: String) {
     species(id: $id, delay: 500) {
         __typename
         evolution_chain {
@@ -9,7 +9,7 @@ query Info($id: Int! = 1) {
         favorite
         flavor_text
         id
-        moves(first: 1, after: null, last: null, before: null) {
+        moves(first: $first, after: $after, last: $last, before: $before) {
             __typename
             edges {
                 __typename
