@@ -671,15 +671,15 @@ function routeLoading() {
     id: 'route-loading',
     title: 'The route-loading sequence',
     desc:
-      'A sequence with time running down: a link is pushed, the router resolves the route and runs the loader, the loader resolves its variables, subscribes to the document cache read and issues one request, the response is written into the cache, the navigation commits and the page mounts and renders from the cache. Fragment children read from the cache and issue nothing.',
+      'A sequence with time running down: a link is pushed, the router resolves the route and runs the generated loader, the loader coerces the route params into variables, subscribes to the document cache read and issues one request, the response is written into the cache, the navigation commits and the page mounts and renders from the cache. Fragment children read from the cache and issue nothing.',
     width: 1020,
-    height: 710,
+    height: 730,
   });
 
   const lanes = [
     ['YOU · A LINK', 120],
     ['ROUTER', 380],
-    ['LOADER · meta.loaders', 680],
+    ['GENERATED LOADER', 680],
     ['CACHE · NETWORK', 920],
   ];
   for (const [label, cx] of lanes) {
@@ -731,7 +731,7 @@ function routeLoading() {
   f.text(router + 48, 164, 'resolve the route', { size: 11, tone: 'soft' });
   message(206, router, loader, 'the navigation guard runs the loader', { tone: 'accent' });
 
-  self(246, 'variables = resolve(route) → { id: 2 }');
+  self(246, 'variables = coerce(params) → { id: 2 }');
   self(288, "subscribe to the document's cache read");
 
   message(346, loader, cache, 'client.query(Info, { id: 2 })', { tone: 'accent', mono: true });
@@ -757,7 +757,7 @@ function routeLoading() {
 
   const mounted = f.box({ x: 30, y: 566, w: 960, h: 76, tone: 'accent-2' });
   f.textInBox(mounted, [
-    ['useRouteQuery(loader) renders from the cache — no request', { size: 12, tone: 'strong', weight: 650 }],
+    ['usePageQuery() renders from the cache — no request', { size: 12, tone: 'strong', weight: 650 }],
     ['Sprite.vue, SpeciesPreview.vue, MoveBrowser.vue: useFragment(...) → cache hit', { size: 11, mono: true, tone: 'soft' }],
   ], { anchor: 'middle', lineHeight: 19 });
 
@@ -768,6 +768,10 @@ function routeLoading() {
     { size: 11.5, tone: 'soft' },
   );
   f.text(30, 688, 'Fragment children issue nothing: their data is already in the cache.', {
+    size: 11.5,
+    tone: 'soft',
+  });
+  f.text(30, 708, 'src/pages/** is the route table: the generator writes this record, its params and its loader.', {
     size: 11.5,
     tone: 'soft',
   });

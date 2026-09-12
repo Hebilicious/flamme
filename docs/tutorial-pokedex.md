@@ -54,8 +54,52 @@ differently from the documents.
 
 ## The route
 
-One route, `/:id?`, with an optional segment that defaults to 1. The app resolves that segment in
-exactly one place:
+One route, `/:id?`, and the app does not write it. `src/pages/**` is the route table:
+
+| File | Route | Its query |
+| --- | --- | --- |
+| `src/pages/+layout.vue` | wraps every page | `Favorites`, as a component read (the bar has no route of its own) |
+| `src/pages/[[id]].vue` | `/:id?` | `Info`, from the page's own `<gql>` block |
+
+`src/main.ts` is the whole wiring. The client is named once, `createFlammeRouter` reads the generated
+table and binds every page's loader to it, and `DataLoaderPlugin` goes in before the router:
+
+```ts:src/main.ts
+async function start(): Promise<void> {
+  const flamme = createAppClient();
+  const { router, dataLoader } = await createAppRouter({
+    client: flamme.client,
+    history: createWebHistory(),
+  });
+  const app = createApp(App);
+
+  app.use(flamme.plugin);
+  app.use(DataLoaderPlugin, dataLoader()); // before the router
+  app.use(router);
+  app.mount('#app');
+}
+```
+
+`src/routes.ts` is a four-line convenience over the generated factory, because the app's tests need to
+swap one page component while keeping the generated loaders:
+
+```ts:src/routes.ts
+import { createFlammeRouter, type FlammeRoute } from '@flamme/router/auto';
+import type { Client } from '@flamme/runtime';
+import { records } from '$flamme/routes';
+
+export async function createAppRouter(options: { readonly client: Client }): Promise<FlammeRouter> {
+  return await createFlammeRouter({ client: options.client, routes: records });
+}
+```
+
+There is no hand-written route record, no `meta.loaders`, no loader factory module and no variables
+getter. The generated `records` entry for the page carries
+`createPageLoader(client, DocInfo, [{ variable: 'id', param: 'id', coercion: 'int' }])`, which is how
+`/:id?` becomes `$id: Int!` without anyone writing the mapping.
+
+The one thing the page still resolves itself is the id it hands to its children, because a component
+needs a number and a route param is a string:
 
 ```ts:src/species-id.ts
 export const DEFAULT_SPECIES_ID = 1;
@@ -67,38 +111,18 @@ export function speciesIdOf(value: unknown): number {
 }
 ```
 
-The route's `props` function and the `Info` loader's variables both call `speciesIdOf`, which is what
-makes the id the page renders and the id the loader fetches the same value:
-
-```ts:src/router.ts
-export function createAppRouter(options: { readonly client: Client; readonly history?: RouterHistory }) {
-  const loaders = createAppLoaders(options.client);
-  const router = createRouter({
-    history: options.history ?? createWebHistory(),
-    routes: [
-      {
-        path: '/:id?',
-        name: 'species',
-        component: SpeciesPage,
-        meta: { loaders: [loaders.info] },
-        props: (route) => ({ id: speciesIdOf(route.params['id']) }),
-      },
-    ],
-  });
-  return { router, loaders };
-}
-```
-
-Putting the loader in `meta.loaders` is what makes navigation issue the request. The narrative of
-that, with the request counts, is [Route loading and fragments](route-loading-and-fragments.md).
+The loader's own coercion does the same job for the request, from the document's variable type rather
+than from this function: `$id: Int!` turns the URL's `"152"` into `152`, and a param that cannot be
+coerced is dropped so the document's default applies. The narrative, with the request counts, is
+[Routing and route loaders](routing.md).
 
 ## The documents
 
 Three documents, deliberately written in three different surfaces, because an app can mix them.
 
-**`Info`, the page query, as a `<gql>` block** in `SpeciesPage.vue`:
+**`Info`, the page query, as a `<gql>` block** in `src/pages/[[id]].vue`:
 
-```graphql:src/pages/SpeciesPage.vue
+```graphql:src/pages/[[id]].vue
 query Info($id: Int! = 1) @loading {
   species(id: $id, delay: 500) {
     id
@@ -155,7 +179,7 @@ its membership; after that only list operations change it, which a later section
 
 **`ToggleFavorite`, as a `graphql()` template** in the page component, because it is a one-off:
 
-```ts:src/pages/SpeciesPage.vue
+```ts:src/pages/[[id]].vue
 const toggleFavoriteDocument = graphql(`
   mutation ToggleFavorite($id: Int!) {
     toggleFavorite(id: $id) {
@@ -297,7 +321,7 @@ const firstMove = computed<MoveEntry | null>(() => props.species?.moves.edges[0]
 
 The page wires those events to the handle it already has:
 
-```vue:src/pages/SpeciesPage.vue
+```vue:src/pages/[[id]].vue
 <MoveBrowser
   :id="props.id"
   :species="species"
@@ -341,7 +365,7 @@ so the bar updates with no refetch and no manual list surgery.
 
 The component uses an optimistic payload so the star flips immediately:
 
-```ts:src/pages/SpeciesPage.vue
+```ts:src/pages/[[id]].vue
 const { mutate, pending } = useMutation(toggleFavoriteDocument);
 const mutationError = shallowRef<string | null>(null);
 
@@ -371,7 +395,7 @@ mechanics.
 
 `Info` has three states, and the page computes which one it is showing:
 
-```ts:src/pages/SpeciesPage.vue
+```ts:src/pages/[[id]].vue
 /** `isLoaded` removes the loading frame, so the panels only ever see readable fields. */
 const species = computed(() => {
   const value = data.value?.species ?? null;
@@ -395,7 +419,7 @@ The fixture answers an out-of-range id, `/152`, with
 `{ "data": null, "errors": [{ "message": "No Pokémon found with id 152" }] }`. The error view is a
 component that takes the errors and a retry:
 
-```vue:src/pages/SpeciesPage.vue
+```vue:src/pages/[[id]].vue
 <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
 <Container v-else>
   <p v-if="mutationError" class="warning">{{ mutationError }}</p>
@@ -404,20 +428,20 @@ component that takes the errors and a retry:
 </Container>
 ```
 
-The error view is reachable because the app tells the router that a failed read is expected. Without
-`errors: [QueryLoaderError]`, the failed loader would cancel the navigation and the user would never
-see the page:
+The error view is reachable because the app tells the router that a failed read is expected:
+`createFlammeRouter`'s `dataLoader()` already lists `QueryLoaderError`, so the navigation completes and
+the failure lands on the page's `errors` (and on `loaderError`) instead of cancelling the navigation.
+A hand-written route table has to say so explicitly:
 
-```ts:src/router.ts
-export function dataLoaderOptions(router: Router) {
-  return { router, errors: [QueryLoaderError] };
-}
+```ts
+app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
 ```
 
 ## Wrapping up: what each piece bought you
 
-- The route loader means navigation issues the request, so the first paint has data or an error
-  rather than a spinner.
+- The filesystem convention means the route table and its loaders are generated: navigation issues
+  the request before the page mounts, so the first paint has data or an error rather than a spinner,
+  and the page names no document, client or variables getter.
 - The fragments mean each component declares its own fields; adding one field to `Sprite` is a
   one-file change that widens every operation that spreads it.
 - The masking means `SpeciesPanel` cannot read `sprites.front`, which is what keeps the panel from
@@ -449,6 +473,6 @@ pnpm --filter ./apps/pokedex exec flamme check
 ## Related pages
 
 - [fragments.md](fragments.md) for the concept behind the component boundaries.
-- [route-loading-and-fragments.md](route-loading-and-fragments.md) for the loader walkthrough.
+- [routing.md](routing.md) for the routing conventions and the loader walkthrough.
 - [cache.md](cache.md) for lists, pagination and optimistic layers.
 - [errors.md](errors.md) for the error states and the diagnostic table.

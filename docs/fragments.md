@@ -161,12 +161,68 @@ const { data } = useQuery(Info, () => ({ id: props.id }));
 </template>
 ```
 
-::: warning `defineProps<{ species: SpriteInfo$key }>()` compiles to `{ type: Object }`
-The plain SFC compiler cannot evaluate the generated type, so the runtime prop check is only "is an
-object". The template handoff works for exactly that reason, and the type checking happens in
-`vue-tsc`, not in the compiled component. This is why `$key` is a plain object shape rather than a
-conditional type: a top-level conditional there either hard-fails or degrades to `{ type: null }`.
+## Two ways to declare the prop
+
+A type argument alone cannot carry a runtime validator. `defineProps<{ species: SpriteInfo$key }>()`
+is compiled by `@vue/compiler-sfc` (or Vize) without the type being evaluated, so the component's only
+runtime check is Vue's inferred `{ type: Object }`. That is a Vue compiler property, not a Flamme
+limitation, and the same call is still type-checked by `vue-tsc`. It is also why `$key` is a plain
+object shape rather than a conditional type: a top-level conditional in `defineProps` either
+hard-fails or degrades to `{ type: null }`.
+
+So the compiler emits a second path. `.flamme/props.ts` has one runtime declaration per fragment,
+imported from `$flamme/props` (deliberately not re-exported from `$flamme`, so a project that never
+uses it pulls no `vue` type dependency into the generated tree):
+
+```ts:.flamme/props.ts (excerpt)
+export function isSpriteInfoKey(value: unknown): value is SpriteInfo$key {
+  return hasFragment(value, 'SpriteInfo');
+}
+
+export const SpriteInfoProp = {
+  species: {
+    type: Object as PropType<SpriteInfo$key>,
+    required: true,
+    validator: isSpriteInfoKey,
+  },
+} as const;
+```
+
+| You want | Write | What checks it |
+| --- | --- | --- |
+| type safety only, and a nullable prop | `defineProps<{ species: SpriteInfo$key \| null }>()` | `vue-tsc`, at build time; the runtime check stays `{ type: Object }` |
+| a real runtime check | `defineProps(SpriteInfoProp)` | the `validator`, on every incoming value, plus `vue-tsc` through `PropType` |
+| a different prop name | `defineProps({ sprite: SpriteInfoProp.species })` | same as above |
+| the check in your own code | `isSpriteInfoKey(value)` | the same predicate, for a hand-written parent |
+
+The prop key is the fragment's **root type** in lower camel (`Species` → `species`), and the
+descriptor's prop is required and non-null: it is the strict form. A nullable prop keeps the type-only
+form.
+
+`hasFragment(value, name)` is the runtime helper behind every validator, and it is the same check
+`useFragment` performs: `value` is a non-null object, its ` $fragments` marker is a non-array object,
+and `marker[name]` is a `{ parent, variables }` reference.
+
+| Value | Validator | Why |
+| --- | --- | --- |
+| a masked value read from the cache | accept | a real reference |
+| a loading frame | accept | a frame keeps the references it was read with |
+| a plain object with the right field names | reject | no marker, so `useFragment` would have no parent record |
+| `null`, a primitive, an array | reject | |
+| a marker for a different fragment only | reject | only the fragment's own entry is checked |
+| an `@when`/`@when_not` spread whose condition is false | accept | the read writes the marker whether or not the condition holds; only the spread's *fields* are conditional |
+| an `@mask_disable` spread | reject | the spread is inlined as the parent's own fields and writes **no** marker |
+
+::: warning The two cases no validator can accept
+A `@mask_disable` spread and a fragment on a non-addressable embedded type (`FLM1023`) write no
+` $fragments` marker, so there is nothing for an honest validator to accept, and the generated `$key`
+type rejects that shape too. A child of such a parent takes the parent's own type (`$unmasked`), not a
+`$key`. This is a property of masking, not a gap in the descriptors.
 :::
+
+Rejecting a plain object is the point. Before the descriptors existed the compiled check accepted any
+object, so a parent could hand a child a hand-built lookalike and the child would render empty at
+runtime instead of failing loudly.
 
 ## `useFragment`
 
@@ -247,6 +303,10 @@ handed data that did not come from the cache.
 `$unmasked` is the escape hatch for tests and devtools. Do not pass it to a component; the point of
 the exercise is that components read through the mask.
 
+The artifact module is not the only thing generated for a fragment. `.flamme/props.ts` carries the
+runtime descriptor and validator for `$key` (see [Two ways to declare the prop](#two-ways-to-declare-the-prop)),
+imported from `$flamme/props`.
+
 ## The ` $fragments` marker
 
 A masked read writes fragment references under the literal string key `' $fragments'`, with a
@@ -314,5 +374,4 @@ query Info($id: Int!) {
   and `fragmentKey`.
 - [cache.md](cache.md) for record ids, subscription granularity and structural sharing.
 - [directives.md](directives.md) for `@mask_enable`, `@mask_disable` and `@loading` on a spread.
-- [route-loading-and-fragments.md](route-loading-and-fragments.md) for a route loader warming
-  several fragments with one request.
+- [routing.md](routing.md) for a generated route loader warming several fragments with one request.
