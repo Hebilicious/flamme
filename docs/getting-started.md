@@ -2,10 +2,6 @@
 title: "Getting started"
 ---
 
----
-title: "Getting started"
----
-
 # Getting started
 
 This page takes an empty Vue project to a first compiled query, then explains what the compiler

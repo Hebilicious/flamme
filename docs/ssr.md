@@ -2,10 +2,6 @@
 title: "Server rendering"
 ---
 
----
-title: "Server rendering"
----
-
 # Server-side rendering
 
 The runtime holds no module-level state. One `Client` belongs to one app instance, and on the server that

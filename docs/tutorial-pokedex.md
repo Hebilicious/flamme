@@ -2,10 +2,6 @@
 title: "Pokedex tutorial"
 ---
 
----
-title: "Pokedex tutorial"
----
-
 # Tutorial: build the Pokedex
 
 This is the worked example. It is the app in `apps/pokedex`, which is a Vue port of Houdini's

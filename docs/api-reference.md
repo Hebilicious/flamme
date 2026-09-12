@@ -2,10 +2,6 @@
 title: "API reference"
 ---
 
----
-title: "API reference"
----
-
 # API reference
 
 Every symbol re-exported by each package root and subpath entry, with the declaration as written
@@ -24,7 +20,7 @@ Notes:
 - The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)
   have their own sections: an app imports `@flamme/router/auto`, not the package root.
 
-Export counts: `@flamme/core` 157, `@flamme/runtime` 159, `@flamme/vue` 40, `@flamme/vite` 86, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 18, `@flamme/router/codegen` 38, `@flamme/core/sfc` 9. Total 556.
+Export counts: `@flamme/core` 157, `@flamme/runtime` 182, `@flamme/vue` 47, `@flamme/vite` 86, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 18, `@flamme/router/codegen` 38, `@flamme/core/sfc` 9. Total 586.
 
 ## `@flamme/core`
 
@@ -97,7 +93,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `SfcScriptBlock` | interface | `interface SfcScriptBlock { readonly kind: 'setup' \| 'script'; readonly content: string; readonly offset: number; readonly lang: 'js' \| 'jsx' \| 'ts' \|…` | src/sfc.ts |
 | `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'optimisticKey', 'listID', 'parentID',…` | src/validate.ts |
 | `SUPPORTED_DIRECTIVES` | const | `const SUPPORTED_DIRECTIVES: readonly string[] = [ 'loading', 'paginate', 'list', 'mask_enable', 'mask_disable', 'cache', 'dedupe', 'prepend',…` | src/validate.ts |
-| `PASS_THROUGH_DIRECTIVES` | const | `const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip'];` | src/validate.ts |
+| `PASS_THROUGH_DIRECTIVES` | const | `const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip', 'defer', 'stream'];` | src/validate.ts |
 | `compilerVersionMajor` | function | `function compilerVersionMajor()` | src/validate.ts |
 | `directiveArguments` | function | `function directiveArguments(directive: DirectiveNode)` | src/validate.ts |
 | `directiveHasArgument` | function | `function directiveHasArgument(directive: DirectiveNode \| undefined, name: string)` | src/validate.ts |
@@ -203,6 +199,25 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `markLoadingFrame` | function | `function markLoadingFrame<T extends object>(frame: T)` | src/loading.ts |
 | `Pending` | class | `class Pending { declare private readonly __brand: typeof brand; private constructor() {} static { pendingValue = new Pending();…` | src/loading.ts |
 | `PendingValue` | const | `const PendingValue: Pending = pendingValue;` | src/loading.ts |
+| `advanceDeferredState` | function | `function advanceDeferredState(current: DeferredState, artifact: Artifact, patch: IncrementalPatch)` | src/incremental.ts |
+| `applyIncrementalPatch` | function | `function applyIncrementalPatch(cache: Cache, artifact: Artifact, variables: Variables, patch: IncrementalPatch)` | src/incremental.ts |
+| `cacheDeferredState` | function | `function cacheDeferredState(cache: Cache, artifact: Artifact, variables: Variables)` | src/incremental.ts |
+| `deferKeys` | function | `function deferKeys(selection: SubscriptionSelection, spec: DeferredSpec)` | src/incremental.ts |
+| `deferredLabels` | function | `function deferredLabels(artifact: Artifact)` | src/incremental.ts |
+| `initialDeferredState` | function | `function initialDeferredState(artifact: Artifact, variables: Variables, hasNext: boolean)` | src/incremental.ts |
+| `insertItems` | function | `function insertItems(current: unknown, items: readonly unknown[], startIndex: number \| undefined)` | src/incremental.ts |
+| `isDeferred` | function | `function isDeferred(result: { readonly deferred?: DeferredState \| undefined }, label: string)` | src/incremental.ts |
+| `matchDeferred` | function | `function matchDeferred(specs: readonly DeferredSpec[], patch: IncrementalPatch)` | src/incremental.ts |
+| `NO_DEFERRED` | const | `const NO_DEFERRED: DeferredState = Object.freeze({});` | src/incremental.ts |
+| `IncrementalPatch` | interface | `interface IncrementalPatch { readonly path: readonly (string \| number)[]; readonly data?: Readonly<Record<string, unknown>> \| null; readonly items?:…` | src/incremental.ts |
+| `PatchOutcome` | interface | `interface PatchOutcome { readonly applied: boolean; readonly missingPath: boolean; readonly patch: IncrementalPatch; }` | src/incremental.ts |
+| `boundaryOf` | function | `function boundaryOf(contentType: string)` | src/network/incremental.ts |
+| `INCREMENTAL_ACCEPT` | const | `const INCREMENTAL_ACCEPT = 'multipart/mixed; deferSpec=20220824, application/json';` | src/network/incremental.ts |
+| `isMultipart` | function | `function isMultipart(response: Response)` | src/network/incremental.ts |
+| `normalizePart` | function | `function normalizePart(value: unknown, pending: Map<string, PendingTarget>)` | src/network/incremental.ts |
+| `readMultipartResponse` | function | `async function readMultipartResponse(response: Response)` | src/network/incremental.ts |
+| `readTransportResponse` | function | `async function readTransportResponse(response: Response, classifyJson: (response: Response, text: string) => TransportResponse)` | src/network/incremental.ts |
+| `IncrementalPart` | interface | `interface IncrementalPart { readonly data?: unknown; readonly errors?: readonly GraphQLResponseError[]; readonly extensions?: Readonly<Record<string,…` | src/network/incremental.ts |
 | `fragmentKey` | const | `const fragmentKey = ' $fragments';` | src/mask.ts |
 | `hasFragment` | function | `function hasFragment(value: unknown, name: string)` | src/mask.ts |
 | `isFragmentRef` | function | `function isFragmentRef(value: unknown)` | src/mask.ts |
@@ -227,6 +242,9 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `ArtifactKind` | type | `type ArtifactKind = 'query' \| 'fragment' \| 'mutation' \| 'subscription';` | src/artifact.ts |
 | `CachePolicy` | type | `type CachePolicy = 'CacheOrNetwork' \| 'NetworkOnly' \| 'CacheAndNetwork' \| 'CacheOnly';` | src/artifact.ts |
 | `DataSource` | type | `type DataSource = 'cache' \| 'network' \| 'partial' \| 'optimistic';` | src/artifact.ts |
+| `DeferredSpec` | interface | `interface DeferredSpec { readonly label: string; readonly path: readonly string[]; readonly kind: 'fragment' \| 'list'; readonly if?: GraphQLValue;…` | src/artifact.ts |
+| `DeferredState` | type | `type DeferredState = Readonly<Record<string, DeferredStatus>>;` | src/artifact.ts |
+| `DeferredStatus` | type | `type DeferredStatus = 'pending' \| 'ready';` | src/artifact.ts |
 | `DirectiveSpec` | interface | `interface DirectiveSpec { readonly name: string; readonly arguments: Readonly<Record<string, GraphQLValue>>; }` | src/artifact.ts |
 | `FieldSpec` | interface | `interface FieldSpec { readonly type: string; readonly modifiers: string; readonly keyRaw: string; readonly selection?: SubscriptionSelection;…` | src/artifact.ts |
 | `FragmentKey` | type | `type FragmentKey = string;` | src/artifact.ts |
@@ -236,6 +254,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `FragmentSpec` | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; readonly when?: readonly…` | src/artifact.ts |
 | `FrameKey` | interface | `interface FrameKey { readonly ' $loadingFrame'?: undefined; }` | src/artifact.ts |
 | `GraphQLValue` | type | `type GraphQLValue = \| { readonly kind: 'Variable'; readonly name: string } \| { readonly kind: 'IntValue' \| 'FloatValue'; readonly value: string } \| {…` | src/artifact.ts |
+| `Incremental` | type | `type Incremental<T> = T \| { [P in keyof T]?: P extends ' $fragments' \| '__typename' ? T[P] : never; };` | src/artifact.ts |
 | `InputObject` | interface | `interface InputObject { readonly fields: Readonly<Record<string, string>>; readonly types: Readonly<Record<string, Readonly<Record<string,…` | src/artifact.ts |
 | `ListOperation` | interface | `interface ListOperation { readonly action: 'insert' \| 'remove' \| 'delete' \| 'toggle' \| 'modify' \| 'upsert'; readonly list: string; readonly…` | src/artifact.ts |
 | `ListSpec` | interface | `interface ListSpec { readonly name: string; readonly connection: boolean; readonly type: string; readonly includeListID?: boolean; }` | src/artifact.ts |
@@ -373,7 +392,12 @@ The app plugin and the four composables, plus the runtime bindings a template ne
 | `QueryHandle` | interface | `interface QueryHandle<TData> { readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly…` | src/query.ts |
 | `UseQueryOptions` | interface | `interface UseQueryOptions { readonly policy?: CachePolicy; readonly enabled?: MaybeRefOrGetter<boolean>; readonly fetchOnMount?: boolean; readonly…` | src/query.ts |
 | `useFragment` | function | `function useFragment<A extends Artifact<'fragment'>>(reference: MaybeRefOrGetter<ArtifactKey<A> \| null \| undefined>, artifact: A)` | src/fragment.ts |
-| `FragmentHandle` | interface | `interface FragmentHandle<TData> { readonly data: ComputedRef<TData \| null>; readonly pending: ComputedRef<boolean>; }` | src/fragment.ts |
+| `FragmentHandle` | interface | `interface FragmentHandle<TData> { readonly data: ComputedRef<TData \| null>; readonly pending: ComputedRef<boolean>; readonly partial:…` | src/fragment.ts |
+| `Deferred` | const | `const Deferred = defineComponent({ name: 'FlammeDeferred', props: { result: { type: Object as PropType<DeferredSource>, required: true }, label: {…` | src/deferred.ts |
+| `useDeferred` | function | `function useDeferred(input: DeferredInput \| null \| undefined, label: string)` | src/deferred.ts |
+| `DeferredBoundary` | interface | `interface DeferredBoundary { readonly status: ComputedRef<DeferredStatus>; readonly pending: ComputedRef<boolean>; readonly ready:…` | src/deferred.ts |
+| `DeferredInput` | type | `type DeferredInput = DeferredSource \| (() => QueryResult \| DeferredSource);` | src/deferred.ts |
+| `DeferredSource` | interface | `interface DeferredSource { readonly deferred: MaybeRefOrGetter<DeferredState>; readonly hasNext: MaybeRefOrGetter<boolean>; }` | src/deferred.ts |
 | `useMutation` | function | `function useMutation<A extends Artifact<'mutation'>>(artifact: A)` | src/mutation.ts |
 | `DeepPartial` | type | `type DeepPartial<T> = T extends readonly (infer U)[] ? readonly DeepPartial<U>[] : T extends object ? { readonly [K in keyof T]?: DeepPartial<T[K]> }…` | src/mutation.ts |
 | `MutateOptions` | interface | `interface MutateOptions<TData, TInput> { readonly variables: TInput; readonly optimistic?: DeepPartial<TData>; readonly throwOnError?: boolean; }` | src/mutation.ts |
@@ -383,7 +407,7 @@ The app plugin and the four composables, plus the runtime bindings a template ne
 
 Re-exported from `@flamme/runtime`, documented in that section:
 
-`Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`, `Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `CachePolicy`, `Client`, `DataSource`, `FragmentRef`, `FragmentReference`, `GraphQLResponseError`, `LoadedBranchOf`, `LoadingType`, `PageInfo`, `QueryResult`, `SerializedCache`, `Variables`.
+`Pending`, `PendingValue`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`, `Artifact`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `CachePolicy`, `Client`, `DataSource`, `DeferredState`, `DeferredStatus`, `FragmentRef`, `FragmentReference`, `GraphQLResponseError`, `LoadedBranchOf`, `LoadingType`, `PageInfo`, `QueryResult`, `SerializedCache`, `Variables`.
 
 ## `@flamme/vite`
 

@@ -3,12 +3,10 @@
  *
  * The docs teach one idea three ways (the `.gql` document, the TypeScript module that imports it,
  * and the inline document in a component), and a reader wants the one that matches how their
- * project is laid out. This plugin groups a run of sibling fences and renders a segmented control
- * over them.
+ * project is laid out. This plugin groups a run of adjacent fences and renders a segmented control
+ * before them.
  *
- * Authoring, both forms:
- *
- *     ::: example Where the document lives
+ * Authoring is three fences in a row, each tagged with the style it shows:
  *
  *     ```graphql {style=gql}
  *     query Species { name }
@@ -22,10 +20,11 @@
  *     const Species = graphql(`query Species { name }`);
  *     ```
  *
- *     :::
- *
- * Consecutive fences tagged with `{style=...}` and nothing else are grouped the same way, so an
- * example can be three fenced blocks in a row with no container at all.
+ * A group is a maximal run of consecutive fenced blocks that each carry a `{style=...}` tag. There
+ * is no container and nothing to keep in step: the run ends at the first token that is not a
+ * tagged fence (prose, a heading, an untagged fence, the end of the page), and a repeated style
+ * inside one run starts a new group rather than producing two tabs with the same name. A run
+ * holding a single tag is a group of one; a tag on one fence is a group, not an error.
  *
  * The shape that reaches a reader:
  *
@@ -46,8 +45,6 @@
  * The labels come from a fixed table, so three authors do not invent three names for the same
  * three styles. An unknown `style=` is a build failure.
  */
-
-import { container } from './tokenizer.mjs';
 
 /** The style names a fence may be tagged with, in the order the control shows them. */
 export const STYLE_LABELS = {
@@ -132,8 +129,8 @@ let lastGroups = 0;
 
 const isStyleTaggedFence = (token) =>
   token.type === 'fence' &&
-  // A fence a container already claimed keeps its group: a `::: example` block is one idea, and a
-  // second pass over the flattened stream would wrap it a second time.
+  // A fence already claimed by an earlier pass keeps its group, so a second render cannot wrap
+  // the same run twice.
   !switchGroups.has(token) &&
   styleOf(token) !== null;
 
@@ -142,8 +139,9 @@ const isStyleTaggedFence = (token) =>
  *
  * A run ends at the first token that is not a style-tagged fence: prose, a heading, an untagged
  * fence, the end of the block. That rule is what makes "three fences in a row" unambiguous
- * without an author declaring group boundaries. A repeated style inside one run starts a new
- * group instead of producing two tabs with the same name.
+ * without an author declaring group boundaries, and because markdown-it emits nothing between two
+ * adjacent fenced blocks, adjacency in the source is adjacency in the token stream. A repeated
+ * style inside one run starts a new group instead of producing two tabs with the same name.
  */
 function findRuns(tokens) {
   const runs = [];
@@ -166,6 +164,21 @@ function findRuns(tokens) {
   return runs;
 }
 
+/**
+ * What the control is called: the nearest heading above the group, so the tablist announces the
+ * example a reader is on rather than a generic "Styles". A group with no heading above it (or a
+ * heading with no text) falls back to the neutral name.
+ */
+function labelFor(tokens, start) {
+  for (let position = start - 1; position >= 0; position -= 1) {
+    if (tokens[position].type !== 'heading_open') continue;
+    const inline = tokens[position + 1];
+    const text = (inline?.type === 'inline' ? inline.content : '').replace(/[`*]/g, '').trim();
+    if (text !== '') return text;
+  }
+  return 'Styles';
+}
+
 /** Records one run as a group and stamps each of its fences with the group it belongs to. */
 function groupRun(tokens, run, group, label) {
   run.styles.forEach((style, index) => {
@@ -185,83 +198,25 @@ function groupRun(tokens, run, group, label) {
 export function switchPlugin(md, options = {}) {
   const report = options.report ?? (() => {});
   md.core.ruler.push('flamme_switch', (state) => {
-    state.env.__flammeSwitch = 0;
     let group = 0;
-    const nextGroup = () => {
+    for (const run of findRuns(state.tokens)) {
       group += 1;
-      return `flamme-switch-${group}`;
-    };
-    const claim = (tokens, label) => {
-      for (const run of findRuns(tokens).reverse()) {
-        const id = nextGroup();
-        groupRun(tokens, run, id, label);
-        report({ group: id, label, styles: run.styles });
-      }
-    };
-
-    // A `::: example` container becomes its body, so its fences are grouped by the same code path
-    // as fences at the top level. markdown-it puts a container's body in the same stream as its
-    // own open and close tokens, not in `token.children`.
-    const flat = [];
-    for (let position = 0; position < state.tokens.length; position += 1) {
-      const token = state.tokens[position];
-      const opening = token.type === 'container_example_open' || token.type === 'container_styles_open';
-      if (opening) {
-        const close = state.tokens.findIndex(
-          (candidate, index) =>
-            index > position &&
-            (candidate.type === 'container_example_close' ||
-              candidate.type === 'container_styles_close'),
-        );
-        const body = state.tokens.slice(position + 1, close === -1 ? undefined : close);
-        const content = token.info.trim().split(/\s+/).slice(1).join(' ').trim();
-        const label = content === '' ? 'Styles' : content;
-        if (!body.some((child) => child.type === 'fence')) {
-          throw new Error(
-            `::: example "${label}" has no fenced variants; give it fences tagged {style=gql|ts|inline}`,
-          );
-        }
-        // A container holding one untagged fence is the shorthand form: `::: example ts` says the
-        // single block it holds is the TypeScript variant.
-        if (body.length === 1 && body[0].type === 'fence' && styleOf(body[0]) === null) {
-          body[0].info = `${body[0].info} {style=ts}`.trim();
-        }
-        claim(body, label);
-        flat.push(...body);
-        position = close === -1 ? state.tokens.length : close;
-        continue;
-      }
-      if (token.type === 'container_example_close' || token.type === 'container_styles_close') {
-        continue;
-      }
-      flat.push(token);
+      const id = `flamme-switch-${group}`;
+      const label = labelFor(state.tokens, run.start);
+      groupRun(state.tokens, run, id, label);
+      report({ group: id, label, styles: run.styles });
     }
-    if (state.env.__flammeInfo === undefined) state.env.__flammeInfo = [];
-    state.env.__flammeInfo.push(...flat.filter((t) => t.type === 'fence').map((t) => t.info));
-    claim(flat, 'Styles');
-    // In place: markdown-it's renderer is handed the array `state.tokens` held when parsing began,
-    // so replacing the property would leave the renderer looking at the tokens before this rule.
-    state.tokens.splice(0, state.tokens.length, ...flat);
+    // A tag that names no style is a typo, not a new variant: `{style=inlien}` would otherwise
+    // become a fourth tab whose label is the misspelling.
+    if (unknownStyles.size > 0) {
+      throw new Error(
+        `unknown style tag ${[...unknownStyles].map((style) => JSON.stringify(style)).join(', ')}; known styles: ${Object.keys(STYLE_LABELS).join(', ')}`,
+      );
+    }
     lastGroups = group;
     state.env.__flammeSwitch = group;
     if (process.env.FLAMME_DEBUG === '1' && group > 0) {
       console.error('SWITCHGROUPS', group, 'tokens now', state.tokens.length);
     }
   });
-}
-
-/**
- * The container the short form uses, registered as `::: example`.
- *
- * It never renders itself: `switchPlugin` claims it and replaces it with the control and the
- * panels. Registering it only gives markdown-it a token to hand over, and keeps VitePress's
- * default container renderer from wrapping the variants in a callout.
- */
-export function exampleContainerPlugin(md) {
-  const claim = {
-    validate: (params) => /^(example|styles)\b/.test(params.trim()),
-    render: () => '',
-  };
-  container(md, 'example', claim);
-  container(md, 'styles', claim);
 }

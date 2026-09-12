@@ -20,8 +20,10 @@ const route = useRoute();
 onMounted(applyStoredStyle);
 
 // VitePress replaces the page content in place on a client-side navigation, so the panels a
-// reader lands on after following a link are new elements: re-apply the stored choice.
-watch(() => route.path, applyStoredStyle);
+// reader lands on after following a link are new elements: re-apply the stored choice. `post`
+// flush is what makes that ordering explicit: the watcher runs after the new page has been
+// rendered, so the switch it is looking for is in the document.
+watch(() => route.path, applyStoredStyle, { flush: 'post' });
 </script>
 
 <template>

@@ -9,9 +9,12 @@
  *
  * `FlammmeSwitch` is the one piece of behaviour that is not the default theme: the per-page
  * syntax switch. Its markup is emitted by `plugins/switch.mjs` during the build, and the
- * component only re-applies the stored reading style; the listeners live in `client.ts`.
+ * component only re-applies the stored reading style; the listeners live in `client.ts`. It is
+ * mounted through the layout's `layout-bottom` slot, which is what makes it run once per page
+ * after the built markup exists and again after every client-side navigation.
  */
 
+import { h } from 'vue';
 import DefaultTheme from 'vitepress/theme';
 import FlammeSwitch from './FlammeSwitch.vue';
 import { enhanceSite } from './client';
@@ -21,6 +24,12 @@ import './switch.css';
 
 export default {
   extends: DefaultTheme,
+  Layout() {
+    return h(DefaultTheme.Layout, null, {
+      // Rendered after the page content on every layout, including the home page.
+      'layout-bottom': () => h(FlammeSwitch),
+    });
+  },
   enhanceApp({ app }) {
     app.component('FlammeSwitch', FlammeSwitch);
     // Copy buttons and the syntax switch live in the built HTML and need one delegated
