@@ -29,6 +29,31 @@ const TONES = new Set(['ink', 'strong', 'soft', 'faint', 'accent', 'accent-2', '
 /** Box fills: the text tones plus the two neutral surfaces a box may sit on. */
 const BOX_TONES = new Set([...TONES, 'plain', 'sunken']);
 
+/**
+ * How much larger a label is drawn than the figure's original 12.5-unit scale.
+ *
+ * A figure is authored against a ~1000-unit canvas and displayed at the width of the content
+ * column, which is 656px at a 1280px viewport: every label reaches the reader at about 0.64 of the
+ * size it was drawn at, so an unscaled 12.5-unit label renders at 8px and a 10.5-unit header at
+ * under 7px. A quarter larger is the most the drawings take without labels colliding inside their
+ * boxes, so the bump is paired with the labels that had to be shortened in the figures themselves
+ * (`TEXT_SCALE` is not a free parameter: raise it and `renderFigure` will report the canvas
+ * overflows, but box collisions are a drawing problem the check cannot see). `style.css` no longer holds the figure at a legible minimum width (that was what put
+ * a horizontal scrollbar inside the figure frame), so the size is paid for in the drawing instead:
+ * labels are drawn larger and the line heights grow with them, which keeps a diagram readable at
+ * the width the page actually gives it. `renderFigure` still fails the build when a label drawn at
+ * this size runs past the canvas, so the bump cannot silently clip a caption.
+ */
+const TEXT_SCALE = 1.25;
+
+/** The size, in viewBox units, that an authored font size is drawn at. */
+const drawnSize = (size) => Math.round((size ?? 12.5) * TEXT_SCALE * 10) / 10;
+
+/** The distance between two baselines of a run, scaled the same way as the text. */
+const drawnLineHeight = (lineHeight, size) =>
+  lineHeight === undefined ? Math.round(size * 1.45) : Math.round(lineHeight * TEXT_SCALE);
+
+
 /** Human labels for the build's error message when a `::: diagram` names an unknown figure. */
 export const FIGURE_NAMES = [
   'compile-pipeline',
@@ -85,7 +110,8 @@ function createFigure({ id, title, desc, width, height }) {
       `class="${cls.join(' ')}"`,
       'xml:space="preserve"',
     ];
-    if (options.size !== undefined) attrs.push(`font-size="${options.size}"`);
+    const size = drawnSize(options.size);
+    if (options.size !== undefined) attrs.push(`font-size="${size}"`);
     if (options.weight !== undefined) attrs.push(`font-weight="${options.weight}"`);
     if (options.anchor !== undefined && options.anchor !== 'start') {
       attrs.push(`text-anchor="${options.anchor}"`);
@@ -99,7 +125,7 @@ function createFigure({ id, title, desc, width, height }) {
       x,
       y,
       value: String(value),
-      size: options.size ?? 12.5,
+      size,
       mono: options.mono === true,
       anchor: options.anchor ?? 'start',
       rotate: options.rotate,
@@ -111,10 +137,13 @@ function createFigure({ id, title, desc, width, height }) {
    * A run of lines from a top baseline, one `<text>` per line. A line is a string, a
    * `[string, tone]` pair, or an object `{ text, tone, mono, size, weight }`, so a listing can
    * colour one line (a masked field, a ` $fragments` reference) without a second call.
+   *
+   * The authored sizes travel down to `text`, which is the one place that scales them; the metrics
+   * here are the drawn ones, so the baselines are spaced for the size the label is drawn at.
    */
   const lines = (x, y, entries, options = {}) => {
-    const size = options.size ?? 12.5;
-    const lineHeight = options.lineHeight ?? Math.round(size * 1.45);
+    const size = drawnSize(options.size);
+    const lineHeight = drawnLineHeight(options.lineHeight, size);
     let cursor = y;
     for (const entry of entries) {
       const line =
@@ -128,7 +157,9 @@ function createFigure({ id, title, desc, width, height }) {
       text(x, cursor, line.text, {
         ...options,
         ...line,
-        size: line.size ?? size,
+        // The authored size, scaled once inside `text`; `options.size` is what a line without its
+        // own size inherits.
+        size: line.size ?? options.size,
       });
       cursor += lineHeight;
     }
@@ -137,18 +168,19 @@ function createFigure({ id, title, desc, width, height }) {
 
   /** The drawing height of a run of lines, for centring it in a box. */
   const runHeight = (entries, options = {}) => {
-    const size = options.size ?? 12.5;
-    const lineHeight = options.lineHeight ?? Math.round(size * 1.45);
+    const size = drawnSize(options.size);
+    const lineHeight = drawnLineHeight(options.lineHeight, size);
     return (entries.length - 1) * lineHeight + size;
   };
 
   /** A run of lines centred inside a box. Returns the last baseline. */
   const textInBox = (box, entries, options = {}) => {
     const size = options.size ?? 12.5;
-    const lineHeight = options.lineHeight ?? Math.round(size * 1.45);
+    const drawn = drawnSize(size);
+    const lineHeight = drawnLineHeight(options.lineHeight, drawn);
     const anchor = options.anchor ?? 'start';
     const x = anchor === 'middle' ? box.x + box.w / 2 : anchor === 'end' ? box.x + box.w - 16 : box.x + 16;
-    const top = box.y + (box.h - runHeight(entries, { size, lineHeight })) / 2 + size * 0.82;
+    const top = box.y + (box.h - runHeight(entries, { size, lineHeight })) / 2 + drawn * 0.82;
     return lines(x, top, entries, { ...options, size, lineHeight, anchor });
   };
 
@@ -291,7 +323,7 @@ function compilePipeline() {
     tone: 'ink',
   });
 
-  f.text(258, 26, 'COMPILER (NODE) · BUILD TIME', { header: true, size: 10.5, tone: 'soft' });
+  f.text(258, 26, 'COMPILER · BUILD TIME', { header: true, size: 10.5, tone: 'soft' });
   const stages = [
     ['extract', '→ Document'],
     ['validate', '→ diagnostics'],
@@ -348,7 +380,7 @@ function compilePipeline() {
   f.text(
     30,
     382,
-    'You write the left column. The compiler writes the middle. The app imports the middle through the $flamme alias and never imports the left.',
+    'You write the left column; the compiler writes the middle; the app imports the middle.',
     { size: 11.5, tone: 'soft' },
   );
 
@@ -475,7 +507,7 @@ function fragmentMasking() {
   f.text(
     30,
     512,
-    'Masking is a read-time projection: the record for Species:1 still holds sprites.front because Info selected it.',
+    'Masking is a read-time projection: the record still holds sprites.front because Info selected it.',
     { size: 11.5, tone: 'soft' },
   );
   f.text(30, 532, "The parent's read just does not project it, which is why reading .sprites is undefined.", {
@@ -529,14 +561,14 @@ function nestedFragments() {
   f.arrow(preview.cx, preview.bottom, sprite.cx, sprite.y, { tone: 'accent-2' });
   f.text(preview.cx + 14, 334, 'hands the same object down', { size: 11, tone: 'soft' });
 
-  const key = f.box({ x: 540, y: 196, w: 400, h: 252, tone: 'accent-2' });
-  f.text(556, 220, " $fragments ON SPECIESPREVIEW'S DATA", {
+  const key = f.box({ x: 530, y: 196, w: 410, h: 252, tone: 'accent-2' });
+  f.text(546, 220, " $fragments ON SPECIESPREVIEW'S DATA", {
     header: true,
     size: 10.5,
     tone: 'accent-2',
   });
   f.lines(
-    556,
+    546,
     250,
     [
       '{',
@@ -548,7 +580,7 @@ function nestedFragments() {
     ],
     { mono: true, size: 11.5, lineHeight: 18, tone: 'ink' },
   );
-  f.lines(556, 386, ['One masked object satisfies both keys, so the', 'middle component never resolves the leaf.'], {
+  f.lines(546, 386, ['One masked object satisfies both keys, so the', 'middle component never resolves the leaf.'], {
     size: 11.5,
     lineHeight: 18,
     tone: 'soft',
@@ -581,7 +613,7 @@ function runtimeFlow() {
     ['SpeciesPanel.vue', 'setup() → render', false],
     ['useQuery(Info, vars)', 'read + subscribe', true],
     ['DocumentStore', 'subscribe(key, selection)', true],
-    ['Cache', 'read(selection, parent)', true],
+    ['Cache', 'read(selection)', true],
   ].map(([name, sub, mono], index) => {
     const box = f.box({ x: 30 + index * 256, y: 56, w: 196, h: 88, tone: 'plain' });
     f.textInBox(box, [[name, { size: 12.5, tone: 'strong', weight: 650, mono }], [sub, { size: 11, tone: 'soft', mono: true }]], {
@@ -731,8 +763,8 @@ function routeLoading() {
   f.text(router + 48, 164, 'resolve the route', { size: 11, tone: 'soft' });
   message(206, router, loader, 'the navigation guard runs the loader', { tone: 'accent' });
 
-  self(246, 'variables = coerce(params) → { id: 2 }');
-  self(288, "subscribe to the document's cache read");
+  self(246, 'coerce(params) → { id: 2 }');
+  self(288, "subscribe to the cache read");
 
   message(346, loader, cache, 'client.query(Info, { id: 2 })', { tone: 'accent', mono: true });
   f.text((loader + cache) / 2, 366, '1 request (POST)', {
@@ -764,7 +796,7 @@ function routeLoading() {
   f.text(
     30,
     668,
-    'A second navigation to /1 while /2 is in flight aborts the /2 request (context.signal); back/forward re-renders from the cache with 0 requests.',
+    'A second navigation aborts the first request (context.signal); back/forward re-render from the cache.',
     { size: 11.5, tone: 'soft' },
   );
   f.text(30, 688, 'Fragment children issue nothing: their data is already in the cache.', {

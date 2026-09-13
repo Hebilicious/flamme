@@ -14,7 +14,8 @@ layout: home
     </p>
     <div class="hero-actions">
       <a class="button button-primary" href="/getting-started">Get started</a>
-      <a class="button" href="/fragments">Why fragments first</a>
+      <a class="button" href="/architecture">How it works</a>
+      <a class="button" href="/concepts">Core concepts</a>
     </div>
     <ul class="hero-facts">
       <li>Documents compile at build time: no document parsing in the browser.</li>
@@ -195,6 +196,8 @@ const { data, errors, fetching } = useQuery(Info, { id: 1 });
 </template>
 ```
 
+The three surfaces are compared in [Core concepts](/concepts#the-three-surfaces).
+
   </div>
   <div class="step">
     <p class="step-num">3</p>
@@ -267,15 +270,42 @@ client.
   </a>
 </div>
 
+## How it fits together
+
+[Architecture](/architecture) is the birds-eye view: the five problems the design answers, the
+compile leg (document, compiler, artifact), the runtime leg (artifact, client, normalized cache,
+composable, component) and the routing side (pages, routes, layouts, loaders), with a diagram for
+each. [Core concepts](/concepts) is the vocabulary, including the answer to the question this site
+used to leave open: a **page query** is a page's own document, generated into its route's loader and
+read with `usePageQuery()` and no argument, while a **route query** is attached to a route by hand
+through `createRouteLoaders` and `meta.loaders` and read with `useRouteQuery(loader)`.
+
+## Not finished yet
+
+- `@defer` and `@stream` are implemented client-side, with "server waits, client defers" SSR: the
+  request resolves after the last patch, so a route loader renders complete data and the deferral is
+  invisible during a navigation. There is no server-side streaming of HTML patches.
+- A `<gql>` block compiles and runs, but typed access needs `import { Name } from '$flamme'`;
+  without it the compiler warns `FLM1018` and the component has no typed handle for its own document.
+- Persisted queries ship on both client and compiler sides, with an external server contract:
+  nothing here registers ids with a GraphQL server or serves the manifest.
+- Every package is `"private": true` at `0.0.0` on this branch, so the install commands need
+  `link:`/`file:` dependencies until they are published.
+
+[Limitations](/limitations) is the itemised version.
+
 ## Where to go next
 
 | If you want to | Read |
 | --- | --- |
+| See the whole machine on one page | [Architecture](/architecture) |
+| Learn the vocabulary, including page query against route query | [Core concepts](/concepts) |
 | Install it and see the generated tree | [Getting started](/getting-started) |
 | Understand why fragments come first | [Fragments](/fragments) |
 | Build the worked example end to end | [Pokedex tutorial](/tutorial-pokedex) |
 | Learn the routing convention | [Routing and route loaders](/routing) |
 | Know what the cache does with a write | [Cache](/cache) |
+| Ship ids instead of documents, and gate them in CI | [Persisted queries](/persisted-queries) |
 | Drive this from a script or an agent | [For agents and CI](/agents-and-ci) |
 | Look up one export | [API reference](/api-reference) |
 | Know what does not work yet | [Limitations](/limitations) |

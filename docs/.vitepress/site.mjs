@@ -27,6 +27,23 @@ export const SITE = {
 };
 
 /**
+ * The top navigation, which is deliberately NOT a second copy of the sidebar.
+ *
+ * The sidebar is the navigation spine: every documentation page is one of its entries, in reading
+ * order. Repeating three of those pages in the header was two navigation systems for one job, and
+ * a reader could not tell which one was authoritative. What is left is the two things the sidebar
+ * cannot offer, both outside the site: the released version (which opens the repository's
+ * releases) and the repository itself. The local search button sits beside them, not in the
+ * sidebar, so search is reachable from the header on every page.
+ *
+ * `checks.mjs` asserts that no entry here shares a label with, or links to, a sidebar page.
+ */
+export const NAV = [
+  { text: 'Releases', link: `${SITE.repo}/releases` },
+  { text: 'GitHub', link: SITE.repo },
+];
+
+/**
  * Every page of the site, in previous/next reading order.
  *
  * `file` is relative to `docs/`. `group` is the sidebar heading the page sits under and `order`
@@ -36,18 +53,21 @@ export const SITE = {
 export const PAGES = [
   { file: 'index.md', nav: 'Overview', group: 'Start here', order: 1, hero: true },
   { file: 'getting-started.md', nav: 'Getting started', group: 'Start here', order: 2 },
-  { file: 'fragments.md', nav: 'Fragments', group: 'Core concepts', order: 1 },
-  { file: 'cache.md', nav: 'Cache', group: 'Core concepts', order: 2 },
-  { file: 'directives.md', nav: 'Directives', group: 'Core concepts', order: 3 },
+  { file: 'architecture.md', nav: 'Architecture', group: 'Start here', order: 3 },
+  { file: 'concepts.md', nav: 'Core concepts', group: 'Core concepts', order: 1 },
+  { file: 'fragments.md', nav: 'Fragments', group: 'Core concepts', order: 2 },
+  { file: 'cache.md', nav: 'Cache', group: 'Core concepts', order: 3 },
+  { file: 'directives.md', nav: 'Directives', group: 'Core concepts', order: 4 },
   { file: 'tutorial-pokedex.md', nav: 'Pokedex tutorial', group: 'Guides', order: 1 },
   { file: 'routing.md', nav: 'Routing and route loaders', group: 'Guides', order: 2 },
   { file: 'router.md', nav: 'Router integration (explicit API)', group: 'Guides', order: 3 },
   { file: 'ssr.md', nav: 'Server rendering', group: 'Guides', order: 4 },
   { file: 'errors.md', nav: 'Errors', group: 'Operating', order: 1 },
   { file: 'agents-and-ci.md', nav: 'For agents and CI', group: 'Operating', order: 2 },
-  { file: 'api-reference.md', nav: 'API reference', group: 'Operating', order: 3 },
-  { file: 'limitations.md', nav: 'Limitations', group: 'Operating', order: 4 },
-  { file: 'switch-demo.md', nav: 'Syntax switch', group: 'Operating', order: 5 },
+  { file: 'persisted-queries.md', nav: 'Persisted queries', group: 'Operating', order: 3 },
+  { file: 'api-reference.md', nav: 'API reference', group: 'Operating', order: 4 },
+  { file: 'limitations.md', nav: 'Limitations', group: 'Operating', order: 5 },
+  { file: 'switch-demo.md', nav: 'Syntax switch', group: 'Operating', order: 6 },
 ];
 
 /** Pages in `docs/` that are deliberately not part of the site. */

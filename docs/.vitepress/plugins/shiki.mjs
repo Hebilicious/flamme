@@ -25,7 +25,7 @@ import { join } from 'node:path';
 
 import { createHighlighter } from 'shiki';
 
-import { SWITCH_CLOSE, controlHTML, panelHTML, switchGroups } from './switch.mjs';
+import { SWITCH_CLOSE, groupOpenHTML, panelHTML, switchGroups } from './switch.mjs';
 
 /** Only the languages the documentation actually uses. */
 export const LANGS = ['ts', 'tsx', 'vue', 'graphql', 'bash', 'json', 'html'];
@@ -160,9 +160,8 @@ export async function highlightCode(highlighter, code, lang) {
  * than in the index: the index is keyed by the code alone, and the frame is rebuilt per fence.
  */
 /** One `.code-block`, which is what a reader sees wherever a fence appears. */
-export function blockHTML(code, info, membership) {
+export function blockHTML(code, info, mark = '') {
   const { label, caption } = resolveLang(info, unknownLanguages);
-  const mark = membership === undefined ? '' : `${membership.group}:${membership.index}`;
   const badge = label === '' ? '' : `<span class="code-lang">${escapeHtml(label)}</span>`;
   const captionHtml =
     caption === '' ? '' : `<span class="code-caption">${escapeHtml(caption)}</span>`;
@@ -193,16 +192,24 @@ export function fenceRendererPlugin(md) {
     const token = tokens[idx];
     const info = token.info ?? '';
     const membership = switchGroups.get(token);
-    const marker = '';
     if (membership === undefined) return blockHTML(token.content, info);
-    if (membership.index !== 0) return '';
-    const { group, label, styles } = membership;
-    const panels = styles
-      .map((style, index) =>
-        panelHTML(group, style, index, blockHTML(tokens[idx + index].content, tokens[idx + index].info, membership)),
+    // A group is emitted whole at its first fence; every other fence of the run renders nothing,
+    // because the markup for its panel is already in the page.
+    if (!membership.isFirst) return '';
+    const { group, label, panels } = membership;
+    const rendered = panels
+      .map((panel, index) =>
+        panelHTML(
+          group,
+          panel.style,
+          index,
+          panel.tokens.map((member) =>
+            blockHTML(member.content, member.info ?? '', `${group}:${panel.style}`),
+          ),
+        ),
       )
       .join('');
-    return `${controlHTML(group, label, styles)}${panels}${SWITCH_CLOSE}`;
+    return `${groupOpenHTML(group, label)}${rendered}${SWITCH_CLOSE}`;
   };
 }
 

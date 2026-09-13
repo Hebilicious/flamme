@@ -106,7 +106,75 @@ async function start(): Promise<void> {
 void start();
 ```
 
-```vue:src/pages/[[id]].vue — no loader import, no client, no variables getter
+### The page's document, three ways
+
+`src/pages/[[id]].vue` reads its own query with `usePageQuery()`, which takes no argument: the
+compiler generated the loader from the document the page declares. That document can live in a
+`.gql` file beside the page, in a `graphql()` tag in the page's own script, or in a `<gql>` block in
+it, and the page component changes only in where the document comes from.
+
+A page's document has to be declared *in the page's own file* (or in its `+page.gql`): that is what
+makes the generated route the one that owns the loader. The `graphql()` variant below is therefore
+written in the page's `<script setup>`, which is that module, rather than in a separate `.ts` the
+page imports.
+
+```graphql:src/pages/[[id]]/+page.gql {style=gql}
+query Info($id: Int! = 1) @loading {
+  species(id: $id) {
+    id
+    pokedexNumber
+    name
+    favorite
+    ...SpriteInfo
+  }
+}
+```
+
+```vue:src/pages/[[id]].vue {style=gql}
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+
+// No document import: `+page.gql` beside this file is the page's document, and the generator
+// found it there.
+const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery();
+</script>
+```
+
+```vue:src/pages/[[id]].vue {style=ts}
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+import { graphql } from '$flamme';
+
+// The page file is the module, so the document is a `graphql()` tag in it.
+const document = graphql(`
+  query Info($id: Int! = 1) @loading {
+    species(id: $id) {
+      id
+      pokedexNumber
+      name
+      favorite
+      ...SpriteInfo
+    }
+  }
+`);
+
+const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery();
+</script>
+```
+
+```vue:src/pages/[[id]].vue {style=inline}
+<gql>
+  query Info($id: Int! = 1) @loading {
+    species(id: $id) {
+      id
+      pokedexNumber
+      name
+      favorite
+      ...SpriteInfo
+    }
+  }
+</gql>
+
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 

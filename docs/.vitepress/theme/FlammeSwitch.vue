@@ -2,13 +2,13 @@
 /**
  * The per-page syntax switch.
  *
- * The component is headless on purpose. The tabs and panels it operates on are raw HTML inside
- * the rendered page, not children Vue created, so a component that re-rendered them would either
- * duplicate the built markup or lose the no-JavaScript fallback that markup provides. What this
- * component does instead is re-apply the stored reading style after every mount and every
- * client-side navigation; `client.ts` installs the delegated click and keyboard listeners that
- * change it. The visible result is a `<div>` that is not in the page, plus two attributes moved
- * on each switch.
+ * The component is headless on purpose. The page control and the variant panels it operates on are
+ * raw HTML inside the rendered page, not children Vue created, so a component that re-rendered
+ * them would either duplicate the built markup or lose the no-JavaScript fallback that markup
+ * provides. What this component does instead is re-apply the stored reading style to the whole
+ * page after every mount and every client-side navigation; `client.ts` installs the delegated
+ * click and keyboard listeners that change it. The visible result is a `<div>` that is not in the
+ * page, plus the `hidden` attribute moved on each panel and `<html data-flamme-style>` set.
  */
 import { onMounted, watch } from 'vue';
 import { useRoute } from 'vitepress';

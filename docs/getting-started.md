@@ -116,6 +116,137 @@ to the CLI or `configFile` to the Vite plugin to override.
   falling back to defaults.
 - Every enum-like option is checked against its literal set at load time.
 
+## The whole setup
+
+Five files, in this order, are a working app: a config, a document, the page that reads it, the
+client and router entry point, and the generated tree that holds the two together. Each file below
+is labelled; the sections after this one are the reference for each of them.
+
+### 1. `flamme.config.ts`
+
+```ts:flamme.config.ts
+import { defineConfig } from '@flamme/core';
+
+export default defineConfig({
+  schemaPath: './schema.graphql',
+  include: ['src/**/*.{vue,ts,tsx,graphql,gql}'],
+});
+```
+
+The schema the compiler validates against, and the globs it discovers documents in. The routing
+convention adds `src/pages/**/+page.gql` and `src/pages/**/+layout.gql` on its own, so they do not
+need an entry here. Every option is in [section 2](#every-option).
+
+### 2. The document: `src/pages/species/+page.gql`
+
+```graphql:src/pages/species/+page.gql
+query Species($id: Int!) {
+  species(id: $id) {
+    id
+    name
+  }
+}
+```
+
+This is the query of the page beside it. A `+page.gql` in the page's directory is the default the
+convention expects; the same document can also be a `graphql()` tag in a `.ts` module or in the
+`.vue` file, or a `<gql>` block. The compiler treats all three as one document with one hash, so
+picking a surface is a layout decision, not a semantic one:
+[the three surfaces](/concepts#the-three-surfaces) compares them side by side.
+
+### 3. The page: `src/pages/species/[id].vue`
+
+```vue:src/pages/species/[id].vue
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+
+// No argument, no document, no client: the generated route loader owns this read.
+const { data, fetching, errors } = usePageQuery();
+</script>
+
+<template>
+  <p v-if="fetching && !data">Loading</p>
+  <p v-else-if="errors">{{ errors[0]?.message }}</p>
+  <p v-else-if="data">{{ data.species?.name }}</p>
+</template>
+```
+
+`usePageQuery()` takes no arguments because the route already carries the page's loader.
+`data.species.name` is typed against the document in step 2: edit the selection and the component
+that reads a removed field stops type checking.
+
+### 4. `src/main.ts`
+
+```ts:src/main.ts
+import { DataLoaderPlugin } from '@flamme/router';
+import { createFlammeRouter } from '@flamme/router/auto';
+import { createFetchTransport } from '@flamme/runtime';
+import { createFlamme } from '@flamme/vue';
+import { cacheKeys, defaultKeys } from '$flamme/runtime';
+import { createApp } from 'vue';
+import { createWebHistory } from 'vue-router';
+import App from './pages/+layout.vue';
+
+async function start(): Promise<void> {
+  const flamme = createFlamme({
+    fetch: createFetchTransport({ url: '/graphql' }),
+    keys: cacheKeys,
+    defaultKeys,
+  });
+  const { router, dataLoader } = await createFlammeRouter({
+    client: flamme.client,
+    history: createWebHistory(),
+  });
+
+  const app = createApp(App);
+  app.use(flamme.plugin); // the client, under $flamme and FLAMME_KEY
+  app.use(DataLoaderPlugin, dataLoader()); // the guards that run each route's loaders, before the router
+  app.use(router);
+  app.mount('#app');
+}
+
+void start();
+```
+
+One client, one router, one plugin install. `createFlammeRouter` reads the generated route table and
+binds every page loader to this client, so nothing here names a document, a loader or a route. The
+install order matters: the client first, then `DataLoaderPlugin`, then the router. Sections
+[7](#_7-install-the-client) and [8](#_8-routing-and-data-loading) explain each call.
+
+### 5. The generated tree
+
+`flamme generate` (or the Vite plugin, in dev and build) writes `.flamme/`:
+
+| Path | What it is for |
+| --- | --- |
+| `artifacts/<Name>.ts` | One module per document: the artifact literal and the document's `$result`, `$input`, `$unmasked` and, for a fragment, `$data` and `$key` types. |
+| `index.ts` | The barrel you import documents from, plus the typed `graphql()` overloads. |
+| `routes.ts` | The route table generated from `src/pages/**`, each record carrying its page's loader. |
+| `auto-routes.ts` | The shim `createFlammeRouter()` reads when nothing has installed the table. |
+| `runtime/index.ts` | The runtime re-exports plus the generated `cacheKeys` and `defaultKeys`. |
+| `graphql/enums.ts`, `graphql/inputs.ts` | `<Enum>$options` unions and one interface per input object type. |
+| `props.ts` | One runtime prop descriptor per fragment, for `defineProps(...)`. |
+| `ambient.d.ts` | `declare module '*/<Name>.gql'` per non-fragment document, so a `.gql` import is typed. |
+| `schema.graphql` | Your SDL plus the compiler's directive and enum definitions. |
+| `manifest.json` | The machine-readable index of every document, list and paginated field. |
+| `tsconfig.json` | The generated project whose `paths` make `$flamme` resolve for `vue-tsc`. |
+
+Section [5](#_5-the-generated-tree) has the full contents of each file. Nothing in `.flamme/` is
+committed: it is derived output, regenerated in CI with `flamme check` and in the build by the Vite
+plugin.
+
+### What just happened
+
+The first navigation to `/species/1` runs the generated loader before the page mounts. It resolves
+`{ id: 1 }` from the route, finds the cache empty and issues **one** request for `Species`. The
+response is written into the normalized cache as `Species:1` and as the root record, and the
+navigation commits. The page's `usePageQuery()` then renders from that cache read, so the page mount
+issues nothing. A child component that declares `fragment SpriteInfo on Species` and reads it with
+`useFragment` costs nothing either: its fields came down with the page's request, so its read is a
+cache hit and it subscribes for later writes. Navigating back to a species already visited is zero
+requests, and a mutation that writes `Species:1` updates the page and the fragment child from that
+one write.
+
 ## 3. Wire the Vite plugin
 
 ```ts:vite.config.ts
@@ -292,6 +423,9 @@ The tag is only recognised when `graphql` resolves to an import from `$flamme`. 
 bound to anything else is ignored with a warning (`FLM1011`). A `<gql>` block also works, but typed access
 requires importing the document name explicitly, otherwise you get `FLM1018` (warning). See
 [limitations.md](/limitations).
+
+The three surfaces are compared side by side, with what the compiler does with each and when to
+choose it, in [Core concepts](/concepts#the-three-surfaces).
 
 ## 7. Install the client
 

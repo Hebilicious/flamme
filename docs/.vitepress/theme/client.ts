@@ -2,10 +2,10 @@
  * The browser behaviour the built pages need, and nothing more.
  *
  * Everything here is progressive enhancement over HTML the build already produced: the code
- * blocks carry their highlighted tokens, every copy button is in the markup, the syntax switch
- * has its first variant visible, and the theme is applied by VitePress's appearance switch. This
- * module wires the two things that come from markdown-rendered HTML rather than a component: the
- * copy buttons and the syntax switch's tab strip.
+ * blocks carry their highlighted tokens, every copy button is in the markup, every group's first
+ * variant is visible, and the theme is applied by VitePress's appearance switch. This module wires
+ * the two things that come from markdown-rendered HTML rather than a component: the copy buttons
+ * and the page's syntax control.
  *
  * Both are delegated from `document` and installed once per page load. A per-element binding
  * would have to be redone on every client-side navigation and would leak the previous page's

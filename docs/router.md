@@ -129,6 +129,60 @@ reports the same GraphQL errors), and `loaderError` exposes the `QueryLoaderErro
 A hand-written route table, the way an app with routes outside `src/pages/` would build one. The
 file names here are illustrative: nothing about this layer depends on the pages convention.
 
+### The query, three ways
+
+A loader takes the compiled artifact, not the document text, so the document can be written any of
+the three ways. The compiler exports the artifact from `$flamme` under the document's own name
+whichever surface declared it, which is why the loader below imports `Info` without knowing where
+`Info` was written.
+
+```graphql:src/documents/Info.gql {style=gql}
+query Info($id: Int!) {
+  species(id: $id) {
+    id
+    name
+    sprites {
+      front
+    }
+  }
+}
+```
+
+```ts:src/documents/info.ts {style=ts}
+import { graphql } from '$flamme';
+
+export const Info = graphql(`
+  query Info($id: Int!) {
+    species(id: $id) {
+      id
+      name
+      sprites {
+        front
+      }
+    }
+  }
+`);
+```
+
+```vue:src/pages/SpeciesPage.vue {style=inline}
+<script setup lang="ts">
+import { graphql } from '$flamme';
+
+// Declared where it is used; `$flamme` still exports the artifact as `Info`.
+const Info = graphql(`
+  query Info($id: Int!) {
+    species(id: $id) {
+      id
+      name
+      sprites {
+        front
+      }
+    }
+  }
+`);
+</script>
+```
+
 ```ts:src/loaders.ts
 import { createRouteLoaders, routeLoadersKey, useRouteLoaders } from '@flamme/router';
 import type { RouteLoaders, RouteQueryLoader } from '@flamme/router';

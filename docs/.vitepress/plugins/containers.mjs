@@ -117,13 +117,19 @@ export function containersPlugin(md) {
     render: (tokens, idx) => {
       const token = tokens[idx];
       if (token.nesting === 1) {
+        // The opening call emits the drawing and then opens a hidden wrapper. The body
+        // (the figure name) is rendered by markdown-it *between* this call and the closing
+        // one, and without the wrapper it lands in the page as a stray paragraph. The
+        // closing call below shuts the wrapper, so the name stays in the HTML for the
+        // build-time checks to find and never reaches the reader.
         return `<figure class="diagram" id="figure-${token.meta?.flammeFigure ?? 0}">
   <div class="diagram-head">${ICONS.diagram}<span>${token.meta?.flammeCaption ?? ''}</span></div>
   <div class="diagram-body">${token.meta?.flammeDrawing ?? ''}</div>
 </figure>
+<div class="diagram-source" hidden>
 `;
       }
-      return '';
+      return '</div>\n';
     },
   };
   container(md, 'diagram', diagramOptions);
