@@ -321,12 +321,23 @@ samp {
   white-space: pre;
 }
 
+/*
+ * A table scrolls inside its own frame, never the page.
+ *
+ * The frame is written by `plugins/tables.mjs`, which wraps every markdown table in it: a wide
+ * table (the API reference's declaration tables are the widest) then has somewhere to scroll that
+ * is not the document, and the page's own `scrollWidth` stays at the viewport width.
+ */
 .table-wrap {
   margin: 1.15rem 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior-x: contain;
 }
 
 .vp-doc table {
@@ -467,11 +478,29 @@ samp {
   font-size: 1em;
 }
 
+/*
+ * The figures scale to the column instead of scrolling inside it.
+ *
+ * The drawing is authored against a viewBox ~1000 units wide with explicit coordinates, and the
+ * content column is about 656px on a 1280px viewport, so the whole figure scales to about 0.64.
+ * `width: 100%` plus `height: auto` keeps the viewBox's aspect ratio (the SVG's own
+ * `preserveAspectRatio="xMidYMid meet"` does the rest), and there is deliberately no `min-width`:
+ * holding the drawing at a legible pixel width was what put a horizontal scrollbar inside
+ * `.diagram-body`. The size that was given up is paid for in the drawing itself: `figures.mjs`
+ * draws every label 1.4x larger and grows the line heights with them.
+ */
 .figure-svg {
   display: block;
   width: 100%;
-  min-width: 880px;
+  max-width: 100%;
   height: auto;
+}
+
+/* Strokes are in viewBox units, so a scaled-down figure would draw hairlines. `vector-effect`
+   keeps the frame and connector widths at their authored pixels at every size. */
+.figure-svg .fig-box,
+.figure-svg .fig-link {
+  vector-effect: non-scaling-stroke;
 }
 
 .figure-svg .fig-t {

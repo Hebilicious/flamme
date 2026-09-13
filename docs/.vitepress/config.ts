@@ -22,11 +22,24 @@ import { resolve } from 'node:path';
 
 import { defineConfig } from 'vitepress';
 
-import { PAGES, SITE, SRC_EXCLUDE, docsDir, pageDescription, pageTitle } from './site.mjs';
+import { NAV, PAGES, SITE, SRC_EXCLUDE, docsDir, pageDescription, pageTitle } from './site.mjs';
 import { containersPlugin, figureNumberPlugin } from './plugins/containers.mjs';
 import { escapeBlocksPlugin, landingPageHtmlPlugin } from './plugins/escape.mjs';
 import { fenceRendererPlugin, prepareCodeCache } from './plugins/shiki.mjs';
 import { switchPlugin } from './plugins/switch.mjs';
+import { tableWrapPlugin } from './plugins/tables.mjs';
+
+/**
+ * The remembered reading style, mirrored onto `<html data-flamme-style>` before the first paint.
+ *
+ * The key is `theme/switch.ts`'s `STORAGE_KEY` and the attribute is the one `theme/switch.css`
+ * selects on; both are repeated here because this string is inlined into every page's head and
+ * cannot import a module. The value is checked against the three known styles, so a hand-edited
+ * `localStorage` entry cannot hide a page's examples.
+ */
+const STYLE_HEAD_SCRIPT =
+  "try{var s=localStorage.getItem('flamme-doc-style');" +
+  "if(s==='gql'||s==='ts'||s==='inline'){document.documentElement.dataset.flammeStyle=s}}catch(e){}";
 
 /** The sidebar: the same four groups, in the same order, as the hand-written site had. */
 function sidebar() {
@@ -102,6 +115,8 @@ export default defineConfig({
       // Claims every fence once `switch.mjs` has said which ones form a group, and reads the
       // already-highlighted body from the build-time index.
       fenceRendererPlugin(md);
+      // Every table gets its own scroll frame, so a wide one cannot widen the document.
+      tableWrapPlugin(md);
       // Raw HTML blocks are hoisted into the template verbatim, so their `{{` is escaped too.
       escapeBlocksPlugin(md);
       // The landing page is the one page that is raw HTML; see the plugin for why it is a
@@ -110,13 +125,12 @@ export default defineConfig({
     },
   },
   themeConfig: {
+    // The released version is a chip beside the title, so the header does not say it twice; the
+    // nav's first entry is where the releases live. See `NAV` in `site.mjs`.
     siteTitle: `${SITE.name} <span class="site-version">v${SITE.version}</span>`,
-    nav: [
-      { text: 'Getting started', link: '/getting-started' },
-      { text: 'Fragments', link: '/fragments' },
-      { text: 'API reference', link: '/api-reference' },
-    ],
-    socialLinks: [{ icon: 'github', link: SITE.repo, ariaLabel: 'Flamme on GitHub' }],
+    // The sidebar is the navigation spine. The header carries only what the sidebar cannot: the
+    // released version, the repository, and the local search button. See `NAV` in `site.mjs`.
+    nav: NAV,
     sidebar: { '/': sidebar() },
     outline: { level: [2, 3], label: 'On this page' },
     docFooter: { prev: 'Previous', next: 'Next' },
@@ -138,6 +152,13 @@ export default defineConfig({
     ['link', { rel: 'icon', href: 'data:,' }],
     ['meta', { name: 'theme-color', content: '#fbfaf8', media: '(prefers-color-scheme: light)' }],
     ['meta', { name: 'theme-color', content: '#121212', media: '(prefers-color-scheme: dark)' }],
+    // The one script in the site's own markup, and the only thing that runs before the bundle:
+    // it mirrors the remembered reading style (`flamme-doc-style`) onto
+    // `<html data-flamme-style>`, which `theme/switch.css` reads to select the variant group's
+    // panel before the first paint. Without it a reader who chose the `graphql()` spelling on one
+    // page would see the document-file variant flash on the next one. With JavaScript off nothing
+    // runs, no attribute is set, and every group keeps the first variant the build left visible.
+    ['script', {}, STYLE_HEAD_SCRIPT],
   ],
 });
 

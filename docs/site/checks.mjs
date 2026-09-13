@@ -263,52 +263,108 @@ has('masking: the parent read names the child reference', masking, 'SpriteInfo: 
 has('masking: the read is typed as a fragment key', masking, 'SpriteInfo$key');
 has('masking: runtime undefined is stated', masking, '= undefined');
 
-console.log('\n--- switch-demo.html: the syntax switch (served) ---');
-// Three adjacent fences tagged {style=gql}, {style=ts} and {style=inline} become one group: a
-// tablist of three tabs, a panel per variant, and the first variant visible in the HTML a reader
-// with JavaScript off receives.
-// The counts run over the raw HTML, not the decoded page: the page also SHOWS the emitted markup in
-// a code block of its own, where every tag is entity-escaped, and decoding first would count that
-// example as a second control.
-const swRaw = contentOf('switch-demo.html');
-const sw = decode(swRaw);
-const panelTags = [...swRaw.matchAll(/<div class="flamme-switch-panel"([^>]*)>/g)].map((m) => m[1]);
-const tabStyles = [...swRaw.matchAll(/<button class="flamme-switch-tab"[^>]*data-style="([a-z]+)"/g)].map(
-  (m) => m[1],
-);
-const panelStyles = [...swRaw.matchAll(/<div class="flamme-switch-panel"([^>]*)data-style="([a-z]+)"/g)].map(
-  (m) => m[2],
-);
-ok('one control on the page', count(swRaw, /class="flamme-switch"/g) === 1);
-ok('the control is one tablist', count(swRaw, /role="tablist"/g) === 1);
-ok('three tabs', tabStyles.length === 3, `found ${tabStyles.length}`);
-ok('three panels', panelStyles.length === 3, `found ${panelStyles.length}`);
-ok('the tabs are gql, ts, inline in author order', tabStyles.join(',') === 'gql,ts,inline', tabStyles.join(','));
-ok('the panels are gql, ts, inline in author order', panelStyles.join(',') === 'gql,ts,inline', panelStyles.join(','));
-ok('exactly one panel is visible without JavaScript', panelTags.filter((tag) => !tag.includes('hidden')).length === 1);
-ok('the visible panel is the first variant', !(panelTags[0] ?? 'x').includes('hidden'));
-ok('exactly one tab is selected', count(swRaw, /aria-selected="true"/g) === 1);
-has('the tablist is labelled by the heading above it', sw, 'aria-label="The same query, three ways"');
-for (const label of ['Document file', 'TypeScript module', 'Inline']) {
-  has(`the control shows the label ${JSON.stringify(label)}`, sw, `>${label}</button>`);
+console.log('\n--- the syntax switch (served) ---');
+// ONE control per page, at the top of the content column, and one panels-only group per run of
+// style-tagged fences. The counts run over the raw HTML, not the decoded page: the demo page also
+// SHOWS the emitted markup in a code block of its own, where every tag is entity-escaped, and
+// decoding first would count that example as a second control.
+const switchPages = ['fragments.html', 'routing.html', 'router.html', 'switch-demo.html'];
+for (const page of switchPages) {
+  const raw = contentOf(page);
+  // The element itself, not the bare attribute name: the demo page's HTML example quotes
+  // `data-flamme-stylebar` as text inside a code block.
+  const bars = count(raw, /<div class="flamme-stylebar" data-flamme-stylebar>/g);
+  const groups = [...raw.matchAll(/<div class="flamme-switch" data-flamme-switch="([^"]+)"/g)].map(
+    (match) => match[1],
+  );
+  const tabs = [...raw.matchAll(/<button class="flamme-switch-tab"[^>]*data-style="([a-z]+)"/g)].map(
+    (match) => match[1],
+  );
+  const panels = [
+    ...raw.matchAll(
+      /<div class="flamme-switch-panel" role="tabpanel" id="([^"]+)" aria-labelledby="([^"]+)" data-style="([a-z]+)"( hidden)?>/g,
+    ),
+  ].map((match) => ({ id: match[1], tab: match[2], style: match[3], hidden: match[4] !== undefined }));
+  const panelIds = new Set(panels.map((panel) => panel.id));
+
+  ok(`${page}: exactly one page-level control`, bars === 1 && count(raw, /role="tablist"/g) === 1);
+  ok(`${page}: the control is the only tab strip`, count(raw, /role="tab"/g) === 3);
+  ok(
+    `${page}: the control sits after the page heading and before the first group`,
+    raw.indexOf('<h1') !== -1 &&
+      raw.indexOf('<h1') < raw.indexOf('data-flamme-stylebar') &&
+      raw.indexOf('data-flamme-stylebar') < raw.indexOf('class="flamme-switch"'),
+  );
+  ok(`${page}: three tabs, gql/ts/inline`, tabs.join(',') === 'gql,ts,inline', tabs.join(','));
+  ok(
+    `${page}: ${groups.length} group(s), three panels each`,
+    groups.length > 0 && panels.length === groups.length * 3,
+    `${groups.length} groups, ${panels.length} panels`,
+  );
+  ok(
+    `${page}: exactly one panel per group is visible without JavaScript`,
+    panels.filter((panel) => !panel.hidden).length === groups.length,
+    `${panels.filter((panel) => !panel.hidden).length} visible for ${groups.length} groups`,
+  );
+  ok(
+    `${page}: the visible panel is each group's first`,
+    groups.every((group) => {
+      const first = panels.find((panel) => panel.id.startsWith(`${group}-`));
+      return first !== undefined && !first.hidden;
+    }),
+  );
+  ok(
+    `${page}: every panel is a style the page's tabs offer`,
+    panels.every((panel) => panel.tab === `flamme-style-tab-${panel.style}`),
+  );
+  ok(
+    `${page}: the tabs name the panels they select`,
+    [...raw.matchAll(/aria-controls="([^"]*)"/g)].every((match) =>
+      match[1]
+        .split(' ')
+        .filter((id) => id !== '')
+        .every((id) => panelIds.has(id)),
+    ),
+  );
+  for (const [style, label] of [
+    ['gql', 'Document file (+page.gql)'],
+    ['ts', 'TypeScript module (graphql() in a .ts)'],
+    ['inline', 'Inline (&lt;gql&gt; block or graphql() in the .vue)'],
+  ]) {
+    has(
+      `${page}: the ${style} tab carries the long label`,
+      raw,
+      `data-style="${style}" title="${label}" aria-label="${label}"`,
+    );
+  }
 }
-ok(
-  'every panel holds a highlighted block with its copy button',
-  [...swRaw.matchAll(/<div class="flamme-switch-panel"[\s\S]*?(?=<div class="flamme-switch-panel"|<\/div><\/div>)/g)].every(
-    (panel) => panel[0].includes('class="code-block"') && panel[0].includes('class="code-copy"'),
-  ),
+// One group is a run of tagged fences, and a fence tagged with the style above it continues that
+// variant: the demo's third example is a fragment definition plus the component that reads it, so
+// its first panel holds two code blocks.
+const demoRaw = contentOf('switch-demo.html');
+const firstPanel = demoRaw.slice(
+  demoRaw.indexOf('id="flamme-switch-3-gql"'),
+  demoRaw.indexOf('id="flamme-switch-3-ts"'),
 );
-ok('the page has five code blocks and five copy buttons', count(swRaw, /class="code-block"/g) === 5 && count(swRaw, /class="code-copy"/g) === 5);
-// The fallback note is hand-written prose about the no-JavaScript reading, next to a block that
-// shows the markup the build emits, so a reader can see what arrives without the script.
+ok(
+  'switch-demo: a variant can hold two files (the fragment and the component)',
+  count(firstPanel, /class="code-block"/g) === 2,
+  `${count(firstPanel, /class="code-block"/g)} blocks in one panel`,
+);
+const sw = decode(demoRaw);
 has('the no-JavaScript note is on the page', sw, 'What a reader with JavaScript off sees');
-const htmlExample = [...swRaw.matchAll(/<div class="code-block"[^>]*data-lang="html"[^>]*>([\s\S]*?)<\/div>/g)]
+const htmlExample = [...demoRaw.matchAll(/<div class="code-block"[^>]*data-lang="html"[^>]*>([\s\S]*?)<\/div>/g)]
   .map((match) => decode(match[1].replace(/<[^>]*>/g, '')))
   .join('\n');
 ok('the note carries a hand-written HTML example', htmlExample !== '');
-has('the example shows the tablist', htmlExample, 'role="tablist"');
+has('the example shows the page control', htmlExample, 'data-flamme-stylebar');
 has('the example shows a style tag per panel', htmlExample, 'data-style="inline"');
 has('the example shows the hidden variants', htmlExample, 'hidden');
+ok(
+  'switch-demo: the page control drives several groups',
+  count(demoRaw, /data-flamme-switch="/g) >= 3,
+  `${count(demoRaw, /data-flamme-switch="/g)} groups`,
+);
 
 console.log('\n--- escaping: no doubled word from the mustache round trip ---');
 // Inline code only. A fenced block is protected by `v-pre` and is not compiled; a code span is
@@ -506,6 +562,118 @@ for (const page of PAGES) {
   const foreign = external.filter((url) => !url.startsWith(SITE.repo));
   ok(`${page.file}: the only external URL is the repository link`, foreign.length === 0, foreign.join(', '));
 }
+
+console.log('\n--- the header does not repeat the sidebar ---');
+// The sidebar is the navigation spine: every documentation page is one of its entries. The header
+// carries only what the sidebar cannot (the version's releases and the repository), plus search and
+// the theme switch. Both lists are read from the served page, so what is compared is what a reader
+// sees, not what the config intended.
+const navEntries = (html) =>
+  [...html.matchAll(/<a class="[^"]*VPNavBarMenuLink[^"]*"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(
+    (match) => ({
+      href: match[1],
+      label: decode(match[2].replace(/<[^>]*>/g, ' '))
+        .replace(/\s+/g, ' ')
+        .trim(),
+    }),
+  );
+const sidebarEntries = (html) => {
+  const start = html.indexOf('id="VPSidebarNav"');
+  if (start === -1) return [];
+  return [
+    ...html
+      .slice(start)
+      .matchAll(/<a class="[^"]*VPLink[^"]*"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g),
+  ].map((match) => ({
+    href: match[1],
+    label: decode(match[2].replace(/<[^>]*>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim(),
+  }));
+};
+const shell = read('routing.html');
+const nav = navEntries(shell);
+const sidebar = sidebarEntries(shell);
+const sidebarLabels = sidebar.map((entry) => entry.label);
+const sidebarHrefs = new Set(sidebar.map((entry) => entry.href));
+console.log(`     nav: ${nav.map((entry) => `${entry.label} -> ${entry.href}`).join(', ')}`);
+console.log(`     sidebar: ${sidebar.length} page links`);
+ok('the header has entries', nav.length > 0);
+ok(
+  'no header label is also a sidebar label',
+  nav.every((entry) => !sidebarLabels.includes(entry.label)),
+  nav.filter((entry) => sidebarLabels.includes(entry.label)).map((entry) => entry.label).join(', '),
+);
+ok(
+  'no header entry links to a sidebar page',
+  nav.every((entry) => !sidebarHrefs.has(entry.href)),
+  nav.filter((entry) => sidebarHrefs.has(entry.href)).map((entry) => entry.href).join(', '),
+);
+ok('every header entry leaves the site', nav.every((entry) => /^https?:\/\//.test(entry.href)));
+ok(
+  'the header links the repository',
+  nav.some((entry) => entry.href === SITE.repo || entry.href.startsWith(`${SITE.repo}/`)),
+);
+ok('the local search button is in the header', /class="DocSearch DocSearch-Button"/.test(shell));
+ok('the theme switch is in the header', shell.includes('VPSwitchAppearance'));
+const navSignature = nav.map((entry) => `${entry.label}|${entry.href}`).join(',');
+for (const page of PAGES) {
+  const html = read(page.file.replace(/\.md$/, '.html'));
+  const labels = navEntries(html);
+  const side = sidebarEntries(html).map((entry) => entry.label);
+  ok(
+    `${page.file}: the header carries the same entries`,
+    labels.map((entry) => `${entry.label}|${entry.href}`).join(',') === navSignature,
+  );
+  ok(
+    `${page.file}: no header label repeats a sidebar label`,
+    labels.every((entry) => !side.includes(entry.label)),
+  );
+}
+
+console.log('\n--- figures and tables fit the page ---');
+// A figure is responsive SVG, not a fixed drawing in a scroll box: a viewBox, an aspect ratio, a
+// `width: 100%` rule and no minimum width. The stylesheet is read as it is served.
+const stylesheets = cssFiles.map((name) => read(name)).join('\n');
+const figureRule = /\.figure-svg\s*\{([^}]*)\}/.exec(stylesheets)?.[1] ?? '';
+ok('the figure rule has no minimum width', !/min-width/.test(figureRule), figureRule.trim());
+ok(
+  'the figure rule scales to its container',
+  /width:\s*100%/.test(figureRule) &&
+    /height:\s*auto/.test(figureRule) &&
+    /max-width:\s*100%/.test(figureRule),
+);
+const figurePages = [
+  'getting-started.html',
+  'fragments.html',
+  'cache.html',
+  'routing.html',
+  'agents-and-ci.html',
+];
+let figureCount = 0;
+for (const page of figurePages) {
+  const html = read(page);
+  for (const match of html.matchAll(/<svg\s+class="figure-svg"[^>]*>/g)) {
+    figureCount += 1;
+    const tag = match[0];
+    ok(
+      `${page}: figure ${figureCount} is responsive SVG`,
+      /viewBox="0 0 \d+ \d+"/.test(tag) && tag.includes('preserveAspectRatio='),
+    );
+  }
+  const sizes = [...html.matchAll(/<text[^>]*font-size="([\d.]+)"/g)].map((match) => Number(match[1]));
+  const smallest = sizes.length === 0 ? 0 : Math.min(...sizes);
+  ok(
+    `${page}: every figure label is drawn for the scaled-down canvas (smallest ${smallest})`,
+    sizes.length > 0 && smallest >= 13,
+  );
+  ok(
+    `${page}: every table has its own scroll frame`,
+    count(html, /<table/g) === count(html, /<div class="table-wrap"><table>/g),
+    `${count(html, /<div class="table-wrap"><table>/g)} wrapped of ${count(html, /<table/g)}`,
+  );
+}
+ok(`the site draws ${figureCount} figures`, figureCount === 6, `found ${figureCount}`);
 
 console.log(`\n${failed === 0 ? 'ALL CHECKS PASSED' : `${failed} CHECK(S) FAILED`}`);
 process.exitCode = failed === 0 ? 0 : 1;

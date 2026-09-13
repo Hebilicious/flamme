@@ -36,15 +36,121 @@ together.
 
 ## Colocation: the fragment lives with its component
 
-Declare the fragment in the same file as the component that reads it:
+Declare the fragment next to the component that reads it. The document itself can live in a `.gql`
+file, in a TypeScript module that declares it with `graphql()`, or inline in the component: all three
+compile to the same artifact, and `$flamme` exports that artifact by name either way. The switch at
+the top of this page shows the variant you would write; the component changes only in the line that
+says where the document comes from.
 
-```graphql:Sprite.gql
-fragment SpriteInfo on Species {
+```graphql:src/documents/Sprite.gql {style=gql}
+fragment SpriteInfo on Species @loading {
   name
   sprites {
     front
   }
 }
+```
+
+```vue:src/components/Sprite.vue {style=gql}
+<script setup lang="ts">
+import { isPending, useFragment } from '@flamme/vue';
+import type { SpriteInfo$key } from '$flamme';
+import { computed } from 'vue';
+
+import SpriteInfo from '../documents/Sprite.gql';
+
+const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
+const { data, pending } = useFragment(() => props.species, SpriteInfo);
+
+const info = computed(() => {
+  const value = data.value;
+  if (value === null || pending.value) {
+    return null;
+  }
+  const name = value.name;
+  const front = value.sprites.front;
+  return isPending(name) || isPending(front) ? null : { name, front };
+});
+</script>
+
+<template>
+  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
+</template>
+```
+
+```ts:src/documents/sprite.ts {style=ts}
+import { graphql } from '$flamme';
+
+export const SpriteInfo = graphql(`
+  fragment SpriteInfo on Species @loading {
+    name
+    sprites {
+      front
+    }
+  }
+`);
+```
+
+```vue:src/components/Sprite.vue {style=ts}
+<script setup lang="ts">
+import { isPending, useFragment } from '@flamme/vue';
+import type { SpriteInfo$key } from '$flamme';
+import { computed } from 'vue';
+
+import { SpriteInfo } from '../documents/sprite.js';
+
+const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
+const { data, pending } = useFragment(() => props.species, SpriteInfo);
+
+const info = computed(() => {
+  const value = data.value;
+  if (value === null || pending.value) {
+    return null;
+  }
+  const name = value.name;
+  const front = value.sprites.front;
+  return isPending(name) || isPending(front) ? null : { name, front };
+});
+</script>
+
+<template>
+  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
+</template>
+```
+
+```vue:src/components/Sprite.vue {style=inline}
+<script setup lang="ts">
+import { isPending, useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { SpriteInfo$key } from '$flamme';
+import { computed } from 'vue';
+
+const document = graphql(`
+  fragment SpriteInfo on Species @loading {
+    name
+    sprites {
+      front
+    }
+  }
+`);
+
+const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
+const { data, pending } = useFragment(() => props.species, document);
+
+const info = computed(() => {
+  const value = data.value;
+  if (value === null || pending.value) {
+    return null;
+  }
+  const name = value.name;
+  const front = value.sprites.front;
+  return isPending(name) || isPending(front) ? null : { name, front };
+});
+</script>
+
+<template>
+  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
+</template>
 ```
 
 Spread it from any operation that renders that component:
@@ -108,45 +214,10 @@ The concrete consequences, in the order you will hit them:
 - **`data.species` is typed as `SpriteInfo$key`.** Passing it to a child compiles, reading the
   fragment's fields in the parent does not. That asymmetry is the whole point.
 
-Here is the pair of components that makes it concrete. The child declares the prop with the
-generated `$key` alias:
-
-```vue:Sprite.vue
-<script setup lang="ts">
-import { isPending, useFragment } from '@flamme/vue';
-import { graphql } from '$flamme';
-import type { SpriteInfo$key } from '$flamme';
-import { computed } from 'vue';
-
-const document = graphql(`
-  fragment SpriteInfo on Species @loading {
-    name
-    sprites {
-      front
-    }
-  }
-`);
-
-const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
-const { data, pending } = useFragment(() => props.species, document);
-
-const info = computed(() => {
-  const value = data.value;
-  if (value === null || pending.value) {
-    return null;
-  }
-  const name = value.name;
-  const front = value.sprites.front;
-  return isPending(name) || isPending(front) ? null : { name, front };
-});
-</script>
-
-<template>
-  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
-</template>
-```
-
-The parent passes its own masked object through, and cannot do anything else with it:
+The components in the group above are the pair that makes it concrete. The child declares the prop
+with the generated `$key` alias and hands the reference straight to `useFragment`, so it can read
+`name` and `sprites.front` and nothing else. The parent passes its own masked object through, and
+cannot do anything else with it:
 
 ```vue:SpeciesPanel.vue
 <script setup lang="ts">

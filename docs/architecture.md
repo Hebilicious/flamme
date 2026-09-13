@@ -1,0 +1,162 @@
+---
+title: "Architecture"
+---
+
+# Architecture
+
+This page is the map. It explains what the pieces of Flamme are, why each one exists and how they
+fit together, in enough detail to make the rest of the documentation readable. The other pages are
+the detail for one piece each.
+
+## The problems this design answers
+
+A Vue app with GraphQL tends to grow the same five problems. They look unrelated and they are not:
+in every one of them the query lives somewhere other than the component that needs the data.
+
+| Problem | What it looks like | What Flamme does |
+| --- | --- | --- |
+| Over-fetching | A card grows a field, so the list query above it grows too, because the list owns the selection. | The card declares a fragment next to itself. The compiler merges that selection into the parent document, so the list query grows without the list being edited. |
+| Prop drilling | A field selected for a grandchild is threaded through every component in between, and each of them has a prop it only passes on. | The child receives a masked reference. The fields it did not declare are not readable on it, so the parent cannot grow a dependency on them. |
+| Stale data | A mutation returns the new value and the cache has it, but the leaf holds a snapshot taken when it fetched. | The cache is the source of truth. A component reads through a subscription, so a write re-reads it, and no copy is kept in a `ref`. |
+| Waterfalls | Each component fetches when it mounts, so a page waits for a header, then a body, then a sidebar. | A route loader fetches before the page renders. A child with only a fragment issues no request at all: its data arrives with the parent's. |
+| Untyped documents | The query is a string in one file, the code that reads the response is in another, and nothing checks that they agree. | The compiler emits a typed artifact, the component imports it, and `vue-tsc` checks the fields it reads against the selection. |
+
+## The model
+
+Four sentences carry the whole design.
+
+1. **A document lives next to the component that needs the data.** It is a `.gql` file, a
+   `graphql()` template in a `.ts` module, or a block or tag inside the `.vue` file itself.
+2. **The compiler turns each document into an artifact.** An artifact is plain data: the selection
+   tree, the printed document, a `sha256` hash, the variables type, the result type and whatever
+   metadata the directives produced.
+3. **The cache is normalized and the artifact is the read/write plan.** A response is written into
+   records keyed by `Type:key`; a read walks the artifact's selection over those records.
+4. **A fragment is a data dependency, not a query.** Nobody fetches a fragment. It is spread by an
+   operation, and the child reads it through a reference the parent's read produced.
+
+::: diagram The compile pipeline
+compile-pipeline
+:::
+
+## The compile leg: document to artifact
+
+The compiler runs in Node, at build time, driven either by the Vite plugin or by `flamme generate`
+on the command line. It has four stages:
+
+| Stage | What it does |
+| --- | --- |
+| extract | Finds every document in the discovered files: `.gql`/`.graphql` files, `graphql()` tags in script blocks, and `<gql>` blocks in SFCs. A malformed surface is a diagnostic, not a silent drop. |
+| validate | Runs `graphql.validate` against the schema and adds the compiler's own rules: a fragment no operation can reach is `FLM1002`, an unknown fragment is `FLM1001`, a reserved directive is `FLM1008`, and so on. |
+| IR | Builds the selection tree plus the metadata the directives carry: lists, pagination cursors, loading states, `@defer`/`@stream` targets, fragment spreads and their masking state. |
+| emit | Writes the generated tree: one artifact module per document, the barrel, the runtime re-exports, the route table when `src/pages/` exists, the schema copy, the manifests and the `tsconfig.json` that makes `$flamme` resolve. |
+
+Two consequences explain most of the rest of the documentation:
+
+- **Nothing parses GraphQL in the browser.** The document is a TypeScript module by the time the app
+  imports it, which is also why an artifact can be a dedupe key, an HMR key and a persisted-query id
+  at the same time: all three are the artifact's hash.
+- **The build fails before the app does.** A field that is not in the schema, a fragment nothing
+  spreads, a document with two operations in one `<gql>` block: each is a diagnostic with a file,
+  a line and a code. `flamme check` runs the same pipeline without writing and exits non-zero.
+
+## The runtime leg: artifact to component
+
+::: diagram The runtime data flow
+runtime-flow
+:::
+
+| Piece | Package | What it is |
+| --- | --- | --- |
+| document | your source | The selection and its variables. |
+| artifact | generated, typed by `@flamme/runtime` | The compiled document: selection, `raw`, `hash`, `policy`, `partial`, deferred targets. |
+| client | `@flamme/runtime` | Owns the cache, the plugin pipeline, the in-flight request table and the document stores. |
+| normalized cache | `@flamme/runtime` | Records keyed by `Type:key`, plus one subscription per read. A write marks the fields it wrote dirty and notifies the readers that selected them. |
+| composable | `@flamme/vue`, `@flamme/router` | `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `usePageQuery`, `useRouteQuery`. Each one acquires a store, subscribes, and exposes refs a template can read. |
+| component | your code | Reads refs. It never sees a query string, a client or a `fetch`. |
+
+The important property of this leg is that a read is a subscription, not a snapshot. A mutation that
+writes a record notifies every reader that selected a field of that record, including a child that
+read it through a fragment reference, so there is no propagation step and nothing to invalidate by
+hand.
+
+## Fragments: a dependency, not a request
+
+A fragment is the unit of colocation. The child declares the fields it needs; the parent spreads the
+fragment without gaining access to those fields; the compiler merges the selection into the parent's
+document; the runtime hands the child a reference that only resolves the child's own fields.
+
+::: diagram The fragment masking boundary
+fragment-masking
+:::
+
+Masking is a read-time projection, not a type-level trick: the record still holds every field the
+parent's request fetched, and the parent's read simply does not project the masked ones.
+
+::: diagram Nested fragments hand off one level at a time
+nested-fragments
+:::
+
+Because a fragment has no request of its own, it also has no variables of its own. A reference
+carries the parent's variables (`{ parent, variables }`), which is what lets one masked object
+satisfy several fragment keys for the same record. The full treatment is on
+[Fragments](/fragments) and [Core concepts](/concepts).
+
+## Pages, routes, layouts and loaders
+
+`src/pages/**` is the route table. A page's document is its own query; the generator turns it into a
+loader and attaches that loader to the generated route record; the navigation guard runs it before
+the page mounts. The page then reads it with `usePageQuery()`.
+
+::: diagram The route-loading sequence
+route-loading
+:::
+
+| Piece | Where it comes from | What it decides |
+| --- | --- | --- |
+| page | `src/pages/**/*.vue` | Which component renders for a path, and which document is that path's query. |
+| route | generated from the page tree into `.flamme/routes.ts` | The path, the params, the nesting, and the `meta.loaders` the guard runs. |
+| layout | `src/pages/**/+layout.vue` | Wraps the pages of its directory through a nested `<router-view>`, so it is not unmounted when the path changes inside it. |
+| loader | generated from the page's document | Fetches that one document with the route's params as variables, before render, and cancels when the navigation is aborted. |
+
+A layout may own a query too, as a `+layout.gql` beside it. It then gets its own loader on the
+layout record, which runs during the same navigation. [Core concepts](/concepts) explains
+`usePageQuery()` against `useRouteQuery(loader)` and when to reach for the explicit API;
+[Routing](/routing) has the conventions and the request counts.
+
+## Where the dependency edges are
+
+- `@flamme/runtime` imports nothing from the workspace. It is the client and the cache, and it runs
+  in a browser, in Node and in a test with no DOM.
+- `@flamme/core` is Node only. It imports the runtime's artifact types with `import type`, so no
+  compiler code can reach the bundle.
+- `@flamme/vue` and `@flamme/router` are the adapters: they bind the client to Vue's reactivity and
+  to vue-router's navigation.
+- The generated tree imports the runtime directly and is imported by your components through the
+  `$flamme` alias. Nothing in your source imports the compiler.
+
+## When to use Flamme, and when not to
+
+| Situation | Verdict |
+| --- | --- |
+| A Vue 3 single-page app with a build step, and a GraphQL schema you can read at build time | The design target. You get typed documents, a normalized cache and one request per route. |
+| You want a query to be colocated with the component that reads it | This is the point of the library. |
+| You need streamed HTML patches for `@defer` over SSR | Not shipped. The server waits for the last patch and then renders, so a deferred fragment is complete in the SSR HTML. |
+| You need the deferral to be visible during a route navigation | Not shipped. The route loader awaits the whole response, so the deferred part arrives with everything else. A component-owned read shows the fallback. |
+| You need a second cache backend (IndexedDB, SQLite) | Not available. `InMemoryStorage` is the only backend; the storage interface is internal. |
+| You need an editor language service | Not shipped, and not on the roadmap. `vue-tsc` and `vize check` are the type authorities. |
+| You want a package from a registry today | Not possible on this branch. Every package is `"private": true` at `0.0.0`; use `link:`/`file:` dependencies in your own app. |
+| You are not using Vue | The runtime is framework-agnostic, but every composable documented here is Vue. There is no React or Svelte binding. |
+| You need server-side persisted-query registration | The manifest and the client half are shipped. The server half (register the ids, refuse unknown documents) is a contract you implement; see [Persisted queries](/persisted-queries). |
+| You cannot run a build step | Out of scope. A document is compiled before it runs. |
+
+## Related pages
+
+- [Core concepts](/concepts) for the vocabulary: document, fragment, page query, route query, cache,
+  store, loader, layout.
+- [Getting started](/getting-started) for the five files of a minimal app.
+- [Fragments](/fragments) for masking, props and nested handoffs.
+- [Cache](/cache) for record keys, layers and the four result flags.
+- [Routing and route loaders](/routing) for the conventions and the generated route table.
+- [Persisted queries](/persisted-queries) for the manifest, the id rule and the server contract.
+- [Limitations](/limitations) for the current, itemised list of what is missing.
