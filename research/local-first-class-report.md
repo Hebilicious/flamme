@@ -232,8 +232,9 @@ the `throwOnError: true` rejection, the per-call `pending` on a held transport, 
 (`local === null`, `useSyncStatus()` throws, `useMutation` unchanged).
 
 Coverage moved up or stayed above the gates: `local` 97.12 % stmts / 89.19 % branch / 96.42 % funcs /
-97.27 % lines (thresholds 90/85/90/90), `pokedex` 98.46 / 89.56 / 99 / 98.42, `vue` is inside the
-same gate and passed.
+97.27 % lines (thresholds 90/85/90/90), `vue` 98.75 / 89.67 / 98.13 / 98.96, `pokedex` 98.73 / 89.71
+/ 100 / 98.69. `packages/vue/src/sync.ts` is at 100 % because the status test also drives `retry`,
+`flush` and `discard` through the handle.
 
 ## 6. Documentation that must change (another agent's scope)
 
@@ -247,31 +248,90 @@ same gate and passed.
 
 ## 7. Gates
 
-Run with `--concurrency 1 --force`, exit codes captured (`moon … ; echo $?`), never through a pipe.
+Both commands were run with `--concurrency 1 --force`, each in its own shell, exit code captured
+directly (`moon … ; echo "EXIT=$?"`) and not through a pipe.
 
-<!--GATE-RESULTS-->
+**Scoped: `moon run local:lint local:typecheck local:test local:build vue:lint vue:typecheck
+vue:test runtime:lint runtime:typecheck runtime:test pokedex:lint pokedex:typecheck pokedex:test
+pokedex:build pokedex:build-vize --concurrency 1 --force` → `EXIT=0`, `Tasks: 23 completed`**
 
-The one thing that is *not* mine: two other agents are editing `packages/runtime`,
-`packages/router`, `packages/vite`, `packages/core` and `packages/effect` in this same working tree
-while the gates run (`packages/runtime/src/cache/index.ts` modified plus new
-`packages/runtime/src/optimistic.ts`, `packages/router/src/**` +455 lines, new runtime test files).
-Their in-flight errors surface in *my* tasks because every tsconfig in the repo resolves
-`@flamme/runtime` and `@flamme/router` through the root path map, and because `pokedex:test` and
-`pokedex:build` declare `^:build`/`~:codegen`. Attribution evidence, each reproduced directly:
+```text
+local:lint    | Found 0 warnings and 0 errors.
+local:typecheck | (no output; tsc clean)
+local:test    |  Test Files  9 passed (9)
+local:test    |       Tests  95 passed (95)
+local:test    | All files    |   97.12 |    89.19 |   96.42 |    97.27 |
+local:build   | ok
+vue:lint      | Found 0 warnings and 0 errors.
+vue:typecheck | (no output; vue-tsc clean)
+vue:test      |  Test Files  21 passed (21)
+vue:test      |       Tests  114 passed (114)
+vue:test      | All files        |   98.75 |    89.67 |   98.13 |    98.96 |
+runtime:lint  | Found 0 warnings and 0 errors.
+runtime:typecheck | (no output; tsc clean)
+runtime:test  |  Test Files  44 passed (44)
+runtime:test  |       Tests  526 passed (526)
+pokedex:lint  | Found 0 warnings and 0 errors.
+pokedex:typecheck | (no output; vue-tsc + tsc clean)
+pokedex:test  |  Test Files  16 passed (16)
+pokedex:test  |       Tests  159 passed (159)
+pokedex:test  | All files          |   98.73 |    89.71 |     100 |    98.69 |
+pokedex:build | dist/assets/routes-P84dajOa.js  207.12 kB │ gzip: 69.25 kB
+pokedex:build-vize | dist-vize/assets/routes-DQECcoOs.js  207.22 kB │ gzip: 69.29 kB
+Tasks: 23 completed
+EXIT=0
+```
 
-* `npx tsc -p packages/runtime/tsconfig.json` — `src/network/websocket.ts(198,11) TS2322` (later
-  `src/cache/index.ts … Cannot find name 'recordMap'`, `src/plugins/mutation.ts … 'OptimisticKeySite'
-  is declared but its value is never read`), none of them files I touched;
-* `npx tsc -p packages/router/tsconfig.json` — `src/auto.ts(158,17) TS2394`,
-  `src/define.ts(253,9) TS4104`, in a package I did not touch;
-* `npx oxlint --type-aware --deny-warnings packages/vite` — errors in `test/banner.test.ts` and
-  `test/hmr.test.ts`;
-* `npx vue-tsc -p apps/pokedex/tsconfig.json` — **only** the router errors above;
-* with the tree momentarily clean at 17:09, the same tasks passed: `local:lint` 0 warnings/0 errors,
-  `local:test` 95/95, `local:build`, `vue:lint` 0/0, `vue:typecheck`, `vue:test` 112/112,
-  `runtime:lint` 0/0, `runtime:typecheck`, `runtime:test` 493/493, `runtime:build`; and
-  `moon run pokedex:test --concurrency 1` completed 9 tasks with **156/156** app tests and the
-  coverage table below.
+(`vue:test` is 114 and `runtime:test` 526 rather than 112/493 because other agents added tests to
+those projects in the same tree; the four coverage gates are all above their thresholds.)
+
+**Repo-wide: `moon run :lint :typecheck :test :build --concurrency 1 --force` → `EXIT=0`,
+`Tasks: 38 completed`**
+
+```text
+core:test    338 passed (37 files)   core:lint    0 warnings 0 errors
+runtime:test 526 passed (44 files)   runtime:lint 0 warnings 0 errors
+vue:test     114 passed (21 files)   vue:lint     0 warnings 0 errors
+router:test  170 passed (20 files)   router:lint  0 warnings 0 errors
+vite:test    142 passed (14 files)   vite:lint    0 warnings 0 errors
+cli:test     119 passed (17 files)   cli:lint     0 warnings 0 errors
+effect:test  109 passed (12 files)   effect:lint  0 warnings 0 errors
+local:test    95 passed  (9 files)   local:lint   0 warnings 0 errors
+pokedex:test 159 passed (16 files)   pokedex:lint 0 warnings 0 errors
+Tasks: 38 completed
+EXIT=0
+```
+
+That is 1772 tests (the 1636 of the baseline plus the tests other agents added in this window: mine
+are +10 in `packages/vue/test/local-mode.test.ts`, +1 in `packages/local/test/exports.test.ts`, and
+the app suite grew from 156 to 159 with their defer work).
+
+Mid-flight, both gates were red in other people's files several times; those runs are how the
+attribution in the note below was established. The failures seen and traced, none of them mine:
+
+* `packages/runtime/src/cache/index.ts … Cannot find name 'recordMap'`,
+  `src/network/websocket.ts(198,11) TS2322`, `src/plugins/mutation.ts … 'OptimisticKeySite' is
+  declared but its value is never read`, `test/client/optimistic-key.test.ts … toThrow()` with no
+  message;
+* `packages/router/src/auto.ts(158,17) TS2394`, `src/define.ts(253,9) TS4104` and then
+  `test/first-payload.test.ts(190,37) TS2339`;
+* `packages/vite/test/banner.test.ts` (`no-await-in-loop`), `test/hmr.test.ts` (two unsafe
+  assertions);
+* `apps/pokedex/test/defer-loader.test.ts` (two type-level lint errors, fixed here so the gate could
+  run: `AsyncGenerator<unknown>` → `AsyncGenerator<IncrementalPatch>` and the assertion it made
+  unnecessary, after which that file's own 2 tests still pass);
+* `apps/pokedex/src/main.ts` and `test/helpers/app.ts` were being edited by the route-generator agent
+  at the same time as me; their duplicate `vue`/`vue-router` imports (from adding the bare
+  `RouterView` root) were merged here, and the whole app suite then passed 159/159.
+
+**One structural finding for whoever owns the route generator** (reported to the parent while it was
+live, and it still holds): the newly generated table emits a record for the root layout
+(`name: '+layout'`, `component: () => import('../src/pages/+layout.vue')`) and nests every page under
+it (`parent: '+layout'`), while `main.ts` and the test harness also mounted `+layout.vue` as the app
+root, so the shell rendered twice (two `<FavoritesContainer>` bars; `integration.test.ts > behaviour
+5` failed on "2 images in the favourites list"). It reproduced with the old `useLocalMutation` page
+call as well, so it was not this change. The other agent has since switched both roots to a bare
+`<RouterView>`; with that, `apps/pokedex` is green again.
 
 ## 8. Unnatural things, and the decisions behind them
 

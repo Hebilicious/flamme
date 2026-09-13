@@ -31,6 +31,7 @@ import type {
 import type { Cache } from './cache.js';
 import type { GraphQLResponseError } from './client.js';
 import { evaluateKey } from './cache/keys.js';
+import { isPending } from './loading.js';
 import { evaluateValue } from './directives.js';
 import { ROOT_RECORD } from './reader.js';
 
@@ -131,7 +132,16 @@ export function cacheDeferredState(
   return Object.keys(state).length === 0 ? NO_DEFERRED : Object.freeze(state);
 }
 
-/** `true` when every key the target delivers is already on the object at its path. */
+/**
+ * `true` when every key the target delivers is already on the object at its path.
+ *
+ * A key the cache does not hold is **not** delivered, and under `@loading` that is exactly the case
+ * an unmasked read hides: a read reports a missing field as `null`, which is indistinguishable from
+ * a delivered `null` unless the read is asked for one field at a time (`hasData` is `false` when the
+ * only field in the selection was absent). A loading frame is the other face of the same thing — a
+ * `@loading(count: 3)` document answers the absent field with placeholders — so a value that is
+ * pending is absent too.
+ */
 function deferredPresent(
   cache: Cache,
   artifact: Artifact,
@@ -146,14 +156,27 @@ function deferredPresent(
   if (node === null) {
     return false;
   }
+  return target.keys.every((key) => fieldPresent(cache, node, variables, key));
+}
+
+/** `true` when one field of a resolved target object holds a delivered value. */
+function fieldPresent(
+  cache: Cache,
+  node: ResolvedNode,
+  variables: Variables,
+  key: string,
+): boolean {
+  const field = node.selection.fields?.[key];
+  if (field === undefined) {
+    return false;
+  }
   const read = cache.read<Record<string, unknown>>({
-    selection: node.selection,
+    selection: { fields: { [key]: field } },
     parent: node.recordId,
     variables,
     mask: false,
   });
-  const value = read.data;
-  return value !== null && target.keys.every((key) => value[key] !== undefined);
+  return read.hasData && !isPending(read.data?.[key]);
 }
 
 /** The object a target's fields live on and the response keys its patch delivers. */

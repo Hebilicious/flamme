@@ -261,8 +261,20 @@ async function* bodyChunks(response: Response): AsyncGenerator<Uint8Array> {
 /**
  * Splits a `multipart/mixed` byte stream into its JSON payloads. Parts are separated by
  * `CRLF --boundary CRLF`; the body of a part is everything between its header block and the next
- * delimiter, and a part is emitted as soon as that delimiter is seen, which is what makes the first
- * patch observable before the response ends. The terminating `--boundary--` ends the stream.
+ * delimiter. The terminating `--boundary--` ends the stream.
+ *
+ * A part is emitted as soon as **its own bytes are complete**, not when the delimiter that follows
+ * it arrives. That matters for incremental delivery: a `@defer` response whose first patch is
+ * parked (or slow) still hands its initial payload to the caller straight away, which is what lets
+ * a route loader settle and the cache write land while the rest of the stream is still on the wire.
+ * Three signals say "complete", in this order:
+ *
+ * * a `content-length` header: the body is exactly that many bytes, so the part is emitted the
+ *   moment they have arrived and never before, even when a shorter prefix already parses;
+ * * the buffered body (after the header block) parses as JSON: the delimiter that ends the part has
+ *   simply not been written yet, which is the case a chunk boundary leaves behind;
+ * * the next delimiter, which is what a well-formed stream always sends: the part is everything
+ *   before it, exactly as before.
  */
 export async function* parseMultipart(
   chunks: AsyncIterable<Uint8Array>,
@@ -283,17 +295,41 @@ export async function* parseMultipart(
   for await (const chunk of chunks) {
     buffer += decoder.decode(chunk, { stream: true });
     for (;;) {
+      if (!started) {
+        // before the first delimiter (or after a part that was already emitted): the delimiter opens
+        // the next part, and everything in front of it is preamble
+        const index = buffer.indexOf(delimiter);
+        if (index === -1) {
+          break;
+        }
+        buffer = buffer.slice(index + delimiter.length);
+        if (buffer.startsWith('--')) {
+          finished = true;
+          break;
+        }
+        started = true;
+        buffer = buffer.replace(/^[\r\n]+/, '');
+        continue;
+      }
       const index = buffer.indexOf(delimiter);
       if (index === -1) {
-        break;
-      }
-      const head = buffer.slice(0, index);
-      buffer = buffer.slice(index + delimiter.length);
-      if (started) {
-        const text = emit(head);
-        if (text !== undefined) {
-          yield parseJsonPart(text);
+        // no delimiter yet: the part is still emitted when its own body is complete
+        const complete = completePart(buffer);
+        if (complete === undefined) {
+          break;
         }
+        buffer = complete.rest;
+        started = false;
+        if (complete.text.length > 0) {
+          yield parseJsonPart(complete.text);
+        }
+        continue;
+      }
+      const text = emit(buffer.slice(0, index));
+      buffer = buffer.slice(index + delimiter.length);
+      started = false;
+      if (text !== undefined) {
+        yield parseJsonPart(text);
       }
       if (buffer.startsWith('--')) {
         finished = true;
@@ -312,6 +348,54 @@ export async function* parseMultipart(
     if (text !== undefined) {
       yield parseJsonPart(text);
     }
+  }
+}
+
+/**
+ * The part a buffered, delimiter-less body already holds, or `undefined` while it is incomplete. The
+ * returned `rest` is what follows the part's own bytes in the buffer (only a `content-length` part
+ * can leave any: without one, the body is the whole buffer).
+ */
+function completePart(
+  buffer: string,
+): { readonly text: string; readonly rest: string } | undefined {
+  const { headers, body } = splitHeaders(buffer);
+  const bodyStart = buffer.length - body.length;
+  const declared = contentLengthOf(headers);
+  if (declared !== undefined) {
+    const encoded = new TextEncoder().encode(body);
+    if (encoded.length < declared) {
+      return undefined;
+    }
+    const text = new TextDecoder().decode(encoded.subarray(0, declared));
+    return { text: text.trim(), rest: buffer.slice(bodyStart + text.length) };
+  }
+  const text = body.trim();
+  // cheap guard before the parse: a part is a JSON object (or array); anything else waits for the
+  // delimiter and is reported by the same "not valid JSON" diagnostic the delimiter path uses
+  if (!(text.startsWith('{') && text.endsWith('}')) && !(text.startsWith('[') && text.endsWith(']'))) {
+    return undefined;
+  }
+  return parsesAsJson(text) ? { text, rest: buffer.slice(bodyStart + body.length) } : undefined;
+}
+
+/** The `content-length` a part's header block declares, when it declares a usable one. */
+function contentLengthOf(headers: string): number | undefined {
+  const match = /^content-length\s*:\s*(\d+)\s*$/im.exec(headers);
+  if (match === null) {
+    return undefined;
+  }
+  const value = Number(match[1]);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+/** `true` when the text is one complete JSON value; the parse result itself is not needed here. */
+function parsesAsJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
   }
 }
 
