@@ -112,7 +112,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `documentWithFragments` | function | `function documentWithFragments(document: RawDocument, index: DocumentIndex)` | src/validate.ts |
 | `findDirective` | function | `function findDirective(node: ASTNode, name: string)` | src/validate.ts |
 | `findFragmentCycle` | function | `function findFragmentCycle(name: string, index: DocumentIndex)` | src/validate.ts |
-| `indexProject` | function | `function indexProject(documents: readonly RawDocument[], schema: SchemaIndex, diagnostics: Diagnostic[], exemptBasenames: readonly string[] = [])` | src/validate.ts |
+| `indexProject` | function | `function indexProject(documents: readonly RawDocument[], schema: SchemaIndex, diagnostics: Diagnostic[], exemptDocuments: readonly string[] = [])` | src/validate.ts |
 | `listElementType` | function | `function listElementType(type: GraphQLOutputType, schema: SchemaIndex)` | src/validate.ts |
 | `listFragmentAction` | function | `function listFragmentAction(name: string)` | src/validate.ts |
 | `validateProject` | function | `function validateProject(options: ValidateOptions)` | src/validate.ts |
