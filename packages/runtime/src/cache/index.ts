@@ -58,6 +58,17 @@ function systemClock(): number {
   return Date.now();
 }
 
+/** The mutable inner map for one record, created on demand (the rename of §7.14 needs it). */
+function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map<string, V> {
+  const existing = table.get(recordId);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = new Map<string, V>();
+  table.set(recordId, created);
+  return created;
+}
+
 /** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
 export class Cache {
   readonly config: CacheConfig;
@@ -231,6 +242,72 @@ export class Cache {
     this.storage.removeLayer(layer);
     this.stale.dropLayer(layer.id);
     this.#markRecordsDirty(affected);
+  }
+
+  /**
+   * Renames one record to another inside an open layer, rewriting every reference (§7.14).
+   *
+   * `@optimisticKey` writes an optimistic record under a generated id because the server has not
+   * assigned one yet. When the confirmation arrives with the real id, this is the move: the
+   * temporary record's fields (and its own links) go to the real id, every link array or link value
+   * in the layer that pointed at the temporary id is rewritten, and the temporary record is removed.
+   * Confirmed values already written under the real id are never overwritten.
+   *
+   * Returns `false` when the layer holds no temporary record to move. The references are rewritten
+   * anyway, which is the point of reporting it: the caller gets a warning and the cache keeps no
+   * dangling generated id behind.
+   */
+  remapOptimistic(from: RecordId, to: RecordId, layer: CacheLayer): boolean {
+    if (from === to || this.storage.isDetached(layer)) {
+      return false;
+    }
+    const fields = layer.fields.get(from);
+    const links = layer.links.get(from);
+    const found = !layer.deleted.has(from) && (fields !== undefined || links !== undefined);
+
+    if (fields !== undefined) {
+      const target = recordMap(layer.fields, to);
+      for (const [field, value] of fields) {
+        if (!target.has(field)) {
+          target.set(field, value);
+        }
+      }
+      layer.fields.delete(from);
+    }
+    if (links !== undefined) {
+      const target = recordMap(layer.links, to);
+      for (const [field, value] of links) {
+        if (!target.has(field)) {
+          target.set(field, value);
+        }
+      }
+      layer.links.delete(from);
+    }
+
+    for (const linkMap of layer.links.values()) {
+      for (const [field, value] of linkMap) {
+        if (value === from) {
+          linkMap.set(field, to);
+          continue;
+        }
+        if (Array.isArray(value) && value.includes(from)) {
+          linkMap.set(
+            field,
+            value.map((id) => (id === from ? to : id)),
+          );
+        }
+      }
+    }
+    for (const fieldMap of layer.fields.values()) {
+      for (const [field, value] of fieldMap) {
+        if (value === from) {
+          fieldMap.set(field, to);
+        }
+      }
+    }
+    layer.deleted.delete(from);
+    this.#markRecordsDirty([from, to]);
+    return found;
   }
 
   /**

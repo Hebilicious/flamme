@@ -7,10 +7,21 @@
  * loading predicates come from `@flamme/runtime` and are re-exported for template use (§8.7).
  */
 export { FLAMME_KEY, FlammePlugin, createFlamme, useFlamme } from './client.js';
-export type { FlammeApp, FlammeOptions, FlammePluginOptions } from './client.js';
+export type {
+  FlammeApp,
+  FlammeLocalOptions,
+  FlammeOptions,
+  FlammePluginOptions,
+} from './client.js';
+
+export { useSyncStatus } from './sync.js';
+export type { SyncStatusHandle } from './sync.js';
 
 export { useQuery } from './query.js';
 export type { QueryHandle, UseQueryOptions } from './query.js';
+
+/** The awaited SSR read of a document no route loader covers (§8.11). */
+export { useAwaitedQuery } from './ssr.js';
 
 export { useFragment } from './fragment.js';
 export type { FragmentHandle } from './fragment.js';
@@ -19,7 +30,7 @@ export { Deferred, useDeferred } from './deferred.js';
 export type { DeferredBoundary, DeferredInput, DeferredSource } from './deferred.js';
 
 export { useMutation } from './mutation.js';
-export type { DeepPartial, MutateOptions, MutationHandle } from './mutation.js';
+export type { DeepPartial, MutateOptions, MutationHandle, MutationOutcome } from './mutation.js';
 
 export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';

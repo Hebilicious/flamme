@@ -5,7 +5,7 @@
  * `createFlammeRouter` (so the records `$flamme/routes` carries, their `meta.loaders` and
  * `usePageQuery()` are the ones under test), `DataLoaderPlugin` before the router, and the layout as
  * the root component. The local-first store comes with the client (`createAppClient`), and
- * `hydrate: true` mirrors `main.ts`'s `await local.hydrate()`, which is what makes a second mount on
+ * `hydrate: true` mirrors `main.ts`'s `await local.restore()`, which is what makes a second mount on
  * the same adapter paint from the device.
  *
  * `mountApp` with `loaders: false` is the one place this helper diverges, and only to reproduce the
@@ -14,8 +14,8 @@
  * app every page that declares a query has a loader.
  */
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
-import { nextTick, type App as VueApp } from 'vue';
-import { createMemoryHistory, createRouter, type Router } from 'vue-router';
+import { h, nextTick, type App as VueApp } from 'vue';
+import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 
 import {
   memoryAdapter,
@@ -23,12 +23,10 @@ import {
   type LocalFirst,
   type OnlineSource,
 } from '@flamme/local';
-import { localFirstPlugin } from '@flamme/local/vue';
 import { DataLoaderPlugin } from '@flamme/router';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import { createAppClient } from '../../src/client.js';
-import Layout from '../../src/pages/+layout.vue';
 import { createAppRouter } from '../../src/routes.js';
 
 /** The plugin list test-utils takes, named once so fragment mounts can reuse the app's list. */
@@ -90,8 +88,8 @@ export async function mountApp(options: {
   readonly loaders?: boolean;
   /** The local-first adapter. Default a fresh `memoryAdapter()`, so no test shares a snapshot. */
   readonly adapter?: LocalAdapter;
-  /** Await `local.hydrate()` before the router is built, exactly as `main.ts` does. */
-  readonly hydrate?: boolean;
+  /** Await `flamme.ready` (the snapshot's restore) before the router is built, exactly as `main.ts` does. */
+  readonly restore?: boolean;
   /** The connectivity source; the store defaults to `navigator.onLine`. */
   readonly online?: OnlineSource;
 }): Promise<MountedApp> {
@@ -100,23 +98,20 @@ export async function mountApp(options: {
     adapter: options.adapter ?? memoryAdapter(),
     ...(options.online === undefined ? {} : { online: options.online }),
   });
-  if (options.hydrate === true) {
+  if (options.restore === true) {
     // the documented order: the cache and the queue exist before the first component renders
-    await flamme.local.hydrate();
+    await flamme.ready;
   }
   const { router, dataLoader } = await createAppRouter({
     client: flamme.client,
     history: createMemoryHistory(),
     ...(options.loaders === undefined ? {} : { loaders: options.loaders }),
   });
-  const wrapper = mount(Layout, {
+  // The generated table nests pages under the root layout record, so the harness mounts a bare
+  // `RouterView`: mounting the layout here too would render the shell twice.
+  const wrapper = mount({ render: () => h(RouterView) }, {
     global: {
-      plugins: [
-        flamme.plugin,
-        localFirstPlugin(flamme.local),
-        [DataLoaderPlugin, dataLoader()],
-        router,
-      ],
+      plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
     },
   });
   await router.push(options.path ?? '/');
@@ -180,7 +175,7 @@ export function mountWithClient(
   const wrapper = mount(component, {
     ...(options.props === undefined ? {} : { props: options.props }),
     ...(options.slots === undefined ? {} : { slots: options.slots }),
-    global: { plugins: [flamme.plugin, localFirstPlugin(flamme.local), router] },
+    global: { plugins: [flamme.plugin, router] },
   });
   return {
     wrapper,

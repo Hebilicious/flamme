@@ -26,6 +26,7 @@
       "@flamme/core": ["./packages/core/src/index.ts"],
       "@flamme/runtime": ["./packages/runtime/src/index.ts"],
       "@flamme/vue": ["./packages/vue/src/index.ts"],
+      "@flamme/effect/vue": ["./packages/effect/src/vue/index.ts"],
       "@flamme/effect": ["./packages/effect/src/index.ts"],
       "@flamme/vite": ["./packages/vite/src/index.ts"],
       "@flamme/cli": ["./packages/cli/src/index.ts"],

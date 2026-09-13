@@ -13,7 +13,7 @@
  *
  * ## Which document becomes the page's loader
  *
- * One query per page, from one of the two surfaces the page owns (REQ-2):
+ * A page's **primary** query comes from one of the two surfaces the page owns (REQ-2):
  *
  * | surface | how the page declares it |
  * | --- | --- |
@@ -22,7 +22,22 @@
  *
  * Fragments and mutations are never loaders. A directory that declares both surfaces is an error
  * (`FLM1030`, reported by the compiler) and the document file is the loader. A page that somehow
- * yields two query documents gets a warning naming both, so the choice is never silent.
+ * yields two query documents on its primary surface gets a warning naming both (`FLM3004`), so the
+ * choice is never silent.
+ *
+ * ## More than one document on a route
+ *
+ * A page directory may also declare an **additional** document per handle:
+ * `+page.<handle>.gql` (a layout's is `+layout.<handle>.gql`, and the pattern follows a configured
+ * `routing.documentFile`). Every named query becomes its own loader on the same route, ordered after
+ * the primary one and sorted by handle, so the request-count guarantee reads "one request per
+ * declared document, all issued during navigation". The primary keeps `meta.loaders[0]`, which is
+ * what `usePageQuery()` reads; a page reads a named document with
+ * `usePageQuery({ document: '<handle>' })` or by index with `usePageQuery({ document: 0 })`.
+ *
+ * Nothing is pruned: a declared document is always loaded, even when no component of the page reads
+ * it, because the declaration is what a page's data needs are and a route that silently dropped one
+ * would make the file's presence a lie.
  */
 
 import {
@@ -39,6 +54,7 @@ import {
   DEFAULT_PAGES_DIR,
   LAYOUT_DOCUMENT_FILE,
   PAGE_DOCUMENT_FILE,
+  documentHandle,
   isLayoutFile,
   isNotFoundFile,
   isPageFile,
@@ -84,6 +100,13 @@ export interface PlannedLoader {
   readonly surface: string;
   /** The source file, relative to the project root. */
   readonly source: string;
+  /**
+   * The handle of a named document (`+page.<handle>.gql`), or `undefined` for the page's primary
+   * document. The generator emits it so the page can name the read
+   * (`usePageQuery({ document: '<handle>' })`); a single-document route has no handle and its
+   * generated record is byte-identical to the one this convention has always produced.
+   */
+  readonly handle: string | undefined;
 }
 
 /** One record of the planned route table. */
@@ -186,6 +209,8 @@ interface Candidate {
   readonly surface: string;
   /** The page module that declares the loader, for the `page-module` surface only. */
   readonly module?: string;
+  /** The handle of a named document, or `undefined` for the primary surface. */
+  readonly handle?: string;
 }
 
 /** Reads `config.routing`, filling in every default (`FlammeConfig.routing`). */
@@ -257,6 +282,23 @@ function queryOperationName(document: RawDocument): string | undefined {
   return undefined;
 }
 
+/** Registers one named document under its handle; the first declaration of a handle wins. */
+function addNamedDocument(
+  target: Map<string, Map<string, string>>,
+  dir: string,
+  handle: string | undefined,
+  absolute: string,
+): void {
+  if (handle === undefined) {
+    return;
+  }
+  const handles = target.get(dir) ?? new Map<string, string>();
+  if (!handles.has(handle)) {
+    handles.set(handle, absolute);
+    target.set(dir, handles);
+  }
+}
+
 /** The depth of a pages-relative directory (`''` is 0). */
 function depthOf(value: string): number {
   return value === '' ? 0 : value.split('/').length;
@@ -288,6 +330,10 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const layoutFiles = new Map<string, string>();
   const documentFiles = new Map<string, string>();
   const layoutDocuments = new Map<string, string>();
+  /** Directory -> the named page documents it declares, keyed by handle. */
+  const namedPageDocuments = new Map<string, Map<string, string>>();
+  /** Directory -> the named layout documents it declares, keyed by handle. */
+  const namedLayoutDocuments = new Map<string, Map<string, string>>();
   const pageModules = new Map<string, string>();
   const layoutModules = new Map<string, string>();
   for (const absolute of Object.keys(input.files).toSorted()) {
@@ -309,6 +355,15 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       layoutModules.set(dir, absolute);
     } else if (isPageFile(file)) {
       pageFiles.set(inside, absolute);
+    } else {
+      // A named document is a `.gql` file whose name follows the convention, in either role.
+      addNamedDocument(namedPageDocuments, dir, documentHandle(file, routing.documentFile), absolute);
+      addNamedDocument(
+        namedLayoutDocuments,
+        dir,
+        documentHandle(file, routing.layoutDocumentFile),
+        absolute,
+      );
     }
   }
 
@@ -357,7 +412,58 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     );
   };
 
-  /** The loaders one file's query documents produce, with the surface choice applied. */
+  /** The loader one query candidate produces, with its variable warnings; `undefined` for a non-query. */
+  const loaderOf = (
+    candidate: Candidate,
+    relativePath: string,
+    pathPattern: string,
+    params: readonly string[],
+    report: boolean,
+  ): PlannedLoader | undefined => {
+    if (candidate.document.kind !== 'query' || queryOperationName(candidate.document) === undefined) {
+      return undefined;
+    }
+    const document = candidate.document;
+    const variables = variablesOfDocument(document.raw, input.config);
+    const sources = paramSources(pathPattern, variables, params, routing.params);
+    for (const variable of variables) {
+      if (
+        PAGING_VARIABLES.has(variable.name) ||
+        variable.defaultValue !== undefined ||
+        sources.some((source) => source.variable === variable.name)
+      ) {
+        continue;
+      }
+      if (report) {
+        warnings.push({
+          code: 'FLM3003',
+          file: relativePath,
+          message:
+            `"${relativePath}" reads $${variable.name} (${variable.type}) but the route ` +
+            `"${pathPattern}" declares no "${variable.name}" param and the document has no default; ` +
+            'add a param, give the variable a default, or map it in `routing.params`.',
+        });
+      }
+    }
+    return {
+      document: document.name,
+      variables,
+      params: sources,
+      surface: candidate.surface,
+      // The file the loader is declared in: the page's own file, or the page module that
+      // exports the document.
+      source: candidate.module ?? relativePath,
+      handle: candidate.handle,
+    };
+  };
+
+  /**
+   * The loaders one file's **primary** query documents produce, with the surface choice applied.
+   *
+   * The primary surface is unchanged from the one-query convention: the first query wins, and more
+   * than one query on that surface is FLM3004. Named documents are additional loaders
+   * ({@link namedLoadersOf}) and never compete for the primary slot.
+   */
   const loadersOf = (
     relativePath: string,
     candidates: readonly Candidate[],
@@ -385,39 +491,28 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     if (chosen === undefined) {
       return [];
     }
-    const document = chosen.document;
-    const variables = variablesOfDocument(document.raw, input.config);
-    const sources = paramSources(pathPattern, variables, params, routing.params);
-    for (const variable of variables) {
-      if (
-        PAGING_VARIABLES.has(variable.name) ||
-        variable.defaultValue !== undefined ||
-        sources.some((source) => source.variable === variable.name)
-      ) {
-        continue;
-      }
-      if (report) {
-        warnings.push({
-          code: 'FLM3003',
-          file: relativePath,
-          message:
-            `"${relativePath}" reads $${variable.name} (${variable.type}) but the route ` +
-            `"${pathPattern}" declares no "${variable.name}" param and the document has no default; ` +
-            'add a param, give the variable a default, or map it in `routing.params`.',
-        });
+    const loader = loaderOf(chosen, relativePath, pathPattern, params, report);
+    return loader === undefined ? [] : [loader];
+  };
+
+  /** The loaders one file's named documents produce, sorted by handle. */
+  const namedLoadersOf = (
+    relativePath: string,
+    candidates: readonly Candidate[],
+    pathPattern: string,
+    params: readonly string[],
+  ): readonly PlannedLoader[] => {
+    const sorted = [...candidates].toSorted((a, b) =>
+      (a.handle ?? '') < (b.handle ?? '') ? -1 : (a.handle ?? '') > (b.handle ?? '') ? 1 : 0,
+    );
+    const loaders: PlannedLoader[] = [];
+    for (const candidate of sorted) {
+      const loader = loaderOf(candidate, relativePath, pathPattern, params, true);
+      if (loader !== undefined) {
+        loaders.push(loader);
       }
     }
-    return [
-      {
-        document: document.name,
-        variables,
-        params: sources,
-        surface: chosen.surface,
-        // The file the loader is declared in: the page's own file, or the page module that
-        // exports the document.
-        source: chosen.module ?? relativePath,
-      },
-    ];
+    return loaders;
   };
 
   /**
@@ -462,6 +557,38 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     return document === undefined
       ? inline
       : [...inline, { document, surface: 'page-module', module: relativeTo(input.projectDir, module) }];
+  };
+
+  /**
+   * The named documents of one absolute `.vue` file (`+page.<handle>.gql`, `+layout.<handle>.gql`).
+   *
+   * A page looks in its own directory first and then in the directory named after it, so
+   * `search/[term].vue` may declare `search/[term]/+page.moves.gql`; the more specific directory wins
+   * a handle declared in both. A layout only owns the directory it sits in. Order does not matter
+   * here: {@link namedLoadersOf} sorts by handle, which is what makes the generated table stable.
+   */
+  const namedCandidatesOf = (absolute: string, scope: 'layout' | 'page'): readonly Candidate[] => {
+    const relative = relativeTo(input.projectDir, absolute);
+    const { dir, file } = splitPath(relative);
+    const insideDir = pagesPrefix === '' ? dir : dir.slice(pagesPrefix.length);
+    const base = file.replace(/\.vue$/, '');
+    const namedDir = insideDir === '' ? base : `${insideDir}/${base}`;
+    const directories =
+      scope === 'layout' || namedDir === insideDir ? [insideDir] : [namedDir, insideDir];
+    const found = new Map<string, Candidate>();
+    for (const directory of directories) {
+      const source = scope === 'layout' ? namedLayoutDocuments : namedPageDocuments;
+      for (const [handle, document] of source.get(directory) ?? []) {
+        if (found.has(handle)) {
+          continue;
+        }
+        const documentRelative = relativeTo(input.projectDir, document);
+        for (const candidate of documentsBySource.get(documentRelative) ?? []) {
+          found.set(handle, { ...candidate, handle });
+        }
+      }
+    }
+    return [...found.values()];
   };
 
   /** The document a page module's `Page` export resolves to, or `undefined` (the compiler reports why). */
@@ -638,12 +765,20 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
           kind: 'layout',
           component: absolute,
           params,
-          loaders: loadersOf(
-            relativeTo(input.projectDir, absolute),
-            candidatesOf(absolute, 'layout'),
-            path,
-            params.map((param) => param.name),
-          ),
+          loaders: [
+            ...loadersOf(
+              relativeTo(input.projectDir, absolute),
+              candidatesOf(absolute, 'layout'),
+              path,
+              params.map((param) => param.name),
+            ),
+            ...namedLoadersOf(
+              relativeTo(input.projectDir, absolute),
+              namedCandidatesOf(absolute, 'layout'),
+              path,
+              params.map((param) => param.name),
+            ),
+          ],
           children: [],
           indexRedirect: indexPath,
         },
@@ -693,12 +828,20 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
           kind: 'page',
           component: absolute,
           params,
-          loaders: loadersOf(
-            relativeTo(input.projectDir, absolute),
-            candidatesOf(absolute, 'page'),
-            path,
-            [...new Set([...directoryParams, ...params.map((param) => param.name)])],
-          ),
+          loaders: [
+            ...loadersOf(
+              relativeTo(input.projectDir, absolute),
+              candidatesOf(absolute, 'page'),
+              path,
+              [...new Set([...directoryParams, ...params.map((param) => param.name)])],
+            ),
+            ...namedLoadersOf(
+              relativeTo(input.projectDir, absolute),
+              namedCandidatesOf(absolute, 'page'),
+              path,
+              [...new Set([...directoryParams, ...params.map((param) => param.name)])],
+            ),
+          ],
           children: [],
           indexRedirect: undefined,
           ...(ownLayout === undefined ? {} : { layout: ownLayout }),

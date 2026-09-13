@@ -24,6 +24,12 @@ const props = defineProps<{
   readonly loading: boolean;
   readonly favoritePending: boolean;
   /**
+   * The species' types, which the page's **second** document (`+page.types.gql`) selects. `undefined`
+   * while that document's own read is still a loading frame, so the row renders nothing rather than
+   * an empty list.
+   */
+  readonly types?: readonly string[] | undefined;
+  /**
    * The page's query handle (or any `{ deferred, hasNext }` source): the boundary reads its
    * `@defer(label: "evolutionChain")` state, so the chain renders a skeleton until its patch lands
    * and never invents an empty chain.
@@ -66,6 +72,10 @@ const forms = computed(() =>
 
     <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
 
+    <ul v-if="(props.types?.length ?? 0) > 0" class="species-types" data-testid="species-types">
+      <li v-for="type in props.types" :key="type" :data-type="type">{{ type }}</li>
+    </ul>
+
     <Shimmer v-if="props.loading || !props.species" width="90%" height="3em" />
     <p v-else class="flavor-text" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
 
@@ -100,6 +110,20 @@ const forms = computed(() =>
   border: none;
   background: none;
   cursor: pointer;
+}
+.species-types {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0;
+  margin: 0.4rem 0 0;
+  list-style: none;
+}
+.species-types li {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.8em;
+  text-transform: capitalize;
 }
 .evolution {
   display: flex;

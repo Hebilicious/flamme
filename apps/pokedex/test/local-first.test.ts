@@ -4,8 +4,8 @@
  *
  * Each test builds the whole app through {@link mountApp} (the same wiring `src/main.ts` performs),
  * persists through an injected `memoryAdapter()` and drives the transport through a switch that can
- * make the network dead. `mountApp({ adapter, hydrate: true })` is a **reload**: a second app on the
- * same adapter, hydrated before its first render.
+ * make the network dead. `mountApp({ adapter, restore: true })` is a **reload**: a second app on the
+ * same adapter, restored before its first render.
  *
  * What is proven, in order:
  *
@@ -25,6 +25,7 @@ import { LOCAL_SNAPSHOT_KEY } from '../src/client.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {
   FIXTURE_SPECIES,
+  WHOLE_APP_OPERATIONS,
   createMockTransport,
   type MockTransport,
   type RecordedCall,
@@ -86,7 +87,7 @@ function starred(app: MountedApp): boolean {
   return app.wrapper.find('#favorite svg').attributes('fill') === 'goldenrod';
 }
 
-/** The star's disabled state: `useLocalMutation`'s pending drives it, not the queue's. */
+/** The star's disabled state: the mutation handle's own `pending` drives it, not the queue's. */
 function starDisabled(app: MountedApp): boolean {
   return app.wrapper.find('#favorite').attributes('disabled') !== undefined;
 }
@@ -115,13 +116,13 @@ function banner(app: MountedApp): BannerState | undefined {
 async function open(
   network: GatedNetwork,
   adapter: LocalAdapter,
-  hydrate = false,
+  restore = false,
 ): Promise<MountedApp> {
   return mountApp({
     transport: network.transport,
     adapter,
     online: () => network.online,
-    hydrate,
+    restore,
     path: '/1',
   });
 }
@@ -146,8 +147,9 @@ describe('a warm cache paints with no request', () => {
     const cold = gatedNetwork();
     const first = await open(cold, adapter);
     await waitForSpecies(first);
-    // the cold load is what fills the snapshot: the route's `Info` and the bar's `Favorites`
-    expect(operations(cold)).toEqual(['Favorites', 'Info']);
+    // the cold load is what fills the snapshot: the layout's `Favorites` and the route's two
+    // documents (`Info` and the named `SpeciesTypes`)
+    expect(operations(cold)).toEqual([...WHOLE_APP_OPERATIONS]);
     await first.local.persist();
     first.dispose();
 
@@ -180,7 +182,7 @@ describe('an offline favourite is local-first', () => {
 
     // visible with no server involved: the star can only have come from the local layer
     expect(starred(app)).toBe(true);
-    expect(operations(network)).toEqual(['Favorites', 'Info']);
+    expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS]);
 
     // queued, reported, and durable
     await waitFor(() => pending(app) === 1, app.client, 'the queued write');
@@ -302,7 +304,7 @@ describe('with the network available', () => {
     await flushPromises();
 
     expect(network.mock.count('ToggleFavorite')).toBe(1);
-    expect(operations(network)).toEqual(['Favorites', 'Info', 'ToggleFavorite']);
+    expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'ToggleFavorite']);
     expect(starred(app)).toBe(true);
     // no refetch: neither the page nor the bar asked again
     expect(network.mock.count('Info')).toBe(1);

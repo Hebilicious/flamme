@@ -421,10 +421,12 @@ interface SerializedCache {
 have the wrong shape, or whose `fetchedAt` is not a finite number. It throws `SnapshotVersionMismatchError`
 (`FLM4005`) and leaves the cache untouched.
 
-There is no `snapshot`, `restore` or `deserialize` method.
+There is no `snapshot`, `restore` or `deserialize` method on the client: `serialize()` and `hydrate()`
+are the pair. (`restore()` is a method of `@flamme/local`'s store, which uses this pair; it is not a
+cache method.)
 
 `@flamme/local` is the durable-cache story built on this pair: it stores `serialize()` plus a queue of
-local mutations and re-derives the optimistic layers on `hydrate()`. See
+local mutations and re-derives the optimistic layers on its own `restore()`. See
 [Local-first apps](/local-first).
 
 ## Related pages

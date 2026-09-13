@@ -1,5 +1,5 @@
 /**
- * Durability: the snapshot codec, `persist()`/`hydrate()` and the failure modes of the adapter.
+ * Durability: the snapshot codec, `persist()`/`restore()` and the failure modes of the adapter.
  *
  * The invariant under test is the one the whole package rests on: the persisted cache is the
  * confirmed state, the persisted queue is the local intent, and nothing is ever applied twice.
@@ -123,7 +123,7 @@ describe('the snapshot codec', () => {
   });
 });
 
-describe('persist and hydrate', () => {
+describe('persist and restore', () => {
   it('writes the confirmed cache and the queue under one key', async () => {
     const harness = createHarness();
     harness.transport.online = false;
@@ -140,7 +140,7 @@ describe('persist and hydrate', () => {
   it('restores the cache and re-derives the queued local write', async () => {
     const adapter = recordingAdapter();
     const first = createHarness({ adapter });
-    await first.local.hydrate();
+    await first.local.restore();
     // seed a confirmed record through the normal pipeline, then go offline and queue a toggle
     await first.client.query(infoArtifact(), { variables: { id: 1 } });
     first.transport.online = false;
@@ -151,7 +151,7 @@ describe('persist and hydrate', () => {
 
     const second = createHarness({ adapter });
     second.transport.online = false;
-    await second.local.hydrate();
+    await second.local.restore();
     expect(second.local.status.pending).toBe(1);
     // the confirmed fields come from the snapshot, the local write from the queue
     expect(second.readSpecies()?.name).toBe('Bulbasaur');
@@ -169,7 +169,7 @@ describe('persist and hydrate', () => {
         errors.push(event.payload.message);
       }
     });
-    await harness.local.hydrate();
+    await harness.local.restore();
     expect(errors[0]).toMatch(/expected 1/);
     expect(harness.local.status.pending).toBe(0);
     harness.dispose();
@@ -190,7 +190,7 @@ describe('persist and hydrate', () => {
         errors.push(event.payload.message);
       }
     });
-    await harness.local.hydrate();
+    await harness.local.restore();
     expect(errors[0]).toMatch(/the stored cache was refused/);
     harness.dispose();
   });
@@ -203,7 +203,7 @@ describe('persist and hydrate', () => {
         errors.push(event.payload.message);
       }
     });
-    await harness.local.hydrate();
+    await harness.local.restore();
     expect(errors[0]).toMatch(/the disk is gone/);
     // the store still works in memory: the queue accepts and holds the entry
     harness.transport.online = false;
@@ -250,7 +250,7 @@ describe('persist and hydrate', () => {
         errors.push(event.payload.message);
       }
     });
-    await harness.local.hydrate();
+    await harness.local.restore();
     expect(errors[0]).toMatch(/1 queued mutation could not be replayed/);
     expect(harness.local.queue).toEqual([]);
     harness.dispose();
@@ -258,7 +258,7 @@ describe('persist and hydrate', () => {
 
   it('is a no-op on a host with no snapshot', async () => {
     const harness = createHarness({ adapter: recordingAdapter() });
-    await harness.local.hydrate();
+    await harness.local.restore();
     expect(harness.local.status.pending).toBe(0);
     expect(harness.local.status.lastSyncedAt).toBeNull();
     harness.dispose();

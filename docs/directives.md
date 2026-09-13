@@ -8,7 +8,7 @@ The compiler recognises three groups of directives:
 
 - **Compiler directives**, which it consumes and strips from the artifact's `raw`:
   `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`,
-  `@append`, `@required`, `@when`, `@when_not`.
+  `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`.
 - **Pass-through directives**, which stay in `raw` and are evaluated at read time: `@include`, `@skip`.
 - **Reserved directives**, which are always rejected with `FLM1008`. Silently ignoring one would change
   what data is fetched or written.
@@ -34,6 +34,8 @@ directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SU
 directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION
 directive @prepend on FRAGMENT_SPREAD
 directive @append on FRAGMENT_SPREAD
+directive @listTarget(name: String!) on FRAGMENT_SPREAD
+directive @optimisticKey on FIELD
 directive @required on FIELD | FRAGMENT_SPREAD
 directive @when(argument: String!) on FRAGMENT_SPREAD
 directive @when_not(argument: String!) on FRAGMENT_SPREAD
@@ -53,8 +55,10 @@ enum DedupeMatchMode { variables all }
 | `@mask_disable` | none | fragment spread | Inlines the spread's fields as the parent's own and writes no ` $fragments` entry. | `FLM1014` |
 | `@cache` | `policy: CachePolicy`, `partial: Boolean` | query, mutation, subscription | Bakes the cache policy and the `partial` flag into the query artifact. Has no effect on a mutation or subscription. Rejected on a fragment. | `FLM1015` (warning), `FLM1008` |
 | `@dedupe` | `cancelFirst: Boolean`, `match: DedupeMatchMode` | query, mutation | Writes `pluginData.dedupe`. `match: 'variables'` (the default) keys requests by hash plus stable variables; `match: 'all'` keys by hash alone. `cancelFirst: true` aborts an in-flight request instead of joining it. | `FLM1007` |
-| `@prepend` | none | fragment spread | Sets the generated list operation's position to `'first'`. | none |
-| `@append` | none | fragment spread | Declared, but the compiler has no distinct branch for it: the position falls back to `defaultListPosition` (default `'last'`), which `@prepend` overrides. | none |
+| `@prepend` | none | fragment spread | Sets the generated list operation's position to `'first'`, whatever `defaultListPosition` says. | none |
+| `@append` | none | fragment spread | Sets the generated list operation's position to `'last'`, whatever `defaultListPosition` says. | none |
+| `@listTarget` | `name: String!` | list-operation fragment spread | Pins the operation to the list the name declares instead of the list the spread's `<List>_insert` / `_remove` / `_toggle` name implies, and makes the operation's `target` `'single'` whatever `defaultListTarget` says. The name must be a string literal and must be declared by some document's `@list(name:)`. | `FLM1011`, `FLM1016`, `FLM1008` |
+| `@optimisticKey` | none | field | Marks the field that will hold a created record's server id. An optimistic payload that leaves it absent, `null` or `''` is written under a generated id (`Species:@@optimistic:1`), and the confirmation remaps the record and every reference to the server id. | `FLM1008` |
 | `@required` | none | field, fragment spread | Makes a nullable field non-null in the generated types and writes `FieldSpec.required: true`. The field whose selection directly holds a required field is written `nullable: true` (plus `abstractHasRequired: true` when it is abstract), so the null a missing value produces lands on a nullable parent instead of inside a non-null type. On a spread, every field the spread contributes is marked. At read time a null or missing required field nulls that parent, reports `partial: true` and warns in DEV. | `FLM1011` (warning), `FLM1008`, `FLM1007` |
 | `@when` | `argument: String!` | fragment spread (operations only) | The spread's fields are in the selection only when the named boolean variable is `true`. Recorded as `when: [{ variable, polarity: true }]` on the spread's `fragments` entry and as a `when` directive on every field it contributes; those fields are emitted optional (`?`). The writer stores them only when the condition holds and the reader returns them absent rather than null. `raw` prints the equivalent `@include(if: $<variable>)`, so the server fetches the same selection. | `FLM1011`, `FLM1008`, `FLM1007` |
 | `@when_not` | `argument: String!` | fragment spread (operations only) | The inverse of `@when`: the fields are in the selection when the variable is not `true` (an omitted variable counts as false). `raw` prints `@skip(if: $<variable>)`. | `FLM1011`, `FLM1008`, `FLM1007` |
@@ -198,13 +202,61 @@ mutation AddFavorite($id: Int!) {
 ```
 
 - Both are only meaningful on a list pseudo-fragment spread.
-- `@prepend` sets the operation's position to `'first'`.
-- `@append` has no distinct compile-time branch. The position falls back to `defaultListPosition`, which
-  is `'last'` by default, so `@append` matches the default behavior. Setting `defaultListPosition:
-  'first'` makes `@append` behave like `@prepend`. This is a gap, not a documented equivalence; see
-  [limitations.md](/limitations).
-- The operation's target comes from `defaultListTarget`, which is always `'single'` in v1 because
-  `@listTarget` is reserved.
+- `@prepend` sets the operation's position to `'first'` and `@append` to `'last'`; each overrides
+  `defaultListPosition` (`'last'` by default) for that operation. A spread with neither keeps the
+  configured default.
+- The operation's target comes from `defaultListTarget` (`'single'` by default) unless
+  `@listTarget(name: "...")` pins the operation to a named list, which also makes the target `'single'`.
+
+### `@listTarget`
+
+```graphql
+mutation AddToBox($id: Int!) {
+  addToBox(id: $id) {
+    species {
+      id
+      ...FavoriteSpecies_insert @listTarget(name: "BoxSpecies")
+    }
+  }
+}
+```
+
+- Only meaningful on a list-operation spread (`...<List>_insert`, `...<List>_remove`,
+  `...<List>_toggle`); anywhere else it is `FLM1008`.
+- The `name` argument is required and must be a string literal (`FLM1011`), and some document in the
+  project must declare that list with `@list(name: "…")`, or it is `FLM1016`.
+- The operation's `target` becomes `'single'`, whatever `defaultListTarget` says. This cache keeps one
+  membership array per list name, so `target: 'all'` has no second list instance to select between;
+  `@allLists` stays reserved.
+
+### `@optimisticKey`
+
+```graphql
+mutation AddSpecies($name: String!) {
+  createSpecies(name: $name) {
+    species {
+      id @optimisticKey
+      name
+    }
+  }
+}
+```
+
+- Only supported on a field (`FLM1008` on a spread, an inline fragment or a definition).
+- It marks the field that will hold the created record's server id. The optimistic payload is written
+  before the request, so the record, its `@list` membership and every link to it exist immediately.
+- When the payload leaves the marked field absent, `null` or `''`, the runtime writes the record under
+  a generated id (`Species:@@optimistic:1`) and, on confirmation, moves the temporary record's fields
+  to the real id and rewrites every reference in the optimistic layer. Values the confirmation already
+  wrote under the real id win.
+- A rollback removes the temporary record and every reference to it. A confirmation that leaves the
+  key unresolved keeps the temporary record (deleting data a user can see would be worse) and warns in
+  DEV; so does a confirmation whose temporary record was already deleted, and the reference rewrite
+  still runs so no generated id survives in the cache.
+- `isOptimisticId(value)` and `OPTIMISTIC_ID_PREFIX` (from `@flamme/runtime`) let a row render its
+  pending state between the optimistic write and the confirmation.
+- A key of a multi-field type (`keys: ['a', 'b']`) cannot be completed by stamping one field: the
+  payload is written as before and the confirmation reports the unresolved key.
 
 ### `@required`
 
@@ -238,6 +290,7 @@ The generated result types the first two non-null, and because the null a missin
 to land somewhere, the compiler marks the field whose selection directly holds them nullable:
 
 ```ts:.flamme/artifacts/MoveStats.ts (excerpt)
+/** This file is automatically generated by Flamme. Do not edit. */
 export type MoveStats$result = {
   readonly species: {
     readonly id: number;
@@ -330,6 +383,7 @@ that the operation declares it and that it is a `Boolean`/`Boolean!` (`FLM1011` 
 The subtle part is what "excluded" means. An excluded field is **absent, not null**:
 
 ```ts:.flamme/artifacts/Info.ts (excerpt)
+/** This file is automatically generated by Flamme. Do not edit. */
 export type Info$unmasked = {
   readonly species: {
     readonly __typename: "Species";
@@ -472,8 +526,8 @@ type Species @key(fields: ["id"]) {
 These are parsed and rejected with `FLM1008`. Each would change what is fetched or written if it were
 silently ignored.
 
-`@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@optimisticKey`, `@listID`,
-`@parentID`, `@includeListID`, `@allLists`, `@listTarget`, `@endpoint`, `@session`,
+`@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@listID`,
+`@parentID`, `@includeListID`, `@allLists`, `@endpoint`, `@session`,
 `@componentField`, `@__runtimeScalar`.
 
 The reserved set is checked on field directives, fragment-spread directives and definition directives.

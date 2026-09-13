@@ -17,6 +17,7 @@
     "dist"
   ],
   "dependencies": {
+    "@flamme/local": "workspace:*",
     "@flamme/runtime": "workspace:*"
   },
   "peerDependencies": {

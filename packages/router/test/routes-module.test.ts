@@ -82,10 +82,6 @@ describe('the generated route module', () => {
         '  type FlammeRoute,',
         '  type PageData,',
         "} from '@flamme/router/auto'",
-        "import Page1 from '../src/pages/+layout.vue'",
-        "import Page2 from '../src/pages/[id].vue'",
-        "import Page3 from '../src/pages/index.vue'",
-        "import Page4 from '../src/pages/plain.vue'",
         "import DocFavorites from '$flamme/artifacts/Favorites'",
         "import DocHome from '$flamme/artifacts/Home'",
         "import DocSpecies from '$flamme/artifacts/Species'",
@@ -101,7 +97,7 @@ describe('the generated route module', () => {
         "    name: '+layout',",
         "    path: '/',",
         "    meta: { flamme: 'layout' },",
-        '    component: Page1,',
+        "    component: () => import('../src/pages/+layout.vue'),",
         '    params: [],',
         '    loaders: [',
         '      {',
@@ -114,7 +110,7 @@ describe('the generated route module', () => {
         "    path: '/:id',",
         "    parent: '+layout',",
         "    meta: { flamme: 'page' },",
-        '    component: Page2,',
+        "    component: () => import('../src/pages/[id].vue'),",
         "    params: ['id'],",
         '    loaders: [',
         '      {',
@@ -127,7 +123,7 @@ describe('the generated route module', () => {
         "    path: '/',",
         "    parent: '+layout',",
         "    meta: { flamme: 'page' },",
-        '    component: Page3,',
+        "    component: () => import('../src/pages/index.vue'),",
         '    params: [],',
         '    loaders: [',
         '      {',
@@ -140,7 +136,7 @@ describe('the generated route module', () => {
         "    path: '/plain',",
         "    parent: '+layout',",
         "    meta: { flamme: 'page' },",
-        '    component: Page4,',
+        "    component: () => import('../src/pages/plain.vue'),",
         '    params: [],',
         '    loaders: [],',
         '  },',
@@ -209,19 +205,20 @@ describe('the generated route module', () => {
       ['Species', 'DocSpecies'],
       ['Home', 'DocHome'],
     ]);
+    // every component is a lazy import, so a component's binding is its specifier
     expect([...emitted.components]).toEqual([
-      ['/app/src/pages/+layout.vue', 'Page1'],
-      ['/app/src/pages/[id].vue', 'Page2'],
-      ['/app/src/pages/index.vue', 'Page3'],
-      ['/app/src/pages/plain.vue', 'Page4'],
+      ['/app/src/pages/+layout.vue', '../src/pages/+layout.vue'],
+      ['/app/src/pages/[id].vue', '../src/pages/[id].vue'],
+      ['/app/src/pages/index.vue', '../src/pages/index.vue'],
+      ['/app/src/pages/plain.vue', '../src/pages/plain.vue'],
     ]);
   });
 
-  it('imports each component and each artifact exactly once', () => {
+  it('lazy-imports each component exactly once and imports each artifact exactly once', () => {
     const code = emitRoutesModule(plan()).code;
 
-    expect(code.match(/from '\.\.\/src\/pages\/index\.vue'/gu)).toHaveLength(1);
-    // the import, the loader, the pageQueries entry and the registry member
+    expect(code.match(/import\('\.\.\/src\/pages\/index\.vue'\)/gu)).toHaveLength(1);
+    // the artifact import, the loader, the pageQueries entry and the registry member
     expect(code.match(/DocHome/gu)).toHaveLength(4);
   });
 

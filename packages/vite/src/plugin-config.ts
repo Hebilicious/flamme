@@ -37,7 +37,7 @@ import { dirname, join } from 'node:path';
 import { toPosix, type CompilerPlugin, type EmitContext, type RawDocument } from '@flamme/core';
 import { emitRoutesModule, emitRoutesShim, planRoutes } from '@flamme/router/codegen';
 
-import { ROUTES_FILE, ROUTES_SHIM_FILE } from './routes.js';
+import { ROUTES_FILE, ROUTES_SHIM_FILE, withGeneratedBanner } from './routes.js';
 
 /** A compiler plugin that writes the generated route table next to the artifacts. */
 export function flammeRoutesPlugin(): CompilerPlugin {
@@ -54,8 +54,8 @@ export function flammeRoutesPlugin(): CompilerPlugin {
           documents,
           artifacts: documents.map((document) => document.name),
         });
-        write(join(context.runtimeDir, ROUTES_FILE), emitRoutesModule(plan).code);
-        write(join(context.runtimeDir, ROUTES_SHIM_FILE), emitRoutesShim());
+        write(join(context.runtimeDir, ROUTES_FILE), withGeneratedBanner(emitRoutesModule(plan).code));
+        write(join(context.runtimeDir, ROUTES_SHIM_FILE), withGeneratedBanner(emitRoutesShim()));
       } catch {
         // The Vite plugin's own pass reports the same diagnostics with positions; a CLI run whose
         // page tree cannot be read simply leaves the previous generated table in place.

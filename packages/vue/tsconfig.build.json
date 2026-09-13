@@ -15,6 +15,9 @@
   "references": [
     {
       "path": "../runtime/tsconfig.build.json"
+    },
+    {
+      "path": "../local/tsconfig.build.json"
     }
   ]
 }

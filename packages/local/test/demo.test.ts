@@ -32,7 +32,7 @@ describe('the local-first Pokédex', () => {
 
     // a second page load: the cache is warm, so the route's loader and the bar are both hits
     const warmTransport = createDemoTransport();
-    const second = await createDemoApp({ adapter, transport: warmTransport, hydrateFirst: true });
+    const second = await createDemoApp({ adapter, transport: warmTransport, restoreFirst: true });
     await second.goto('/1');
     await tick();
 
@@ -45,7 +45,7 @@ describe('the local-first Pokédex', () => {
   it('shows an offline favourite immediately, queues it, and restores it after a reload', async () => {
     const adapter = recordingAdapter();
     const transport = createDemoTransport();
-    const app = await createDemoApp({ adapter, transport, hydrateFirst: true });
+    const app = await createDemoApp({ adapter, transport, restoreFirst: true });
     await app.goto('/1');
     await tick();
     expect(app.probe.favorite).toBe(false);
@@ -74,7 +74,7 @@ describe('the local-first Pokédex', () => {
     const reloaded = await createDemoApp({
       adapter,
       transport: reloadedTransport,
-      hydrateFirst: true,
+      restoreFirst: true,
     });
     await reloaded.goto('/1');
     await tick();
@@ -105,7 +105,7 @@ describe('the local-first Pokédex', () => {
   it('replays a persisted queue on the next load without the app touching the store', async () => {
     const adapter = recordingAdapter();
     const transport = createDemoTransport();
-    const app = await createDemoApp({ adapter, transport, hydrateFirst: true });
+    const app = await createDemoApp({ adapter, transport, restoreFirst: true });
     await app.goto('/1');
     transport.online = false;
     await app.probe.toggle?.();
@@ -114,7 +114,7 @@ describe('the local-first Pokédex', () => {
 
     // the next page load is online again: hydration itself drives the replay
     const nextTransport = createDemoTransport();
-    const next = await createDemoApp({ adapter, transport: nextTransport, hydrateFirst: true });
+    const next = await createDemoApp({ adapter, transport: nextTransport, restoreFirst: true });
     await next.goto('/1');
     await tick();
 
@@ -138,7 +138,7 @@ describe('the local-first Pokédex', () => {
   it('keeps the confirmed list membership once the queue drains', async () => {
     const adapter = recordingAdapter();
     const transport = createDemoTransport();
-    const app = await createDemoApp({ adapter, transport, hydrateFirst: true });
+    const app = await createDemoApp({ adapter, transport, restoreFirst: true });
     await app.goto('/1');
     await tick();
     expect(app.probe.favorites?.favorites).toEqual([]);

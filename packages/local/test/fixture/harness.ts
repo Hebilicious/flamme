@@ -64,7 +64,7 @@ export interface HarnessOptions {
   readonly client?: { readonly persistedQueries?: boolean };
 }
 
-/** Builds the harness. Nothing is hydrated: a test calls `local.hydrate()` when it means to. */
+/** Builds the harness. Nothing is hydrated: a test calls `local.restore()` when it means to. */
 export function createHarness(options: HarnessOptions = {}): Harness {
   const adapter = options.adapter ?? recordingAdapter();
   // the demo transport object *is* the harness transport: its `online`/`failNext`/`script` switches

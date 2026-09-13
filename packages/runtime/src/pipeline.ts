@@ -16,6 +16,7 @@ import type {
 import type { Cache, CacheLayer } from './cache.js';
 import { NO_DEFERRED } from './incremental.js';
 import type { Client, TransportFn, TransportResponse } from './client.js';
+import type { OptimisticKeySite } from './optimistic.js';
 // the runner is generic over the store's data; nothing here narrows it
 import type { QueryResult } from './result.js';
 
@@ -78,6 +79,8 @@ export interface RequestState<TData = unknown> {
   readonly reference: FragmentReference | null;
   /** The optimistic layer open for this request (mutations only). */
   layer: CacheLayer | null;
+  /** The `@optimisticKey` sites the optimistic payload stamped, for the remap on confirmation (§7.14). */
+  optimisticKeySites: readonly OptimisticKeySite[];
   /** The store's data before this request, so a rollback restores it rather than re-reading. */
   beforeData: TData | null | undefined;
   /** The last masked cache read, for the loading-frame decision. */
@@ -179,6 +182,7 @@ export function createRequestContext<TData>(
     abortReason: undefined,
     resend: init.resend,
     onSubscriptionOpen: init.onSubscriptionOpen,
+    optimisticKeySites: [],
     onSubscriptionClose: init.onSubscriptionClose,
     subscriptionOpened: false,
     subscriptionClosed: false,

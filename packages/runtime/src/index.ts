@@ -155,7 +155,17 @@ export type { DefaultPluginsOptions, ThrowOnErrorOptions } from './plugins/index
 
 export { createFetchTransport, isPersistedQueryMiss } from './network/transport.js';
 export type { FetchLike, FetchTransportOptions } from './network/transport.js';
+export { createWebSocketTransport } from './network/websocket.js';
+export type {
+  SubscriptionTransport,
+  WebSocketEventLike,
+  WebSocketFactory,
+  WebSocketLike,
+  WebSocketTransportOptions,
+} from './network/websocket.js';
 
+export { isOptimisticId, OPTIMISTIC_ID_PREFIX } from './optimistic.js';
+export type { OptimisticKeySite } from './optimistic.js';
 export { marshalInputs } from './variables.js';
 export { devWarn, isProduction } from './dev.js';
 export { readDocument, reportPartial, writeDocument, ROOT_RECORD } from './reader.js';

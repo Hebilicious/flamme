@@ -10,17 +10,14 @@
  *
  * ```ts
  * import { createPageLoader, defineFlammeRoutes, type FlammeRoute } from '@flamme/router/auto'
- * import Index from '../src/pages/index.vue'
- * import Species from '../src/pages/[id].vue'
  * import Info from '$flamme/artifacts/Info'
- * import type { CachePolicy } from '@flamme/runtime'
  *
  * const routes: readonly FlammeRoute[] = [
  *   {
  *     name: '[id]',
  *     path: '/:id',
  *     meta: { flamme: 'page' },
- *     component: Species,
+ *     component: () => import('../src/pages/[id].vue'),
  *     params: 'id',
  *     loaders: [
  *       {
@@ -34,6 +31,15 @@
  * export default defineFlammeRoutes(routes)
  * ```
  *
+ * ## Lazy components
+ *
+ * Every page and layout record imports its component lazily — `component: () => import(...)` — so a
+ * route's code is a chunk of its own and the entry bundle carries the shell, the router and the
+ * artifacts but no page. Nothing else changes: the loader factories stay eager (they are data, not
+ * components), so `meta.loaders` is complete before the first navigation and the request counts are
+ * the same. `defineFlammeRoutes` resolves a lazy component when it has to compose a layout around a
+ * page (`meta.layout`), which is the one place a raw loader is not yet a component.
+ *
  * `defineFlammeRoutes` (in `@flamme/router/auto`) turns the flat list into nested vue-router records
  * at runtime, so the generated file never has to know how vue-router nests children.
  */
@@ -45,14 +51,12 @@ import { toPosix } from '@flamme/core';
 import type { RoutePlan, PlannedLoader, PlannedRoute } from './routes-plan.js';
 import type { RouteParamSource } from './variables.js';
 
-/** One import the generated module declares. */
+/** One artifact import the generated module declares. */
 export interface RouteImport {
-  /** The module specifier, as written. */
+  /** The module specifier, as written (`$flamme/artifacts/<Name>`). */
   readonly specifier: string;
   /** The local binding. */
   readonly local: string;
-  /** The imported name, or `undefined` for a default import. */
-  readonly imported: string | undefined;
 }
 
 /** A generated module: its source and the two maps the caller may want to assert on. */
@@ -61,7 +65,11 @@ export interface EmittedRoutes {
   readonly code: string;
   /** Artifact name -> the local binding it is imported under. */
   readonly artifacts: ReadonlyMap<string, string>;
-  /** Component specifier -> the local binding it is imported under. */
+  /**
+   * Component absolute path -> the specifier its lazy import uses (`() => import('...')`). Every
+   * component is a dynamic import, so there is no local binding to report; this is the specifier the
+   * generated record hands the bundler.
+   */
   readonly components: ReadonlyMap<string, string>;
 }
 
@@ -105,11 +113,6 @@ function paramsLiteral(loader: PlannedLoader): string {
   return `[${loader.params.map(paramLiteral).join(', ')}]`;
 }
 
-/** The local binding for one component, derived from a stable index rather than the file name. */
-function componentBinding(index: number): string {
-  return `Page${String(index)}`;
-}
-
 /** The local binding for one artifact, derived from the document name. */
 function artifactBinding(name: string): string {
   return `Doc${name.replaceAll(/[^A-Za-z0-9_$]/gu, '_')}`;
@@ -127,15 +130,15 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     return path.startsWith('.') ? path : `./${path}`;
   };
 
+  /** The lazy-import expression of one component, remembered so each specifier is written once. */
   const componentOf = (absolute: string): string => {
     const existing = components.get(absolute);
     if (existing !== undefined) {
       return existing;
     }
-    const local = componentBinding(components.size + 1);
-    components.set(absolute, local);
-    imports.push({ specifier: specifierOf(absolute), local, imported: undefined });
-    return local;
+    const specifier = specifierOf(absolute);
+    components.set(absolute, specifier);
+    return specifier;
   };
   const artifactOf = (name: string): string => {
     const existing = artifacts.get(name);
@@ -144,7 +147,7 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     }
     const local = artifactBinding(name);
     artifacts.set(name, local);
-    imports.push({ specifier: `$flamme/artifacts/${name}`, local, imported: undefined });
+    imports.push({ specifier: `$flamme/artifacts/${name}`, local });
     return local;
   };
 
@@ -166,22 +169,62 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     '  type PageData,',
     "} from '@flamme/router/auto'",
   ];
-  const componentImports = imports
-    .filter((entry) => entry.imported === undefined && !entry.specifier.startsWith('$flamme/'))
-    .map((entry) => `import ${entry.local} from ${quote(entry.specifier)}`);
+  // Components are dynamic imports written inline on their record, so the only static imports the
+  // generated module declares are the artifacts.
   const artifactImports = imports
     .filter((entry) => entry.specifier.startsWith('$flamme/'))
     .toSorted((a, b) => (a.specifier < b.specifier ? -1 : a.specifier > b.specifier ? 1 : 0))
     .map((entry) => `import ${entry.local} from ${quote(entry.specifier)}`);
 
-  // every page with a loader, paired with the first loader's document, so the registry below is
-  // typed from the same imports the records use
   // Every page with a loader, paired with the first loader's document. The registry below is typed
   // from the same imports the records use, so a page gets its own query's data type.
   const typed = plan.routes.flatMap((route) => {
     const loader = route.loaders[0];
     return loader === undefined ? [] : [{ route, loader }];
   });
+  // The named documents an app declares, as `handle -> data`; empty for a single-document app, which
+  // is what keeps that generated module byte-identical.
+  const named = new Map<string, PlannedLoader>();
+  for (const route of plan.routes) {
+    for (const loader of route.loaders) {
+      if (loader.handle !== undefined && !named.has(loader.handle)) {
+        named.set(loader.handle, loader);
+      }
+    }
+  }
+  const documentsRegistry =
+    named.size === 0
+      ? []
+      : [
+          '  /**',
+          '   * The named documents this app declares, keyed by their handle (`+page.<handle>.gql`).',
+          '   * `usePageQuery({ document: \'<handle>\' })` is typed against this registry, so a named read',
+          '   * carries its own query’s data with no type argument at the call site. A handle is app-wide',
+          '   * here because a handle’s document is what gives it its data type; two pages may use the same',
+          '   * handle for the same document shape.',
+          '   */',
+          '  interface FlammeGeneratedPageDocuments {',
+          ...[...named.entries()].map(
+            ([handle, loader]) =>
+              `    readonly ${key(handle)}: PageData<typeof ${artifactOf(loader.document)}>`,
+          ),
+          '  }',
+          '',
+          '  /**',
+          '   * Each page’s documents in loader order, which is what `usePageQuery({ document: 0 })` reads.',
+          '   * The first entry is the page’s primary document, the one `usePageQuery()` returns.',
+          '   */',
+          '  interface FlammeGeneratedRouteDocuments {',
+          ...plan.routes
+            .filter((route) => route.loaders.some((loader) => loader.handle !== undefined))
+            .map(
+              (route) =>
+                `    readonly ${key(route.name)}: readonly [${route.loaders
+                  .map((loader) => `PageData<typeof ${artifactOf(loader.document)}>`)
+                  .join(', ')}]`,
+            ),
+          '  }',
+        ];
   const body = [
     '',
     '/**',
@@ -232,6 +275,7 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
         `    readonly ${key(route.name)}: PageData<typeof ${artifactOf(loader.document)}>`,
     ),
     '  }',
+    ...(documentsRegistry.length === 0 ? [] : ['', ...documentsRegistry]),
     '}',
     '',
     '/**',
@@ -246,7 +290,7 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
   ];
 
   return {
-    code: [...header, ...componentImports, ...artifactImports, ...body].join('\n'),
+    code: [...header, ...artifactImports, ...body].join('\n'),
     artifacts,
     components,
   };
@@ -278,9 +322,9 @@ function recordSource(
     lines.push(`    parent: ${quote(route.parent)},`);
   }
   lines.push(`    meta: { flamme: ${quote(route.kind)} },`);
-  lines.push(`    component: ${componentOf(route.component)},`);
+  lines.push(`    component: () => import(${quote(componentOf(route.component))}),`);
   if (route.layout !== undefined) {
-    lines.push(`    layout: ${componentOf(route.layout)},`);
+    lines.push(`    layout: () => import(${quote(componentOf(route.layout))}),`);
   }
   const params = [...new Set(route.params.map((param) => param.name))];
   lines.push(`    params: [${params.map((param) => quote(param)).join(', ')}],`);
@@ -316,6 +360,9 @@ function loaderSource(
     `${paramsLiteral(loader)})`;
   const single = `        load: ${call},`;
   const lines = ['      {'];
+  if (loader.handle !== undefined) {
+    lines.push(`        handle: ${quote(loader.handle)},`);
+  }
   if (single.length <= MAX_SINGLE_LINE) {
     lines.push(single);
   } else {

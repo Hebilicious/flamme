@@ -48,6 +48,9 @@ describe('config', () => {
       'src/pages/**/+layout.gql',
       'src/pages/**/+page.ts',
       'src/pages/**/+layout.ts',
+      // a page may declare more than one document; `+page.<handle>.gql` is the same kind of input
+      'src/pages/**/+page.*.gql',
+      'src/pages/**/+layout.*.gql',
     ]);
     expect(config.exclude).toEqual(
       DEFAULT_EXCLUDE.map((pattern) => pattern.replaceAll('<runtimeDir>', '.flamme')),
@@ -78,6 +81,8 @@ describe('config', () => {
       'src/pages/**/+layout.gql',
       'src/pages/**/+page.ts',
       'src/pages/**/+layout.ts',
+      'src/pages/**/+page.*.gql',
+      'src/pages/**/+layout.*.gql',
     ]);
     expect(config.runtimeDir).toBe(join(root, 'gen/out'));
     expect(runtimeDirRelative(config)).toBe('gen/out');

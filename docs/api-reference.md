@@ -20,7 +20,7 @@ Notes:
 - The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)
   have their own sections: an app imports `@flamme/router/auto`, not the package root.
 
-Export counts: `@flamme/core` 167, `@flamme/runtime` 182, `@flamme/vue` 47, `@flamme/vite` 68, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 18, `@flamme/router/codegen` 37, `@flamme/core/sfc` 7. Total 575.
+Export counts: `@flamme/core` 167, `@flamme/runtime` 191, `@flamme/vue` 52, `@flamme/vite` 68, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 20, `@flamme/router/codegen` 37, `@flamme/core/sfc` 7. Total 591.
 
 ## `@flamme/core`
 
@@ -78,7 +78,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `unescapeTemplate` | function | `function unescapeTemplate(raw: string)` | src/extract.ts |
 | `walkAst` | function | `function walkAst(node: AstNode, visit: (node: AstNode) => void)` | src/extract.ts |
 | `DocumentSurface` | type | `type DocumentSurface = 'file' \| 'tag' \| 'script';` | src/extract.ts |
-| `ExtractOptions` | interface | `interface ExtractOptions { readonly files?: readonly string[]; }` | src/extract.ts |
+| `ExtractOptions` | interface | `interface ExtractOptions { readonly files?: readonly string[]; readonly onPhase?: PhaseObserver; readonly previous?: ExtractResult; }` | src/extract.ts |
 | `ExtractResult` | interface | `interface ExtractResult { readonly documents: readonly RawDocument[]; readonly diagnostics: readonly Diagnostic[]; readonly imports: readonly…` | src/extract.ts |
 | `GqlImport` | interface | `interface GqlImport { readonly file: string; readonly relativePath: string; readonly specifier: string; readonly resolved: string \| undefined;…` | src/extract.ts |
 | `RawDocument` | interface | `interface RawDocument { readonly name: string; readonly kind: ArtifactKind; readonly raw: string; readonly file: string; readonly relativePath:…` | src/extract.ts |
@@ -101,7 +101,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `PageModuleCode` | type | `type PageModuleCode = 'FLM1028' \| 'FLM1029';` | src/page-module.ts |
 | `PageModuleResolution` | interface | `interface PageModuleResolution { readonly document: RawDocument \| undefined; readonly diagnostic: Diagnostic \| undefined; }` | src/page-module.ts |
 | `ResolvePageModuleInput` | interface | `interface ResolvePageModuleInput { readonly file: string; readonly relativePath: string; readonly source: string; readonly documents: readonly…` | src/page-module.ts |
-| `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'optimisticKey', 'listID', 'parentID',…` | src/validate.ts |
+| `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'listID', 'parentID', 'includeListID',…` | src/validate.ts |
 | `SUPPORTED_DIRECTIVES` | const | `const SUPPORTED_DIRECTIVES: readonly string[] = [ 'loading', 'paginate', 'list', 'mask_enable', 'mask_disable', 'cache', 'dedupe', 'prepend',…` | src/validate.ts |
 | `PASS_THROUGH_DIRECTIVES` | const | `const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip', 'defer', 'stream'];` | src/validate.ts |
 | `compilerVersionMajor` | function | `function compilerVersionMajor()` | src/validate.ts |
@@ -135,7 +135,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `emitManifest` | function | `function emitManifest(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig, persisted = false)` | src/emit.ts |
 | `emitRuntimeIndex` | function | `function emitRuntimeIndex(schema: SchemaIndex, config: ResolvedConfig)` | src/emit.ts |
 | `emitSchemaFile` | function | `function emitSchemaFile(schema: SchemaIndex)` | src/emit.ts |
-| `emitTree` | function | `function emitTree(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig, options: { readonly persisted?: boolean } = {})` | src/emit.ts |
+| `emitTree` | function | `function emitTree(documents: readonly IrDocument[], schema: SchemaIndex, config: ResolvedConfig, options: { readonly persisted?: boolean; readonly…` | src/emit.ts |
 | `emitTsconfig` | function | `function emitTsconfig()` | src/emit.ts |
 | `compileDocuments` | function | `async function compileDocuments(config: ResolvedConfig)` | src/generate.ts |
 | `compileProject` | function | `async function compileProject(config: ResolvedConfig, options: GenerateOptions = {})` | src/generate.ts |
@@ -145,7 +145,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `CodegenResult` | interface | `interface CodegenResult { readonly artifacts: readonly CompiledArtifact[]; readonly diagnostics: readonly Diagnostic[]; readonly written: readonly…` | src/generate.ts |
 | `CompiledArtifact` | interface | `interface CompiledArtifact { readonly name: string; readonly kind: IrDocument['kind']; readonly hash: string; readonly raw: string; readonly file:…` | src/generate.ts |
 | `CompiledProject` | interface | `interface CompiledProject { readonly documents: readonly IrDocument[]; readonly diagnostics: readonly Diagnostic[]; readonly schema: SchemaIndex \|…` | src/generate.ts |
-| `GenerateOptions` | interface | `interface GenerateOptions { readonly files?: readonly string[]; readonly update?: boolean; readonly check?: boolean; readonly persisted?: boolean; }` | src/generate.ts |
+| `GenerateOptions` | interface | `interface GenerateOptions { readonly files?: readonly string[]; readonly update?: boolean; readonly check?: boolean; readonly persisted?: boolean;…` | src/generate.ts |
 | `emitPropsModule` | function | `function emitPropsModule(fragments: readonly FragmentPropSpec[], options: EmitPropsOptions = {})` | src/props.ts |
 | `fragmentPropName` | function | `function fragmentPropName(rootType: string)` | src/props.ts |
 | `EmitPropsOptions` | interface | `interface EmitPropsOptions { readonly artifactModule?: (name: string) => string; }` | src/props.ts |
@@ -345,6 +345,15 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `isPersistedQueryMiss` | function | `function isPersistedQueryMiss(payload: unknown)` | src/network/transport.ts |
 | `FetchLike` | type | `type FetchLike = (input: string, init: RequestInit) => Promise<Response>;` | src/network/transport.ts |
 | `FetchTransportOptions` | interface | `interface FetchTransportOptions { readonly url: string; readonly fetch?: FetchLike; readonly headers?: Readonly<Record<string, string>>; readonly…` | src/network/transport.ts |
+| `createWebSocketTransport` | function | `function createWebSocketTransport(options: WebSocketTransportOptions)` | src/network/websocket.ts |
+| `SubscriptionTransport` | interface | `interface SubscriptionTransport extends SubscribeFn { dispose(): void; readonly disposed: boolean; readonly connected: boolean; readonly active:…` | src/network/websocket.ts |
+| `WebSocketEventLike` | interface | `interface WebSocketEventLike { readonly data?: unknown; readonly code?: number; readonly reason?: string; readonly wasClean?: boolean; readonly…` | src/network/websocket.ts |
+| `WebSocketFactory` | type | `type WebSocketFactory = (url: string, protocols: readonly string[]) => WebSocketLike;` | src/network/websocket.ts |
+| `WebSocketLike` | interface | `interface WebSocketLike { readonly readyState: number; send(data: string): void; close(code?: number, reason?: string): void; addEventListener(type:…` | src/network/websocket.ts |
+| `WebSocketTransportOptions` | interface | `interface WebSocketTransportOptions { readonly url: string \| ((request: TransportRequest) => string); readonly createSocket?: WebSocketFactory;…` | src/network/websocket.ts |
+| `isOptimisticId` | function | `function isOptimisticId(value: unknown)` | src/optimistic.ts |
+| `OPTIMISTIC_ID_PREFIX` | const | `const OPTIMISTIC_ID_PREFIX = '@@optimistic:';` | src/optimistic.ts |
+| `OptimisticKeySite` | interface | `interface OptimisticKeySite { readonly path: readonly (string \| number)[]; readonly type: string; readonly value: string; }` | src/optimistic.ts |
 | `marshalInputs` | function | `function marshalInputs<TData>(artifact: Artifact<ArtifactKind, TData>, variables: Variables = {})` | src/variables.ts |
 | `devWarn` | function | `function devWarn(message: string, hint?: string)` | src/dev.ts |
 | `isProduction` | function | `function isProduction()` | src/dev.ts |
@@ -395,12 +404,16 @@ The app plugin and the four composables, plus the runtime bindings a template ne
 | `FlammePlugin` | const | `const FlammePlugin: { install(app: App, options: FlammePluginOptions): void } = { install(app: App, options: FlammePluginOptions): void {…` | src/client.ts |
 | `createFlamme` | function | `function createFlamme(options: FlammeOptions)` | src/client.ts |
 | `useFlamme` | function | `function useFlamme()` | src/client.ts |
-| `FlammeApp` | interface | `interface FlammeApp { readonly client: Client; readonly plugin: { install(app: App): void }; readonly scope: EffectScope; dispose(): void; }` | src/client.ts |
+| `FlammeApp` | interface | `interface FlammeApp { readonly client: Client; readonly plugin: { install(app: App): void }; readonly scope: EffectScope; readonly local: LocalFirst…` | src/client.ts |
+| `FlammeLocalOptions` | interface | `interface FlammeLocalOptions { readonly adapter?: LocalAdapter; readonly key?: string; readonly online?: OnlineSource; readonly retry?:…` | src/client.ts |
 | `FlammeOptions` | interface | `interface FlammeOptions { readonly client?: Client; readonly createClient?: (config: ClientConfig) => Client; readonly fetch?: TransportFn; readonly…` | src/client.ts |
 | `FlammePluginOptions` | interface | `interface FlammePluginOptions { readonly client: Client; }` | src/client.ts |
+| `useSyncStatus` | function | `function useSyncStatus()` | src/sync.ts |
+| `SyncStatusHandle` | interface | `interface SyncStatusHandle { readonly status: ShallowRef<LocalStatus>; readonly online: ComputedRef<boolean>; readonly pending: ComputedRef<number>;…` | src/sync.ts |
 | `useQuery` | function | `function useQuery<A extends Artifact<'query'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>, options?: UseQueryOptions)` | src/query.ts |
 | `QueryHandle` | interface | `interface QueryHandle<TData> { readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>; readonly…` | src/query.ts |
 | `UseQueryOptions` | interface | `interface UseQueryOptions { readonly policy?: CachePolicy; readonly enabled?: MaybeRefOrGetter<boolean>; readonly fetchOnMount?: boolean; readonly…` | src/query.ts |
+| `useAwaitedQuery` | function | `async function useAwaitedQuery<A extends Artifact<'query'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>, options?: UseQueryOptions)` | src/ssr.ts |
 | `useFragment` | function | `function useFragment<A extends Artifact<'fragment'>>(reference: MaybeRefOrGetter<ArtifactKey<A> \| null \| undefined>, artifact: A)` | src/fragment.ts |
 | `FragmentHandle` | interface | `interface FragmentHandle<TData> { readonly data: ComputedRef<TData \| null>; readonly pending: ComputedRef<boolean>; readonly partial:…` | src/fragment.ts |
 | `Deferred` | const | `const Deferred = defineComponent({ name: 'FlammeDeferred', props: { result: { type: Object as PropType<DeferredSource>, required: true }, label: {…` | src/deferred.ts |
@@ -412,6 +425,7 @@ The app plugin and the four composables, plus the runtime bindings a template ne
 | `DeepPartial` | type | `type DeepPartial<T> = T extends readonly (infer U)[] ? readonly DeepPartial<U>[] : T extends object ? { readonly [K in keyof T]?: DeepPartial<T[K]> }…` | src/mutation.ts |
 | `MutateOptions` | interface | `interface MutateOptions<TData, TInput> { readonly variables: TInput; readonly optimistic?: DeepPartial<TData>; readonly throwOnError?: boolean; }` | src/mutation.ts |
 | `MutationHandle` | interface | `interface MutationHandle<TData, TInput> { mutate(options: MutateOptions<TData, TInput>): Promise<TData \| null>; readonly pending:…` | src/mutation.ts |
+| `MutationOutcome` | type | `type MutationOutcome<TData> = \| { readonly status: 'confirmed'; readonly data: TData \| null } \| { readonly status: 'queued'; readonly id: string } \|…` | src/mutation.ts |
 | `useSubscription` | function | `function useSubscription<A extends Artifact<'subscription'>>(artifact: A, variables?: MaybeRefOrGetter<ArtifactInput<A>>)` | src/subscription.ts |
 | `SubscriptionHandle` | interface | `interface SubscriptionHandle<TData> { readonly data: ShallowRef<TData \| null>; readonly errors: ShallowRef<readonly GraphQLResponseError[] \| null>;…` | src/subscription.ts |
 
@@ -568,15 +582,17 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `RouteQueryLoader` | type | `type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;` | src/loader.ts |
 | `createPageLoader` | function | `function createPageLoader<A extends Artifact<'query'>>(client: Client, artifact: A, params: readonly RouteParamSource[], policy?: Parameters<typeof…` | src/define.ts |
 | `defineFlammeRoutes` | function | `function defineFlammeRoutes(routes: readonly FlammeRoute[], client?: Client)` | src/define.ts |
-| `FlammeLoaderDefinition` | interface | `interface FlammeLoaderDefinition { readonly load: (client: Client) => RouteQueryLoader<unknown>; }` | src/define.ts |
+| `FlammeLoaderDefinition` | interface | `interface FlammeLoaderDefinition { readonly load: (client: Client) => RouteQueryLoader<unknown>; readonly handle?: string \| undefined; }` | src/define.ts |
 | `FlammeRoute` | interface | `interface FlammeRoute { readonly name: string; readonly path: string; readonly component: NonNullable<RouteRecordRaw['component']>; readonly parent?:…` | src/define.ts |
 | `PageLoader` | type | `type PageLoader = RouteQueryLoader<unknown>;` | src/define.ts |
 | `RouteQueryHandle` | interface | `interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'errors'> { readonly errors: ComputedRef<readonly GraphQLResponseError[] \| null>;…` | src/query.ts |
 | `UseRouteQueryOptions` | interface | `interface UseRouteQueryOptions { readonly fetchOnMount?: boolean; readonly keepPreviousData?: boolean; }` | src/query.ts |
 | `FlammeGeneratedRoutes` | interface | `interface FlammeGeneratedRoutes {}` | src/auto.ts |
+| `FlammeGeneratedPageDocuments` | interface | `interface FlammeGeneratedPageDocuments {}` | src/auto.ts |
+| `FlammeGeneratedRouteDocuments` | interface | `interface FlammeGeneratedRouteDocuments {}` | src/auto.ts |
 | `PageData` | type | `type PageData<A extends Artifact<'query'>> = ArtifactData<A>;` | src/auto.ts |
-| `UsePageQueryOptions` | type | `type UsePageQueryOptions = UseRouteQueryOptions;` | src/auto.ts |
-| `usePageQuery` | function | `function usePageQuery(options?: UsePageQueryOptions)` | src/auto.ts |
+| `UsePageQueryOptions` | type | `type UsePageQueryOptions = UseRouteQueryOptions & { readonly document?: string \| number \| undefined; };` | src/auto.ts |
+| `usePageQuery` | function | `function usePageQuery<K extends keyof FlammeGeneratedPageDocuments>(options: UseRouteQueryOptions & { readonly document: K })` | src/auto.ts |
 | `FlammeRouterOptions` | interface | `interface FlammeRouterOptions { readonly client: Client; readonly history?: RouterHistory; readonly routes?: readonly FlammeRoute[] \| undefined; }` | src/auto.ts |
 | `FlammeRouter` | interface | `interface FlammeRouter { readonly router: Router; readonly dataLoader: () => { readonly router: Router; readonly errors: (typeof QueryLoaderError)[];…` | src/auto.ts |
 | `createFlammeRouter` | function | `async function createFlammeRouter(options: FlammeRouterOptions)` | src/auto.ts |
@@ -598,7 +614,7 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `RouteWarning` | interface | `interface RouteWarning { readonly code: 'FLM3001' \| 'FLM3002' \| 'FLM3003' \| 'FLM3004'; readonly file: string; readonly message: string; }` | src/routes-plan.ts |
 | `emitRoutesModule` | function | `function emitRoutesModule(plan: RoutePlan)` | src/routes-module.ts |
 | `EmittedRoutes` | interface | `interface EmittedRoutes { readonly code: string; readonly artifacts: ReadonlyMap<string, string>; readonly components: ReadonlyMap<string, string>; }` | src/routes-module.ts |
-| `RouteImport` | interface | `interface RouteImport { readonly specifier: string; readonly local: string; readonly imported: string \| undefined; }` | src/routes-module.ts |
+| `RouteImport` | interface | `interface RouteImport { readonly specifier: string; readonly local: string; }` | src/routes-module.ts |
 | `emitRoutesShim` | function | `function emitRoutesShim()` | src/routes-shim.ts |
 | `GENERATED_ROUTES_SPECIFIER` | const | `const GENERATED_ROUTES_SPECIFIER = '$flamme/routes';` | src/routes-shim.ts |
 | `GENERATED_SHIM_SPECIFIER` | const | `const GENERATED_SHIM_SPECIFIER = '$flamme/auto-routes';` | src/routes-shim.ts |

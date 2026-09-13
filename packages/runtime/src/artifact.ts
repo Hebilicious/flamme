@@ -51,6 +51,11 @@ export interface Artifact<
   readonly partial?: boolean;
   /** Present when the document or any selection carries `@loading`. */
   readonly enableLoadingState?: 'local' | 'global';
+  /**
+   * `true` when a field of the document is marked `@optimisticKey` (§7.14): the document can create
+   * a record whose server id is not known yet, and the mutation writes it under a generated id that
+   * the confirmation remaps. Absent otherwise.
+   */
   readonly optimisticKeys?: boolean;
   /**
    * Every `@defer`/`@stream` target in the document, sorted by label (§7.13). Absent for a document
@@ -124,7 +129,10 @@ export interface FieldSpec {
   readonly updates?: readonly ('append' | 'prepend')[];
   /** `@list` insert operations produced by a mutation payload at this field. */
   readonly operations?: readonly ListOperation[];
-  /** Reserved: `@optimisticKey` is rejected with FLM1008, so this is never `true` in v1. */
+  /**
+   * `@optimisticKey` on this field (§7.14): the field will hold a created record's server id, so an
+   * optimistic write that leaves it unresolved gets a generated id. Only ever `true` on a key field.
+   */
   readonly optimisticKey?: boolean;
   /**
    * `@stream` on this list field (§7.13): the initial payload carries `initialCount` items and the

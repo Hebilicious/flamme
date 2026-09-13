@@ -65,11 +65,46 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
 export interface FlammeGeneratedRoutes {}
 
 /**
+ * The named documents an app declares, keyed by handle, which the generated `$flamme/routes` module
+ * augments when a page declares `+page.<handle>.gql`:
+ *
+ * ```ts
+ * declare module '@flamme/router/auto' {
+ *   interface FlammeGeneratedPageDocuments {
+ *     readonly evolution: PageData<typeof DocEvolution>
+ *   }
+ * }
+ * ```
+ *
+ * `usePageQuery({ document: 'evolution' })` is typed against it, so a named read carries its own
+ * query's data with no type argument. An app with no named document leaves the registry empty and
+ * every `{ document }` read is a compile error, which is the truth: there is no such document.
+ */
+export interface FlammeGeneratedPageDocuments {}
+
+/**
+ * Each page's documents in loader order, which is what an indexed read
+ * (`usePageQuery({ document: 0 })`) is typed against. Like {@link FlammeGeneratedPageDocuments}, it
+ * is only augmented by an app that declares more than one document on a route.
+ */
+export interface FlammeGeneratedRouteDocuments {}
+
+/**
  * The data type of the page the generated registry declares. An app that never ran the generator
  * leaves the registry empty, so this is `never`: `usePageQuery()` has nothing to return there, which
  * is exactly what the runtime reports (`FLM4010`).
  */
 type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
+
+/** Every document of every page, as the generated tuple registry carries them. */
+type GeneratedDocuments = FlammeGeneratedRouteDocuments[keyof FlammeGeneratedRouteDocuments];
+
+/** What an indexed read returns: the page's own document tuple, or the primary document's data. */
+type IndexedPageData = keyof FlammeGeneratedRouteDocuments extends never
+  ? GeneratedData
+  : GeneratedDocuments extends readonly unknown[]
+    ? GeneratedDocuments[number]
+    : GeneratedData;
 
 /**
  * The data type one page's query produces. The generated module types each entry of its page
@@ -83,7 +118,14 @@ type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
 export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
 
 /** What `usePageQuery()` accepts: the `useQuery` switches, exactly as `useRouteQuery` takes them. */
-export type UsePageQueryOptions = UseRouteQueryOptions;
+export type UsePageQueryOptions = UseRouteQueryOptions & {
+  /**
+   * Which of the page's documents to read: a named handle (`+page.<handle>.gql`) or a zero-based
+   * index into the route's loader list (`0` is the primary document `usePageQuery()` returns).
+   * Omitted, the primary document is read.
+   */
+  readonly document?: string | number | undefined;
+};
 
 /**
  * The current page's own query, with no argument (REQ-3).
@@ -98,18 +140,50 @@ export type UsePageQueryOptions = UseRouteQueryOptions;
  * `meta.flamme` is `'page'`. Layout records are skipped deliberately, so a page and its layout may
  * each declare a query and neither call site has to say which one it means. A page whose query the
  * generator never saw throws a message that says so, because there is nothing sensible to return.
+ *
+ * A page that declares more than one document (`+page.<handle>.gql`) reads each of them with the
+ * same handle and no second composable:
+ *
+ * ```ts
+ * const info = usePageQuery()
+ * const moves = usePageQuery({ document: 'moves' })
+ * ```
  */
-export function usePageQuery(options?: UsePageQueryOptions): RouteQueryHandle<GeneratedData> {
+export function usePageQuery<K extends keyof FlammeGeneratedPageDocuments>(
+  options: UseRouteQueryOptions & { readonly document: K },
+): RouteQueryHandle<FlammeGeneratedPageDocuments[K]>;
+export function usePageQuery(
+  options: UseRouteQueryOptions & { readonly document: number },
+): RouteQueryHandle<IndexedPageData>;
+export function usePageQuery(
+  options?: UseRouteQueryOptions & { readonly document?: undefined },
+): RouteQueryHandle<GeneratedData>;
+export function usePageQuery(options?: UsePageQueryOptions): RouteQueryHandle<unknown> {
   // vue-router's `meta` is untyped, so the loader is re-typed once here: the generated registry
   // above is the assertion that this page's loader carries this page's data (the same narrow the
   // generated `pageQueries` map performs at its own boundary).
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generated registry is the type of this route's loader
-  const loader = pageLoader() as RouteQueryLoader<GeneratedData>;
-  return useRouteQuery(loader, options ?? {});
+  const loader: RouteQueryLoader<unknown> = pageLoader(options?.document);
+  return useRouteQuery(loader, routeQueryOptions(options));
 }
 
-/** The page loader of the route currently rendering, from vue-router's own route records. */
-function pageLoader(): RouteQueryLoader<unknown> {
+/** The two `useRouteQuery` switches of a `usePageQuery` call; `document` is consumed here. */
+function routeQueryOptions(options: UsePageQueryOptions | undefined): UseRouteQueryOptions {
+  return {
+    ...(options?.fetchOnMount === undefined ? {} : { fetchOnMount: options.fetchOnMount }),
+    ...(options?.keepPreviousData === undefined
+      ? {}
+      : { keepPreviousData: options.keepPreviousData }),
+  };
+}
+
+/**
+ * The page loader of the route currently rendering, from vue-router's own route records.
+ *
+ * `document` selects one of a multi-document page's loaders: a string is a handle from the
+ * generated `meta.documents` map, a number an index into `meta.loaders`. Omitted, the primary
+ * loader is the first entry of the guard's list, exactly as it always was.
+ */
+function pageLoader(document?: string | number): RouteQueryLoader<unknown> {
   const route = useRoute();
   const matched = [...route.matched].toReversed();
   for (const record of matched) {
@@ -119,12 +193,42 @@ function pageLoader(): RouteQueryLoader<unknown> {
     }
     // `meta.loaders` is the navigation guard's list; `meta.pageLoaders` holds a loader the record
     // keeps out of that list (a test's pending-paint mount), which the page still renders through
-    for (const member of ['pageLoaders', 'loaders'] as const) {
-      const list: unknown = Reflect.get(meta, member);
-      const first = Array.isArray(list) ? list[0] : undefined;
-      if (isRouteLoader(first)) {
-        return first;
+    const lists = ['pageLoaders', 'loaders'].map((member) => listOf(meta, member));
+    if (document === undefined) {
+      for (const list of lists) {
+        const first = list[0];
+        if (isRouteLoader(first)) {
+          return first;
+        }
       }
+    } else if (typeof document === 'number') {
+      for (const list of lists) {
+        const picked = list[document];
+        if (isRouteLoader(picked)) {
+          return picked;
+        }
+      }
+      throw new Error(
+        `The route "${record.path}" has no document at index ${String(document)} (FLM4013). ` +
+          `It declares ${String(Math.max(...lists.map((list) => list.length)))} document(s); ` +
+          'indices are zero-based and match the generated `documents` list.',
+      );
+    } else {
+      for (const member of ['pageDocuments', 'documents'] as const) {
+        const documents: unknown = Reflect.get(meta, member);
+        if (typeof documents !== 'object' || documents === null) {
+          continue;
+        }
+        const picked = Reflect.get(documents, document);
+        if (isRouteLoader(picked)) {
+          return picked;
+        }
+      }
+      throw new Error(
+        `The route "${record.path}" declares no document with the handle "${document}" (FLM4013). ` +
+          `Available handles: ${handleList(meta)}. A named document is a \`+page.${document}.gql\` ` +
+          "file beside the page; the primary document is read with `usePageQuery()`.",
+      );
     }
     throw new Error(
       `The route "${record.path}" is a page but carries no loader (FLM4010). A page ` +
@@ -137,6 +241,27 @@ function pageLoader(): RouteQueryLoader<unknown> {
       'component rendered by a generated route, and install the router with ' +
       '`createFlammeRouter()` from `@flamme/router/auto`.',
   );
+}
+
+/** One `meta` member as a list, or an empty list when it is absent or not an array. */
+function listOf(meta: object, member: string): readonly unknown[] {
+  const value: unknown = Reflect.get(meta, member);
+  return Array.isArray(value) ? value : [];
+}
+
+/** The handles a page record declares, for the FLM4013 message. */
+function handleList(meta: object): string {
+  for (const member of ['pageDocuments', 'documents'] as const) {
+    const documents: unknown = Reflect.get(meta, member);
+    if (typeof documents !== 'object' || documents === null) {
+      continue;
+    }
+    const handles = Object.keys(documents);
+    if (handles.length > 0) {
+      return handles.join(', ');
+    }
+  }
+  return 'none';
 }
 
 /** `true` for a value that is a route query loader (a callable carrying its artifact). */

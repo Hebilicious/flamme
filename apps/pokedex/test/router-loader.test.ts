@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import type { TransportFn } from '@flamme/runtime';
 
 import { mountApp, waitFor } from './helpers/app.js';
-import { FIXTURE_SPECIES, createMockTransport } from './helpers/mock-transport.js';
+import { FIXTURE_SPECIES, PAGE_OPERATIONS, createMockTransport } from './helpers/mock-transport.js';
 
 /** The dex number the page currently renders. */
 function dexOf(app: Awaited<ReturnType<typeof mountApp>>): string {
@@ -63,11 +63,16 @@ describe('the route Info loader', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 25 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
-    // The page record is what carries the generated loader, and it awaited the request: the page is
-    // already rendered when the navigation resolves, without the component issuing its own fetch.
+    // The page record is what carries the generated loaders — one per declared document — and it
+    // awaited the requests: the page is already rendered when the navigation resolves, without the
+    // component issuing its own fetch.
     const page = app.router.getRoutes().find((record) => record.name === '[[id]]');
-    expect(page?.meta.loaders).toHaveLength(1);
+    expect(page?.meta.loaders).toHaveLength(PAGE_OPERATIONS.length);
     expect(typeof page?.meta.loaders?.[0]).toBe('function');
+    // the named document is addressable by its handle, and its loader is the same instance the
+    // guard ran (one request per document, never two)
+    const documents: unknown = page?.meta['documents'];
+    expect(documents).toMatchObject({ types: page?.meta.loaders?.[1] });
     expect(dexOf(app)).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     expect(mock.count('Info')).toBe(1);

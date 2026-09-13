@@ -9,7 +9,7 @@
  * (`research/extraction-and-vite.md` A.1).
  */
 
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 
 import {
@@ -98,12 +98,55 @@ export interface ExtractResult {
   readonly importedNames: readonly string[];
   /** The files the walk discovered, sorted by relative path. */
   readonly files: readonly DiscoveredFile[];
+  /**
+   * Per-file contributions, keyed by project-relative posix path: the reuse unit
+   * of an incremental run (`ExtractOptions.previous`). A `files`-restricted run
+   * without a previous result is a partial scan, so this map covers the files it
+   * scanned and nothing else; only a full run is a complete cache.
+   */
+  readonly byFile: ReadonlyMap<string, FileExtraction>;
+}
+
+/** One measured pipeline phase. */
+export interface PhaseTiming {
+  /** Phase name, stable across runs; `extract:read` is the child of `extract`. */
+  readonly phase: string;
+  /** Wall-clock milliseconds. */
+  readonly ms: number;
+}
+
+/** Sink for {@link PhaseTiming} measurements; opt-in, so a normal run pays nothing. */
+export type PhaseObserver = (timing: PhaseTiming) => void;
+
+/** Runs `body`, reporting its wall-clock time to `observe` under `phase`. */
+async function timed<T>(
+  observe: PhaseObserver | undefined,
+  phase: string,
+  body: () => Promise<T>,
+): Promise<T> {
+  if (observe === undefined) {
+    return body();
+  }
+  const started = performance.now();
+  try {
+    return await body();
+  } finally {
+    observe({ phase, ms: performance.now() - started });
+  }
 }
 
 /** Options shared by extraction and generation. */
 export interface ExtractOptions {
   /** Restricts extraction to these project-relative posix paths (incremental rebuild). */
   readonly files?: readonly string[];
+  /** Phase measurements; nothing else reads them. */
+  readonly onPhase?: PhaseObserver;
+  /**
+   * The previous extraction of the same project. Every file that `files` does not
+   * name is reused from it verbatim (documents, diagnostics, imports), so an edit
+   * costs one file's parse instead of the project's.
+   */
+  readonly previous?: ExtractResult;
 }
 
 /** A minimal structural view of a parser AST node; avoids an `@oxc-project/types` dependency. */
@@ -856,171 +899,347 @@ export function absoluteAt(candidate: Candidate, index: number): number {
 }
 
 /**
+ * One file's contribution to an extraction, kept so a later run can reuse it.
+ *
+ * The record is the unit of incremental work: it holds everything the per-file
+ * scan produced, so a run that reuses it does no I/O and no parsing at all.
+ */
+export interface FileExtraction {
+  /** Project-relative posix path of the file. */
+  readonly relative: string;
+  /** Size in bytes, as read; a mismatch makes the record stale. */
+  readonly size: number;
+  /** Modification time in milliseconds, as read; a mismatch makes the record stale. */
+  readonly mtimeMs: number;
+  /** Every document the file declared, before project-wide name de-duplication. */
+  readonly documents: readonly RawDocument[];
+  /** Extraction diagnostics of this file alone. */
+  readonly diagnostics: readonly Diagnostic[];
+  /** Every `.gql`/`.graphql` import the file declares. */
+  readonly imports: readonly GqlImport[];
+  /** Names imported from `$flamme`, for FLM1018. */
+  readonly importedNames: readonly string[];
+  /** Project-relative posix paths of the `<script src>` targets this file read. */
+  readonly dependencies: readonly string[];
+  /** The file's text, for the page-module pass; `undefined` when it could not be read. */
+  readonly source: string | undefined;
+}
+
+/** The residue of one file: what {@link extractFile} returns. */
+interface FileResidue {
+  readonly documents: RawDocument[];
+  readonly diagnostics: Diagnostic[];
+  readonly imports: GqlImport[];
+  readonly importedNames: string[];
+  readonly dependencies: string[];
+}
+
+/**
+ * Scans one prepared file: the per-file half of extraction, with no project-wide
+ * state (de-duplication, page modules, `.gql` import reachability) involved.
+ */
+function extractFile(
+  prepared: PreparedFile,
+  config: ResolvedConfig,
+): FileResidue {
+  const residue: FileResidue = {
+    documents: [],
+    diagnostics: [],
+    imports: [],
+    importedNames: [],
+    dependencies: [],
+  };
+  const { entry, source: fileSource, readError, parseError, srcSources } = prepared;
+  const { diagnostics, documents, imports, importedNames } = residue;
+  diagnostics.push(...prepared.diagnostics);
+  const extension = extname(entry.relative).toLowerCase();
+  if (fileSource === undefined) {
+    diagnostics.push(
+      createDiagnostic({
+        code: 'FLM1011',
+        severity: 'error',
+        message:
+          parseError === undefined
+            ? `${entry.relative}: cannot read the file: ${readError ?? 'unknown error'}`
+            : `${entry.relative}: cannot parse the single file component: ${(readError ?? 'invalid SFC').replace(`${entry.absolute}: `, '')}`,
+        location: {
+          file: entry.relative,
+          line: parseError?.line ?? 1,
+          column: parseError?.column ?? 1,
+          length: 1,
+        },
+      }),
+    );
+    return residue;
+  }
+  const source = fileSource;
+
+  if (extension === '.graphql' || extension === '.gql') {
+    if (source.trim().length > 0) {
+      pushDocument(
+        documents,
+        documentFromCandidate(
+          plainCandidate(source, 0),
+          entry.absolute,
+          entry.relative,
+          source,
+          'file',
+          diagnostics,
+        ),
+      );
+    }
+    return residue;
+  }
+
+  if (extension === '.vue') {
+    let analysis: ReturnType<typeof analyzeVueSfc>;
+    try {
+      analysis = analyzeVueSfc(source, entry.absolute);
+    } catch (error) {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'FLM1011',
+          severity: 'error',
+          message: `${entry.relative}: ${errorMessage(error)}`,
+          location: { file: entry.relative, line: 1, column: 1, length: 1 },
+        }),
+      );
+      return residue;
+    }
+
+    for (const block of analysis.scripts) {
+      if (block.src !== undefined) {
+        const resolved = resolveScriptTarget(block.src, entry, source, 0, config, []);
+        if (resolved !== undefined) {
+          residue.dependencies.push(resolved.relativePath);
+        }
+      }
+      const target = resolveScriptSource(block, entry, source, config, srcSources, diagnostics);
+      if (target === undefined) {
+        continue;
+      }
+      const scanned = scanCode(
+        target.content,
+        target.file,
+        target.relativePath,
+        target.offset,
+        target.source,
+        block.lang,
+      );
+      diagnostics.push(...scanned.diagnostics);
+      imports.push(...scanned.imports);
+      importedNames.push(...scanned.importedNames);
+      for (const candidate of scanned.candidates) {
+        const document = documentFromCandidate(
+          candidate,
+          target.file,
+          target.relativePath,
+          target.source,
+          'script',
+          diagnostics,
+        );
+        if (document === undefined) {
+          continue;
+        }
+        // A component declares fragments (and the operations that are not page
+        // queries); a **query** in a `.vue` is a removed surface (FLM1027): the
+        // page's query belongs to `+page.gql` or to `+page.ts`, so that adding a
+        // field to a component never means editing a page.
+        if (document.kind === 'query') {
+          diagnostics.push(inlineQueryDiagnostic(document, config, target.source));
+          continue;
+        }
+        pushDocument(documents, document);
+      }
+      for (const offset of scanned.unbound) {
+        diagnostics.push(unboundTagDiagnostic(target.relativePath, target.source, offset));
+      }
+    }
+
+    return residue;
+  }
+
+  if (extension === '.ts' || extension === '.tsx' || extension === '.js' || extension === '.jsx') {
+    const lang = extension === '.tsx' ? 'tsx' : extension === '.ts' ? 'ts' : 'jsx';
+    const scanned = scanCode(source, entry.absolute, entry.relative, 0, source, lang);
+    diagnostics.push(...scanned.diagnostics);
+    imports.push(...scanned.imports);
+    importedNames.push(...scanned.importedNames);
+    for (const candidate of scanned.candidates) {
+      pushDocument(
+        documents,
+        documentFromCandidate(candidate, entry.absolute, entry.relative, source, 'tag', diagnostics),
+      );
+    }
+    for (const offset of scanned.unbound) {
+      diagnostics.push(unboundTagDiagnostic(entry.relative, source, offset));
+    }
+  }
+
+  return residue;
+}
+
+/** Appends a document unless it is absent, keeping declaration order. */
+function pushDocument(documents: RawDocument[], document: RawDocument | undefined): void {
+  if (document === undefined) {
+    return;
+  }
+  documents.push(document);
+}
+
+/** The last `stat` of a path, or `undefined` when it cannot be read. */
+async function fileStamp(
+  absolute: string,
+): Promise<{ readonly size: number; readonly mtimeMs: number } | undefined> {
+  try {
+    const info = await stat(absolute);
+    return { size: info.size, mtimeMs: info.mtimeMs };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * True when `record` still describes what is on disk: same size and same
+ * modification time. This is the best-effort guard for a file the watcher never
+ * reported (a write the batch does not name); the change set itself is
+ * authoritative, and a rewrite inside one millisecond with an unchanged size is
+ * the one case this cannot see.
+ */
+function recordIsCurrent(
+  record: FileExtraction | undefined,
+  stamp: { readonly size: number; readonly mtimeMs: number } | undefined,
+): record is FileExtraction {
+  return (
+    record !== undefined &&
+    stamp !== undefined &&
+    record.size === stamp.size &&
+    record.mtimeMs === stamp.mtimeMs
+  );
+}
+
+/**
  * Extracts every document of the project: walks `include` minus `exclude`,
  * analyzes each `.vue`, scans each script block, parses and names the documents,
  * and reports the extraction-time diagnostics.
+ *
+ * With `options.previous` and `options.files`, every file the change set does not
+ * name (directly or through a `<script src>`) is reused from the previous result
+ * instead of being read and parsed again. The assembled result is byte-identical
+ * either way: re-use replaces work, never decisions.
  */
 export async function extractProject(
   config: ResolvedConfig,
   options: ExtractOptions = {},
 ): Promise<ExtractResult> {
+  const observe = options.onPhase;
   const diagnostics: Diagnostic[] = [];
   const documents: RawDocument[] = [];
   const imports: GqlImport[] = [];
   const importedNames: string[] = [];
   const seen = new Set<string>();
 
-  const allFiles = await walkFiles(
-    config.projectDir,
-    config.include,
-    config.exclude,
-    diagnostics,
-    'flamme.config.ts',
+  const allFiles = await timed(observe, 'extract:discover', () =>
+    walkFiles(config.projectDir, config.include, config.exclude, diagnostics, 'flamme.config.ts'),
   );
-  const wanted =
-    options.files === undefined
-      ? allFiles
-      : allFiles.filter((entry) => options.files?.includes(entry.relative));
+
+  const previous = options.previous;
+  const changed = options.files === undefined ? undefined : new Set(options.files);
+  // A file whose `<script src>` target changed is stale too: part of its text was
+  // scanned out of that target.
+  const dependents = new Set<string>();
+  if (previous !== undefined && changed !== undefined) {
+    for (const record of previous.byFile.values()) {
+      if (record.dependencies.some((dependency) => changed.has(dependency))) {
+        dependents.add(record.relative);
+      }
+    }
+  }
+  const reusable = (path: string): boolean =>
+    previous !== undefined &&
+    changed !== undefined &&
+    !changed.has(path) &&
+    !dependents.has(path);
+
+  // Every file the change set does not name is reused from the previous
+  // extraction, after a `stat` confirms nothing rewrote it behind the watcher's
+  // back. Only the remainder is read and parsed.
+  const records = new Map<string, FileExtraction>();
+  const stale: DiscoveredFile[] = [];
+  if (previous === undefined || changed === undefined) {
+    // No cache to reuse from, or no change set that would justify it: everything
+    // is read and parsed. `files` without `previous` is the partial scan the
+    // caller asked for (the change set alone, as it has always been).
+    stale.push(
+      ...(changed === undefined ? allFiles : allFiles.filter((entry) => changed.has(entry.relative))),
+    );
+  } else {
+    await timed(observe, 'extract:stat', async () => {
+      const verdicts = await Promise.all(
+        allFiles.map(async (entry): Promise<readonly [DiscoveredFile, FileExtraction | undefined]> => {
+          if (!reusable(entry.relative)) {
+            return [entry, undefined];
+          }
+          const stamp = await fileStamp(entry.absolute);
+          const record = previous.byFile.get(entry.relative);
+          return [entry, recordIsCurrent(record, stamp) ? record : undefined];
+        }),
+      );
+      for (const [entry, record] of verdicts) {
+        if (record === undefined) {
+          stale.push(entry);
+        } else {
+          records.set(entry.relative, record);
+        }
+      }
+    });
+  }
 
   // Files and their `src` targets are read concurrently: extraction is I/O bound
   // and the per-file work below stays synchronous and ordered.
-  const prepared = await Promise.all(wanted.map((entry) => prepareFile(entry, config)));
+  const prepared = await timed(observe, 'extract:read', () =>
+    Promise.all(stale.map((entry) => prepareFile(entry, config))),
+  );
+  await timed(observe, 'extract:scan', async () => {
+    const stamps = await Promise.all(stale.map((entry) => fileStamp(entry.absolute)));
+    prepared.forEach((item, index) => {
+      const residue = extractFile(item, config);
+      const stamp = stamps[index];
+      records.set(item.entry.relative, {
+        relative: item.entry.relative,
+        // -1 marks a file that could not be stamped, so it is never reused.
+        size: stamp?.size ?? -1,
+        mtimeMs: stamp?.mtimeMs ?? -1,
+        documents: residue.documents,
+        diagnostics: residue.diagnostics,
+        imports: residue.imports,
+        importedNames: residue.importedNames,
+        dependencies: residue.dependencies,
+        source: item.source,
+      });
+    });
+  });
 
-  const push = (document: RawDocument | undefined): void => {
-    if (document === undefined) {
-      return;
-    }
-    const key = `${document.relativePath}#${document.offset}#${document.name}`;
-    if (seen.has(key)) {
-      return;
-    }
-    seen.add(key);
-    documents.push(document);
-  };
-
-  for (const { entry, source: fileSource, readError, parseError, srcSources, diagnostics: fileDiagnostics } of prepared) {
-    diagnostics.push(...fileDiagnostics);
-    const extension = extname(entry.relative).toLowerCase();
-    if (fileSource === undefined) {
-      diagnostics.push(
-        createDiagnostic({
-          code: 'FLM1011',
-          severity: 'error',
-          message:
-            parseError === undefined
-              ? `${entry.relative}: cannot read the file: ${readError ?? 'unknown error'}`
-              : `${entry.relative}: cannot parse the single file component: ${(readError ?? 'invalid SFC').replace(`${entry.absolute}: `, '')}`,
-          location: {
-            file: entry.relative,
-            line: parseError?.line ?? 1,
-            column: parseError?.column ?? 1,
-            length: 1,
-          },
-        }),
-      );
+  // Assembly runs over the walk's sorted order whatever was reused, so the
+  // assembled result cannot depend on which files the cache happened to hold:
+  // every document passes the same project-wide de-duplication.
+  const byFile = new Map<string, FileExtraction>();
+  for (const entry of allFiles) {
+    const record = records.get(entry.relative);
+    if (record === undefined) {
       continue;
     }
-    const source = fileSource;
-
-    if (extension === '.graphql' || extension === '.gql') {
-      if (source.trim().length > 0) {
-        push(
-          documentFromCandidate(
-            plainCandidate(source, 0),
-            entry.absolute,
-            entry.relative,
-            source,
-            'file',
-            diagnostics,
-          ),
-        );
-      }
-      continue;
-    }
-
-    if (extension === '.vue') {
-      let analysis: ReturnType<typeof analyzeVueSfc>;
-      try {
-        analysis = analyzeVueSfc(source, entry.absolute);
-      } catch (error) {
-        diagnostics.push(
-          createDiagnostic({
-            code: 'FLM1011',
-            severity: 'error',
-            message: `${entry.relative}: ${errorMessage(error)}`,
-            location: { file: entry.relative, line: 1, column: 1, length: 1 },
-          }),
-        );
+    byFile.set(entry.relative, record);
+    diagnostics.push(...record.diagnostics);
+    imports.push(...record.imports);
+    importedNames.push(...record.importedNames);
+    for (const document of record.documents) {
+      const key = `${document.relativePath}#${document.offset}#${document.name}`;
+      if (seen.has(key)) {
         continue;
       }
-
-      for (const block of analysis.scripts) {
-        const target = resolveScriptSource(block, entry, source, config, srcSources, diagnostics);
-        if (target === undefined) {
-          continue;
-        }
-        const scanned = scanCode(
-          target.content,
-          target.file,
-          target.relativePath,
-          target.offset,
-          target.source,
-          block.lang,
-        );
-        diagnostics.push(...scanned.diagnostics);
-        imports.push(...scanned.imports);
-        importedNames.push(...scanned.importedNames);
-        for (const candidate of scanned.candidates) {
-          const document = documentFromCandidate(
-            candidate,
-            target.file,
-            target.relativePath,
-            target.source,
-            'script',
-            diagnostics,
-          );
-          if (document === undefined) {
-            continue;
-          }
-          // A component declares fragments (and the operations that are not page
-          // queries); a **query** in a `.vue` is a removed surface (FLM1027): the
-          // page's query belongs to `+page.gql` or to `+page.ts`, so that adding a
-          // field to a component never means editing a page.
-          if (document.kind === 'query') {
-            diagnostics.push(inlineQueryDiagnostic(document, config, target.source));
-            continue;
-          }
-          push(document);
-        }
-        for (const offset of scanned.unbound) {
-          diagnostics.push(unboundTagDiagnostic(target.relativePath, target.source, offset));
-        }
-      }
-
-      continue;
-    }
-
-    if (extension === '.ts' || extension === '.tsx' || extension === '.js' || extension === '.jsx') {
-      const lang = extension === '.tsx' ? 'tsx' : extension === '.ts' ? 'ts' : 'jsx';
-      const scanned = scanCode(source, entry.absolute, entry.relative, 0, source, lang);
-      diagnostics.push(...scanned.diagnostics);
-      imports.push(...scanned.imports);
-      importedNames.push(...scanned.importedNames);
-      for (const candidate of scanned.candidates) {
-        push(
-          documentFromCandidate(
-            candidate,
-            entry.absolute,
-            entry.relative,
-            source,
-            'tag',
-            diagnostics,
-          ),
-        );
-      }
-      for (const offset of scanned.unbound) {
-        diagnostics.push(unboundTagDiagnostic(entry.relative, source, offset));
-      }
+      seen.add(key);
+      documents.push(document);
     }
   }
 
@@ -1030,36 +1249,39 @@ export async function extractProject(
   // rather than in the router.
   const fileSet = new Set(allFiles.map((entry) => entry.relative));
   const pagesPrefix = routingPagesPrefix(config);
-  for (const { entry, source: moduleSource } of prepared) {
-    if (moduleSource === undefined || !entry.relative.startsWith(pagesPrefix)) {
-      continue;
+  await timed(observe, 'extract:pages', async () => {
+    for (const entry of allFiles) {
+      const moduleSource = byFile.get(entry.relative)?.source;
+      if (moduleSource === undefined || !entry.relative.startsWith(pagesPrefix)) {
+        continue;
+      }
+      const role = pageModuleRole(entry.relative);
+      if (role === undefined) {
+        continue;
+      }
+      const sibling = colocatedDocument(entry.relative, routingDocumentName(config, role));
+      if (sibling !== undefined && fileSet.has(sibling)) {
+        diagnostics.push(
+          createDiagnostic({
+            code: 'FLM1030',
+            severity: 'error',
+            message: `${entry.relative}: this directory declares both "${basename(sibling)}" and "${basename(entry.relative)}"; "${basename(sibling)}" is the ${role}'s loader. Delete one of them.`,
+            location: locationAt(moduleSource, entry.relative, 0),
+          }),
+        );
+        continue;
+      }
+      const resolution = resolvePageModule({
+        file: entry.absolute,
+        relativePath: entry.relative,
+        source: moduleSource,
+        documents,
+      });
+      if (resolution.diagnostic !== undefined) {
+        diagnostics.push(resolution.diagnostic);
+      }
     }
-    const role = pageModuleRole(entry.relative);
-    if (role === undefined) {
-      continue;
-    }
-    const sibling = colocatedDocument(entry.relative, routingDocumentName(config, role));
-    if (sibling !== undefined && fileSet.has(sibling)) {
-      diagnostics.push(
-        createDiagnostic({
-          code: 'FLM1030',
-          severity: 'error',
-          message: `${entry.relative}: this directory declares both "${basename(sibling)}" and "${basename(entry.relative)}"; "${basename(sibling)}" is the ${role}'s loader. Delete one of them.`,
-          location: locationAt(moduleSource, entry.relative, 0),
-        }),
-      );
-      continue;
-    }
-    const resolution = resolvePageModule({
-      file: entry.absolute,
-      relativePath: entry.relative,
-      source: moduleSource,
-      documents,
-    });
-    if (resolution.diagnostic !== undefined) {
-      diagnostics.push(resolution.diagnostic);
-    }
-  }
+  });
 
   // FLM1017: an imported `.gql` file that `include` does not match, or that has no document.
   for (const entry of imports) {
@@ -1089,6 +1311,7 @@ export async function extractProject(
     imports,
     importedNames: [...new Set(importedNames)],
     files: allFiles,
+    byFile,
   };
 }
 

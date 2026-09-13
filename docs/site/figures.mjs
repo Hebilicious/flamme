@@ -59,6 +59,7 @@ export const FIGURE_NAMES = [
   'compile-pipeline',
   'fragment-masking',
   'nested-fragments',
+  'one-operation',
   'runtime-flow',
   'route-loading',
   'scriptable-surfaces',
@@ -887,10 +888,152 @@ function scriptableSurfaces() {
   return f;
 }
 
+/**
+ * Composition: the page query and its spreads become one operation, one request, one cache write.
+ *
+ * This is the answer to the question the other figures leave implicit. `fragment-masking` draws the
+ * boundary from the parent's read, and `nested-fragments` draws the handoff from a middle component
+ * down; neither says what leaves the machine. The drawing here is deliberately four bands: what the
+ * reader writes (one document plus one fragment per component), what the compiler emits (one
+ * artifact, whose `raw` is the operation with the fragment definitions appended and whose `selection`
+ * has the spread fields inlined), the single POST, and the three reads that follow it with nothing
+ * on the wire.
+ */
+function oneOperation() {
+  const f = createFigure({
+    id: 'one-operation',
+    title: 'One operation, three spreads, one request',
+    desc:
+      'A page query spreads three component fragments and each component owns one fragment in its own file. The compiler emits one artifact for the page operation: its raw is the operation followed by the three fragment definitions, printed in name order, and its selection inlines each spread at the position it was written, with every field the spread contributed marked visible false and one fragments marker entry per spread. A single POST carries that whole document. The response is written once into the normalized cache. Each component then reads its own fields from the record through useFragment, with no further request.',
+    width: 1000,
+    height: 566,
+  });
+
+  // What the reader writes. The page document is one file; each fragment is declared in the
+  // component that reads it, and nothing imports one from the other.
+  f.frame({ x: 20, y: 34, w: 960, h: 176, label: 'WHAT YOU WRITE' });
+
+  f.box({ x: 40, y: 64, w: 440, h: 140, tone: 'plain' });
+  f.text(56, 88, 'src/pages/[id]/+page.gql', { size: 11, tone: 'strong', mono: true, weight: 650 });
+  f.lines(
+    56,
+    108,
+    [
+      'query Info($id: Int!) {',
+      '  species(id: $id) {',
+      '    ...SpriteInfo',
+      '    ...MoveDisplay',
+      '    ...TypeBadges',
+      '  }',
+      '}',
+    ],
+    { size: 11, lineHeight: 14, tone: 'ink', mono: true },
+  );
+
+  f.box({ x: 520, y: 64, w: 440, h: 140, tone: 'plain' });
+  f.text(536, 88, 'Sprite.vue  MoveList.vue  Types.vue', {
+    size: 11,
+    tone: 'strong',
+    mono: true,
+    weight: 650,
+  });
+  f.lines(
+    536,
+    108,
+    [
+      'fragment SpriteInfo on Species {',
+      '  name',
+      '  sprites { front }',
+      '}',
+      'one fragment in the component that',
+      'reads it; nothing is imported',
+    ],
+    { size: 11, lineHeight: 14, tone: 'ink', mono: true },
+  );
+
+  f.arrow(500, 210, 500, 252, { tone: 'accent' });
+  f.text(516, 236, 'the compiler puts them back together', { size: 10.5, tone: 'soft' });
+
+  // What the compiler emits: ONE artifact for the page operation. The two halves are the two keys
+  // the runtime reads, `raw` for the wire and `selection` for the cache.
+  f.frame({
+    x: 20,
+    y: 252,
+    w: 960,
+    h: 176,
+    label: 'WHAT THE COMPILER EMITS · ONE ARTIFACT FOR THE PAGE OPERATION',
+    tone: 'accent',
+  });
+
+  f.box({ x: 40, y: 282, w: 440, h: 128, tone: 'accent' });
+  f.text(56, 304, 'raw', { size: 10.5, tone: 'accent', mono: true, header: true });
+  f.lines(
+    56,
+    328,
+    [
+      'query Info($id: Int!) { ... }',
+      'fragment MoveDisplay on SpeciesMove',
+      'fragment SpriteInfo on Species',
+      'fragment TypeBadges on Species',
+    ],
+    { size: 10.5, lineHeight: 16, tone: 'ink', mono: true },
+  );
+  f.text(56, 404, 'one document, printed in name order', { size: 10.5, tone: 'soft' });
+
+  f.box({ x: 520, y: 282, w: 440, h: 128, tone: 'accent-2' });
+  f.text(536, 304, 'selection', { size: 10.5, tone: 'accent-2', mono: true, header: true });
+  f.lines(
+    536,
+    328,
+    [
+      'the spread fields inlined where the',
+      'spread was written, every one of them',
+      'visible: false, plus one  $fragments',
+      'entry per spread for the child to read',
+    ],
+    { size: 10.5, lineHeight: 16, tone: 'ink' },
+  );
+
+  f.arrow(175, 428, 175, 466, { tone: 'accent' });
+  f.text(192, 452, 'one POST for the whole document, not four', { size: 10.5, tone: 'soft' });
+
+  // The runtime: one request, one write, and the reads that need no request of their own.
+  f.box({ x: 30, y: 466, w: 290, h: 80, tone: 'accent' });
+  f.text(46, 490, 'ONE REQUEST', { size: 10.5, tone: 'accent', mono: true, header: true });
+  f.lines(46, 512, ['POST /graphql: the page document,', 'fragment definitions included'], {
+    size: 10.5,
+    lineHeight: 16,
+    tone: 'ink',
+  });
+
+  f.arrow(320, 506, 370, 506, { tone: 'accent' });
+
+  f.box({ x: 370, y: 466, w: 290, h: 80, tone: 'accent-2' });
+  f.text(386, 490, 'ONE CACHE WRITE', { size: 10.5, tone: 'accent-2', mono: true, header: true });
+  f.lines(386, 512, ['Species:1 and the root record,', 'every selected field on them'], {
+    size: 10.5,
+    lineHeight: 16,
+    tone: 'ink',
+  });
+
+  f.arrow(660, 506, 710, 506, { tone: 'accent-2' });
+
+  f.box({ x: 710, y: 466, w: 260, h: 80, tone: 'plain' });
+  f.text(726, 490, 'THREE READS', { size: 10.5, tone: 'strong', mono: true, header: true });
+  f.lines(726, 512, ['one useFragment per component,', 'zero further requests'], {
+    size: 10.5,
+    lineHeight: 16,
+    tone: 'ink',
+  });
+
+  return f;
+}
+
 const BUILDERS = new Map([
   ['compile-pipeline', compilePipeline],
   ['fragment-masking', fragmentMasking],
   ['nested-fragments', nestedFragments],
+  ['one-operation', oneOperation],
   ['runtime-flow', runtimeFlow],
   ['route-loading', routeLoading],
   ['scriptable-surfaces', scriptableSurfaces],

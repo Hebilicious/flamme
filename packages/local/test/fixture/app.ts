@@ -95,10 +95,10 @@ export interface DemoAppOptions {
   /** Mount the app. Default `true`; a reload test builds the app without mounting it. */
   readonly mount?: boolean;
   /** Restore the snapshot before the app mounts, which is the wiring `main.ts` documents. */
-  readonly hydrateFirst?: boolean;
+  readonly restoreFirst?: boolean;
 }
 
-/** Builds the demo app; `await app.local.hydrate()` is the caller's step, as in a real `main.ts`. */
+/** Builds the demo app; `await app.local.restore()` is the caller's step, as in a real `main.ts`. */
 export async function createDemoApp(options: DemoAppOptions = {}): Promise<DemoApp> {
   const transport = options.transport ?? createDemoTransport();
   const adapter = options.adapter ?? memoryAdapter();
@@ -172,9 +172,9 @@ export async function createDemoApp(options: DemoAppOptions = {}): Promise<DemoA
     history: createMemoryHistory(),
   });
 
-  if (options.hydrateFirst === true) {
+  if (options.restoreFirst === true) {
     // the documented order: the cache and the queue exist before the first component renders
-    await local.hydrate();
+    await local.restore();
   }
 
   const flamme = createFlamme({ client });

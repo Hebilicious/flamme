@@ -12,8 +12,16 @@ import {
   hasErrors,
   type CodegenResult,
   type Diagnostic,
+  type GenerateOptions,
   type ResolvedConfig,
 } from '@flamme/core';
+
+/**
+ * The per-project state one codegen pass hands the next. It is read off
+ * `GenerateOptions` rather than imported by name so this package does not need a
+ * second export added to core's barrel for a type it only forwards.
+ */
+export type GenerateCache = NonNullable<GenerateOptions['cache']>;
 
 import { indexFromCodegen, type ArtifactIndex } from './indexes.js';
 import { generateRoutes, type RoutesRun } from './routes.js';
@@ -37,8 +45,18 @@ export interface CodegenRun {
 export interface CodegenOptions {
   /** The resolved project config. */
   readonly config: ResolvedConfig;
-  /** Restricts the run to these project-relative posix files (HMR). */
+  /**
+   * The sources that changed since the previous run, as project-relative posix
+   * paths. Every other file is served from `cache`, so one edit re-reads one file
+   * (the tree still describes the whole project). `undefined` is a full run.
+   */
   readonly files?: readonly string[];
+  /**
+   * The state the previous run left behind, owned by the caller (the plugin
+   * state) so it survives across HMR batches. Without it, `files` still selects
+   * what to re-emit but nothing can be reused.
+   */
+  readonly cache?: GenerateCache;
 }
 
 /**
@@ -73,16 +91,18 @@ export function formatCompileError(error: CompileError): string {
  * exists, so the Vite build fails instead of serving a half-generated tree.
  */
 export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
-  const result = await generate(
-    options.config,
-    options.files === undefined ? {} : { files: options.files },
-  );
+  const result = await generate(options.config, {
+    ...(options.files === undefined ? {} : { files: options.files }),
+    ...(options.cache === undefined ? {} : { cache: options.cache }),
+  });
   if (hasErrors(result.diagnostics)) {
     throw new CompileError(result.diagnostics);
   }
   // The route table is generated in the same pass as the artifacts, from the same extraction and
-  // the same artifact names, so a route's loader can only ever name a document that exists.
-  const extraction = await extractProject(options.config, {});
+  // the same artifact names, so a route's loader can only ever name a document that exists. The
+  // extraction is the one `generate` just performed: walking and parsing the project a second time
+  // per pass was pure duplicate work (it is the largest single phase of the pipeline).
+  const extraction = result.extraction ?? (await extractProject(options.config, {}));
   const routes = await generateRoutes({
     config: options.config,
     documents: extraction.documents,

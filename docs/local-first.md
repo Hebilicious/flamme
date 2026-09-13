@@ -6,18 +6,35 @@ title: "Local-first apps"
 
 A local-first app answers from the device, not from the network: a reload paints from a durable
 cache, a mutation is visible immediately and survives a reload, and the server catches up when it
-can. `@flamme/local` adds that to a Flamme app without changing the routing convention or the
-document syntax.
+can. Flamme has that as a **mode of the app container**: one option on `createFlamme`, no second
+client, no change to the routing convention or the document syntax.
 
 ## Install
 
-```bash
-pnpm add @flamme/local
+Nothing extra. `@flamme/vue` depends on `@flamme/local`, so the mode is available as soon as the Vue
+binding is:
+
+```ts
+const flamme = createFlamme({ fetch, keys, defaultKeys, local: true });
+await flamme.ready;                          // the snapshot is restored before the first render
+const app = createApp(App);
+app.use(flamme.plugin);                      // installs the client and the store
 ```
+
+`local: true` takes the browser defaults: IndexedDB, then `localStorage`, then memory, under the key
+`'flamme.local.v1'`, with `navigator.onLine` as the connectivity source. An object configures the
+store exactly as `createLocalFirst()` would:
+
+```ts
+local: { adapter: indexedDBAdapter(), key: 'pokedex.local.v1' }
+```
+
+Install `@flamme/local` directly only for the explicit path below, which is what an app that builds
+its own client, or a non-Vue host, uses.
 
 ::: warning The packages are not published yet
 Like every package in this repository, `@flamme/local` is `"private": true` at version `0.0.0` on
-this branch, so the command above does not resolve from a registry. [Getting started](/getting-started)
+this branch, so an install command does not resolve from a registry. [Getting started](/getting-started)
 has the `link:`/`file:` form to use until it is published.
 :::
 
@@ -27,15 +44,41 @@ The design rests on one invariant: the serialized cache is the confirmed state; 
 local intent.
 
 A local write goes into an optimistic layer and onto the durable queue. `client.serialize()` is
-base-layer only, so a snapshot never contains a local write; on hydration the layers are re-derived
+base-layer only, so a snapshot never contains a local write; on restore the layers are re-derived
 from the queue. An optimistic payload therefore cannot be applied twice, and a reload cannot
 resurrect a write the app discarded. The package imports `@flamme/runtime` and never Vue; the
-composable lives in the separate `@flamme/local/vue` entry point.
+composables live in the separate `@flamme/local/vue` entry point.
 
 ## Wiring
 
-The wiring is three calls in `main.ts`: build the store before the client so `local.plugin` can sit
-in the client's plugin list, bind the client to the store, then hydrate before the first render.
+The container does it. `createFlamme({ local })` builds the store before it builds the client, puts
+the store's pipeline plugin in that client's plugin list, and installs the store with
+`app.use(flamme.plugin)`. `flamme.ready` is the restore: it resolves once the durable snapshot is
+back and every queued local write is re-derived into its optimistic layer. Await it before the router
+is built and before the first render.
+
+```ts:src/main.ts
+import { createFlamme } from '@flamme/vue'
+import { createApp } from 'vue'
+
+const flamme = createFlamme({ fetch, keys, defaultKeys, local: true })
+await flamme.ready                          // before the router and the first render
+
+const app = createApp(App)
+app.use(flamme.plugin)
+app.use(router)
+app.mount('#app')
+```
+
+`flamme.local` is the store, or `null` when the mode is off. Nothing else in the app changes:
+`usePageQuery()` and the fragment components are exactly as they were, and `useMutation` is
+local-first because the store is there.
+
+### The explicit path
+
+An app that owns its store, or a host that is not Vue, builds it itself. The order is the part that
+matters: the store first, so `local.plugin` can be in the client's plugin list, which is what
+persists after every request.
 
 ```ts:src/main.ts
 import { browserAdapter, createLocalFirst } from '@flamme/local'
@@ -46,7 +89,7 @@ import { createApp } from 'vue'
 const local = createLocalFirst({ adapter: browserAdapter() })
 const client = createClient({ fetch, keys, defaultKeys, plugins: [local.plugin] })
 local.connect(client)
-await local.hydrate()                       // before the first render
+await local.restore()                       // before the first render
 
 const app = createApp(App)
 app.use(localFirstPlugin(local))
@@ -57,42 +100,58 @@ app.mount('#app')
 `browserAdapter()` is IndexedDB, then `localStorage`, then memory. Pass `indexedDBAdapter()`,
 `localStorageAdapter()` or `memoryAdapter()` to be explicit; a test passes `memoryAdapter()`.
 
-The store exists before the client so that `local.plugin` can be in the client's plugin list, which
-is what persists after every request. Without the plugin the one-line form works too, and then the
-store persists on every queue change, on `pagehide`, on `freeze`, on a hidden tab and on an explicit
-`persist()`:
+Without the plugin the store still persists on every queue change, on `pagehide`, on `freeze`, on a
+hidden tab and on an explicit `persist()`:
 
 ```ts
 const client = createClient({ fetch, keys })
 const local = createLocalFirst({ client })
-await local.hydrate()
+await local.restore()
 ```
 
-Hydration must run before `app.mount`, and it is safe to call twice: it replaces the base cache and
-rebuilds the queue's optimistic layers.
+`restore()` must run before `app.mount`, and it is safe to call twice: it replaces the base cache and
+rebuilds the queue's optimistic layers. The name is deliberate: `hydrate` already means SSR cache
+hydration throughout Flamme (`createFlamme({ hydrate })`, `client.hydrate`, `Cache.hydrate`), and
+`restore()` does something else, because it brings back what this device persisted and replays it.
+The retired `local.hydrate()` is still present, typed `never`, and throws with that explanation
+rather than silently doing the wrong thing.
 
 ## Writing locally
 
-`local.mutate()` is the whole API. It writes the optimistic payload into a cache layer, queues the
-mutation durably, and delivers it when it is the queue's turn:
+`useMutation()` is the whole API, and it is the one you already call. With the mode on, that call is
+**local-first**: the optimistic payload is written into a cache layer, the mutation is queued
+durably, and it is delivered when the queue reaches it. The handle's shape does not change.
 
-```ts
-const local = useLocalFirst()
+```vue
+<script setup lang="ts">
+const { mutate, pending, outcome } = useMutation(toggleFavoriteDocument)
 
-await local.mutate(toggleFavoriteDocument, {
-  variables: { id: current.id },
-  optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
-})
+async function toggleFavorite(): Promise<void> {
+  await mutate({
+    variables: { id: current.id },
+    optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
+  })
+  if (outcome.value?.status === 'parked') mutationError.value = outcome.value.error.message
+}
+</script>
 ```
 
 The write is visible to every reader immediately, including through a route loader's cache hit, and
-it is still there after a reload. `mutate()` resolves with a typed outcome:
+it is still there after a reload. The call resolves with the response's data (or `null`), and the
+handle's `outcome` ref carries the local verdict (`null` when the app has no store):
 
-| Outcome | Meaning |
+| `outcome.value.status` | Meaning |
 | --- | --- |
-| `{ status: 'confirmed', id, data }` | the server answered during this call, and its payload is in the cache |
-| `{ status: 'queued', id }` | it is queued (offline, or an earlier entry is still pending) and visible locally |
-| `{ status: 'parked', id, error }` | the server rejected it; it stays queued until `retry()` or `discard(id)` |
+| `'confirmed'` | the server answered during this call, and its payload is in the cache |
+| `'queued'` | it is queued (offline, or an earlier entry is still pending) and visible locally |
+| `'parked'` | the server rejected it; it stays queued until `retry()` or `discard(id)` |
+
+With a store installed, `throwOnError` defaults to `false`: a parked write is a state the queue
+holds, not a failed call, so the promise resolves and `errors` and `outcome` report it.
+`throwOnError: true` opts back into the rejection.
+
+The explicit path's `useLocalMutation()` and `local.mutate()` do the same thing with the store's own
+handle, for an app that installed the store itself rather than through `createFlamme({ local })`.
 
 A confirmed response is applied **field by field and list by list** to the confirmed cache: the
 entry's optimistic layer is dropped, the payload's records are written into the base layer and its
@@ -101,29 +160,28 @@ spread) are applied to that same layer, and the entries still queued are re-deri
 afterwards. The order is the rule: `ListHandle.toggle` computes the next membership from the
 stack-resolved ids, so applying the operation while the optimistic layer was still up would compute
 the inverse of the state the server just confirmed and take the record out of the list. A
-list-backed UI therefore keeps the membership the server confirmed, the same way the runtime's own
-`useMutation` treats a network answer.
+list-backed UI therefore keeps the membership the server confirmed.
 
 A mutation without an `optimistic` payload is still queued durably, but nothing changes locally until
 the server answers. That is useful for a create whose identifier only the server knows.
 
 ### The pending of a component's own call
 
-In a component, `useLocalMutation()` wraps `mutate()` with the lifetime of the calls made through it,
-and the shape is `useMutation`'s: `pending` and `result`.
+`pending` on the handle is the lifetime of the calls made through that handle, exactly as it is
+without a store.
 
 ```vue
 <script setup lang="ts">
-const { online, pending } = useLocalFirst()             // the queue: online, pending, syncing, error
-const { mutate, pending: favoritePending } = useLocalMutation()
+const { online, pending, retry } = useSyncStatus()      // the queue: online, pending, syncing, error
+const { mutate, pending: favoritePending, outcome } = useMutation(toggleFavoriteDocument)
 
 async function toggleFavorite(): Promise<void> {
   mutationError.value = null
-  const outcome = await mutate(toggleFavoriteDocument, {
+  await mutate({
     variables: { id: current.id },
     optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
   })
-  if (outcome.status === 'parked') mutationError.value = outcome.error.message
+  if (outcome.value?.status === 'parked') mutationError.value = outcome.value.error.message
 }
 </script>
 
@@ -135,18 +193,17 @@ async function toggleFavorite(): Promise<void> {
 `favoritePending` is `true` between a call through that handle and its outcome, so the button is
 disabled for its own write and for nothing else: a delivery pass for another entry, or an entry
 waiting for a later one, never lights it up. The queue-wide numbers are the other two on the status:
-`status.pending` counts the entries the server has not confirmed and `status.syncing` says a delivery
-pass is running. `result` is the last outcome the handle saw, and the store keeps its
-promise-returning `local.mutate()` for the code that has no component.
+`pending` counts the entries the server has not confirmed and `syncing` says a delivery pass is
+running.
 
 ## Sync status
 
-`useLocalFirst()` returns the five status fields a sync UI needs, all reactive, plus `status`,
-`queue` and the four actions:
+`useSyncStatus()` from `@flamme/vue` returns the five status fields a sync UI needs, all reactive,
+plus `status`, `queue` and the three actions:
 
 ```vue
 <script setup lang="ts">
-const { online, pending, syncing, lastSyncedAt, error, mutate, retry } = useLocalFirst()
+const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus()
 </script>
 
 <template>
@@ -163,8 +220,9 @@ const { online, pending, syncing, lastSyncedAt, error, mutate, retry } = useLoca
 The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`.
 `pending` here is the queue's count and `syncing` is a whole delivery pass, so neither is one call's
 lifetime: a control that disables itself while its own write is on the wire takes `pending` from
-[`useLocalMutation()`](#the-pending-of-a-components-own-call) instead.
-Without Vue, `local.status` is the same object and `local.subscribe(listener)` delivers every change:
+[its own mutation handle](#the-pending-of-a-components-own-call) instead.
+Without Vue, `flamme.local.status` is the same object and `local.subscribe(listener)` delivers every
+change:
 
 ```ts
 const off = local.subscribe((event) => {
@@ -224,7 +282,7 @@ let it park: a parked entry keeps its local value visible and waits for the app.
 
 `local.persist()` writes one record: the confirmed cache (`client.serialize()`, so records, links,
 lists, the page cache and the snapshot timestamp) plus the pending queue. Local writes are never in
-the cache half; they are re-derived from the queue on `hydrate()`, which is why a reload can neither
+the cache half; they are re-derived from the queue on `restore()`, which is why a reload can neither
 lose a queued write nor apply one twice.
 
 Writes happen after every queue change and every confirmation, after every request when `local.plugin`
@@ -248,7 +306,8 @@ yourself if you want a query result durable sooner.
 
 ## Related pages
 
-- [Cache](/cache) for `serialize()`/`hydrate()` and the layer stack the local writes live in.
+- [Cache](/cache) for `serialize()`/`hydrate()` on the client and the layer stack the local writes
+  live in. `restore()` is this package's method, not the cache's.
 - [Pokedex tutorial](/tutorial-pokedex) for the app this package is wired into.
 - [Routing and route loaders](/routing) for the loader cache hits a local write serves.
 - [Errors](/errors) for the runtime error classes a transport failure carries.

@@ -80,6 +80,18 @@ export interface QueryHandle<TData> {
   refetch(): Promise<void>;
   /** The shared store behind this handle (advanced). */
   readonly store: DocumentStore<TData>;
+  /**
+   * Resolves once the request this handle started has settled (it never starts one).
+   *
+   * The awaited SSR read (§8.11) needs the data before `setup` returns: `useQuery` has already sent
+   * by then, so this joins that request through the §5.6 in-flight table rather than issuing a
+   * second one. A handle that sent nothing (disabled, `fetchOnMount: false`) resolves immediately,
+   * and a failed request resolves too: the failure is on `errors`, which is what a render shows.
+   *
+   * Optional because a handle need not own a request: every handle `useQuery` builds implements it,
+   * while a route query handle (which always has a loader) has nothing to await.
+   */
+  settled?(): Promise<void>;
 }
 
 /** The `useQuery` options of §8.3. */
@@ -135,6 +147,8 @@ export function useQuery<A extends Artifact<'query'>>(
   const variablesRef = shallowRef<Variables | null>(resolvedVariables);
   const loadingNext = shallowRef(false);
   const loadingPrevious = shallowRef(false);
+  /** The request the automatic send started, so an awaited SSR read can join it (§8.11). */
+  let inFlight: Promise<unknown> | null = null;
   let hasFetched = false;
   /** The data on screen when the variables changed, kept there until the new store settles. */
   let switchedFrom: TData | null = null;
@@ -169,7 +183,10 @@ export function useQuery<A extends Artifact<'query'>>(
       variables: variablesRef.value ?? {},
       ...(policy === undefined ? {} : { policy }),
     });
-    void request.catch(() => undefined);
+    inFlight = request.then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
@@ -318,6 +335,9 @@ export function useQuery<A extends Artifact<'query'>>(
     },
     get store(): DocumentStore<TData> {
       return entry.store;
+    },
+    async settled(): Promise<void> {
+      await inFlight;
     },
   };
 }

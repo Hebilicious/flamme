@@ -19,6 +19,7 @@ convention. It is supported, tested and unchanged, and the Pokedex uses one of i
 | A component that must warm a second document on hover or on mount | `prefetchFragment` (this page) |
 | A route table you build yourself, or routes outside `src/pages/` | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page) |
 | A page that must render only after an explicit `refetch()` | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery` |
+| A page with a second, independent document | the convention: a named `+page.<handle>.gql`, read with `usePageQuery({ document: '<handle>' })` |
 | Several queries in one page file | `routing.document` picks one; beyond that, this page |
 
 Both layers share one runtime: the page's data still comes from a cache the loader filled during

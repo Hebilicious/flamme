@@ -10,6 +10,7 @@ import { createVueAnalyzer } from './analyzer.js';
 import type { AnalyzerReason } from './analyzer.js';
 import type { DevServerLike } from './context.js';
 import type { HmrRunner } from './hmr.js';
+import type { GenerateCache } from './codegen.js';
 import { createArtifactIndex, type ArtifactIndex } from './indexes.js';
 import type { FlammePluginOptions } from './options.js';
 
@@ -35,6 +36,11 @@ export interface PluginState {
   hasVizePlugin: boolean;
   /** The artifact lookup the transform consults. */
   index: ArtifactIndex;
+  /**
+   * What the previous codegen pass left for the next one (extraction and IR, per
+   * file and per document). One dev server, one project, one cache.
+   */
+  cache: GenerateCache;
   /** Hash per document name, for changed-artifact detection. */
   hashes: Map<string, string>;
   /** Document names per source file, for the HMR ownership rule. */
@@ -62,6 +68,7 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     vizeVersion: undefined,
     hasVizePlugin: false,
     index: createArtifactIndex([]),
+    cache: {},
     hashes: new Map(),
     documentFiles: new Map(),
     ownWrites: new Map(),

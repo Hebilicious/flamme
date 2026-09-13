@@ -26,9 +26,16 @@ import { createGraphqlHandler } from './server/handler.js';
  * The fixture bound to the dev/preview server, with one deliberate slow-down: `@defer` patches are
  * written 600 ms after the initial payload, so the deferred evolution chain is visible as a
  * skeleton in a browser rather than arriving within the same frame (`server/handler.ts`,
- * `deferDelayMs`). Tests drive the handler directly and keep it at 0.
+ * `deferDelayMs`). `announceFirstPayload` writes the empty part that lets the client's
+ * boundary-delimited parser emit that initial payload before the patch exists; without it the
+ * browser would not see the first payload until the patch arrives, and the skeleton would never be
+ * on screen. Tests drive the handler directly and keep both options off.
+ *
+ * `POKEDEX_DEFER_DELAY_MS` overrides the 600 ms delay, so a browser check can hold the patch long
+ * enough to screenshot the pending state on purpose.
  */
-const handler = createGraphqlHandler({ deferDelayMs: 600 });
+const deferDelayMs = Number(process.env['POKEDEX_DEFER_DELAY_MS'] ?? 600);
+const handler = createGraphqlHandler({ deferDelayMs, announceFirstPayload: true });
 
 const mount: Connect.NextHandleFunction = (request, response) => {
   void handler(request, response);

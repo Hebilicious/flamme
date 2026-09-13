@@ -419,9 +419,12 @@ const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
  * A page's `+page.gql`/`+page.ts` and a layout's `+layout.gql`/`+layout.ts` are inputs because of
  * where they sit, not because a glob names them; a project that narrows `include` to `.vue` files
  * would otherwise get a page whose query silently never compiles (the generator would find no
- * artifact, and an import of the document would be `FLM1017`). A `pagesDir` that escapes the
- * project, or a document name that is a path rather than a file name, adds nothing: the convention
- * only claims what it can name.
+ * artifact, and an import of the document would be `FLM1017`). A second document a page declares by
+ * handle (`+page.<handle>.gql`) is the same kind of input, so each convention contributes a pattern
+ * for it as well.
+ *
+ * A `pagesDir` that escapes the project, or a document name that is a path rather than a file name,
+ * adds nothing: the convention only claims what it can name.
  */
 function withRoutingDocuments(
   include: readonly string[],
@@ -432,15 +435,25 @@ function withRoutingDocuments(
   if (pagesDir === undefined) {
     return include;
   }
-  const documents = [
+  const names = [
     configured.documentFile ?? DEFAULT_PAGE_DOCUMENT_FILE,
     configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
     PAGE_MODULE_FILE,
     LAYOUT_MODULE_FILE,
-  ]
-    .map((name) => (typeof name === 'string' ? fileName(name) : undefined))
+  ].filter((name): name is string => typeof name === 'string');
+  // The first two are document **files**, which a page may declare more than one of; the module
+  // surfaces (`+page.ts`, `+layout.ts`) have no named form.
+  const documentFiles = names.slice(0, 2).map(namedDocumentPattern);
+  const documents = [...names, ...documentFiles]
+    .map((name) => fileName(name))
     .filter((name): name is string => name !== undefined);
   return [...new Set([...include, ...documents.map((name) => `${pagesDir}/**/${name}`)])];
+}
+
+/** `+page.gql` -> `+page.*.gql`; a name without an extension keeps the handle as a suffix. */
+function namedDocumentPattern(name: string): string {
+  const at = name.lastIndexOf('.');
+  return at <= 0 ? `${name}.*` : `${name.slice(0, at)}.*${name.slice(at)}`;
 }
 
 /** A project-relative directory glob prefix, or `undefined` for an empty or escaping path. */
