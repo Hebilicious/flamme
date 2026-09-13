@@ -165,10 +165,11 @@ git worktree).
 | FLM1028/FLM1029 page module | `resolvePageModule` short-circuited: 3 failed (`expected undefined to be defined`) | `Tests 15 passed` |
 | FLM1030 both surfaces | sibling check disabled: 2 failed (`expected undefined to be defined`) | `Tests 15 passed` |
 | router `page-module` loaders | module candidates disabled: 5 failed (`expected [] to deeply equal [ 'Home' ]`, …) | `packages/router/test/page-module.test.ts`: `Tests 7 passed` |
-| inline fragment end to end | (new assertions on the existing build fixture) | `packages/vite/test/e2e-build.test.ts`: `Tests 2 passed`; 148 pokedex tests |
+| inline fragment end to end | (new assertions on the existing build fixture) | `packages/vite/test/e2e-build.test.ts`: `Tests 2 passed`; the pokedex suite |
 
-Final package counts: core 302, router 147, vite 137, cli 119, pokedex 148 (unchanged, as
-required).
+Final package counts: core 316, router 147, vite 137, cli 119, pokedex 155 (the 148 the app suite had
+after the migration, all passing, plus 7 `test/local-first.test.ts` tests another agent added in the same
+window).
 
 ## 8. Gate results
 
@@ -176,13 +177,55 @@ required).
 $ moon run core:lint core:typecheck core:test core:build vite:lint vite:typecheck vite:test vite:build \
     router:lint router:typecheck router:test router:build cli:lint cli:typecheck cli:test cli:build \
     pokedex:lint pokedex:typecheck pokedex:test pokedex:build pokedex:build-vize --concurrency 1 --force
-(pasted below)
+Tasks: 26 completed
+GATE1 EXIT=0
+          cli:test |  Test Files  17 passed (17)
+          cli:test |       Tests  119 passed (119)
+       router:test |  Test Files  15 passed (15)
+       router:test |       Tests  147 passed (147)
+         vite:test |  Test Files  13 passed (13)
+         vite:test |       Tests  137 passed (137)
+         core:test |  Test Files  33 passed (33)
+         core:test |       Tests  316 passed (316)
+      pokedex:test |  Test Files  15 passed (15)
+      pokedex:test |       Tests  155 passed (155)
 ```
+
+Every lint task reported `Found 0 warnings and 0 errors` (core, vite, router, cli, pokedex).
 
 ```
 $ moon run :lint :typecheck :test :build --concurrency 1 --force
-(pasted below)
+Tasks: 38 completed
+GATE2 EXIT=0
+      effect:test |  Test Files  8 passed (8)   Tests  73 passed (73)
+         vue:test |  Test Files  19 passed (19) Tests  102 passed (102)
+     runtime:test |  Test Files  40 passed (40) Tests  491 passed (491)
+         cli:test |  Test Files  17 passed (17) Tests  119 passed (119)
+       router:test |  Test Files  15 passed (15) Tests  147 passed (147)
+       local:test |  Test Files  9 passed (9)   Tests  91 passed (91)
+        vite:test |  Test Files  13 passed (13) Tests  137 passed (137)
+        core:test |  Test Files  33 passed (33) Tests  316 passed (316)
+     pokedex:test |  Test Files  15 passed (15) Tests  155 passed (155)
 ```
+
+Both gates are green as of the final run. Two earlier runs of the same commands were red for reasons
+outside this slice, and the attribution is worth recording because the repo has three agents in it:
+
+1. `pokedex:test` failed 7 assertions in `test/route-query.test.ts` with one extra `Favorites` request
+   per navigation. Cause: the runtime change bundled into `4c3b89a`
+   (`packages/runtime/src/cache/read.ts`: a cold `@list` read is now `MISSING` instead of a false cache
+   hit). Evidence: in a `HEAD` worktree, reverting **only** `packages/runtime/src/cache/read.ts` to
+   `a01c014` made the file pass 12/12, while reverting only `cache/lists.ts` made it worse (10 failed).
+   The app's `route-query.test.ts` helper has since been reworked by the agent that owns the runtime
+   change, and the suite is green again.
+2. `pokedex:test` was then SIGTERMed (exit 143) mid-run while a sibling agent was running the same
+   suite in the same directory; the re-run is the green one above.
+3. `pokedex:test` also once failed on `behaviour 5` (the optimistic favourite toggle) while
+   `apps/pokedex/src/client.ts`, `src/main.ts` and `src/pages/[[id]].vue` carried another agent's
+   uncommitted local-first wiring (`useLocalFirst().mutate` replaced `useMutation` in that page).
+
+`grep -c 'graphql(' apps/pokedex/dist-vize/assets/index-*.js` is **1**, from the emitted guard's message
+text (see §11.2); the plain build is 0 after the FLM4010 message was reworded.
 
 ## 9. Decisions taken (not specified by the brief)
 
@@ -244,12 +287,12 @@ $ moon run :lint :typecheck :test :build --concurrency 1 --force
    components) and the guard is a referenced binding, so tree-shaking keeps it. It is never
    **called**: the minified identifier appears exactly once, in its own declaration, and
    the same five components import `graphql` at `HEAD`, so the byte was in the baseline
-   bundle too. The plain build drops it entirely (1 occurrence = the FLM4010 message,
-   which this slice rewrote to stop naming the removed surfaces). Getting the literal count
-   to 0 needs either core's emitted guard text to change (cosmetic) or a bundler-level
-   prune of Vize's compiled binding set; both are outside this slice. A call-site check
-   (`grep -o 'graphql(' …` plus "the guard identifier is referenced nowhere but its
-   declaration") is the gate that actually catches an uncompiled tag.
+   bundle too. The plain build has **0** occurrences since this slice rewrote the FLM4010
+   message to stop naming the removed surfaces. Getting the Vize count to 0 needs either
+   core's emitted guard text to change (cosmetic) or a bundler-level prune of Vize's
+   compiled binding set; both are outside this slice. A call-site check (`grep -o
+   'graphql(' …` plus "the guard identifier is referenced nowhere but its declaration") is
+   the gate that actually catches an uncompiled tag.
 3. **`packages/vite/src/analyzer.ts` still offers two analyzers.** After the block removal
    both produce script blocks and the Vize backend only differs in how it recovers offsets,
    so the `sfc` option and the analyzer seam are now nearly redundant. Removing the seam

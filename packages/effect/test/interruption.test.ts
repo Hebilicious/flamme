@@ -13,11 +13,12 @@ import { describe, expect, it } from 'vitest';
 
 import { createClient, isClientDisposed } from '@flamme/runtime';
 
-import { clientLayer, incremental, query, subscribe } from '../src/index.js';
+import { clientLayer, incremental, mutate, query, subscribe } from '../src/index.js';
 import {
   DeferredSpecies,
   Species,
   SpeciesToggled,
+  ToggleFavourite,
   speciesPayload,
   toggledPayload,
 } from './fakes/artifacts.js';
@@ -125,6 +126,20 @@ describe('interruption', () => {
     const result = await Effect.runPromise(program);
 
     expect(Option.isNone(result)).toBe(true);
+    expect(mock.aborts).toHaveLength(1);
+    client.dispose();
+  });
+
+  it('aborts an in-flight mutation, so interrupting a fiber cancels the request too', async () => {
+    const mock = hangingTransport();
+    const client = createClient({ fetch: mock.transport });
+    const fiber = Effect.runFork(
+      mutate(ToggleFavourite, { variables: { id: '1' } }).pipe(Effect.provide(clientLayer(client))),
+    );
+
+    await mock.entered;
+    await Effect.runPromise(Fiber.interrupt(fiber));
+
     expect(mock.aborts).toHaveLength(1);
     client.dispose();
   });

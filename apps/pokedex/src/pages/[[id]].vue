@@ -12,11 +12,16 @@
  * vue-router's own route records, so this file names no document, no client and no variables. The
  * handle is `useQuery`'s, so the template renders, pages and refetches exactly as before, and the
  * loader's failed read arrives in the same `errors`.
+ *
+ * The star is a **local** write (`useLocalFirst().mutate`): the same optimistic payload as
+ * `useMutation` took, but the entry is queued durably and replayed when connectivity returns, and
+ * while it waits the page shows one status banner. Nothing else in this file changed for that.
  */
 import { computed, shallowRef } from 'vue';
 
+import { useLocalFirst } from '@flamme/local/vue';
 import { usePageQuery } from '@flamme/router/auto';
-import { isLoaded, useMutation } from '@flamme/vue';
+import { isLoaded } from '@flamme/vue';
 import { useRoute } from 'vue-router';
 import { graphql } from '$flamme';
 
@@ -70,8 +75,9 @@ const toggleFavoriteDocument = graphql(`
 	}
 `);
 
-const { mutate, pending } = useMutation(toggleFavoriteDocument);
+const { mutate, online, pending } = useLocalFirst();
 const mutationError = shallowRef<string | null>(null);
+const mutationPending = shallowRef(false);
 
 /** `isLoaded` removes the loading frame, so the panels only ever see readable fields (§8.3). */
 const species = computed(() => {
@@ -88,9 +94,14 @@ const failed = computed(
 const loading = computed(() => species.value === null && !failed.value);
 
 /**
- * Flips the star. The optimistic payload writes `favorite` into the cache layer before the request,
- * so the star turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the
+ * Flips the star. The optimistic payload writes `favorite` into a cache layer before anything is
+ * sent, so the star turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the
  * `FavoriteSpecies` list in the same layer, which is why the bar needs no refetch (§8.5).
+ *
+ * `local.mutate` is the only change: it queues the write durably, so the star survives a reload while
+ * offline and is replayed in order when the server is reachable again. It never rejects on a GraphQL
+ * error; it parks the entry and returns it, which is what the error row reports (and `pending`, the
+ * banner's count, keeps the entry visible until the app resolves it).
  */
 async function toggleFavorite(): Promise<void> {
   const current = species.value;
@@ -98,16 +109,19 @@ async function toggleFavorite(): Promise<void> {
     return;
   }
   mutationError.value = null;
+  mutationPending.value = true;
   try {
-    await mutate({
+    const outcome = await mutate(toggleFavoriteDocument, {
       variables: { id: current.id },
       optimistic: {
         toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
       },
     });
-  } catch (error) {
-    mutationError.value =
-      error instanceof Error ? error.message : 'the favourite could not be saved';
+    if (outcome.status === 'parked') {
+      mutationError.value = outcome.error.message;
+    }
+  } finally {
+    mutationPending.value = false;
   }
 }
 </script>
@@ -120,10 +134,25 @@ async function toggleFavorite(): Promise<void> {
       {{ errors?.[0]?.message }}
     </p>
 
+    <!-- The whole local-first surface a reader sees: offline, or writes still on their way. -->
+    <p
+      v-if="!online || pending > 0"
+      class="local-status"
+      data-testid="sync-status"
+      :data-online="String(online)"
+      :data-pending="String(pending)"
+    >
+      {{
+        online
+          ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync`
+          : 'Offline, changes are saved locally'
+      }}
+    </p>
+
     <SpeciesPanel
       :species="species"
       :loading="loading"
-      :favorite-pending="pending"
+      :favorite-pending="mutationPending"
       :result="query"
       @toggle="toggleFavorite"
     />
@@ -146,5 +175,10 @@ async function toggleFavorite(): Promise<void> {
 .warning {
   flex-basis: 100%;
   color: darkorange;
+}
+.local-status {
+  flex-basis: 100%;
+  color: dimgray;
+  font-style: italic;
 }
 </style>

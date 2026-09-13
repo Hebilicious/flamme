@@ -31,13 +31,70 @@ Useful tasks (all runnable from the repository root):
 
 `pnpm dev:vize` and `pnpm build:vize` are the two Vize equivalents.
 
+### Simulating offline in the browser
+
+The app is local-first, so it keeps working with the network gone. To watch that:
+
+1. `moon run pokedex:dev`, open the printed URL and let a species render once (that is what fills the
+   durable snapshot).
+2. Open DevTools → Network → **Offline** (or **Network conditions → Offline**), or stop the fixture by
+   running the app against a dead endpoint. `navigator.onLine` is what the store follows, and DevTools'
+   offline switch fires the real `offline` event, so the banner appears without a reload.
+3. Click the star: it fills immediately, the banner says `1 change waiting to sync`, and the request
+   stays queued. Reload the page with the network still off: the same species paints from the device,
+   the star is still filled, and no request is made at all.
+4. Go back online: the queued toggle replays once, the banner disappears, and the server's state
+   agrees. DevTools → Application → IndexedDB → `flamme.local` holds the snapshot; the queue is the
+   `queue` half of the record under `pokedex.local.v1`.
+
+## Local-first (the point of this example)
+
+The app is wired to `@flamme/local`, so a reload answers from the device and a mutation is visible
+immediately, survives a reload and replays when the server is reachable. The wiring is three lines,
+none of them in a component:
+
+```ts
+// src/client.ts — the store exists first, so its plugin can sit in the client's plugin list
+const local = createLocalFirst({ adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY })
+const flamme = createFlamme({ fetch, keys: cacheKeys, defaultKeys, plugins: [local.plugin] })
+local.connect(flamme.client)
+
+// src/main.ts — before the router and before the first render
+await flamme.local.hydrate()
+app.use(localFirstPlugin(flamme.local))
+```
+
+`browserAdapter()` is IndexedDB, then `localStorage`, then memory; the snapshot lives under
+`pokedex.local.v1` (`LOCAL_SNAPSHOT_KEY` in `src/client.ts`). The snapshot holds the **confirmed**
+cache plus the **pending** queue; the optimistic layers are re-derived from the queue on hydration, so
+a reload can neither lose a queued write nor apply one twice.
+
+**The page did not change shape.** `src/pages/[[id]].vue` still reads its query with `usePageQuery()`
+(no argument, no document, no variables) and its fragments through the components that declare them.
+Going local-first cost exactly two things there:
+
+| Was | Is |
+|---|---|
+| `const { mutate, pending } = useMutation(toggleFavoriteDocument)` | `const { mutate, online, pending } = useLocalFirst()`, same call shape and the same optimistic payload |
+| no sync UI | one banner: `data-testid="sync-status"`, offline or `N change(s) waiting to sync` |
+
+Everything else is unchanged: the favourites bar re-renders from the cache the moment the star moves
+(the mutation's `...FavoriteSpecies_toggle` operation lands in the same layer), online or offline, and
+the loader still issues exactly one request per document on a cold cache.
+
+Queue rules, conflict policy and the API surface: [docs/local-first.md](../../docs/local-first.md).
+`test/local-first.test.ts` is the acceptance suite: a warm cache paints with **zero** requests, an
+offline favourite is visible, queued and still there after a reload, reconnecting replays exactly one
+mutation, and the banner reflects each state. It runs the real client, the real generated routes and a
+`memoryAdapter()`, so a "reload" is a second app on the same adapter.
+
 ## The three document surfaces
 
 | Surface | Where |
 |---|---|
-| `.gql` file imported by a component | `src/documents/Favorites.gql` → `src/components/FavoritesContainer.vue` |
-| `graphql()` tagged template | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `ToggleFavorite` mutation in `SpeciesPage.vue` |
-| SFC gql block | the `Info` query in `src/pages/SpeciesPage.vue` (typed access through the explicit `import { Info } from '$flamme'`, spec §9.3) |
+| `.gql` file not colocated with a page | `src/documents/Favorites.gql` → `src/components/FavoritesContainer.vue` |
+| `graphql()` tagged template | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `ToggleFavorite` mutation in `src/pages/[[id]].vue` |
+| page document (`+page.gql`) | the `Info` query in `src/pages/[[id]]/+page.gql`, which the generator turns into the route's loader |
 
 `Info` writes `moves(first: 1) @paginate(mode: SinglePage)` and lets the compiler bind the cursor
 arguments: the wire document declares `$first: Int = 1, $after: String, $last: Int, $before: String`
@@ -46,17 +103,18 @@ fixture endpoint.
 
 ## Route loader and the page's query handle (REQ-4.1)
 
-`src/loaders.ts` declares the `Info` query once: `createRouteLoaders(client)` binds the client, and
-`loaders.query({ artifact: Info, variables: (route) => ({ id: speciesIdOf(route.params.id) }) })` is
-the route's read, listed in `meta.loaders` by `src/router.ts`. `src/main.ts` provides the loader map
-(`app.provide(LOADERS_KEY, loaders)`) and installs `DataLoaderPlugin` before the router, so
-navigation issues the `Info` request before the page renders.
+`src/pages/**` is the route table. `src/pages/[[id]]/+page.gql` declares the `Info` query next to the
+page that renders it, and `src/pages/+layout.vue` is the shared layout; the generator
+(`flamme()` in `vite.config.ts`, `flamme generate` for the CLI) writes `$flamme/routes` from them, and
+`createFlammeRouter` in `src/routes.ts` binds every page's loader to the app's client. There is no
+hand-written loader list and no `meta.loaders` in the app.
 
-`SpeciesPage` renders that read through `useRouteQuery(useAppLoaders().info)`: no `useQuery`, no
-artifact, no client, no variables in the component. The handle is `useQuery`'s (data, errors,
-fetching, partial, stale, pageInfo, refetch, the paging pair), so the page renders and pages exactly
-as before, and the loader's own failure is merged into `errors` (deduplicated) — a missing species
-renders the error view instead of cancelling the navigation, which is why `DataLoaderPlugin` gets
+`src/pages/[[id]].vue` renders that read through `usePageQuery()` with **no argument**: it reads the
+loader of the page currently rendering from vue-router's own records, so the component names no
+document, no client and no variables. The handle is `useQuery`'s (data, errors, fetching, partial,
+stale, pageInfo, refetch, the paging pair), so the page renders and pages exactly as before, and the
+loader's own failure is merged into `errors` (deduplicated) — a missing species renders the error view
+instead of cancelling the navigation, which is why `createFlammeRouter`'s `dataLoader()` passes
 `errors: [QueryLoaderError]`.
 
 The request count is the point: one `Info` request per navigation, and every colocated fragment under
@@ -67,7 +125,7 @@ remount, the loader error on the handle, the aborted navigation and the cache-on
 `test/router-loader.test.ts` keeps the navigation-level loader assertions.
 
 Hovering a species link warms that species through `prefetchFragment`
-(`useSpeciesPrefetch` in `src/loaders.ts`): the fragment the target page renders first is in the
+(`useSpeciesPrefetch` in `src/prefetch.ts`): the fragment the target page renders first is in the
 cache, and the navigation's loader joins the same request.
 
 ## Layout
@@ -79,17 +137,20 @@ vite.config.ts            flamme() + @vitejs/plugin-vue + the fixture API
 vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
 vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
-src/client.ts             createTransport('/graphql') + createAppClient()
-src/species-id.ts         the [[id]] → { id } mapping the loader and the route props share
-src/loaders.ts            the client-bound loaders (Info), the LOADERS_KEY, the hover prefetch
-src/router.ts             the /:id? route, id defaulting to 1, and the route's Info loader
-src/pages/SpeciesPage.vue Info + ToggleFavorite, the three-state view of spec §12.3
+src/client.ts             createTransport('/graphql'), the local-first store, createAppClient()
+src/main.ts               hydrate before the router, install both Vue plugins
+src/routes.ts             createFlammeRouter over the generated records
+src/pages/+layout.vue     the shell and the Favorites bar
+src/pages/[[id]].vue      the species page: usePageQuery() + the local ToggleFavorite
+src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loader
+src/species-id.ts         the [[id]] → { id } mapping the generator's coercion shares
+src/prefetch.ts           the hover prefetch for the species link
 src/components/           Sprite, SpeciesPreview(+Number/+Placeholder), MoveDisplay,
                           MoveBrowser, SpeciesPanel, FavoritesContainer, FavoritePreview,
                           NavLink, ErrorPanel, Shimmer, Display, Panel, Container, Icon,
                           UpButton, DownButton
-test/                     component, page and integration specs (mock transport,
-                          the real fixture handler, and the route loader)
+test/                     component, page, integration and local-first specs (mock
+                          transport, the real fixture handler, a memory adapter)
 ```
 
 ## The Vize build

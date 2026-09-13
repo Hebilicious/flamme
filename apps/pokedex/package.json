@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@flamme/core": "workspace:*",
+    "@flamme/local": "workspace:*",
     "@flamme/router": "workspace:*",
     "@flamme/runtime": "workspace:*",
     "@flamme/vue": "workspace:*",

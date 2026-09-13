@@ -479,11 +479,6 @@ class LocalFirstStore implements LocalFirst {
   /** Applies a confirmed payload to the base layer, drops the entry, and rebuilds the queue's layers. */
   #confirm(entry: StoredMutation, data: unknown, errors: readonly GraphQLResponseError[] | null): void {
     const client = this.#requireClient();
-    if (data !== null) {
-      // the server's answer is authoritative: it lands in the base layer, and the entry's local
-      // guess is dropped below, so a disagreement resolves to the server's value
-      writeDocument(client.cache, entry.artifact, data, entry.variables);
-    }
     this.#settled.set(entry.id, data);
     this.#pending = this.#pending.filter((queued) => queued.id !== entry.id);
     this.#parked.delete(entry.id);
@@ -491,7 +486,37 @@ class LocalFirstStore implements LocalFirst {
       // the entry that failed has now been delivered: the transient failure is over
       this.#error = null;
     }
-    this.#rebuild();
+    // The server's answer is authoritative, and it has to be written while the stack is **empty**:
+    // the entry's own optimistic layer is dropped by this rebuild, and `ListHandle.toggle` computes
+    // the next membership from the stack-resolved ids, so applying the operation one layer lower
+    // would compute the inverse of the state the server just confirmed. Dropping first also means
+    // the queue's remaining layers are re-derived from the confirmed base rather than from a base
+    // that is one answer behind.
+    const applied = this.#rebuild(() => {
+      if (data === null) {
+        return;
+      }
+      writeDocument(client.cache, entry.artifact, data, entry.variables);
+      // The payload's **list operations** land in the base layer too, exactly as the runtime's own
+      // mutation plugin does after a network answer (`plugins/mutation.ts`, `afterNetwork`). Writing
+      // the payload alone is not enough: the layer holding the queued entry's membership is dropped
+      // here, so without seeding the confirmed membership the record silently leaves every `@list`
+      // the payload touched. A paid-for lesson: the Pokédex's favourites bar lost its entry the
+      // moment the queued toggle was confirmed (`research/pokedex-local-report.md`), and this
+      // package's own tests missed it because they only read the list while the entry was queued.
+      applyOperations(
+        client.cache,
+        entry.artifact,
+        data,
+        entry.variables,
+        client.cache.storage.baseLayer(),
+      );
+    });
+    if (!applied && data !== null) {
+      // the stack refused the rebuild (a foreign optimistic layer above the store's): the payload is
+      // still recorded, without the list operations this pass could not place
+      writeDocument(client.cache, entry.artifact, data, entry.variables);
+    }
     this.#emit({ type: 'confirmed', payload: { mutation: entry, data } });
     if (errors !== null && errors.length > 0) {
       // a partial success: the payload is applied and the errors are surfaced, without parking
@@ -545,8 +570,13 @@ class LocalFirstStore implements LocalFirst {
    * the stack is rebuilt from the top. When another optimistic layer sits above the store's (a plain
    * `client.mutate()` with an `optimistic` payload still in flight), the rebuild is refused and
    * reported as a `stack` error rather than corrupting the stack.
+   *
+   * `write` runs between the two halves: every layer is gone and no queued layer exists yet, so it is
+   * the one moment at which a **confirmed** payload can be written to the base layer and have its
+   * list operations computed against the confirmed membership instead of against the optimistic
+   * guess they replace. It reports whether it ran; a refused rebuild skips it.
    */
-  #rebuild(): void {
+  #rebuild(write?: () => void): boolean {
     const client = this.#requireClient();
     const dropped: RecordId[] = [];
     for (const [id, layer] of [...this.#layers].toReversed()) {
@@ -566,9 +596,10 @@ class LocalFirstStore implements LocalFirst {
           null,
           false,
         );
-        return;
+        return false;
       }
     }
+    write?.();
     for (const entry of this.#pending) {
       if (entry.optimistic === undefined) {
         continue;
@@ -581,6 +612,7 @@ class LocalFirstStore implements LocalFirst {
     // dirtied the keys it re-wrote, so only the vanished records need an extra notification
     notifyRecords(client.cache, dropped);
     client.cache.flush();
+    return true;
   }
 
   /** Writes one entry's optimistic payload and its `@list` operations into a layer. */

@@ -217,6 +217,9 @@ importers:
       '@flamme/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flamme/local':
+        specifier: workspace:*
+        version: link:../../packages/local
       '@flamme/router':
         specifier: workspace:*
         version: link:../../packages/router

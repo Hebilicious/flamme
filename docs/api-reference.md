@@ -112,7 +112,7 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `documentWithFragments` | function | `function documentWithFragments(document: RawDocument, index: DocumentIndex)` | src/validate.ts |
 | `findDirective` | function | `function findDirective(node: ASTNode, name: string)` | src/validate.ts |
 | `findFragmentCycle` | function | `function findFragmentCycle(name: string, index: DocumentIndex)` | src/validate.ts |
-| `indexProject` | function | `function indexProject(documents: readonly RawDocument[], schema: SchemaIndex, diagnostics: Diagnostic[])` | src/validate.ts |
+| `indexProject` | function | `function indexProject(documents: readonly RawDocument[], schema: SchemaIndex, diagnostics: Diagnostic[], exemptBasenames: readonly string[] = [])` | src/validate.ts |
 | `listElementType` | function | `function listElementType(type: GraphQLOutputType, schema: SchemaIndex)` | src/validate.ts |
 | `listFragmentAction` | function | `function listFragmentAction(name: string)` | src/validate.ts |
 | `validateProject` | function | `function validateProject(options: ValidateOptions)` | src/validate.ts |
@@ -284,7 +284,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `pluginsFor` | function | `function pluginsFor(client: Client, kind: ArtifactKind)` | src/client.ts |
 | `ClientConfig` | interface | `interface ClientConfig { readonly fetch: TransportFn; readonly subscribe?: SubscribeFn; readonly cache?: Cache; readonly plugins?: readonly…` | src/client.ts |
 | `GraphQLResponseError` | interface | `interface GraphQLResponseError { readonly message: string; readonly path?: readonly (string \| number)[]; readonly locations?: readonly { readonly…` | src/client.ts |
-| `MutationOptions` | interface | `interface MutationOptions { readonly variables: Variables; readonly optimistic?: Readonly<Record<string, unknown>>; }` | src/client.ts |
+| `MutationOptions` | interface | `interface MutationOptions { readonly variables: Variables; readonly optimistic?: Readonly<Record<string, unknown>>; readonly signal?: AbortSignal; }` | src/client.ts |
 | `ObserveOptions` | interface | `interface ObserveOptions<TData> { readonly artifact: Artifact<ArtifactKind, TData>; readonly variables?: Variables; readonly initialValue?: TData \|…` | src/client.ts |
 | `PersistedQueryConfig` | type | `type PersistedQueryConfig = boolean \| PersistedQueryOptions;` | src/client.ts |
 | `PersistedQueryOptions` | interface | `interface PersistedQueryOptions { readonly retryOnNotFound?: boolean; }` | src/client.ts |

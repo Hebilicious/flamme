@@ -4,7 +4,9 @@
  * `mountApp` mirrors `src/main.ts`: the real client, the generated route table through
  * `createFlammeRouter` (so the records `$flamme/routes` carries, their `meta.loaders` and
  * `usePageQuery()` are the ones under test), `DataLoaderPlugin` before the router, and the layout as
- * the root component.
+ * the root component. The local-first store comes with the client (`createAppClient`), and
+ * `hydrate: true` mirrors `main.ts`'s `await local.hydrate()`, which is what makes a second mount on
+ * the same adapter paint from the device.
  *
  * `mountApp` with `loaders: false` is the one place this helper diverges, and only to reproduce the
  * pending first paint (behaviour 6): it strips the generated loaders from the records before
@@ -15,6 +17,13 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { nextTick, type App as VueApp } from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
+import {
+  memoryAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+  type OnlineSource,
+} from '@flamme/local';
+import { localFirstPlugin } from '@flamme/local/vue';
 import { DataLoaderPlugin } from '@flamme/router';
 import type { Client, TransportFn } from '@flamme/runtime';
 
@@ -38,6 +47,8 @@ export interface MountedApp {
   readonly wrapper: VueWrapper;
   readonly router: Router;
   readonly client: Client;
+  /** The app's local-first store: the durable cache, the queue and the replay. */
+  readonly local: LocalFirst;
   /** The client + router installs a fragment component mounted on its own needs. */
   readonly fragmentPlugins: MountPlugins;
   /**
@@ -45,7 +56,7 @@ export interface MountedApp {
    * them per router). This is what a test uses to assert nothing was left loading.
    */
   loaderState(): { readonly isLoading: boolean; readonly error: unknown };
-  /** Unmounts the component tree and disposes the client. */
+  /** Unmounts the component tree and disposes the client (and with it the local store). */
   dispose(): void;
 }
 
@@ -77,8 +88,22 @@ export async function mountApp(options: {
   readonly transport: TransportFn;
   readonly path?: string;
   readonly loaders?: boolean;
+  /** The local-first adapter. Default a fresh `memoryAdapter()`, so no test shares a snapshot. */
+  readonly adapter?: LocalAdapter;
+  /** Await `local.hydrate()` before the router is built, exactly as `main.ts` does. */
+  readonly hydrate?: boolean;
+  /** The connectivity source; the store defaults to `navigator.onLine`. */
+  readonly online?: OnlineSource;
 }): Promise<MountedApp> {
-  const flamme = createAppClient({ fetch: options.transport });
+  const flamme = createAppClient({
+    fetch: options.transport,
+    adapter: options.adapter ?? memoryAdapter(),
+    ...(options.online === undefined ? {} : { online: options.online }),
+  });
+  if (options.hydrate === true) {
+    // the documented order: the cache and the queue exist before the first component renders
+    await flamme.local.hydrate();
+  }
   const { router, dataLoader } = await createAppRouter({
     client: flamme.client,
     history: createMemoryHistory(),
@@ -86,7 +111,12 @@ export async function mountApp(options: {
   });
   const wrapper = mount(Layout, {
     global: {
-      plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
+      plugins: [
+        flamme.plugin,
+        localFirstPlugin(flamme.local),
+        [DataLoaderPlugin, dataLoader()],
+        router,
+      ],
     },
   });
   await router.push(options.path ?? '/');
@@ -99,6 +129,7 @@ export async function mountApp(options: {
     wrapper,
     router,
     client: flamme.client,
+    local: flamme.local,
     fragmentPlugins: [flamme.plugin, router],
     loaderState(): { readonly isLoading: boolean; readonly error: unknown } {
       if (loader === undefined) {
@@ -144,12 +175,12 @@ export function mountWithClient(
     readonly slots?: Readonly<Record<string, string>>;
   },
 ): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
-  const flamme = createAppClient({ fetch: options.transport });
+  const flamme = createAppClient({ fetch: options.transport, adapter: memoryAdapter() });
   const router = testRouter();
   const wrapper = mount(component, {
     ...(options.props === undefined ? {} : { props: options.props }),
     ...(options.slots === undefined ? {} : { slots: options.slots }),
-    global: { plugins: [flamme.plugin, router] },
+    global: { plugins: [flamme.plugin, localFirstPlugin(flamme.local), router] },
   });
   return {
     wrapper,

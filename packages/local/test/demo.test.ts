@@ -11,6 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDemoApp, type DemoApp } from './fixture/app.js';
+import { favoritesArtifact } from './fixture/documents.js';
 import { createDemoTransport } from './fixture/transport.js';
 import { recordingAdapter, tick } from './helpers.js';
 
@@ -122,5 +123,38 @@ describe('the local-first Pokédex', () => {
     expect(next.local.status.pending).toBe(0);
     expect(next.local.status.lastSyncedAt).not.toBeNull();
     next.unmount();
+  });
+
+  /**
+   * The regression that the Pokédex integration found and this suite had missed.
+   *
+   * The three tests above only ever read the favourites list **while the entry was still queued**
+   * (its membership came from the optimistic layer) or asserted the `favorite` scalar after a
+   * confirmation. A confirmation that wrote the response's record fields but not its `@list`
+   * operations therefore passed here and failed in `apps/pokedex`, where the bar lost the entry the
+   * moment the queued toggle was confirmed: the layer holding the membership was dropped, and the
+   * base layer had never been told about it.
+   */
+  it('keeps the confirmed list membership once the queue drains', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const app = await createDemoApp({ adapter, transport, hydrateFirst: true });
+    await app.goto('/1');
+    await tick();
+    expect(app.probe.favorites?.favorites).toEqual([]);
+
+    // online: the delivery happens inside `mutate()`, so the optimistic layer is already dropped by
+    // the time the call returns, and only the confirmed base layer can answer the list read
+    const outcome = await app.probe.toggle?.();
+    await tick();
+
+    expect(outcome).toMatchObject({ status: 'confirmed' });
+    expect(app.local.status.pending).toBe(0);
+    const list = app.client.readQuery(favoritesArtifact(), {}).data?.favorites;
+    expect(Array.isArray(list) ? list.map((entry) => entry.id) : []).toEqual([1]);
+    // the bar renders from the same list, with no request and no queued entry left to lean on
+    expect(app.probe.favorites?.favorites.map((entry) => entry.id)).toEqual([1]);
+    expect(operations(app)).toEqual(['Favorites', 'Info', 'ToggleFavorite']);
+    app.unmount();
   });
 });
