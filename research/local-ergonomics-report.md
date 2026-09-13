@@ -14,7 +14,10 @@ setup-level handle, `{ mutate, pending, result }`, and the local mutation path n
 
 ```ts
 export interface LocalMutationHandle {
-  mutate(artifact: Artifact<'mutation'>, options: LocalMutateOptions): Promise<LocalMutationOutcome>;
+  mutate(
+    artifact: Artifact<'mutation'>,
+    options: LocalMutateOptions,
+  ): Promise<LocalMutationOutcome>;
   /** A call made through this handle has not returned its outcome yet. */
   readonly pending: ComputedRef<boolean>;
   /** The outcome of the last call made through this handle, or `null`. */
@@ -33,8 +36,8 @@ Why this one and not "the promise carries a `pending`":
 * **Precedent.** `useMutation` has returned exactly this handle shape all along; the local one now
   reads the same at a call site, which is what a reader of the tutorial will expect.
 * **Nothing breaks.** `local.mutate()` on the store still returns a plain
-  `Promise<LocalMutationOutcome>`, and `useLocalFirst().mutate` is untouched, so the 91 package
-  tests and every non-component caller stay as they were.
+  `Promise<LocalMutationOutcome>`, and `useLocalFirst().mutate` is untouched, so the 91 tests that
+  existed before this change and every non-component caller stay as they were.
 
 The semantics are what the report asked for: `pending` is `true` between a call through **this**
 handle and that call's outcome. `confirmed` and `parked` end it, and so does `queued` — an entry
@@ -292,6 +295,8 @@ confirmed-payload paragraph and the queue sentence.
 
 ## 6. Unresolved
 
+* An agent committed this change set as `1d041a0` while the gates were running; the only file left
+  uncommitted is this report, and its last edits are wording.
 * `docs/site/build.mjs` / `port-content.mjs` still name the deleted `docs/README.md` (dead code, no
   invocation anywhere; deleting them is a separate cleanup).
 * The legacy generator's `PAGES` hero entry is another reason nothing should resurrect it: the

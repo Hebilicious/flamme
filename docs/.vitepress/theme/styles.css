@@ -2,7 +2,7 @@
  * Flamme documentation presentation.
  *
  * Generated once from the hand-written `docs/site/assets/style.css` by
- * `docs/site/port-style.mjs`, then edited by hand. The rules are the ones the documentation
+ * the retired hand-written generator, then edited by hand. The rules are the ones the documentation
  * itself uses: prose typography (re-anchored from `.prose` to VitePress's `.vp-doc`), the
  * code block frame, tables, callouts, the inline-SVG figures, the syntax switch and the landing
  * page's hero/grids.
