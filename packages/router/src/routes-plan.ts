@@ -13,14 +13,26 @@
  *
  * ## Which document becomes the page's loader
  *
- * One query per page: the first `query` operation of the document the page declares, whatever
- * surface it came from (a colocated `+page.gql`, a `graphql()` tag, a `<gql>` block). Fragments and
- * mutations are never loaders. When a page declares **two** query documents, `routing.document`
- * decides which one is expected: `'colocated'`, `'tag'` or `'gql-block'` picks it, `'auto'` prefers
- * the `<gql>` block, and either way a warning names the file so the choice is never silent.
+ * One query per page, from one of the two surfaces the page owns (REQ-2):
+ *
+ * | surface | how the page declares it |
+ * | --- | --- |
+ * | colocated document | `+page.gql` beside the page (or in the directory named after it) |
+ * | page module | the `Page` export of `+page.ts`, resolved to a document |
+ *
+ * Fragments and mutations are never loaders. A directory that declares both surfaces is an error
+ * (`FLM1030`, reported by the compiler) and the document file is the loader. A page that somehow
+ * yields two query documents gets a warning naming both, so the choice is never silent.
  */
 
-import { toPosix, type RawDocument, type ResolvedConfig } from '@flamme/core';
+import {
+  LAYOUT_MODULE_FILE,
+  PAGE_MODULE_FILE,
+  resolvePageModule,
+  toPosix,
+  type RawDocument,
+  type ResolvedConfig,
+} from '@flamme/core';
 import { Kind } from 'graphql';
 
 import {
@@ -45,9 +57,6 @@ import {
   type RouteVariable,
 } from './variables.js';
 
-/** Which document surface a page's loader should use when it declares more than one. */
-export type DocumentChoice = 'auto' | 'colocated' | 'tag' | 'gql-block';
-
 /** The routing conventions, resolved (`FlammeConfig.routing`). */
 export interface ResolvedRoutingConfig {
   /** Directory that holds the pages, relative to the project root. Default `src/pages`. */
@@ -56,8 +65,6 @@ export interface ResolvedRoutingConfig {
   readonly documentFile: string;
   /** The colocated document file name for a layout. Default `+layout.gql`. */
   readonly layoutDocumentFile: string;
-  /** Which surface a page's query comes from when it declares several. Default `auto`. */
-  readonly document: DocumentChoice;
   /** Per-route param renames, keyed by route path pattern. */
   readonly params: RouteParamOverrides;
 }
@@ -70,7 +77,10 @@ export interface PlannedLoader {
   readonly variables: readonly RouteVariable[];
   /** The route params assigned to those variables, in variable order. */
   readonly params: readonly RouteParamSource[];
-  /** The surface the document was extracted from (`tag`, `gql-block`, `file`, `script`). */
+  /**
+   * The surface the route's loader came from: `file` for a colocated document,
+   * `page-module` for the `Page` export of `+page.ts`.
+   */
   readonly surface: string;
   /** The source file, relative to the project root. */
   readonly source: string;
@@ -174,6 +184,8 @@ function withParent(route: ParentlessRoute, parent: string | undefined): Planned
 interface Candidate {
   readonly document: RawDocument;
   readonly surface: string;
+  /** The page module that declares the loader, for the `page-module` surface only. */
+  readonly module?: string;
 }
 
 /** Reads `config.routing`, filling in every default (`FlammeConfig.routing`). */
@@ -184,7 +196,6 @@ export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingCon
     pagesDir: stringOption(record, 'pagesDir', DEFAULT_PAGES_DIR),
     documentFile: stringOption(record, 'documentFile', PAGE_DOCUMENT_FILE),
     layoutDocumentFile: stringOption(record, 'layoutDocumentFile', LAYOUT_DOCUMENT_FILE),
-    document: documentOption(record),
     params: paramsOption(record),
   };
 }
@@ -193,12 +204,6 @@ export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingCon
 function stringOption(record: object, key: string, fallback: string): string {
   const value = Reflect.get(record, key);
   return typeof value === 'string' && value.length > 0 ? toPosix(value) : fallback;
-}
-
-/** The `document` option, ignoring an unknown value (the compiler validates it first). */
-function documentOption(record: object): DocumentChoice {
-  const value = Reflect.get(record, 'document');
-  return value === 'colocated' || value === 'tag' || value === 'gql-block' ? value : 'auto';
 }
 
 /** The `params` option, with every non-string entry dropped. */
@@ -252,18 +257,6 @@ function queryOperationName(document: RawDocument): string | undefined {
   return undefined;
 }
 
-/** Picks the candidate the `routing.document` option prefers; `undefined` keeps the first. */
-function pickSurface(
-  candidates: readonly Candidate[],
-  choice: DocumentChoice,
-): Candidate | undefined {
-  if (choice === 'auto') {
-    return candidates.find((candidate) => candidate.surface === 'gql-block') ?? candidates[0];
-  }
-  const wanted = choice === 'colocated' ? 'file' : choice;
-  return candidates.find((candidate) => candidate.surface === wanted) ?? candidates[0];
-}
-
 /** The depth of a pages-relative directory (`''` is 0). */
 function depthOf(value: string): number {
   return value === '' ? 0 : value.split('/').length;
@@ -295,6 +288,8 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const layoutFiles = new Map<string, string>();
   const documentFiles = new Map<string, string>();
   const layoutDocuments = new Map<string, string>();
+  const pageModules = new Map<string, string>();
+  const layoutModules = new Map<string, string>();
   for (const absolute of Object.keys(input.files).toSorted()) {
     const relative = relativeTo(input.projectDir, absolute);
     if (!isInsidePages(relative)) {
@@ -308,6 +303,10 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       documentFiles.set(dir, absolute);
     } else if (file === routing.layoutDocumentFile) {
       layoutDocuments.set(dir, absolute);
+    } else if (file === PAGE_MODULE_FILE) {
+      pageModules.set(dir, absolute);
+    } else if (file === LAYOUT_MODULE_FILE) {
+      layoutModules.set(dir, absolute);
     } else if (isPageFile(file)) {
       pageFiles.set(inside, absolute);
     }
@@ -372,20 +371,16 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     if (queries.length === 0) {
       return [];
     }
-    let chosen = queries[0];
-    if (queries.length > 1) {
-      chosen = pickSurface(queries, routing.document) ?? queries[0];
-      if (report) {
-        warnings.push({
+    const chosen = queries[0];
+    if (queries.length > 1 && report) {
+      warnings.push({
         code: 'FLM3004',
         file: relativePath,
         message:
-            `"${relativePath}" declares ${String(queries.length)} query documents ` +
-            `(${queries.map((candidate) => candidate.document.name).join(', ')}); using ` +
-            `"${chosen?.document.name ?? '?'}" from the ${chosen?.surface ?? '?'} surface. ` +
-            'Set `routing.document` to pick one explicitly.',
-        });
-      }
+          `"${relativePath}" declares ${String(queries.length)} query documents ` +
+          `(${queries.map((candidate) => candidate.document.name).join(', ')}); using ` +
+          `"${chosen?.document.name ?? '?'}" from the ${chosen?.surface ?? '?'} surface.`,
+      });
     }
     if (chosen === undefined) {
       return [];
@@ -418,16 +413,24 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
         variables,
         params: sources,
         surface: chosen.surface,
-        source: relativePath,
+        // The file the loader is declared in: the page's own file, or the page module that
+        // exports the document.
+        source: chosen.module ?? relativePath,
       },
     ];
   };
 
   /**
-   * The candidate documents of one absolute `.vue` file. A colocated `+page.gql` belongs to the
-   * **layout** of its directory (`scope: 'layout'`): it sits beside the pages it wraps and outlives
-   * them, which is exactly what a layout query is for. A page's own query is the one it declares
-   * inline, so a page never inherits its directory's document.
+   * The candidate documents of one absolute `.vue` file, from the two surfaces the page owns.
+   *
+   * A colocated `+page.gql` belongs to the **page** of its directory, and a `+layout.gql` to the
+   * layout: a layout document sits beside the pages it wraps and outlives them, which is what a
+   * layout query is for. A `+page.ts`/`+layout.ts` contributes the document its `Page` export
+   * resolves to, read with the same resolver the compiler validates with, so two pages that import
+   * one document get two loaders over one artifact.
+   *
+   * A directory that declares both surfaces is FLM1030 in the compiler, and the document file is the
+   * loader here, so the plan stays deterministic while the build fails loudly.
    */
   const candidatesOf = (absolute: string, scope: 'layout' | 'page'): readonly Candidate[] => {
     const relative = relativeTo(input.projectDir, absolute);
@@ -436,17 +439,45 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     const insideDir = pagesPrefix === '' ? dir : dir.slice(pagesPrefix.length);
     // A layout's document is `+layout.gql` in its own directory. A page's is `+page.gql` in its own
     // directory, or - for the plain `x.vue` spelling, which has a URL segment of its own - in the
-    // directory named after the page, so `search/[term].vue` reads `search/[term]/+page.gql`.
+    // directory named after the page, so `search/[term].vue` reads `search/[term]/+page.gql` and a
+    // root-level `[[id]].vue` reads `[[id]]/+page.gql`.
+    const base = file.replace(/\.vue$/, '');
+    const named = insideDir === '' ? base : `${insideDir}/${base}`;
     const colocated =
       scope === 'layout'
         ? layoutDocuments.get(insideDir)
-        : (documentFiles.get(`${insideDir}/${file.replace(/\.vue$/, '')}`) ??
-          documentFiles.get(insideDir));
-    if (colocated === undefined) {
+        : (documentFiles.get(named) ?? documentFiles.get(insideDir));
+    if (colocated !== undefined) {
+      const colocatedRelative = relativeTo(input.projectDir, colocated);
+      return [...inline, ...(documentsBySource.get(colocatedRelative) ?? [])];
+    }
+    const module =
+      scope === 'layout'
+        ? layoutModules.get(insideDir)
+        : (pageModules.get(named) ?? pageModules.get(insideDir));
+    if (module === undefined) {
       return inline;
     }
-    const colocatedRelative = relativeTo(input.projectDir, colocated);
-    return [...inline, ...(documentsBySource.get(colocatedRelative) ?? [])];
+    const document = moduleDocument(module);
+    return document === undefined
+      ? inline
+      : [...inline, { document, surface: 'page-module', module: relativeTo(input.projectDir, module) }];
+  };
+
+  /** The document a page module's `Page` export resolves to, or `undefined` (the compiler reports why). */
+  const moduleDocument = (module: string): RawDocument | undefined => {
+    const relative = relativeTo(input.projectDir, module);
+    const source = input.files[module];
+    if (source === undefined) {
+      return undefined;
+    }
+    const resolution = resolvePageModule({
+      file: toPosix(module),
+      relativePath: relative,
+      source,
+      documents: input.documents,
+    });
+    return resolution.document;
   };
 
   /**

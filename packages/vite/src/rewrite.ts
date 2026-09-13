@@ -1,20 +1,16 @@
 /**
  * The step-5 rewrite (`spec/spec.md` §4.3 step 5, §10.2): replace `graphql()`
  * tags and `.gql` import specifiers with artifact imports, splice every script
- * block of a `.vue` back in one pass, append `<gql>`-block imports and return a
- * sourcemap that stays correct after the document (the generated side *and* the
- * original side are shifted by MagicString, which is the bug §4.3 step 5.4
- * records).
+ * block of a `.vue` back in one pass, and return a sourcemap that stays correct
+ * after the document (the generated side *and* the original side are shifted by
+ * MagicString, which is the bug §4.3 step 5.4 records).
  */
 
-import { dirname, resolve } from 'node:path';
-
-import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis, type SfcCustomBlock } from '@flamme/core';
+import { analyzeVueSfc, type DocumentSurface, type SfcAnalysis } from '@flamme/core';
 import { MagicString, type SourceMap } from 'magic-string';
 
-import { artifactSpecifier, documentNameOf, type ArtifactIndex } from './indexes.js';
 import { scanBlock, type BlockScan, type DocumentRange } from './scan.js';
-import { blockRequestId, srcBlockRequestId } from './virtual.js';
+import { artifactSpecifier, documentNameOf, type ArtifactIndex } from './indexes.js';
 
 /** One document the rewrite bound in the file. */
 export interface RewriteDocument {
@@ -24,70 +20,18 @@ export interface RewriteDocument {
   readonly local: string;
   /** Which surface it came from. */
   readonly surface: DocumentSurface;
-  /** `<gql>` block index, for the `gql-block` surface only. */
-  readonly blockIndex: number | undefined;
-}
-
-/** One `<gql>` block the rewrite saw, whether or not it produced a document. */
-export interface RewriteBlock {
-  /** The block's per-type index, which is the request index. */
-  readonly index: number;
-  /** The document name, `undefined` for an empty or unparsable block. */
-  readonly name: string | undefined;
-  /** `true` when the block is only whitespace, so dropping it is not a loss. */
-  readonly empty: boolean;
 }
 
 /** What one rewrite pass produced. */
 export interface RewriteResult {
   /** The rewritten file text; identical to the input when nothing matched. */
   readonly code: string;
-  /** `false` when no document, import or block was rewritten. */
+  /** `false` when no document or import was rewritten. */
   readonly changed: boolean;
   /** Every document the file now references. */
   readonly documents: readonly RewriteDocument[];
-  /** Every `<gql>` block of the file, in source order. */
-  readonly blocks: readonly RewriteBlock[];
   /** The sourcemap, or `undefined` when nothing changed. */
   readonly map: SourceMap | undefined;
-}
-
-/** The artifact import one `<gql>` block needs. */
-export interface BlockImport {
-  /** The document name the artifact is imported under. */
-  readonly name: string;
-  /** The module id the block's artifact is re-exported from. */
-  readonly specifier: string;
-}
-
-/**
- * Resolves one `<gql>` block to its artifact import (§4.3, §10.3 step 2): an
- * inline block is served by its own `?vue&type=gql&index=n` request, while a
- * `<gql src="…">` block is served by the **target document's** `&src=true`
- * request, which is the shape `@vitejs/plugin-vue` emits for such a block too
- * (`research/review-slice25-adversarial.md` §1.3 F1). `undefined` when no
- * artifact matches the block.
- */
-export function blockRequestFor(
-  file: string,
-  block: SfcCustomBlock,
-  index: ArtifactIndex,
-): BlockImport | undefined {
-  const target = block.src === undefined ? undefined : resolve(dirname(file), block.src);
-  const record =
-    (block.name === undefined ? undefined : index.byName(block.name)) ??
-    (target === undefined ? undefined : index.byFile(target));
-  const name = record?.name ?? block.name ?? documentNameOf(block.content);
-  if (name === undefined || index.byName(name) === undefined) {
-    return undefined;
-  }
-  return {
-    name,
-    specifier:
-      target === undefined
-        ? blockRequestId(file, block.index)
-        : srcBlockRequestId(target, block.index),
-  };
 }
 
 /** A `<script>`/`<script setup>` block of a `.vue` file, normalized. */
@@ -199,8 +143,8 @@ function planImports(args: {
 }
 
 /**
- * Rewrites every document surface of one file: `graphql()` tags and calls,
- * `.gql` import specifiers and `<gql>` blocks.
+ * Rewrites every document surface of one file: `graphql()` tags and calls and
+ * `.gql` import specifiers.
  */
 export function rewriteFile(source: string, options: RewriteOptions): RewriteResult {
   const isVue = options.filename.endsWith('.vue');
@@ -242,17 +186,10 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
     });
   }
 
-  const gqlBlocks = (analysis?.customBlocks ?? []).filter((block) => block.type === 'gql');
-  const blanked = blankRanges(source, [
-    ...blocks.flatMap((block) => block.scan.ranges),
-    ...gqlBlocks.map((block) => ({
-      start: block.offset,
-      end: block.offset + block.content.length,
-      text: block.content,
-      kind: 'tag' as const,
-      form: 'template' as const,
-    })),
-  ]);
+  const blanked = blankRanges(
+    source,
+    blocks.flatMap((block) => block.scan.ranges),
+  );
 
   const bindings = bindingsFromImports(blocks.map((block) => block.content).join('\n'));
   const magenta = new MagicString(source);
@@ -267,12 +204,7 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
       if (name === undefined || record === undefined) {
         continue;
       }
-      documents.push({
-        name,
-        local: name,
-        surface: isVue ? 'script' : 'tag',
-        blockIndex: undefined,
-      });
+      documents.push({ name, local: name, surface: isVue ? 'script' : 'tag' });
       needed.push({ name, specifier: artifactSpecifier(record) });
     }
     for (const entry of block.scan.imports) {
@@ -281,28 +213,8 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
         continue;
       }
       magenta.update(entry.start, entry.end, artifactSpecifier(record));
-      documents.push({
-        name: record.name,
-        local: record.name,
-        surface: 'file',
-        blockIndex: undefined,
-      });
+      documents.push({ name: record.name, local: record.name, surface: 'file' });
     }
-  }
-
-  // Surface 3: `<gql>` blocks, served as their own modules (§10.3 step 2).
-  for (const block of gqlBlocks) {
-    const request = blockRequestFor(options.filename, block, options.index);
-    if (request === undefined) {
-      continue;
-    }
-    documents.push({
-      name: request.name,
-      local: request.name,
-      surface: 'gql-block',
-      blockIndex: block.index,
-    });
-    needed.push({ name: request.name, specifier: request.specifier });
   }
 
   const plan = planImports({
@@ -348,16 +260,10 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
   return {
     code,
     changed,
-    blocks: gqlBlocks.map((block) => ({
-      index: block.index,
-      name: block.name ?? documentNameOf(block.content),
-      empty: block.content.trim().length === 0,
-    })),
     documents: documents.map((document) => ({
       name: document.name,
       local: plan.locals.get(document.name) ?? document.local,
       surface: document.surface,
-      blockIndex: document.blockIndex,
     })),
     map: changed
       ? magenta.generateMap({ hires: true, source: options.filename, includeContent: true })

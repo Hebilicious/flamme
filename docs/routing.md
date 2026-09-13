@@ -5,9 +5,9 @@ title: "Routing and route loaders"
 # Routing and route loaders
 
 `src/pages/**` is the route table, and every page's query loads itself. You do not write a route
-record, a loader, a variables getter or a `meta.loaders` entry: put a file in `src/pages/`, put a
-query in that file, and the compiler wires the navigation guard to it. The page reads its own data
-with `usePageQuery()`, which takes no argument.
+record, a loader, a variables getter or a `meta.loaders` entry: put a page in `src/pages/`, put its
+query in `+page.gql` or `+page.ts` in the same directory, and the compiler wires the navigation
+guard to it. The page reads its own data with `usePageQuery()`, which takes no argument.
 
 This is the default path. The explicit API (`createRouteLoaders`, `queryLoader`, `useRouteQuery`,
 `prefetchFragment`) still exists for routes that do not follow the convention, and it is documented
@@ -22,6 +22,9 @@ The naive wiring puts the query in the page component:
 const { data, fetching } = useQuery(Info, () => ({ id: props.id }));
 </script>
 ```
+
+The document is not wrong; where it is declared is. A page query belongs in the page's directory,
+where the router can find it and run it before the page mounts.
 
 Three things are wrong with it, and they get worse as the page grows.
 
@@ -51,7 +54,9 @@ steps per page, all of them naming things the compiler already knows.
 | `teams/index.vue` | `/teams` | – |
 | `teams/[teamId].vue` | `/teams/:teamId` | `$teamId` from `params.teamId` |
 | `+layout.vue` | wraps its directory's pages through a nested `<router-view>` | from its `+layout.gql` |
-| `+page.gql` | the colocated query of the page in that directory | – |
+| `+page.gql` | the page query the page's directory declares | – |
+| `+page.ts` | the same query, as a module exporting `Page` | – |
+| `+layout.gql` | the layout query the layout's directory declares | – |
 | `404.vue` | `/:pathMatch(.*)*` (top level) | – |
 
 `[param]` is the canonical spelling and `:param` is an accepted alias. A directory whose name is
@@ -59,11 +64,11 @@ dynamic nests like any other, so `[region]/[id].vue` is `/:region/:id`. The catc
 top-level record, because vue-router only matches a `*` parameter at the end of a path.
 
 **What the compiler knows, so you do not write it.** `src/pages/**` is the route table; a page's
-query is its colocated `+page.gql`, its `graphql()` tag or its `<gql>` block; the loader's variables
-are the route's params **by name**, coerced from the document's own variable types (`$id: Int!`
-turns the URL's `"152"` into `152`); the generated records carry those loaders in `meta.loaders`, so
-the navigation runs them before the page mounts; and `usePageQuery()` reads the page's own loader
-from the route, with no argument.
+query is the `+page.gql` or `+page.ts` its directory declares; the loader's variables are the
+route's params **by name**, coerced from the document's own variable types (`$id: Int!` turns the
+URL's `"152"` into `152`); the generated records carry those loaders in `meta.loaders`, so the
+navigation runs them before the page mounts; and `usePageQuery()` reads the page's own loader from
+the route, with no argument.
 
 **What you write by hand.** Only the exceptions: `routing.params` when a param and a variable are
 named differently, `routing.pagesDir` / `routing.documentFile` / `routing.document` when the
@@ -71,7 +76,7 @@ conventions do not fit, and the explicit API (`createRouteLoaders`, `queryLoader
 `prefetchFragment`) for routes that do not follow the convention at all. A component-level
 `prefetchFragment` on hover is still the way to warm a second document.
 
-Your `include` globs do not need to mention the colocated documents: the routing convention adds
+Your `include` globs do not need to mention the page documents: the routing convention adds
 `src/pages/**/+page.gql` and `src/pages/**/+layout.gql` (or the names you configure) to the
 compiler's discovery, so a project whose `include` names only `.vue` files still compiles the
 document its page's loader comes from. A `.gql` file you import yourself is still your own `include`
@@ -106,17 +111,17 @@ async function start(): Promise<void> {
 void start();
 ```
 
-### The page's document, three ways
+### The page's document, two ways
 
 `src/pages/[[id]].vue` reads its own query with `usePageQuery()`, which takes no argument: the
-compiler generated the loader from the document the page declares. That document can live in a
-`.gql` file beside the page, in a `graphql()` tag in the page's own script, or in a `<gql>` block in
-it, and the page component changes only in where the document comes from.
+compiler generated the loader from the document the page's directory declares. That document is
+`+page.gql`, the declarative spelling, or `+page.ts` exporting `Page`, the programmatic one. Both
+live in the page's own directory, so `src/pages/[[id]].vue` reads `src/pages/[[id]]/+page.gql` (or
+`src/pages/[[id]]/+page.ts`, or the `+page.gql` of the directory the page sits in).
 
-A page's document has to be declared *in the page's own file* (or in its `+page.gql`): that is what
-makes the generated route the one that owns the loader. The `graphql()` variant below is therefore
-written in the page's `<script setup>`, which is that module, rather than in a separate `.ts` the
-page imports.
+The page component changes only in where the document comes from, and it changes in one line. A
+`graphql()` tag inside the page's `<script setup>` is not a spelling of this: a page query is a
+route contract, and the router has to be able to find it without reading the component.
 
 ```graphql:src/pages/[[id]]/+page.gql {style=gql}
 query Info($id: Int! = 1) @loading {
@@ -130,23 +135,10 @@ query Info($id: Int! = 1) @loading {
 }
 ```
 
-```vue:src/pages/[[id]].vue {style=gql}
-<script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
-
-// No document import: `+page.gql` beside this file is the page's document, and the generator
-// found it there.
-const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery();
-</script>
-```
-
-```vue:src/pages/[[id]].vue {style=ts}
-<script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+```ts:src/pages/[[id]]/+page.ts {style=ts}
 import { graphql } from '$flamme';
 
-// The page file is the module, so the document is a `graphql()` tag in it.
-const document = graphql(`
+export const Page = graphql(`
   query Info($id: Int! = 1) @loading {
     species(id: $id) {
       id
@@ -157,27 +149,15 @@ const document = graphql(`
     }
   }
 `);
-
-const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery();
-</script>
 ```
 
-```vue:src/pages/[[id]].vue {style=inline}
-<gql>
-  query Info($id: Int! = 1) @loading {
-    species(id: $id) {
-      id
-      pokedexNumber
-      name
-      favorite
-      ...SpriteInfo
-    }
-  }
-</gql>
-
+```vue:src/pages/[[id]].vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 
+// No document import: the directory's +page.gql (or +page.ts) is the page's
+// document, and the generator found it there. This is the same component in
+// both spellings above.
 const { data, fetching, errors, loadNextPage, pageInfo } = usePageQuery();
 </script>
 ```
@@ -195,7 +175,7 @@ export default defineConfig({
     pagesDir: 'src/pages', // default
     documentFile: '+page.gql', // default
     layoutDocumentFile: '+layout.gql', // default
-    document: 'auto', // default: prefer a <gql> block when a page declares two queries
+    document: 'auto', // 'auto' | 'colocated' | 'page-module': which surface wins
     params: {
       // only when a param name and a variable name disagree
       '/pokemon/:pokemonId': { pokemonId: 'id' },
@@ -371,7 +351,7 @@ export function useSpeciesPrefetch(): (id: number) => void {
 | A redirect from a loader | Throw `reroute({ path })`, for example from `enabled`. The navigation lands on the target and no request is issued for the original route. |
 | A page with no query | No loader is generated, and `usePageQuery()` throws `FLM4010` naming the route. Use `useQuery` for a component-level read. |
 | A layout with no index page | `/` redirects to the root page that owns a static spelling, a sibling layout, or a dynamic page at its variable default (`[[id]].vue` with `$id: Int! = 1` is `/1`). A root page whose only spelling is dynamic and has no default leaves the layout with no record: the page becomes top-level and renders the layout through `meta.layout`, and the generator warns `FLM3001`. |
-| Two queries in one page file | `routing.document` decides (`auto` prefers the `<gql>` block) and `FLM3004` names both documents either way. |
+| Two query documents in one page directory | `routing.document` decides (`auto` prefers the document file) and `FLM3004` names both documents either way. A directory that declares both `+page.gql` and `+page.ts` is `FLM1030`, and the document file is the loader. |
 | A mutation in the same file as the page query | Never a loader. Only the first `query` operation of a document that belongs to the page becomes one. |
 | A component outside `src/pages/` | Produces no route, whatever its name. |
 

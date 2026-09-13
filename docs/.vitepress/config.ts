@@ -10,7 +10,7 @@
  *
  *   - `markdown.config` registers the plugins that keep the documentation's own syntax working:
  *     `:::` callouts and diagrams, the fence renderer that carries both Shiki themes, and the
- *     per-page syntax switch. See `plugins/` for each one.
+ *     syntax switch whose control lives in the nav bar. See `plugins/` for each one.
  *   - `markdown.highlight` answers with a block that was already highlighted: every fence in
  *     `docs/` is rendered to Shiki HTML once, at config load, and the hook is a map lookup. See
  *     `plugins/shiki.mjs` for why the work happens before the build rather than during it.
@@ -34,12 +34,19 @@ import { tableWrapPlugin } from './plugins/tables.mjs';
  *
  * The key is `theme/switch.ts`'s `STORAGE_KEY` and the attribute is the one `theme/switch.css`
  * selects on; both are repeated here because this string is inlined into every page's head and
- * cannot import a module. The value is checked against the three known styles, so a hand-edited
- * `localStorage` entry cannot hide a page's examples.
+ * cannot import a module. The value is checked against the two known styles, so a hand-edited
+ * `localStorage` entry cannot select a variant that does not exist.
  */
 const STYLE_HEAD_SCRIPT =
   "try{var s=localStorage.getItem('flamme-doc-style');" +
-  "if(s==='gql'||s==='ts'||s==='inline'){document.documentElement.dataset.flammeStyle=s}}catch(e){}";
+  "if(s==='gql'||s==='ts'){document.documentElement.dataset.flammeStyle=s}}catch(e){}";
+
+/**
+ * The syntax control is a button group, and a button that cannot do anything is worse than no
+ * button: with JavaScript off the first variant of every group is what the build left visible, so
+ * the control is hidden rather than displayed inert.
+ */
+const NOSCRIPT_STYLE = '<style>.flamme-navswitch{display:none !important}</style>';
 
 /** The sidebar: the same four groups, in the same order, as the hand-written site had. */
 function sidebar() {
@@ -89,7 +96,7 @@ export default defineConfig({
     // surprise in a page whose raw HTML is a landing page.
     emoji: undefined,
 
-    // The docs quote tag-like tokens in prose (`<Name>`, `<file>:<line>`, `<gql src="...">`).
+    // The docs quote tag-like tokens in prose (`<Name>`, `<file>:<line>`, `<Deferred :result>`).
     // With `html: true` markdown-it passes them through as inline HTML and Vue's template parser
     // reads `<Name>` as an element, failing the build with "Element is missing end tag". Turning
     // raw HTML off makes markdown-it escape `<` in text, which is exactly the desired output: the
@@ -150,14 +157,15 @@ export default defineConfig({
   },
   head: [
     ['link', { rel: 'icon', href: 'data:,' }],
+    ['noscript', {}, NOSCRIPT_STYLE],
     ['meta', { name: 'theme-color', content: '#fbfaf8', media: '(prefers-color-scheme: light)' }],
     ['meta', { name: 'theme-color', content: '#121212', media: '(prefers-color-scheme: dark)' }],
     // The one script in the site's own markup, and the only thing that runs before the bundle:
     // it mirrors the remembered reading style (`flamme-doc-style`) onto
     // `<html data-flamme-style>`, which `theme/switch.css` reads to select the variant group's
-    // panel before the first paint. Without it a reader who chose the `graphql()` spelling on one
-    // page would see the document-file variant flash on the next one. With JavaScript off nothing
-    // runs, no attribute is set, and every group keeps the first variant the build left visible.
+    // panel before the first paint. Without it a reader who chose the module spelling on one page
+    // would see the document-file variant flash on the next one. With JavaScript off nothing runs,
+    // no attribute is set, and every group keeps the first variant the build left visible.
     ['script', {}, STYLE_HEAD_SCRIPT],
   ],
 });

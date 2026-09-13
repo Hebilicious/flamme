@@ -185,13 +185,10 @@ export async function createPocProject(): Promise<FixtureProject & { config: Res
     ),
     'src/components/MoveDisplay.vue': componentWithTag('MoveDisplay', MOVE_DISPLAY_FRAGMENT),
     'src/components/FavoritePreview.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$flamme'
+import { graphql } from '$flamme'
 
-const fragment = FavoritePreview
+const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
 </script>
-
-<gql>
-${FAVORITE_PREVIEW_FRAGMENT}</gql>
 
 <template>
   <div>{{ fragment.name }}</div>
@@ -234,15 +231,14 @@ export const plain = graphql\`${SPECIES_PREVIEW_FRAGMENT}\`
   <div />
 </template>
 `,
-    'src/components/Block.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$flamme'
+    'src/components/Tagged.vue': `<script setup lang="ts">
+import { graphql } from '$flamme'
+
+const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
 </script>
 
-<gql name="FavoritePreview">
-${FAVORITE_PREVIEW_FRAGMENT}</gql>
-
 <template>
-  <div>{{ FavoritePreview }}</div>
+  <div>{{ fragment.name }}</div>
 </template>
 `,
     'src/mutations/toggle.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql(${JSON.stringify(TOGGLE_FAVORITE_MUTATION)})\n`,

@@ -89,7 +89,7 @@ to the CLI or `configFile` to the Vite plugin to override.
 | `defaultListPosition` | `'first' \| 'last'` | `'last'` | Position of a generated list insert without `@prepend`. |
 | `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation. `@listTarget` is reserved, so this is currently always the value used. |
 | `defaultFragmentMasking` | `'enable' \| 'disable'` | `'enable'` | Project-wide fragment-masking default. |
-| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto'`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](/routing). |
+| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto'`, which prefers the document file over `+page.ts`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](/routing). |
 | `logLevel` | `'error' \| 'warn' \| 'info' \| 'debug'` | `'info'` | Verbosity of the compiler's own reporting. |
 | `plugins` | `readonly CompilerPlugin[]` | `[]` | Compiler plugin hooks. Node only. `flammeRoutesPlugin()` from `@flamme/vite` makes the CLI write the same route table the Vite plugin writes. |
 
@@ -148,11 +148,12 @@ query Species($id: Int!) {
 }
 ```
 
-This is the query of the page beside it. A `+page.gql` in the page's directory is the default the
-convention expects; the same document can also be a `graphql()` tag in a `.ts` module or in the
-`.vue` file, or a `<gql>` block. The compiler treats all three as one document with one hash, so
-picking a surface is a layout decision, not a semantic one:
-[the three surfaces](/concepts#the-three-surfaces) compares them side by side.
+This is the query of the page beside it. A page's query is the `+page.gql` of its directory, or the
+`+page.gql` of the directory named after the page (`src/pages/species/[id]/+page.gql` for
+`src/pages/species/[id].vue`). The same document can also be `src/pages/species/+page.ts` exporting
+`Page`, which is how several pages share one document. The compiler treats both as one document
+with one hash, so picking a surface is a layout decision, not a semantic one:
+[where a document is declared](/concepts#where-a-document-is-declared) compares them side by side.
 
 ### 3. The page: `src/pages/species/[id].vue`
 
@@ -267,8 +268,9 @@ export default defineConfig({
    `resolveId`, `load`, `hotUpdate` and `buildEnd` hooks.
 
 `flamme()` must come first. If a Vue compiler plugin is listed before it, the rewrite would see
-compiled JavaScript instead of SFC source, so the plugin warns once via `configResolved`. When a `<gql>`
-block cannot be served, `buildEnd` fails the build rather than dropping the block.
+compiled JavaScript instead of SFC source, so the plugin warns once via `configResolved`. A document
+the compiler rejects is a diagnostic with a file, a line and a code, and the build fails rather than
+shipping a document that was dropped on the way.
 
 ### Plugin options
 
@@ -420,12 +422,13 @@ export const SpeciesDoc = graphql(`
 ```
 
 The tag is only recognised when `graphql` resolves to an import from `$flamme`. A `graphql` tag
-bound to anything else is ignored with a warning (`FLM1011`). A `<gql>` block also works, but typed access
-requires importing the document name explicitly, otherwise you get `FLM1018` (warning). See
-[limitations.md](/limitations).
+bound to anything else is ignored with a warning (`FLM1011`).
 
-The three surfaces are compared side by side, with what the compiler does with each and when to
-choose it, in [Core concepts](/concepts#the-three-surfaces).
+That module holds a query. A **query** never lives in a component: an inline query is `FLM1027`,
+because a query is a route contract and the router has to be able to find it. A fragment is declared
+inline in the component that reads it, and a mutation or a subscription may be declared inline too,
+since no route owns them. See [Core concepts](/concepts#where-a-document-is-declared) for the two
+page-query surfaces and when to choose each one.
 
 ## 7. Install the client
 
@@ -502,9 +505,9 @@ Three conventions do the wiring:
 
 - **The file is the route.** `index.vue` is `/`, `about.vue` is `/about`, `[id].vue` is `/:id`,
   `[[id]].vue` is `/:id?`, `+layout.vue` wraps its directory, and `404.vue` is the catch-all.
-- **The page's query is its own.** A `+page.gql` beside it, a `graphql()` tag, or a `<gql>` block:
-  whichever it is, that document becomes the route's loader. You do not add `+page.gql` to `include`;
-  the convention does that.
+- **The page's query is its own.** `+page.gql` in the page's directory, or `+page.ts` exporting
+  `Page`: whichever it is, that document becomes the route's loader. You do not add `+page.gql` to
+  `include`; the convention does that.
 - **Params become variables by name**, coerced from the document's own variable types, so
   `$id: Int!` turns the URL's `"152"` into `152`.
 

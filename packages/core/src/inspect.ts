@@ -440,7 +440,7 @@ export async function findReferences(
 /**
  * Every document and position that spreads `fragment`, plus its definition site.
  * Positions are mapped from the parsed document's offsets back into the source
- * file, so a spread inside a `graphql()` tag or a `<gql>` block reports the line
+ * file, so a spread inside a `graphql()` tag reports the line
  * and column an editor would.
  */
 export function findFragmentReferences(

@@ -64,9 +64,7 @@ describe('rewriteFile: .ts tagged template', () => {
         '',
       ].join('\n'),
     );
-    expect(result.documents).toEqual([
-      { name: 'Info', local: 'Info', surface: 'tag', blockIndex: undefined },
-    ]);
+    expect(result.documents).toEqual([{ name: 'Info', local: 'Info', surface: 'tag' }]);
 
     if (result.map === undefined) {
       throw new Error('expected a sourcemap');
@@ -193,8 +191,8 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
     '<script setup lang="ts">',
     "import { graphql } from '$flamme'",
     '',
-    'const query = graphql`query Info {',
-    '  species { id }',
+    'const query = graphql`fragment Info on Species {',
+    '  id',
     '}`',
     '',
     'const after = 1',
@@ -212,7 +210,7 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
 
     expect(result.code).toContain('  <div>{{ species }}</div>');
     expect(result.code).toContain("import Info from '$flamme/artifacts/Info'");
-    expect(result.code).not.toContain('graphql`query Info');
+    expect(result.code).not.toContain('graphql`fragment Info');
     expect(result.code).toContain('const query = Info');
     // The document disappears, so the trailing statement moves up four lines;
     // it was line 12 in the original file.
@@ -231,12 +229,12 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
     const twoBlocks = [
       '<script setup lang="ts">',
       "import { graphql } from '$flamme'",
-      'const setup = graphql`query SetupQuery { species { id } }`',
+      'const setup = graphql`fragment SetupQuery on Species { id }`',
       '</script>',
       '',
       '<script lang="ts">',
       "import { graphql } from '$flamme'",
-      'const plain = graphql`query PlainQuery { species { name } }`',
+      'const plain = graphql`fragment PlainQuery on Species { name }`',
       '</script>',
       '',
     ].join('\n');
@@ -251,106 +249,6 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
     expect(result.code).toContain('const setup = SetupQuery');
     expect(result.code).toContain('const plain = PlainQuery');
     expect(result.documents.map((entry) => entry.name)).toEqual(['SetupQuery', 'PlainQuery']);
-  });
-});
-
-describe('rewriteFile: <gql> blocks', () => {
-  const source = [
-    '<template>',
-    '  <div />',
-    '</template>',
-    '',
-    '<script setup lang="ts">',
-    'const after = 1',
-    '</script>',
-    '',
-    '<gql>',
-    'query Info {',
-    '  species { id }',
-    '}',
-    '</gql>',
-    '',
-  ].join('\n');
-
-  it('appends a block import served by our own virtual module', () => {
-    const result = rewriteFile(source, {
-      filename: APP,
-      relativePath: 'src/App.vue',
-      index: index('Info'),
-      analyze: analyzeVueSfc,
-    });
-
-    expect(result.changed).toBe(true);
-    expect(result.code).toContain(
-      "import Info from '/app/src/App.vue?vue&type=gql&index=0'",
-    );
-    expect(result.code).toContain('<gql>');
-    expect(result.documents).toEqual([
-      { name: 'Info', local: 'Info', surface: 'gql-block', blockIndex: 0 },
-    ]);
-  });
-
-  it('reuses an existing typed import and serves no duplicate', () => {
-    const typed = [
-      '<script setup lang="ts">',
-      "import { Info } from '$flamme'",
-      'const after = 1',
-      '</script>',
-      '',
-      '<gql>query Info { species { id } }</gql>',
-      '',
-    ].join('\n');
-
-    const result = rewriteFile(typed, {
-      filename: APP,
-      relativePath: 'src/App.vue',
-      index: index('Info'),
-      analyze: analyzeVueSfc,
-    });
-
-    expect(result.code).not.toContain('?vue&type=gql');
-    expect(result.documents).toEqual([
-      { name: 'Info', local: 'Info', surface: 'gql-block', blockIndex: 0 },
-    ]);
-  });
-
-  it('handles several <gql> blocks, not just the first', () => {
-    const two = [
-      '<script setup lang="ts">',
-      'const after = 1',
-      '</script>',
-      '<gql>query First { species { id } }</gql>',
-      '<gql>query Second { species { name } }</gql>',
-      '',
-    ].join('\n');
-
-    const result = rewriteFile(two, {
-      filename: APP,
-      relativePath: 'src/App.vue',
-      index: createArtifactIndex([record('First'), record('Second')]),
-      analyze: analyzeVueSfc,
-    });
-
-    expect(result.code).toContain('?vue&type=gql&index=0');
-    expect(result.code).toContain('?vue&type=gql&index=1');
-    expect(result.documents.map((entry) => entry.blockIndex)).toEqual([0, 1]);
-  });
-
-  it('adds a script block when the component has none', () => {
-    const templateOnly = ['<template>', '  <div />', '</template>', '', '<gql>query Info { species { id } }</gql>', ''].join(
-      '\n',
-    );
-
-    const result = rewriteFile(templateOnly, {
-      filename: APP,
-      relativePath: 'src/App.vue',
-      index: index('Info'),
-      analyze: analyzeVueSfc,
-    });
-
-    expect(result.code).toContain('<script setup>');
-    expect(result.code).toContain("import Info from '/app/src/App.vue?vue&type=gql&index=0'");
-    expect(result.documents[0]?.name).toBe('Info');
   });
 });
 
@@ -384,33 +282,30 @@ describe('rewriteFile: skip paths', () => {
     expect(result.changed).toBe(false);
   });
 
-  it('leaves a <gql> block whose document has no artifact', () => {
+  it('leaves an anonymous document alone', () => {
     const source = [
-      '<script setup lang="ts">',
-      'const a = 1',
-      '</script>',
-      '<gql>query Unknown { id }</gql>',
+      "import { graphql } from '$flamme'",
+      'const a = graphql`{ species { id } }`',
       '',
     ].join('\n');
 
     const result = rewriteFile(source, {
-      filename: APP,
-      relativePath: 'src/App.vue',
+      filename: '/app/src/main.ts',
+      relativePath: 'src/main.ts',
       index: index('Info'),
-      analyze: analyzeVueSfc,
     });
 
+    expect(result.changed).toBe(false);
     expect(result.documents).toEqual([]);
-    expect(result.blocks).toEqual([{ index: 0, name: 'Unknown', empty: false }]);
   });
 
-  it('imports a document once when two surfaces need it', () => {
+  it('imports a document once when two tags need it', () => {
     const source = [
       '<script setup lang="ts">',
       "import { graphql } from '$flamme'",
-      'const a = graphql`query Info { species { id } }`',
+      'const a = graphql`fragment Info on Species { id }`',
+      'const b = graphql`fragment Info on Species { name }`',
       '</script>',
-      '<gql>query Info { species { name } }</gql>',
       '',
     ].join('\n');
 

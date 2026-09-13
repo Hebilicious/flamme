@@ -81,6 +81,7 @@ export default defineConfig({
       '@flamme/core': fromRoot('./packages/core/src/index.ts'),
       '@flamme/runtime': fromRoot('./packages/runtime/src/index.ts'),
       '@flamme/vue': fromRoot('./packages/vue/src/index.ts'),
+      '@flamme/effect': fromRoot('./packages/effect/src/index.ts'),
       '@flamme/vite': fromRoot('./packages/vite/src/index.ts'),
       '@flamme/cli': fromRoot('./packages/cli/src/index.ts'),
       // the subpath entry must precede the bare one: Vite picks the first alias whose key is a
@@ -88,6 +89,9 @@ export default defineConfig({
       '@flamme/router/auto': fromRoot('./packages/router/src/auto.ts'),
       '@flamme/router/codegen': fromRoot('./packages/router/src/codegen.ts'),
       '@flamme/router': fromRoot('./packages/router/src/index.ts'),
+      // the same prefix rule for `@flamme/local`: `/vue` must precede the bare entry
+      '@flamme/local/vue': fromRoot('./packages/local/src/vue.ts'),
+      '@flamme/local': fromRoot('./packages/local/src/index.ts'),
     },
   },
   test: {
@@ -105,8 +109,10 @@ export default defineConfig({
       project('core', 'packages/core', 'node'),
       project('runtime', 'packages/runtime', 'node'),
       project('vue', 'packages/vue', 'jsdom'),
+      project('effect', 'packages/effect', 'node'),
       project('vite', 'packages/vite', 'node'),
       project('router', 'packages/router', 'node'),
+      project('local', 'packages/local', 'jsdom'),
       project('cli', 'packages/cli', 'node'),
       project('pokedex', 'apps/pokedex', 'jsdom'),
     ],

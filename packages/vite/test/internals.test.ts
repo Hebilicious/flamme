@@ -1,16 +1,14 @@
 /**
  * Unit tests for the module-internal helpers the public surface does not need
- * to expose: the range-recovery primitives, config-path helpers, the block
- * collector and the small index/error utilities.
+ * to expose: the range-recovery primitives, config-path helpers, the artifact
+ * index and the small error/version utilities.
  */
 
 import { join } from 'node:path';
 
-import { analyzeVueSfc } from '@flamme/core';
 import { describe, expect, it } from 'vitest';
 
-import { asVizeNativeApi, readVizeVersion } from '../src/analyzer.js';
-import { collectGqlBlocks } from '../src/codegen.js';
+import { readVizeVersion } from '../src/analyzer.js';
 import { VizeSeamError } from '../src/errors.js';
 import { createHmrRunner } from '../src/hmr.js';
 import { createArtifactIndex, indexFromManifest } from '../src/indexes.js';
@@ -18,9 +16,8 @@ import { defaultRuntimeDir, missingConfigError, projectDirOf } from '../src/opti
 import { closingQuote, identifierStart, rangeFor, specifierRange } from '../src/scan.js';
 import { includeGlobs } from '../src/state.js';
 import { createPluginState } from '../src/actions.js';
-import { parseBlockVirtualId } from '../src/virtual.js';
 
-import { FIXTURE_CONFIG, FIXTURE_SCHEMA, createTempProject } from './helpers/fixtures.js';
+import { createTempProject } from './helpers/fixtures.js';
 
 describe('scan primitives', () => {
   it('finds an unescaped closing quote and skips escapes', () => {
@@ -83,64 +80,6 @@ describe('config path helpers', () => {
   });
 });
 
-describe('collectGqlBlocks', () => {
-  it('skips unreadable files, failing analyzers and files without a block', async () => {
-    const project = await createTempProject([
-      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
-      { path: 'src/Plain.vue', content: '<script setup>const a = 1</script>\n' },
-      { path: 'src/WithGql.vue', content: '<script setup>const a = 1</script>\n<gql>query Info { species(id: 1) { id } }</gql>\n' },
-      {
-        path: 'src/Mixed.vue',
-        content: [
-          '<script setup>const a = 1</script>',
-          '<art name="card">x</art>',
-          '<gql>query Second { species(id: 1) { id } }</gql>',
-          '<i18n>en</i18n>',
-          '',
-        ].join('\n'),
-      },
-    ]);
-    try {
-      const files = [
-        join(project.dir, 'src/Missing.vue'),
-        join(project.dir, 'src/Plain.vue'),
-        join(project.dir, 'src/WithGql.vue'),
-        join(project.dir, 'src/Mixed.vue'),
-        join(project.dir, 'src/not-a-vue.ts'),
-      ];
-
-      const collected = await collectGqlBlocks(files, (source, filename) => {
-        if (filename.endsWith('Missing.vue')) {
-          throw new Error('unreachable: the file is not readable');
-        }
-        return analyzeVueSfc(source, filename);
-      });
-
-      expect(collected.gqlBlockFiles).toEqual([
-        join(project.dir, 'src/WithGql.vue'),
-        join(project.dir, 'src/Mixed.vue'),
-      ]);
-      expect(collected.blocks.get(join(project.dir, 'src/WithGql.vue'))?.byType.get(0)).toBe('Info');
-
-      // Only `<gql>` blocks are registered, under both index shapes: a trailing
-      // non-gql block must not clobber the per-type map (review §1.3 F5).
-      const mixed = collected.blocks.get(join(project.dir, 'src/Mixed.vue'));
-      expect(mixed?.byType.get(0)).toBe('Second');
-      expect(mixed?.byGlobal.get(1)).toBe('Second');
-      expect(mixed?.byGlobal.has(0)).toBe(false);
-      expect(mixed?.byGlobal.get(2)).toBeUndefined();
-
-      const throwing = await collectGqlBlocks(files, () => {
-        throw new Error('analyzer exploded');
-      });
-      expect(throwing.blocks.size).toBe(0);
-    } finally {
-      await project.cleanup();
-    }
-  });
-});
-
 describe('artifact indexes', () => {
   it('keeps the first record per name and tolerates a missing file', () => {
     const index = createArtifactIndex([
@@ -183,11 +122,6 @@ describe('artifact indexes', () => {
 });
 
 describe('small utilities', () => {
-  it('rejects a block virtual id without a numeric index', () => {
-    expect(parseBlockVirtualId('\0flamme:block:/app/src/App.vue')).toBeUndefined();
-    expect(parseBlockVirtualId('\0flamme:block:/app/src/App.vue&index=x')).toBeUndefined();
-  });
-
   it('keeps the cause of a VizeSeamError', () => {
     const cause = new Error('inner');
     const error = new VizeSeamError('outer', { cause });
@@ -203,12 +137,6 @@ describe('small utilities', () => {
         throw new Error('not installed');
       }),
     ).resolves.toBeUndefined();
-  });
-
-  it('rejects a Vize namespace whose extractor is not a function', async () => {
-    expect(asVizeNativeApi(null)).toBeUndefined();
-    const api = asVizeNativeApi({ extractSfcCustomBlocks: () => 'not an array' });
-    expect(api?.extractSfcCustomBlocks('', 'App.vue')).toEqual([]);
   });
 
   it('classifies a .gql file outside include by its content', async () => {

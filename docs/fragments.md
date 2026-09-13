@@ -4,11 +4,35 @@ title: "Fragments"
 
 # Fragments
 
-A fragment is a named set of fields on one GraphQL type, declared next to the component that reads
-those fields. It is the only mechanism in Flamme for a component to get data, and almost everything
-else in the library exists to make fragments work: the compiler spreads them into the operations
-that reach them, and the runtime hands each component a reference that can read that component's
-fields and nothing else.
+A fragment describes one component's data requirements. The page's query spreads the fragments of
+the components it renders, and nothing else decides the field set.
+
+> Rather than leaving it up to coincidence that the right fields happen to be in the route's query,
+> we give each component its own fragment, and the parent query just spreads them in. As a
+> component library grows, this keeps the coupling loose: adding a field to UserAvatar means
+> updating UserAvatar's fragment, not hunting down every query that renders it.
+>
+> Think of fragments as the primary way to describe component data requirements. A UserAvatar that
+> starts out needing just initials can quietly grow to need an email and a favorite color without
+> touching any of its callers.
+
+Four consequences follow, and the rest of this page is the mechanics behind them.
+
+- **The fragment is the component's contract.** A component that reads `name` and `sprites.front`
+  declares exactly that, in its own file.
+- **The parent query is a list of spreads.** It selects the key field and spreads the components it
+  renders. It never names their fields.
+- **Adding a field is a local edit.** `UserAvatar` grows `avatarUrl`; on the next compile every
+  operation that spreads the fragment widens, with no edit to any caller and no chance of
+  forgetting one.
+- **A fragment is not shared between components.** Components are the unit of reuse, so a fragment
+  is always colocated with the one component that reads it. Two components that need the same
+  fields declare two fragments; the compiler merges the selections, and the record is read once.
+
+A fragment is the only mechanism in Flamme for a component to get data, and almost everything else
+in the library exists to make fragments work: the compiler spreads them into the operations that
+reach them, and the runtime hands each component a reference that can read that component's fields
+and nothing else.
 
 If you read one page of this documentation, read this one.
 
@@ -36,28 +60,32 @@ together.
 
 ## Colocation: the fragment lives with its component
 
-Declare the fragment next to the component that reads it. The document itself can live in a `.gql`
-file, in a TypeScript module that declares it with `graphql()`, or inline in the component: all three
-compile to the same artifact, and `$flamme` exports that artifact by name either way. The switch at
-the top of this page shows the variant you would write; the component changes only in the line that
-says where the document comes from.
+A fragment is declared inline in the component, with a `graphql()` tag in `<script setup>`.
 
-```graphql:src/documents/Sprite.gql {style=gql}
-fragment SpriteInfo on Species @loading {
-  name
-  sprites {
-    front
-  }
-}
-```
+A **query** is not written this way. An inline query is `FLM1027`, because a query is a route
+contract and the router has to be able to find it: a page's query lives in `+page.gql`, `+layout.gql`
+or a page module, and a query no route owns lives in a `.gql` file or a module a component imports. A
+**mutation or a subscription** joins the fragment instead: no route owns it, so declaring it in the
+component that sends it is fine. The split follows ownership, and a fragment always belongs to the
+component that reads it.
 
-```vue:src/components/Sprite.vue {style=gql}
+```vue:src/components/Sprite.vue
 <script setup lang="ts">
 import { isPending, useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
 import type { SpriteInfo$key } from '$flamme';
 import { computed } from 'vue';
 
-import SpriteInfo from '../documents/Sprite.gql';
+// This component's fields, in this component's file. A new field here widens the
+// selection of whatever operation spreads the fragment, automatically.
+const SpriteInfo = graphql(`
+  fragment SpriteInfo on Species @loading {
+    name
+    sprites {
+      front
+    }
+  }
+`);
 
 const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
 const { data, pending } = useFragment(() => props.species, SpriteInfo);
@@ -78,90 +106,30 @@ const info = computed(() => {
 </template>
 ```
 
-```ts:src/documents/sprite.ts {style=ts}
-import { graphql } from '$flamme';
+Spread it from the operation that renders that component. The page query is the page's own
+document, so it is the one document here that has a file of its own; the switch at the top of the
+site shows the document file and the TypeScript module spellings of it.
 
-export const SpriteInfo = graphql(`
-  fragment SpriteInfo on Species @loading {
-    name
-    sprites {
-      front
-    }
-  }
-`);
-```
-
-```vue:src/components/Sprite.vue {style=ts}
-<script setup lang="ts">
-import { isPending, useFragment } from '@flamme/vue';
-import type { SpriteInfo$key } from '$flamme';
-import { computed } from 'vue';
-
-import { SpriteInfo } from '../documents/sprite.js';
-
-const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
-const { data, pending } = useFragment(() => props.species, SpriteInfo);
-
-const info = computed(() => {
-  const value = data.value;
-  if (value === null || pending.value) {
-    return null;
-  }
-  const name = value.name;
-  const front = value.sprites.front;
-  return isPending(name) || isPending(front) ? null : { name, front };
-});
-</script>
-
-<template>
-  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
-</template>
-```
-
-```vue:src/components/Sprite.vue {style=inline}
-<script setup lang="ts">
-import { isPending, useFragment } from '@flamme/vue';
-import { graphql } from '$flamme';
-import type { SpriteInfo$key } from '$flamme';
-import { computed } from 'vue';
-
-const document = graphql(`
-  fragment SpriteInfo on Species @loading {
-    name
-    sprites {
-      front
-    }
-  }
-`);
-
-const props = defineProps<{ readonly species: SpriteInfo$key | null }>();
-const { data, pending } = useFragment(() => props.species, document);
-
-const info = computed(() => {
-  const value = data.value;
-  if (value === null || pending.value) {
-    return null;
-  }
-  const name = value.name;
-  const front = value.sprites.front;
-  return isPending(name) || isPending(front) ? null : { name, front };
-});
-</script>
-
-<template>
-  <img v-if="info" :src="info.front" :alt="`${info.name} sprite`" />
-</template>
-```
-
-Spread it from any operation that renders that component:
-
-```graphql:Info.gql
+```graphql:src/pages/species/[id]/+page.gql {style=gql}
 query Info($id: Int!) {
   species(id: $id) {
     id
     ...SpriteInfo
   }
 }
+```
+
+```ts:src/pages/species/[id]/+page.ts {style=ts}
+import { graphql } from '$flamme';
+
+export const Page = graphql(`
+  query Info($id: Int!) {
+    species(id: $id) {
+      id
+      ...SpriteInfo
+    }
+  }
+`);
 ```
 
 The spread is a dependency, not an include. `Info`'s artifact carries `SpriteInfo`'s fields in its
@@ -173,7 +141,7 @@ The payoff is that adding a field to a component is a one-file change. `SpriteIn
 `sprites { back }` and every operation that spreads it widens on the next codegen run, with no edit
 to the parent and no chance of forgetting one.
 
-```graphql:Info.gql
+```graphql
 query Info($id: Int!) {
   species(id: $id) {
     id
@@ -214,19 +182,19 @@ The concrete consequences, in the order you will hit them:
 - **`data.species` is typed as `SpriteInfo$key`.** Passing it to a child compiles, reading the
   fragment's fields in the parent does not. That asymmetry is the whole point.
 
-The components in the group above are the pair that makes it concrete. The child declares the prop
-with the generated `$key` alias and hands the reference straight to `useFragment`, so it can read
-`name` and `sprites.front` and nothing else. The parent passes its own masked object through, and
-cannot do anything else with it:
+The component above is the child that reads the fragment. It declares the prop with the generated
+`$key` alias and hands the reference straight to `useFragment`, so it can read `name` and
+`sprites.front` and nothing else. The page passes its own masked object through, and cannot do
+anything else with it:
 
-```vue:SpeciesPanel.vue
+```vue:src/pages/species/[id]/[id].vue
 <script setup lang="ts">
-import { useQuery } from '@flamme/vue';
-import { Info } from '$flamme';
-import Sprite from './Sprite.vue';
+import { usePageQuery } from '@flamme/router/auto';
+import Sprite from '../../../components/Sprite.vue';
 
-const props = defineProps<{ readonly id: number }>();
-const { data } = useQuery(Info, () => ({ id: props.id }));
+// The page's loader ran during navigation, so this is a cache read of the page's
+// own document, whose only job here is to spread SpriteInfo.
+const { data } = usePageQuery();
 
 // data.value.species.sprites  <-- type error: the mask does not expose it
 </script>

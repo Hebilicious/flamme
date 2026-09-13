@@ -10,7 +10,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 
 import {
   Kind,
@@ -26,10 +26,17 @@ import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.j
 import { matchesAny, walkFiles, type DiscoveredFile } from './glob.js';
 import { compareNames } from './naming.js';
 import { locationAt, toPosix } from './offsets.js';
+import {
+  PAGE_MODULE_FILE,
+  pageModuleRole,
+  resolvePageModule,
+  routingDocumentName,
+  routingPagesPrefix,
+} from './page-module.js';
 import { analyzeVueSfc, SfcParseError, type SfcScriptBlock } from './sfc.js';
 
 /** Which surface a document was extracted from (`spec/spec.md` §4.2). */
-export type DocumentSurface = 'file' | 'tag' | 'script' | 'gql-block';
+export type DocumentSurface = 'file' | 'tag' | 'script';
 
 /** One extracted document surface, after parsing and naming (§4.1.1). */
 export interface RawDocument {
@@ -57,8 +64,6 @@ export interface RawDocument {
    * file, which is what the Vite transform rewrites (A5).
    */
   readonly sourceOffsets: readonly number[];
-  /** Index among the file's `<gql>` blocks, for the `gql-block` surface only. */
-  readonly blockIndex?: number;
   /** The parsed document; extraction always parses, because naming needs it. */
   readonly ast: DocumentNode;
   /** The full text of the file the document came from, for location mapping. */
@@ -218,6 +223,30 @@ interface Candidate {
   readonly sourceOffsets: readonly number[];
 }
 
+/** What one local name in a scanned module is bound to (`+page.ts` Page resolution). */
+export type ScanBinding =
+  | { readonly kind: 'document'; readonly candidate: number }
+  | { readonly kind: 'alias'; readonly name: string }
+  | {
+      readonly kind: 'import';
+      readonly specifier: string;
+      /** The imported name; `'default'` for a default import, `'*'` for a namespace. */
+      readonly imported: string;
+      /** Absolute path the specifier resolves to, or `undefined` when it is not lexical. */
+      readonly resolved: string | undefined;
+    }
+  | { readonly kind: 'other' };
+
+/** One name a scanned module exports, and the local binding it names. */
+export interface ScanExport {
+  /** The exported name; `'default'` for `export default …`. */
+  readonly name: string;
+  /** The local binding the export refers to. */
+  readonly local: string;
+  /** Absolute offset of the export declaration, for diagnostics. */
+  readonly offset: number;
+}
+
 /**
  * Resolves the JavaScript escape sequences of a template quasi (or string literal)
  * and records where each produced character came from.
@@ -311,6 +340,25 @@ export interface ScanResult {
   readonly importedNames: readonly string[];
   /** Offsets of `graphql` identifiers seen but not bound to a `$flamme` import. */
   readonly unbound: readonly number[];
+  /**
+   * What each local name of the block is bound to, for the `+page.ts` `Page`
+   * resolution: a document declared here, an alias of another local name, an
+   * import, or something else. The last binding of a name wins.
+   */
+  readonly bindings: ReadonlyMap<string, ScanBinding>;
+  /** Every name the block exports, with the local binding it names. */
+  readonly exports: readonly ScanExport[];
+}
+
+/** One `const`/`let`/`var` declaration the binder pass found, before candidates exist. */
+interface Declaration {
+  readonly name: string;
+  /** Absolute offset of the initializer, or `-1` for a declaration without one. */
+  readonly initStart: number;
+  /** The identifier the initializer names, when it is one. */
+  readonly alias: string | undefined;
+  /** `true` when the initializer is a `graphql()` document candidate. */
+  readonly document: boolean;
 }
 
 /**
@@ -332,6 +380,9 @@ export function scanCode(
   const importedNames: string[] = [];
   const unbound: number[] = [];
   const bound = new Set<string>();
+  const bindings = new Map<string, ScanBinding>();
+  const exports: ScanExport[] = [];
+  const declarations: Declaration[] = [];
 
   let ast: AstNode;
   try {
@@ -352,7 +403,7 @@ export function scanCode(
         location: locationAt(source, relativePath, offset),
       }),
     );
-    return { candidates, diagnostics, imports, importedNames, unbound };
+    return { candidates, diagnostics, imports, importedNames, unbound, bindings, exports };
   }
 
   // Pass 1: bindings. Which local names are `graphql` imported from `$flamme`?
@@ -377,6 +428,15 @@ export function scanCode(
             bound.add(localName);
           }
         }
+        if (localName.length === 0) {
+          continue;
+        }
+        bindings.set(localName, {
+          kind: 'import',
+          specifier,
+          imported: importedName,
+          resolved: isAbsolute(specifier) ? specifier : resolve(dirname(file), specifier),
+        });
         if ((specifier.endsWith('.gql') || specifier.endsWith('.graphql')) && localName.length > 0) {
           imports.push({
             file,
@@ -388,34 +448,94 @@ export function scanCode(
           });
         }
       }
-      return;
-    }
-    // `const { graphql } = require('$flamme')`
-    if (node.type !== 'VariableDeclarator') {
-      return;
-    }
-    const init = childNode(node, 'init');
-    const id = childNode(node, 'id');
-    if (init?.type !== 'CallExpression' || id?.type !== 'ObjectPattern') {
-      return;
-    }
-    const args = childNodes(init, 'arguments');
-    if (stringField(childNode(init, 'callee'), 'name') !== 'require') {
-      return;
-    }
-    if (stringField(args[0], 'value') !== '$flamme') {
-      return;
-    }
-    for (const property of childNodes(id, 'properties')) {
-      const key = stringField(childNode(property, 'key'), 'name');
-      const value = stringField(childNode(property, 'value'), 'name');
-      if (key === 'graphql' && value.length > 0) {
-        bound.add(value);
+      // `export { X } from './y'` binds the exported name without a local declaration.
+      const reexport = stringField(childNode(node, 'source'), 'value');
+      if (reexport.length > 0) {
+        for (const entry of childNodes(node, 'specifiers')) {
+          const exported = stringField(childNode(entry, 'exported'), 'name');
+          if (exported.length === 0) {
+            continue;
+          }
+          exports.push({
+            name: exported,
+            local: exported,
+            offset: offset + numberField(node, 'start'),
+          });
+          bindings.set(exported, {
+            kind: 'import',
+            specifier: reexport,
+            imported: exported,
+            resolved: isAbsolute(reexport) ? reexport : resolve(dirname(file), reexport),
+          });
+        }
       }
+      return;
+    }
+    if (node.type === 'ExportNamedDeclaration' || node.type === 'ExportDefaultDeclaration') {
+      const at = offset + numberField(node, 'start');
+      const declaration = childNode(node, 'declaration');
+      if (declaration !== undefined) {
+        for (const name of declaredNames(declaration)) {
+          exports.push({
+            name: node.type === 'ExportDefaultDeclaration' ? 'default' : name,
+            local: name,
+            offset: at,
+          });
+        }
+      }
+      for (const entry of childNodes(node, 'specifiers')) {
+        const exported = stringField(childNode(entry, 'exported'), 'name');
+        const local = stringField(childNode(entry, 'local'), 'name');
+        if (exported.length > 0 && local.length > 0) {
+          exports.push({ name: exported, local, offset: at });
+        }
+      }
+      return;
+    }
+    if (node.type === 'VariableDeclarator') {
+      const init = childNode(node, 'init');
+      const id = childNode(node, 'id');
+      // `const { graphql } = require('$flamme')`
+      if (init?.type === 'CallExpression' && id?.type === 'ObjectPattern') {
+        const args = childNodes(init, 'arguments');
+        if (
+          stringField(childNode(init, 'callee'), 'name') === 'require' &&
+          stringField(args[0], 'value') === '$flamme'
+        ) {
+          for (const property of childNodes(id, 'properties')) {
+            const key = stringField(childNode(property, 'key'), 'name');
+            const value = stringField(childNode(property, 'value'), 'name');
+            if (key === 'graphql' && value.length > 0) {
+              bound.add(value);
+            }
+          }
+        }
+        return;
+      }
+      const name = id?.type === 'Identifier' ? stringField(id, 'name') : '';
+      if (name.length === 0) {
+        return;
+      }
+      const alias = init?.type === 'Identifier' ? stringField(init, 'name') : undefined;
+      declarations.push({
+        name,
+        initStart: init === undefined ? -1 : offset + numberField(init, 'start'),
+        alias: alias === undefined || alias.length === 0 ? undefined : alias,
+        document:
+          init !== undefined &&
+          (init.type === 'TaggedTemplateExpression' || init.type === 'CallExpression') &&
+          bound.has(
+            stringField(
+              childNode(init, init.type === 'TaggedTemplateExpression' ? 'tag' : 'callee'),
+              'name',
+            ),
+          ),
+      });
     }
   });
 
   // Pass 2: document candidates.
+  const candidateAt = new Map<number, number>();
   walkAst(ast, (node) => {
     if (node.type === 'TaggedTemplateExpression') {
       const tag = childNode(node, 'tag');
@@ -437,6 +557,7 @@ export function scanCode(
         diagnostics,
       );
       if (candidate !== undefined) {
+        candidateAt.set(offset + numberField(node, 'start'), candidates.length);
         candidates.push(candidate);
       }
       return;
@@ -458,6 +579,7 @@ export function scanCode(
       if (args.length === 1 && argument?.type === 'TemplateLiteral') {
         const candidate = readTemplate(argument, offset, relativePath, source, diagnostics);
         if (candidate !== undefined) {
+          candidateAt.set(offset + numberField(node, 'start'), candidates.length);
           candidates.push(candidate);
         }
         return;
@@ -466,6 +588,7 @@ export function scanCode(
         const start = offset + numberField(argument, 'start') + 1;
         const end = offset + numberField(argument, 'end') - 1;
         const cooked = cookTemplate(source.slice(start, end), start);
+        candidateAt.set(offset + numberField(node, 'start'), candidates.length);
         candidates.push({ ...cooked, offset: start });
         return;
       }
@@ -504,13 +627,48 @@ export function scanCode(
       createDiagnostic({
         code: 'FLM1022',
         severity: 'error',
-        message: `${where.file}:${where.line}:${where.column} GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql\`…\` template, or a <gql> block.`,
+        message: `${where.file}:${where.line}:${where.column} GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql\`…\` tag, or the Page export of a +page.ts.`,
         location: where,
       }),
     );
   });
 
-  return { candidates, diagnostics, imports, importedNames, unbound };
+  // Pass 3: name bindings, now that every candidate has an index.
+  for (const declaration of declarations) {
+    if (declaration.document) {
+      const index = candidateAt.get(declaration.initStart);
+      bindings.set(
+        declaration.name,
+        index === undefined ? { kind: 'other' } : { kind: 'document', candidate: index },
+      );
+      continue;
+    }
+    bindings.set(
+      declaration.name,
+      declaration.alias === undefined
+        ? { kind: 'other' }
+        : { kind: 'alias', name: declaration.alias },
+    );
+  }
+
+  return { candidates, diagnostics, imports, importedNames, unbound, bindings, exports };
+}
+
+/** Every identifier a declaration node binds (a `const` pattern's names included). */
+function declaredNames(node: AstNode): readonly string[] {
+  if (node.type === 'VariableDeclaration') {
+    const names: string[] = [];
+    for (const declarator of childNodes(node, 'declarations')) {
+      const id = childNode(declarator, 'id');
+      const name = id?.type === 'Identifier' ? stringField(id, 'name') : '';
+      if (name.length > 0) {
+        names.push(name);
+      }
+    }
+    return names;
+  }
+  const name = stringField(childNode(node, 'id'), 'name');
+  return name.length === 0 ? [] : [name];
 }
 
 function readTemplate(
@@ -587,8 +745,6 @@ function documentFromCandidate(
   source: string,
   surface: DocumentSurface,
   diagnostics: Diagnostic[],
-  blockIndex?: number,
-  declaredName?: string,
 ): RawDocument | undefined {
   let ast: DocumentNode;
   try {
@@ -636,7 +792,7 @@ function documentFromCandidate(
     return undefined;
   }
   return {
-    name: declaredName !== undefined && declaredName.length > 0 ? declaredName : nameOf(definition),
+    name: nameOf(definition),
     kind,
     raw: candidate.text,
     file,
@@ -646,15 +802,14 @@ function documentFromCandidate(
     start: candidate.sourceOffsets[0] ?? candidate.offset,
     end: candidate.sourceOffsets[candidate.text.length] ?? candidate.offset,
     sourceOffsets: candidate.sourceOffsets,
-    ...(blockIndex === undefined ? {} : { blockIndex }),
     ast,
     source,
   };
 }
 
 /**
- * A candidate whose text is already the source text (a `.gql` file or a `<gql>`
- * block body): every character maps to itself and the span is `[start, start + len]`.
+ * A candidate whose text is already the source text (a `.gql` file): every
+ * character maps to itself and the span is `[start, start + len]`.
  */
 function plainCandidate(text: string, start: number): Candidate {
   const sourceOffsets = Array.from({ length: text.length + 1 }, (_, index) => start + index);
@@ -702,8 +857,8 @@ export function absoluteAt(candidate: Candidate, index: number): number {
 
 /**
  * Extracts every document of the project: walks `include` minus `exclude`,
- * analyzes each `.vue`, scans each script block and each `<gql>` block, parses
- * and names the documents, and reports the extraction-time diagnostics.
+ * analyzes each `.vue`, scans each script block, parses and names the documents,
+ * and reports the extraction-time diagnostics.
  */
 export async function extractProject(
   config: ResolvedConfig,
@@ -743,7 +898,7 @@ export async function extractProject(
     documents.push(document);
   };
 
-  for (const { entry, source: fileSource, readError, parseError, blockSources, diagnostics: fileDiagnostics } of prepared) {
+  for (const { entry, source: fileSource, readError, parseError, srcSources, diagnostics: fileDiagnostics } of prepared) {
     diagnostics.push(...fileDiagnostics);
     const extension = extname(entry.relative).toLowerCase();
     if (fileSource === undefined) {
@@ -800,7 +955,7 @@ export async function extractProject(
       }
 
       for (const block of analysis.scripts) {
-        const target = resolveBlockSource(block, entry, source, config, blockSources, diagnostics);
+        const target = resolveScriptSource(block, entry, source, config, srcSources, diagnostics);
         if (target === undefined) {
           continue;
         }
@@ -816,117 +971,32 @@ export async function extractProject(
         imports.push(...scanned.imports);
         importedNames.push(...scanned.importedNames);
         for (const candidate of scanned.candidates) {
-          push(
-            documentFromCandidate(
-              candidate,
-              target.file,
-              target.relativePath,
-              target.source,
-              'script',
-              diagnostics,
-            ),
+          const document = documentFromCandidate(
+            candidate,
+            target.file,
+            target.relativePath,
+            target.source,
+            'script',
+            diagnostics,
           );
+          if (document === undefined) {
+            continue;
+          }
+          // A component declares fragments (and the operations that are not page
+          // queries); a **query** in a `.vue` is a removed surface (FLM1027): the
+          // page's query belongs to `+page.gql` or to `+page.ts`, so that adding a
+          // field to a component never means editing a page.
+          if (document.kind === 'query') {
+            diagnostics.push(inlineQueryDiagnostic(document, config, target.source));
+            continue;
+          }
+          push(document);
         }
         for (const offset of scanned.unbound) {
           diagnostics.push(unboundTagDiagnostic(target.relativePath, target.source, offset));
         }
       }
 
-      const analysedGql = analysis.customBlocks.filter((block) => block.type === 'gql').length;
-      const rawGql = rawGqlBlockOffsets(source);
-      for (let index = analysedGql; index < rawGql.length; index += 1) {
-        const at = rawGql[index] ?? 0;
-        const where = locationAt(source, entry.relative, at);
-        diagnostics.push(
-          createDiagnostic({
-            code: 'FLM1011',
-            severity: 'error',
-            message: `${where.file}:${where.line}:${where.column} an empty <gql> block declares no document; give it a body, a src attribute, or delete it.`,
-            location: where,
-          }),
-        );
-      }
-
-      for (const block of analysis.customBlocks) {
-        if (block.type !== 'gql') {
-          continue;
-        }
-        if (block.src !== undefined) {
-          if (block.content.trim().length > 0) {
-            const where = locationAt(source, entry.relative, block.offset);
-            diagnostics.push(
-              createDiagnostic({
-                code: 'FLM1011',
-                severity: 'error',
-                message: `${where.file}:${where.line}:${where.column} a <gql src="…"> block must be empty; its content is read from the file it points at.`,
-                location: where,
-                hint: 'delete the block body or the src attribute',
-              }),
-            );
-            continue;
-          }
-          const resolved = resolveBlockTarget(block.src, entry, source, block.offset, config, diagnostics);
-          if (resolved === undefined) {
-            continue;
-          }
-          const preparedBlock = blockSources.get(block.src);
-          if (preparedBlock === undefined || 'error' in preparedBlock) {
-            diagnostics.push(
-              createDiagnostic({
-                code: 'FLM1011',
-                severity: 'error',
-                message: `<gql src="${block.src}"> cannot be read: ${preparedBlock?.error ?? 'unresolved'}`,
-                location: locationAt(source, entry.relative, block.offset),
-              }),
-            );
-            continue;
-          }
-          const content = preparedBlock.content;
-          // A `src` block's content lives elsewhere, but its `name` attribute still
-          // names the artifact (§4.3 rule 1).
-          const declared = block.attrs['name'];
-          push(
-            documentFromCandidate(
-              plainCandidate(content, 0),
-              resolved.absolute,
-              resolved.relativePath,
-              content,
-              'gql-block',
-              diagnostics,
-              block.index,
-              typeof declared === 'string' ? declared : undefined,
-            ),
-          );
-          continue;
-        }
-        if (block.content.trim().length === 0) {
-          continue;
-        }
-        if (block.name === undefined) {
-          const where = locationAt(source, entry.relative, block.offset);
-          diagnostics.push(
-            createDiagnostic({
-              code: 'FLM1011',
-              severity: 'error',
-              message: `${where.file}:${where.line}:${where.column} ${describeBlockFailure(block.content, block.attrs)}`,
-              location: where,
-            }),
-          );
-          continue;
-        }
-        push(
-          documentFromCandidate(
-            plainCandidate(block.content, block.offset),
-            entry.absolute,
-            entry.relative,
-            source,
-            'gql-block',
-            diagnostics,
-            block.index,
-            block.name,
-          ),
-        );
-      }
       continue;
     }
 
@@ -951,6 +1021,43 @@ export async function extractProject(
       for (const offset of scanned.unbound) {
         diagnostics.push(unboundTagDiagnostic(entry.relative, source, offset));
       }
+    }
+  }
+
+  // The programmatic page-query surface: the `Page` export of a `+page.ts`/`+layout.ts`
+  // **inside the pages directory** (§4.3). A module that is not matched by `include` is
+  // invisible to the compiler, so it is resolved here, where every document is known,
+  // rather than in the router.
+  const fileSet = new Set(allFiles.map((entry) => entry.relative));
+  const pagesPrefix = routingPagesPrefix(config);
+  for (const { entry, source: moduleSource } of prepared) {
+    if (moduleSource === undefined || !entry.relative.startsWith(pagesPrefix)) {
+      continue;
+    }
+    const role = pageModuleRole(entry.relative);
+    if (role === undefined) {
+      continue;
+    }
+    const sibling = colocatedDocument(entry.relative, routingDocumentName(config, role));
+    if (sibling !== undefined && fileSet.has(sibling)) {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'FLM1030',
+          severity: 'error',
+          message: `${entry.relative}: this directory declares both "${basename(sibling)}" and "${basename(entry.relative)}"; "${basename(sibling)}" is the ${role}'s loader. Delete one of them.`,
+          location: locationAt(moduleSource, entry.relative, 0),
+        }),
+      );
+      continue;
+    }
+    const resolution = resolvePageModule({
+      file: entry.absolute,
+      relativePath: entry.relative,
+      source: moduleSource,
+      documents,
+    });
+    if (resolution.diagnostic !== undefined) {
+      diagnostics.push(resolution.diagnostic);
     }
   }
 
@@ -986,20 +1093,35 @@ export async function extractProject(
 }
 
 /**
- * Offsets of every `<gql` tag in an SFC's source, ignoring HTML comments.
- * `@vue/compiler-sfc` omits *empty* custom blocks from `descriptor.customBlocks`, so
- * an empty `<gql>` would otherwise be ignored with no diagnostic at all.
+ * FLM1027: a **query** declared inline in a component is a removed surface
+ * (§4.3). Fragments (and mutations/subscriptions) stay, because a fragment is
+ * colocated with the component that reads it; a page's query is the page's, so
+ * it belongs to `+page.gql` or to the `Page` export of `+page.ts`.
  */
-export function rawGqlBlockOffsets(source: string): readonly number[] {
-  const withoutComments = source.replaceAll(/<!--[\s\S]*?-->/g, (match) => ' '.repeat(match.length));
-  const offsets: number[] = [];
-  const pattern = /<gql(?=[\s/>])/g;
-  let match = pattern.exec(withoutComments);
-  while (match !== null) {
-    offsets.push(match.index);
-    match = pattern.exec(withoutComments);
+function inlineQueryDiagnostic(
+  document: RawDocument,
+  config: ResolvedConfig,
+  source: string,
+): Diagnostic {
+  const where = locationAt(source, document.relativePath, document.offset);
+  return createDiagnostic({
+    code: 'FLM1027',
+    severity: 'error',
+    message:
+      `${where.file}:${where.line}:${where.column} "${where.file}" declares the query ` +
+      `"${document.name}" (operation "${document.name}") in a component; move it to a colocated ` +
+      `"${routingDocumentName(config, 'page')}" document or a "${PAGE_MODULE_FILE}" Page export.`,
+    location: where,
+  });
+}
+
+/** The colocated document of a page module, as a project-relative posix path. */
+function colocatedDocument(relativePath: string, fileName: string): string | undefined {
+  if (fileName.length === 0 || fileName.includes('/')) {
+    return undefined;
   }
-  return offsets;
+  const at = relativePath.lastIndexOf('/');
+  return at === -1 ? fileName : `${relativePath.slice(0, at)}/${fileName}`;
 }
 
 function unboundTagDiagnostic(relativePath: string, source: string, offset: number): Diagnostic {
@@ -1012,7 +1134,8 @@ function unboundTagDiagnostic(relativePath: string, source: string, offset: numb
   });
 }
 
-interface BlockTarget {
+/** The script text of one `<script>`/`<script setup>` block. */
+interface ScriptSource {
   readonly file: string;
   readonly relativePath: string;
   readonly content: string;
@@ -1020,18 +1143,18 @@ interface BlockTarget {
   readonly offset: number;
 }
 
-/** A file's text plus every `src` target it points at, read ahead of the scan. */
+/** A file's text plus every `<script src>` target it points at, read ahead of the scan. */
 interface PreparedFile {
   readonly entry: DiscoveredFile;
   readonly source: string | undefined;
   readonly readError: string | undefined;
   /** Position of an SFC parse error, so it is not reported as I/O at 1:1 (F6). */
   readonly parseError?: { readonly line: number; readonly column: number };
-  readonly blockSources: ReadonlyMap<string, { readonly content: string } | { readonly error: string }>;
+  readonly srcSources: ReadonlyMap<string, { readonly content: string } | { readonly error: string }>;
   readonly diagnostics: readonly Diagnostic[];
 }
 
-/** Reads one file and every `<script src>`/`<gql src>` target it references. */
+/** Reads one file and every `<script src>` target it references. */
 async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promise<PreparedFile> {
   const diagnostics: Diagnostic[] = [];
   let source: string;
@@ -1042,12 +1165,12 @@ async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promi
       entry,
       source: undefined,
       readError: errorMessage(error),
-      blockSources: new Map(),
+      srcSources: new Map(),
       diagnostics,
     };
   }
   if (extname(entry.relative).toLowerCase() !== '.vue') {
-    return { entry, source, readError: undefined, blockSources: new Map(), diagnostics };
+    return { entry, source, readError: undefined, srcSources: new Map(), diagnostics };
   }
 
   let analysis: ReturnType<typeof analyzeVueSfc>;
@@ -1061,18 +1184,15 @@ async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promi
       ...(error instanceof SfcParseError
         ? { parseError: { line: error.line, column: error.column } }
         : {}),
-      blockSources: new Map(),
+      srcSources: new Map(),
       diagnostics,
     };
   }
 
-  const targets = [
-    ...analysis.scripts.flatMap((block) => (block.src === undefined ? [] : [block.src])),
-    ...analysis.customBlocks.flatMap((block) => (block.src === undefined ? [] : [block.src])),
-  ];
+  const targets = analysis.scripts.flatMap((block) => (block.src === undefined ? [] : [block.src]));
   const entries = await Promise.all(
     targets.map(async (src): Promise<readonly [string, { content: string } | { error: string }]> => {
-      const resolved = resolveBlockTarget(src, entry, source, 0, config, []);
+      const resolved = resolveScriptTarget(src, entry, source, 0, config, []);
       if (resolved === undefined) {
         return [src, { error: 'resolves outside the project' }];
       }
@@ -1083,17 +1203,21 @@ async function prepareFile(entry: DiscoveredFile, config: ResolvedConfig): Promi
       }
     }),
   );
-  return { entry, source, readError: undefined, blockSources: new Map(entries), diagnostics };
+  return { entry, source, readError: undefined, srcSources: new Map(entries), diagnostics };
 }
 
-function resolveBlockSource(
+/**
+ * The script text of one `<script>`/`<script setup>` block, following its `src`
+ * attribute when it has one.
+ */
+function resolveScriptSource(
   block: SfcScriptBlock,
   entry: DiscoveredFile,
   source: string,
   config: ResolvedConfig,
-  blockSources: ReadonlyMap<string, { readonly content: string } | { readonly error: string }>,
+  srcSources: ReadonlyMap<string, { readonly content: string } | { readonly error: string }>,
   diagnostics: Diagnostic[],
-): BlockTarget | undefined {
+): ScriptSource | undefined {
   if (block.src === undefined) {
     return {
       file: entry.absolute,
@@ -1103,11 +1227,11 @@ function resolveBlockSource(
       offset: block.offset,
     };
   }
-  const resolved = resolveBlockTarget(block.src, entry, source, block.offset, config, diagnostics);
+  const resolved = resolveScriptTarget(block.src, entry, source, block.offset, config, diagnostics);
   if (resolved === undefined) {
     return undefined;
   }
-  const prepared = blockSources.get(block.src);
+  const prepared = srcSources.get(block.src);
   if (prepared === undefined || 'error' in prepared) {
     diagnostics.push(
       createDiagnostic({
@@ -1128,7 +1252,8 @@ function resolveBlockSource(
   };
 }
 
-function resolveBlockTarget(
+/** Resolves one `<script src="…">` target to an in-project path, or reports FLM1011. */
+function resolveScriptTarget(
   src: string,
   entry: DiscoveredFile,
   source: string,
@@ -1150,28 +1275,6 @@ function resolveBlockTarget(
     return undefined;
   }
   return { absolute, relativePath };
-}
-
-function describeBlockFailure(
-  content: string,
-  attrs: Readonly<Record<string, string | true>>,
-): string {
-  let count = 0;
-  try {
-    const ast = parseGraphQL(content);
-    count = ast.definitions.filter(
-      (definition) =>
-        definition.kind === Kind.OPERATION_DEFINITION ||
-        definition.kind === Kind.FRAGMENT_DEFINITION,
-    ).length;
-  } catch (error) {
-    return `cannot parse the <gql> block: ${errorMessage(error)}`;
-  }
-  const declared = attrs['name'];
-  if (typeof declared === 'string') {
-    return `a <gql> block must contain exactly one operation or fragment; found ${count}, and the block declares name="${declared}".`;
-  }
-  return `a <gql> block must contain exactly one operation or fragment, or declare \`name\`; found ${count}.`;
 }
 
 /** True when `path` is matched by the project's `include` globs and not by `exclude`. */

@@ -5,7 +5,7 @@
  */
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 
 import {
   CompileError,
@@ -15,7 +15,6 @@ import {
   toPosix,
   type Diagnostic,
   type ResolvedConfig,
-  type SfcAnalysis,
 } from '@flamme/core';
 import type { UserConfig } from 'vite';
 
@@ -43,18 +42,15 @@ import {
   missingConfigError,
   warnOnPluginOrder,
 } from './options.js';
-import { rewriteFile, blockRequestFor } from './rewrite.js';
+import { rewriteFile } from './rewrite.js';
 import { ROUTES_SHIM_FILE, writeRoutes } from './routes.js';
 import { selectAnalyzer } from './analyzer.js';
-import { createPluginState, includeGlobs, type BlockNames, type PluginState } from './state.js';
+import { createPluginState, includeGlobs, type PluginState } from './state.js';
 import {
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
   ROUTES_RESOLVED_ID,
   ROUTES_VIRTUAL_ID,
-  blockVirtualId,
-  parseBlockRequest,
-  parseBlockVirtualId,
   splitId,
   vizeCompiledFile,
 } from './virtual.js';
@@ -215,12 +211,6 @@ function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): 
     documentFiles.set(artifact.file, names);
   }
   state.documentFiles = documentFiles;
-  for (const [file, names] of run.blocks) {
-    state.blocks.set(file, names);
-  }
-  for (const file of run.gqlBlockFiles) {
-    state.gqlBlockFiles.add(file);
-  }
   const stamp = Date.now();
   for (const file of run.result.written) {
     state.ownWrites.set(join(config.runtimeDir, file), stamp);
@@ -295,10 +285,7 @@ async function prepare(state: PluginState): Promise<void> {
     await loadIndexFromManifest(state);
     return;
   }
-  const run = await runCodegen({
-    config,
-    analyze: (source, filename) => state.analyzer.analyze(source, filename),
-  });
+  const run = await runCodegen({ config });
   reportWarnings(state, run.result.diagnostics);
   await writeRouteFiles(state, run, config);
   reportRouteWarnings(state, run);
@@ -373,7 +360,6 @@ export async function runConfigureServer(
             await rm(join(runtimeDir, record.artifactFile), { force: true }).catch(() => undefined);
           }
           state.documentFiles.delete(file);
-          state.blocks.delete(file);
         }),
       );
     },
@@ -394,10 +380,7 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
   void files;
   let run: CodegenRun;
   try {
-    run = await runCodegen({
-      config,
-      analyze: (source, filename) => state.analyzer.analyze(source, filename),
-    });
+    run = await runCodegen({ config });
   } catch (error) {
     // The batch must resolve (an unhandled rejection inside the debounce timer has
     // no visible cause) and the diagnostics must reach the logger and the overlay.
@@ -448,48 +431,6 @@ const OWN_WRITE_WINDOW_MS = 2000;
 export function isOwnWrite(state: PluginState, file: string): boolean {
   const stamp = state.ownWrites.get(file);
   return stamp !== undefined && Date.now() - stamp < OWN_WRITE_WINDOW_MS;
-}
-
-/** Registers every `<gql>` block of one analyzed file. */
-export function registerBlocks(state: PluginState, file: string, analysis: SfcAnalysis): BlockNames {
-  const byType = new Map<number, string | undefined>();
-  const byGlobal = new Map<number, string | undefined>();
-  analysis.customBlocks.forEach((block, globalIndex) => {
-    if (block.type !== 'gql') {
-      return;
-    }
-    const name = block.name ?? documentNameOf(block.content);
-    byType.set(block.index, name);
-    byGlobal.set(globalIndex, name);
-  });
-  const names = { byType, byGlobal };
-  if (byType.size > 0) {
-    state.blocks.set(file, names);
-  }
-  return names;
-}
-
-/** The registered block names of a file, analyzing it from disk if needed. */
-async function ensureBlocks(state: PluginState, file: string): Promise<BlockNames | undefined> {
-  const existing = state.blocks.get(file);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const source = await readFile(file, 'utf8').catch(() => undefined);
-  if (source === undefined) {
-    return undefined;
-  }
-  try {
-    return registerBlocks(state, file, state.analyzer.analyze(source, file));
-  } catch {
-    return undefined;
-  }
-}
-
-/** `true` when `code` already imports a binding named `name`. */
-function alreadyImports(code: string, name: string): boolean {
-  const escaped = name.replaceAll(/[$\\^.*+?()[\]{}|]/g, '\\$&');
-  return new RegExp(`import\\s[^;\\n]*\\b${escaped}\\b[^;\\n]*from`, 'u').test(code);
 }
 
 /** Adds the artifact a rewritten document points at to the watch list. */
@@ -549,11 +490,7 @@ function assertNoSurvivingDocuments(code: string, file: string, relativePath: st
  *
  * The compiled module still carries the `<script setup>` surfaces, so they are
  * rewritten here with the same artifact index the primary strategy uses:
- * `graphql()` tags and `.gql` import specifiers. The SFC's `<gql>` blocks are not
- * part of the compiled module at all; their artifact imports are appended, and
- * the blocks themselves are served by our own `resolveId`/`load`. Vize's resolver
- * returns `null` for these non-style `?vue&` requests, so nothing of its own is
- * displaced.
+ * `graphql()` tags and `.gql` import specifiers.
  */
 async function secondaryTransform(
   state: PluginState,
@@ -567,57 +504,13 @@ async function secondaryTransform(
     return null;
   }
   const relativePath = toPosix(relative(config.projectDir, file));
-  const source = await readFile(file, 'utf8').catch(() => undefined);
-  let analysis: SfcAnalysis | undefined;
-  if (source !== undefined) {
-    try {
-      analysis = state.analyzer.analyze(source, file);
-      registerBlocks(state, file, analysis);
-    } catch {
-      // An SFC Vize compiled but our analyzer cannot read has no blocks we can
-      // see; the buildEnd guard still reports the files codegen found blocks in.
-      analysis = undefined;
-    }
-  }
-
   const rewritten = rewriteFile(code, {
     filename: id.split('?')[0] ?? `${file}.ts`,
     relativePath,
     index: state.index,
   });
   const documents = rewritten.documents.map((document) => document.name);
-  let out = rewritten.code;
-
-  for (const block of analysis?.customBlocks ?? []) {
-    if (block.type !== 'gql') {
-      continue;
-    }
-    const request = blockRequestFor(file, block, state.index);
-    if (request === undefined) {
-      if (block.content.trim().length === 0) {
-        // An empty block has no document to lose.
-        continue;
-      }
-      throw new VizeSeamError(
-        `The <gql> block "${block.name ?? documentNameOf(block.content) ?? '(unparsable)'}" in ` +
-          `"${file}" has no compiled artifact.`,
-        {
-          hint:
-            'The document is not in the generated manifest, so the block cannot be served. Run ' +
-            'codegen before the bundler, or drop `skipCodegen`.',
-        },
-      );
-    }
-    documents.push(request.name);
-    if (alreadyImports(out, request.name)) {
-      continue;
-    }
-    out += `\nimport ${request.name} from '${request.specifier}';\n`;
-  }
-
-  if (analysis?.customBlocks.some((block) => block.type === 'gql') === true) {
-    state.handled.add(file);
-  }
+  const out = rewritten.code;
   assertNoSurvivingDocuments(out, file, relativePath);
   if (out === code) {
     return null;
@@ -665,9 +558,6 @@ export async function runTransform(
   } catch {
     return null;
   }
-  if (file.endsWith('.vue') && result.blocks.every((block) => block.name !== undefined || block.empty)) {
-    state.handled.add(file);
-  }
   if (!result.changed) {
     return null;
   }
@@ -699,7 +589,7 @@ function viteMap(
   };
 }
 
-/** The `resolveId` hook: `<gql>` block requests, the generated routes and the manifest module. */
+/** The `resolveId` hook: the generated routes and the manifest module. */
 export function runResolveId(state: PluginState, id: string): string | null {
   void state;
   if (id === MANIFEST_VIRTUAL_ID) {
@@ -708,13 +598,7 @@ export function runResolveId(state: PluginState, id: string): string | null {
   if (id === ROUTES_VIRTUAL_ID) {
     return ROUTES_RESOLVED_ID;
   }
-  const request = parseBlockRequest(id);
-  return request === undefined
-    ? null
-    : blockVirtualId(request.file, request.index, {
-        global: request.global,
-        src: request.src,
-      });
+  return null;
 }
 
 /** The generated `auto-routes.ts` path, or `undefined` before the config is resolved. */
@@ -733,108 +617,7 @@ async function manifestModule(state: PluginState): Promise<string | null> {
   return text === undefined ? 'export default null' : `export default ${text}`;
 }
 
-/**
- * Serves one `<gql>` block request, whatever id shape it arrived under.
- *
- * `global` selects the numbering `index` is in (`spec/spec.md` §4.3): our own
- * rewrite emits the per-type index with no `lang` query parameter, while
- * `@vitejs/plugin-vue` numbers custom blocks across *all* types and marks its
- * requests with `&lang.<lang>` (`research/review-slice25-adversarial.md` §1.3
- * F2). Picking the wrong map serves the wrong document.
- */
-async function serveBlock(
-  state: PluginState,
-  context: TransformContextLike,
-  file: string,
-  index: number,
-  global: boolean,
-): Promise<string> {
-  const known = await ensureBlocks(state, file);
-  if (known === undefined) {
-    throw new VizeSeamError(
-      `The <gql> block "${file}?vue&type=gql&index=${index}" cannot be served: ` +
-        'the SFC could not be analyzed.',
-      { hint: 'Check that the file exists and is a valid Vue single-file component.' },
-    );
-  }
-  const names = global ? known.byGlobal : known.byType;
-  if (!names.has(index)) {
-    throw new VizeSeamError(`No <gql> block with index ${index} exists in "${file}".`, {
-      hint:
-        'A plugin requested a custom block that is not there; check the SFC and the ' +
-        'flamme() plugin order.',
-    });
-  }
-  const name = names.get(index);
-  if (name === undefined) {
-    return 'export default null';
-  }
-  const record = state.index.byName(name);
-  if (record === undefined) {
-    // A named block with no artifact is the `skipCodegen` stale-manifest hole: the
-    // old code served `export default null` and shipped an uncompiled document with
-    // a green build (`research/review-slice25-adversarial.md` F3). Fail loudly.
-    throw new VizeSeamError(
-      `The <gql> block "${name}" in "${file}" has no compiled artifact.`,
-      {
-        hint:
-          'The document is not in the generated manifest. Run codegen before the bundler, or ' +
-          'drop `skipCodegen` so the block is compiled before it is served.',
-      },
-    );
-  }
-  watchArtifacts(state, context, [name]);
-  return `export { default } from '${artifactSpecifier(record)}'`;
-}
-
-/**
- * Serves a `<gql src="…">` sub-request from the **target document's** artifact
- * (`spec/spec.md` §4.3): the request's file is the target, not an SFC, so it is
- * never SFC-parsed. A target that codegen did not compile (a path outside the
- * project, or an owning `.vue` that `include` does not match) is reported by
- * name instead of surfacing as an SFC parse failure
- * (`research/review-slice25-adversarial.md` §1.3 F1).
- */
-async function serveSrcBlock(
-  state: PluginState,
-  context: TransformContextLike,
-  target: string,
-): Promise<string> {
-  const config = state.config;
-  if (config !== undefined) {
-    const relativePath = toPosix(relative(config.projectDir, target));
-    if (relativePath.startsWith('..') || isAbsolute(relativePath)) {
-      throw new VizeSeamError(
-        `The <gql src> target "${target}" resolves outside the project and cannot be served.`,
-        {
-          hint:
-            'A src block must point at a file inside the project directory; codegen reports ' +
-            'FLM1011 for a target that escapes it.',
-        },
-      );
-    }
-  }
-  const record = state.index.byFile(target);
-  if (record === undefined) {
-    throw new VizeSeamError(
-      `The <gql src> target "${target}" has no compiled artifact and cannot be served.`,
-      {
-        hint:
-          'Run codegen before the bundler, and make sure the .vue file that owns the block is ' +
-          'matched by include, so its src target is compiled.',
-      },
-    );
-  }
-  watchArtifacts(state, context, [record.name]);
-  return `export { default } from '${artifactSpecifier(record)}'`;
-}
-
-/**
- * The `load` hook: artifact re-exports for `<gql>` blocks and `.gql` files, the
- * manifest module. Both the virtual id and the file-with-query id are answered,
- * because `vite:resolve` may resolve the request to the real file before our
- * `resolveId` sees it (the query survives that resolution).
- */
+/** The `load` hook: the `.gql` artifact re-exports and the manifest module. */
 export async function runLoad(
   state: PluginState,
   context: TransformContextLike,
@@ -849,18 +632,6 @@ export async function runLoad(
     const file = runRoutesFile(state);
     return file === undefined ? null : readFile(file, 'utf8').catch(() => null);
   }
-  const parsed = parseBlockVirtualId(id);
-  if (parsed !== undefined) {
-    return parsed.src
-      ? serveSrcBlock(state, context, parsed.file)
-      : serveBlock(state, context, parsed.file, parsed.index, parsed.global);
-  }
-  const request = parseBlockRequest(id);
-  if (request !== undefined) {
-    return request.src
-      ? serveSrcBlock(state, context, request.file)
-      : serveBlock(state, context, request.file, request.index, request.global);
-  }
   const { file, query } = splitId(id);
   if ((query === undefined || query.length === 0) && /\.(gql|graphql)$/.test(file)) {
     const record = state.index.byFile(file);
@@ -870,55 +641,6 @@ export async function runLoad(
     }
   }
   return null;
-}
-
-/** The fail-loudly assertion over a build graph (§10.3 step 6, §10.4). */
-export function assertBlocksServed(input: {
-  /** `.vue` files in the build graph that declare a `<gql>` block. */
-  readonly files: readonly string[];
-  /** `.vue` files at least one strategy handled. */
-  readonly handled: ReadonlySet<string>;
-  /** The Vize version to name in the message, when known. */
-  readonly vizeVersion: string | undefined;
-}): void {
-  const missing = input.files.filter((file) => !input.handled.has(file));
-  if (missing.length === 0) {
-    return;
-  }
-  const version = input.vizeVersion === undefined ? 'unknown' : input.vizeVersion;
-  throw new VizeSeamError(
-    `${missing.length} .vue file(s) contain a <gql> block but neither the primary ` +
-      `(SFC rewrite) nor the secondary (.vue.ts?vue&vize) strategy served it: ${missing.join(', ')}.`,
-    {
-      hint:
-        `The block would have been dropped silently. List flamme() before the Vue ` +
-        `compiler plugin (vize@${version}), or set the sfc option to 'vue-compiler'.`,
-    },
-  );
-}
-
-/** The `buildEnd` guard: every `<gql>` file in the graph must have been served. */
-export function runBuildEnd(state: PluginState, moduleIds: Iterable<string>): void {
-  if (state.command !== 'build' || state.gqlBlockFiles.size === 0) {
-    return;
-  }
-  const files = new Set<string>();
-  for (const id of moduleIds) {
-    const { file } = splitId(id);
-    const candidate = file.endsWith('.vue')
-      ? file
-      : file.endsWith('.vue.ts')
-        ? file.slice(0, -'.ts'.length)
-        : undefined;
-    if (candidate !== undefined && state.gqlBlockFiles.has(candidate)) {
-      files.add(candidate);
-    }
-  }
-  assertBlocksServed({
-    files: [...files],
-    handled: state.handled,
-    vizeVersion: state.vizeVersion,
-  });
 }
 
 /** The `hotUpdate` hook: ownership short-circuit, then the debounced pipeline. */

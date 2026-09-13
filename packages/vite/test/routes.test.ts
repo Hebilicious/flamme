@@ -7,7 +7,8 @@
  * - `index.vue`, `[id].vue`, `[[id]].vue` at the root;
  * - a nested directory with its own `+layout.vue` and a nested `[memberId]` page;
  * - a root `+layout.vue` with a colocated `+page.gql` query of its own;
- * - a page per document surface: `graphql()` tag, `<gql>` block, colocated `.gql` import;
+ * - a page per query surface: a colocated `+page.gql` and a `+page.ts` page module whose `Page`
+ *   export binds a colocated `.gql` document;
  * - `Int!` and `ID!` variables, so the coercion table is visible in the generated source;
  * - `plain.vue`, a page with **no** query at all: no loader, and the record must still be emitted.
  */
@@ -92,30 +93,29 @@ const FILES: readonly FixtureFile[] = [
   { path: 'src/pages/index.vue', content: '<template><h1>Home</h1></template>\n' },
   {
     path: 'src/pages/[id].vue',
-    content: [
-      '<template><p>{{ species?.name }}</p></template>',
-      '',
-      '<script setup lang="ts">',
-      "import { graphql } from '$flamme'",
-      'const query = graphql`query Species($id: Int! = 1) { species(id: $id) { id name } }`',
-      '</script>',
-      '',
-    ].join('\n'),
+    content: '<template><p>{{ species?.name }}</p></template>\n',
+  },
+  {
+    path: 'src/pages/[id]/species.gql',
+    content: 'query Species($id: Int! = 1) { species(id: $id) { id name } }\n',
+  },
+  {
+    path: 'src/pages/[id]/+page.ts',
+    content: ["import Species from './species.gql'", 'export const Page = Species', ''].join('\n'),
   },
   {
     path: 'src/pages/[[optional]].vue',
-    content: [
-      '<template><p /></template>',
-      '',
-      '<gql>',
-      'query Optional($optional: Int) {',
-      '  species(id: $optional) {',
-      '    id',
-      '  }',
-      '}',
-      '</gql>',
-      '',
-    ].join('\n'),
+    content: '<template><p /></template>\n',
+  },
+  {
+    path: 'src/pages/[[optional]]/optional.gql',
+    content: 'query Optional($optional: Int) {\n  species(id: $optional) {\n    id\n  }\n}\n',
+  },
+  {
+    path: 'src/pages/[[optional]]/+page.ts',
+    content: ["import Optional from './optional.gql'", 'export const Page = Optional', ''].join(
+      '\n',
+    ),
   },
   {
     path: 'src/pages/plain.vue',
@@ -144,29 +144,37 @@ const FILES: readonly FixtureFile[] = [
   { path: 'src/pages/teams/index.vue', content: '<template><p>teams</p></template>\n' },
   {
     path: 'src/pages/teams/[teamId].vue',
-    content: [
-      '<template><p /></template>',
-      '',
-      '<script setup lang="ts">',
-      "import { graphql } from '$flamme'",
-      'const query = graphql`query Team($teamId: Int!) { species(id: $teamId) { id } }`',
-      '</script>',
-      '',
-    ].join('\n'),
+    content: '<template><p /></template>\n',
+  },
+  {
+    path: 'src/pages/teams/[teamId]/team.gql',
+    content: 'query Team($teamId: Int!) { species(id: $teamId) { id } }\n',
+  },
+  {
+    path: 'src/pages/teams/[teamId]/+page.ts',
+    content: ["import Team from './team.gql'", 'export const Page = Team', ''].join('\n'),
   },
   {
     path: 'src/pages/teams/members/[memberId].vue',
-    content: [
-      '<template><p /></template>',
-      '',
-      '<script setup lang="ts">',
-      "import { graphql } from '$flamme'",
-      'const query = graphql`query Member($memberId: ID!) { speciesById(id: $memberId) { id name } }`',
-      '</script>',
-      '',
-    ].join('\n'),
+    content: '<template><p /></template>\n',
+  },
+  {
+    path: 'src/pages/teams/members/[memberId]/member.gql',
+    content: 'query Member($memberId: ID!) { speciesById(id: $memberId) { id name } }\n',
+  },
+  {
+    path: 'src/pages/teams/members/[memberId]/+page.ts',
+    content: ["import Member from './member.gql'", 'export const Page = Member', ''].join('\n'),
   },
 ];
+
+/** A fixture file list with its config replaced, so no two writes race for one path. */
+function withConfig(files: readonly FixtureFile[], content: string): readonly FixtureFile[] {
+  return [
+    ...files.filter((file) => file.path !== 'flamme.config.ts'),
+    { path: 'flamme.config.ts', content },
+  ];
+}
 
 /** Runs the plugin's route generation over the fixture project. */
 async function generateProject(files: readonly FixtureFile[] = FILES) {
@@ -319,15 +327,15 @@ describe('the generated route table', () => {
       ...FILES,
       {
         path: 'src/pages/needs.vue',
-        content: [
-          '<template><p /></template>',
-          '',
-          '<script setup lang="ts">',
-          "import { graphql } from '$flamme'",
-          'const query = graphql`query Needs($missing: Int!) { species(id: $missing) { id } }`',
-          '</script>',
-          '',
-        ].join('\n'),
+        content: '<template><p /></template>\n',
+      },
+      {
+        path: 'src/pages/needs/needs.gql',
+        content: 'query Needs($missing: Int!) { species(id: $missing) { id } }\n',
+      },
+      {
+        path: 'src/pages/needs/+page.ts',
+        content: ["import Needs from './needs.gql'", 'export const Page = Needs', ''].join('\n'),
       },
     ]);
 
@@ -345,15 +353,17 @@ describe('the generated route table', () => {
       },
       {
         path: 'src/routes/pokemon/[pokemonId].vue',
-        content: [
-          '<template><p /></template>',
-          '',
-          '<script setup lang="ts">',
-          "import { graphql } from '$flamme'",
-          'const query = graphql`query Pokemon($id: Int!) { species(id: $id) { id } }`',
-          '</script>',
-          '',
-        ].join('\n'),
+        content: '<template><p /></template>\n',
+      },
+      {
+        path: 'src/routes/pokemon/[pokemonId]/pokemon.gql',
+        content: 'query Pokemon($id: Int!) { species(id: $id) { id } }\n',
+      },
+      {
+        path: 'src/routes/pokemon/[pokemonId]/+page.ts',
+        content: ["import Pokemon from './pokemon.gql'", 'export const Page = Pokemon', ''].join(
+          '\n',
+        ),
       },
       {
         path: 'flamme.config.ts',
@@ -417,11 +427,10 @@ describe('a project whose resolveConfig supplies the routing defaults', () => {
 
 describe('the CLI codegen path', () => {
   it('writes the route table in the same pass as the artifacts', async () => {
-    const config = await fixture([
-      ...FILES,
-      {
-        path: 'flamme.config.ts',
-        content: [
+    const config = await fixture(
+      withConfig(
+        FILES,
+        [
           "import { defineConfig } from '@flamme/core'",
           "import { flammeRoutesPlugin } from '@flamme/vite'",
           '',
@@ -432,8 +441,8 @@ describe('the CLI codegen path', () => {
           '})',
           '',
         ].join('\n'),
-      },
-    ]);
+      ),
+    );
 
     // the CLI driver: `generate()` runs the plugin's `afterEmit`, which plans from the IR documents
     // the pass just emitted and writes both modules synchronously
@@ -510,12 +519,11 @@ describe('the colocated documents a narrow include would have missed', () => {
 });
 
 describe('the convention with a routing configuration of its own', () => {
-  it('adds the configured document names under the configured pages directory', async () => {
+  it('adds the configured document names and the page modules of the convention', async () => {
     const config = await fixture([
-      ...NARROW_FILES,
-      {
-        path: 'flamme.config.ts',
-        content: [
+      ...withConfig(
+        NARROW_FILES,
+        [
           'export default {',
           "  schema: './schema.graphql',",
           "  include: ['src/**/*.vue'],",
@@ -523,7 +531,7 @@ describe('the convention with a routing configuration of its own', () => {
           '}',
           '',
         ].join('\n'),
-      },
+      ),
       { path: 'app/routes/index.vue', content: '<template><p>home</p></template>\n' },
       { path: 'app/routes/+query.graphql', content: 'query Home {\n  favorites {\n    id\n  }\n}\n' },
     ]);
@@ -532,17 +540,18 @@ describe('the convention with a routing configuration of its own', () => {
       'src/**/*.vue',
       'app/routes/**/+query.graphql',
       'app/routes/**/+shell.graphql',
+      'app/routes/**/+page.ts',
+      'app/routes/**/+layout.ts',
     ]);
     const extraction = await extractProject(config, {});
     expect(extraction.documents.map((document) => document.name)).toContain('Home');
   });
 
   it('claims nothing for a pages directory that escapes the project', async () => {
-    const config = await fixture([
-      ...NARROW_FILES,
-      {
-        path: 'flamme.config.ts',
-        content: [
+    const config = await fixture(
+      withConfig(
+        NARROW_FILES,
+        [
           'export default {',
           "  schema: './schema.graphql',",
           "  include: ['src/**/*.vue'],",
@@ -550,8 +559,8 @@ describe('the convention with a routing configuration of its own', () => {
           '}',
           '',
         ].join('\n'),
-      },
-    ]);
+      ),
+    );
 
     // only the globs the convention can name are added; an escaping directory and a path-shaped
     // document name add nothing

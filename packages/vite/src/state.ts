@@ -13,14 +13,6 @@ import type { HmrRunner } from './hmr.js';
 import { createArtifactIndex, type ArtifactIndex } from './indexes.js';
 import type { FlammePluginOptions } from './options.js';
 
-/** The `<gql>` block names of one `.vue` file, per request index. */
-export interface BlockNames {
-  /** Names keyed by the per-type index our own imports use. */
-  readonly byType: ReadonlyMap<number, string | undefined>;
-  /** Names keyed by the global custom-block index plugin-vue uses. */
-  readonly byGlobal: ReadonlyMap<number, string | undefined>;
-}
-
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
   /** The user's plugin options. */
@@ -43,14 +35,8 @@ export interface PluginState {
   hasVizePlugin: boolean;
   /** The artifact lookup the transform consults. */
   index: ArtifactIndex;
-  /** `<gql>` block names per `.vue` file. */
-  blocks: Map<string, BlockNames>;
   /** Hash per document name, for changed-artifact detection. */
   hashes: Map<string, string>;
-  /** `.vue` files the codegen pass found `<gql>` blocks in. */
-  gqlBlockFiles: Set<string>;
-  /** `.vue` files at least one strategy handled. */
-  handled: Set<string>;
   /** Document names per source file, for the HMR ownership rule. */
   documentFiles: Map<string, Set<string>>;
   /** Files the plugin wrote itself, with timestamps. */
@@ -76,10 +62,7 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     vizeVersion: undefined,
     hasVizePlugin: false,
     index: createArtifactIndex([]),
-    blocks: new Map(),
     hashes: new Map(),
-    gqlBlockFiles: new Set(),
-    handled: new Set(),
     documentFiles: new Map(),
     ownWrites: new Map(),
     warn: undefined,

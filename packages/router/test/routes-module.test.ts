@@ -53,7 +53,7 @@ function plan(): RoutePlan {
     },
     documents: [
       document('src/pages/+layout.gql', 'Favorites', 'query Favorites { species(id: 1) { id } }', 'file'),
-      document('src/pages/index.vue', 'Home', 'query Home { species(id: 1) { id } }', 'gql-block'),
+      document('src/pages/index.vue', 'Home', 'query Home { species(id: 1) { id } }', 'script'),
       document(
         'src/pages/[id].vue',
         'Species',

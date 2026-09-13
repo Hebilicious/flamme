@@ -18,8 +18,8 @@ const MARKER = 'SOURCE_MARKER';
 
 /**
  * `App.vue` with two documents, so the rewrite appends **two** artifact imports
- * (`Inline` from the tag, `Second` from the block): the exact shape that used
- * to shift every later line by one per import.
+ * (`Inline` and `Second`, both from the component's own tags): the exact shape
+ * that used to shift every later line by one per import.
  */
 const APP_LINES = [
   '<template>',
@@ -28,17 +28,11 @@ const APP_LINES = [
   '',
   '<script setup lang="ts">',
   "import { graphql } from '$flamme'",
-  "const inline = graphql`query Inline { species(id: 1) { id } }`",
+  'const inline = graphql`mutation Inline { favorite(id: 1) { id } }`',
+  'const second = graphql`mutation Second { favorite(id: 1) { flavorText } }`',
   `const label = inline.name + '${MARKER}'`,
+  'void second',
   '</script>',
-  '',
-  '<gql>',
-  'query Second {',
-  '  species(id: 1) {',
-  '    flavorText',
-  '  }',
-  '}',
-  '</gql>',
   '',
 ];
 

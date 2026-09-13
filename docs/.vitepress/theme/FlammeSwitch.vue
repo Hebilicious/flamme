@@ -1,31 +1,49 @@
 <script setup lang="ts">
 /**
- * The per-page syntax switch.
+ * The syntax switch control, in the nav bar.
  *
- * The component is headless on purpose. The page control and the variant panels it operates on are
- * raw HTML inside the rendered page, not children Vue created, so a component that re-rendered
- * them would either duplicate the built markup or lose the no-JavaScript fallback that markup
- * provides. What this component does instead is re-apply the stored reading style to the whole
- * page after every mount and every client-side navigation; `client.ts` installs the delegated
- * click and keyboard listeners that change it. The visible result is a `<div>` that is not in the
- * page, plus the `hidden` attribute moved on each panel and `<html data-flamme-style>` set.
+ * The control is a site-wide reading preference, so it is rendered once in the nav bar (and once
+ * more inside the mobile menu, which is the only place the nav bar's own content is not visible).
+ * It is deliberately not a `tablist`: its panels live wherever the examples are on the current
+ * page, not in one container, and the same two buttons are meaningful on every page. A `role="group"`
+ * of toggle buttons with `aria-pressed` is what it actually is.
+ *
+ * The panels themselves are raw HTML the build wrote. This component never renders them: it applies
+ * the stored style to the page after every mount and every client-side navigation, because
+ * VitePress replaces the page content in place and the panels a reader lands on after following a
+ * link are new elements.
  */
 import { onMounted, watch } from 'vue';
 import { useRoute } from 'vitepress';
 
-import { applyStoredStyle } from './switch';
+import { STYLE_TITLES } from '../plugins/switch.mjs';
+import { STYLES, applyStoredStyle, applyStyle, currentStyle, selectStyle } from './switch';
 
 const route = useRoute();
 
 onMounted(applyStoredStyle);
 
 // VitePress replaces the page content in place on a client-side navigation, so the panels a
-// reader lands on after following a link are new elements: re-apply the stored choice. `post`
+// reader lands on after following a link are new elements: re-apply the current choice. `post`
 // flush is what makes that ordering explicit: the watcher runs after the new page has been
 // rendered, so the switch it is looking for is in the document.
-watch(() => route.path, applyStoredStyle, { flush: 'post' });
+watch(() => route.path, () => applyStyle(currentStyle.value), { flush: 'post' });
 </script>
 
 <template>
-  <div class="flamme-switch-host" hidden aria-hidden="true" />
+  <div class="flamme-navswitch" data-flamme-navswitch role="group" aria-label="Example style">
+    <button
+      v-for="entry in STYLES"
+      :key="entry.style"
+      class="flamme-switch-tab"
+      type="button"
+      :data-style="entry.style"
+      :aria-pressed="entry.style === currentStyle"
+      :title="STYLE_TITLES[entry.style] ?? entry.label"
+      :aria-label="STYLE_TITLES[entry.style] ?? entry.label"
+      @click="selectStyle(entry.style)"
+    >
+      {{ entry.label }}
+    </button>
+  </div>
 </template>

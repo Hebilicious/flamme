@@ -1,19 +1,18 @@
 /**
  * `flamme()` — one factory, two plugins (`spec/spec.md` §10.1):
  *
- * 1. `vite:flamme:transform`, `enforce: 'pre'`: rewrites `graphql()` tags,
- *    `.gql` import specifiers and `<gql>` blocks in `.vue`/`.ts`/`.tsx` sources
- *    and splices the rewritten scripts back with a corrected sourcemap.
+ * 1. `vite:flamme:transform`, `enforce: 'pre'`: rewrites `graphql()` tags and
+ *    `.gql` import specifiers in `.vue`/`.ts`/`.tsx` sources and splices the
+ *    rewritten scripts back with a corrected sourcemap.
  * 2. `vite:flamme`: `config` (aliases + generated tsconfig), `buildStart`
  *    (codegen in build), `configureServer` (codegen in dev), `hotUpdate`
- *    (incremental rebuild + invalidation + `ws` push), `resolveId`/`load`
- *    (virtual modules) and `buildEnd` (the fail-loudly seam assertion).
+ *    (incremental rebuild + invalidation + `ws` push) and `resolveId`/`load`
+ *    (virtual modules).
  */
 
 import type { Plugin } from 'vite';
 
 import {
-  runBuildEnd,
   runBuildStart,
   runConfig,
   runConfigResolved,
@@ -66,9 +65,6 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
     },
     async hotUpdate(hotUpdate) {
       return runHotUpdate(state, hotUpdate);
-    },
-    buildEnd() {
-      runBuildEnd(state, this.getModuleIds());
     },
   };
 

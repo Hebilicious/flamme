@@ -8,11 +8,9 @@ import {
   flamme,
   type ArtifactIndex,
   type FlammePluginOptions,
-  type PluginState,
   type VizeSeamError,
 } from '../src/index.js';
 import type { RewriteOptions } from '../src/rewrite.js';
-
 test('flamme takes plugin options and returns the two Vite plugins', () => {
   expectTypeOf(flamme).parameter(0).toEqualTypeOf<FlammePluginOptions | undefined>();
   expectTypeOf(flamme).returns.toEqualTypeOf<Plugin[]>();
@@ -34,6 +32,5 @@ test('the hook bodies take narrow contexts and return mapped results', () => {
     readonly map: RawSourceMapLike | null;
   } | null>();
   expectTypeOf<RewriteOptions['index']>().toEqualTypeOf<ArtifactIndex>();
-  expectTypeOf<PluginState['handled']>().toEqualTypeOf<Set<string>>();
   expectTypeOf<VizeSeamError['code']>().toEqualTypeOf<'FLM2004'>();
 });

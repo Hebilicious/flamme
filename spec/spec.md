@@ -51,7 +51,7 @@ Three commitments, in priority order:
 
 ```
  1  document surfaces            ┌──────────────────────────────────────────────────────────┐
- 2  graphql(``) · <gql> · .gql ─►│ @flamme/core — compiler (framework-agnostic)         │
+ 2  graphql(``) · .gql · +page.ts ─►│ @flamme/core — compiler (framework-agnostic)      │
  3                               │ walk → extract offsets → Babel scan → validate → name →   │
  4                               │ print+hash → emit artifact(.ts)+types+tsconfig+manifest   │
  5                               └───────────────────────────┬──────────────────────────────┘
@@ -93,7 +93,7 @@ backend. Each of these is listed in `docs/limitations.md` (§13.8).
 | `@flamme/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
 | `@flamme/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `MaskedFieldReadError`, `FrozenSnapshotError`) |
 | `@flamme/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
-| `@flamme/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:block`), `VIRTUAL_MODULE_ID` |
+| `@flamme/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
 | `@flamme/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `flamme`) |
 | `@flamme/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
 
@@ -1413,8 +1413,13 @@ export interface RawDocument {
   readonly file: string
   /** Posix path relative to `projectDir`, the form every diagnostic uses. */
   readonly relativePath: string
-  /** Which surface it came from; `'gql-block'` carries the block index. */
-  readonly surface: 'file' | 'tag' | 'script' | 'gql-block'
+  /**
+   * Which surface it came from: `'file'` (a `.gql`/`.graphql` file), `'tag'`
+   * (`graphql()` in a `.ts`/`.tsx` module, the `+page.ts` `Page` export included)
+   * or `'script'` (inside a `.vue` component, where a **fragment** is legal and a
+   * query is FLM1027).
+   */
+  readonly surface: 'file' | 'tag' | 'script'
 }
 
 /** The parsed, validated document plus everything the emitter will turn into an artifact. */
@@ -1524,14 +1529,17 @@ need a plugin because artifacts and types already exist.
 ### 4.2 Discovery
 
 Step 1 of the six-step algorithm: a filesystem walk of `include` minus `exclude`, sorted by posix path so
-the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Three surfaces are recognized:
+the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Four surfaces are recognized:
 
 | Surface | Discovery | Offset basis |
 |---|---|---|
 | `.graphql` / `.gql` file | whole file is one document | `0:0` `[extraction-and-vite.md B.1]` |
 | `graphql()` tag or call in `.ts`/`.tsx` | Babel scan of the whole file | `0`, file text is the script |
-| `graphql()` tag/call inside `<script setup>` / `<script>` | Babel scan of the block | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
-| `<gql>` SFC custom block | SFC custom-block scan | block content starts at the block's own offset; diagnostic positions are mapped through the block start |
+| `graphql()` tag/call inside `<script setup>` / `<script>` | Oxc scan of the block; a **fragment** only, and queries are FLM1027 | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
+| the `Page` export of `+page.ts` / `+layout.ts` | resolution over the scanned module (see §4.3) | the module's own offsets |
+
+An SFC **custom block** is not a document surface: a `<gql>` block is parsed into `descriptor.customBlocks`
+and ignored, with no extraction, no rewriting and no diagnostic.
 
 Files whose extension is in `include` but which contain no document are not an error. Files that contain a
 document but are *not* in `include` are reported only when a `.gql` import resolves to them (FLM1017).
@@ -1558,37 +1566,8 @@ export interface SfcScriptBlock {
   readonly lang: 'js' | 'jsx' | 'ts' | 'tsx'
   readonly attrs: Readonly<Record<string, string | true>>
 }
-export interface SfcCustomBlock {
-  readonly type: string            // 'gql' for us
-  readonly content: string
-  /** Absolute offset of `content[0]` in the .vue file. */
-  readonly offset: number
-  /** Normalized from Vize's `{ name, value }[]` and from `@vue/compiler-sfc`'s record into one shape. */
-  readonly attrs: Readonly<Record<string, string | true>>
-  /**
-   * Position of this block among the file's custom blocks of the same `type`, 0-based, in source
-   * order. It is the `index` in the `?vue&type=gql&index=n` sub-request and in the
-   * `\0flamme:block:<file>&index=n` virtual id, so it must be stable and must count every
-   * `<gql>` block, not only the ones that produced a document.
-   */
-  readonly index: number
-  /**
-   * The document name this block declares. Derived by parsing `content`:
-   * 1. when `attrs.name` is set (`<gql name="SpriteInfo">`), that name wins;
-   * 2. otherwise the block must contain **exactly one** definition (an operation or a fragment) and
-   *    `name` is that definition's name;
-   * 3. zero definitions, more than one definition, or one definition plus a second unnamed block
-   *    *without* a `name` attribute is **FLM1011** ("a `<gql>` block must contain exactly one
-   *    operation or fragment, or declare `name`"), because a block with two definitions would have
-   *    to guess which name the import binds.
-   * The field is `undefined` only for a block that failed to parse, in which case the pipeline has
-   * already reported FLM1011 and the block is skipped.
-   */
-  readonly name: string | undefined
-}
 export interface SfcAnalysis {
   readonly scripts: readonly SfcScriptBlock[]
-  readonly customBlocks: readonly SfcCustomBlock[]
 }
 export type SfcAnalyzerName = 'vize' | 'vue-compiler-sfc'
 export interface SfcAnalyzer {
@@ -1598,10 +1577,10 @@ export interface SfcAnalyzer {
 }
 ```
 
-`analyze(source, filename)` takes **two** arguments, always: the SFC text and the absolute file path. The
-`<gql>`-block shape above is what both analyzers produce (`createVizeAnalyzer` fills `attrs` from Vize's
-`{ name, value }[]`, `createVueAnalyzer` from `@vue/compiler-sfc`'s record), and `name`/`index` are
-computed by the shared SFC layer, not by the analyzer backend, so the two implementations cannot drift.
+`analyze(source, filename)` takes **two** arguments, always: the SFC text and the absolute file path. Both
+analyzers produce the same thing, the file's script blocks with `innerLoc`-style offsets
+(`createVizeAnalyzer` recovers them from the source text, `createVueAnalyzer` reads them from
+`@vue/compiler-sfc`), so the two implementations cannot drift. Custom blocks are not analyzed at all.
 
 Two traps, both mandatory to handle:
 
@@ -1617,15 +1596,34 @@ Two traps, both mandatory to handle:
   `compileScript`; `parse()` also does not populate `scriptAst`/`scriptSetupAst` (only `compileScript`
   does), so we Babel-parse the block ourselves `[extraction-and-vite.md A.1]`.
 
-Additional block rules:
+Additional rules:
 
 * `<script setup>` wins over `<script>` when both exist; documents may appear in either. A document in
   `<script setup>` and one in `<script>` of the same file are separate documents in the same file.
-* `<script src="...">` / `<gql src="...">`: the block's content is empty and the real text lives elsewhere.
-  We follow `src` through the analyzer when it resolves inside `projectDir`, otherwise fail with FLM1011
+  A `<script setup>`/`<script>` block with no content is not analyzed.
+* `<script src="...">`: the block's content is empty and the real text lives elsewhere. We follow `src`
+  through the analyzer when it resolves inside `projectDir`, otherwise fail with FLM1011
   (`[extraction-and-vite.md F risk 6]`).
 * `<script setup generic="...">` needs no special handling (we do not use Svelte's blanking trick; Vue's
   `innerLoc` gives the bounds directly `[extraction-and-vite.md B.3]`).
+* **A component declares fragments, not queries.** A `graphql()` tag whose definition is an **operation of
+  kind `query`** inside a `.vue` file is **FLM1027** (error): a page's query belongs to `+page.gql` or to
+  the `Page` export of `+page.ts`. Fragments stay colocated with the component that reads them, and
+  mutations/subscriptions declared inline stay legal.
+
+**The `Page` export of `+page.ts` / `+layout.ts`.** A page's query may be declared programmatically in the
+module beside the page:
+
+1. The module exports a binding named `Page` (`export const Page = …`, `export { Page }` or
+   `export { X as Page }`); no such export is **FLM1028**.
+2. `Page` resolves through local aliases to a `graphql()` tag declared in the module, or to an import.
+   Anything else is **FLM1029**.
+3. An import is followed to the document it names: a `.gql`/`.graphql` target is that file's document, and a
+   code module is matched by the imported name (the generated `<Name>Document` spelling included) or, when
+   it declares exactly one document, by that document. An unresolved or ambiguous import is **FLM1029**.
+4. A directory that declares both `+page.gql` and `+page.ts` (or both `+layout.gql` and `+layout.ts`) is
+   **FLM1030** (error): the document file is that page's loader. The convention adds
+   `pagesDir/**/+page.ts` and `pagesDir/**/+layout.ts` to `include`, like the document files.
 
 **Step 3 — scan.** Babel-parse the block with the block's own `lang` and walk the AST for
 `TaggedTemplateExpression` whose tag is the `graphql` identifier and `graphql(...)` calls
@@ -1636,8 +1634,8 @@ Additional block rules:
   produced and no diagnostic fires, so it is removed from the supported surfaces rather than left as a
   silent gap. A `GraphQL<...>` reference that resolves to our `$flamme` import is now a diagnostic
   (see §4.5), because a document that produces no artifact must fail loudly (D8's argument applied to
-  documents). `.graphql`/`.gql` files, `graphql()` templates and `<gql>` blocks are the supported
-  surfaces; see §14.3.
+  documents). `.graphql`/`.gql` files, `graphql()` tags, the `Page` export of `+page.ts` and a
+  colocated fragment in a component are the supported surfaces; see §14.3.
 
 * **Binding resolution is required.** Houdini matches the identifier *text* `graphql` in both its regex and
   its Babel walker, so any local variable named `graphql` is picked up; its own corpus asserts that matching
@@ -1663,7 +1661,7 @@ Additional block rules:
    `ImportDeclaration` specifiers, reuse a compatible local name, alias on collision, and `unshift` a new
    declaration when needed `[extraction-and-vite.md B.5]`.
 3. In a `.vue`, rewrite **every** script block that produced a document, in one pass. A file may hold
-   documents in `<script setup>` **and** in `<script>` (§4.3 block rules), so the splices are applied in
+   documents in `<script setup>` **and** in `<script>` (§4.3 rules), so the splices are applied in
    **descending offset order** and each rewrite is a replacement of exactly that block's content range:
    `source.slice(0, offset) + rewritten + source.slice(offset + content.length)`, iterated from the
    highest `offset` to the lowest so earlier offsets stay valid. With MagicString this is one
@@ -1677,15 +1675,7 @@ Additional block rules:
    template errors and stack traces `[extraction-and-vite.md B.4, F risk 5]`. A test maps a generated
    position back to a known line inside `<script setup>` of a fixture that has template content before the
    script, and a second test does the same for the `<script>` block in a two-block file.
-5. For **each** `<gql>` block in the file (`for (const block of analysis.customBlocks.filter(b => b.type === 'gql'))`,
-   never just the first: §4.3's block rules and the glossary both allow several documents per `.vue`),
-   ensure a module-level import of the artifact under `block.name`: reuse an existing import from
-   `$flamme` when the file has one, otherwise append
-   `import <Name> from '$flamme/artifacts/<Name>'`. `block.name` is the document name the analyzer
-   derived by parsing the block content (§4.3 analyzer contract); when the project never imports that name
-   anywhere, emit the warning diagnostic FLM1018 (§4.5) so the DX gap is visible rather than silent; typed
-   access from a component always comes from the explicit import (§9.3, §10.3).
-6. `this.addWatchFile(<abs artifact path>)` for each document so the artifact is a watched dependency of
+5. `this.addWatchFile(<abs artifact path>)` for each document so the artifact is a watched dependency of
    the module that referenced it `[extraction-and-vite.md B.5, C.4]`.
 
 **Step 6 — incremental rebuild and HMR.** §4.8.
@@ -1751,7 +1741,13 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1015 | `@key` on a field that is not a selectable scalar, or on a non-composite field | `@key is only allowed on scalar fields of composite types; "moves" is a connection.` |
 | FLM1016 | spread of an unknown list pseudo-fragment | `Unknown list fragment "Favorites_toggle"; no @list(name: "Favorites") exists.` |
 | FLM1017 | an import of a `.gql`/`.graphql` file that resolves outside `include`, or to a file with no document | `src/other/Query.gql is imported by src/routes/Info.ts but is not matched by include; add it to flamme.config.ts.` |
-| FLM1018 (**warning**, not an error) | a `<gql>` block's document name is never imported from `$flamme` anywhere in the project | `src/components/Sprite.vue declares <gql> "SpriteInfo" but never imports it from '$flamme'; the block compiles, but the component has no typed handle for it.` |
+| FLM1027 | a **query** declared inline in a component (a removed surface, §4.3) | `src/components/Panel.vue:4:18 "src/components/Panel.vue" declares the query "Panel" (operation "Panel") in a component; move it to a colocated "+page.gql" document or a "+page.ts" Page export.` |
+| FLM1028 | a `+page.ts`/`+layout.ts` with no `Page` export | `src/pages/+page.ts:1:1 "src/pages/+page.ts" has no "Page" export; export the page's query as \`export const Page = graphql\`…\`\`, import it from a shared module, or delete the file.` |
+| FLM1029 | a `Page` export that does not resolve to a document | `src/pages/+page.ts:1:1 "src/pages/+page.ts" exports "Page" but it does not resolve to a document: "…" declares no document.` |
+| FLM1030 | a directory declares both a colocated document and a page module (`+page.gql` and `+page.ts`, or `+layout.gql` and `+layout.ts`) | `src/pages/+page.ts:1:1 this directory declares both "+page.gql" and "+page.ts"; "+page.gql" is the page's loader. Delete one of them.` |
+
+`FLM1018` (the `<gql>`-block typed-access warning) is **retired** with the block surface it belonged to;
+the code is not reused, and no other diagnostic was renumbered.
 
 Validation is total: after it, every reachable fragment has a definition, every selection that needs a key
 field has one, every list name has one element type, and every document has exactly one paginated field at
@@ -4178,7 +4174,7 @@ Rules:
 | `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$flamme` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
 | `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | the per-basename `declare module '*/Info.gql'` in `.flamme/ambient.d.ts`; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
 | `import { Info } from '$flamme'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
-| `<gql>` SFC block | the transform appends an artifact import under the document's name and serves the block request from its own `load`; the Musea pattern (our own virtual module, zero Vize internals) is primary and the `.vue.ts?vue&vize` append is the fallback (§10.3) | **not typed by the block itself**: the component must also import the document name from `$flamme` for typed access, and the transform reuses that import instead of appending a duplicate (§10.3). `vue-tsc` and `vize check` both ignore the block content. When the name is never imported in the project the compiler emits the warning FLM1018 (§4.5) so the gap is visible; the limitation is restated in §14 row 31 and §14.3 |
+| `+page.ts` `export const Page = graphql(\`query Info…\`)` | the artefact is a normal module document; the route generator resolves `Page` to it and the route loads it (§4.3) | the same `DocumentMap` keyed lookup as an inline tag; the tag's source string is the key |
 
 A `graphql()` string that is not in `DocumentMap` resolves to the `never` overload, so passing it to a hook
 is a compile error; there is no `any` escape.
@@ -4230,7 +4226,7 @@ codegen/HMR plugin `[extraction-and-vite.md B.0, C.1]`:
 
 | # | Name | Order | Responsibility |
 |---|---|---|---|
-| 1 | `vite:flamme:transform` | `enforce: 'pre'` | rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; `this.addWatchFile` each artifact; append `<gql>` block imports to Vize's compiled module; serve `?vue&type=gql` requests |
+| 1 | `vite:flamme:transform` | `enforce: 'pre'` | rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; rewrite Vize's compiled module when it owns the SFC id; `this.addWatchFile` each artifact |
 | 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId`/`load` (virtual modules) |
 
 `enforce: 'pre'` beats `@vitejs/plugin-vue` only because plugin-vue sets no `enforce` at all; within the
@@ -4248,11 +4244,11 @@ ignore the rest of their plugin array order.
 | `configureServer(server)` | run the full pipeline once (dev), then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
 | `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `FLAMME_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |
 | `transform(code, id)` | the six-step algorithm's step 5; returns `{ code, map }` or `null` when the file has no document |
-| `resolveId(id)` | `?vue&type=gql&index=n` → `\0flamme:block:<abs>.vue&index=n`; other ids → `null` |
-| `load(id)` | for `\0flamme:block:<file>&index=n`, return `export { default } from '$flamme/artifacts/<Name>'` where `<Name>` is that block's derived document name (§10.3); for the virtual manifest id (`virtual:flamme/manifest`), return the inlined `manifest.json` (dev only; never needed on disk) |
+| `resolveId(id)` | the router shim (`$flamme/auto-routes`) and the dev manifest id; other ids → `null` |
+| `load(id)` | the router shim's module (read from `<runtimeDir>/auto-routes.ts`), a `.gql` file's artifact re-export, and `virtual:flamme/manifest` (the inlined `manifest.json`, dev only) |
 | `hotUpdate(options)` | §4.8, in full: ownership test, `[]` for generated paths, debounce + lock, delete handling, transitive regeneration, module invalidation, `ws` update plus the `flamme:artifact-update` custom event, own-write guard |
 | `handleHotUpdate` | not implemented; `hotUpdate` supersedes it and is the only hook that sees `create`/`delete` `[extraction-and-vite.md B.7]` |
-| `buildEnd` | nothing; artifacts are already on disk before the bundle is written, which is why `buildStart` (not `buildEnd`) runs codegen |
+| `buildEnd` | not implemented; artifacts are already on disk before the bundle is written, which is why `buildStart` (not `buildEnd`) runs codegen |
 
 `this.emitFile` is never used for artifacts: it is a warned no-op in the dev server, and `tsc` cannot see
 virtual modules, so artifacts must be real files on disk `[extraction-and-vite.md C.3, F risk 8]`.
@@ -4260,99 +4256,36 @@ virtual modules, so artifacts must be real files on disk `[extraction-and-vite.m
 ### 10.3 The Vize composition protocol
 
 Verified in the Vize research with a working probe, in dev and in build `[vize.md E.2b, F.1]`. Vize offers
-**no compiler seam**: it parses custom blocks, hands them back in `customBlocks`, and discards them — a
-`<gql>` block produces no `?vue&type=gql` request and the string is absent from the bundle, with no warning
-`[vize.md E.1, F.1, G.4]`. The integration is therefore one-directional: **we consume Vize, Vize consumes
-nothing from us** `[vize.md F.4]`.
+**no compiler seam**: it parses custom blocks and discards them, which is exactly why a custom block is not
+a document surface (§4.2). The integration is one-directional: **we consume Vize, Vize consumes nothing
+from us** `[vize.md F.4]`.
 
-There are two strategies, and the order is binding (D8).
+There is one strategy, and it involves no Vize internals.
 
-**Primary: the Musea pattern — we own the block end to end.** Our plugin parses the SFC itself
-(`createVizeAnalyzer` for offsets, the shared SFC layer for `name`/`index`), compiles each `<gql>` block into
-an artifact, and serves its own module from our own `resolveId`/`load`/`transform`. Zero Vize internals are
-involved: nothing depends on Vize's module ids, its resolver behaviour or its version. This is the pattern
-Vize's own first-party `@vizejs/vite-plugin-musea` uses for `<art>` blocks and it is the variant least
-likely to break `[vize.md F.1.5, G.3]`.
-
-**Secondary: the `.vue.ts?vue&vize` append.** Kept only because it preserves `@vitejs/plugin-vue`
-`<gql>` ergonomics for a consumer who has both plugins installed: append artifact imports onto Vize's
-compiled module `<abs>.vue.ts?vue&vize` and serve those requests ourselves. Verified working in dev and in
-build, but it rests on an undocumented id convention `[vize.md D, E.2b]`. It is a fallback, never the
-default.
+**We consume Vize, and Vize consumes nothing from us.** Since the `<gql>` block surface was removed (§4.3),
+Vize has nothing of ours to carry: a `.vue` file's documents are its `<script setup>` fragments, which the
+transform rewrites in place on the SFC (primary path), and Vize's compiled module
+`<abs>.vue.ts?vue&vize` (secondary path), which still carries those script surfaces and is rewritten with
+the same artifact index. Both paths rewrite `graphql()` tags and `.gql` import specifiers only; nothing
+depends on Vize's custom-block parsing, its `?vue&type=…` sub-requests, or its version.
 
 Protocol, step by step:
 
-1. **Analysis.** When `@vizejs/native` is installed, `createVizeAnalyzer()` calls
-   `extractSfcCustomBlocks(source, filename)` for `<gql>` blocks and `parseSfc(source, filename)` for script
-   offsets. The NAPI result is `[{ blockType, content, src?, attrs, index }]`; the shared layer turns each
-   entry into the `SfcCustomBlock` of §4.3, adding `name` (parsed from the block content, §4.3) alongside
-   Vize's own `index` `[vize.md C.2, F.1.2]`. Do not use the NAPI `parseSfc` for custom blocks: it returns
-   `{type, content}` with no `src` and no `attrs` and is typed `any` `[vize.md C.2]`. Do not rely on the
-   `include_custom_blocks` flag: the published binary returns blocks whether the option is set, unset or
-   `false` `[vize.md C.2]`.
-2. **Compile and serve (primary).** For each `<gql>` block, `resolveId` claims
-   `<abs>.vue?vue&type=gql&index=n` (testing the **query parameters**, not the whole string: plugin-vue
-   appends `&lang.gql` `[research/verification-findings.md §3]`) and returns
-   `\0flamme:block:<abs>.vue&index=n`; `load` returns
-   `export { default } from '$flamme/artifacts/<Name>'` for that block's document. The artifact is
-   already on disk from the codegen pass, so the virtual module is a one-line re-export and needs no Vize
-   cooperation at all. Iterate **every** `<gql>` block, not just the first `[vize.md E.2b]`:
-
-   ```ts
-   // transform(code, id) — primary path
-   const analysis = analyze(id, filename)                       // analyze(source, filename)
-   for (const block of analysis.customBlocks) {
-     if (block.type !== 'gql' || block.name === undefined) continue
-     if (alreadyImports(code, block.name)) continue             // reuse the user's import (typed path)
-     code += `import ${block.name} from ${JSON.stringify(
-       `${filename}?vue&type=gql&index=${block.index}`,
-     )};\n`
-   }
-   ```
-3. **Typed access and the FLM1018 warning.** A `<gql>` block compiles and runs, but the component gains a typed
-   handle only through an explicit `import { <Name> } from '$flamme'`; the transform reuses such an
-   import instead of appending a duplicate, and the compiler emits the warning FLM1018 (§4.5) when no file in
-   the project imports the name. A warning, not an error: the document is valid and the runtime is correct;
-   only the authoring convenience is missing, and a hard error would make `<gql>` unusable for
-   template-only documents.
-4. **Composition (secondary).** Our plugins are listed after `vize()` in the same `plugins` array, which is
-   enough for Vite's ordering `[vize.md E.2a]`. Our transform appends the artifact imports onto the module
-   whose id ends with `.vue.ts?vue&vize` — Vize's plugin-visible virtual id for a compiled SFC
-   `[vize.md D, E.2b]`:
-
-   ```ts
-   // transform(code, id) — secondary path, feature-detected by suffix, never by version
-   if (id.endsWith('.vue.ts?vue&vize')) {
-     const file = id.slice(0, -'?vue&vize'.length).replace(/\.vue\.ts$/, '.vue')
-     const analysis = analyze(source, file)
-     let out = code
-     for (const block of analysis.customBlocks) {
-       if (block.type !== 'gql' || block.name === undefined) continue
-       if (alreadyImports(out, block.name)) continue
-       out += `import ${block.name} from ${JSON.stringify(
-         `${file}?vue&type=gql&index=${block.index}`,
-       )};\n`
-     }
-     return out === code ? null : { code: out, map: null }
-   }
-   ```
-5. **Serving the block (secondary).** The same `resolveId`/`load` pair as step 2 answers the appended
-   request. Vize's resolver returns `null` for any non-style `?vue&` query, so the request falls through to
-   us; in build mode the fallthrough is guaranteed because Vize's early `normalizedFsId` return only fires
-   for `/@fs` ids `[vize.md E.2b]`.
-6. **Feature-detect, then fail loudly.** The `?vue&vize` id shape is undocumented and carries no stability
-   promise, so the secondary path is matched by suffix and never by version `[vize.md F.1.5, G.3]`. If a
-   `.vue` file that contains a `<gql>` block is loaded as a module, our transform ran on it, and **neither**
-   path served the block, we throw `VizeSeamError` (FLM2004) at build time naming the file and the Vize
-   version, instead of letting the block vanish `[vize.md G.4]`. The primary path cannot fail this way
-   (nothing in it depends on Vize), so the guard's practical job is to catch the case where Vize later adds
-   first-party custom-block support and the secondary id shape changes.
-7. **Watch path.** Vize hashes script/template/style for HMR and has no notion of custom-block content, so an
-   edit confined to a `<gql>` block may not invalidate the module `[vize.md F.1.7, G.14]`. Our watcher
-   registers every `.vue` file we extracted from (`addWatchFile`) and re-runs codegen on any change, which
-   makes `<gql>` edits reliable regardless of Vize's heuristics.
-8. **Lint friction.** Under Vize's `opinionated` preset, `vue/warn-custom-block` fires on `<gql>`; the
-   documented guidance is `linter.rules: { 'vue/warn-custom-block': 'off' }` (D8, `[vize.md G.13]`).
+1. **Analysis.** Both backends produce the file's script blocks with `innerLoc`-style offsets
+   (§4.3 analyzer contract). `createVizeAnalyzer()` recovers the offsets from the source text, because
+   Vize's `parseSfc` does not carry them; `createVueAnalyzer()` reads `descriptor.scriptSetup.loc`.
+2. **Primary: the SFC rewrite.** `transform` runs `enforce: 'pre'`, before `@vitejs/plugin-vue` sees the
+   `.vue`, and rewrites every document surface of every script block in one MagicString pass (§4.3 step 5).
+   A `graphql()` tag bound to no compiled artifact is reported by the seam guard below.
+3. **Secondary: the `.vue.ts?vue&vize` rewrite.** When `vize()` is listed first and resolves every `.vue`
+   request to its own compiled module, `transform` recognises that id shape by suffix (never by version),
+   rewrites the surviving `graphql()` tags and `.gql` specifiers, and returns `null` when nothing changed
+   `[vize.md D, E.2b]`.
+4. **Fail loudly.** If a rewritten module still carries a `graphql()` document with no compiled artifact,
+   `VizeSeamError` (FLM2004) names the file and the document at build time instead of shipping the tag
+   source, whose runtime throws `graphql() must be compiled away` into an empty `#app` (D8, §10.4).
+5. **Watch path.** Our watcher registers every file we extracted from and re-runs codegen on any change, so
+   a document edit invalidates the modules that read it regardless of the bundler's own heuristics.
 
 `@vizejs/composable` is **not** adopted: it is untiered and undocumented, and Vize's roadmap claims the
 async-data lane this library occupies `[vize.md F.2, G.12]`.
@@ -4365,9 +4298,9 @@ absent, `createVueAnalyzer()` uses `parse()` from `@vue/compiler-sfc` and the sa
 
 | Concern | Vize | `@vue/compiler-sfc` |
 |---|---|---|
-| Script offsets | `parseSfc` → block offsets | `descriptor.scriptSetup.loc.start.offset` (inner loc, absolute) `[extraction-and-vite.md A.1]` |
-| Custom blocks | `extractSfcCustomBlocks` | `descriptor.customBlocks` (same `type`/`content`/`attrs`) |
-| `<gql>` block modules | **primary**: we serve `?vue&type=gql&index=n` ourselves from our own artifact re-export and never touch Vize's module graph (the Musea pattern, §10.3); **secondary**: append an artifact import named after the document to the module whose id ends `.vue.ts?vue&vize` | plugin-vue already emits `import block0 from '<file>.vue?vue&type=gql&index=0'` (its sub-request carries an extra `&lang.gql` suffix, so the matcher must test the query parameters, not the whole string) and calls the binding only when it is a function; we claim that request in `resolveId`/`load` and return the artifact re-export, so the block is compiled either way but only the Vize path yields a usable document-named binding `[vize.md E.2b; research/verification-findings.md §3]` |
+| Script offsets | recovered from the source text (Vize's `parseSfc` carries none) | `descriptor.scriptSetup.loc.start.offset` (inner loc, absolute) `[extraction-and-vite.md A.1]` |
+| Custom blocks | not analyzed: a custom block is not a document surface | not analyzed, for the same reason |
+| Module ids | the `.vue.ts?vue&vize` compiled-module shape is feature-detected by suffix (§10.3 step 3) | never seen; the SFC itself is rewritten |
 | `pad` | n/a | never pass `pad`; it prepends padding without adjusting `loc` `[extraction-and-vite.md A.2]` |
 | `genDefaultAs` | n/a | not reachable through plugin-vue options, which is why we rewrite source text before plugin-vue runs `[extraction-and-vite.md A.3]` |
 
@@ -4629,7 +4562,7 @@ const { data } = useQuery(Info, () => ({ id: props.id }))
 
 | Class | Codes | Where it surfaces | What the user sees |
 |---|---|---|---|
-| **Compile-time** | FLM1001–FLM1018 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
+| **Compile-time** | FLM1001–FLM1030 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
 | **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
 | **Transport** | FLM3001 `NetworkError` (fetch rejected), FLM3002 `HttpError` (non-2xx, carries `status` and `body`), FLM3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), FLM3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
@@ -4886,9 +4819,8 @@ regresses again.
 
 Docs live in `docs/`: `getting-started.md`, `fragments-and-colocation.md`, `cache-and-directives.md`,
 `ssr-and-loaders.md`, `api.md`, and `limitations.md` — the last one states the v1 limitations of §14.3
-verbatim (fragment-level pagination rejected with FLM1008, the reserved directive list, `<gql>` blocks needing
-an explicit import for typed access, no `@defer`/`@stream`, no persisted-query manifest, no editor
-language-service plugin) so a reader never has to infer them from an error message. Every code block that is claimed to run is extracted from a file under
+verbatim (fragment-level pagination rejected with FLM1008, the reserved directive list, no
+`@defer`/`@stream`, no persisted-query manifest, no editor language-service plugin) so a reader never has to infer them from an error message. Every code block that is claimed to run is extracted from a file under
 `apps/pokedex/src` or `apps/pokedex/test` and is compiled by `moon run pokedex:typecheck` and exercised by the
 tests in §13.3; a code block that cannot be traced to a test file is not allowed in `docs/`. This is the
 mechanical half of REQ-5.3 ("runnable examples that are executed by tests").
@@ -4941,7 +4873,7 @@ where Houdini's runtime and type generator disagree.
 | 28 | React-shaped SSR streaming hydration | `createFlamme` per request + `serialize()`/`hydrate()` + a synchronous hydrate before mount | Houdini prescribes no SSR contract for a non-React host `[houdini-architecture.md OPEN QUESTIONS #7]`; D6 fixes ours |
 | 29 | `graphql()` typed by one injected overload per document | a keyed `DocumentMap` lookup | Overload tables do not scale and their own generator warns about signature length `[extraction-and-vite.md F risk 11]` |
 | 30 | A list fragment's entry type is inferred from the list field | same, and `X_toggle`/`X_insert`/`X_remove` are validated against registered lists (FLM1016) | Silent no-op list mutations are the failure mode the PoC's behaviour 5 would mask |
-| 31 | `<gql>`-block documents are typed through Vize's own tooling | the block compiles and runs, typed access requires an explicit import of the document name from `$flamme` (the transform reuses it), and a project that never imports the name gets the **warning** FLM1018 | `vue-tsc` and `vize check` both ignore custom-block content, and we refuse to fake a file-scoped ambient declaration; a warning keeps the gap visible without making `<gql>` unusable for template-only documents |
+| 31 | ~~`<gql>`-block documents are typed through Vize's own tooling~~ **the surface was removed**: an SFC custom block is not a document surface at all (§4.2), a `graphql()` query in a component is FLM1027, and a page's query comes from `+page.gql` or the `Page` export of `+page.ts` | custom-block content is invisible to `vue-tsc` and `vize check`, so a block could never carry a typed handle of its own; a page query declared on a real surface is typed like every other document (§9.3) |
 | 32 | D9 sketches `queryLoader(artifact, vars)` | `queryLoader({ client, artifact, variables, policy })` | A loader runs during navigation, outside any component, so it has no injection context; the client must be passed explicitly, and an options object keeps room for `enabled`/`policy` without a fourth positional argument. **Needs a `decisions.md` D9 amendment** (the required wording is in `research/spec-revision-report.md`); D9 is binding and this row is not an amendment by itself |
 | 33 | `houdini-architecture.md` states the paginated-fragment refetch path keys on a `*$PaginationQuery` fragment name | the suffix is `_Pagination_Query` (`FragmentPaginationQueryName = name + suffix`) | The two research reports contradict each other; the verification pass resolved it in favour of `fragments-first-class.md` and made it binding in D2. Reserving the name now (FLM1008) means enabling fragment pagination later changes no generated path |
 | 34 | The example sets `types: { SpeciesMove: { keys: ['name'] } }` and the pokedex report calls it required for correct move paging | reproduced verbatim in `flamme.config.ts`, documented as a **verified no-op**, and load-bearing nowhere | `SpeciesMove` has no `name` field and no document selects one (`verification-findings.md` §2). Keeping the entry preserves example fidelity; the non-`id`/composite key mechanism it exercises is implemented and unit-tested independently, and pagination correctness rests on the cache-key and page-cache design of §6.8, not on this entry |
@@ -4959,7 +4891,6 @@ error message.
 |---|---|---|
 | **Fragment-level pagination** | `@paginate` inside a `fragment` definition is rejected at compile time with **FLM1008** and the message names the companion document it would generate (`<FragmentName>_Pagination_Query`, §7.3). Query-level pagination is fully supported, which is what the PoC uses | A paginated fragment needs a generated companion query artifact, a per-array-slot subscription, and a page store composable. The naming decision is fixed now so enabling it later changes no generated path or type name |
 | Editor language-service plugin | not shipped; `vue-tsc` and `vize check` are the type authorities | `vue-tsc` ignores `compilerOptions.plugins`, so an editor-only mechanism is invisible to CI (D7, `[extraction-and-vite.md D.2]`) |
-| `<gql>` blocks and typed access | compiled and running; typed access needs an explicit import of the document name, otherwise **FLM1018** (warning) | `vue-tsc`/Canon generate virtual documents only for template/script/style, and a file-scoped ambient declaration cannot be faked (§9.3, §14 row 31) |
 | `@defer` / `@stream` | not supported; a document using them is FLM1007 (unknown directive) | Incremental delivery changes the result type (`Incremental<T>`) and the SSR payload contract; the mask reference would have to be allowed to exist while its fields are still absent `[fragments-first-class.md F risk 9]` |
 | Persisted-query manifest | not emitted; `hash` is on every artifact and in `manifest.json` | Needs a server-side contract the PoC does not have; the enabling identifier is already in place (§4.6) |
 | Reserved directives | the set in §7.11 is rejected with **FLM1008** | Each one changes what data is fetched or written; silently ignoring it would under-fetch |

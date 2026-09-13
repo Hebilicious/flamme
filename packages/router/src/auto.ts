@@ -128,7 +128,7 @@ function pageLoader(): RouteQueryLoader<unknown> {
     }
     throw new Error(
       `The route "${record.path}" is a page but carries no loader (FLM4010). A page ` +
-        'declares a query with a colocated document, a graphql() tag or a <gql> block; a page ' +
+        'declares its query with a colocated document (or a +page.ts "Page" export); a page ' +
         'with no query renders without usePageQuery().',
     );
   }

@@ -133,9 +133,9 @@ renders. `usePageQuery()`, `useQuery()` and `useFragment()` seed their handles s
 `client.readQuery` at setup, which is what makes the server's HTML contain data instead of a
 spinner.
 
-The Pokedex page shows the shape without any SSR-specific code: its document is the `<gql>` block in
-`src/pages/[[id]].vue`, the generator turned it into the route's loader, and the component only reads
-the handle.
+The Pokedex page shows the shape without any SSR-specific code: its document is
+`src/pages/[[id]]/+page.gql`, the generator turned it into the route's loader, and the component only
+reads the handle.
 
 ```vue:apps/pokedex/src/pages/[[id]].vue (the part the loader feeds)
 <script setup lang="ts">

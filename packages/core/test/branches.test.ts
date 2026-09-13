@@ -6,7 +6,7 @@ import { emitArtifact, emitManifest } from '../src/emit.js';
 import { extractProject, scanCode, unescapeTemplate, walkAst } from '../src/extract.js';
 import { buildIr, type IrDocument } from '../src/ir.js';
 import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { analyzeVueSfc, deriveBlockName } from '../src/sfc.js';
+import { analyzeVueSfc } from '../src/sfc.js';
 import { prepareProject, validateProject } from '../src/validate.js';
 import { createFixtureProject } from './fixtures.js';
 
@@ -76,9 +76,9 @@ const codes = (diagnostics: readonly Diagnostic[]): readonly string[] =>
   diagnostics.map((entry) => entry.code).toSorted();
 
 describe('extraction branches', () => {
-  it('reads <script src> and <gql src> targets inside the project', async () => {
+  it('reads a <script src> target inside the project', async () => {
     const result = await compile({
-      'src/Block.vue': `<script setup lang="ts" src="./Block.ts"></script>\n<gql src="./query.graphql" />\n<template><div /></template>\n`,
+      'src/Block.vue': `<script setup lang="ts" src="./Block.ts"></script>\n<template><div /></template>\n`,
       'src/Block.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query FromSrc { favorites { id } }`\n",
       'src/query.graphql': 'fragment FromGqlSrc on Species { name }',
     });
@@ -110,33 +110,27 @@ export const doc = graphql\`query FromRequire { favorites { id } }\`
     expect(scanned.diagnostics[0]?.message).toContain('not a supported document surface');
   });
 
-  it('counts several <gql> blocks and rejects malformed ones', async () => {
+  it('reads several colocated fragments from one component and rejects a malformed one', async () => {
     const result = await compile({
       'src/Many.vue': `<script setup lang="ts">
-import { One, Two } from '$flamme'
+import { graphql } from '$flamme'
+
+const one = graphql\`fragment One on Species { name }\`
+const two = graphql\`fragment Two on Species { id }\`
+const three = graphql\`fragment Three on Species { id }
+fragment Four on Species { id }\`
 </script>
-
-<gql name="One">
-fragment One on Species { name }
-</gql>
-
-<gql>
-fragment Two on Species { id }
-</gql>
-
-<gql>
-fragment Three on Species { id }
-fragment Four on Species { id }
-</gql>
 
 <template><div /></template>
 `,
     });
     const one = result.artifacts.find((artifact) => artifact.name === 'One');
     const two = result.artifacts.find((artifact) => artifact.name === 'Two');
-    expect(one?.document.blockIndex).toBe(0);
-    expect(two?.document.blockIndex).toBe(1);
+    expect(one?.document.surface).toBe('script');
+    expect(two?.document.surface).toBe('script');
+    // Two definitions in one tag is FLM1011, and `Three`/`Four` produce no artifact.
     expect(codes(result.diagnostics)).toContain('FLM1011');
+    expect(result.artifacts.some((artifact) => artifact.name === 'Three')).toBe(false);
   });
 
   it('reports non-static and malformed script surfaces', async () => {
@@ -175,7 +169,7 @@ export const c = graphql(variable)
   it('turns an unparsable script block and an invalid SFC into diagnostics', async () => {
     const result = await compile({
       'src/Broken.ts': 'import { graphql } from "$flamme"\nexport const x = graphql`query X {`\n',
-      'src/Invalid.vue': '<gql>\n',
+      'src/Invalid.vue': '<script setup>\n',
     });
     expect(codes(result.diagnostics).filter((code) => code === 'FLM1011').length).toBeGreaterThan(0);
   });
@@ -191,40 +185,34 @@ export const c = graphql(variable)
 });
 
 describe('SFC analysis branches', () => {
-  it('derives names from the attribute, the single definition or a failure', () => {
-    expect(deriveBlockName('fragment A on Species { id }', {}).name).toBe('A');
-    expect(deriveBlockName('fragment A on Species { id }', { name: 'Named' }).name).toBe('Named');
-    expect(deriveBlockName('', {}).name).toBeUndefined();
-    expect(deriveBlockName('fragment A on Species { id }\nfragment B on Species { id }', {}).name).toBeUndefined();
-    expect(deriveBlockName('not graphql', {}).error).toContain('Syntax Error');
-  });
-
-  it('normalizes attrs, langs and custom block indexes', () => {
+  it('normalizes attrs and langs on script blocks', () => {
     const analysis = analyzeVueSfc(
-      `<script lang="tsx" src="./a.tsx"></script>
-<script setup generic="T" lang="ts"></script>
-<gql name="A">fragment A on Species { id }</gql>
+      `<script lang="tsx">export const b = 2</script>
+<script setup generic="T" lang="ts">const a = 1</script>
 <art>x</art>
-<gql>fragment B on Species { id }</gql>
 <template><div /></template>
 `,
       '/tmp/File.vue',
     );
-    expect(analysis.scripts.some((block) => block.src === './a.tsx' && block.lang === 'tsx')).toBe(
-      true,
+    expect(analysis.scripts.map((block) => block.kind)).toEqual(['setup', 'script']);
+    expect(analysis.scripts.map((block) => block.lang)).toEqual(['ts', 'tsx']);
+    expect(analysis.scripts[0]?.attrs).toMatchObject({ generic: 'T', lang: 'ts', setup: true });
+  });
+
+  it('reads a src script block', () => {
+    const sourced = analyzeVueSfc(
+      `<script lang="tsx" src="./a.tsx"></script>
+<template><div /></template>
+`,
+      '/tmp/Src.vue',
     );
-    expect(analysis.customBlocks.map((block) => [block.type, block.index, block.name])).toEqual([
-      ['gql', 0, 'A'],
-      ['art', 0, undefined],
-      ['gql', 1, 'B'],
-    ]);
-    expect(analysis.customBlocks[2]?.attrs).toEqual({});
+    expect(sourced.scripts[0]).toMatchObject({ kind: 'script', lang: 'tsx', src: './a.tsx' });
   });
 
   it('throws for an SFC that cannot be parsed', () => {
     expect(() => analyzeVueSfc('<script setup>\nconst a = 1\n', '/tmp/Broken.vue')).toThrow(Error);
     expect(() => analyzeVueSfc('<template><div></template>', '/tmp/Bad.vue')).toThrow(Error);
-    expect(analyzeVueSfc('<template><div /></template>', '/tmp/Ok.vue').customBlocks).toEqual([]);
+    expect(analyzeVueSfc('<template><div /></template>', '/tmp/Ok.vue').scripts).toEqual([]);
   });
 });
 

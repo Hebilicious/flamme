@@ -1,0 +1,208 @@
+---
+title: "Local-first apps"
+---
+
+# Local-first apps
+
+A local-first app answers from the device, not from the network: a reload paints from a durable
+cache, a mutation is visible immediately and survives a reload, and the server catches up when it
+can. `@flamme/local` adds that to a Flamme app without changing the routing convention or the
+document syntax.
+
+## Install
+
+```bash
+pnpm add @flamme/local
+```
+
+::: warning The packages are not published yet
+Like every package in this repository, `@flamme/local` is `"private": true` at version `0.0.0` on
+this branch, so the command above does not resolve from a registry. [Getting started](/getting-started)
+has the `link:`/`file:` form to use until it is published.
+:::
+
+## The one invariant
+
+The design rests on one invariant: the serialized cache is the confirmed state; the queue is the
+local intent.
+
+A local write goes into an optimistic layer and onto the durable queue. `client.serialize()` is
+base-layer only, so a snapshot never contains a local write; on hydration the layers are re-derived
+from the queue. An optimistic payload therefore cannot be applied twice, and a reload cannot
+resurrect a write the app discarded. The package imports `@flamme/runtime` and never Vue; the
+composable lives in the separate `@flamme/local/vue` entry point.
+
+## Wiring
+
+The wiring is three calls in `main.ts`: build the store before the client so `local.plugin` can sit
+in the client's plugin list, bind the client to the store, then hydrate before the first render.
+
+```ts:src/main.ts
+import { browserAdapter, createLocalFirst } from '@flamme/local'
+import { localFirstPlugin } from '@flamme/local/vue'
+import { createClient } from '@flamme/runtime'
+import { createApp } from 'vue'
+
+const local = createLocalFirst({ adapter: browserAdapter() })
+const client = createClient({ fetch, keys, defaultKeys, plugins: [local.plugin] })
+local.connect(client)
+await local.hydrate()                       // before the first render
+
+const app = createApp(App)
+app.use(localFirstPlugin(local))
+app.use(router)
+app.mount('#app')
+```
+
+`browserAdapter()` is IndexedDB, then `localStorage`, then memory. Pass `indexedDBAdapter()`,
+`localStorageAdapter()` or `memoryAdapter()` to be explicit; a test passes `memoryAdapter()`.
+
+The store exists before the client so that `local.plugin` can be in the client's plugin list, which
+is what persists after every request. Without the plugin the one-line form works too, and then the
+store persists on every queue change, on `pagehide`, on `freeze`, on a hidden tab and on an explicit
+`persist()`:
+
+```ts
+const client = createClient({ fetch, keys })
+const local = createLocalFirst({ client })
+await local.hydrate()
+```
+
+Hydration must run before `app.mount`, and it is safe to call twice: it replaces the base cache and
+rebuilds the queue's optimistic layers.
+
+## Writing locally
+
+`local.mutate()` is the whole API. It writes the optimistic payload into a cache layer, queues the
+mutation durably, and delivers it when it is the queue's turn:
+
+```ts
+const local = useLocalFirst()
+
+await local.mutate(toggleFavoriteDocument, {
+  variables: { id: current.id },
+  optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
+})
+```
+
+The write is visible to every reader immediately, including through a route loader's cache hit, and
+it is still there after a reload. `mutate()` resolves with a typed outcome:
+
+| Outcome | Meaning |
+| --- | --- |
+| `{ status: 'confirmed', id, data }` | the server answered during this call, and its payload is in the cache |
+| `{ status: 'queued', id }` | it is queued (offline, or an earlier entry is still pending) and visible locally |
+| `{ status: 'parked', id, error }` | the server rejected it; it stays queued until `retry()` or `discard(id)` |
+
+A mutation without an `optimistic` payload is still queued durably, but nothing changes locally until
+the server answers. That is useful for a create whose identifier only the server knows.
+
+## Sync status
+
+`useLocalFirst()` returns the five status fields a sync UI needs, all reactive, plus `status`,
+`queue` and the four actions:
+
+```vue
+<script setup lang="ts">
+const { online, pending, syncing, lastSyncedAt, error, mutate, retry } = useLocalFirst()
+</script>
+
+<template>
+  <p v-if="!online || pending > 0" data-testid="sync-status">
+    {{ online ? `${pending} change(s) waiting to sync` : 'Offline, changes are saved locally' }}
+  </p>
+  <p v-if="error" class="warning">
+    {{ error.message }}
+    <button @click="retry()">Retry</button>
+  </p>
+</template>
+```
+
+The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`.
+Without Vue, `local.status` is the same object and `local.subscribe(listener)` delivers every change:
+
+```ts
+const off = local.subscribe((event) => {
+  if (event.type === 'parked') console.warn(event.payload.error)
+})
+```
+
+The event types are `change`, `queued`, `confirmed`, `parked`, `error` and `synced`. A listener that
+throws is isolated, never stops the queue, and is reported on the status.
+
+## Queue rules
+
+The queue replays strictly in order, one entry at a time. Nothing behind a parked entry is sent, so a
+later mutation can never reach the server before an earlier one.
+
+- **A GraphQL error parks the entry.** It is never retried automatically; `status.error` and the
+  `parked` event carry the response's errors, and the app decides: `retry()` clears the failure and
+  replays, `discard(id)` drops the entry and undoes its local write.
+- **A transport failure retries with exponential backoff** (1 s, 2 s, 4 s, and so on, capped at 30 s;
+  configure with `retry: { initialDelayMs, maxDelayMs, factor }`). `maxAttempts` bounds it, and when
+  the bound is spent the entry parks with the attempt count in the message. A 4xx parks immediately,
+  because retrying cannot change the answer, and so does a body the transport cannot read as a
+  GraphQL response. An `online` event replays at once.
+- **Every attempt is persisted.** The attempt count survives a reload, so the delay keeps growing and
+  `maxAttempts` still bounds the entry. A reload retries once immediately when it comes back online
+  rather than waiting out the delay.
+- **One failure stops the queue, not one document.** A parked entry blocks the mutations queued
+  behind it until the app resolves it. That is what keeps the replay order meaningful.
+
+## Conflicts
+
+The policy is **last write wins per field**: the local intent is authoritative while an entry is
+pending and the server authoritative once it answers.
+
+- While an entry is pending, the local layer is above the base, so the app renders the local value
+  even if a confirmed write from elsewhere lands on the same record.
+- When the response arrives, its payload is written into the base layer and the entry's layer is
+  dropped, so a field the response disagrees on resolves to the server's value.
+- A field the response does not mention reverts to what the confirmed cache holds, absent if the base
+  has nothing there.
+- Two queued writes to one field replay in order, and the later response wins.
+
+What this does not cover, and what to do instead:
+
+| Case | Today | What it needs |
+| --- | --- | --- |
+| A remote edit lands between the local write and its replay | the replay overwrites it | a version or `updatedAt` on the record and a mutation that refuses a stale one |
+| Two clients edit different fields of one record | the response's fields win; the others revert to base | a three-way merge against the base each entry was written from |
+| A rejected mutation the app wants to edit rather than drop | `retry()` re-sends it unchanged, `discard(id)` drops it | an API to rewrite an entry's payload before replaying |
+| Deleting a record while a write to it is queued | the cache's own delete semantics | a tombstone-aware queue |
+
+If the app must not lose a remote edit, have the server reject a stale write with a version check and
+let it park: a parked entry keeps its local value visible and waits for the app.
+
+## What is durable, and when
+
+`local.persist()` writes one record: the confirmed cache (`client.serialize()`, so records, links,
+lists, the page cache and the snapshot timestamp) plus the pending queue. Local writes are never in
+the cache half; they are re-derived from the queue on `hydrate()`, which is why a reload can neither
+lose a queued write nor apply one twice.
+
+Writes happen after every queue change and every confirmation, after every request when `local.plugin`
+is installed, on `pagehide`, on `freeze` and when the tab becomes hidden. Call `local.persist()`
+yourself if you want a query result durable sooner.
+
+## Limitations
+
+- **One store per client, one client per app.** `connect()` refuses a second client, and the queue is
+  per browser profile, not per tab.
+- **A schema change to a mutation's selection does not invalidate a queued entry.** A queued artifact
+  is persisted verbatim, so an entry still replays the document it was queued with. Discard the queue
+  (`local.queue` plus `discard()`) after a migration if that matters.
+- **The adapter is string-based.** A very large cache costs a JSON round trip on every persist; use
+  IndexedDB (the default) rather than `localStorage`, whose 5 MB ceiling a large normalized cache will
+  reach.
+- **No cross-tab coordination.** Two tabs share the adapter and the last writer wins.
+- **No background sync.** Replay happens while the page is alive.
+- **Adapter failures do not break the app.** A failed read or write is reported as a `storage` error
+  and the store keeps working in memory.
+
+## Related pages
+
+- [Cache](/cache) for `serialize()`/`hydrate()` and the layer stack the local writes live in.
+- [Pokedex tutorial](/tutorial-pokedex) for the app this package is wired into.
+- [Routing and route loaders](/routing) for the loader cache hits a local write serves.
+- [Errors](/errors) for the runtime error classes a transport failure carries.

@@ -7,9 +7,6 @@
  */
 
 import { parse as parseSfc } from '@vue/compiler-sfc';
-import { Kind, parse as parseGraphQL, type DocumentNode } from 'graphql';
-
-import { errorMessage } from './diagnostics.js';
 
 /** The 1-based position an SFC parse error points at, without asserting its shape. */
 function sfcErrorPosition(error: unknown): { readonly line: number; readonly column: number } {
@@ -63,34 +60,10 @@ export interface SfcScriptBlock {
   readonly src?: string;
 }
 
-/** One SFC custom block, in the form the scanner needs. */
-export interface SfcCustomBlock {
-  /** The block tag name; `'gql'` is ours. */
-  readonly type: string;
-  /** The block's content, identical to `source.slice(loc.start.offset, loc.end.offset)`. */
-  readonly content: string;
-  /** Absolute offset of `content[0]` in the `.vue` file. */
-  readonly offset: number;
-  /** Position among the file's custom blocks of the same type, 0-based, source order. */
-  readonly index: number;
-  /** Every attribute on the tag, normalized to `string | true`. */
-  readonly attrs: Readonly<Record<string, string | true>>;
-  /**
-   * The document name this block declares: `attrs.name` when set, otherwise the
-   * single definition's name. `undefined` when the block has zero or several
-   * definitions, which the pipeline reports as FLM1011.
-   */
-  readonly name: string | undefined;
-  /** The `src` attribute, when the block's content lives in another file. */
-  readonly src?: string;
-}
-
 /** Everything the scanner needs from one `.vue` file. */
 export interface SfcAnalysis {
   /** Every script block that carries content, `<script setup>` first. */
   readonly scripts: readonly SfcScriptBlock[];
-  /** Every custom block, in source order, with the gql blocks' names resolved. */
-  readonly customBlocks: readonly SfcCustomBlock[];
 }
 
 /** Which SFC analysis backend produced an `SfcAnalysis`. */
@@ -121,51 +94,14 @@ function blockLang(attrs: Readonly<Record<string, string | true>>): 'js' | 'jsx'
 }
 
 /**
- * Derives a `<gql>` block's document name by parsing its content (§4.3): the
- * `name` attribute wins; otherwise the block must contain exactly one definition
- * and its name is the document's name. Zero or several definitions yield
- * `undefined` and the pipeline reports FLM1011.
- */
-export function deriveBlockName(
-  content: string,
-  attrs: Readonly<Record<string, string | true>>,
-): {
-  readonly name: string | undefined;
-  readonly ast: DocumentNode | undefined;
-  readonly error: string | undefined;
-} {
-  let ast: DocumentNode;
-  try {
-    ast = parseGraphQL(content);
-  } catch (error) {
-    return { name: undefined, ast: undefined, error: errorMessage(error) };
-  }
-  const definitions = ast.definitions.filter(
-    (definition) =>
-      definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION,
-  );
-  if (definitions.length !== 1 || definitions.length !== ast.definitions.length) {
-    return { name: undefined, ast, error: undefined };
-  }
-  const definition = definitions[0];
-  if (definition === undefined) {
-    return { name: undefined, ast, error: undefined };
-  }
-  const declared = attrs['name'];
-  const name =
-    typeof declared === 'string' && declared.length > 0
-      ? declared
-      : definition.kind === Kind.OPERATION_DEFINITION
-        ? definition.name?.value
-        : definition.name.value;
-  return { name, ast, error: undefined };
-}
-
-/**
  * Analyzes one SFC with `@vue/compiler-sfc`. `parse()` is called without the
  * `pad` option on purpose: with padding enabled `content` no longer starts at
  * `loc.start.offset` and every offset in this compiler would silently break
  * (`research/extraction-and-vite.md` A.2).
+ *
+ * Custom blocks are not a document surface (`spec/spec.md` §4.3): a `<gql>`
+ * block is parsed by `@vue/compiler-sfc` into `descriptor.customBlocks` and
+ * ignored, so `SfcAnalysis` carries script blocks only.
  */
 export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
   const { descriptor, errors } = parseSfc(source, { filename });
@@ -195,25 +131,7 @@ export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
     });
   }
 
-  const customBlocks: SfcCustomBlock[] = [];
-  const counts = new Map<string, number>();
-  for (const block of descriptor.customBlocks) {
-    const attrs = normalizeAttrs(block.attrs);
-    const index = counts.get(block.type) ?? 0;
-    counts.set(block.type, index + 1);
-    const derived = block.type === 'gql' ? deriveBlockName(block.content, attrs) : undefined;
-    customBlocks.push({
-      type: block.type,
-      content: block.content,
-      offset: block.loc.start.offset,
-      index,
-      attrs,
-      name: derived?.name,
-      ...(typeof attrs['src'] === 'string' ? { src: attrs['src'] } : {}),
-    });
-  }
-
-  return { scripts, customBlocks };
+  return { scripts };
 }
 
 /** The `@vue/compiler-sfc` backend of the `SfcAnalyzer` seam. */

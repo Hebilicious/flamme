@@ -3,8 +3,8 @@
  *
  * The schema is the bundled fixture's SDL, so the compiler validates against the
  * exact types the `/graphql` endpoint serves. `include` covers every document
- * surface the app uses: `.vue` components (`graphql()` tags and `<gql>` blocks),
- * `.ts` modules and `.gql` files.
+ * surface the app uses: `.vue` components and `.ts` modules (`graphql()` tags)
+ * and `.gql` files.
  *
  * `types.SpeciesMove.keys` reproduces the React example's config verbatim
  * (`research/pokedex-example-spec.md` E). It is a **verified no-op**: `SpeciesMove`

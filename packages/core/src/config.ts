@@ -9,6 +9,12 @@ import { pathToFileURL } from 'node:url';
 
 import type { CachePolicy } from './contract.js';
 import { ConfigError, errorMessage } from './diagnostics.js';
+import {
+  DEFAULT_LAYOUT_DOCUMENT_FILE,
+  DEFAULT_PAGE_DOCUMENT_FILE,
+  LAYOUT_MODULE_FILE,
+  PAGE_MODULE_FILE,
+} from './page-module.js';
 import type { Diagnostic } from './diagnostics.js';
 
 export { ConfigError };
@@ -46,9 +52,10 @@ export interface DiagnosticSink {
  * depend on a runtime package: the router's `FlammeRoutingConfig` is assignable to this shape, so a
  * config file can be typed with either.
  *
- * **The convention also owns its colocated documents.** A page's `+page.gql` and a layout's
- * `+layout.gql` are compiler inputs by convention, so `resolveConfig` adds one recursive glob per
- * colocated document name under `pagesDir` to the resolved `include` (see `withRoutingDocuments`).
+ * **The convention also owns its page-query surfaces.** A page's `+page.gql` and `+page.ts` (and a
+ * layout's `+layout.gql` and `+layout.ts`) are compiler inputs by convention, so `resolveConfig`
+ * adds one recursive glob per surface file name under `pagesDir` to the resolved `include` (see
+ * `withRoutingDocuments`).
  * A project whose own `include` globs are narrow (for example only `.vue` files) therefore still
  * compiles the document that its page’s loader comes from, without listing it by hand.
  */
@@ -60,10 +67,11 @@ export interface RoutingConfig {
   /** The colocated query document next to a `+layout.vue`. Default `+layout.gql`. */
   readonly layoutDocumentFile?: string;
   /**
-   * Which surface a page's query comes from when it declares more than one. `auto` (the default)
-   * prefers a `<gql>` block; `colocated`, `tag` and `gql-block` pick that surface.
+   * Which surface a page's query comes from when it declares more than one:
+   * `auto` (the default) prefers the colocated document file, `colocated` and
+   * `page-module` pick that surface explicitly.
    */
-  readonly document?: 'auto' | 'colocated' | 'tag' | 'gql-block';
+  readonly document?: 'auto' | 'colocated' | 'page-module';
   /**
    * Per-route param renames, keyed by the route's path pattern: `{ '/pokemon/:id': { pokemonId:
    * 'id' } }` reads `params.pokemonId` into `$id`. The convention (a param named like the variable)
@@ -378,7 +386,7 @@ function assertRouting(value: unknown): void {
   }
   const document = Reflect.get(value, 'document');
   if (document !== undefined) {
-    assertOneOf(document, 'routing.document', ['auto', 'colocated', 'tag', 'gql-block']);
+    assertOneOf(document, 'routing.document', ['auto', 'colocated', 'page-module']);
   }
   const params = Reflect.get(value, 'params');
   if (params === undefined) {
@@ -405,20 +413,15 @@ function assertRouting(value: unknown): void {
 /** The default pages directory; mirrors `@flamme/router/codegen`'s `DEFAULT_PAGES_DIR`. */
 const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
 
-/** The default colocated page document; mirrors `@flamme/router/codegen`'s `PAGE_DOCUMENT_FILE`. */
-const DEFAULT_PAGE_DOCUMENT = '+page.gql';
-
-/** The default colocated layout document; mirrors `@flamme/router/codegen`'s `LAYOUT_DOCUMENT_FILE`. */
-const DEFAULT_LAYOUT_DOCUMENT = '+layout.gql';
-
 /**
  * Adds the routing convention's colocated documents to the project's `include` globs.
  *
- * A page's `+page.gql` and a layout's `+layout.gql` are inputs because of where they sit, not
- * because a glob names them; a project that narrows `include` to `.vue` files would otherwise get a
- * page whose document silently never compiles (the generator would find no artifact, and an import
- * of the document would be `FLM1017`). A `pagesDir` that escapes the project, or a document name
- * that is a path rather than a file name, adds nothing: the convention only claims what it can name.
+ * A page's `+page.gql`/`+page.ts` and a layout's `+layout.gql`/`+layout.ts` are inputs because of
+ * where they sit, not because a glob names them; a project that narrows `include` to `.vue` files
+ * would otherwise get a page whose query silently never compiles (the generator would find no
+ * artifact, and an import of the document would be `FLM1017`). A `pagesDir` that escapes the
+ * project, or a document name that is a path rather than a file name, adds nothing: the convention
+ * only claims what it can name.
  */
 function withRoutingDocuments(
   include: readonly string[],
@@ -429,7 +432,12 @@ function withRoutingDocuments(
   if (pagesDir === undefined) {
     return include;
   }
-  const documents = [configured.documentFile ?? DEFAULT_PAGE_DOCUMENT, configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT]
+  const documents = [
+    configured.documentFile ?? DEFAULT_PAGE_DOCUMENT_FILE,
+    configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
+    PAGE_MODULE_FILE,
+    LAYOUT_MODULE_FILE,
+  ]
     .map((name) => (typeof name === 'string' ? fileName(name) : undefined))
     .filter((name): name is string => name !== undefined);
   return [...new Set([...include, ...documents.map((name) => `${pagesDir}/**/${name}`)])];

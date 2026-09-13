@@ -148,10 +148,34 @@ export class ListManager {
    * The current membership, resolved through the layer stack. Pass `layer` to resolve at that layer
    * only, which is what `serialize()` does: an unresolved optimistic insert must not reach the wire
    * (§6.10 rule 6, C1).
+   *
+   * A list the cache has never heard of answers `[]`, exactly like a confirmed empty one: only
+   * {@link knownIds} can tell the two apart, and a *read* must (§6.7).
    */
   ids(name: string, layer?: CacheLayer): readonly RecordId[] {
     const stored = this.#storage.getLink(listRecordId(name), LIST_IDS_FIELD, layer);
     return Array.isArray(stored) ? stored : [];
+  }
+
+  /**
+   * The membership of a list the cache knows about, or `null` when it knows nothing about it.
+   *
+   * The cache knows a list once it is registered (the `@list` field was written, hydrated, or a
+   * mutation operation named it) **or** once a membership array exists for it in the storage. That
+   * is what separates the states a reader must distinguish:
+   *
+   * - never registered and no membership array: `null`, a **missing** field, so a cold `@list`
+   *   document reads as partial and `CacheOrNetwork` fetches instead of rendering a false empty
+   *   list forever;
+   * - registered (or a membership array exists) and empty, whether because the server answered `[]`
+   *   or because every member was removed locally: `[]`, a **present** empty field, so the read
+   *   stays a cache hit and an empty list never refetches on every read.
+   */
+  knownIds(name: string, layer?: CacheLayer): readonly RecordId[] | null {
+    if (this.#lists.has(name) || this.#storage.has(listRecordId(name), LIST_IDS_FIELD, layer)) {
+      return this.ids(name, layer);
+    }
+    return null;
   }
 
   /** Seeds membership from a written payload (the writer calls this for a `@list` field). */
@@ -225,7 +249,11 @@ export class ListManager {
     return [...this.#lists.keys()].toSorted();
   }
 
-  /** Drops every registration and every membership array. */
+  /**
+   * Drops every registration. The membership arrays stay: they are storage-resident records, so
+   * only `storage.reset()` (through `Cache.reset()`) removes them, which is why a list whose
+   * registration was dropped still reads as present through {@link knownIds}.
+   */
   clear(): void {
     this.#lists.clear();
   }

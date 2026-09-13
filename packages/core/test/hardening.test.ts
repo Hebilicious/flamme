@@ -188,35 +188,20 @@ describe('P0: escaping, collisions and masking shape', () => {
     expect(written.written).toEqual([]);
   });
 
-  it('A13/F4: the <gql> block name names the document', async () => {
+  it('A13: an inline query in a component is FLM1027, not a document', async () => {
     const result = await compile({
       'src/App.vue': `<script setup lang="ts">
-import { X } from '$flamme'
+import { graphql } from '$flamme'
+
+const q = graphql\`query Y { post(id: "1") { id } }\`
 </script>
-<gql name="X">
-query Y { post(id: "1") { id } }
-</gql>
 `,
     });
-    expect(result.diagnostics).toEqual([]);
-    expect(result.artifacts.map((entry) => entry.name)).toEqual(['X']);
+    expect(result.artifacts).toEqual([]);
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1027']);
   });
 
-  it('A13/F4: an anonymous operation inside a named block is named by the block', async () => {
-    const result = await compile({
-      'src/Anon.vue': `<script setup lang="ts">
-import { Queryish } from '$flamme'
-</script>
-<gql name="Queryish">
-query { post(id: "1") { id } }
-</gql>
-`,
-    });
-    expect(result.diagnostics.filter((entry) => entry.code === 'FLM1003')).toEqual([]);
-    expect(result.artifacts.map((entry) => entry.name)).toEqual(['Queryish']);
-  });
-
-  it('A13: an anonymous operation with no block name is still FLM1003', async () => {
+  it('A13: an anonymous operation is FLM1003', async () => {
     const result = await compile({ 'src/Anon.gql': 'query { post(id: "1") { id } }' });
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1003');
   });
@@ -405,7 +390,7 @@ const doc = graphql\`query Ticked { post(id: "a\\\`b") { id } }\`
       'src/App.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
-const doc = graphql\`query Bad {
+const doc = graphql\`fragment Bad on Post {
   nope
 }\`
 </script>
@@ -433,7 +418,7 @@ const doc = graphql\`query Bad {
   });
 
   it('A12/F2: a lone-CR file reports the line that contains the token', async () => {
-    const source = `<script setup lang="ts">\rimport { graphql } from '$flamme'\r\rconst doc = graphql\`query Lone {\r  post(id: "1") {\r    nope\r  }\r}\`\r</script>\r`;
+    const source = `<script setup lang="ts">\rimport { graphql } from '$flamme'\r\rconst doc = graphql\`fragment Lone on Post {\r  nope\r}\`\r</script>\r`;
     const project = await createFixtureProject({
       'schema.graphql': SCHEMA,
       'src/Lone.vue': source,
@@ -451,9 +436,9 @@ const doc = graphql\`query Bad {
     const extracted = await extractProject(config);
     const diagnostics = validateProject({ config, schema, documents: extracted.documents });
     const unknown = diagnostics.find((entry) => entry.code === 'FLM1007');
-    // `nope` sits on the sixth CR-separated line, at column 5 (4 spaces of indent).
-    expect(unknown?.location.line).toBe(6);
-    expect(unknown?.location.column).toBe(5);
+    // `nope` sits on the fifth CR-separated line, at column 3.
+    expect(unknown?.location.line).toBe(5);
+    expect(unknown?.location.column).toBe(3);
   });
 
   it('A9: input objects are typed, nested inputs included', async () => {
@@ -496,28 +481,19 @@ describe('coverage of the extraction and emission branches', () => {
     expect(diagnostic?.location.line).toBe(3);
   });
 
-  it('does not report an empty <gql> inside an HTML comment, but does for a real one', async () => {
-    const commented = await compile({
+  it('ignores a <gql> block, which is no longer a document surface', async () => {
+    const result = await compile({
       'src/Comment.vue': `<script setup lang="ts">
 import { Q } from '$flamme'
 </script>
-<!-- <gql></gql> -->
+<gql>query Commented { post(id: "1") { id } }</gql>
 `,
     });
-    expect(commented.diagnostics.filter((entry) => entry.code === 'FLM1011')).toEqual([]);
-    const empty = await compile({
-      'src/Empty.vue': `<script setup lang="ts">
-const nothing = 1
-</script>
-<gql></gql>
-`,
-    });
-    const found = empty.diagnostics.filter((entry) => entry.code === 'FLM1011');
-    expect(found.length).toBe(1);
-    expect(found[0]?.message).toContain('empty <gql> block');
+    expect(result.diagnostics).toEqual([]);
+    expect(result.artifacts).toEqual([]);
   });
 
-  it('extracts from .tsx/.js/.graphql files and <script src>/<gql src> targets', async () => {
+  it('extracts from .tsx/.js/.graphql files and a <script src> target', async () => {
     const result = await compile({
       'src/App.vue.tsx': "import { graphql } from '$flamme'\nexport const q = graphql`query Tsx { post(id: \"1\") { id } }`\n",
       'src/plain.js': "import { graphql } from '$flamme'\nexport const q = graphql`query Js { post(id: \"1\") { id } }`\n",
@@ -527,11 +503,6 @@ const nothing = 1
 <template><div /></template>
 `,
       'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
-      'src/Src.vue': `<script setup lang="ts">
-import { FromSrc } from '$flamme'
-</script>
-<gql src="./doc.gql" />
-`,
     }, { include: ['src/**/*.{gql,graphql,ts,tsx,js,jsx,vue}'] });
     const names = result.artifacts.map((entry) => entry.name).toSorted();
     expect(names).toContain('Tsx');
@@ -539,21 +510,6 @@ import { FromSrc } from '$flamme'
     expect(names).toContain('GraphqlFile');
     expect(names).toContain('FromSrc');
     expect(names).toContain('Sourced');
-  });
-
-  it('reports a <gql src> block that also carries a body', async () => {
-    const result = await compile({
-      'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
-      'src/Both.vue': `<script setup lang="ts">
-import { FromSrc } from '$flamme'
-</script>
-<gql name="Inline" src="./doc.gql">
-query Inline { post(id: "1") { id } }
-</gql>
-`,
-    });
-    const found = result.diagnostics.filter((entry) => entry.code === 'FLM1011');
-    expect(found.some((entry) => entry.message.includes('must be empty'))).toBe(true);
   });
 
   it('emits a total union for an interface condition and a %other branch', async () => {

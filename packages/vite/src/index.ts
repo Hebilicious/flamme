@@ -10,22 +10,13 @@ export { ARTIFACT_UPDATE_EVENT, CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } fro
 export { VizeSeamError } from './errors.js';
 export { FLAMME_ALIAS, flammeAliases, injectAliases } from './aliases.js';
 export {
-  BLOCK_VIRTUAL_PREFIX,
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
-  blockRequestId,
-  blockVirtualId,
-  parseBlockRequest,
-  parseBlockVirtualId,
   splitId,
-  srcBlockRequestId,
   vizeCompiledFile,
-  type BlockRequest,
-  type BlockVirtualId,
 } from './virtual.js';
 export {
   VIZE_NATIVE_SPECIFIER,
-  asVizeNativeApi,
   createVizeAnalyzer,
   createVueAnalyzer,
   loadVizeNative,
@@ -36,8 +27,6 @@ export {
   type AnalyzerReason,
   type ModuleLoader,
   type SelectAnalyzerOptions,
-  type VizeCustomBlock,
-  type VizeNativeApi,
 } from './analyzer.js';
 export {
   artifactSpecifier,
@@ -50,11 +39,8 @@ export {
 } from './indexes.js';
 export {
   SKIP_GENERATE_ENV,
-  assertBlocksServed,
   createPluginState,
   isOwnWrite,
-  registerBlocks,
-  runBuildEnd,
   runBuildStart,
   runConfig,
   runConfigResolved,
@@ -65,7 +51,7 @@ export {
   runTransform,
   skipGenerateEnv,
 } from './actions.js';
-export { type BlockNames, type PluginState } from './state.js';
+export { type PluginState } from './state.js';
 export {
   createHmrRunner,
   type ChangedArtifact,
@@ -75,9 +61,6 @@ export {
 } from './hmr.js';
 export {
   rewriteFile,
-  blockRequestFor,
-  type BlockImport,
-  type RewriteBlock,
   type RewriteDocument,
   type RewriteResult,
 } from './rewrite.js';

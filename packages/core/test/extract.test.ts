@@ -28,13 +28,13 @@ describe('SFC block offsets (mutant S1)', () => {
     const vue = `<script lang="ts">
 import { graphql } from '$flamme'
 
-export const plain = graphql\`query One { post(id: "1") { id } }\`
+export const plain = graphql\`fragment One on Post { id }\`
 </script>
 
 <script setup lang="ts">
 import { graphql } from '$flamme'
 
-const setup = graphql\`query Two { post(id: "2") { nope } }\`
+const setup = graphql\`fragment Two on Post { id }\`
 </script>
 `;
     const project = await createFixtureProject({
@@ -53,7 +53,7 @@ const setup = graphql\`query Two { post(id: "2") { nope } }\`
     expect(two).toBeDefined();
     expect(one).toBeDefined();
     // The document text starts where the template quasi starts in the *file*.
-    expect(vue.slice(two?.start ?? 0, two?.end ?? 0)).toBe('query Two { post(id: "2") { nope } }');
+    expect(vue.slice(two?.start ?? 0, two?.end ?? 0)).toBe('fragment Two on Post { id }');
     expect(two?.start).toBeGreaterThan(one?.start ?? 0);
     // The offset is the block's absolute offset, not 0 and not the file start.
     const blockStart = vue.indexOf('<script setup');
@@ -64,34 +64,6 @@ const setup = graphql\`query Two { post(id: "2") { nope } }\`
     expect(where.column).toBe(23);
   });
 
-  it('reports an absolute position for a <gql> block after other blocks', async () => {
-    const vue = `<template>
-  <div />
-</template>
-
-<gql name="Three">
-query Three { post(id: "3") { nope } }
-</gql>
-`;
-    const project = await createFixtureProject({
-      'schema.graphql': 'type Query { post(id: ID!): Post }\ntype Post { id: ID! }',
-      'src/Three.vue': vue,
-    });
-    openProjects.push(project);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.vue'] },
-      project.root,
-    );
-    const result = await extractProject(config);
-    const three = result.documents.find((document) => document.name === 'Three');
-    // The block's content begins right after `<gql name="Three">`, which is where
-    // the (leading-newline included) span starts.
-    expect(three?.start).toBe(vue.indexOf('\nquery Three'));
-    expect(vue.slice(three?.start ?? 0, three?.end ?? 0)).toBe(
-      '\nquery Three { post(id: "3") { nope } }\n',
-    );
-    expect(three?.offset).toBe(three?.start);
-  });
 });
 
 describe('extraction', () => {
@@ -114,7 +86,7 @@ describe('extraction', () => {
       expect(summary).toEqual([
         'file:query:Favorites',
         'file:query:Info',
-        'gql-block:fragment:FavoritePreview',
+        'script:fragment:FavoritePreview',
         'script:fragment:MoveDisplay',
         'script:fragment:SpeciesPreview',
         'script:fragment:SpriteInfo',
@@ -142,12 +114,11 @@ describe('extraction', () => {
       expect(sprite?.raw).toContain('fragment SpriteInfo on Species @loading');
     });
 
-    it('extracts a document from a <gql> custom block', async () => {
+    it('extracts a fragment from the component that reads it', async () => {
       const result = await extractProject(project.config);
       const favorite = result.documents.find((document) => document.name === 'FavoritePreview');
-      expect(favorite?.surface).toBe('gql-block');
+      expect(favorite?.surface).toBe('script');
       expect(favorite?.relativePath).toBe('src/components/FavoritePreview.vue');
-      expect(favorite?.blockIndex).toBe(0);
       expect(favorite?.raw.trim()).toContain('fragment FavoritePreview on Species');
     });
   });
