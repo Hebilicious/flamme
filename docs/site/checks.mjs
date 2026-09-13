@@ -152,7 +152,12 @@ has('CLI command set updated', declarations, 'explain, refs and init');
 has('persisted transport limitation kept', declarations, 'Persisted-query transport');
 has('reserved directives row kept', declarations, 'Reserved directives');
 has('remaining reserved set named in the page', declarations, '@optimisticKey');
-has('the named-document limitation replaced the one-query row', declarations, "A named document's basename must be unique");
+ok(
+  'the named-document basename limitation is gone, because the exemption follows the pattern',
+  !declarations.includes("A named document's basename must be unique"),
+  'the limitation page still claims two routes cannot declare the same handle',
+);
+has('the pattern exemption is recorded as landed', declarations, 'so two routes may declare the same handle');
 ok(
   'the one-query-per-page row is gone',
   !declarations.includes('One query per page'),
@@ -466,7 +471,7 @@ has('parity: the gaps are ranked', parityText, 'Gaps worth closing, ranked');
 has('parity: fragment-level pagination is ranked', parityText, 'Fragment-level pagination');
 has('parity: the codegen/gql-tada answer is present', parityText, 'reuse or reimplementation');
 has('parity: the bundle-size method is stated', parityText, 'esbuild --bundle --minify --format=esm');
-has('parity: the gaps carry cost estimates', parityText, 'Cost: three runtime changes');
+has('parity: the gaps carry cost estimates', parityText, 'Cost: a generated companion query, a per-slot');
 has('parity: the answer is that Flamme implements its own', parityText, 'Flamme implements fragment masking and type safety itself');
 has('parity: the required brand is credited to gql.tada', parityText, 'From gql.tada: the <strong>required</strong> brand');
 has('parity: type-level parsing is rejected with its reason', parityText, 'cannot produce a runtime selection tree');
@@ -495,7 +500,12 @@ has('parity: the SSR row names the awaited read', parityText, '<code>useAwaitedQ
 has('parity: the router row names lazy components', parityText, 'lazy-import their components');
 has('parity: the router row names several documents on one route', parityText, 'a directory may declare several documents');
 has('parity: the defer row says the loader resolves at its own first payload', parityText, 'resolves at its own first payload');
-has('parity: the top-ranked gap is the runtime first-payload work', parityText, 'Finish the first-payload path in the runtime');
+has('parity: the top-ranked gap is fragment-level pagination', parityText, 'Fragment-level pagination');
+ok(
+  'parity: the first-payload gap is closed and no longer ranked',
+  !parityText.includes('Finish the first-payload path in the runtime'),
+  'the ranked list still names the first-payload work',
+);
 ok(
   'parity: several queries per page is no longer a ranked gap',
   !parityText.includes('Several queries per page'),

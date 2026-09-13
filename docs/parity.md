@@ -32,7 +32,7 @@ with a named limit, or provided by an optional companion package. `No` means not
 | **Cursor and offset pagination** | Partial: query-level `@paginate` with connection cursors and `mode: SinglePage`; `@paginate` inside a fragment is `FLM1008` | Yes: `refetch.method: 'cursor'` or `'offset'`, with cursor and offset handlers | Partial: resolvers you write (`relayPagination` / `simplePagination`) | No | No |
 | **Optimistic updates and rollback** | Yes: `useMutation({ optimistic })` writes an optimistic layer and rolls it back on error, and `@optimisticKey` writes an unresolved record under a generated id that the confirmation remaps, list membership and links included | Yes: optimistic layers plus `optimisticKeys` id remapping | Yes: graphcache layers with rollback | No | No |
 | **Subscriptions** | Yes: subscription artifacts, `useSubscription`, `client.subscribe`, the kind plugin, and a `graphql-transport-ws` WebSocket transport (`createWebSocketTransport`) with reconnection, resubscription and the [error taxonomy](/errors) | Yes: a subscription store and a websocket plugin | Partial: `useSubscription` with a transport you supply | No | No |
-| **`@defer` / `@stream`** | Partial: implemented end to end client-side (multipart accept, patches merged into the cache, `<Deferred>`, `useDeferred`, `is<Label>Ready`, `Incremental<T>`); the route loader resolves at its own first payload, so the deferral is visible during a navigation, and SSR does not stream patches | No | Partial: the core parses multipart and exposes `hasNext`; graphcache skips `@defer` and does not handle `@stream` | Partial: `__meta__.deferredFields`, `isFragmentReady` and `Incremental<T>` are types only | No |
+| **`@defer` / `@stream`** | Partial: implemented end to end client-side (multipart accept, patches merged into the cache, `<Deferred>`, `useDeferred`, `is<Label>Ready`, `Incremental<T>`); a part is emitted as soon as its own bytes are complete, the route loader resolves at its own first payload, and a store created after that payload starts the boundary `pending`, so `<Deferred>`'s `#fallback` slot renders during a navigation while the patches are still on the wire; SSR does not stream patches | No | Partial: the core parses multipart and exposes `hasNext`; graphcache skips `@defer` and does not handle `@stream` | Partial: `__meta__.deferredFields`, `isFragmentReady` and `Incremental<T>` are types only | No |
 | **Persisted queries** | Partial: `.flamme/persisted.json`, `flamme generate --persisted`, `flamme check --persisted` (`FLM1025`) and Apollo-style APQ with the not-found retry; the server half and the Vue plugin's forwarding do not exist | Yes: `queries.json` with one sha256 per artifact, read by the server | Partial: re-hashes per operation at runtime, with no build-time manifest | Yes: emits `persisted-documents.json` | Unverified: the notes here disagree about `graphqlsp`'s persisted-document support |
 | **SSR** | Yes: one client per request, loaders run in the server navigation, `serialize()` / `hydrate()` carry the cache, and `useAwaitedQuery` awaits a document no loader covers during the server render; deferred patches do not stream | Yes: SvelteKit `load` plus `initialValue`; `serialize` / `hydrate` are wired in the React bindings | Yes: `ssrExchange` | Tooling only: no runtime | Tooling only: no runtime |
 | **Router integration** | Yes: `src/pages/**` is the route table, generated records lazy-import their components, a directory may declare several documents (one loader each, read by handle or index), and the explicit API covers the rest | Yes: a built-in router with deployment adapters | No: router-agnostic, and a route loader is yours to write | No | No |
@@ -60,30 +60,21 @@ Notes on the method, because a matrix like this is easy to over-read:
 The owner asked which features are missing. This is the list, ordered by what the work buys per unit
 of work. Each cost is an estimate for one person who knows this codebase, tests included.
 
-1. **Finish the first-payload path in the runtime.** The router half landed: a loader resolves at the
-   first payload of its own response, so the deferral is visible during a navigation. Three runtime
-   items still separate that from a boundary whose `#fallback` slot renders, and they are named
-   precisely in `research/parity-router-report.md`: `parseMultipart` emits a part only when the
-   delimiter after it arrives, `deferredPresent` counts a missing `@loading(count:)` field as a
-   delivered key, and a store that joins an in-flight request copies the leader's result once instead
-   of following its commits. A first-payload signal on `client.query` is the cleaner seam for the
-   first and the third.
-   *Cost: three runtime changes, days each; the store join is the largest.*
-2. **Fragment-level pagination.** `@paginate` inside a fragment is rejected with `FLM1008`, and its
+1. **Fragment-level pagination.** `@paginate` inside a fragment is rejected with `FLM1008`, and its
    companion document name (`<FragmentName>_Pagination_Query`) is already reserved. This is the
    single biggest gap for list-heavy UIs, because a paginated list inside a component cannot own its
    own page.
    *Cost: a generated companion query, a per-slot subscription and a page store composable, one to
    two weeks.*
-3. **Server-side streaming of deferred patches.** The residual item on the `@defer` row: the deferral
+2. **Server-side streaming of deferred patches.** The residual item on the `@defer` row: the deferral
    is now visible behind a loader, but the HTML still waits for the whole response, so a server render
    cannot paint the pending state first. It needs a server renderer protocol no framework ships.
    *Cost: weeks, and it depends on Vue's streaming SSR internals.*
-4. **Editor tooling for `graphql()` in `.vue`.** No language server ships, and the position in
+3. **Editor tooling for `graphql()` in `.vue`.** No language server ships, and the position in
    [Limitations](/limitations) is that `vue-tsc` and `vize check` are the authorities because an
    editor-only mechanism is invisible to CI. Revisit only on funded demand.
    *Cost: a Volar plugin plus a virtual-file story, weeks.*
-5. **A second cache backend and a devtools panel.** The storage interface is internal and the data
+4. **A second cache backend and a devtools panel.** The storage interface is internal and the data
    a panel needs already exists in the subscription registry, so both are additive.
    *Cost: a storage module each, about two days for the backend and four for the panel.*
 
