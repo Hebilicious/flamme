@@ -1,8 +1,10 @@
 # The `@defer` parity residue: four fixes in `packages/runtime` and `packages/core`
 
-Scope: `packages/runtime/**` and `packages/core/src/validate.ts` (item 4 only). Nothing under
-`apps/**`, `docs/**`, `spec/**`, `packages/router`, `packages/vue`, `packages/vite`, `packages/cli`,
-`packages/local` or `packages/effect` was edited. The four items are the runtime/compiler residues
+Scope: `packages/runtime/**` and `packages/core/src/validate.ts` (item 4 only), plus the three
+`apps/pokedex` edits the parent agent explicitly authorised for item 1's fixture verdict and the two
+behaviour-3 assertions (listed where they are made). Nothing under `docs/**`, `spec/**`,
+`packages/router`, `packages/vue`, `packages/vite`, `packages/cli`, `packages/local` or
+`packages/effect` was edited. The four items are the runtime/compiler residues
 `research/parity-router-report.md` §"Item 1" measured and left for their owners; all four are closed
 here, each with a failing test first (RED captured) and a green run after.
 
@@ -44,7 +46,8 @@ The existing parser tests (chunk sizes 7/64/whole, the 2024 shape, torn parts, t
 transport, the legacy single-payload form) are unchanged and still pass: they are the multi-part
 contract.
 
-**Measured before and after.** Two measurements, both with `announceFirstPayload` off.
+**Measured before and after.** Two measurements, neither with the fixture's empty-part workaround in
+play.
 
 *Parser, the fixture's own wire timing* (a stub server that writes the initial part at 546 ms and the
 patch 872 ms later — the fixture's `delay: 500` plus `deferDelayMs: 600`; temporary harness, three
@@ -71,22 +74,25 @@ harness at the repo root, since deleted):
 So the deferral is visible in the app as shipped: the species paints while the patch is parked, the
 boundary shows its `#fallback`, and one request carries both payloads.
 
-**Fixture-workaround verdict: remove it.** `GraphQLHandlerOptions.announceFirstPayload` (and the
-empty part it writes) exists only to force a boundary so a boundary-delimited parser could emit the
-initial payload — the option's own JSDoc says so. The end-to-end measurement above ran the handler
-with it **off** and the first payload was still observable 600 ms before the patch, so the
-accommodation is dead weight that also puts a wire shape no real server sends in front of the
-demonstration. Removal is an `apps/**` change and was not made:
+**Fixture-workaround verdict: removed.** `GraphQLHandlerOptions.announceFirstPayload` (and the
+empty part it wrote) existed only to force a boundary so a boundary-delimited parser could emit the
+initial payload — the option's own JSDoc said so. It is not needed: the end-to-end measurement above
+ran the handler with it **off** and the first payload was still observable 600 ms before the patch,
+and `defer-loader.test.ts` (400 ms delay, the app's transport, real HTTP) passes with the option
+gone. Keeping it would also have left a wire shape no real server sends in front of the
+demonstration. Removed, with the parent agent's explicit authorisation for these `apps/**` edits:
 
-- `apps/pokedex/server/handler.ts`: delete the option, its JSDoc block, the `announceFirstPayload`
-  field of `writeIncremental`'s args, the `if (total > 0 && args.announceFirstPayload) { … }` write,
-  and the `announceFirstPayload: options.announceFirstPayload === true` call site.
-- `apps/pokedex/vite.fixture-api.ts`: `createGraphqlHandler({ deferDelayMs })` and drop the paragraph
-  in its JSDoc that explains the empty part.
+- `apps/pokedex/server/handler.ts`: the option and its JSDoc, the `announceFirstPayload` field of
+  `writeIncremental`'s args, the `if (total > 0 && args.announceFirstPayload) { … }` empty-part write,
+  and the call site.
+- `apps/pokedex/vite.fixture-api.ts`: `createGraphqlHandler({ deferDelayMs })`, and its JSDoc now says
+  the client emits the initial payload as soon as its own bytes are complete, so the skeleton is on
+  screen for the whole window without the fixture writing anything extra.
 - `apps/pokedex/test/defer-loader.test.ts`: `createGraphqlHandler({ deferDelayMs: 400 })` in the
-  three places (the `beforeAll`, the `beforeEach` and the doc comment). That suite asserts the
-  pending paint and then waits for the chain, so it keeps passing: the empty part only ever made the
-  first payload observable earlier, which is now the parser's own behaviour.
+  `beforeAll` and the `beforeEach`, and the doc comment now notes that the window is the client
+  parser's own doing.
+
+`grep -rn announceFirstPayload apps/` is empty.
 
 ## Item 2 — `deferredPresent` counted an absent key as delivered
 
@@ -193,59 +199,83 @@ colocated document file')`):
 
 Scoped, `moon run runtime:lint runtime:typecheck runtime:test runtime:build core:lint core:typecheck
 core:test core:build --concurrency 1 --force`: **exit 0**, 8 tasks. `runtime:lint` 0 warnings / 0
-errors, `runtime:typecheck` clean, `runtime:test` **531 passed / 44 files** (was 526), `runtime:build`
-ok; `core:lint` 0/0, `core:typecheck` clean, `core:test` **340 passed / 37 files** (was 338),
-`core:build` ok. Coverage is above the 90/90/85/90 gates in both projects.
+errors, `runtime:typecheck` clean, `runtime:test` **531 passed / 44 files** (baseline 526),
+`runtime:build` ok; `core:lint` 0/0, `core:typecheck` clean, `core:test` **340 passed / 37 files**
+(baseline 338, verified by running the suite at HEAD), `core:build` ok. Coverage is above the
+90/90/85/90 gates in both projects.
 
-Repo-wide, `moon run :lint :typecheck :test :build --concurrency 1 --force`: **exit 1**, and the only
-failing task is `pokedex:test` — **2 failed / 157 passed of 159**. Every other task of every project
-passed: core 340, runtime 531, router 170, vue 114, vite 142, effect 109, local 95, cli 119, all
-lint 0/0, all typechecks and builds clean. The two failures are the app-side consequence of item 1
-(below), and they are the one thing this slice leaves red.
+Repo-wide, `moon run :lint :typecheck :test :build --concurrency 1 --force`: **exit 0, 38 tasks
+completed**, every suite green — core 340, runtime 531, router 170, vue 114, vite 142, effect 109,
+local 95, cli 119, pokedex 159; all lint 0/0, all typechecks and builds clean. **1779 tests**, the
+baseline 1772 plus the 7 added here.
 
-`moon run pokedex:test pokedex:build pokedex:build-vize --concurrency 1 --force`: `pokedex:build` and
-`pokedex:build-vize` **pass** (12 tasks, chunks intact: entry 13.45 kB, `__id__` 13.77 kB, `_layout`
-4.21 kB, shared `routes` 207.46 kB). `pokedex:test` fails on the same two tests.
+`moon run pokedex:lint pokedex:typecheck pokedex:test pokedex:build pokedex:build-vize --concurrency
+1 --force`: **exit 0, 14 tasks**; `pokedex:lint` 0/0, `pokedex:typecheck` clean, `pokedex:test` **159
+passed / 16 files** (unchanged: the two behaviour-3 tests gained a `waitFor`, none was added or
+removed), `pokedex:build` and `pokedex:build-vize` both build with the chunks intact (entry 13.45 kB,
+`__id__` 13.77 kB, `_layout` 4.21 kB, shared `routes` 207.46 kB).
+
+Two earlier runs of the same commands were killed by the environment (`Process vitest failed: exit
+code 143`, i.e. SIGTERM: once at `core:test`, once at the start of `router:test`), with no test
+failure reported. The identical commands re-run clean; the verdicts above are from the clean runs.
 
 ## What I could not close
 
-**1. Two assertions in `apps/pokedex/test/integration.test.ts` need a wait, and `apps/**` is not
-mine.** `behaviour 3: the evolution chain and its placeholders` asserts the chain *synchronously*
-after `waitForDex`:
+**1. The two `apps/pokedex/test/integration.test.ts` assertions — closed with authorisation.** They
+asserted the chain *synchronously* after `waitForDex`:
 
 ```
 test/integration.test.ts:216  expect(…findAll('a')).toHaveLength(3)   -> expected [] to have a length of 3
 test/integration.test.ts:228  expect(chain.findAll('a')).toHaveLength(2) -> expected [] to have a length of 2
 ```
 
-At HEAD those assertions passed only because the parser bug made the loader's first payload
-indistinguishable from the end of the stream, so `waitForDex` implicitly waited for the patch. With
-item 1 fixed the dex paints at the first payload and the assertion lands while the patch is still on
-the wire (the row shows the boundary's fallback, three placeholders, so `findAll('a')` is empty).
-Proven by swapping only `packages/runtime/src/network/incremental.ts`: the HEAD parser makes both
-tests pass, the new one makes both fail; the chain does arrive (`defer-loader.test.ts`, which waits,
-passes either way). The fix is the `waitFor` those tests already have available:
+At HEAD they passed only because the parser bug made the loader's first payload indistinguishable
+from the end of the stream, so `waitForDex` implicitly waited for the patch. With item 1 fixed the
+dex paints at the first payload and the assertion landed while the patch was still on the wire (the
+row showed the boundary's fallback, three placeholders, so `findAll('a')` was empty). Proven by
+swapping only `packages/runtime/src/network/incremental.ts`: the HEAD parser made both tests pass,
+the new one made both fail; the chain does arrive (`defer-loader.test.ts`, which waits, passes either
+way). The parent agent authorised the app-side change, so both tests now wait for exactly the
+condition they assert, against the app's own client, with no assertion weakened:
 
 ```ts
 const chain = app.wrapper.find('[data-testid="evolution-chain"]');
-await waitFor(() => chain.findAll('a').length === 3, app.client, 'the evolution chain');
+await waitFor(() => chain.findAll('a').length === 3, app.client, 'the deferred chain', SLOW);
 expect(chain.findAll('a')).toHaveLength(3);
+expect(chain.findAll('img')).toHaveLength(3);
 // and the two-stage case: length 2, then one [data-testid="species-preview-placeholder"]
 ```
 
-Reported to the parent rather than applied. Everything else the slice was asked for is green.
+The `SLOW` budget (8 s) is the file's own for the fixture's 500 ms delay. No third assertion in that
+describe depended on a synchronously-complete chain.
 
-**2. `announceFirstPayload` removal** (item 1's fixture verdict) is three `apps/**` edits, listed
-above and not made.
+**2. Docs and spec rows are not mine to edit.** The rows to change are below.
 
-**3. Docs and spec rows are not mine to edit.** The rows to change are below.
-
-**4. Left as they were, deliberately.** SSR streaming of HTML patches; a nested `@defer` delivered
+**3. Left as they were, deliberately.** SSR streaming of HTML patches; a nested `@defer` delivered
 eagerly by its parent's patch; `@stream` only for a list whose path does not cross another list;
 `@defer`/`@stream` inside a fragment definition (`FLM1008`) and duplicate labels (`FLM1026`). The
 cleaner seam the parity report suggested for items 1 and 3 — a first-payload signal on
 `client.query` — is not needed: the parser now hands the first payload over when it is complete, and
 the router's transport wrapper stays as it is.
+
+**4. One recommendation, not applied: pin the `#fallback` slot in the app suite.** Items 2 and 3 are
+pinned in `packages/runtime/test/incremental.test.ts`, and the temporary end-to-end harness proved
+the app-level claim (the loader path renders `[data-testid="evolution-chain-fallback"]` at first paint
+with the patch parked, and it is gone after the patch). No *permanent* app test asserts which slot
+renders: `apps/pokedex/test/deferred.test.ts`'s loader test counts
+`[data-testid="species-preview-placeholder"]`, which is 3 for both slots, so it passed before the fix
+too. If the parity cell should be pinned at the app level, `apps/pokedex/test/defer-loader.test.ts` is
+the place — after `waitFor(() => …dex-number === '1')` and before the existing placeholder assertion:
+
+```ts
+expect(app.wrapper.find('[data-testid="evolution-chain-fallback"]').exists()).toBe(true);
+expect(app.wrapper.find('[data-testid="evolution-chain-failed"]').exists()).toBe(false);
+await waitFor(() => chainLinks(app).length === 3, app.client, 'the deferred chain', 8000);
+expect(app.wrapper.find('[data-testid="evolution-chain-fallback"]').exists()).toBe(false);
+```
+
+That is a new assertion, outside the two-test authorisation I was given, so it is reported rather
+than made.
 
 ## Docs rows to change
 
