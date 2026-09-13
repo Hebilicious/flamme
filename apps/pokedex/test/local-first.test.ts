@@ -86,6 +86,11 @@ function starred(app: MountedApp): boolean {
   return app.wrapper.find('#favorite svg').attributes('fill') === 'goldenrod';
 }
 
+/** The star's disabled state: `useLocalMutation`'s pending drives it, not the queue's. */
+function starDisabled(app: MountedApp): boolean {
+  return app.wrapper.find('#favorite').attributes('disabled') !== undefined;
+}
+
 /** The sync banner's rendered state, or `undefined` when the app has nothing to report. */
 interface BannerState {
   readonly text: string;
@@ -303,6 +308,48 @@ describe('with the network available', () => {
     expect(network.mock.count('Info')).toBe(1);
     expect(network.mock.count('Favorites')).toBe(1);
     expect(banner(app)).toBeUndefined();
+    app.dispose();
+  });
+});
+
+describe("the star's own call", () => {
+  it('disables the star while its write is in flight, and re-enables it when it is confirmed', async () => {
+    // A transport that holds the toggle's answer open, so the in-flight state is observable without
+    // a timing race: nothing is recorded as delivered until the request is released.
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const delivered: RecordedCall[] = [];
+    let resolveHeld: (() => void) | null = null;
+    const held = new Promise<void>((resolve) => {
+      resolveHeld = resolve;
+    });
+    const release = (): void => {
+      resolveHeld?.();
+    };
+    const transport: TransportFn = async (request, signal) => {
+      if (request.operationName === 'ToggleFavorite') {
+        await held;
+      }
+      delivered.push({ operationName: request.operationName, variables: request.variables });
+      return mock.transport(request, signal);
+    };
+    const app = await mountApp({ transport, adapter: memoryAdapter(), path: '/1' });
+    await waitForSpecies(app);
+    expect(starDisabled(app)).toBe(false);
+
+    await clickStar(app);
+    await flushPromises();
+
+    // the call has not settled, so the star is disabled; the request is still on the wire
+    expect(starDisabled(app)).toBe(true);
+    expect(delivered.filter((call) => call.operationName === 'ToggleFavorite')).toEqual([]);
+    // and the queue is not what disabled it: this entry is in flight, not waiting for a pass
+    expect(app.local.status.syncing).toBe(true);
+
+    release();
+    await waitFor(() => pending(app) === 0, app.client, 'the confirmed write');
+    expect(starDisabled(app)).toBe(false);
+    expect(starred(app)).toBe(true);
+    expect(delivered.filter((call) => call.operationName === 'ToggleFavorite')).toHaveLength(1);
     app.dispose();
   });
 });

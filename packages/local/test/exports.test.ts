@@ -43,9 +43,15 @@ describe('@flamme/local public surface', () => {
 });
 
 describe('@flamme/local/vue public surface', () => {
-  it('exports the plugin, the key and the handle factory', () => {
-    expect(Object.keys(vue).toSorted()).toEqual(['LOCAL_KEY', 'localFirstPlugin', 'useLocalFirst']);
+  it('exports the plugin, the key and the two handle factories', () => {
+    expect(Object.keys(vue).toSorted()).toEqual([
+      'LOCAL_KEY',
+      'localFirstPlugin',
+      'useLocalFirst',
+      'useLocalMutation',
+    ]);
     expect(typeof vue.useLocalFirst).toBe('function');
+    expect(typeof vue.useLocalMutation).toBe('function');
     expect(typeof vue.localFirstPlugin).toBe('function');
     expect(vue.LOCAL_KEY).toBe(Symbol.for('flamme.local'));
   });

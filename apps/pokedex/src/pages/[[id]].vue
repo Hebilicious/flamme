@@ -13,13 +13,13 @@
  * handle is `useQuery`'s, so the template renders, pages and refetches exactly as before, and the
  * loader's failed read arrives in the same `errors`.
  *
- * The star is a **local** write (`useLocalFirst().mutate`): the same optimistic payload as
+ * The star is a **local** write (`useLocalMutation().mutate`): the same optimistic payload as
  * `useMutation` took, but the entry is queued durably and replayed when connectivity returns, and
  * while it waits the page shows one status banner. Nothing else in this file changed for that.
  */
 import { computed, shallowRef } from 'vue';
 
-import { useLocalFirst } from '@flamme/local/vue';
+import { useLocalFirst, useLocalMutation } from '@flamme/local/vue';
 import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded } from '@flamme/vue';
 import { useRoute } from 'vue-router';
@@ -75,9 +75,15 @@ const toggleFavoriteDocument = graphql(`
 	}
 `);
 
-const { mutate, online, pending } = useLocalFirst();
+const { online, pending } = useLocalFirst();
+
+/**
+ * The star's own call, not the queue's state: `mutate` is the local write, and `pending` here is
+ * true only from this click's call until its outcome is known. The queue-wide `pending` above
+ * counts entries waiting for a delivery pass, which is not what a disabled control means.
+ */
+const { mutate, pending: favoritePending } = useLocalMutation();
 const mutationError = shallowRef<string | null>(null);
-const mutationPending = shallowRef(false);
 
 /** `isLoaded` removes the loading frame, so the panels only ever see readable fields (§8.3). */
 const species = computed(() => {
@@ -98,10 +104,12 @@ const loading = computed(() => species.value === null && !failed.value);
  * sent, so the star turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the
  * `FavoriteSpecies` list in the same layer, which is why the bar needs no refetch (§8.5).
  *
- * `local.mutate` is the only change: it queues the write durably, so the star survives a reload while
- * offline and is replayed in order when the server is reachable again. It never rejects on a GraphQL
- * error; it parks the entry and returns it, which is what the error row reports (and `pending`, the
- * banner's count, keeps the entry visible until the app resolves it).
+ * The local `mutate` is the only change: it queues the write durably, so the star survives a reload
+ * while offline and is replayed in order when the server is reachable again. It never rejects on a
+ * GraphQL error; it parks the entry and returns it, which is what the error row reports (and the
+ * queue-wide `pending`, the banner's count, keeps the entry visible until the app resolves it). The
+ * call needs no `try`/`finally` of its own: `favoritePending` is the handle's, and it goes back down
+ * when the call settles.
  */
 async function toggleFavorite(): Promise<void> {
   const current = species.value;
@@ -109,19 +117,14 @@ async function toggleFavorite(): Promise<void> {
     return;
   }
   mutationError.value = null;
-  mutationPending.value = true;
-  try {
-    const outcome = await mutate(toggleFavoriteDocument, {
-      variables: { id: current.id },
-      optimistic: {
-        toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
-      },
-    });
-    if (outcome.status === 'parked') {
-      mutationError.value = outcome.error.message;
-    }
-  } finally {
-    mutationPending.value = false;
+  const outcome = await mutate(toggleFavoriteDocument, {
+    variables: { id: current.id },
+    optimistic: {
+      toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
+    },
+  });
+  if (outcome.status === 'parked') {
+    mutationError.value = outcome.error.message;
   }
 }
 </script>
@@ -152,7 +155,7 @@ async function toggleFavorite(): Promise<void> {
     <SpeciesPanel
       :species="species"
       :loading="loading"
-      :favorite-pending="mutationPending"
+      :favorite-pending="favoritePending"
       :result="query"
       @toggle="toggleFavorite"
     />

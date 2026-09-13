@@ -94,8 +94,50 @@ it is still there after a reload. `mutate()` resolves with a typed outcome:
 | `{ status: 'queued', id }` | it is queued (offline, or an earlier entry is still pending) and visible locally |
 | `{ status: 'parked', id, error }` | the server rejected it; it stays queued until `retry()` or `discard(id)` |
 
+A confirmed response is applied **field by field and list by list** to the confirmed cache: the
+entry's optimistic layer is dropped, the payload's records are written into the base layer and its
+`@list` operations (the `...FavoriteSpecies_insert`/`_remove`/`_toggle` the compiler emits for a
+spread) are applied to that same layer, and the entries still queued are re-derived on top
+afterwards. The order is the rule: `ListHandle.toggle` computes the next membership from the
+stack-resolved ids, so applying the operation while the optimistic layer was still up would compute
+the inverse of the state the server just confirmed and take the record out of the list. A
+list-backed UI therefore keeps the membership the server confirmed, the same way the runtime's own
+`useMutation` treats a network answer.
+
 A mutation without an `optimistic` payload is still queued durably, but nothing changes locally until
 the server answers. That is useful for a create whose identifier only the server knows.
+
+### The pending of a component's own call
+
+In a component, `useLocalMutation()` wraps `mutate()` with the lifetime of the calls made through it,
+and the shape is `useMutation`'s: `pending` and `result`.
+
+```vue
+<script setup lang="ts">
+const { online, pending } = useLocalFirst()             // the queue: online, pending, syncing, error
+const { mutate, pending: favoritePending } = useLocalMutation()
+
+async function toggleFavorite(): Promise<void> {
+  mutationError.value = null
+  const outcome = await mutate(toggleFavoriteDocument, {
+    variables: { id: current.id },
+    optimistic: { toggleFavorite: { species: { id: current.id, favorite: !current.favorite } } },
+  })
+  if (outcome.status === 'parked') mutationError.value = outcome.error.message
+}
+</script>
+
+<template>
+  <button :disabled="favoritePending" @click="toggleFavorite">★</button>
+</template>
+```
+
+`favoritePending` is `true` between a call through that handle and its outcome, so the button is
+disabled for its own write and for nothing else: a delivery pass for another entry, or an entry
+waiting for a later one, never lights it up. The queue-wide numbers are the other two on the status:
+`status.pending` counts the entries the server has not confirmed and `status.syncing` says a delivery
+pass is running. `result` is the last outcome the handle saw, and the store keeps its
+promise-returning `local.mutate()` for the code that has no component.
 
 ## Sync status
 
@@ -119,6 +161,9 @@ const { online, pending, syncing, lastSyncedAt, error, mutate, retry } = useLoca
 ```
 
 The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`.
+`pending` here is the queue's count and `syncing` is a whole delivery pass, so neither is one call's
+lifetime: a control that disables itself while its own write is on the wire takes `pending` from
+[`useLocalMutation()`](#the-pending-of-a-components-own-call) instead.
 Without Vue, `local.status` is the same object and `local.subscribe(listener)` delivers every change:
 
 ```ts
@@ -137,7 +182,8 @@ later mutation can never reach the server before an earlier one.
 
 - **A GraphQL error parks the entry.** It is never retried automatically; `status.error` and the
   `parked` event carry the response's errors, and the app decides: `retry()` clears the failure and
-  replays, `discard(id)` drops the entry and undoes its local write.
+  replays, `discard(id)` drops the entry and undoes its local write. Replaying a parked entry applies
+  its response exactly like any other confirmation, list operations included.
 - **A transport failure retries with exponential backoff** (1 s, 2 s, 4 s, and so on, capped at 30 s;
   configure with `retry: { initialDelayMs, maxDelayMs, factor }`). `maxAttempts` bounds it, and when
   the bound is spent the entry parks with the attempt count in the message. A 4xx parks immediately,
