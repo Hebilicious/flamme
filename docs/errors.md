@@ -61,7 +61,7 @@ then `hint:` when present.
 | `FLM1005` | error | `Type "<T>" declares key fields [<fields>] but the selection for "<field>" provides none of them; select "<first>" or fix types: { <T>: { keys: [...] } } in flamme.config.ts.` | A composite selection on a type with key fields where no key field is selected and none can be injected. |
 | `FLM1006` | error | `Fragment cycle detected: <A> -> <B> -> <A>.` | A fragment spread cycle. Reported once per unique cycle. |
 | `FLM1007` | error | The message of any `graphql.validate` error, prefixed with `<path:line:col>`. Also `@list is only supported on list and connection fields; "<field>" is <T>.` and `@paginate requires a connection field; "<field>" is <T> and has no "pageInfo" field.` (hint: `select a field whose type has edges/pageInfo, or remove @paginate`). | Any schema validation error, an unknown directive, `@list` on a non-list, or `@paginate` on a non-connection. |
-| `FLM1008` | error | `Directive "@<name>" is not supported by flamme <major>.x; it is reserved (see spec/spec.md §7.11).` Also `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "<Name>_Pagination_Query" (spec/spec.md §7.3, §14.3).` and `Directive "@cache" is only supported on operations; it is reserved for fragments (spec/spec.md §7.8).` | Any reserved directive, `@key` on a definition, `@paginate` inside a fragment, or `@cache` on a fragment. |
+| `FLM1008` | error | `Directive "@<name>" is not supported by flamme <major>.x; it is reserved (see spec/spec.md §7.11).` Also `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "<Name>_Pagination_Query" (spec/spec.md §7.3, §14.3).`, `Directive "@cache" is only supported on operations; it is reserved for fragments (spec/spec.md §7.8).`, `Directive "@optimisticKey" is only supported on a field; it marks the field that will hold a created record's server id (spec/spec.md §7.14).` and `Directive "@listTarget" is only supported on a list operation spread ("...<List>_insert", "...<List>_remove", "...<List>_toggle"); it names the list the operation targets (spec/spec.md §7.10).` | Any reserved directive, `@key` on a definition, `@paginate` inside a fragment, `@cache` on a fragment, `@optimisticKey` anywhere but a field, or `@listTarget` anywhere but a list-operation spread. |
 | `FLM1009` | error | `Document "<name>" paginates two fields ("<a>", "<b>"); only one paginated field per document is supported.` | A second `@paginate` field in one document. |
 | `FLM1010` | error | `Ambiguous document filename "<base>": <a> and <b> cannot both be imported as './<base>'.` Related entry: `the other document with this filename`. | Two document files share a basename. |
 | `FLM1011` | error or warning | Many messages. Extraction: `cannot parse the script block`, `graphql(…) must be called with exactly one static string`, ``graphql`…` must be a static string; interpolation is not supported``, `cannot parse the document`, `a document must contain exactly one operation or fragment, found <n>`, `only operations and fragments can be compiled into artifacts`, `cannot read <script src="…">`, `src="…" resolves outside the project`. Validation (error): `@loading(count:) requires an integer literal.` Warning: ``a graphql`…` tag is not bound to an import from '$flamme' and was ignored.` (hint: `import { graphql } from '$flamme'`) and `@cache on a <kind> has no effect; the policy applies to queries only.` | A malformed extraction surface, a bad `@loading(count:)`, an unbound `graphql` tag (warning), or `@cache` on a mutation or subscription (warning). |
@@ -69,7 +69,7 @@ then `hint:` when present.
 | `FLM1013` | error | `@loading(count: <n>) requires a list field; "<field>" is <Parent>.<name>.` | `@loading(count:)` on a non-list field. |
 | `FLM1014` | error | `Conflicting mask directives on the spread of "<name>".` | Both `@mask_enable` and `@mask_disable` on one fragment spread. |
 | `FLM1015` | error | `Type "<T>" has more than one @key directive; declare the key fields once.` or `@key on type "<T>" names <fields>, which is not a scalar field of the type.` | A schema `@key` repeated on one type, or naming a non-scalar field. |
-| `FLM1016` | error | `Unknown list fragment "<name>"; no @list(name: "<list>") exists.` | A spread named `X_insert`/`X_remove`/`X_toggle` whose list is not registered. |
+| `FLM1016` | error | `Unknown list fragment "<name>"; no @list(name: "<list>") exists.` | A spread named `X_insert`/`X_remove`/`X_toggle` whose list is not registered, or a `@listTarget(name: "<list>")` naming a list no document declares. |
 | `FLM1017` | error | `<target> is imported by <file> but is not matched by include; add it to flamme.config.ts.` | A `.gql`/`.graphql` import whose target is excluded from discovery or produced no document. |
 | `FLM1019` | error | `Document name "<name>" (<path>) cannot be used as a TypeScript identifier; rename the <kind>.` Hint: `for example "<name>$doc"`. | A document name that is not a usable identifier or collides with a reserved type name. |
 | `FLM1020` | error | `Operation "<name>" and fragment "<name>" collide onto one artifact name; rename one of them (they are separate documents).` Related entry: `the fragment with the same name`. | An operation and a fragment share a name. |
@@ -110,6 +110,43 @@ is none, and `cause` is passed to `Error`.
 | `FLM4006` | `ClientDisposedError` | none | Any store or client call after `client.dispose()`. Throws in every build. |
 | `FLM4007` | `MaskedFieldReadError` | `field: string`, `recordId: RecordId` | A read of a field that masking excluded. Declared, not thrown anywhere in the runtime on this branch; a masked read omits the field. |
 | `FLM4008` | `FrozenSnapshotError` | `recordId: RecordId` | A write into a frozen snapshot. Declared, not thrown anywhere in the runtime on this branch. |
+
+### Wiring errors thrown as plain `Error`s (`FLM4010`, `FLM4013`, `FLM4014`)
+
+A misconfiguration in a composable's surroundings is reported as a plain `Error` whose message carries
+the code, thrown **synchronously** rather than through the tagged-error taxonomy, because the mistake is
+in the app's wiring and not in a request. None of them is a member of the tagged `FlammeError` union, so
+none is a case an `Effect` program has to handle.
+
+| Code | Thrown by | When |
+| --- | --- | --- |
+| `FLM4010` | `usePageQuery()` (`@flamme/router`) | The route is a page but carries no loader, or there is no page record for the route. |
+| `FLM4013` | `usePageQuery({ document })` (`@flamme/router`) | The handle names no document the route declares, or the index is past the route's document list. The message lists the available handles. |
+| `FLM4013` | `useFlammeAtoms()` (`@flamme/effect/vue`) | No atom client was provided: `app.use(flammeAtomsPlugin(atoms))` did not run before the mount. |
+| `FLM4014` | the getter `usePageAtom()` returns, from `pageSourceOf` (`@flamme/effect/vue`) | The route is a page but carries no loader, or there is no page record for the route. |
+
+The three codes are shared across the two layers rather than reserved per package: `FLM4013` means "the
+call site asked for a document that is not there" in both. Read the message, which names the route and
+the available handles, rather than the number alone.
+
+```text
+The route "/:id?" declares no document with the handle "moves" (FLM4013). Available handles: types. A
+named document is a `+page.moves.gql` file beside the page; the primary document is read with
+`usePageQuery()`.
+```
+
+```text
+No Flamme atom client was provided (FLM4013). Call `app.use(flammeAtomsPlugin(atoms))` before the app
+mounts, where `atoms` is what `createFlammeAtoms()` returned.
+```
+
+```text
+The route "/:id?" is a page but carries no loader (FLM4014). A page declares its query with a colocated
+`+page.gql` (or a `+page.ts` "Page" export); a page with no query reads no atom.
+```
+
+See [effect.md](/effect#in-a-vue-app-atoms-and-page-queries) and
+[routing.md](/routing#a-second-document-beside-the-pages-own).
 
 ## The Vite seam error
 

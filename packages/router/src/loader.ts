@@ -39,6 +39,7 @@ import type {
   GraphQLResponseError,
   QueryOptions,
   QueryResult,
+  TransportFn,
   Variables,
 } from '@flamme/runtime';
 
@@ -115,6 +116,28 @@ export class QueryLoaderError extends Error {
  * data object; a cancelled navigation's `signal` aborts the request and its rejection is rethrown
  * unchanged so the loader machinery swallows it (§11.2).
  *
+ * ## The loader resolves at the first payload
+ *
+ * A `@defer`/`@stream` response is several payloads on one request, and the navigation does not wait
+ * for the last one: the loader settles once **its own** response's first payload has reached the
+ * cache and returns, while the client keeps merging the remaining patches into the cache. That is
+ * what makes the deferral visible in an app: the page renders the boundary's fallback at first paint
+ * and fills in as the patches land, from the same one request.
+ *
+ * The signal is anchored to this request, and that matters: the cache subscription alone cannot tell
+ * "my response's first payload" from "another document wrote a record my selection also reads" (two
+ * documents on one route routinely write the same `id`/`__typename` fields), and resolving on the
+ * second would paint a half-filled page. So the loader passes `client.query` a per-request transport
+ * ({@link QueryOptions.fetch}, the client's own `fetch`, wrapped) that notes when **our** response
+ * answers `hasNext: true`; the cache notification that the first payload's write raises right after
+ * it is what resolves the loader. A single-payload response never arms the signal, so its behaviour
+ * is exactly what it was: the request settles with its one payload.
+ *
+ * Two consequences are deliberate. A failure that arrives **after** the first payload cannot fail
+ * the loader any more (the navigation is complete); it rides on the page's own read, which joined
+ * the same in-flight request and receives its errors. And a streaming response whose first payload
+ * writes nothing new raises no notification, so the loader falls back to waiting for the request.
+ *
  * The returned object is the loader itself, with the read's definition attached
  * ({@link RouteQueryDefinition}), so a component can render the same read through
  * `useRouteQuery(loader)` instead of declaring the query a second time.
@@ -128,6 +151,32 @@ export function queryLoader<A extends Artifact<'query'>>(
   let resolved: Variables = {};
   let attached: string | null = null;
   let stop: (() => void) | null = null;
+  /** The current navigation's first-payload resolver, armed by {@link firstPayloadFetch}. */
+  let settleFirstPayload: (() => void) | null = null;
+  /** `true` once this request's own response announced more payloads (`hasNext: true`). */
+  let streaming = false;
+
+  /** Resolves when the current request's first streaming payload has reached the cache. */
+  function nextPayload(): Promise<void> {
+    streaming = false;
+    return new Promise<void>((resolve) => {
+      settleFirstPayload = resolve;
+    });
+  }
+
+  /**
+   * The client's own transport, wrapped for one request: when **this** response answers with
+   * `hasNext: true`, the cache plugin writes its first payload next and the notification that write
+   * raises resolves the loader. Passing the client's `fetch` through unchanged keeps every transport
+   * concern (auth, persisted queries, the app's own wrapper) exactly where it was.
+   */
+  const firstPayloadFetch: TransportFn = async (request, signal) => {
+    const response = await client.config.fetch(request, signal);
+    if (response.hasNext === true && settleFirstPayload !== null) {
+      streaming = true;
+    }
+    return response;
+  };
 
   /** Re-reads the cache into the view with the variables the current navigation resolved. */
   function sync(): void {
@@ -141,13 +190,25 @@ export function queryLoader<A extends Artifact<'query'>>(
     if (key !== attached) {
       stop?.();
       stop = client.cache.subscribe({
-        key: `${ROOT_RECORD}::${artifact.hash}`,
+        // The variables are part of the key: the registry indexes the `(record, field)` pairs a
+        // subscription reads *when it is created*, and the field keys depend on the variables
+        // (`species(id: 1)` vs `species(id: 2)`). Two navigations that share a key without them would
+        // leave the second subscription indexed against the first navigation's fields, so a write
+        // for the new variables would never mark it dirty and the loader would never be notified.
+        key: `${ROOT_RECORD}::${artifact.hash}::${key}`,
         rootType: artifact.rootType,
         selection: artifact.selection,
         parentID: ROOT_RECORD,
         variables: () => resolved,
         onMessage: () => {
           sync();
+          if (!streaming) {
+            return;
+          }
+          streaming = false;
+          const settle = settleFirstPayload;
+          settleFirstPayload = null;
+          settle?.();
         },
       });
       attached = key;
@@ -162,17 +223,30 @@ export function queryLoader<A extends Artifact<'query'>>(
       return view.value;
     }
     const signal = context.signal;
+    const pending = nextPayload();
     try {
-      const result = await client.query<ArtifactData<A>>(
+      const request = client.query<ArtifactData<A>>(
         query,
-        requestOptions(variables, options.policy, signal),
+        requestOptions(variables, options.policy, signal, firstPayloadFetch),
       );
-      const failures = failuresOf(result, query.partial === true);
+      const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
+        // The first payload reached the cache: the navigation is answerable now, and the request
+        // keeps streaming into the same read behind it.
+        pending.then(() => null),
+        request,
+      ]);
+      if (settled === null) {
+        // Nothing may throw after the navigation settled: the page's own read of this document
+        // joined the request and carries whatever it reports next.
+        void request.catch(() => undefined);
+        return view.value;
+      }
+      const failures = failuresOf(settled, query.partial === true);
       if (failures.length > 0) {
         throw new QueryLoaderError(failures);
       }
-      if (result.data !== null) {
-        view.sync(result.data);
+      if (settled.data !== null) {
+        view.sync(settled.data);
       }
       return view.value;
     } catch (error) {
@@ -395,9 +469,11 @@ function requestOptions(
   variables: Variables,
   policy: CachePolicy | undefined,
   signal: AbortSignal | undefined,
+  fetch?: TransportFn,
 ): QueryOptions {
   return {
     variables,
+    ...(fetch === undefined ? {} : { fetch }),
     ...(policy === undefined ? {} : { policy }),
     ...(signal === undefined ? {} : { signal }),
   };

@@ -54,7 +54,7 @@ export const PAGES = [
   { file: 'index.md', nav: 'Overview', group: 'Start here', order: 1, hero: true },
   { file: 'getting-started.md', nav: 'Getting started', group: 'Start here', order: 2 },
   { file: 'architecture.md', nav: 'Architecture', group: 'Start here', order: 3 },
-  { file: 'parity.md', nav: 'Comparison', group: 'Start here', order: 4 },
+  { file: 'parity.md', nav: 'Comparison with other clients', group: 'Start here', order: 4 },
   { file: 'concepts.md', nav: 'Core concepts', group: 'Core concepts', order: 1 },
   { file: 'fragments.md', nav: 'Fragments', group: 'Core concepts', order: 2 },
   { file: 'cache.md', nav: 'Cache', group: 'Core concepts', order: 3 },

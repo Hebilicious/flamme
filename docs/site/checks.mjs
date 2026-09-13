@@ -152,12 +152,41 @@ has('CLI command set updated', declarations, 'explain, refs and init');
 has('persisted transport limitation kept', declarations, 'Persisted-query transport');
 has('reserved directives row kept', declarations, 'Reserved directives');
 has('remaining reserved set named in the page', declarations, '@optimisticKey');
-has('one-query-per-page limitation added', declarations, 'One query per page');
-has('lazy-route limitation added', declarations, 'No lazy route components');
+has('the named-document limitation replaced the one-query row', declarations, "A named document's basename must be unique");
+ok(
+  'the one-query-per-page row is gone',
+  !declarations.includes('One query per page'),
+  'the limitation page still says "One query per page"',
+);
+has('lazy components recorded as landed', declarations, 'Lazy route components');
+has('several documents per page recorded as landed', declarations, 'Several documents per page');
+has('@optimisticKey recorded as landed', declarations, 'id @optimisticKey marks the field');
+has('the list positions recorded as landed', declarations, '@append, @prepend, @listTarget');
+has('the subscription transport recorded as landed', declarations, 'Subscription transport');
+has('the awaited SSR read recorded as landed', declarations, 'Awaited SSR read');
+// The four rows the "Declared but not wired" table lost, asserted by the exact prose they used to
+// carry: a stale row on this page is a claim that a shipped feature does not exist.
+ok(
+  'the @append declared-but-not-wired row is gone',
+  !declarations.includes('Has no distinct compile-time branch'),
+  'the @append row is still in the declared-but-not-wired table',
+);
+ok(
+  'the config.defaultListTarget row is gone',
+  !declarations.includes('so the target is always the configured value'),
+  'the defaultListTarget row is still there',
+);
+ok(
+  'the Artifact.optimisticKeys row is gone',
+  !declarations.includes('Declared, no writer in the compiler'),
+  'the Artifact.optimisticKeys row is still there',
+);
+has('the ListSpec.includeListID row is what remains', declarations, 'ListSpec.includeListID');
 has('catch-all limitation added', declarations, 'Catch-alls are top-level');
 has('unmarked-value limitation added', declarations, 'No validator for an unmarked value');
 has('filesystem routing recorded as landed', declarations, 'Filesystem routing');
 has('runtime prop descriptors recorded as landed', declarations, 'Runtime prop descriptors');
+has('the incremental-compilation gap is stated with its numbers', declarations, '145-190 ms');
 
 console.log('\n--- routing.html (served) ---');
 const routing = decoded('routing.html');
@@ -231,6 +260,7 @@ const figures = [
   ['getting-started.html', 'compile-pipeline', ['extract', 'validate', 'emit', '.flamme/**']],
   ['fragments.html', 'fragment-masking', ['PARENT DOCUMENT', 'CHILD FRAGMENT', "' $fragments'", 'sprites: undefined', 'SpriteInfo$key']],
   ['fragments.html', 'nested-fragments', ['INFO · QUERY', 'SPECIESPREVIEW.VUE', 'SPRITE.VUE', 'SpeciesPreview: {']],
+  ['fragments.html', 'one-operation', ['WHAT YOU WRITE', 'WHAT THE COMPILER EMITS', 'fragment MoveDisplay on SpeciesMove', 'visible: false', 'ONE REQUEST', 'THREE READS']],
   ['cache.html', 'runtime-flow', ['DocumentStore', 'subscribe(key, selection)', 'ON A MISS ONLY', 'RE-READ']],
   ['routing.html', 'route-loading', ['time', "push('/2')", 'the navigation guard runs the loader', 'usePageQuery()', 'src/pages/** is the route table']],
   ['agents-and-ci.html', 'scriptable-surfaces', ['generate(config, { check })', 'diagnostics[]', 'manifest.json', 'exit code']],
@@ -436,11 +466,143 @@ has('parity: the gaps are ranked', parityText, 'Gaps worth closing, ranked');
 has('parity: fragment-level pagination is ranked', parityText, 'Fragment-level pagination');
 has('parity: the codegen/gql-tada answer is present', parityText, 'reuse or reimplementation');
 has('parity: the bundle-size method is stated', parityText, 'esbuild --bundle --minify --format=esm');
-has('parity: the gaps carry cost estimates', parityText, 'Cost: one runtime change in the incremental path');
+has('parity: the gaps carry cost estimates', parityText, 'Cost: three runtime changes');
 has('parity: the answer is that Flamme implements its own', parityText, 'Flamme implements fragment masking and type safety itself');
 has('parity: the required brand is credited to gql.tada', parityText, 'From gql.tada: the <strong>required</strong> brand');
 has('parity: type-level parsing is rejected with its reason', parityText, 'cannot produce a runtime selection tree');
 has('parity: identity readFragment is rejected with its reason', parityText, 'if <code>useFragment</code> is identity we are strictly worse');
+
+console.log('\n--- the parity cells that flipped (served) ---');
+// Rows that moved from Partial/No to what the code now does. Each needle is the claim itself, so an
+// edit that drops the feature from the page fails here rather than silently un-documenting it.
+has(
+  'parity: the lists row names the positions and the target',
+  parityText,
+  '<code>@append</code> / <code>@prepend</code> positions and <code>@listTarget(name:)</code>',
+);
+has(
+  'parity: the optimistic row is a Yes with the generated-id remap',
+  parityText,
+  'writes an unresolved record under a generated id that the confirmation remaps',
+);
+has(
+  'parity: the subscription row ships the websocket transport',
+  parityText,
+  '<code>createWebSocketTransport</code>',
+);
+has('parity: the subscription row names reconnection and resubscription', parityText, 'reconnection, resubscription');
+has('parity: the SSR row names the awaited read', parityText, '<code>useAwaitedQuery</code>');
+has('parity: the router row names lazy components', parityText, 'lazy-import their components');
+has('parity: the router row names several documents on one route', parityText, 'a directory may declare several documents');
+has('parity: the defer row says the loader resolves at its own first payload', parityText, 'resolves at its own first payload');
+has('parity: the top-ranked gap is the runtime first-payload work', parityText, 'Finish the first-payload path in the runtime');
+ok(
+  'parity: several queries per page is no longer a ranked gap',
+  !parityText.includes('Several queries per page'),
+  'the ranked list still names it',
+);
+ok(
+  'parity: lazy route components are no longer a ranked gap',
+  !parityText.includes('Lazy route components'),
+  'the ranked list still names it',
+);
+has(
+  'parity: @optimisticKey is no longer described as reserved',
+  parityText,
+  '<code>@optimisticKey</code> writes an unresolved record',
+);
+
+console.log('\n--- the comparison table is discoverable ---');
+// A matrix nobody finds is a matrix nobody reads. It is a "Start here" page, and it is named where
+// the question is actually asked: on the landing page beside the design description, in the
+// architecture page's when-to-use section, and at the top of the limitations page, which is where a
+// reader who has found a gap is already standing.
+has(
+  'landing: the comparison is offered as a feature, not only under "not finished yet"',
+  articleText('index.html'),
+  'Comparison with other clients',
+);
+ok(
+  'landing: the comparison link points at /parity',
+  contentOf('index.html').includes('href="/parity"'),
+);
+has(
+  'architecture: the when-to-use section links the full matrix',
+  articleText('architecture.html'),
+  'is the full matrix against Houdini',
+);
+has(
+  'limitations: the page links the comparison',
+  articleText('limitations.html'),
+  'puts every row here',
+);
+has(
+  'parity: the sidebar entry names what the page compares',
+  read('parity.html'),
+  'Comparison with other clients',
+);
+
+console.log('\n--- every generated file example is marked as generated ---');
+// The line the emitter writes as the first line of every generated file. A fenced block whose
+// caption names a path under `.flamme/` is showing a generated file, so its first line has to be
+// that banner: a reader who copies an example has to see the same line the compiler writes, and a
+// page that shows a generated file without it teaches that the file is hand-written.
+//
+// JSON cannot carry a comment, so the one JSON example is checked the other way round: it must not
+// pretend to hold a banner, and its page must name the command that writes it.
+const BANNER = '/** This file is automatically generated by Flamme. Do not edit. */';
+const CAPTION_OPEN = '<span class="code-caption">';
+const codeBlockParts = (name) =>
+  [...contentOf(name).matchAll(/<div class="code-block"([^>]*)>([\s\S]*?)<\/div>/g)].map((match) => {
+    const open = match[2].indexOf(CAPTION_OPEN);
+    const close = open === -1 ? -1 : match[2].indexOf('</span>', open);
+    const caption = open === -1 ? '' : match[2].slice(open + CAPTION_OPEN.length, close);
+    // From the end of the caption span: the language badge and the caption come before the body, so
+    // reading from the start of the frame would prepend them to the first line of code.
+    const body = close === -1 ? match[2] : match[2].slice(close + 7);
+    return {
+      lang: decode(/data-lang="([^"]*)"/.exec(match[1])?.[1] ?? ''),
+      caption: decode(caption),
+      code: decode(body.replace(/<[^>]*>/g, '')),
+    };
+  });
+let bannerMarked = 0;
+let bannerJson = 0;
+for (const page of PAGES) {
+  const name = page.file.replace(/\.md$/, '.html');
+  for (const block of codeBlockParts(name)) {
+    if (!block.caption.includes('.flamme/')) continue;
+    const first = block.code.replace(/^\s+/, '').split('\n')[0] ?? '';
+    if (block.lang === 'json') {
+      bannerJson += 1;
+      ok(
+        `${name}: the JSON example ${block.caption} cannot hold a banner`,
+        !first.startsWith('/**'),
+        `first line: ${JSON.stringify(first.slice(0, 80))}`,
+      );
+      continue;
+    }
+    bannerMarked += 1;
+    ok(
+      `${name}: ${block.caption} starts with the generated banner`,
+      first.startsWith(BANNER),
+      `first line: ${JSON.stringify(first.slice(0, 80))}`,
+    );
+  }
+}
+ok(
+  `every .flamme/ example is marked (${bannerMarked} with the banner, ${bannerJson} JSON)`,
+  bannerMarked >= 6 && bannerJson === 1,
+);
+// The convention itself, stated where the generated tree is introduced and where the vocabulary
+// lists what the compiler generates.
+has('getting-started: the banner convention is stated', gs, BANNER);
+has('concepts: the banner convention is named', decoded('concepts.html'), BANNER);
+has(
+  'persisted-queries: the JSON example names the command that writes it',
+  decoded('persisted-queries.html'),
+  'writes <code>.flamme/persisted.json</code>',
+);
 
 console.log('\n--- escaping: no doubled word from the mustache round trip ---');
 // Inline code only. A fenced block is protected by `v-pre` and is not compiled; a code span is
@@ -719,6 +881,15 @@ ok(
     /height:\s*auto/.test(figureRule) &&
     /max-width:\s*100%/.test(figureRule),
 );
+// The comparison matrix is the one table with a first column worth keeping in view while it scrolls
+// sideways, so it is pinned with `position: sticky` and scoped to the page class the frontmatter
+// sets; every other table on the site fits without it.
+ok(
+  'the comparison matrix pins its first column',
+  read('parity.html').includes('parity-page') &&
+    /\.parity-page \.table-wrap td:first-child\s*\{[^}]*position:\s*sticky/s.test(stylesheets) &&
+    /\.parity-page \.table-wrap th:first-child\s*\{[^}]*background:/s.test(stylesheets),
+);
 const figurePages = [
   'getting-started.html',
   'fragments.html',
@@ -749,7 +920,81 @@ for (const page of figurePages) {
     `${count(html, /<div class="table-wrap"><table>/g)} wrapped of ${count(html, /<table/g)}`,
   );
 }
-ok(`the site draws ${figureCount} figures`, figureCount === 6, `found ${figureCount}`);
+ok(`the site draws ${figureCount} figures`, figureCount === 7, `found ${figureCount}`);
+
+console.log('\n--- composition: one operation, one request (served) ---');
+// The owner's question, and the page that answers it: a page query and the fragments it spreads are
+// ONE GraphQL document in ONE request. The prose assertions are on the page's text with the tags
+// taken out, because the claim is a sentence rather than a code block; the artifact assertions are on
+// the fenced blocks, because a JSON literal inside Shiki's markup is split across spans.
+const frText = articleText('fragments.html');
+const frCode = codeBlocks('fragments.html').map(decode).join('\n');
+has(
+  'fragments: the compiler emits one operation and the wire carries one request',
+  frText,
+  'compile to a single GraphQL operation, sent as a single request',
+);
+has(
+  'fragments: the rule is stated per document, not per fragment',
+  frText,
+  'one document, one request',
+);
+has(
+  'fragments: the response is written once',
+  frText,
+  'The response is written once into the normalized cache',
+);
+has(
+  'fragments: each component reads with zero further requests',
+  frText,
+  'any number of useFragment readers, at zero further requests',
+);
+has(
+  'fragments: a fragment is never fetched on its own',
+  frText,
+  'A fragment is never fetched on its own',
+);
+has(
+  'fragments: the layout case adds a document, not a fragment request',
+  frText,
+  'A layout can own a document too',
+);
+has(
+  'fragments: the component read is a cache read, not a fetch',
+  frText,
+  'a cache read against the same record the page',
+);
+has(
+  'fragments: Houdini is credited with the same mechanism',
+  frText,
+  "Houdini's compiler inlines fragments into the operation",
+);
+has(
+  'fragments: Relay is credited with the same mechanism',
+  frText,
+  "Relay's compiler prints the operation",
+);
+// The before/after pair itself: what you write, the printed document with the definition appended,
+// and the selection with the spread's fields inlined but invisible.
+has('fragments: the page query is shown as a document file', frCode, 'query UserPage($id: ID!) {');
+has('fragments: the appended definition is in the printed raw', frCode, 'fragment UserAvatar on User {');
+has('fragments: the appended definition is printed sorted', frCode, 'avatarUrl\n    initials');
+has('fragments: the spread fields are inlined as invisible', frCode, '"initials": { "type": "String", "keyRaw": "initials", "visible": false }');
+has('fragments: the parent field stays visible', frCode, '"id": { "type": "ID", "keyRaw": "id", "visible": true }');
+has('fragments: the fragment reference is emitted', frCode, '"UserAvatar": { "arguments": {} }');
+for (const row of ['What you write', 'What the wire document contains', 'What the cache stores', 'What each component reads']) {
+  has(`fragments: the composition table has a ${row} row`, frText, row);
+}
+has(
+  'concepts: the pointer to the composition section is present',
+  articleText('concepts.html'),
+  'leave as one document in one request',
+);
+has(
+  'architecture: the composition claim is stated on the architecture page',
+  articleText('architecture.html'),
+  'one GraphQL document in one HTTP request',
+);
 
 console.log('\n--- effect.html (served) ---');
 // The two facts a reader needs before the API: the install line (Effect is a peer on the rc line,
@@ -794,6 +1039,27 @@ ok(
   'effect: all nine tagged errors reach the page',
   ERROR_TAGS.every((tag) => effectText.includes(tag)),
 );
+// The Vue half of the package: one client for the router's loaders and the atoms, the atom client's
+// surface, and the page-query flow from `+page.gql` to the atom. The custom element is a plain
+// `<script setup>` example, so the checks read the served code blocks rather than the prose.
+has('effect: the atom bindings are installed at their rc version', effectCode, '@effect/atom-vue@4.0.0-rc.115');
+has('effect: the atom client is built from the layer', effectCode, "createFlammeAtoms(flammeLayer({ url: '/graphql' }))");
+has('effect: the router shares the atom client', effectCode, 'client: atoms.client');
+has('effect: the plugin is installed before the mount', effectCode, 'app.use(flammeAtomsPlugin(atoms))');
+has('effect: the DataLoader wiring is shown', effectCode, 'app.use(DataLoaderPlugin, dataLoader())');
+has('effect: the page query is declared as a document', effectCode, 'query Info($id: Int! = 1)');
+has('effect: the page atom is read with useAtomValue', effectCode, 'useAtomValue(() => queryData(page()))');
+has('effect: the write path uses useAtom', effectCode, "useAtom(() => atoms.mutate(ToggleFavorite), { mode: 'promise' })");
+has('effect: the atom client surface is listed', effectText, 'query(artifact, variables?, { policy, enabled })');
+has('effect: the page atom is named', effectText, 'usePageAtom()');
+has('effect: the page atom reads the route loader', effectText, 'the loader the route record carries');
+has('effect: the request-count proof is stated', effectText, 'One request.');
+has('effect: the read selectors are named', effectText, 'querySelect');
+has('effect: the registry augmentation is shown', effectCode, 'interface FlammePageRegistry');
+has('effect: what does not work yet is stated', effectText, 'SSR and hydration');
+has('effect: the missing pagination arrows are stated', effectText, 'no cursor arrows');
+has('errors: the atom client error has a row', decoded('errors.html'), 'FLM4013');
+has('errors: the page-atom error has a row', decoded('errors.html'), 'FLM4014');
 
 console.log('\n--- local-first.html (served) ---');
 // The invariant is the page's whole design and the wiring is the part a reader copies, so both are
@@ -810,23 +1076,129 @@ has(
   'the serialized cache is the confirmed state; the queue is the local intent',
 );
 has(
-  'local-first: the wiring builds the store',
+  'local-first: the mode is the documented default',
+  localCode,
+  'createFlamme({ fetch, keys, defaultKeys, local: true })',
+);
+has('local-first: the mode awaits ready before the first render', localCode, 'await flamme.ready');
+has(
+  'local-first: the explicit path still builds the store',
   localCode,
   'createLocalFirst({ adapter: browserAdapter() })',
 );
 has(
-  'local-first: the wiring installs the store plugin on the client',
+  'local-first: the explicit path installs the store plugin on the client',
   localCode,
   'plugins: [local.plugin]',
 );
-has('local-first: the wiring binds the client to the store', localCode, 'local.connect(client)');
-has('local-first: the wiring hydrates before the first render', localCode, 'await local.hydrate()');
+has('local-first: the explicit path binds the client to the store', localCode, 'local.connect(client)');
+has('local-first: the explicit path restores before the first render', localCode, 'await local.restore()');
+has('local-first: the store plugin is still exported for an explicit install', localCode, 'localFirstPlugin(local)');
 has('local-first: the conflict policy is stated', localText, 'last write wins per field');
 has(
   'local-first: local intent wins while pending, the server once it answers',
   localText,
   'the local intent is authoritative while an entry is pending and the server authoritative once it answers',
 );
+
+console.log('\n--- the local store is restore(), not hydrate() ---');
+// The rename is site-wide. The retired spelling may appear once, in the sentence that documents the
+// retirement; every code block on every page is asserted clean, because a copy from one of them is
+// how a reader would get the old name back into an app.
+let hydratedLocally = 0;
+for (const page of PAGES) {
+  const name = page.file.replace(/\.md$/, '.html');
+  const code = codeBlocks(name).map(decode).join('\n');
+  if (code.includes('local.hydrate()')) {
+    hydratedLocally += 1;
+    failed += 1;
+    console.log(`FAIL ${name}: a code block still calls local.hydrate()`);
+  }
+}
+ok('no code block on any page calls the retired local.hydrate()', hydratedLocally === 0);
+has('local-first: the retirement is explained in prose', localText, 'typed never, and throws');
+has('local-first: the mode is one option on the container', localText, 'a mode of the app container');
+has('local-first: one plugin installs the client and the store', localCode, 'app.use(flamme.plugin)');
+has('local-first: useMutation is local-first in the mode', localText, 'that call is local-first');
+has('local-first: useSyncStatus is the status composable', localCode, 'useSyncStatus()');
+
+console.log('\n--- compiler performance and the banner (served) ---');
+// The measured numbers, not an estimate: the two corpora and what an edit costs on each. The banner
+// inventory itself is asserted by the `.flamme/` example checks above; these are the sentences that
+// state the convention and the four files that cannot carry it.
+const archText = articleText('architecture.html');
+has('getting-started: the incremental tick is measured', gs, '145-190 ms');
+has('getting-started: the full-run figure is given for contrast', gs, '549 ms');
+has('getting-started: the residue is named', gs, 'still whole-project');
+has('getting-started: the tree is byte-identical either way', gs, 'byte-identical cold and incremental');
+has('architecture: the reuse rule is stated', archText, 'Extraction keeps one record per source file');
+has('architecture: the edit cost is measured', archText, '145-190 ms');
+has('architecture: the full-run cost is measured', archText, '549 ms');
+has('architecture: the compiler share of the loop is stated', archText, 'against a 9-11 s');
+has('getting-started: the banner inventory names the four files that cannot carry it', gs, 'Four files in the tree cannot hold that line');
+for (const file of ['manifest.json', 'persisted.json', 'tsconfig.json', 'schema.graphql']) {
+  has(`getting-started: the banner exception ${file} is in the inventory`, gs, `<code>${file}</code>`);
+}
+// No page may offer a compiler rewrite as the answer to the measured latency. `parity.html` is
+// exempt from the "Go compiler" half: that phrase is Houdini's column in the matrix, not an offer.
+for (const page of PAGES) {
+  const name = page.file.replace(/\.md$/, '.html');
+  const text = articleText(name);
+  ok(`${name}: no Rust port is offered`, !/\bRust\b/i.test(text));
+}
+for (const name of ['architecture.html', 'getting-started.html']) {
+  ok(
+    `${name}: no compiler rewrite is offered`,
+    !/Go compiler/i.test(articleText(name)),
+    'a compiler port is named as an option',
+  );
+}
+
+console.log('\n--- tutorial-pokedex.html (served) ---');
+// The tutorial is the page a reader builds from, so the local-first property has to be stated before
+// the first step rather than discovered at the end: durable data, offline answers, a queue that
+// replays. The offline walkthrough is a section of the tour, not a subsection of "Running it".
+const tutorialText = articleText('tutorial-pokedex.html');
+const tutorialCode = codeBlocks('tutorial-pokedex.html').map(decode).join('\n');
+has(
+  'tutorial: the app is introduced as local-first',
+  tutorialText,
+  'The app is local-first, and that is part of the story rather than a step at the end',
+);
+has('tutorial: the durable read is stated up front', tutorialText, 'a reload paints from it');
+has('tutorial: answering offline is stated up front', tutorialText, 'the app answers with the network off');
+has(
+  'tutorial: the queue and its replay are stated up front',
+  tutorialText,
+  'is queued and replayed when the connection returns',
+);
+has(
+  'tutorial: the offline walkthrough is a section of its own',
+  read('tutorial-pokedex.html'),
+  'id="proving-it-offline"',
+);
+has('tutorial: the client turns on the container\'s local mode', tutorialCode, 'local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY }');
+has('tutorial: the entry point awaits flamme.ready', tutorialCode, 'await flamme.ready;');
+ok(
+  'tutorial: the retired local.hydrate() spelling is gone',
+  !tutorialCode.includes('local.hydrate()'),
+  'the code blocks still name local.hydrate()',
+);
+has(
+  'tutorial: the offline section names the app test that runs the same steps',
+  tutorialText,
+  'apps/pokedex/test/local-first.test.ts runs the same five steps',
+);
+// The tutorial is the app's own code, so it may not use the explicit path: that is what the local
+// mode replaced, and a reader who copies the tour has no store to install by hand.
+has('tutorial: the page uses the ordinary useMutation', tutorialCode, 'useMutation(toggleFavoriteDocument)');
+ok(
+  'tutorial: no code block uses the explicit local composables',
+  !/useLocalFirst\(|useLocalMutation\(|localFirstPlugin\(/.test(tutorialCode),
+  'the tour still shows the explicit path as the app code',
+);
+has('tutorial: the named document is part of the tour', tutorialCode, "+page.types.gql");
+has('tutorial: the page reads its second document by handle', tutorialCode, "usePageQuery({ document: 'types' })");
 
 console.log(`\n${failed === 0 ? 'ALL CHECKS PASSED' : `${failed} CHECK(S) FAILED`}`);
 process.exitCode = failed === 0 ? 0 : 1;

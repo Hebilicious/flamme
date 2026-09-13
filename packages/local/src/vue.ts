@@ -9,13 +9,18 @@
  *
  * ```ts
  * const local = createLocalFirst({ client })
- * await local.hydrate()
+ * await local.restore()
  * app.use(localFirstPlugin(local))
  *
  * // in a component
  * const { online, pending } = useLocalFirst()
  * const { mutate, pending: saving } = useLocalMutation()
  * ```
+ *
+ * The main entry point does not need any of this: `createFlamme({ local: true })` builds the store,
+ * `await flamme.ready` restores it, `app.use(flamme.plugin)` installs it, and the ordinary
+ * `useMutation` from `@flamme/vue` is local-first because the store is there. These exports are the
+ * explicit path, for a store the app owns itself.
  */
 import {
   computed,
@@ -74,10 +79,10 @@ export interface LocalFirstHandle {
    * delivery pass or a queued entry elsewhere keeps it up. A control that has to disable itself
    * while its own write is on the wire wants {@link useLocalMutation} instead.
    */
-  mutate(
-    artifact: Artifact<'mutation'>,
+  mutate<TData = unknown>(
+    artifact: Artifact<'mutation', TData>,
     options: LocalMutateOptions,
-  ): Promise<LocalMutationOutcome>;
+  ): Promise<LocalMutationOutcome<TData>>;
   /** Sends the queue now. */
   flush(): Promise<void>;
   /** Drops a queued entry and undoes its local write. */
@@ -91,7 +96,8 @@ function useLocalStore(): LocalFirst {
   const local = inject(LOCAL_KEY);
   if (local === undefined) {
     throw new Error(
-      'no local-first store found; call app.use(localFirstPlugin(local)) with the store createLocalFirst() returned',
+      'no local-first store found; enable it with createFlamme({ local: true }), or install a ' +
+        'store yourself with app.use(localFirstPlugin(local)) and the store createLocalFirst() returned',
     );
   }
   return local;
@@ -113,10 +119,10 @@ function useLocalStore(): LocalFirst {
  */
 export interface LocalMutationHandle {
   /** Applies a mutation locally and queues it; the same call the store exposes. */
-  mutate(
-    artifact: Artifact<'mutation'>,
+  mutate<TData = unknown>(
+    artifact: Artifact<'mutation', TData>,
     options: LocalMutateOptions,
-  ): Promise<LocalMutationOutcome>;
+  ): Promise<LocalMutationOutcome<TData>>;
   /**
    * A call made through this handle has not returned its outcome yet.
    *
@@ -144,7 +150,10 @@ export function useLocalMutation(): LocalMutationHandle {
   return {
     pending: computed(() => inFlight.value > 0),
     result,
-    async mutate(artifact, options): Promise<LocalMutationOutcome> {
+    async mutate<TData = unknown>(
+      artifact: Artifact<'mutation', TData>,
+      options: LocalMutateOptions,
+    ): Promise<LocalMutationOutcome<TData>> {
       inFlight.value += 1;
       try {
         const outcome = await local.mutate(artifact, options);
@@ -186,7 +195,9 @@ export function useLocalFirst(): LocalFirstHandle {
     syncing: computed(() => status.value.syncing),
     lastSyncedAt: computed(() => status.value.lastSyncedAt),
     error: computed(() => status.value.error),
-    mutate: (artifact, options) => local.mutate(artifact, options),
+    mutate<TData = unknown>(artifact: Artifact<'mutation', TData>, options: LocalMutateOptions) {
+      return local.mutate(artifact, options);
+    },
     flush: () => local.flush(),
     discard: (id) => local.discard(id),
     retry: () => local.retry(),

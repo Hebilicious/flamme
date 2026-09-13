@@ -8,6 +8,16 @@ This is the worked example. It is the app in `apps/pokedex`, which is a Vue port
 official Pokedex: one route, three documents, five fragments, a paginated move browser, a favourite
 toggle and an error view. Every snippet below is the code that runs.
 
+**The app is local-first, and that is part of the story rather than a step at the end.** Its data
+lives in a durable store on the device: a reload paints from it, the app answers with the network
+off, a write that cannot be delivered is queued and replayed when the connection returns, and a warm
+page load sends no request at all. Two places in the tour are about that, because everything else
+already works the same way: `src/client.ts` turns on the container's `local` mode, and `src/main.ts`
+awaits `flamme.ready` before the first render. [The favourite
+mutation](#the-favourite-mutation-and-its-list-fragment) is where a local write appears, and
+[Proving it offline](#proving-it-offline) runs the whole path in a browser against the same code the
+app's tests run.
+
 The order is the order you would actually build it: the route, then the documents, then the
 fragments that let each component read its own fields, then pagination, then the mutation that
 updates a list it does not own, then the error view.
@@ -15,14 +25,17 @@ updates a list it does not own, then the error view.
 ## What you need first
 
 A Vue app with `@flamme/vue`, `@flamme/runtime`, `@flamme/router`, `@flamme/vite` and the fixture
-GraphQL API. The setup is [getting started](/getting-started); the app's own client is one file:
+GraphQL API. The setup is [getting started](/getting-started); the app's own client is one file, and
+local-first is one option on the container:
 
 ```ts:src/client.ts
+import { browserAdapter, type LocalFirst } from '@flamme/local';
 import { HttpError, type TransportFn } from '@flamme/runtime';
 import { createFlamme, type FlammeApp } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 export const ENDPOINT = '/graphql';
+export const LOCAL_SNAPSHOT_KEY = 'pokedex.local.v1';
 
 /** The app's transport: a POST of `{ query, variables, operationName }` to the fixture API. */
 export const transport: TransportFn = async (request, signal) => {
@@ -42,19 +55,31 @@ export const transport: TransportFn = async (request, signal) => {
   return await response.json();
 };
 
-export function createAppClient(options: { fetch?: TransportFn } = {}): FlammeApp {
-  return createFlamme({
+/** The app's Flamme container, plus the store that makes it durable and offline-capable. */
+export interface AppClient extends FlammeApp {
+  readonly local: LocalFirst;
+}
+
+export function createAppClient(options: { fetch?: TransportFn } = {}): AppClient {
+  // `local` is a mode of the container: it builds the store, puts the store's plugin in the client
+  // it is building, and installs the store with `flamme.plugin`. `flamme.ready` is the restore.
+  const flamme = createFlamme({
     fetch: options.fetch ?? transport,
     keys: cacheKeys,
     defaultKeys,
+    local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY },
   });
+  const local = flamme.local;
+  if (local === null) throw new Error('createFlamme() built no local store');
+  return { ...flamme, local };
 }
 ```
 
-Two details matter later. The client is built inside a function, never at module scope, so tests and
-server renders each get their own cache. And `keys: cacheKeys` is the compiler's per-type record key
-map: without it the cache would compute ids with the default `id` key and quietly key records
-differently from the documents.
+Three details matter later. The client is built inside a function, never at module scope, so tests and
+server renders each get their own cache. `keys: cacheKeys` is the compiler's per-type record key map:
+without it the cache would compute ids with the default `id` key and quietly key records differently
+from the documents. And `local` is a mode of the same call, so there is no second client and no second
+install: `flamme.plugin` carries both.
 
 ## The route
 
@@ -66,19 +91,23 @@ One route, `/:id?`, and the app does not write it. `src/pages/**` is the route t
 | `src/pages/[[id]].vue` | `/:id?` | (the page component: it reads the query with `usePageQuery()`) |
 | `src/pages/[[id]]/+page.gql` | the page's query | `Info` |
 
-`src/main.ts` is the whole wiring. The client is named once, `createFlammeRouter` reads the generated
-table and binds every page's loader to it, and `DataLoaderPlugin` goes in before the router:
+`src/main.ts` is the whole wiring. The client is named once, the snapshot is restored before the
+router is built, `createFlammeRouter` reads the generated table and binds every page's loader to that
+client, and `DataLoaderPlugin` goes in before the router:
 
 ```ts:src/main.ts
 async function start(): Promise<void> {
   const flamme = createAppClient();
+  // before the router and before the first render: the loaders read the restored cache, and this is
+  // what re-derives a queued local write into its optimistic layer
+  await flamme.ready;
   const { router, dataLoader } = await createAppRouter({
     client: flamme.client,
     history: createWebHistory(),
   });
   const app = createApp(App);
 
-  app.use(flamme.plugin);
+  app.use(flamme.plugin); // the client and, with `local`, the durable store
   app.use(DataLoaderPlugin, dataLoader()); // before the router
   app.use(router);
   app.mount('#app');
@@ -123,10 +152,11 @@ coerced is dropped so the document's default applies. The narrative, with the re
 
 ## The documents
 
-Three documents, deliberately written in the surfaces the convention gives each one, because the
+Four documents, deliberately written in the surfaces the convention gives each one, because the
 surface follows ownership. The page query is a route contract, so it is a file the router can find.
 The layout query is the same. The mutation is an operation no route owns, so it may be declared
-inline in the page component that sends it, which is what this app does.
+inline in the page component that sends it, which is what this app does. The page's second query is a
+named document beside the first, which is how one route reads two independent documents.
 
 **`Info`, the page query, as `src/pages/[[id]]/+page.gql`:**
 
@@ -203,6 +233,28 @@ const toggleFavoriteDocument = graphql(`
   }
 `);
 ```
+
+**`SpeciesTypes`, the page's second query, as `src/pages/[[id]]/+page.types.gql`**, because one
+route can own more than one document. The `+page.gql` beside it stays the page's primary handle; a
+file named `+page.<handle>.gql` gets its own generated loader and is read by that handle:
+
+```graphql:src/pages/[[id]]/+page.types.gql
+query SpeciesTypes($id: Int! = 1) @loading {
+  species(id: $id, delay: 500) {
+    id
+    types
+  }
+}
+```
+
+```ts:src/pages/[[id]].vue
+const query = usePageQuery(); // the primary document, +page.gql
+const typesQuery = usePageQuery({ document: 'types' }); // the named one
+```
+
+Both requests are issued during navigation, one per document, and neither comes from the component.
+Two **primary** documents in one directory would be a `FLM3004` warning; the named spelling is what
+a second query uses. See [routing.md](/routing#a-second-document-beside-the-pages-own).
 
 ## The fragments
 
@@ -375,36 +427,37 @@ mutation ToggleFavorite($id: Int!) {
 so the bar updates with no refetch and no manual list surgery.
 
 The favourite is a **local** write, so the star survives a reload and replays when the network comes
-back. The call is `useLocalMutation()`'s `mutate()`, with the same optimistic payload `useMutation`
-took:
+back. The call is `useMutation()`, the ordinary composable, because the container is in local-first
+mode:
 
 ```ts:src/pages/[[id]].vue
-const { online, pending } = useLocalFirst();
-const { mutate, pending: favoritePending } = useLocalMutation();
+const { online, pending } = useSyncStatus();
+const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
 const mutationError = shallowRef<string | null>(null);
 
 async function toggleFavorite(): Promise<void> {
   const current = species.value;
   if (current === null) return;
   mutationError.value = null;
-  const outcome = await mutate(toggleFavoriteDocument, {
+  await mutate({
     variables: { id: current.id },
     optimistic: {
       toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
     },
   });
-  if (outcome.status === 'parked') mutationError.value = outcome.error.message;
+  mutationError.value = mutationErrors.value?.[0]?.message ?? null;
 }
 ```
 
 `optimistic` is written into a cache layer before anything is sent, so the star flips immediately and
 the `...FavoriteSpecies_toggle` spread moves the bar with it. `mutate()` then queues the entry
 durably: offline it stays visible and is replayed when the connection returns, and a GraphQL error
-parks it and is returned as `{ status: 'parked', error }` instead of rejecting, so the page reports it
-in the same error row. `favoritePending` is the handle's own `pending`: true only between this click's
-call and its outcome, which is what disables the star, so a delivery pass for some other entry never
-does. See [local-first.md](/local-first) for the queue rules and the conflict policy, and
-[cache.md](/cache) for the layer mechanics.
+parks the entry instead of rejecting the call, so the server's reason arrives in `mutationErrors` and
+the page reports it in the same error row. `favoritePending` is the handle's own `pending`: true only
+between this click's call and its outcome, which is what disables the star, so a delivery pass for
+some other entry never does. `useSyncStatus()` is the queue's own state: `online` and the count of
+entries waiting for a delivery pass. See [local-first.md](/local-first) for the queue rules and the
+conflict policy, and [cache.md](/cache) for the layer mechanics.
 
 ## The loading and error views
 
@@ -489,9 +542,11 @@ pnpm --filter ./apps/pokedex test
 pnpm --filter ./apps/pokedex exec flamme check
 ```
 
-### Trying it offline
+## Proving it offline
 
-The example app is the local-first example, so the browser can prove it:
+The app is local-first, so the browser is where to see it rather than take it on trust. The five
+steps below are the whole path: a durable read, an offline write in the queue, a reload that sends
+nothing, and a replay. They are the same steps the app's own test runs.
 
 1. Load a species and let it render once (that fills the durable snapshot).
 2. DevTools → Network → **Offline**. The banner appears at once: `@flamme/local` follows
@@ -500,11 +555,12 @@ The example app is the local-first example, so the browser can prove it:
    request on the wire.
 4. Reload: the species, its sprite and the star come back from IndexedDB with **zero** requests. (A
    plain reload with the whole network off needs the app shell served locally; this app has no
-   service worker, so cut `/graphql` rather than the document — DevTools request blocking does it.)
+   service worker, so cut `/graphql` rather than the document, which DevTools request blocking does.)
 5. Go back online: the queued toggle is sent once, the banner disappears, and the server agrees.
 
 `apps/pokedex/test/local-first.test.ts` runs the same five steps against the real client, the real
-generated routes and a memory adapter.
+generated routes and a memory adapter. [Local-first apps](/local-first) is the reference behind them:
+the queue rules, the conflict policy and the sync status.
 
 ## Related pages
 

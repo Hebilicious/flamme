@@ -163,7 +163,7 @@ describe('the vue entry', () => {
 
     const second = createHarness({ adapter });
     second.transport.online = false;
-    await second.local.hydrate();
+    await second.local.restore();
     const mounted = mountProbe(second.local);
     expect(mounted.probe.handle?.pending.value).toBe(1);
     mounted.app.unmount();

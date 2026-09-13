@@ -50,6 +50,13 @@ export const SCHEMA_DIRECTIVE_DEFINITIONS: readonly string[] = [
   'directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION',
   'directive @prepend on FRAGMENT_SPREAD',
   'directive @append on FRAGMENT_SPREAD',
+  // §7.10: `@listTarget(name:)` pins a generated list operation to a named list instead of the one
+  // its spread name implies. Declared with the argument so `graphql.validate` accepts the document
+  // and an editor completes the name.
+  'directive @listTarget(name: String!) on FRAGMENT_SPREAD',
+  // §7.14: `@optimisticKey` marks the field that will hold a created record's server id, so an
+  // optimistic insert can be written under a generated id and remapped on confirmation.
+  'directive @optimisticKey on FIELD',
   'directive @required on FIELD | FRAGMENT_SPREAD',
   'directive @when(argument: String!) on FRAGMENT_SPREAD',
   'directive @when_not(argument: String!) on FRAGMENT_SPREAD',

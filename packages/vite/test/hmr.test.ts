@@ -308,6 +308,89 @@ describe('the hotUpdate hook', () => {
     }
   });
 
+  it('recompiles only the changed document on an edit, reusing the rest', async () => {
+    // The dev loop's whole cost model: one edit re-parses one file and rebuilds
+    // one document. The IR objects are the observable: an unchanged document must
+    // come back as the very same object the previous pass cached.
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
+      { path: 'src/Other.gql', content: 'query Other { species(id: 1) { name } }\n' },
+    ]);
+    try {
+      const { state, sent } = await prepareServer(project);
+      const before = state.cache.documents;
+      expect(before?.size).toBe(2);
+      const otherBefore = before?.get('Other');
+
+      await project.write('src/Info.gql', 'query Info { species(id: 1) { id name } }\n');
+      await runHotUpdate(state, {
+        type: 'update',
+        file: join(project.dir, 'src/Info.gql'),
+        timestamp: 5,
+        read: async () => project.read('src/Info.gql'),
+      });
+      await state.runner?.flush();
+
+      // Info was rebuilt; Other was not even re-parsed.
+      expect(state.cache.documents?.get('Info')).not.toBe(before?.get('Info'));
+      expect(state.cache.documents?.get('Other')).toBe(otherBefore);
+      // and the payload still names exactly the artifact whose bytes changed
+      expect(sent[1]).toMatchObject({
+        event: ARTIFACT_UPDATE_EVENT,
+        data: { artifacts: [{ name: 'Info' }] },
+      });
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('recompiles the parents of an edited fragment', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      {
+        path: 'src/Child.vue',
+        content:
+          '<script setup lang="ts">\nimport { graphql } from \'$flamme\'\nconst fragment = graphql(`fragment Child on Species {\n\tid\n}\n`)\n</script>\n\n<template><div /></template>\n',
+      },
+      {
+        path: 'src/Parent.gql',
+        content: 'query Parent { species(id: 1) { ...Child } }\n',
+      },
+      { path: 'src/Other.gql', content: 'query Other { species(id: 1) { name } }\n' },
+    ]);
+    try {
+      const { state, sent } = await prepareServer(project);
+      const before = state.cache.documents;
+      const otherBefore = before?.get('Other');
+
+      await project.write(
+        'src/Child.vue',
+        (await project.read('src/Child.vue')).replace('\tid\n', '\tid\n\tname\n'),
+      );
+      await runHotUpdate(state, {
+        type: 'update',
+        file: join(project.dir, 'src/Child.vue'),
+        timestamp: 6,
+        read: async () => project.read('src/Child.vue'),
+      });
+      await state.runner?.flush();
+
+      // the fragment and every document that inlines it, and nothing else
+      expect(state.cache.documents?.get('Child')).not.toBe(before?.get('Child'));
+      expect(state.cache.documents?.get('Parent')).not.toBe(before?.get('Parent'));
+      expect(state.cache.documents?.get('Other')).toBe(otherBefore);
+      expect(sent[1]).toMatchObject({
+        event: ARTIFACT_UPDATE_EVENT,
+        data: { artifacts: [{ name: 'Child' }, { name: 'Parent' }] },
+      });
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('removes a deleted document and its artifact', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },

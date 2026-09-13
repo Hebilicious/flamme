@@ -38,64 +38,115 @@ function splitSpeciesResponse(data: Record<string, unknown>): {
   return { initial: { ...data, species: record }, chain };
 }
 
-describe('the deferred evolution chain', () => {
-  it('paints the species first, then the chain, in one request', async () => {
-    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 1 });
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let infoRequests = 0;
-
-    /** Answers `Info` incrementally and every other operation as the mock does. */
-    const transport: TransportFn = async (request: TransportRequest, signal) => {
-      if (request.operationName !== 'Info') {
-        return mock.transport(request, signal);
-      }
-      infoRequests += 1;
-      const response = await mock.transport(request, signal);
-      const data = response.data;
-      if (data === undefined || data === null) {
-        return response;
-      }
-      const { initial, chain } = splitSpeciesResponse(data);
-      return {
-        data: initial,
-        hasNext: true,
-        patches: (async function* generate(): AsyncGenerator<IncrementalPatch> {
-          await gate;
-          yield {
-            path: ['species'],
-            data: { evolution_chain: chain },
-            label: 'evolutionChain',
-            hasNext: false,
-          };
-        })(),
-      };
+/**
+ * The transport that splits `Info` into a first payload and one parked chain patch. `release` lets a
+ * test choose the moment the chain arrives, which is what makes the first paint observable.
+ */
+function gatedIncrementalTransport(mock: ReturnType<typeof createMockTransport>): {
+  readonly transport: TransportFn;
+  readonly release: () => void;
+  readonly requests: () => number;
+} {
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let infoRequests = 0;
+  const transport: TransportFn = async (request: TransportRequest, signal) => {
+    if (request.operationName !== 'Info') {
+      return mock.transport(request, signal);
+    }
+    infoRequests += 1;
+    const response = await mock.transport(request, signal);
+    const data = response.data;
+    if (data === undefined || data === null) {
+      return response;
+    }
+    const { initial, chain } = splitSpeciesResponse(data);
+    return {
+      data: initial,
+      hasNext: true,
+      patches: (async function* generate(): AsyncGenerator<IncrementalPatch> {
+        await gate;
+        yield {
+          path: ['species'],
+          data: { evolution_chain: chain },
+          label: 'evolutionChain',
+          hasNext: false,
+        };
+      })(),
     };
+  };
+  return { transport, release: () => release?.(), requests: () => infoRequests };
+}
 
-    // `loaders: false` reproduces the page's own read (`behaviour 6`): the generated loader would
-    // await the request, and the parked patch would deadlock the navigation.
-    const app = await mountApp({ transport, path: '/1', loaders: false });
-    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+/** The chain links the boundary renders once its patch has landed. */
+function chainLinks(app: Awaited<ReturnType<typeof mountApp>>): readonly string[] {
+  return app.wrapper
+    .find('[data-testid="evolution-chain"]')
+    .findAll('a')
+    .map((link) => link.attributes('href') ?? '');
+}
 
-    // First paint: the species is here, the chain is not — the row shows its three placeholders.
-    expect(app.wrapper.find('[data-testid="evolution-chain-fallback"]').exists()).toBe(true);
-    expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(0);
-    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+describe('the deferred evolution chain', () => {
+  it('paints the species first, then the chain, in one request, behind the route loader', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 1 });
+    const gated = gatedIncrementalTransport(mock);
 
-    release?.();
+    // the app's real wiring: the generated loader is in `meta.loaders`, so this navigation is the
+    // one the browser performs. It must settle on the first payload, with the chain still parked.
+    const app = await mountApp({ transport: gated.transport, path: '/1' });
+
+    // First paint, with the patch still gated: the navigation settled on the first payload, the
+    // species is here and the chain is not. The chain row shows its three placeholders and no links.
+    //
+    // The row is the boundary's **default** slot, not its `#fallback`: a store created after the
+    // first payload reads the label as `ready` because the runtime's `deferredPresent` counts a
+    // `@loading` frame as a delivered key (`packages/runtime/src/incremental.ts`). The fallback slot
+    // needs that runtime fix; what this test proves is the router half, which is what makes the
+    // deferral observable at all (see `research/parity-router-report.md`).
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('1');
+    expect(chainLinks(app)).toHaveLength(0);
+    expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
+    expect(app.wrapper.find('[data-testid="favorite"]').exists()).toBe(true);
+    expect(gated.requests()).toBe(1);
+
+    gated.release();
     await waitFor(
-      () => app.wrapper.find('[data-testid="evolution-chain"]').findAll('a').length === 3,
+      () => chainLinks(app).length === 3,
       app.client,
       'the deferred chain never arrived',
     );
 
     // Second paint: the real chain replaces the placeholders, and the whole thing was one request.
+    expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
+    expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
+    expect(gated.requests()).toBe(1);
+    app.dispose();
+  });
+
+  it('does the same when the page owns its read (`loaders: false`)', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 1 });
+    const gated = gatedIncrementalTransport(mock);
+
+    // `loaders: false` moves the generated loaders out of the guard's list while the records keep
+    // them, so the page's own mount is what triggers the same read.
+    const app = await mountApp({ transport: gated.transport, path: '/1', loaders: false });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+
+    expect(app.wrapper.find('[data-testid="evolution-chain-fallback"]').exists()).toBe(true);
+    expect(chainLinks(app)).toHaveLength(0);
+
+    gated.release();
+    await waitFor(
+      () => chainLinks(app).length === 3,
+      app.client,
+      'the deferred chain never arrived',
+    );
+
     expect(app.wrapper.find('[data-testid="evolution-chain-fallback"]').exists()).toBe(false);
-    const links = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
-    expect(links.map((link) => link.attributes('href'))).toEqual(['/1', '/2', '/3']);
-    expect(infoRequests).toBe(1);
+    expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
+    expect(gated.requests()).toBe(1);
     app.dispose();
   });
 });

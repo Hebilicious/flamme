@@ -291,6 +291,11 @@ composable, component) and the routing side (pages, routes, layouts, loaders), w
 each. [Core concepts](/concepts) is the vocabulary, including which parts of a page query the
 compiler generates, which parts you write, and which single call the page makes.
 
+Flamme is not the only client in this space, and it is not the best one at everything.
+[Comparison with other clients](/parity) is the feature matrix against Houdini, urql,
+graphql-codegen's client preset and gql.tada: what each one ships, which rows are partial and why,
+the measured client bundle size, and the gaps ranked with what each would cost.
+
 ## Not finished yet
 
 - `@defer` and `@stream` are implemented client-side, with "server waits, client defers" SSR: the

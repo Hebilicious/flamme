@@ -308,9 +308,21 @@ importers:
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
+      '@effect/atom-vue':
+        specifier: 4.0.0-rc.115
+        version: 4.0.0-rc.115(effect@4.0.0-rc.115)(vue@3.5.42(typescript@5.9.3))
+      '@flamme/router':
+        specifier: workspace:*
+        version: link:../router
       effect:
         specifier: 4.0.0-rc.115
         version: 4.0.0-rc.115
+      vue:
+        specifier: 3.5.42
+        version: 3.5.42(typescript@5.9.3)
+      vue-router:
+        specifier: 5.3.1
+        version: 5.3.1(@vue/compiler-sfc@3.5.42)(esbuild@0.21.5)(rolldown@1.2.8)(rollup@4.63.2)(vite@8.3.0(@types/node@22.20.2)(esbuild@0.21.5))(vue@3.5.42(typescript@5.9.3))
 
   packages/local:
     dependencies:
@@ -391,6 +403,9 @@ importers:
 
   packages/vue:
     dependencies:
+      '@flamme/local':
+        specifier: workspace:*
+        version: link:../local
       '@flamme/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -571,6 +586,12 @@ packages:
         optional: true
       search-insights:
         optional: true
+
+  '@effect/atom-vue@4.0.0-rc.115':
+    resolution: {integrity: sha512-1750Ozq5zxliHP78hbw80ynant7IuB6V1MKS+6dnhATZ5I1oViM1Y10ZsSdU9/aGnbnMfpN3SG2URwqhzorXmA==}
+    peerDependencies:
+      effect: ^4.0.0-rc.115
+      vue: '>=3.5.39 <4.0.0'
 
   '@esbuild/aix-ppc64@0.21.5':
     resolution: {integrity: sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ==}
@@ -2948,6 +2969,11 @@ snapshots:
       search-insights: 2.17.3
     transitivePeerDependencies:
       - '@algolia/client-search'
+
+  '@effect/atom-vue@4.0.0-rc.115(effect@4.0.0-rc.115)(vue@3.5.42(typescript@5.9.3))':
+    dependencies:
+      effect: 4.0.0-rc.115
+      vue: 3.5.42(typescript@5.9.3)
 
   '@esbuild/aix-ppc64@0.21.5':
     optional: true

@@ -369,6 +369,34 @@ samp {
   border-bottom: 0;
 }
 
+/*
+ * The comparison matrix keeps its first column in view.
+ *
+ * Six columns of prose do not fit the content column, so the frame scrolls sideways, and the
+ * capability a row is about is the first thing to leave the screen. The cell is pinned to the left
+ * edge of the frame with its own background (the frame's surface, not the page's), because a sticky
+ * cell is painted over the ones that scroll under it and a transparent background would show two
+ * columns of text in the same place. `pageClass` in `parity.md`'s frontmatter is what scopes this to
+ * that page: every other table on the site fits.
+ */
+.parity-page .table-wrap th:first-child,
+.parity-page .table-wrap td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+  box-shadow: 1px 0 0 var(--border);
+}
+
+.parity-page .table-wrap th:first-child {
+  z-index: 2;
+  background: var(--bg-sunken);
+}
+
+.parity-page .table-wrap tbody tr:hover td:first-child {
+  background: color-mix(in oklab, var(--bg-hover) 60%, var(--bg));
+}
+
 .callout {
   margin: 1.3rem 0;
   border: 1px solid var(--callout-border);

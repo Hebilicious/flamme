@@ -55,6 +55,8 @@ export const SUPPORTED_DIRECTIVES: readonly string[] = [
   'dedupe',
   'prepend',
   'append',
+  'listTarget',
+  'optimisticKey',
   'required',
   'when',
   'when_not',
@@ -63,6 +65,21 @@ export const SUPPORTED_DIRECTIVES: readonly string[] = [
 /** Directives that stay in `raw` and are recorded for read-time evaluation (§7.6, §7.13). */
 export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip', 'defer', 'stream'];
 
+/**
+ * FLM1008's message for `@optimisticKey` outside a field (§7.14): the directive marks the field
+ * that will hold a created record's server id, so a spread or a definition has nothing to mark.
+ */
+const OPTIMISTIC_KEY_LOCATION_MESSAGE =
+  'Directive "@optimisticKey" is only supported on a field; it marks the field that will hold a created record\'s server id (spec/spec.md §7.14).';
+
+/**
+ * FLM1008's message for `@listTarget` anywhere but a list operation spread (§7.10): the directive
+ * names the list an operation targets, so a field, a definition or a plain fragment spread has
+ * nothing for it to name.
+ */
+const LIST_TARGET_LOCATION_MESSAGE =
+  'Directive "@listTarget" is only supported on a list operation spread ("...<List>_insert", "...<List>_remove", "...<List>_toggle"); it names the list the operation targets (spec/spec.md §7.10).';
+
 /** Directives the parser recognizes and rejects with FLM1008 (§7.11). */
 export const RESERVED_DIRECTIVES: readonly string[] = [
   'plural',
@@ -70,12 +87,10 @@ export const RESERVED_DIRECTIVES: readonly string[] = [
   'refetchable',
   'arguments',
   'with',
-  'optimisticKey',
   'listID',
   'parentID',
   'includeListID',
   'allLists',
-  'listTarget',
   'endpoint',
   'session',
   'componentField',
@@ -699,6 +714,19 @@ function validateDocument(
       if (!SUPPORTED_DIRECTIVES.includes(name) && !PASS_THROUGH_DIRECTIVES.includes(name)) {
         continue; // unknown directives are FLM1007 through graphql.validate
       }
+      if (name === 'listTarget') {
+        // §7.10: the directive names the list a generated list operation targets, so it means
+        // nothing on a field: the operation's own spread is the only place it can be read from.
+        diagnostics.push(
+          createDiagnostic({
+            code: 'FLM1008',
+            severity: 'error',
+            message: LIST_TARGET_LOCATION_MESSAGE,
+            location: documentLocation(document, directive),
+          }),
+        );
+        continue;
+      }
       if (name === 'required' && fieldType !== undefined && isNonNullType(fieldType)) {
         // `@required` only ever removes nullability, so on a non-null field it is a no-op (and on a
         // non-null list it does not reach the elements, which stay schema-nullable)
@@ -892,6 +920,16 @@ function validateDocument(
           );
         }
         for (const directive of selection.directives ?? []) {
+          if (directive.name.value === 'optimisticKey') {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1008',
+                severity: 'error',
+                message: OPTIMISTIC_KEY_LOCATION_MESSAGE,
+                location: documentLocation(document, directive),
+              }),
+            );
+          }
           if (RESERVED_DIRECTIVES.includes(directive.name.value)) {
             diagnostics.push(
               createDiagnostic({
@@ -907,7 +945,46 @@ function validateDocument(
             checkDeferLabel(directive, document, diagnostics, deferLabels);
           }
         }
+        if (reserved === null) {
+          const misplaced = findDirective(selection, 'listTarget');
+          if (misplaced !== undefined) {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1008',
+                severity: 'error',
+                message: LIST_TARGET_LOCATION_MESSAGE,
+                location: documentLocation(document, misplaced),
+              }),
+            );
+          }
+        }
         if (reserved !== null) {
+          // §7.10: `@listTarget(name:)` pins the operation to a list some document declares. The
+          // name has to be a literal (the artifact stores it) and has to exist (an operation against
+          // a list nothing registered would silently do nothing at runtime).
+          const listTarget = findDirective(selection, 'listTarget');
+          if (listTarget !== undefined) {
+            const target = directiveStringArgument(listTarget, 'name');
+            if (target === undefined) {
+              diagnostics.push(
+                createDiagnostic({
+                  code: 'FLM1011',
+                  severity: 'error',
+                  message: `@listTarget requires a string literal naming a list: @listTarget(name: "${reserved[1] ?? ''}").`,
+                  location: documentLocation(document, listTarget),
+                }),
+              );
+            } else if (!index.lists.has(target)) {
+              diagnostics.push(
+                createDiagnostic({
+                  code: 'FLM1016',
+                  severity: 'error',
+                  message: `@listTarget(name: "${target}") names a list that no document declares; no @list(name: "${target}") exists.`,
+                  location: documentLocation(document, listTarget),
+                }),
+              );
+            }
+          }
           // A generated list pseudo-fragment is an operation, not a selection: `@when`/`@when_not`
           // there would condition a list mutation, which is the reserved conditional-list-operation
           // feature, and `@required` has no fields to make non-null.
@@ -1038,6 +1115,19 @@ function validateDocument(
             checkDeferSupported(document, directive, diagnostics);
             checkDeferLabel(directive, document, diagnostics, deferLabels);
           }
+          if (directive.name.value === 'optimisticKey' || directive.name.value === 'listTarget') {
+            diagnostics.push(
+              createDiagnostic({
+                code: 'FLM1008',
+                severity: 'error',
+                message:
+                  directive.name.value === 'optimisticKey'
+                    ? OPTIMISTIC_KEY_LOCATION_MESSAGE
+                    : LIST_TARGET_LOCATION_MESSAGE,
+                location: documentLocation(document, directive),
+              }),
+            );
+          }
         }
         const condition = selection.typeCondition?.name.value;
         const conditionType = condition === undefined ? parentType : schema.namedType(condition);
@@ -1054,6 +1144,16 @@ function validateDocument(
           code: 'FLM1008',
           severity: 'error',
           message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+          location: documentLocation(document, directive),
+        }),
+      );
+    }
+    if (name === 'listTarget' || name === 'optimisticKey') {
+      diagnostics.push(
+        createDiagnostic({
+          code: 'FLM1008',
+          severity: 'error',
+          message: name === 'listTarget' ? LIST_TARGET_LOCATION_MESSAGE : OPTIMISTIC_KEY_LOCATION_MESSAGE,
           location: documentLocation(document, directive),
         }),
       );

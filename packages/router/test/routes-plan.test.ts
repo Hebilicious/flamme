@@ -488,7 +488,10 @@ describe('a layout that a page carries itself', () => {
 
     expect(built).toHaveLength(1);
     expect(built[0]?.path).toBe('/:id?');
-    expect(typeof built[0]?.component).toBe('function');
+    // A **component object**, not a bare function: vue-router treats a function without
+    // `displayName`/`props` as one more lazy import and would call the composition for a promise.
+    // `lazy-components.test.ts` renders this record with lazy page and layout imports.
+    expect(typeof built[0]?.component).toBe('object');
     // the record keeps one component and `defineFlammeRoutes` nests the layout under it, because
     // the layout has no record of its own
     expect(built[0]?.children).toBeUndefined();

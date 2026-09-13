@@ -12,9 +12,10 @@ import type { Cache, CacheLayer } from '../cache.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
-import { asRecord, recordIdFor } from '../cache/keys.js';
+import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
 import { listSpecFor } from '../cache/lists.js';
 import { devWarn } from '../dev.js';
+import { optimisticRecordId, stampOptimisticKeys, valueAtPath } from '../optimistic.js';
 
 /** `true` when a mutation request failed: aborted, a transport error, or errors with no data. */
 function failed(ctx: RequestContext, response: { readonly data?: unknown; readonly errors?: unknown } | null): boolean {
@@ -46,10 +47,15 @@ export function mutationPlugin(): ClientPlugin {
         ctx.commit({ fetching: true, variables: ctx.variables, errors: null });
         return;
       }
-      writeDocument(ctx.client.cache, ctx.artifact, optimistic, ctx.variables, { layer });
+      // §7.14: `@optimisticKey` lets the payload omit the id the server will assign. The record is
+      // stamped with a generated id *before* it is written, so the record, its list membership and
+      // every link to it are all written under one id, and the confirmation remaps them together.
+      const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
+      state.optimisticKeySites = stamped.sites;
+      writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, { layer });
       // the list operations of the optimistic payload land in the same layer, so a rollback undoes
       // them and a resolve merges them down (§6.2, §7.4); the response payload is not re-applied
-      applyOperations(ctx.client.cache, ctx.artifact, optimistic, ctx.variables, layer);
+      applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
       const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
         layer,
         previous: ctx.result.data,
@@ -129,6 +135,9 @@ export function mutationPlugin(): ClientPlugin {
         return;
       }
 
+      // §7.14: move every stamped record to the id the server assigned before the layer resolves,
+      // so the merge into the base layer carries the real ids and no generated one.
+      remapOptimisticKeys(ctx, layer);
       state.layer = null;
       cache.clearLayer(layer, { resolve: true });
       const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
@@ -153,6 +162,54 @@ export function mutationPlugin(): ClientPlugin {
       ctx.client.cache.clearLayer(layer, { resolve: false });
     },
   };
+}
+
+/**
+ * Moves the records the optimistic payload stamped with a generated id to the ids the confirmation
+ * assigned (§7.14), rewriting every reference to them.
+ *
+ * A confirmation that never supplies the id leaves the temporary record in place, and one whose
+ * temporary record was removed underneath it cannot move the fields but can still rewrite the
+ * references. Both are reported: a silent remap failure would leave a generated id in the cache
+ * forever, which is exactly the corruption the directive exists to prevent.
+ */
+function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
+  const state = requestStateOf(ctx);
+  if (state.optimisticKeySites.length === 0) {
+    return;
+  }
+  const data = state.response?.data ?? null;
+  for (const site of state.optimisticKeySites) {
+    const temporary = optimisticRecordId(site);
+    const record = asRecord(valueAtPath(data, site.path));
+    const keys = keyFieldsForType(ctx.client.cache.config, site.type);
+    const resolved =
+      record !== null &&
+      keys.length > 0 &&
+      keys.every((field) => record[field] !== undefined && record[field] !== null);
+    if (!resolved) {
+      devWarn(
+        `The confirmation for "${ctx.artifact.name}" left the @optimisticKey field unresolved at ${describePath(site.path)}; "${temporary}" stays in the cache (FLM1011).`,
+        `select the field marked @optimisticKey on every "${site.type}" the mutation writes`,
+      );
+      continue;
+    }
+    const real = recordIdFor(ctx.client.cache.config, site.type, record);
+    if (real === null || real === temporary) {
+      continue;
+    }
+    if (!ctx.client.cache.remapOptimistic(temporary, real, layer)) {
+      devWarn(
+        `The @optimisticKey remap of "${temporary}" had no temporary record to move to "${real}"; its references were rewritten, so the cache holds no generated id (FLM1011).`,
+        'the optimistic record was deleted before the server answered; do not delete an optimistic insert',
+      );
+    }
+  }
+}
+
+/** A payload path as `createSpecies.species`, for a warning a human can act on. */
+function describePath(path: readonly (string | number)[]): string {
+  return path.length === 0 ? '<root>' : path.map((step) => String(step)).join('.');
 }
 
 /**

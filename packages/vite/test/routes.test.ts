@@ -206,10 +206,9 @@ function pageEntry(code: string, name: string): string {
 }
 
 /** The generated import line whose specifier ends with this file name. */
-function importOf(code: string, file: string): string | undefined {
-  return code
-    .split('\n')
-    .find((line) => line.startsWith('import ') && line.endsWith(`'${file}'`));
+/** The line that lazily imports `file`, which is how every component is emitted. */
+function dynamicImportOf(code: string, file: string): string | undefined {
+  return code.split('\n').find((line) => line.includes(`import('${file}')`));
 }
 
 describe('the generated route table', () => {
@@ -289,17 +288,18 @@ describe('the generated route table', () => {
     );
   });
 
-  it('imports every component once, through a path relative to the generated tree', async () => {
+  it('lazily imports every component once, through a path relative to the generated tree', async () => {
     const { code } = await generateProject();
 
-    expect(importOf(code, '../src/pages/+layout.vue')).toBeDefined();
-    expect(importOf(code, '../src/pages/[id].vue')).toBeDefined();
-    expect(importOf(code, '../src/pages/teams/members/[memberId].vue')).toBeDefined();
+    // Components are dynamic imports, so a page lands in its own chunk instead of the entry.
+    expect(dynamicImportOf(code, '../src/pages/+layout.vue')).toBeDefined();
+    expect(dynamicImportOf(code, '../src/pages/[id].vue')).toBeDefined();
+    expect(dynamicImportOf(code, '../src/pages/teams/members/[memberId].vue')).toBeDefined();
     // one import per file, never two
-    expect(code.match(/from '\.\.\/src\/pages\/index\.vue'/gu)).toHaveLength(1);
+    expect(code.match(/import\('\.\.\/src\/pages\/index\.vue'\)/gu)).toHaveLength(1);
     const componentImports = code
       .split('\n')
-      .filter((line) => line.startsWith('import ') && line.endsWith(".vue'"));
+      .filter((line) => line.includes('component: () => import(') && line.endsWith(".vue'),"));
     expect(componentImports).toHaveLength(10);
   });
 
@@ -542,6 +542,9 @@ describe('the convention with a routing configuration of its own', () => {
       'app/routes/**/+shell.graphql',
       'app/routes/**/+page.ts',
       'app/routes/**/+layout.ts',
+      // the named-document globs, which let one page declare several queries
+      'app/routes/**/+query.*.graphql',
+      'app/routes/**/+shell.*.graphql',
     ]);
     const extraction = await extractProject(config, {});
     expect(extraction.documents.map((document) => document.name)).toContain('Home');

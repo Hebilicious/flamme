@@ -87,6 +87,8 @@ export interface IrDocument {
   readonly lists: readonly string[];
   /** Every `@defer`/`@stream` target the document declares, in source order (§7.13). */
   readonly deferred?: readonly DeferredSpec[];
+  /** `true` when a field of the document is marked `@optimisticKey` (§7.14). */
+  readonly optimisticKeys?: boolean;
   /** `<selection path>.<key field>` → the type whose key field was injected there. */
   readonly injectedKeys: ReadonlyMap<string, string>;
   readonly fragmentTypes: ReadonlyMap<string, string>;
@@ -120,6 +122,8 @@ interface State {
   readonly deferred: DeferredSpec[];
   /** Labels already handed out, so a derived label never collides with an explicit one. */
   readonly deferredLabels: Set<string>;
+  /** `true` once a field marked `@optimisticKey` was built (§7.14). */
+  optimisticKeys: boolean;
 }
 
 const key = (path: readonly string[]): string => path.join('.');
@@ -152,6 +156,7 @@ export function buildIr(
     operations: new Map(),
     deferred: [],
     deferredLabels: new Set(),
+    optimisticKeys: false,
   };
   const rootType = isFragment
     ? definition.typeCondition.name.value
@@ -213,6 +218,7 @@ export function buildIr(
     paginated: state.paginated.map((entry) => entry.path),
     lists: state.lists,
     ...(state.deferred.length === 0 ? {} : { deferred: state.deferred }),
+    ...(state.optimisticKeys ? { optimisticKeys: true } : {}),
     injectedKeys: state.injectedKeys,
     fragmentTypes: new Map([...index.fragments].map(([name, value]) => [name, value.typeCondition])),
     fragmentSelections,
@@ -487,14 +493,16 @@ function buildSelection(
       const action = listFragmentAction(selection.name.value);
       if (action !== undefined) {
         const operations = state.operations.get(key(context.path)) ?? [];
+        // §7.10: the spread's own `@append`/`@prepend` decides the position (the configured default
+        // only fills in when neither is present), and `@listTarget(name:)` names the list the
+        // operation lands in. A named list is exactly one list, so the target is `single` whatever
+        // `defaultListTarget` says.
+        const listTarget = directiveStringArgument(findDirective(selection, 'listTarget'), 'name');
         operations.push({
           action: action.action,
-          list: action.list,
-          position:
-            findDirective(selection, 'prepend') !== undefined
-              ? 'first'
-              : state.config.defaultListPosition,
-          target: state.config.defaultListTarget,
+          list: listTarget ?? action.list,
+          position: listPositionOf(selection, state),
+          target: listTarget === undefined ? state.config.defaultListTarget : 'single',
         });
         state.operations.set(key(context.path), operations);
         continue;
@@ -925,6 +933,13 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   // schema calls it non-null (that is what keeps the generated type honest).
   const required = findDirective(node, 'required') !== undefined;
   const childHasRequired = child !== undefined && selectionHasRequiredChild(child);
+  // §7.14: the field that will hold a created record's server id. The runtime writes an optimistic
+  // record whose key is unresolved under a generated id when this is set, so the document records
+  // the flag too (the artifact-level member is what the emitter writes).
+  const optimisticKey = findDirective(node, 'optimisticKey') !== undefined;
+  if (optimisticKey) {
+    state.optimisticKeys = true;
+  }
   // §7.13: `@stream` is real GraphQL the server applies, so it stays in `raw`; the artifact records
   // the target so the runtime can append the `items` patches and report the list as still arriving.
   const streamDirective = findDirective(node, 'stream');
@@ -955,6 +970,7 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
           : { nullable: false }
         : { nullable: true }),
     ...(required ? { required: true } : {}),
+    ...(optimisticKey ? { optimisticKey: true } : {}),
     ...(loading === undefined ? {} : { loading }),
     // A field the user selected is visible; only compiler-injected fields
     // (`__typename`, injected keys, injected `pageInfo`/`edges`) are not.
@@ -1385,6 +1401,21 @@ function markDeferredSelection(
     fields[name] = name === '__typename' ? spec : asDeferred(spec, metadata);
   }
   return { ...selection, fields };
+}
+
+/**
+ * The position of a generated list insert (§7.10): the spread's own `@append`/`@prepend` wins, and
+ * `defaultListPosition` only fills in when neither is present. `@append` used to fall through to the
+ * configured default, which made it a no-op under `defaultListPosition: 'first'`.
+ */
+function listPositionOf(node: FragmentSpreadNode, state: State): 'first' | 'last' {
+  if (findDirective(node, 'prepend') !== undefined) {
+    return 'first';
+  }
+  if (findDirective(node, 'append') !== undefined) {
+    return 'last';
+  }
+  return state.config.defaultListPosition;
 }
 
 /**

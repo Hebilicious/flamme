@@ -156,8 +156,33 @@ Two consequences are worth stating, because they are what "the client must not r
 - A document the server did *not* prefetch has no loader to run it. A component-level `useQuery`
   starts its request at setup, on the server too, but `renderToString` does not await it: the HTML
   carries the loading frame and the request is dropped when the app's scope stops. Either give the
-  document a loader, or prefetch it with `client.query(...)` before rendering (see
-  [routing.md](/routing) for the convention and [router.md](/router) for `prefetch`).
+  document a loader, await it with `useAwaitedQuery` (below), or prefetch it with `client.query(...)`
+  before rendering (see [routing.md](/routing) for the convention and [router.md](/router) for
+  `prefetch`).
+
+### An awaited document with no loader
+
+`useAwaitedQuery(artifact, variables?, options?)` is `useQuery` plus one behaviour: **on the server**
+it waits for the request before `setup` returns, so `renderToString` renders the data instead of the
+loading frame. **On the client** it is `useQuery` unchanged: the hydrated payload answers the read,
+the cache policy sees a complete read, and no request is issued.
+
+```vue:src/components/SpeciesCard.vue — a document no route owns
+<script setup lang="ts">
+import { useAwaitedQuery } from '@flamme/vue';
+import { SpeciesCard as document } from '$flamme';
+
+// await, because an awaited setup is an async component: this needs a <Suspense> boundary above it
+const { data } = await useAwaitedQuery(document, () => ({ id: props.id }));
+</script>
+```
+
+The two requirements are the ones every async `setup` has: the component sits under a `<Suspense>`
+boundary, and the read is a document a loader does not cover. A page's own query belongs in its
+`+page.gql` (or `+page.ts`), where the router's loader already awaits it; `useAwaitedQuery` is for an
+explicit `useQuery` on a shared document, `loaders: false`, or a component whose document is not the
+route's. `QueryHandle.settled?()` is the primitive underneath, and only the handles `useQuery` builds
+implement it, because a route handle always has its loader.
 
 ## The payload: `serialize` and `hydrate`
 
@@ -218,21 +243,26 @@ uses:
 
 `hydrate` is what makes the first client render correct without the round trip.
 
-## `@defer` on the server: the server waits, the client defers
+## `@defer` on the server: the store waits, the route loader does not
 
 A document that declares `@defer`/`@stream` is answered with `multipart/mixed` delivery. The
 transport returns the initial payload plus an async iterable of patches, and the runtime's cache
-plugin consumes that iterable with `await consumePatches(...)` as part of the request. So
-`await client.query(...)` resolves **after the last patch**, with `hasNext: false` and every deferral
-target `ready`. Nothing about that changes on the server:
+plugin consumes that iterable with `await consumePatches(...)` as part of the request. So the store's
+own request, `await client.query(...)`, resolves **after the last patch**, with `hasNext: false` and
+every deferral target `ready`, on the server as much as on the client:
 
-- A loader that awaits its query therefore holds the full result before `renderToString`, including
-  the deferred parts.
-- `<Deferred>` reads the label's status from the result. Because the status is `ready`, the boundary
-  renders its default slot on the server, so its fallback is never part of the server's HTML.
-- On the client the loader awaits the whole response too, so the boundary renders the default slot on
-  the first client render as well. The deferral is invisible in the app even though the transport
-  streamed it: "the server waits, the client also waits" is what a loader-based read gives you.
+- A component-owned read waits for that request, which is what `packages/vue/test/ssr-defer.test.ts`
+  asserts: the server's HTML carries the deferred data, and its `<Deferred>` boundary renders the
+  default slot, so the fallback is never part of the server's HTML.
+- A **route loader** is the exception since the first-payload change in `@flamme/router`: it settles
+  when its own response's first payload reaches the cache and returns while the request keeps
+  streaming. A server render driven by the router therefore paints the pending state and serializes
+  the cache as it stands at that moment, and the patches land after the navigation settled. The
+  pending state is the `@loading` placeholders rather than the boundary's `#fallback` slot, because a
+  store created after the first payload reads a missing `@loading(count:)` field as a delivered key;
+  [limitations.md](/limitations) records that residue. A server render that must include the deferred
+  parts awaits the document explicitly instead, for example with
+  [`useAwaitedQuery`](#an-awaited-document-with-no-loader).
 
 The two-render behaviour the feature exists for is observable when nothing waits: a **page-owned
 read**, where the loader is not in `meta.loaders` and the component's own `useQuery` starts after

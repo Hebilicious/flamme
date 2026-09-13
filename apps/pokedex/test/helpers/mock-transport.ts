@@ -23,6 +23,8 @@ export interface SpeciesFixture {
   readonly name: string;
   readonly flavorText: string;
   readonly sprite: string;
+  /** The types the page's second document (`SpeciesTypes`) selects. */
+  readonly types: readonly string[];
   readonly evolutionChain: readonly number[];
   readonly moves: readonly MoveFixture[];
 }
@@ -104,7 +106,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       flavor_text: species.flavorText,
       favorite: favorites.has(species.id),
       sprites: { __typename: 'SpeciesSprites', front: species.sprite, back: species.sprite },
-      types: [],
+      types: species.types,
       base_stats: {},
     };
   }
@@ -170,6 +172,15 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
           },
         },
       };
+    }
+
+    if (request.operationName === 'SpeciesTypes') {
+      const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
+      const species = byId.get(id);
+      if (species === undefined) {
+        return { data: null, errors: [{ message: `No Pokémon found with id ${id}` }] };
+      }
+      return { data: { species: { __typename: 'Species', id: species.id, types: species.types } } };
     }
 
     if (request.operationName === 'Favorites') {
@@ -251,6 +262,7 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
     name: 'Bulbasaur',
     flavorText: 'A strange seed was planted on its back at birth.',
     sprite: 'https://sprites.test/1.png',
+    types: ['Grass', 'Poison'],
     evolutionChain: [1, 2, 3],
     moves: [
       {
@@ -275,6 +287,7 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
     name: 'Ivysaur',
     flavorText: 'When the bulb on its back grows large, it appears to lose the ability to stand.',
     sprite: 'https://sprites.test/2.png',
+    types: ['Grass', 'Poison'],
     evolutionChain: [1, 2, 3],
     moves: [
       {
@@ -294,6 +307,7 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
     name: 'Venusaur',
     flavorText: 'The flower on its back catches the sun and converts it into energy.',
     sprite: 'https://sprites.test/3.png',
+    types: ['Grass', 'Poison'],
     evolutionChain: [1, 2, 3],
     moves: [
       {
@@ -304,6 +318,18 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
     ],
   },
 ];
+
+/**
+ * The operations one navigation of the species page issues: the page's **two** documents.
+ *
+ * `Info` is the primary document (`[[id]]/+page.gql`) and `SpeciesTypes` the named one
+ * (`[[id]]/+page.types.gql`); a route's loader list is what a navigation runs, so both are part of
+ * the same single navigation and neither comes from a component.
+ */
+export const PAGE_OPERATIONS = ['Info', 'SpeciesTypes'] as const;
+
+/** The operations a whole-app mount issues: the layout's `Favorites` in front of the page's two. */
+export const WHOLE_APP_OPERATIONS = ['Favorites', 'Info', 'SpeciesTypes'] as const;
 
 /** True for a plain object, exported so tests can narrow payloads without a cast. */
 export { isRecord };

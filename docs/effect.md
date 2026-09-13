@@ -7,15 +7,16 @@ title: "Effect"
 `@flamme/effect` is the Effect-native way to use Flamme. A query, a mutation, a subscription and the
 frames of an incremental response become `Effect`s and `Stream`s, every failure becomes a tagged
 error `Effect.catchTag` can select, the client is provided through a `Layer`, and interrupting a
-fiber aborts the request in flight. It is for programs with no component tree: a server, a worker, a
-script, or an Effect service. A Vue app uses [the composables](/concepts); both surfaces run over the
-same runtime client.
+fiber aborts the request in flight. The same client also drives a Vue app through atoms
+(`@flamme/effect/vue`), with the page's query declared in a document and the router's own loader doing
+the fetching. The two surfaces run over one `Client` and share its cache, its in-flight table and its
+request count.
 
 ## Install
 
 ```bash
-# `effect` is a peer dependency, and it is the rc line
-pnpm add @flamme/effect effect@4.0.0-rc.115
+# `effect` is a required peer; the atom bindings are a peer of the /vue entry only
+pnpm add @flamme/effect effect@4.0.0-rc.115 @effect/atom-vue@4.0.0-rc.115 vue vue-router
 ```
 
 `effect` is a peer dependency pinned to `4.0.0-rc.115`, the newest published version of the Effect 4
@@ -23,6 +24,10 @@ line. Install it explicitly: the `latest` dist-tag on npm still points at Effect
 this was written), whose API is not this one. Effect 4 replaced `Context.Tag` with `Context.Service`
 and `Stream.asyncPush` with `Stream.callback`, and `@flamme/effect` uses the v4 spellings. Nothing in
 the package adds a dependency to `@flamme/runtime`.
+
+`@effect/atom-vue`, `vue` and `vue-router` are **optional** peers: only the `/vue` entry point needs
+them, and the server entry imports none of them. Pin the `rc` line for `@effect/atom-vue` too
+(`4.0.0-rc.115`): its `latest` dist-tag is an Effect 3 beta (`4.0.0-beta.107`).
 
 ::: warning The packages are not published yet
 Like every package in this repository, `@flamme/effect` is `"private": true` at version `0.0.0` on
@@ -254,6 +259,219 @@ against it, and the client holds the normalized cache, so a runtime shared acros
 request's records into the next request's `serialize()`. `makeClientRuntime(client)` is the variant
 for a request that already has a client, for example a Vue SSR app built with `createFlamme`.
 
+## In a Vue app: atoms and page queries
+
+The surface above is for a program with no component tree. A Vue app wants the other half: the same
+client, driven by `useAtom` from `@effect/atom-vue`, with the page's query declared in `+page.gql` and
+the router's own loader doing the fetching.
+
+| You are writing | Use |
+| --- | --- |
+| a server, a worker, a script, an Effect service | the `Effect`s and `Stream`s above |
+| a component that renders a document | atoms from `@flamme/effect/vue`, read with `useAtom` and `useAtomValue` |
+
+Both run over one `Client`, so a page's loader and the atoms that render its data share the cache,
+the in-flight table and the request count.
+
+The core atom API is not a package of its own: it lives in `effect` as `effect/unstable/reactivity`,
+and `@effect/atom-vue` re-exports it as `Atom`, `AtomRegistry` and `AsyncResult`.
+
+### `main.ts`: one client for the loaders and the atoms
+
+```ts
+import { DataLoaderPlugin } from '@flamme/router'
+import { createFlammeRouter } from '@flamme/router/auto'
+import { createApp } from 'vue'
+import { createWebHistory } from 'vue-router'
+
+import { flammeLayer } from '@flamme/effect'
+import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme/effect/vue'
+
+import App from './pages/+layout.vue'
+
+// the layer is built here, once, so `atoms.client` exists before the router is created
+const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }))
+
+const { router, dataLoader } = await createFlammeRouter({
+  client: atoms.client, // the same client the atoms read
+  history: createWebHistory(),
+})
+
+const app = createApp(App)
+app.use(DataLoaderPlugin, dataLoader())
+app.use(router)
+app.use(flammeAtomsPlugin(atoms))
+app.mount('#app')
+```
+
+`createFlammeAtoms(layer, options?)` is the app's atom client:
+
+| Member | What it is |
+| --- | --- |
+| `runtime`, `registry` | The managed runtime for the layer and the registry every atom lives in. The registry is created per app; pass your own with `createFlammeAtoms(layer, { registry })`. |
+| `client` | The `Client` the layer built, synchronously, so the router can share it. |
+| `query(artifact, variables?, { policy, enabled })` | The shared query atom for that document and those variables: `Atom.Writable<AsyncResult<QueryResult<TData>, FlammeError>, void>`. Writing it refetches with `NetworkOnly`. |
+| `page(source, route)` | The same atom for a page loader's artifact and the variables it computes from the route. |
+| `mutate(artifact)` | `AtomResultFn<{ variables, optimistic? }, QueryResult<TData>, FlammeError>`. |
+| `subscribe(artifact, variables?)` | An atom fed by the `subscribe` `Stream`. |
+| `fragment(artifact, parentAtom)` | Reads the ` $fragments` entry of the parent record the atom holds. |
+| `refetch(atom)` | Sends a `NetworkOnly` request for a query atom. |
+| `dispose()` | Runs every atom's finalizers, closes the layer's scope and disposes the client. |
+
+The read selectors are derived, read-only atoms over any query atom: `queryData`, `queryErrors`,
+`queryFetching`, `queryPartial`, `queryResult` and `querySelect(atom, (data) => …)`. A mutation atom
+has `mutationPending` and `mutationError`.
+
+`flammeAtomsPlugin` provides the app's registry under `@effect/atom-vue`'s own key, which is what makes
+`useAtom` in a `<script setup>` block read this app's atoms rather than the package's module-scope
+default registry, and exposes the atom client to `useFlammeAtoms()`. It also registers `app.onUnmount`:
+every atom's finalizers run, the layer's scope closes, and the client is disposed, aborting whatever is
+in flight.
+
+### A page query, from `+page.gql` to an atom
+
+`src/pages/[[id]]/+page.gql` declares the document:
+
+```graphql
+query Info($id: Int! = 1) {
+  species(id: $id) {
+    id
+    name
+  }
+}
+```
+
+`flamme generate` writes the artifact (`$flamme/artifacts/Info`) and the route table
+(`$flamme/routes`), whose record carries a loader built from that document.
+`createFlammeRouter` materialises that loader into the record's `meta.loaders`, and
+`DataLoaderPlugin` runs it **during navigation**, so the request is already in flight before the
+page renders.
+
+The page then reads the same document through an atom:
+
+```vue
+<script setup lang="ts">
+import { useAtomValue } from '@effect/atom-vue'
+import { queryData, queryFetching, usePageAtom } from '@flamme/effect/vue'
+
+// no argument: the loader is the one this route's record carries
+const page = usePageAtom()
+const data = useAtomValue(() => queryData(page()))
+const fetching = useAtomValue(() => queryFetching(page()))
+</script>
+
+<template>
+  <p v-if="fetching && data === null">Loading…</p>
+  <h1 v-else>{{ data?.species?.name }}</h1>
+</template>
+```
+
+**One request.** `usePageAtom()` resolves the loader the route record carries
+(`meta.pageLoaders`, then `meta.loaders`, layouts skipped), takes its artifact and the variables it
+computes from the route, and returns the shared query atom for that pair. The atom is keyed by the
+artifact's hash and the *marshalled* variables, so `{ id: '1' }`, `{ id: 1 }` and a variable left to
+its document default are one atom. It seeds synchronously from `client.readQuery` (the cache entry the
+loader wrote) and its own request is a `CacheOrNetwork` read the cache answers without a round trip.
+Two components reading the same page atom share one store, one cache subscription and one request; a
+param change selects the atom for the new variables, which the loader's next navigation fills. The
+package's own test mounts the real router over a counting transport and asserts the count: one request
+for one page render, no second request for a second reader of the same atom, and the loader's own
+request for a param change.
+
+`usePageAtom()` takes its data type from a declaration the app owns, one line next to the generated
+routes:
+
+```ts
+declare module '@flamme/effect/vue' {
+  interface FlammePageRegistry {
+    readonly '[[id]]': SpeciesData
+  }
+}
+```
+
+A page that prefers to name its loader passes one, and the types are inferred from it:
+`usePageAtom(loaders.info)`.
+
+### A mutation, and who re-renders
+
+```vue
+<script setup lang="ts">
+import { useAtom, useAtomValue } from '@effect/atom-vue'
+import { mutationPending, useFlammeAtoms } from '@flamme/effect/vue'
+
+const atoms = useFlammeAtoms()
+const [result, setFavorite] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: 'promise' })
+const pending = useAtomValue(() => mutationPending(atoms.mutate(ToggleFavorite)))
+
+async function toggle(id: number) {
+  // the optional `optimistic` member is the payload the response is expected to carry: the runtime
+  // writes it into an optimistic layer first and rolls it back when the request fails
+  await setFavorite({
+    variables: { id },
+    optimistic: { toggleFavorite: { id, favorite: true } },
+  })
+}
+</script>
+```
+
+The write runs through the Effect service (`mutate`, the same function a Node program calls), so the
+atom's value is the `AsyncResult` of that run and `AsyncResult.isWaiting` is the pending flag. The
+runtime's mutation plugin writes the response into the cache, so every query and fragment atom that
+read a record the mutation touched re-renders on its own: no invalidation keys, no refetch call.
+`useAtom(..., { mode: 'promise' })` is what turns the atom into the write function and a ref of its
+`AsyncResult`.
+
+### Fragments re-render only their own readers
+
+```vue
+<script setup lang="ts">
+import { useAtomValue } from '@effect/atom-vue'
+import { queryData, querySelect, useFlammeAtoms } from '@flamme/effect/vue'
+
+const atoms = useFlammeAtoms()
+// the parent record the fragment reads, straight off the query atom's own value
+const record = querySelect(atoms.query(Info, { id }), (data) => data?.species ?? null)
+const badge = atoms.fragment(SpriteInfo, record)
+const sprite = useAtomValue(() => queryData(badge))
+</script>
+```
+
+`atoms.fragment` performs the same ` $fragments` lookup `useFragment` does, subscribes at fragment
+granularity, and re-reads only when the reference's record or variables change. A write to a field
+the parent's document does not select re-renders the fragment's readers and nobody else.
+
+### Subscriptions
+
+```vue
+<script setup lang="ts">
+import { useAtomValue } from '@effect/atom-vue'
+import { queryData, useFlammeAtoms } from '@flamme/effect/vue'
+
+const atoms = useFlammeAtoms()
+const spawned = useAtomValue(() => queryData(atoms.subscribe(SpeciesSpawned)))
+</script>
+```
+
+`atoms.subscribe` is `subscribe`'s `Stream` exposed as an atom: unmounting the component interrupts
+the stream, which closes the transport.
+
+### What does not work yet
+
+- **SSR and hydration**: `createFlammeAtoms` is a browser-side runtime. `Atom.serializable`,
+  `Atom.withServerValue` and `Hydration` are not wired to `client.serialize()`/`hydrate()`, so an
+  atom-rendered page has no server-rendered value yet.
+- **Pagination**: `loadNextPage`/`loadPreviousPage` live on `useQuery`'s handle. The atom surface has
+  `atoms.refetch(atom)` (or writing the atom) but no cursor arrows; a paginated page should render
+  `useRouteQuery`/`usePageQuery` and let the atoms render everything else.
+- **The page registry is a hand-written line.** `usePageAtom()` types its data from
+  `FlammePageRegistry`, an interface this package declares and the app augments by hand (the one-line
+  block above). The generated `$flamme/routes` module already augments `@flamme/router/auto`'s
+  `FlammeGeneratedRoutes` with exactly that value, so the line is a generation change away from
+  disappearing.
+- **Optimistic writes through an atom** are typed (`{ variables, optimistic }`) but untested here.
+- **`@flamme/local`** has no atom integration: the atoms read the same client, so a local store's
+  writes still reach them, but there is no queue-status atom.
+
 ## What is deliberately not wrapped
 
 Everything else is reachable through the service's `client`:
@@ -266,12 +484,14 @@ Everything else is reachable through the service's `client`:
 - **`serialize()` and `hydrate()`**: `hydrate` is a config option of `flammeLayer`
   (`hydrate: snapshot`), and `serialize()` is a `client` call.
 - **Mutations and interruption**: see above; there is no signal to thread.
-- **Vue reactivity**: use `@flamme/vue` inside components. This package is for programs without a
-  component tree.
+- **Vue reactivity**: the composables of `@flamme/vue`, or the atoms of `@flamme/effect/vue` above,
+  which are the same client with `useAtom` on top.
 
 ## Related pages
 
 - [Core concepts](/concepts) for the client, the cache and the document pipeline this package wraps.
 - [Cache](/cache) for the layer stack `mutate` writes into.
-- [Errors](/errors) for the runtime error classes behind each tag.
+- [Errors](/errors) for the runtime error classes behind each tag and the `FLM4013`/`FLM4014` wiring
+  errors of the atom client.
 - [Server rendering](/ssr) for the per-request client and `serialize()`/`hydrate()`.
+- [Routing and route loaders](/routing) for the `meta.loaders` the page atom reads.

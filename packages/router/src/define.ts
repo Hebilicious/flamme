@@ -8,7 +8,7 @@
  * the generator's `{ artifact, params }` plan into a real {@link RouteQueryLoader}.
  */
 
-import { h } from 'vue';
+import { defineAsyncComponent, defineComponent, h } from 'vue';
 
 import { stableStringify } from '@flamme/runtime';
 import type {
@@ -28,6 +28,12 @@ import { resolveRouteVariables, type RouteParamSource } from './variables.js';
 export interface FlammeLoaderDefinition {
   /** Builds the loader for one client. Called once per route, at router-creation time. */
   readonly load: (client: Client) => RouteQueryLoader<unknown>;
+  /**
+   * The handle of a named document (`+page.<handle>.gql`), or `undefined` for the page's primary
+   * document. {@link defineFlammeRoutes} collects the handled loaders into `meta.documents`, which is
+   * what `usePageQuery({ document })` reads.
+   */
+  readonly handle?: string | undefined;
 }
 
 /** The `meta` a generated record carries: its kind and its materialised loaders. */
@@ -36,6 +42,10 @@ export interface FlammeRouteMeta {
   readonly flamme: 'page' | 'layout';
   /** The loaders the navigation guard runs, filled in by {@link defineFlammeRoutes}. */
   readonly loaders: readonly RouteQueryLoader<unknown>[];
+  /** The handled loaders, keyed by handle; a route with one document carries none. */
+  readonly documents?: Readonly<Record<string, RouteQueryLoader<unknown>>>;
+  /** The handled loaders a test kept out of the guard's list (`meta.pageLoaders`'s counterpart). */
+  readonly pageDocuments?: Readonly<Record<string, RouteQueryLoader<unknown>>>;
 }
 
 /**
@@ -214,17 +224,30 @@ export function defineFlammeRoutes(
 
   const build = (route: FlammeRoute): Nested => {
     const nested = (childrenOf.get(route.name) ?? []).map(build);
-    const loaders =
-      client === undefined
-        ? []
-        : (route.loaders ?? []).map((definition) => definition.load(client));
+    // Each definition is materialised exactly once: the guard's list and the handle map share the
+    // loader instance, which is what keeps one request per document.
+    const materialise = (
+      definitions: readonly FlammeLoaderDefinition[] | undefined,
+    ): RouteQueryLoader<unknown>[] =>
+      client === undefined ? [] : (definitions ?? []).map((definition) => definition.load(client));
+    const loaders = materialise(route.loaders);
+    const documents = documentsOf(route.loaders, loaders);
     // A page may carry its own layout (a pathless `+layout.vue` that owns no page): the layout is
     // composed around the page here, so the record keeps one component and the layout still wraps
     // the page's `<router-view>` position.
-    const layout = route.layout;
-    const page = route.component;
+    //
+    // The composition is a real component object, not a bare arrow function: vue-router treats any
+    // function without `displayName`/`props` as a **lazy** component and calls it for a promise, so
+    // a functional wrapper would be mistaken for one more dynamic import. Each side is resolved to
+    // a component once, here, so a re-render does not create a new async component (which would
+    // remount the subtree).
     const component =
-      layout === undefined ? page : () => h(layout, null, { default: () => h(page) });
+      route.layout === undefined ? route.component : composeLayout(route.component, route.layout);
+    const unattached = materialise(route.unattachedLoaders);
+    const unattachedDocuments = documentsOf(
+      route.unattachedLoaders,
+      unattached,
+    );
     const record: RouteRecordRaw = {
       name: route.name,
       path: route.path,
@@ -232,9 +255,11 @@ export function defineFlammeRoutes(
       meta: {
         flamme: route.meta.flamme,
         loaders,
-        ...(route.unattachedLoaders === undefined || client === undefined
+        ...(documents === undefined ? {} : { documents }),
+        ...(client === undefined || route.unattachedLoaders === undefined
           ? {}
-          : { pageLoaders: route.unattachedLoaders.map((definition) => definition.load(client)) }),
+          : { pageLoaders: unattached }),
+        ...(unattachedDocuments === undefined ? {} : { pageDocuments: unattachedDocuments }),
       },
       ...(route.redirect === undefined ? {} : { redirect: route.redirect }),
       ...(nested.length === 0 ? {} : { children: nested.map((child) => child.record) }),
@@ -243,4 +268,71 @@ export function defineFlammeRoutes(
   };
 
   return (childrenOf.get(undefined) ?? []).map((route) => build(route).record);
+}
+
+/**
+ * The handled loaders of one record, keyed by handle, or `undefined` when none carries one.
+ *
+ * The generated table only emits `handle` for a named document (`+page.<handle>.gql`), so a route
+ * with one document produces no map and its record stays exactly the shape it always had. The
+ * loaders are the already-materialised ones, in `definitions` order, so a handled document is never
+ * built twice.
+ */
+function documentsOf(
+  definitions: readonly FlammeLoaderDefinition[] | undefined,
+  loaders: readonly RouteQueryLoader<unknown>[],
+): Readonly<Record<string, RouteQueryLoader<unknown>>> | undefined {
+  const documents: Record<string, RouteQueryLoader<unknown>> = {};
+  let any = false;
+  (definitions ?? []).forEach((definition, index) => {
+    const loader = loaders[index];
+    if (definition.handle === undefined || loader === undefined) {
+      return;
+    }
+    any = true;
+    documents[definition.handle] = loader;
+  });
+  return any ? documents : undefined;
+}
+
+/**
+ * A route component as something `h()` can render.
+ *
+ * The generated table hands every record a **lazy** component (`() => import('...')`), which
+ * vue-router resolves itself but `h()` does not: it would call the loader as a functional component
+ * and render the promise. `defineAsyncComponent` is what turns the loader back into a component, and
+ * it is applied only to a raw loader — a function of no arguments that is not already an async
+ * component (`__asyncLoader`). An eagerly imported SFC is an object and passes through untouched.
+ */
+function renderable(
+  component: NonNullable<RouteRecordRaw['component']>,
+): NonNullable<RouteRecordRaw['component']> {
+  if (typeof component !== 'function' || '__asyncLoader' in component || component.length > 0) {
+    return component;
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a zero-argument function that is not an async component is the generated `() => import(...)` loader
+  const loader = component as unknown as () => Promise<{
+    readonly default: NonNullable<RouteRecordRaw['component']>;
+  }>;
+  // `defineAsyncComponent` unwraps the module the loader resolves, which is the component the
+  // record declared, so its return already satisfies the record's field type.
+  return defineAsyncComponent(loader);
+}
+
+/**
+ * The one component a page renders when it carries its own layout: the layout with the page in its
+ * default slot, both resolved from whatever the generated table imported.
+ */
+function composeLayout(
+  page: NonNullable<RouteRecordRaw['component']>,
+  layout: NonNullable<RouteRecordRaw['component']>,
+): NonNullable<RouteRecordRaw['component']> {
+  const resolvedLayout = renderable(layout);
+  const resolvedPage = renderable(page);
+  return defineComponent({
+    name: 'FlammeComposedLayout',
+    setup() {
+      return () => h(resolvedLayout, null, { default: () => h(resolvedPage) });
+    },
+  });
 }

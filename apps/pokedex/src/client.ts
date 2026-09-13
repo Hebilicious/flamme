@@ -6,15 +6,13 @@
  * page load, per request on the server) with the cache-key map the compiler generated, so the
  * `flamme.config.ts` key configuration is never duplicated at runtime.
  *
- * The container also carries the app's **local-first store** (`@flamme/local`): the same cache, made
- * durable, plus a queue of local writes that survives a reload and replays when the network is back.
- * The store is built before the client because `createFlamme({ client })` ignores a `plugins` option:
- * `local.plugin` has to be in the plugin list of the client the factory builds, which is what makes a
- * query result durable without waiting for the page to be hidden.
+ * Local-first is a **mode of that container**, not a second one: `createFlamme({ local })` builds the
+ * durable store, places its pipeline plugin in the client's plugin list (which is why the factory
+ * builds the client rather than taking one), and installs it with `flamme.plugin`. `flamme.ready` is
+ * the restore, and `main.ts` awaits it before the router exists.
  */
 import {
   browserAdapter,
-  createLocalFirst,
   type LocalAdapter,
   type LocalFirst,
   type OnlineSource,
@@ -121,25 +119,26 @@ export interface AppClient extends FlammeApp {
  * runtime's `createClient` inside its detached scope. Called once per page load (never at module
  * scope, §8.11) so the cache and its subscriptions cannot leak between requests or tests.
  *
- * The local-first store is created first and bound to the client the factory built, in the only order
- * that lets `local.plugin` persist after every request (§6 of `research/local-first-report.md`).
- * `hydrate()` is deliberately **not** called here: `main.ts` awaits it before the first render, and a
- * test decides for itself when the snapshot is restored.
+ * The local-first store is part of the same call: `local` is a mode of `createFlamme`, which builds
+ * the store, adds its plugin to the client it is building, and installs it with `flamme.plugin`.
+ * The restore is deliberately **not** awaited here: `main.ts` (and a test) awaits `flamme.ready`
+ * before the first render.
  */
 export function createAppClient(options: AppClientOptions = {}): AppClient {
-  // the store exists first so its pipeline plugin can sit in the client's own plugin list
-  const local = createLocalFirst({
-    adapter: options.adapter ?? browserAdapter(),
-    key: options.key ?? LOCAL_SNAPSHOT_KEY,
-    ...(options.online === undefined ? {} : { online: options.online }),
-  });
   const flamme = createFlamme({
     fetch: options.fetch ?? transport,
     keys: cacheKeys,
     defaultKeys,
-    plugins: [local.plugin],
+    local: {
+      adapter: options.adapter ?? browserAdapter(),
+      key: options.key ?? LOCAL_SNAPSHOT_KEY,
+      ...(options.online === undefined ? {} : { online: options.online }),
+    },
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
   });
-  local.connect(flamme.client);
+  const local = flamme.local;
+  if (local === null) {
+    throw new Error('createFlamme() built no local store although the app asked for one');
+  }
   return { ...flamme, local };
 }

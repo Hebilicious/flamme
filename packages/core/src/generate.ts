@@ -7,6 +7,8 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
+import { Kind } from 'graphql';
+
 import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from './config.js';
 import {
   CompileError,
@@ -17,13 +19,18 @@ import {
   type Diagnostic,
 } from './diagnostics.js';
 import { emitTree } from './emit.js';
-import { extractProject, type ExtractResult, type RawDocument } from './extract.js';
-import { buildIr, type IrDocument } from './ir.js';
+import {
+  extractProject,
+  type ExtractResult,
+  type PhaseObserver,
+  type RawDocument,
+} from './extract.js';
+import { buildIr, transitiveSpreads, type IrDocument } from './ir.js';
 import { compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
 import { PERSISTED_MANIFEST_FILE, persistedManifestDiagnostic } from './persisted.js';
 import { loadSchema, type SchemaIndex } from './schema.js';
-import { prepareProject, validateProject } from './validate.js';
+import { prepareProject, validateProject, type DocumentIndex } from './validate.js';
 
 /** One compiled artifact, as `manifest.json` and the drivers see it. */
 export interface CompiledArtifact {
@@ -47,6 +54,14 @@ export interface CodegenResult {
   readonly diagnostics: readonly Diagnostic[];
   /** Files written by this run, relative to `runtimeDir`; empty in check mode. */
   readonly written: readonly string[];
+  /** Artifact names this run rebuilt; every other artifact came from the cache. */
+  readonly compiled: readonly string[];
+  /**
+   * The extraction this run performed, so a caller that also needs the raw
+   * documents (the Vite plugin's route pass) does not walk and parse the project
+   * a second time. `undefined` only when the schema failed to load.
+   */
+  readonly extraction: ExtractResult | undefined;
 }
 
 /**
@@ -77,6 +92,35 @@ export interface GenerateOptions {
    * a plain run produces exactly the tree it produced before this option existed.
    */
   readonly persisted?: boolean;
+  /** Phase measurements; nothing else reads them. */
+  readonly onPhase?: PhaseObserver;
+  /**
+   * State the previous run of the same project left behind, so this one can skip
+   * every file and document the change set cannot affect. Only meaningful with
+   * `files`; a cache without a change set still re-reads and re-parses the project.
+   */
+  readonly cache?: GenerateCache;
+}
+
+/**
+ * What one `generate` call may hand to the next.
+ *
+ * The Vite plugin keeps one of these for the life of a dev server. It is opt-in
+ * because a cache is only valid while the caller owns change detection: `files`
+ * must name every source that changed since the previous run, and no compiler
+ * plugin may mutate an `IrDocument` in place (`plugin.validate` receives one).
+ */
+export interface GenerateCache {
+  /** The previous extraction, reused per file. */
+  extraction?: ExtractResult;
+  /** Fragment name to its raw text in the previous run, for dependency checks. */
+  fragmentRaws?: ReadonlyMap<string, string>;
+  /** Document name to the IR the previous run built. */
+  documents?: ReadonlyMap<string, IrDocument>;
+  /** The schema hash the previous run compiled against. */
+  schemaHash?: string;
+  /** The `@list` registrations of the previous run. */
+  lists?: string;
 }
 
 interface RunResult {
@@ -84,6 +128,8 @@ interface RunResult {
   readonly schema: SchemaIndex | undefined;
   readonly extracted: ExtractResult | undefined;
   readonly documents: readonly IrDocument[];
+  /** Names of the documents this run built, rather than reused from the cache. */
+  readonly compiled: readonly string[];
   readonly diagnostics: readonly Diagnostic[];
 }
 
@@ -101,16 +147,88 @@ function toArtifact(document: IrDocument): CompiledArtifact {
   };
 }
 
+/** Runs `body`, reporting its wall-clock time to `observe` under `phase`. */
+async function timed<T>(
+  observe: PhaseObserver | undefined,
+  phase: string,
+  body: () => Promise<T>,
+): Promise<T> {
+  if (observe === undefined) {
+    return body();
+  }
+  const started = performance.now();
+  try {
+    return await body();
+  } finally {
+    observe({ phase, ms: performance.now() - started });
+  }
+}
+
+/** The fragment names a document inlines, read off its own AST and the index. */
+function spreadClosure(document: RawDocument, index: DocumentIndex): readonly string[] {
+  const definition = document.ast.definitions[0];
+  if (
+    definition === undefined ||
+    (definition.kind !== Kind.OPERATION_DEFINITION && definition.kind !== Kind.FRAGMENT_DEFINITION)
+  ) {
+    return [];
+  }
+  return transitiveSpreads(definition, index);
+}
+
+/**
+ * A fingerprint of the project's `@list` registrations. They are the one piece
+ * of the index that crosses documents: a registration changes how *another*
+ * document's fragments are printed, so a change invalidates every document.
+ */
+function listFingerprint(index: DocumentIndex): string {
+  return [...index.lists]
+    .map(([name, list]) => `${name}:${list.type}:${String(list.connection)}`)
+    .toSorted()
+    .join('|');
+}
+
+/**
+ * True when `cached` still describes `document`: same text, and every fragment the
+ * document inlines (before or after this run) has the same bytes. A fragment edit
+ * changes the second half for every parent, which is what rebuilds them.
+ */
+function canReuse(
+  document: RawDocument,
+  index: DocumentIndex,
+  cached: IrDocument | undefined,
+  previousFragments: ReadonlyMap<string, string> | undefined,
+  currentFragments: ReadonlyMap<string, string>,
+): cached is IrDocument {
+  if (cached === undefined || cached.document.raw !== document.raw) {
+    return false;
+  }
+  const used = new Set([
+    ...cached.fragmentSelections.keys(),
+    ...spreadClosure(document, index),
+  ]);
+  for (const name of used) {
+    if ((previousFragments?.get(name) ?? '') !== (currentFragments.get(name) ?? '')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Runs extraction, validation and IR building; never writes anything. */
-async function run(config: ResolvedConfig): Promise<RunResult> {
+async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promise<RunResult> {
+  const observe = options.onPhase;
+  const cache = options.cache;
   const diagnostics: Diagnostic[] = [];
   let schema: SchemaIndex;
   try {
-    schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
+    schema = await timed(observe, 'schema', () =>
+      loadSchema(config, {
+        scalars: config.scalars,
+        types: config.types,
+        defaultKeys: config.defaultKeys,
+      }),
+    );
   } catch (error) {
     diagnostics.push(
       createDiagnostic({
@@ -120,7 +238,7 @@ async function run(config: ResolvedConfig): Promise<RunResult> {
         location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
       }),
     );
-    return { config, schema: undefined, extracted: undefined, documents: [], diagnostics };
+    return { config, schema: undefined, extracted: undefined, documents: [], compiled: [], diagnostics };
   }
   diagnostics.push(...schema.diagnostics);
   for (const plugin of config.plugins) {
@@ -130,40 +248,77 @@ async function run(config: ResolvedConfig): Promise<RunResult> {
   // A partial run (`files:`) must still resolve the **complete** document set: the
   // generated tree is one index/barrel/manifest over every document, so compiling a
   // batch alone would rewrite those files from the batch and delete every other
-  // artifact. `files` therefore selects which sources triggered this run, while the
-  // emitted tree always describes the whole project (a file that disappeared from
-  // disk is not discovered and its artifact is stale, which is the only deletion).
-  const extracted = await extractProject(config, {});
+  // artifact. `files` therefore names the sources that triggered this run: the
+  // extraction reuses every other file from `cache`, and the tree still describes
+  // the whole project (a file that disappeared from disk is not discovered and its
+  // artifact is stale, which is the only deletion). Without a cache there is
+  // nothing to complete a change set with, so the run is full.
+  const extracted = await timed(observe, 'extract', () =>
+    extractProject(config, {
+      ...(options.files === undefined || cache?.extraction === undefined
+        ? {}
+        : { files: options.files }),
+      ...(cache?.extraction === undefined ? {} : { previous: cache.extraction }),
+      ...(observe === undefined ? {} : { onPhase: observe }),
+    }),
+  );
   diagnostics.push(...extracted.diagnostics);
   const rawDocuments: RawDocument[] = [...extracted.documents];
   for (const plugin of config.plugins) {
     plugin.afterExtract?.(rawDocuments, config.projectDir);
   }
 
-  const prepared = prepareProject({ config, schema, documents: rawDocuments });
+  const prepared = await timed(observe, 'prepare', async () =>
+    prepareProject({ config, schema, documents: rawDocuments }),
+  );
   diagnostics.push(...prepared.diagnostics);
-  const validation = validateProject({
-    config,
-    schema,
-    documents: rawDocuments,
-    imports: extracted.imports,
-    importedNames: extracted.importedNames,
-    index: prepared.index,
-  });
+  const validation = await timed(observe, 'validate', async () =>
+    validateProject({
+      config,
+      schema,
+      documents: rawDocuments,
+      imports: extracted.imports,
+      importedNames: extracted.importedNames,
+      index: prepared.index,
+    }),
+  );
   diagnostics.push(...validation);
 
   let documents: readonly IrDocument[] = [];
+  const compiled: string[] = [];
   if (!hasErrors(diagnostics)) {
     const index = prepared.index;
-    documents = rawDocuments.map((document) => buildIr(document, index, schema, config));
+    const currentFragments = new Map(
+      [...index.fragments].map(([name, definition]) => [name, definition.document.raw] as const),
+    );
+    // A changed schema or a changed `@list` registration can reach every
+    // document, and neither is derivable from one document's own text.
+    const stale = cache === undefined || cache.schemaHash !== schema.hash || cache.lists !== listFingerprint(index);
+    documents = await timed(observe, 'ir', async () =>
+      rawDocuments.map((document) => {
+        const cached = stale ? undefined : cache?.documents?.get(document.name);
+        if (canReuse(document, index, cached, cache?.fragmentRaws, currentFragments)) {
+          return cached;
+        }
+        compiled.push(document.name);
+        return buildIr(document, index, schema, config);
+      }),
+    );
     // The plugin `validate` hook runs per document and reports through a sink.
     for (const document of documents) {
       for (const plugin of config.plugins) {
         plugin.validate?.(document, { report: (entry) => diagnostics.push(entry) });
       }
     }
+    if (cache !== undefined) {
+      cache.extraction = extracted;
+      cache.documents = new Map(documents.map((document) => [document.name, document]));
+      cache.fragmentRaws = currentFragments;
+      cache.schemaHash = schema.hash;
+      cache.lists = listFingerprint(index);
+    }
   }
-  return { config, schema, extracted, documents, diagnostics };
+  return { config, schema, extracted, documents, compiled, diagnostics };
 }
 
 /**
@@ -174,8 +329,7 @@ export async function compileProject(
   config: ResolvedConfig,
   options: GenerateOptions = {},
 ): Promise<CodegenResult> {
-  void options;
-  const result = await run(config);
+  const result = await run(config, options);
   if (hasErrors(result.diagnostics)) {
     throw new CompileError(result.diagnostics);
   }
@@ -183,6 +337,8 @@ export async function compileProject(
     artifacts: result.documents.map(toArtifact),
     diagnostics: result.diagnostics,
     written: [],
+    compiled: result.compiled,
+    extraction: result.extracted,
   };
 }
 
@@ -205,36 +361,45 @@ export async function emitProject(
   if (result.schema === undefined) {
     return [];
   }
-  const files = emitTree(result.documents, result.schema, result.config, {
-    persisted: options.persisted === true,
-  });
+  const schema = result.schema;
+  // Only the documents this run rebuilt are re-serialized; an artifact whose IR
+  // came from the cache already has its bytes on disk.
+  const artifacts = emitSet(result);
+  const files = await timed(options.onPhase, 'emit', async () =>
+    emitTree(result.documents, schema, result.config, {
+      persisted: options.persisted === true,
+      ...(artifacts === undefined ? {} : { artifacts }),
+    }),
+  );
   const entries = [...files].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
   let counter = 0;
   try {
-    const outcomes = await Promise.all(
-      entries.map(async ([file, content]): Promise<string | undefined> => {
-        const absolute = join(result.config.runtimeDir, file);
-        await mkdir(dirname(absolute), { recursive: true });
-        const existing = await readFile(absolute, 'utf8').catch(() => undefined);
-        if (existing === content) {
-          return undefined;
-        }
-        // A per-process temp name, so two concurrent `generate` runs cannot rename
-        // each other's temporary out from under themselves (E2).
-        counter += 1;
-        const temporary = `${absolute}.${process.pid}-${counter}.tmp`;
-        try {
-          await writeFile(temporary, content, 'utf8');
-          await rename(temporary, absolute);
-        } catch (error) {
-          await rm(temporary, { force: true }).catch(() => undefined);
-          throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
-        }
-        return file;
-      }),
-    );
-    written.push(...outcomes.filter((entry): entry is string => entry !== undefined));
+    await timed(options.onPhase, 'write', async () => {
+      const outcomes = await Promise.all(
+        entries.map(async ([file, content]): Promise<string | undefined> => {
+          const absolute = join(result.config.runtimeDir, file);
+          await mkdir(dirname(absolute), { recursive: true });
+          const existing = await readFile(absolute, 'utf8').catch(() => undefined);
+          if (existing === content) {
+            return undefined;
+          }
+          // A per-process temp name, so two concurrent `generate` runs cannot rename
+          // each other's temporary out from under themselves (E2).
+          counter += 1;
+          const temporary = `${absolute}.${process.pid}-${counter}.tmp`;
+          try {
+            await writeFile(temporary, content, 'utf8');
+            await rename(temporary, absolute);
+          } catch (error) {
+            await rm(temporary, { force: true }).catch(() => undefined);
+            throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
+          }
+          return file;
+        }),
+      );
+      written.push(...outcomes.filter((entry): entry is string => entry !== undefined));
+    });
   } catch (error) {
     // No partial tree: a failure removes everything this run already wrote, so a
     // read-only or full disk leaves the previous generation intact (A23).
@@ -242,8 +407,19 @@ export async function emitProject(
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
   await removeStaleArtifacts(result.config, new Set(result.documents.map((entry) => entry.name)));
-  void options;
   return written;
+}
+
+/**
+ * The artifacts this run has to serialize: the ones it rebuilt, plus any whose
+ * file is missing on disk. `undefined` means "every artifact", which is what a
+ * caller with no cache (the CLI, `flamme check`) gets.
+ */
+function emitSet(result: RunResult): ReadonlySet<string> | undefined {
+  if (result.extracted === undefined || result.compiled.length === result.documents.length) {
+    return undefined;
+  }
+  return new Set(result.compiled);
 }
 
 /**
@@ -305,7 +481,7 @@ export async function generate(
         ? projectDirOrConfig
         : resolveConfig(projectDirOrConfig, projectDirOrConfig.projectDir ?? process.cwd());
 
-  const result = await run(config);
+  const result = await run(config, options);
   const check = options.check === true || options.update === false;
   if (hasErrors(result.diagnostics) || check) {
     // Check mode is read-only, so the persisted manifest is compared with what a
@@ -333,6 +509,8 @@ export async function generate(
       artifacts: result.documents.map(toArtifact),
       diagnostics,
       written: [],
+      compiled: result.compiled,
+      extraction: result.extracted,
     };
   }
 
@@ -364,6 +542,8 @@ export async function generate(
         }),
       ],
       written: [],
+      compiled: result.compiled,
+      extraction: result.extracted,
     };
   }
   for (const plugin of config.plugins) {
@@ -373,6 +553,8 @@ export async function generate(
     artifacts: result.documents.map(toArtifact),
     diagnostics: result.diagnostics,
     written,
+    compiled: result.compiled,
+    extraction: result.extracted,
   };
 }
 

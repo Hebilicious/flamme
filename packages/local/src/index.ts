@@ -7,10 +7,14 @@
  *
  * ```ts
  * const local = createLocalFirst({ client })
- * await local.hydrate()                       // before the first render
+ * await local.restore()                       // before the first render
  * app.use(localFirstPlugin(local))            // from '@flamme/local/vue'
  * await local.mutate(ToggleFavorite, { variables: { id }, optimistic: { … } })
  * ```
+ *
+ * An app that installs the store through `createFlamme({ local: … })` never calls this module: the
+ * container builds the store, restores it (`await flamme.ready`) and installs it with its own
+ * plugin. This entry stays the explicit path, for a non-Vue host or a store the app owns itself.
  */
 
 /** A `Map`-backed adapter: the test adapter and the last-resort fallback. */

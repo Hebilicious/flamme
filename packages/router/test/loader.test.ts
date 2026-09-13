@@ -279,6 +279,21 @@ describe('queryLoader — cache as the source of truth', () => {
   });
 });
 
+describe('queryLoader — the first payload', () => {
+  it('still rejects when the request fails before any payload', async () => {
+    const client = new FakeClient().respondWith(async () => {
+      throw new Error('the stream never started');
+    });
+    const loader = queryLoader({ client, artifact: helloArtifact(), variables: VARIABLES });
+    const { router } = createHarness([helloRoute('/hello/:id', loader)]);
+
+    const error: unknown = await router.push('/hello/1').catch((reason: unknown) => reason);
+
+    expect(client.calls).toHaveLength(1);
+    expect(asLoaderError(error).errors[0]?.message).toBe('the stream never started');
+  });
+});
+
 describe('queryLoader — defensive inputs', () => {
   it('treats a missing variables option as an empty object', async () => {
     const client = new FakeClient().respondWith(async () => ({

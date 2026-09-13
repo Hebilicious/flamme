@@ -172,7 +172,7 @@ class LocalFirstStore implements LocalFirst {
     this.#emitChange();
   }
 
-  async hydrate(): Promise<void> {
+  async restore(): Promise<void> {
     const client = this.#requireClient();
     let raw: string | null;
     try {
@@ -215,6 +215,25 @@ class LocalFirstStore implements LocalFirst {
     }
   }
 
+  /**
+   * The retired name of {@link LocalFirstStore.restore}.
+   *
+   * `hydrate` already means SSR cache hydration in this codebase (`createFlamme({ hydrate })`,
+   * `client.hydrate`, `Cache.hydrate`), so the method that restores the durable snapshot is
+   * `restore()`. This member is kept only to fail loudly: it is typed `never`, so a caller still
+   * using the old name gets a compile error, and a caller that reaches it at runtime gets the
+   * replacement's name instead of `undefined is not a function`.
+   *
+   * @deprecated Use {@link LocalFirstStore.restore}.
+   */
+  get hydrate(): never {
+    throw new Error(
+      'LocalFirst.hydrate() was renamed to restore(): "hydrate" already means SSR cache hydration ' +
+        'in Flamme (createFlamme({ hydrate }), client.hydrate, Cache.hydrate). Call local.restore() ' +
+        'to restore the durable snapshot.',
+    );
+  }
+
   /** Coalesces a write to the adapter; used by the pipeline plugin and the lifecycle hooks. */
   schedulePersist(): void {
     if (this.#persisting || this.#disposed || this.#client === undefined) {
@@ -249,7 +268,10 @@ class LocalFirstStore implements LocalFirst {
     }
   }
 
-  mutate(artifact: Artifact<'mutation'>, options: LocalMutateOptions): Promise<LocalMutationOutcome> {
+  mutate<TData = unknown>(
+    artifact: Artifact<'mutation', TData>,
+    options: LocalMutateOptions,
+  ): Promise<LocalMutationOutcome<TData>> {
     return this.#enqueue(artifact, options);
   }
 
@@ -338,7 +360,10 @@ class LocalFirstStore implements LocalFirst {
   /* ------------------------------------------------------------------------- the queue */
 
   /** Writes the mutation locally, queues it durably, and delivers it when it is the queue's turn. */
-  async #enqueue(artifact: Artifact<'mutation'>, options: LocalMutateOptions): Promise<LocalMutationOutcome> {
+  async #enqueue<TData>(
+    artifact: Artifact<'mutation', TData>,
+    options: LocalMutateOptions,
+  ): Promise<LocalMutationOutcome<TData>> {
     const client = this.#requireClient();
     if (this.#disposed) {
       throw new Error('LocalFirst.mutate() was called on a disposed store.');
@@ -367,11 +392,11 @@ class LocalFirstStore implements LocalFirst {
     if (this.#isOnline()) {
       await this.flush();
     }
-    return this.#outcomeOf(entry);
+    return this.#outcomeOf<TData>(entry);
   }
 
   /** What happened to one entry: parked, still queued, or confirmed during this call. */
-  #outcomeOf(entry: StoredMutation): LocalMutationOutcome {
+  #outcomeOf<TData>(entry: StoredMutation): LocalMutationOutcome<TData> {
     const error = this.#parked.has(entry.id) ? this.#error : null;
     if (error !== null) {
       return { status: 'parked', id: entry.id, error };
@@ -381,7 +406,10 @@ class LocalFirstStore implements LocalFirst {
     }
     const data = this.#settled.get(entry.id) ?? null;
     this.#settled.delete(entry.id);
-    return { status: 'confirmed', id: entry.id, data };
+    // the settled payload is stored untyped (any artifact can be queued); `TData` is the caller's own
+    // artifact type, which is the same boundary `Client.mutate<TData>` names its result with
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the payload's type is the caller's phantom carrier, never checked here
+    return { status: 'confirmed', id: entry.id, data: data as TData };
   }
 
   /** Drops an entry and undoes its local write; an unknown id is a no-op. */
@@ -798,7 +826,7 @@ function permanent(error: unknown): boolean {
  *
  * ```ts
  * const local = createLocalFirst({ client })
- * await local.hydrate()
+ * await local.restore()
  * ```
  */
 export function createLocalFirst(options: LocalFirstOptions): LocalFirst {

@@ -60,6 +60,31 @@ Two consequences explain most of the rest of the documentation:
   spreads, an operation declared inline in a component: each is a diagnostic with a file, a line and
   a code. `flamme check` runs the same pipeline without writing and exits non-zero.
 
+### What an edit costs
+
+A run reuses what did not change. Extraction keeps one record per source file, so with a change set
+only the named files are read and parsed and everything else is carried over; compilation keeps the
+previous IR and rebuilds a document only when its own text changed, or when a fragment it inlines has
+different bytes, or when the schema hash or the project's `@list` registrations changed; and emission
+writes only the files whose bytes changed, while the aggregate members (`index.ts`, `manifest.json`,
+`props.ts`, `ambient.d.ts`) still describe the whole project. A run without a change set still emits
+the complete tree, and the cold and incremental trees are byte-identical.
+
+The numbers are measured, on a contended machine, as the minimum of five repetitions:
+
+| Corpus | Full run, warm tree | One edit |
+| --- | --- | --- |
+| the Pokedex (7 documents) | 33 ms | 28-29 ms |
+| 200 components + 200 operations (400 documents, 409 generated files) | 549 ms | 145-190 ms |
+
+So on the larger corpus an edit costs roughly a third of a full run and the end-to-end Vite HMR tick
+went from about 726 ms to 145-190 ms, most of the saving being the second project walk the route pass
+used to run. The residue of an edit is validation, which is still whole-project (53-59% of the tick),
+the directory walk and its mtime check (24-28%), and the write of the changed files. For scale, the
+compiler's share of a developer loop on that app is 29 ms against a 9-11 s `vue-tsc` run and a 4.7 s
+production build. [Limitations](/limitations) records what remains, and the measurements and the
+reproduction live in `research/compiler-perf-report.md`.
+
 ## The runtime leg: artifact to component
 
 ::: diagram The runtime data flow
@@ -102,6 +127,13 @@ carries the parent's variables (`{ parent, variables }`), which is what lets one
 satisfy several fragment keys for the same record. The full treatment is on
 [Fragments](/fragments) and [Core concepts](/concepts).
 
+What the compiler does with a spread is the part worth stating plainly: it **inlines** the fragment's
+fields into the operation's `selection` and **appends** the fragment's definition to the operation's
+printed `raw`, so the page query and every fragment it spreads are one GraphQL document in one HTTP
+request. A page with five fragment children is still one request, and the response is written once
+into the cache. [Fragments](/fragments#composition-one-operation-one-request) has the before and
+after.
+
 ## Pages, routes, layouts and loaders
 
 `src/pages/**` is the route table. A page's document is its own query; the generator turns it into a
@@ -142,14 +174,19 @@ layout record, which runs during the same navigation. [Core concepts](/concepts)
 | A Vue 3 single-page app with a build step, and a GraphQL schema you can read at build time | The design target. You get typed documents, a normalized cache and one request per route. |
 | You want a query to be colocated with the component that reads it | This is the point of the library. |
 | You need streamed HTML patches for `@defer` over SSR | Not shipped. The server waits for the last patch and then renders, so a deferred fragment is complete in the SSR HTML. |
-| You need the deferral to be visible during a route navigation | Not shipped. The route loader awaits the whole response, so the deferred part arrives with everything else. A component-owned read shows the fallback. |
+| You need the deferral to be visible during a route navigation | Shipped in `@flamme/router`: the loader resolves at its own first payload while the request keeps streaming, so the pending state paints during the navigation. The `<Deferred>` `#fallback` slot needs one runtime fix; [limitations.md](/limitations) names it. |
+| You need a document with no route loader to render on the server | Shipped: `useAwaitedQuery` awaits the request during `setup` on the server. See [Server rendering](/ssr). |
 | You need a second cache backend (IndexedDB, SQLite) | Not available. `InMemoryStorage` is the only backend; the storage interface is internal. |
 | You need an editor language service | Not shipped, and not on the roadmap. `vue-tsc` and `vize check` are the type authorities. |
 | You want a package from a registry today | Not possible on this branch. Every package is `"private": true` at `0.0.0`; use `link:`/`file:` dependencies in your own app. |
 | You are not using Vue | The runtime is framework-agnostic, but every composable documented here is Vue. There is no React or Svelte binding. |
-| You want to use Flamme from an Effect program | `@flamme/effect` provides the same client through a `Layer`, with queries, mutations and subscriptions as `Effect`s and `Stream`s. See [Effect](/effect). |
+| You want to use Flamme from an Effect program | `@flamme/effect` provides the same client through a `Layer`, with queries, mutations and subscriptions as `Effect`s and `Stream`s, and its `/vue` entry drives the same client from atoms. See [Effect](/effect). |
 | You need server-side persisted-query registration | The manifest and the client half are shipped. The server half (register the ids, refuse unknown documents) is a contract you implement; see [Persisted queries](/persisted-queries). |
 | You cannot run a build step | Out of scope. A document is compiled before it runs. |
+
+That table is the short version of one judgement per situation. [Comparison with other
+clients](/parity) is the full matrix against Houdini, urql, graphql-codegen's client preset and
+gql.tada, with every partial row linked to the limitation that explains it.
 
 ## Related pages
 

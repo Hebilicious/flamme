@@ -12,10 +12,14 @@
  * is already in the cache; and because that request is the client's own in-flight entry for
  * `(Info, { id })`, the navigation's loader joins it. A hover followed by a click is therefore one
  * request in total, and the click itself issues none.
+ *
+ * The species page declares **two** documents (`Info` and the named `SpeciesTypes`), and a route's
+ * loader runs every one of them: the hover warms both, so the navigation that follows is a cache
+ * read for each and a prefetched page still costs no request.
  */
-import { prefetchFragment } from '@flamme/router';
+import { prefetch, prefetchFragment } from '@flamme/router';
 import { useFlamme } from '@flamme/vue';
-import { Info, SpeciesPreview } from '$flamme';
+import { Info, SpeciesPreview, SpeciesTypes } from '$flamme';
 
 /**
  * Returns the prefetch this app's components call on hover. The client comes from the app
@@ -25,12 +29,16 @@ import { Info, SpeciesPreview } from '$flamme';
 export function useSpeciesPrefetch(): (id: number) => void {
   const client = useFlamme();
   return (id: number): void => {
-    void prefetchFragment(
-      client,
-      SpeciesPreview,
-      { parent: `${SpeciesPreview.rootType}:${String(id)}`, variables: {} },
-      { parent: Info, variables: { id } },
-    )
+    void Promise.all([
+      prefetchFragment(
+        client,
+        SpeciesPreview,
+        { parent: `${SpeciesPreview.rootType}:${String(id)}`, variables: {} },
+        { parent: Info, variables: { id } },
+      ),
+      // the page's second document, so the navigation's other loader is a cache read too
+      prefetch(client, SpeciesTypes, { id }),
+    ])
       // a hover that fails is not an error the page renders: the navigation will fetch it itself
       .catch(() => undefined);
   };

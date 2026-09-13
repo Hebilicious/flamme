@@ -49,33 +49,34 @@ The app is local-first, so it keeps working with the network gone. To watch that
 
 ## Local-first (the point of this example)
 
-The app is wired to `@flamme/local`, so a reload answers from the device and a mutation is visible
-immediately, survives a reload and replays when the server is reachable. The wiring is three lines,
-none of them in a component:
+Local-first is a **mode of the app's one container**, so no component and almost no wiring is
+specific to it:
 
 ```ts
-// src/client.ts — the store exists first, so its plugin can sit in the client's plugin list
-const local = createLocalFirst({ adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY })
-const flamme = createFlamme({ fetch, keys: cacheKeys, defaultKeys, plugins: [local.plugin] })
-local.connect(flamme.client)
+// src/client.ts — the factory builds the client, so the store's plugin is in its plugin list
+const flamme = createFlamme({
+  fetch, keys: cacheKeys, defaultKeys,
+  local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY },
+})
 
 // src/main.ts — before the router and before the first render
-await flamme.local.hydrate()
-app.use(localFirstPlugin(flamme.local))
+await flamme.ready
+app.use(flamme.plugin)   // installs the client *and* the local store
 ```
 
 `browserAdapter()` is IndexedDB, then `localStorage`, then memory; the snapshot lives under
 `pokedex.local.v1` (`LOCAL_SNAPSHOT_KEY` in `src/client.ts`). The snapshot holds the **confirmed**
-cache plus the **pending** queue; the optimistic layers are re-derived from the queue on hydration, so
+cache plus the **pending** queue; the optimistic layers are re-derived from the queue on restore, so
 a reload can neither lose a queued write nor apply one twice.
 
 **The page did not change shape.** `src/pages/[[id]].vue` still reads its query with `usePageQuery()`
-(no argument, no document, no variables) and its fragments through the components that declare them.
-Going local-first cost exactly two things there:
+(no argument, no document, no variables), its fragments through the components that declare them, and
+its mutation with the ordinary `useMutation`. It imports nothing from `@flamme/local`. Going
+local-first cost exactly one thing there:
 
 | Was | Is |
 |---|---|
-| `const { mutate, pending } = useMutation(toggleFavoriteDocument)` | `const { mutate, pending: favoritePending } = useLocalMutation()` for the call, `useLocalFirst()` for `online` and the queue's `pending`; the same optimistic payload, and the star's disabled state is the handle's own `pending` |
+| `const { mutate, pending } = useMutation(toggleFavoriteDocument)` | the same call; `useSyncStatus()` adds `online` and the queue's `pending`, and the star's disabled state is the handle's own `pending` |
 | no sync UI | one banner: `data-testid="sync-status"`, offline or `N change(s) waiting to sync` |
 
 Everything else is unchanged: the favourites bar re-renders from the cache the moment the star moves
@@ -137,11 +138,11 @@ vite.config.ts            flamme() + @vitejs/plugin-vue + the fixture API
 vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
 vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
-src/client.ts             createTransport('/graphql'), the local-first store, createAppClient()
-src/main.ts               hydrate before the router, install both Vue plugins
+src/client.ts             createTransport('/graphql'), createFlamme({ local }), createAppClient()
+src/main.ts               await flamme.ready before the router, app.use(flamme.plugin)
 src/routes.ts             createFlammeRouter over the generated records
 src/pages/+layout.vue     the shell and the Favorites bar
-src/pages/[[id]].vue      the species page: usePageQuery() + the local ToggleFavorite
+src/pages/[[id]].vue      the species page: usePageQuery() + useMutation + useSyncStatus
 src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loader
 src/species-id.ts         the [[id]] → { id } mapping the generator's coercion shares
 src/prefetch.ts           the hover prefetch for the species link

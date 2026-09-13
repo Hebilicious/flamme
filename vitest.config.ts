@@ -81,6 +81,8 @@ export default defineConfig({
       '@flamme/core': fromRoot('./packages/core/src/index.ts'),
       '@flamme/runtime': fromRoot('./packages/runtime/src/index.ts'),
       '@flamme/vue': fromRoot('./packages/vue/src/index.ts'),
+      // the same prefix rule for `@flamme/effect`: `/vue` must precede the bare entry
+      '@flamme/effect/vue': fromRoot('./packages/effect/src/vue/index.ts'),
       '@flamme/effect': fromRoot('./packages/effect/src/index.ts'),
       '@flamme/vite': fromRoot('./packages/vite/src/index.ts'),
       '@flamme/cli': fromRoot('./packages/cli/src/index.ts'),

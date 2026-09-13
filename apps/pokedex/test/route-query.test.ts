@@ -21,7 +21,6 @@ import { describe, expect, it } from 'vitest';
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router';
 import { defineFlammeRoutes } from '@flamme/router/auto';
 import { memoryAdapter } from '@flamme/local';
-import { localFirstPlugin } from '@flamme/local/vue';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import FavoritePreview from '../src/components/FavoritePreview.vue';
@@ -36,6 +35,8 @@ import { RouteQueryHarness } from './helpers/harnesses.js';
 import { mountApp, waitFor, type MountPlugins } from './helpers/app.js';
 import {
   FIXTURE_SPECIES,
+  PAGE_OPERATIONS,
+  WHOLE_APP_OPERATIONS,
   createMockTransport,
   type MockTransport,
   type SpeciesFixture,
@@ -91,7 +92,6 @@ function mountRouteWith(
   });
   const plugins: MountPlugins = [
     flamme.plugin,
-    localFirstPlugin(flamme.local),
     [DataLoaderPlugin, { router, errors: [QueryLoaderError] }],
     router,
   ];
@@ -182,14 +182,14 @@ describe('REQ-1: one source of truth per route', () => {
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
 
     // The loader ran during navigation, so the page is already rendered and nothing else was asked.
-    expect(requests(mock)).toEqual(['Info']);
+    expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
     expect(dexOf(app.wrapper)).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
 
     // The component's handle did read the document (it renders `Info` data) and still no second
     // request went out: it is the same read, through the cache.
     await flushPromises();
-    expect(requests(mock)).toEqual(['Info']);
+    expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
 
     app.dispose();
   });
@@ -221,8 +221,10 @@ describe('REQ-1: one source of truth per route', () => {
     await app.wrapper.find('[data-testid="rq-refetch"]').trigger('click');
     await waitFor(() => mock.count('Info') >= 3, app.client, 'the refetch');
 
-    // the page handle pages and refetches through the loader's document, never its own
-    expect(requests(mock).every((operation) => operation === 'Info')).toBe(true);
+    // the page handle pages and refetches through the loader's document, never its own: the
+    // navigation issued one request per declared document, and the harness's own reads joined them
+    expect(mock.count('SpeciesTypes')).toBe(1);
+    expect(mock.count('Info')).toBe(3);
     app.dispose();
   });
 });
@@ -231,7 +233,7 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
   it('mounts fragment children after the loader and issues no further request', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
-    expect(requests(mock)).toEqual(['Info']);
+    expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
 
     // The page rendered its own fragment children (the evolution chain) out of the loader's data…
     expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(3);
@@ -247,7 +249,7 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
     expect(child.find('img').attributes('src')).toContain('http');
     expect(child.text()).toContain('Ivysaur');
     await flushPromises();
-    expect(requests(mock)).toEqual(['Info']);
+    expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
 
     child.unmount();
     app.dispose();
@@ -264,7 +266,7 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
       app.client,
       'the favourites bar',
     );
-    expect(requests(mock).toSorted()).toEqual(['Favorites', 'Info']);
+    expect(requests(mock).toSorted()).toEqual([...WHOLE_APP_OPERATIONS]);
     expect(app.wrapper.find('[data-testid="favorites-list"] img').attributes('src')).toContain(
       'http',
     );
@@ -278,7 +280,7 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
 
     expect(child.find('img').attributes('src')).toContain('http');
     await flushPromises();
-    expect(requests(mock).toSorted()).toEqual(['Favorites', 'Info']);
+    expect(requests(mock).toSorted()).toEqual([...WHOLE_APP_OPERATIONS]);
 
     child.unmount();
     app.dispose();
@@ -289,14 +291,17 @@ describe('REQ-4: fragment-aware prefetch', () => {
   it('is a cache read, not a request, when the fragment is already warm', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
-    expect(requests(mock)).toEqual(['Info']);
+    expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
 
     // Species 2's `SpeciesPreview` fields came with the page's own `Info` read (it is in the
-    // evolution chain), so the hover that warms them is a cache read: zero requests.
+    // evolution chain), so the hover that warms them is a cache read for the primary document: no
+    // second `Info`. The page's second document was not part of that read, so the same hover warms
+    // it with its own one request.
     const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
     await entries[1]?.trigger('mouseenter');
     await flushPromises();
-    expect(requests(mock)).toEqual(['Info']);
+    expect(mock.count('Info')).toBe(1);
+    expect(requests(mock).toSorted()).toEqual(['Info', 'SpeciesTypes', 'SpeciesTypes']);
 
     const warm = app.client.readFragment(SpeciesPreviewFragment, {
       parent: 'Species:2',
@@ -311,7 +316,7 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const species = coldNextFixture();
     const mock = createMockTransport({ species, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
-    expect(requests(mock)).toEqual(['Info']);
+    expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
 
     // Hovering `next` warms species 2 through its `SpeciesPreview` fragment: one request, for the
     // target id, issued by the fragment prefetch.
@@ -328,7 +333,8 @@ describe('REQ-4: fragment-aware prefetch', () => {
       'the hover prefetch',
     );
     const afterHover = mock.calls.length;
-    expect(afterHover).toBe(2);
+    // one request per declared document for the navigation, plus one per document for the hover
+    expect(afterHover).toBe(PAGE_OPERATIONS.length * 2);
     expect(mock.calls.at(-1)?.variables['id']).toBe(2);
 
     // The fragment is warm: a consumer of it reads the cache without a request…
@@ -372,8 +378,12 @@ describe('REQ-5: route params to variables', () => {
 
     // the same component instance rendered the new id: no remount, no blank frame
     expect(app.wrapper.findComponent(SpeciesPage).vm.$.uid).toBe(uid);
-    expect(mock.calls.filter((call) => call.variables['id'] === 2)).toHaveLength(1);
-    expect(mock.calls.filter((call) => call.variables['id'] === 1)).toHaveLength(1);
+    // one new request per declared document for the new id, and the old id was not refetched
+    expect(mock.calls.filter((call) => call.variables['id'] === 2)).toHaveLength(
+      PAGE_OPERATIONS.length,
+    );
+    expect(mock.count('Info')).toBe(2);
+    expect(mock.count('SpeciesTypes')).toBe(2);
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
 
     app.dispose();
@@ -438,7 +448,7 @@ describe('REQ-3: navigation edge cases', () => {
     await app.router.push('/2');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
     const afterForward = mock.calls.length;
-    expect(afterForward).toBe(2);
+    expect(afterForward).toBe(PAGE_OPERATIONS.length * 2);
 
     app.router.back();
     await waitFor(() => dexOf(app.wrapper) === '1', app.client, 'dex 1 again');

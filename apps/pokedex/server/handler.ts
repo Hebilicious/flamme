@@ -56,6 +56,17 @@ export interface GraphQLHandlerOptions {
    * socket) can observe the initial payload before the deferred data. `0` writes them back to back.
    */
   deferDelayMs?: number;
+  /**
+   * Write one empty part immediately after the initial payload of an incremental response.
+   *
+   * The client's `parseMultipart` emits a part only when the *next* boundary arrives, so without
+   * this the initial payload is not observable until the first patch exists — which is the opposite
+   * of what `deferDelayMs` is for. The empty part's boundary is what lets the parser emit the
+   * initial payload straight away; the parser fix that would remove the need for it is recorded in
+   * `research/parity-router-report.md`. Off by default: it is a fixture accommodation, not
+   * GraphQL-over-HTTP wire behaviour a real server should ship.
+   */
+  announceFirstPayload?: boolean;
 }
 
 export type GraphQLHandler = (
@@ -205,6 +216,7 @@ async function writeIncremental(
     readonly contextValue: unknown;
     readonly variableValues: Readonly<Record<string, unknown>> | undefined;
     readonly deferDelayMs: number;
+    readonly announceFirstPayload: boolean;
   },
 ): Promise<void> {
   const initial = await execute({
@@ -230,6 +242,12 @@ async function writeIncremental(
     // A plan with no patch at all (a stream whose list was already complete) answers in one part.
     ...(total === 0 ? {} : { hasNext: true }),
   });
+
+  if (total > 0 && args.announceFirstPayload) {
+    // An empty part: its boundary is what lets a boundary-delimited client parser emit the initial
+    // payload before the first patch's body exists (`GraphQLHandlerOptions.announceFirstPayload`).
+    response.write(`\r\n--${BOUNDARY}\r\ncontent-type: application/json; charset=utf-8\r\n\r\n\r\n`);
+  }
 
   let sent = 0;
   for (const patch of streamed) {
@@ -345,6 +363,7 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
             contextValue,
             variableValues: variables,
             deferDelayMs,
+            announceFirstPayload: options.announceFirstPayload === true,
           });
           return;
         }

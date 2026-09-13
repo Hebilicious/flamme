@@ -16,6 +16,8 @@
  * | `about.vue`                       | `/<dir>/about`    | none          |
  * | `+layout.vue`                     | wraps the directory's pages through a nested `router-view` |
  * | `+page.gql`                       | the colocated query document of the page beside it |
+ * | `+page.<handle>.gql`              | an additional page document, read by its handle |
+ * | `+layout.gql` / `+layout.<handle>.gql` | the same two surfaces for a layout |
  *
  * `[param]` is the canonical spelling (the Remix/SvelteKit one); `:param` is accepted as an alias
  * because it is the vue-router spelling. A directory whose name is dynamic nests like any other:
@@ -46,6 +48,34 @@ export const PAGE_DOCUMENT_FILE = '+page.gql';
 
 /** The default colocated document file name for a layout. */
 export const LAYOUT_DOCUMENT_FILE = '+layout.gql';
+
+/**
+ * The handle one named document file declares beside a page or a layout.
+ *
+ * A directory's primary document is `<documentFile>` (`+page.gql`); `+page.<handle>.gql` declares an
+ * **additional** document, and the infix is the handle the page reads it by. The pattern is derived
+ * from the configured file name, so a project that renames `+page.gql` to `+page.graphql` gets
+ * `+page.<handle>.graphql` for free. A handle is `[A-Za-z0-9_]+`, which is what makes it usable as
+ * an object key and in `usePageQuery({ document: '<handle>' })`.
+ *
+ * Returns `undefined` for the primary document itself and for any name that is not a named document
+ * of that convention, so a stray `.gql` file in a page directory is never mistaken for a loader.
+ */
+export function documentHandle(file: string, documentFile: string): string | undefined {
+  if (file === documentFile) {
+    return undefined;
+  }
+  const at = documentFile.lastIndexOf('.');
+  const stem = at <= 0 ? documentFile : documentFile.slice(0, at);
+  const extension = at <= 0 ? '' : documentFile.slice(at);
+  const prefix = `${stem}.`;
+  if (!file.startsWith(prefix) || !file.endsWith(extension)) {
+    return undefined;
+  }
+  const end = extension.length === 0 ? file.length : file.length - extension.length;
+  const handle = file.slice(prefix.length, end);
+  return /^[A-Za-z0-9_]+$/u.test(handle) ? handle : undefined;
+}
 
 /** The default pages directory, relative to the project root. */
 export const DEFAULT_PAGES_DIR = 'src/pages';

@@ -285,7 +285,7 @@ async function prepare(state: PluginState): Promise<void> {
     await loadIndexFromManifest(state);
     return;
   }
-  const run = await runCodegen({ config });
+  const run = await runCodegen({ config, cache: state.cache });
   reportWarnings(state, run.result.diagnostics);
   await writeRouteFiles(state, run, config);
   reportRouteWarnings(state, run);
@@ -374,13 +374,13 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
   if (config === undefined) {
     return [];
   }
-  // The run is deliberately unrestricted: core's stale-artifact deletion keeps
-  // the *whole* document set, so a `files`-restricted run would delete every
-  // artifact the batch did not mention.
-  void files;
+  // `files` is the change set, not a restriction on the tree: the run still
+  // describes every document, and the cache is what makes the other files cheap.
+  // A `files`-less run would re-read and re-parse the whole project on every
+  // keystroke, which is exactly what the cache exists to avoid.
   let run: CodegenRun;
   try {
-    run = await runCodegen({ config });
+    run = await runCodegen({ config, files, cache: state.cache });
   } catch (error) {
     // The batch must resolve (an unhandled rejection inside the debounce timer has
     // no visible cause) and the diagnostics must reach the logger and the overlay.
