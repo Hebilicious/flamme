@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 
 import { TraceMap } from '@jridgewell/trace-mapping';
 import vue from '@vitejs/plugin-vue';
-import { build, type Plugin } from 'vite';
+import { build } from 'vite';
 
 import { flamme, type FlammePluginOptions } from '../../src/index.js';
 
@@ -20,14 +20,6 @@ import type { TempProject } from './fixtures.js';
 export function vueDirectory(): string {
   const entry = createRequire(import.meta.url).resolve('vue');
   return dirname(entry).endsWith('dist') ? dirname(dirname(entry)) : dirname(entry);
-}
-
-/** What one fixture build served, as seen from the module graph. */
-export interface BuildRecord {
-  /** Every module id the build graph holds that our plugin owns. */
-  readonly ids: readonly string[];
-  /** The served code per id, when the bundler exposes it. */
-  readonly code: ReadonlyMap<string, string>;
 }
 
 /** Options for {@link buildProject}. */
@@ -42,34 +34,12 @@ export interface BuildProjectOptions {
 
 /**
  * Builds a fixture project into `dist` with the two plugins, exactly as an app
- * would, and returns what our block modules served. A third pass-through plugin
- * records the graph: the fixture app cannot assert on a document binding the
- * rewrite left unused, so the served module is inspected directly.
+ * would.
  */
 export async function buildProject(
   project: TempProject,
   options: BuildProjectOptions = {},
-): Promise<BuildRecord> {
-  const ids: string[] = [];
-  const code = new Map<string, string>();
-  const recorder: Plugin = {
-    name: 'flamme:test-recorder',
-    generateBundle() {
-      for (const id of this.getModuleIds()) {
-        // Vite's own resolver usually claims the `?vue&type=gql` request first
-        // and keeps the file-with-query id, so both id shapes are recorded.
-        if (!id.includes('flamme:block:') && !/[?&]type=gql(?:&|$)/.test(id)) {
-          continue;
-        }
-        ids.push(id);
-        const served = this.getModuleInfo(id)?.code;
-        if (typeof served === 'string') {
-          code.set(id, served);
-        }
-      }
-    },
-  };
-
+): Promise<void> {
   await build({
     root: project.dir,
     configFile: false,
@@ -77,7 +47,6 @@ export async function buildProject(
     plugins: [
       flamme(options.pluginOptions ?? { config: { schema: './schema.graphql' } }),
       vue(),
-      recorder,
     ],
     resolve: { alias: { vue: vueDirectory() } },
     build: {
@@ -87,8 +56,6 @@ export async function buildProject(
       rollupOptions: { input: join(project.dir, options.input ?? 'src/main.ts') },
     },
   });
-
-  return { ids, code };
 }
 
 /** The project-relative posix paths of a fixture build's JS chunks. */

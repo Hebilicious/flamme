@@ -8,13 +8,14 @@ layout: home
     <p class="hero-eyebrow">GraphQL for Vue</p>
     <h1 class="hero-title">Write the query <em>where you use the data</em>.</h1>
     <p class="hero-lede">
-      Flamme is a compiler-first GraphQL client for Vue. You write documents next to the
-      components that read them, a build step compiles them into typed artifacts, and the runtime
-      keeps those artifacts in a normalized cache that every component subscribes to.
+      Flamme is a compiler-first GraphQL client for Vue built on one idea: a fragment describes a
+      component's data requirements, and the parent query spreads the fragments of the components
+      it renders. A build step compiles every document into typed artifacts, and the runtime keeps
+      those artifacts in a normalized cache that every component subscribes to.
     </p>
     <div class="hero-actions">
       <a class="button button-primary" href="/getting-started">Get started</a>
-      <a class="button" href="/architecture">How it works</a>
+      <a class="button" href="/fragments">Why fragments first</a>
       <a class="button" href="/concepts">Core concepts</a>
     </div>
     <ul class="hero-facts">
@@ -25,135 +26,147 @@ layout: home
   </div>
 </div>
 
-## The problem Flamme solves
+## One page, three files
 
-A Vue app with GraphQL usually grows the same three problems. They show up late, and each of
-them is a shape of the same mistake: the query lives somewhere other than the component that
-needs it.
+A page's query is a route contract, so it lives in a file the router can find: `+page.gql` beside
+the page, or `+page.ts` when the document is easier to express in TypeScript. The fields the
+components need do not live there. Each component declares its own fragment, next to the code that
+reads those fields, and the page's query spreads the fragments in.
+
+```graphql:src/pages/user/[id]/+page.gql {style=gql}
+query UserPage($id: ID!) {
+  user(id: $id) {
+    id
+    ...UserAvatar
+    ...UserStats
+  }
+}
+```
+
+```ts:src/pages/user/[id]/+page.ts {style=ts}
+import { graphql } from '$flamme';
+
+export const Page = graphql(`
+  query UserPage($id: ID!) {
+    user(id: $id) {
+      id
+      ...UserAvatar
+      ...UserStats
+    }
+  }
+`);
+```
+
+### `src/components/UserAvatar.vue`
+
+The avatar owns the fields it draws. Nothing outside this file decides them: the fragment is
+declared inline, and the component's prop is the generated `UserAvatar$key`, which is the only
+thing `useFragment` accepts.
+
+```vue
+<script setup lang="ts">
+import { useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { UserAvatar$key } from '$flamme';
+
+const UserAvatarFragment = graphql(`
+  fragment UserAvatar on User {
+    initials
+    avatarUrl
+  }
+`);
+
+const props = defineProps<{ readonly user: UserAvatar$key }>();
+const { data } = useFragment(() => props.user, UserAvatarFragment);
+</script>
+
+<template>
+  <img v-if="data" :src="data.avatarUrl" :alt="data.initials" />
+</template>
+```
+
+### `src/components/UserStats.vue`
+
+The second child does the same for the fields it owns. It never asks the page for data, and the
+page never learns which fields it selected.
+
+```vue
+<script setup lang="ts">
+import { useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { UserStats$key } from '$flamme';
+
+const UserStatsFragment = graphql(`
+  fragment UserStats on User {
+    name
+    reputation
+  }
+`);
+
+const props = defineProps<{ readonly user: UserStats$key }>();
+const { data } = useFragment(() => props.user, UserStatsFragment);
+</script>
+
+<template>
+  <p v-if="data">{{ data.name }} &middot; {{ data.reputation }}</p>
+</template>
+```
+
+### `src/pages/user/[id]/[id].vue`
+
+The page component calls `usePageQuery()` with no argument. The router already ran the page's
+loader during navigation, so this is a cache read, and `data.user` arrives typed as a masked
+object carrying both fragment references. The page cannot read `initials` or `reputation`: the
+mask does not expose them, at runtime or in the type.
+
+```vue
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+import UserAvatar from '../../components/UserAvatar.vue';
+import UserStats from '../../components/UserStats.vue';
+
+const { data, errors, fetching } = usePageQuery();
+</script>
+
+<template>
+  <p v-if="fetching && !data">Loading</p>
+  <p v-else-if="errors">{{ errors[0]?.message }}</p>
+  <template v-else-if="data">
+    <UserAvatar :user="data.user" />
+    <UserStats :user="data.user" />
+  </template>
+</template>
+```
+
+Three things to take from the example.
+
+- **The page query owns the request.** `+page.gql` (or `+page.ts`) is the document the route's
+  loader runs, and `id` comes from the URL. Nothing in the components fetches.
+- **Each component owns its fields.** Adding `email` to `UserAvatar` is one edit to one file; the
+  page query picks it up on the next compile, and no caller changes.
+- **The mask keeps it that way.** The parent holds a reference, not the data. That is what stops
+  a page from growing a dependency on a child's fields, which is the same thing as stopping the
+  child from being reusable.
+
+[Fragments](/fragments) is the full statement of this idea, from the thesis to the mechanics.
+
+## The problem this removes
+
+A Vue app with GraphQL usually grows the same three problems. They show up late, and each is a
+shape of the same mistake: the field list lives somewhere other than the component that needs it.
 
 - **Over-fetching.** The parent fetches everything its children might need, so a card that grows
   a field makes the list query bigger.
 - **Prop drilling.** A field selected for a grandchild is threaded through every component in
   between, and each of those components now has a prop it only passes on.
 - **Stale props.** A mutation returns the new value and the cache has it, but the copy that
-  reached the leaf component is a snapshot taken at fetch time.
-
-Flamme's answer is the fragment. A component declares the fields it needs next to itself; a
-parent spreads that fragment without reading its fields; the compiler merges the selection into
-the parent document; and the runtime hands the child a reference that can only read its own
-fields and that re-reads from the cache whenever those records change.
-
-## The same component, twice
-
-Both versions below render a species name and its sprite, and both refresh after a mutation. The
-left one is the hand-rolled version most apps reach for first: it fetches in the parent, watches
-the props that came back, and hopes every caller remembers to pass them.
-
-<div class="compare">
-  <div class="compare-col">
-    <p class="compare-head">By hand: <code>fetch</code> + <code>watch</code></p>
-
-```vue:SpeciesCard.by-hand.vue
-<script setup lang="ts">
-import { ref, watch } from 'vue';
-
-const props = defineProps<{ id: number }>();
-
-// The parent owns the shape of the data. Every field a child needs has to be
-// selected here, and every change to a child's needs edits this query.
-const name = ref<string | null>(null);
-const front = ref<string | null>(null);
-const favorite = ref(false);
-
-async function load(id: number): Promise<void> {
-  const response = await fetch('/graphql', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      query: `
-        query SpeciesCard($id: Int!) {
-          species(id: $id) { id name favorite sprites { front } }
-        }`,
-      variables: { id },
-    }),
-  });
-  const body = await response.json();
-  name.value = body.data.species.name;
-  front.value = body.data.species.sprites.front;
-  favorite.value = body.data.species.favorite;
-}
-
-watch(() => props.id, load, { immediate: true });
-
-// A mutation elsewhere in the app cannot reach these refs: they are copies,
-// so the sprite and the star stay on the values this fetch returned.
-</script>
-```
-
-  </div>
-  <div class="compare-col">
-    <p class="compare-head">With Flamme: a fragment and a composable</p>
-
-```vue:Sprite.vue
-<script setup lang="ts">
-import { computed } from 'vue';
-import { isPending, useFragment } from '@flamme/vue';
-import { graphql } from '$flamme';
-import type { SpriteInfo$key } from '$flamme';
-
-// Colocated: this component's fields, in this component's file. A new field
-// here widens the selection of whatever operation spreads it, automatically.
-const document = graphql(`
-  fragment SpriteInfo on Species @loading {
-    name
-    sprites { front }
-  }
-`);
-
-const props = defineProps<{ species: SpriteInfo$key }>();
-const { data, pending } = useFragment(() => props.species, document);
-
-const info = computed(() => {
-  const value = data.value;
-  if (value === null || pending.value) return null;
-  return { name: value.name, front: value.sprites.front };
-});
-</script>
-
-<template>
-  <img v-if="info" :src="info.front" :alt="info.name" />
-</template>
-```
-
-```vue:SpeciesPanel.vue
-<script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
-import Sprite from './Sprite.vue';
-
-// No variables, no document, no fetch, no argument: the generated route loader
-// owns the read and this is a cache subscription. `data.species` is typed as
-// SpriteInfo$key, so the only thing this component can do with it is hand it
-// to Sprite.
-const { data, errors, fetching } = usePageQuery();
-</script>
-
-<template>
-  <Sprite v-if="data?.species" :species="data.species" />
-</template>
-```
-
-  </div>
-</div>
-
-The right-hand version has no `ref` holding a copy of a response, so there is nothing to go
-stale: `useFragment` reads the cache on every relevant write. It also cannot read `sprites.front`
-in the parent, because the mask does not expose it. That restriction is the feature; it is what
-stops a parent from growing a dependency on a child's fields.
+  reached the leaf component is a snapshot taken at fetch time. A fragment read is a
+  subscription, so there is no copy to go stale.
 
 ## Quickstart
 
-Three steps, about five minutes. The [getting started guide](/getting-started) covers each one
-in full, including the generated tree and the `$flamme` alias.
+Three steps, about five minutes. The [getting started guide](/getting-started) covers each one in
+full, including the generated tree and the `$flamme` alias.
 
 <div class="steps">
   <div class="step">
@@ -161,7 +174,7 @@ in full, including the generated tree and the `$flamme` alias.
     <p class="step-title">Install and point at a schema</p>
 
 ```bash
-pnpm add @flamme/vue @flamme/runtime
+pnpm add @flamme/vue @flamme/runtime @flamme/router
 pnpm add -D @flamme/vite
 ```
 
@@ -177,56 +190,56 @@ export default defineConfig({
   </div>
   <div class="step">
     <p class="step-num">2</p>
-    <p class="step-title">Write a document next to its component</p>
+    <p class="step-title">Put pages in `src/pages/`</p>
 
-```vue:src/Species.vue
-<script setup lang="ts">
-import { useQuery } from '@flamme/vue';
-import { Info } from '$flamme';
+```ts:src/pages/user/[id]/+page.ts
+import { graphql } from '$flamme';
 
-// `Info` is a .gql file, a graphql() template or a <gql> block. The Vite
-// plugin compiles it and the import is typed against the result.
-const { data, errors, fetching } = useQuery(Info, { id: 1 });
-</script>
-
-<template>
-  <p v-if="fetching && !data">Loading</p>
-  <p v-else-if="errors">{{ errors[0]?.message }}</p>
-  <h1 v-else-if="data">{{ data.species?.name }}</h1>
-</template>
+export const Page = graphql(`
+  query UserPage($id: ID!) {
+    user(id: $id) {
+      id
+      ...UserAvatar
+    }
+  }
+`);
 ```
 
-The three surfaces are compared in [Core concepts](/concepts#the-three-surfaces).
+The Vite plugin runs codegen for you in dev: `$flamme` appears, the page's loader is generated
+into the route table, and the fragment above compiles to an artifact. In CI, `flamme check`
+compiles without writing and exits non-zero on an error. See
+[For agents and CI](/agents-and-ci).
 
   </div>
   <div class="step">
     <p class="step-num">3</p>
-    <p class="step-title">Run codegen and mount the plugin</p>
+    <p class="step-title">Mount the client and the router</p>
 
 ```ts:src/main.ts
 import { createApp } from 'vue';
+import { DataLoaderPlugin } from '@flamme/router';
+import { createFlammeRouter } from '@flamme/router/auto';
 import { createFetchTransport } from '@flamme/runtime';
 import { createFlamme } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme/runtime';
-import App from './App.vue';
+import App from './pages/+layout.vue';
 
+const flamme = createFlamme({
+  fetch: createFetchTransport({ url: '/graphql' }),
+  keys: cacheKeys,
+  defaultKeys,
+});
+const { router, dataLoader } = await createFlammeRouter({ client: flamme.client });
 const app = createApp(App);
-app.use(
-  createFlamme({
-    fetch: createFetchTransport({ url: '/graphql' }),
-    keys: cacheKeys,
-    defaultKeys,
-  }).plugin,
-);
+
+app.use(flamme.plugin);
+app.use(DataLoaderPlugin, dataLoader()); // before the router
+app.use(router);
 app.mount('#app');
 ```
 
-The Vite plugin runs codegen for you in dev; in CI, `flamme check` compiles without writing and
-exits non-zero on an error. See [For agents and CI](/agents-and-ci).
-
-Routing is two more lines when you want it: put pages in `src/pages/`, then
-`const { router, dataLoader } = await createFlammeRouter({ client })`. Each page's query loads itself.
-See [Routing and route loaders](/routing).
+`src/pages/` is the route table, and every page query loads itself before the page mounts. See
+[Routing and route loaders](/routing).
 
   </div>
 </div>
@@ -256,7 +269,7 @@ client.
   <a class="card" href="/getting-started#the-vite-plugin">
     <p class="card-name">@flamme/vite</p>
     <p class="card-role">Build integration</p>
-    <p class="card-body">One flamme() call returning an SFC rewrite plugin and the codegen plus HMR plugin.</p>
+    <p class="card-body">One flamme() call returning the codegen plus HMR plugin that compiles documents and generates the route table.</p>
   </a>
   <a class="card" href="/agents-and-ci">
     <p class="card-name">@flamme/cli</p>
@@ -275,37 +288,35 @@ client.
 [Architecture](/architecture) is the birds-eye view: the five problems the design answers, the
 compile leg (document, compiler, artifact), the runtime leg (artifact, client, normalized cache,
 composable, component) and the routing side (pages, routes, layouts, loaders), with a diagram for
-each. [Core concepts](/concepts) is the vocabulary, including the answer to the question this site
-used to leave open: a **page query** is a page's own document, generated into its route's loader and
-read with `usePageQuery()` and no argument, while a **route query** is attached to a route by hand
-through `createRouteLoaders` and `meta.loaders` and read with `useRouteQuery(loader)`.
+each. [Core concepts](/concepts) is the vocabulary, including which parts of a page query the
+compiler generates, which parts you write, and which single call the page makes.
 
 ## Not finished yet
 
 - `@defer` and `@stream` are implemented client-side, with "server waits, client defers" SSR: the
   request resolves after the last patch, so a route loader renders complete data and the deferral is
   invisible during a navigation. There is no server-side streaming of HTML patches.
-- A `<gql>` block compiles and runs, but typed access needs `import { Name } from '$flamme'`;
-  without it the compiler warns `FLM1018` and the component has no typed handle for its own document.
 - Persisted queries ship on both client and compiler sides, with an external server contract:
   nothing here registers ids with a GraphQL server or serves the manifest.
 - Every package is `"private": true` at `0.0.0` on this branch, so the install commands need
   `link:`/`file:` dependencies until they are published.
 
-[Limitations](/limitations) is the itemised version.
+[Limitations](/limitations) is the itemised version, and [Comparison](/parity) is the feature
+matrix against Houdini, urql, graphql-codegen and gql.tada.
 
 ## Where to go next
 
 | If you want to | Read |
 | --- | --- |
 | See the whole machine on one page | [Architecture](/architecture) |
+| Understand why fragments come first | [Fragments](/fragments) |
 | Learn the vocabulary, including page query against route query | [Core concepts](/concepts) |
 | Install it and see the generated tree | [Getting started](/getting-started) |
-| Understand why fragments come first | [Fragments](/fragments) |
 | Build the worked example end to end | [Pokedex tutorial](/tutorial-pokedex) |
 | Learn the routing convention | [Routing and route loaders](/routing) |
 | Know what the cache does with a write | [Cache](/cache) |
 | Ship ids instead of documents, and gate them in CI | [Persisted queries](/persisted-queries) |
 | Drive this from a script or an agent | [For agents and CI](/agents-and-ci) |
+| Compare it with the alternatives | [Comparison](/parity) |
 | Look up one export | [API reference](/api-reference) |
 | Know what does not work yet | [Limitations](/limitations) |

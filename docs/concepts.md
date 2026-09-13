@@ -36,14 +36,26 @@ Two diagnostics are worth knowing before you write documents:
   failure, reported as `FLM1007`. The exception is a variable consumed only by a conditional
   directive such as `@when`, which the compiler knows about and does not report.
 
-### The three surfaces
+### Where a document is declared
 
-The compiler accepts the same document written three ways. They differ in where the source lives and
-what the component imports, not in what the compiler produces: all three become the same artifact
-with the same hash. The three blocks below are the same query in each form; use the control to see
-one at a time.
+A document is declared in one of two places, and each place has an owner.
 
-```graphql:src/pages/species/+page.gql {style=gql}
+- **A page query is a route contract.** It lives in a file the router can find: `+page.gql` in the
+  page's directory, or `+page.ts` in the same directory exporting `Page`. `+layout.gql` and
+  `+layout.ts` are the same pair for a layout.
+- **A fragment belongs to a component.** It is declared inline, with a `graphql()` tag in the
+  component's `<script setup>`, and that is the only form a fragment takes.
+
+A document that belongs to neither is still a `.gql` file or a `graphql()` tag in a `.ts` module,
+imported by whichever component needs it: a modal, a search box, a bar that is not a route. What
+does not exist is a **query** written inline in a `.vue`: an inline query is `FLM1027`, because a
+query is a route contract and the router has to be able to find it. A mutation or a subscription may
+be declared inline, because no route owns it.
+
+The same page query, written both ways. The caption on each block names the file it is, and the
+control in the nav bar switches every example on the site between the two.
+
+```graphql:src/pages/species/[id]/+page.gql {style=gql}
 query Species($id: Int!) {
   species(id: $id) {
     id
@@ -53,10 +65,10 @@ query Species($id: Int!) {
 }
 ```
 
-```ts:src/documents/species.ts {style=ts}
+```ts:src/pages/species/[id]/+page.ts {style=ts}
 import { graphql } from '$flamme';
 
-export const Species = graphql(`
+export const Page = graphql(`
   query Species($id: Int!) {
     species(id: $id) {
       id
@@ -67,33 +79,47 @@ export const Species = graphql(`
 `);
 ```
 
-```vue:src/pages/species/[id].vue {style=inline}
-<script setup lang="ts">
-import { graphql } from '$flamme';
-import { usePageQuery } from '@flamme/router/auto';
+The module may also re-export a document that already exists, which is how several pages share one
+document:
 
-// The tag is compiled away: this const is the generated artifact module.
-const Species = graphql(`
-  query Species($id: Int!) {
-    species(id: $id) {
-      id
-      name
-      ...SpriteInfo
+```ts:src/pages/species/[id]/+page.ts
+export { Species as Page } from '../../documents/species.js';
+```
+
+#### A fragment, inline in its component
+
+```vue:src/components/Sprite.vue
+<script setup lang="ts">
+import { useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { SpriteInfo$key } from '$flamme';
+
+const SpriteInfo = graphql(`
+  fragment SpriteInfo on Species {
+    name
+    sprites {
+      front
     }
   }
 `);
 
-const { data } = usePageQuery();
+const props = defineProps<{ readonly species: SpriteInfo$key }>();
+const { data } = useFragment(() => props.species, SpriteInfo);
 </script>
 ```
 
-| | Document file | TypeScript module | Inline |
+A fragment is never written in a `.gql` file and never shared between components. Components are
+the unit of reuse: a second component that needs the same fields declares its own fragment with its
+own name, and the compiler merges the two selections into one read. Colocation is the mechanism the
+whole library is built around; [Fragments](/fragments) states the thesis and the mechanics.
+
+#### Choosing a surface
+
+| Surface | Looks like | Choose it when | The cost |
 | --- | --- | --- | --- |
-| **Looks like** | `+page.gql`, or any `.gql` file | `graphql()` in a `.ts` module, re-exported | `graphql()` or a `<gql>` block in the `.vue` |
-| **The compiler** | Reads the file, and declares the module in `ambient.d.ts` | Replaces the tag with the artifact import | The same, in the script block; a `<gql>` block gets an appended import |
-| **The import** | default from the `.gql`, or named from the `$flamme` barrel | named, from your own module | none, or named from `$flamme` for a `<gql>` block |
-| **Choose it when** | the query is the page's contract | you compose or reuse the document | it is local to one component |
-| **Trade-off** | a second file; only `.gql` is declared | compile-time only; no interpolation | nothing else can import it |
+| Document file (declarative) | `+page.gql` | the query is the page's contract, and a reviewer should read it as a document | a second file per page |
+| TypeScript module (programmatic) | `+page.ts` exporting `Page` | several pages share one document, or the document is easier to build in TypeScript | the query sits one import away from the page |
+| Inline fragment | `graphql()` in `<script setup>` | every component that reads fragment fields | none: this is the only form a fragment takes |
 
 Three facts hold for every surface:
 
@@ -101,66 +127,14 @@ Three facts hold for every surface:
   anything else is ignored with a warning (`FLM1011`), and the call throws at runtime because
   nothing compiled it away.
 - The document text must be a static string. A template with `${...}` is `FLM1011`.
-- `GraphQL<...>` with type arguments is not a surface (`FLM1022`). Use one of the three above.
+- `GraphQL<...>` with type arguments is not a surface (`FLM1022`). Use one of the two above.
 
-#### The `<gql>` block
-
-A `<gql>` block is a top-level SFC custom block named `gql`. It is the surface the routing
-convention prefers for a page, because the query sits in the page file without being buried in a
-script tag.
-
-```vue:src/pages/species/[id].vue
-<gql>
-	query Species($id: Int!) {
-		species(id: $id) {
-			id
-			name
-		}
-	}
-</gql>
-
-<script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
-
-// The generated loader fetched this page's document during navigation.
-const { data, errors, fetching } = usePageQuery();
-</script>
-```
-
-The rules:
-
-- **Exactly one operation or fragment.** Zero definitions, or several, is `FLM1011`. The block's
-  `name` attribute wins as the document name; otherwise the single definition's own name is used.
-- **`<gql src="./Species.gql">` reads its content from another file**, and the block body must then
-  be empty. This is the one form of the surface that has an external file behind it.
-- **The block compiles and runs like any other document.** The Vite plugin rewrites the SFC and
-  appends the artifact import to the script block, so the route generator and the compiler both see
-  a normal document.
-- **Typed access needs an explicit import.** A `<gql>` block declares no TypeScript binding, so a
-  component that wants to name the document itself writes
-  `import { Species } from '$flamme'`. When no file in the project imports that name, the compiler
-  emits `FLM1018` (a warning, not an error): *the block compiles, but the component has no typed
-  handle for it*. The reason is a tool limitation: `vue-tsc` and Canon generate virtual documents
-  for a file's template, script and style blocks only, and a file-scoped ambient declaration cannot
-  be faked. The block still becomes an artifact and still reaches the cache; only the name is
-  missing.
-
-**Evidence that the surface works, from this repository.** The Pokedex page
-`apps/pokedex/src/pages/[[id]].vue` declares `query Info` in a `<gql>` block and reads it with
-`usePageQuery()`, naming neither the document nor the client:
-
-- the generated `apps/pokedex/.flamme/routes.ts` attaches the `Info` loader to the `[[id]]` record,
-  with `meta: { flamme: 'page' }` and `[{ variable: 'id', param: 'id', coercion: 'int' }]`, which
-  only exists because the block was extracted as a document;
-- the built bundle `apps/pokedex/dist/assets/index-CrZibhPB.js` contains the compiled document once,
-  in the compiler's printed form (`query Info($id: Int! = 1, $first: Int = 1, ...)`, with the
-  pagination cursors the compiler injects, not the text in the block), and the source form
-  `query Info($id: Int! = 1) @loading` appears nowhere;
-- no `</gql>` occurs anywhere in the bundle, and the only occurrence of the string `<gql>` is inside
-  the runtime's `FLM4010` error message. The SFC syntax does not survive compilation; the document
-  does;
-- `flamme check` in `apps/pokedex` reports no `FLM1018`, because `src/prefetch.ts` and
-  `test/client.test.ts` import `Info` from `$flamme`. Remove those imports and the warning appears.
+**Under the hood there is still a document and an artifact.** The compiler extracts the source,
+validates it against the schema, prints the merged document and emits one artifact module per
+document into `.flamme/artifacts/`. A `.gql` file and a `graphql()` tag differ only in where the
+text came from: both become the same artifact with the same hash. Writing an artifact by hand is
+possible and is advanced usage. The generated module is the contract the runtime reads, so a
+hand-written one has to match it exactly, and nothing here needs you to.
 
 ## Fragment
 
@@ -218,19 +192,29 @@ declarations and nested handoffs are covered in full on [Fragments](/fragments).
 
 ## Page query
 
-A page query is the query a page owns. Under the routing convention you do not declare that
-ownership anywhere: a page's document **is** its page query.
+A page query is the query a page owns. Under the routing convention nothing declares that
+ownership: the document the page's directory holds **is** the page query, and the loader generated
+from it is what runs during navigation.
 
-```graphql:src/pages/species/+page.gql
+::: diagram The route-loading sequence
+route-loading
+:::
+
+One navigation, start to finish. The file names are real and so are the generated ones.
+
+**1. On disk there are two files.** The page and the document its directory declares:
+
+```graphql:src/pages/species/[id]/+page.gql
 query Species($id: Int!) {
   species(id: $id) {
     id
     name
+    ...SpriteInfo
   }
 }
 ```
 
-```vue:src/pages/species/[id].vue
+```vue:src/pages/species/[id]/[id].vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 
@@ -239,31 +223,80 @@ const { data, errors, fetching, refetch } = usePageQuery();
 </script>
 ```
 
-What happens between those two files:
+The page component is not where the query lives, and it names neither the document nor the client.
+A `+page.ts` in the same directory, exporting `Page`, is the same thing written in TypeScript. A
+directory that declares both is `FLM1030`: the document file is the loader.
 
-1. The generator finds the page's document: the `+page.gql` beside the page, a `graphql()` tag, or a
-   `<gql>` block. `routing.document` (`'auto'`, `'colocated'`, `'tag'`, `'gql-block'`) picks which
-   surface wins when a page has more than one.
-2. It plans a loader for it and writes the record into `.flamme/routes.ts`, with the loader factory
-   in the record's `loaders` and `meta: { flamme: 'page' }`.
-3. `createFlammeRouter()` materialises that factory against the app's client and fills
-   `meta.loaders`, which is the list the navigation guard runs.
-4. The loader resolves the route's params into the document's variables by name, coerced by the
-   variable types (`$id: Int!` turns the URL's `"152"` into `152`), and fetches before the page
-   mounts.
-5. `usePageQuery()` walks `route.matched` from the deepest record outwards, takes the first record
-   whose `meta.flamme` is `'page'`, and renders that loader's read.
+**2. The compiler writes the loader and the registry.** `.flamme/routes.ts` gets one record per page
+and layout, and the page's record carries the loader factory its document produced:
 
-`usePageQuery()` takes **no arguments** because there is nothing left to say: the route carries the
-loader, the loader carries the artifact and the variables getter, and the client was bound at router
-creation. The composable skips layout records deliberately, so a page and its layout may each declare
-a query and neither call site has to say which one it means. A page record with no loader is an
-error, not an empty handle: `usePageQuery()` throws `FLM4010`, naming the route and saying that a page
-declares a query with a colocated document, a `graphql()` tag or a `<gql>` block.
+```ts:.flamme/routes.ts (excerpt, the Pokedex)
+export const records: readonly FlammeRoute[] = [
+  {
+    name: '[[id]]',
+    path: '/:id?',
+    parent: '+layout',
+    meta: { flamme: 'page' },
+    component: Page2,
+    params: ['id'],
+    loaders: [
+      {
+        load: (client) =>
+          createPageLoader(client, DocInfo, [{ variable: 'id', param: 'id', coercion: 'int' }]),
+      },
+    ],
+  },
+];
+```
+
+`.flamme/artifacts/Species.ts` is the compiled document, and `.flamme/index.ts` exports it under the
+document's name so a component can import it from `$flamme`. The same module carries `pages` (file,
+path, params and document names, for typed links and tests) and `pageQueries`, the type-only
+registry. It also augments `FlammeGeneratedRoutes`, which is what makes the call site typed with
+nothing at either end.
+
+**3. During navigation the generated loader runs.** `createFlammeRouter()` materialises each factory
+against the app's client and fills `meta.loaders`, which is the list the navigation guard runs. The
+loader resolves the route's params into the document's variables by name, coerced by the variable
+types (`$id: Int!` turns the URL's `"152"` into `152`), and calls
+`client.query({ variables, policy, signal })`. The guard awaits it, so the response is written into
+the normalized cache before the page renders. A second navigation that supersedes the first aborts
+it through `context.signal`.
+
+**4. The page calls `usePageQuery()`.** It walks `route.matched` from the deepest record outwards,
+takes the first record whose `meta.flamme` is `'page'`, and returns that loader's read: `data`,
+`errors`, `fetching`, `partial`, `stale`, `source`, `variables`, `pageInfo`, `hasNextPage`,
+`hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`,
+`refetch` and `loaderError`. The composable takes no arguments because there is nothing left to
+say: the route carries the loader, the loader carries the artifact and the variables getter, and
+the client was bound at router creation. Layout records are skipped deliberately, so a page and its
+layout may each declare a query and neither call site has to say which one it means.
+
+**5. The component's own reads cost nothing.** The page's one request spread the fragments its
+children declared, so the response already wrote every field their `useFragment` calls read. A
+component's `useQuery` for the same `(artifact, variables)` joins the loader's cache entry rather
+than issuing a second request. Either way the composable subscribes to records it did not fetch, so
+a later mutation updates it with no refetch.
+
+### Generated, written, called
+
+| Piece | Where it comes from | Who names it |
+| --- | --- | --- |
+| `+page.gql` / `+page.ts` | written | nothing: the page directory is the convention |
+| `.flamme/artifacts/Species.ts` | generated | the compiler |
+| `.flamme/routes.ts`: `records`, `loaders`, `meta`, `pages`, `pageQueries` | generated | the compiler |
+| the `FlammeGeneratedRoutes` augmentation | generated | the compiler |
+| `createFlammeRouter()` | written, once in `main.ts` | `main.ts` |
+| `meta.loaders` | generated, then filled with the app's client at router creation | the compiler |
+| `usePageQuery()` | called in the page | nothing: it takes no argument |
+
+A page record with no loader is an error, not an empty handle: `usePageQuery()` throws `FLM4010`,
+naming the route and saying that a page declares a query with a colocated document (`+page.gql`) or
+a page module (`+page.ts`). A page with no query renders without calling the composable.
 
 One query per page is the convention's limit: the generator makes the page's **first** `query`
-operation its loader, and `FLM3004` names both documents when a page has several. A second, separate
-query on the same route is the explicit API below.
+operation its loader, and `FLM3004` names both documents when a page directory holds several. A
+second, separate query on the same route is the explicit API below.
 
 ## Route query
 
@@ -333,6 +366,16 @@ Reach for the explicit API when the query is **not a page's own**:
 - tests, where passing the route table explicitly (`createFlammeRouter({ routes })`) and the loaders
   by value is what makes the wiring assertable.
 
+The four pieces of that API, and when each one is right:
+
+| Piece | What it is | Reach for it when |
+| --- | --- | --- |
+| `createRouteLoaders(client)` | builds loader factories bound to one client | a route's query is not a page's own, and the client should be named once |
+| `loaders.query({ artifact, variables })` | one loader: an artifact, a variables function, a cache policy | a route-level document should load before the route renders |
+| `queryLoader({ client, artifact, variables })` | the same loader built directly | you have a client in hand and one loader to build |
+| `meta.loaders` | the route record's list, which the navigation guard runs | any hand-written route table |
+| `useRouteQuery(loader)` | the read, with the loader value as the argument | the component that renders that loader |
+
 | | Page query | Route query | Component read |
 | --- | --- | --- | --- |
 | **Composable** | `usePageQuery()` | `useRouteQuery(loader)` | `useQuery(artifact, vars)` |
@@ -341,7 +384,7 @@ Reach for the explicit API when the query is **not a page's own**:
 | **Request starts** | in the navigation guard, before the page mounts | in the guard; a route that omits the loader falls back to the composable's read | on mount, from the component's store |
 | **On navigation** | the guard re-runs the page's loader | the guard re-runs each listed loader | nothing automatic |
 | **Reach for it** | a page with one query of its own | a query that is not a page's own; a hand-written table; a test | a bar, a dialog, a search box, a hover prefetch |
-| **Give up** | one query per page; one `+page.gql` per directory | you maintain the route table and the loader list | no fetch before render |
+| **Give up** | one query per page; one document file or page module per directory | you maintain the route table and the loader list | no fetch before render |
 
 Three details the table compresses. A param change re-runs the page's loader, and a variable that did
 not change issues nothing, so `/species/1` to `/species/2` is exactly one request while the layout's

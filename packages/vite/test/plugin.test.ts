@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  BLOCK_VIRTUAL_PREFIX,
   CODEGEN_PLUGIN_NAME,
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
@@ -22,6 +21,7 @@ import {
   type PluginState,
 } from '../src/index.js';
 import type { PluginContextLike } from '../src/context.js';
+import { ROUTES_RESOLVED_ID, ROUTES_VIRTUAL_ID } from '../src/virtual.js';
 
 import {
   FIXTURE_CONFIG,
@@ -151,6 +151,14 @@ describe('warnOnPluginOrder', () => {
 
     expect(warnings).toEqual([]);
   });
+
+  it('stays silent when flamme() is not in the list at all', () => {
+    const warnings: string[] = [];
+
+    warnOnPluginOrder([{ name: 'vite:vue' }], (message) => warnings.push(message));
+
+    expect(warnings).toEqual([]);
+  });
 });
 
 describe('the config hook', () => {
@@ -271,6 +279,43 @@ describe('buildStart and the transform pipeline', () => {
     }
   });
 
+  it('rewrites a component document surface and watches its artifact', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      {
+        path: 'src/App.vue',
+        content: [
+          '<template><p /></template>',
+          '',
+          '<script setup lang="ts">',
+          "import { graphql } from '$flamme'",
+          'const mark = graphql`mutation Mark { favorite(id: 1) { id } }`',
+          'void mark',
+          '</script>',
+          '',
+        ].join('\n'),
+      },
+    ]);
+    try {
+      const { state, ctx } = await prepare(project);
+
+      const rewritten = await runTransform(
+        state,
+        ctx,
+        await project.read('src/App.vue'),
+        join(project.dir, 'src/App.vue'),
+      );
+
+      expect(rewritten?.code).toContain("import Mark from '$flamme/artifacts/Mark'");
+      expect(rewritten?.code).toContain('const mark = Mark');
+      expect(rewritten?.code).not.toContain('graphql`mutation Mark');
+      expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Mark.ts'));
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('skipCodegen writes nothing but still rewrites through the manifest', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
@@ -314,53 +359,6 @@ describe('buildStart and the transform pipeline', () => {
 });
 
 describe('virtual modules', () => {
-  it('claims gql block requests and serves the artifact re-export', async () => {
-    const project = await createTempProject([
-      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
-      {
-        path: 'src/App.vue',
-        content: [
-          '<script setup lang="ts">',
-          'const after = 1',
-          '</script>',
-          '<gql>query Info { species(id: 1) { id } }</gql>',
-          '',
-        ].join('\n'),
-      },
-    ]);
-    try {
-      const { state, ctx } = await prepare(project);
-
-      const request = `${join(project.dir, 'src/App.vue')}?vue&type=gql&index=0`;
-      // plugin-vue's own request carries `&lang.gql`, which selects the global
-      // custom-block index; ours (below) has no `lang` and the per-type index.
-      const resolved = runResolveId(state, `${request}&lang.gql`);
-      expect(resolved).toBe(
-        `${BLOCK_VIRTUAL_PREFIX}${join(project.dir, 'src/App.vue')}&index=0&global`,
-      );
-      expect(runResolveId(state, request)).toBe(
-        `${BLOCK_VIRTUAL_PREFIX}${join(project.dir, 'src/App.vue')}&index=0`,
-      );
-
-      expect(await runLoad(state, ctx, resolved ?? '')).toBe(
-        "export { default } from '$flamme/artifacts/Info'",
-      );
-
-      // The transform appended that request to the SFC's script block.
-      const rewritten = await runTransform(
-        state,
-        ctx,
-        await project.read('src/App.vue'),
-        join(project.dir, 'src/App.vue'),
-      );
-      expect(rewritten?.code).toContain(request);
-      expect(rewritten?.code).toContain("import Info from '");
-    } finally {
-      await project.cleanup();
-    }
-  });
-
   it('serves the manifest as a virtual module', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
@@ -380,20 +378,22 @@ describe('virtual modules', () => {
     }
   });
 
-  it('fails loudly when a block request cannot be served', async () => {
+  it('resolves and serves the generated routes module', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
-      {
-        path: 'src/App.vue',
-        content: '<script setup>const a = 1</script>\n<gql>query Info { species(id: 1) { id } }</gql>\n',
-      },
+      { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
     ]);
     try {
       const { state, ctx } = await prepare(project);
-      const bogus = `${BLOCK_VIRTUAL_PREFIX}${join(project.dir, 'src/App.vue')}&index=7`;
 
-      await expect(runLoad(state, ctx, bogus)).rejects.toThrow(/No <gql> block with index 7/);
+      expect(runResolveId(state, ROUTES_VIRTUAL_ID)).toBe(ROUTES_RESOLVED_ID);
+      await expect(runLoad(state, ctx, ROUTES_RESOLVED_ID)).resolves.toContain(
+        'setGeneratedRoutes(routes)',
+      );
+
+      // Without a resolved config there is no generated module to read.
+      await expect(runLoad(createPluginState(), ctx, ROUTES_RESOLVED_ID)).resolves.toBeNull();
     } finally {
       await project.cleanup();
     }

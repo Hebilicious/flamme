@@ -173,4 +173,26 @@ describe('behaviour 8 — mutations', () => {
     expect(result.data?.toggleFavorite?.species?.id).toBe(9);
     expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
   });
+
+  it('mutate threads an AbortSignal to the transport and rolls the layer back', async () => {
+    const { client, mock } = subject();
+    const controller = new AbortController();
+
+    const pending = client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 3 },
+      signal: controller.signal,
+      optimistic: { toggleFavorite: { species: { id: 3, favorite: true } } },
+    });
+    await flush();
+    expect(mock.inFlight).toBe(1);
+    // the optimistic layer is open while the request is in flight
+    expect(client.cache.storage.get('Species:3', 'favorite')).toBe(true);
+
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+
+    // the transport observed the abort, and the interruption left no optimistic state behind
+    expect(mock.aborted).toBe(1);
+    expect(client.cache.storage.get('Species:3', 'favorite')).toBeUndefined();
+  });
 });

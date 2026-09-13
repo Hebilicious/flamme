@@ -1,51 +1,12 @@
-<gql>
-	query Info($id: Int! = 1) @loading {
-		species(id: $id, delay: 500) {
-			id
-			pokedexNumber
-			name
-			flavor_text
-			favorite
-			...SpriteInfo
-			... @defer(label: "evolutionChain") {
-				evolution_chain @loading(count: 3) {
-					id
-					...SpeciesPreview
-				}
-			}
-			moves(first: 1) @paginate(mode: SinglePage) {
-				edges @loading(count: 1) {
-					node {
-						learned_at
-						method
-						move {
-							name
-							accuracy
-							power
-							pp
-							type
-						}
-						...MoveDisplay
-					}
-				}
-				pageInfo {
-					hasNextPage
-					hasPreviousPage
-				}
-			}
-		}
-	}
-</gql>
-
 <script setup lang="ts">
 /**
  * The species page (`src/routes/[[id]]/+page.tsx` in the example), as `src/pages/[[id]].vue`.
  *
- * Its `Info` document is an SFC gql block (the Vize-native surface), which the route generator finds
- * and turns into the route's loader: the `[[id]]` segment is coerced from the URL's string to the
- * document's `$id: Int!` by name, with no call-site wiring (REQ-2). The `ToggleFavorite` mutation is
- * colocated as a `graphql()` tagged template, and the layout's favourites query is a `.gql` file, so
- * all three document surfaces are exercised.
+ * Its `Info` document is the colocated `[[id]]/+page.gql` next to it, which the route generator
+ * finds and turns into the route's loader: the `[[id]]` segment is coerced from the URL's string to
+ * the document's `$id: Int!` by name, with no call-site wiring (REQ-2). The `ToggleFavorite`
+ * mutation is colocated as a `graphql()` tagged template and the layout's favourites query is a
+ * `.gql` file, so both document surfaces of the app are exercised.
  *
  * `usePageQuery()` takes **no argument**: it reads the loader of the page currently rendering from
  * vue-router's own route records, so this file names no document, no client and no variables. The

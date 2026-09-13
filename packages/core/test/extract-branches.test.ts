@@ -42,12 +42,12 @@ async function extract(
 describe('extraction edge branches', () => {
   it('rejects src attributes that escape or cannot be read', async () => {
     const outside = await extract({
-      'src/Block.vue': `<script setup src="../../escape.ts"></script>\n<gql src="../../escape.graphql" />\n<template><div /></template>\n`,
+      'src/Block.vue': `<script setup src="../../escape.ts"></script>\n<template><div /></template>\n`,
     });
     expect(outside.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
 
     const missing = await extract({
-      'src/Block.vue': `<script setup src="./missing.ts"></script>\n<gql src="./missing.graphql" />\n<template><div /></template>\n`,
+      'src/Block.vue': `<script setup src="./missing.ts"></script>\n<template><div /></template>\n`,
     });
     expect(missing.codes.filter((code) => code === 'FLM1011').length).toBeGreaterThanOrEqual(1);
     const inside = await extract({

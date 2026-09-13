@@ -20,7 +20,7 @@ Notes:
 - The subpath entries (`@flamme/router/auto`, `@flamme/router/codegen`, `@flamme/core/sfc`)
   have their own sections: an app imports `@flamme/router/auto`, not the package root.
 
-Export counts: `@flamme/core` 157, `@flamme/runtime` 182, `@flamme/vue` 47, `@flamme/vite` 86, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 18, `@flamme/router/codegen` 38, `@flamme/core/sfc` 9. Total 586.
+Export counts: `@flamme/core` 167, `@flamme/runtime` 182, `@flamme/vue` 47, `@flamme/vite` 68, `@flamme/cli` 31, `@flamme/router` 18, `@flamme/router/auto` 18, `@flamme/router/codegen` 37, `@flamme/core/sfc` 7. Total 575.
 
 ## `@flamme/core`
 
@@ -77,20 +77,30 @@ The framework-agnostic GraphQL compiler: config, schema, extraction, validation,
 | `scanCode` | function | `function scanCode(code: string, file: string, relativePath: string, offset: number, source: string, lang: 'js' \| 'jsx' \| 'ts' \| 'tsx')` | src/extract.ts |
 | `unescapeTemplate` | function | `function unescapeTemplate(raw: string)` | src/extract.ts |
 | `walkAst` | function | `function walkAst(node: AstNode, visit: (node: AstNode) => void)` | src/extract.ts |
-| `DocumentSurface` | type | `type DocumentSurface = 'file' \| 'tag' \| 'script' \| 'gql-block';` | src/extract.ts |
+| `DocumentSurface` | type | `type DocumentSurface = 'file' \| 'tag' \| 'script';` | src/extract.ts |
 | `ExtractOptions` | interface | `interface ExtractOptions { readonly files?: readonly string[]; }` | src/extract.ts |
 | `ExtractResult` | interface | `interface ExtractResult { readonly documents: readonly RawDocument[]; readonly diagnostics: readonly Diagnostic[]; readonly imports: readonly…` | src/extract.ts |
 | `GqlImport` | interface | `interface GqlImport { readonly file: string; readonly relativePath: string; readonly specifier: string; readonly resolved: string \| undefined;…` | src/extract.ts |
 | `RawDocument` | interface | `interface RawDocument { readonly name: string; readonly kind: ArtifactKind; readonly raw: string; readonly file: string; readonly relativePath:…` | src/extract.ts |
+| `ScanBinding` | type | `type ScanBinding = \| { readonly kind: 'document'; readonly candidate: number } \| { readonly kind: 'alias'; readonly name: string } \| { readonly kind:…` | src/extract.ts |
+| `ScanExport` | interface | `interface ScanExport { readonly name: string; readonly local: string; readonly offset: number; }` | src/extract.ts |
 | `ScanResult` | interface | `interface ScanResult { readonly candidates: readonly Candidate[]; readonly diagnostics: readonly Diagnostic[]; readonly imports: readonly…` | src/extract.ts |
 | `analyzeVueSfc` | function | `function analyzeVueSfc(source: string, filename: string)` | src/sfc.ts |
 | `createVueAnalyzer` | function | `function createVueAnalyzer()` | src/sfc.ts |
-| `deriveBlockName` | function | `function deriveBlockName(content: string, attrs: Readonly<Record<string, string \| true>>)` | src/sfc.ts |
-| `SfcAnalysis` | interface | `interface SfcAnalysis { readonly scripts: readonly SfcScriptBlock[]; readonly customBlocks: readonly SfcCustomBlock[]; }` | src/sfc.ts |
+| `SfcAnalysis` | interface | `interface SfcAnalysis { readonly scripts: readonly SfcScriptBlock[]; }` | src/sfc.ts |
 | `SfcAnalyzer` | interface | `interface SfcAnalyzer { readonly name: SfcAnalyzerName; analyze(source: string, filename: string): SfcAnalysis; }` | src/sfc.ts |
 | `SfcAnalyzerName` | type | `type SfcAnalyzerName = 'vize' \| 'vue-compiler-sfc';` | src/sfc.ts |
-| `SfcCustomBlock` | interface | `interface SfcCustomBlock { readonly type: string; readonly content: string; readonly offset: number; readonly index: number; readonly attrs:…` | src/sfc.ts |
 | `SfcScriptBlock` | interface | `interface SfcScriptBlock { readonly kind: 'setup' \| 'script'; readonly content: string; readonly offset: number; readonly lang: 'js' \| 'jsx' \| 'ts' \|…` | src/sfc.ts |
+| `DEFAULT_LAYOUT_DOCUMENT_FILE` | const | `const DEFAULT_LAYOUT_DOCUMENT_FILE = '+layout.gql';` | src/page-module.ts |
+| `DEFAULT_PAGE_DOCUMENT_FILE` | const | `const DEFAULT_PAGE_DOCUMENT_FILE = '+page.gql';` | src/page-module.ts |
+| `LAYOUT_MODULE_FILE` | const | `const LAYOUT_MODULE_FILE = '+layout.ts';` | src/page-module.ts |
+| `PAGE_EXPORT_NAME` | const | `const PAGE_EXPORT_NAME = 'Page';` | src/page-module.ts |
+| `PAGE_MODULE_FILE` | const | `const PAGE_MODULE_FILE = '+page.ts';` | src/page-module.ts |
+| `pageModuleRole` | function | `function pageModuleRole(relativePath: string)` | src/page-module.ts |
+| `resolvePageModule` | function | `function resolvePageModule(input: ResolvePageModuleInput)` | src/page-module.ts |
+| `PageModuleCode` | type | `type PageModuleCode = 'FLM1028' \| 'FLM1029';` | src/page-module.ts |
+| `PageModuleResolution` | interface | `interface PageModuleResolution { readonly document: RawDocument \| undefined; readonly diagnostic: Diagnostic \| undefined; }` | src/page-module.ts |
+| `ResolvePageModuleInput` | interface | `interface ResolvePageModuleInput { readonly file: string; readonly relativePath: string; readonly source: string; readonly documents: readonly…` | src/page-module.ts |
 | `RESERVED_DIRECTIVES` | const | `const RESERVED_DIRECTIVES: readonly string[] = [ 'plural', 'refetch', 'refetchable', 'arguments', 'with', 'optimisticKey', 'listID', 'parentID',…` | src/validate.ts |
 | `SUPPORTED_DIRECTIVES` | const | `const SUPPORTED_DIRECTIVES: readonly string[] = [ 'loading', 'paginate', 'list', 'mask_enable', 'mask_disable', 'cache', 'dedupe', 'prepend',…` | src/validate.ts |
 | `PASS_THROUGH_DIRECTIVES` | const | `const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip', 'defer', 'stream'];` | src/validate.ts |
@@ -424,21 +434,12 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `FLAMME_ALIAS` | const | `const FLAMME_ALIAS = '$flamme';` | src/aliases.ts |
 | `flammeAliases` | function | `function flammeAliases(runtimeDir: string)` | src/aliases.ts |
 | `injectAliases` | function | `function injectAliases(userConfig: UserConfigLike, runtimeDir: string)` | src/aliases.ts |
-| `BLOCK_VIRTUAL_PREFIX` | const | `const BLOCK_VIRTUAL_PREFIX = '\0flamme:block:';` | src/virtual.ts |
 | `MANIFEST_RESOLVED_ID` | const | `const MANIFEST_RESOLVED_ID = '\0flamme:manifest';` | src/virtual.ts |
 | `MANIFEST_VIRTUAL_ID` | const | `const MANIFEST_VIRTUAL_ID = 'virtual:flamme/manifest';` | src/virtual.ts |
-| `blockRequestId` | function | `function blockRequestId(file: string, index: number)` | src/virtual.ts |
-| `blockVirtualId` | function | `function blockVirtualId(file: string, index: number, flags: { readonly global?: boolean; readonly src?: boolean } = {})` | src/virtual.ts |
-| `parseBlockRequest` | function | `function parseBlockRequest(id: string)` | src/virtual.ts |
-| `parseBlockVirtualId` | function | `function parseBlockVirtualId(id: string)` | src/virtual.ts |
 | `splitId` | function | `function splitId(id: string)` | src/virtual.ts |
-| `srcBlockRequestId` | function | `function srcBlockRequestId(target: string, index: number)` | src/virtual.ts |
 | `vizeCompiledFile` | function | `function vizeCompiledFile(id: string)` | src/virtual.ts |
-| `BlockRequest` | interface | `interface BlockRequest { readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean; }` | src/virtual.ts |
-| `BlockVirtualId` | interface | `interface BlockVirtualId { readonly file: string; readonly index: number; readonly global: boolean; readonly src: boolean; }` | src/virtual.ts |
 | `VIZE_NATIVE_SPECIFIER` | const | `const VIZE_NATIVE_SPECIFIER = '@vizejs/native';` | src/analyzer.ts |
-| `asVizeNativeApi` | function | `function asVizeNativeApi(module: unknown)` | src/analyzer.ts |
-| `createVizeAnalyzer` | function | `function createVizeAnalyzer(api: VizeNativeApi)` | src/analyzer.ts |
+| `createVizeAnalyzer` | function | `function createVizeAnalyzer()` | src/analyzer.ts |
 | `loadVizeNative` | function | `async function loadVizeNative(loader: ModuleLoader = defaultLoader)` | src/analyzer.ts |
 | `readVizeVersion` | function | `async function readVizeVersion(resolveEntry: EntryResolver = defaultEntryResolver)` | src/analyzer.ts |
 | `scriptBlocks` | function | `function scriptBlocks(source: string)` | src/analyzer.ts |
@@ -447,8 +448,6 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `AnalyzerReason` | type | `type AnalyzerReason = \| 'forced-vize' \| 'forced-vue-compiler' \| 'vize-installed' \| 'vize-not-installed' \| 'vize-not-in-plugin-list' \|…` | src/analyzer.ts |
 | `ModuleLoader` | type | `type ModuleLoader = (specifier: string) => Promise<unknown>;` | src/analyzer.ts |
 | `SelectAnalyzerOptions` | interface | `interface SelectAnalyzerOptions { readonly sfc?: 'auto' \| 'vize' \| 'vue-compiler'; readonly hasVizePlugin: boolean; readonly loader?: ModuleLoader;…` | src/analyzer.ts |
-| `VizeCustomBlock` | interface | `interface VizeCustomBlock { readonly blockType: string; readonly content: string; readonly attrs: readonly { readonly name: string; readonly value:…` | src/analyzer.ts |
-| `VizeNativeApi` | interface | `interface VizeNativeApi { extractSfcCustomBlocks(source: string, filename: string): readonly VizeCustomBlock[]; }` | src/analyzer.ts |
 | `artifactSpecifier` | function | `function artifactSpecifier(record: ArtifactRecord)` | src/indexes.ts |
 | `createArtifactIndex` | function | `function createArtifactIndex(records: readonly ArtifactRecord[])` | src/indexes.ts |
 | `documentNameOf` | function | `function documentNameOf(text: string)` | src/indexes.ts |
@@ -457,11 +456,8 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `ArtifactIndex` | interface | `interface ArtifactIndex { readonly size: number; readonly records: readonly ArtifactRecord[]; byName(name: string): ArtifactRecord \| undefined;…` | src/indexes.ts |
 | `ArtifactRecord` | interface | `interface ArtifactRecord { readonly name: string; readonly artifactFile: string; readonly file?: string; readonly source?: string; }` | src/indexes.ts |
 | `SKIP_GENERATE_ENV` | const | `const SKIP_GENERATE_ENV = 'FLAMME_SKIP_GENERATE';` | src/actions.ts |
-| `assertBlocksServed` | function | `function assertBlocksServed(input: { readonly files: readonly string[]; readonly handled: ReadonlySet<string>; readonly vizeVersion: string \|…` | src/actions.ts |
 | `createPluginState` | function | `function createPluginState(options: FlammePluginOptions = {})` | src/state.ts |
 | `isOwnWrite` | function | `function isOwnWrite(state: PluginState, file: string)` | src/actions.ts |
-| `registerBlocks` | function | `function registerBlocks(state: PluginState, file: string, analysis: SfcAnalysis)` | src/actions.ts |
-| `runBuildEnd` | function | `function runBuildEnd(state: PluginState, moduleIds: Iterable<string>)` | src/actions.ts |
 | `runBuildStart` | function | `async function runBuildStart(state: PluginState, context: ErrorContextLike)` | src/actions.ts |
 | `runConfig` | function | `async function runConfig(state: PluginState, userConfig: UserConfigLike)` | src/actions.ts |
 | `runConfigResolved` | function | `async function runConfigResolved(state: PluginState, config: ResolvedConfigLike)` | src/actions.ts |
@@ -471,7 +467,6 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `runResolveId` | function | `function runResolveId(state: PluginState, id: string)` | src/actions.ts |
 | `runTransform` | function | `async function runTransform(state: PluginState, context: TransformContextLike, code: string, id: string)` | src/actions.ts |
 | `skipGenerateEnv` | function | `function skipGenerateEnv()` | src/actions.ts |
-| `BlockNames` | interface | `interface BlockNames { readonly byType: ReadonlyMap<number, string \| undefined>; readonly byGlobal: ReadonlyMap<number, string \| undefined>; }` | src/state.ts |
 | `PluginState` | interface | `interface PluginState { readonly options: FlammePluginOptions; root: string; command: 'build' \| 'serve'; config: ResolvedConfig \| undefined;…` | src/state.ts |
 | `createHmrRunner` | function | `function createHmrRunner(options: HmrRunnerOptions)` | src/hmr.ts |
 | `ChangedArtifact` | interface | `interface ChangedArtifact { readonly path: string; readonly name: string; readonly hash: string; }` | src/hmr.ts |
@@ -479,18 +474,15 @@ One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin,
 | `HmrRunner` | interface | `interface HmrRunner { ownership(file: string): Promise<Ownership>; enqueue(event: HmrEvent): void; flush(): Promise<void>; readonly pending: number; }` | src/hmr.ts |
 | `Ownership` | type | `type Ownership = 'generated' \| 'owned' \| 'other';` | src/hmr.ts |
 | `rewriteFile` | function | `function rewriteFile(source: string, options: RewriteOptions)` | src/rewrite.ts |
-| `blockRequestFor` | function | `function blockRequestFor(file: string, block: SfcCustomBlock, index: ArtifactIndex)` | src/rewrite.ts |
-| `BlockImport` | interface | `interface BlockImport { readonly name: string; readonly specifier: string; }` | src/rewrite.ts |
-| `RewriteBlock` | interface | `interface RewriteBlock { readonly index: number; readonly name: string \| undefined; readonly empty: boolean; }` | src/rewrite.ts |
-| `RewriteDocument` | interface | `interface RewriteDocument { readonly name: string; readonly local: string; readonly surface: DocumentSurface; readonly blockIndex: number \|…` | src/rewrite.ts |
-| `RewriteResult` | interface | `interface RewriteResult { readonly code: string; readonly changed: boolean; readonly documents: readonly RewriteDocument[]; readonly blocks: readonly…` | src/rewrite.ts |
+| `RewriteDocument` | interface | `interface RewriteDocument { readonly name: string; readonly local: string; readonly surface: DocumentSurface; }` | src/rewrite.ts |
+| `RewriteResult` | interface | `interface RewriteResult { readonly code: string; readonly changed: boolean; readonly documents: readonly RewriteDocument[]; readonly map: SourceMap \|…` | src/rewrite.ts |
 | `scanBlock` | function | `function scanBlock(args: ScanBlockArgs)` | src/scan.ts |
 | `BlockScan` | interface | `interface BlockScan { readonly ranges: readonly DocumentRange[]; readonly imports: readonly ImportRange[]; readonly diagnostics: readonly…` | src/scan.ts |
 | `DocumentRange` | interface | `interface DocumentRange { readonly start: number; readonly end: number; readonly text: string; readonly kind: 'tag' \| 'call'; readonly form:…` | src/scan.ts |
 | `formatCompileError` | function | `function formatCompileError(error: CompileError)` | src/codegen.ts |
 | `formatDiagnosticList` | function | `function formatDiagnosticList(diagnostics: readonly Diagnostic[])` | src/codegen.ts |
 | `runCodegen` | function | `async function runCodegen(options: CodegenOptions)` | src/codegen.ts |
-| `CodegenRun` | interface | `interface CodegenRun { readonly result: CodegenResult; readonly index: ArtifactIndex; readonly gqlBlockFiles: readonly string[]; readonly blocks:…` | src/codegen.ts |
+| `CodegenRun` | interface | `interface CodegenRun { readonly result: CodegenResult; readonly index: ArtifactIndex; readonly routes: RoutesRun; }` | src/codegen.ts |
 | `warnOnPluginOrder` | function | `function warnOnPluginOrder(plugins: readonly { readonly name: string }[], warn: (message: string) => void)` | src/options.ts |
 | `flammeRoutesPlugin` | function | `function flammeRoutesPlugin()` | src/plugin-config.ts |
 | `ROUTES_FILE` | const | `const ROUTES_FILE = 'routes.ts';` | src/routes.ts |
@@ -598,11 +590,10 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | --- | --- | --- | --- |
 | `planRoutes` | function | `function planRoutes(input: PlanRoutesInput)` | src/routes-plan.ts |
 | `resolveRoutingConfig` | function | `function resolveRoutingConfig(config: ResolvedConfig)` | src/routes-plan.ts |
-| `DocumentChoice` | type | `type DocumentChoice = 'auto' \| 'colocated' \| 'tag' \| 'gql-block';` | src/routes-plan.ts |
 | `PlannedLoader` | interface | `interface PlannedLoader { readonly document: string; readonly variables: readonly RouteVariable[]; readonly params: readonly RouteParamSource[];…` | src/routes-plan.ts |
 | `PlannedRoute` | interface | `interface PlannedRoute { readonly name: string; readonly path: string; readonly segment: string; readonly parent: string \| undefined; readonly kind:…` | src/routes-plan.ts |
 | `PlanRoutesInput` | interface | `interface PlanRoutesInput { readonly config: ResolvedConfig; readonly projectDir: string; readonly runtimeDir: string; readonly files:…` | src/routes-plan.ts |
-| `ResolvedRoutingConfig` | interface | `interface ResolvedRoutingConfig { readonly pagesDir: string; readonly documentFile: string; readonly layoutDocumentFile: string; readonly document:…` | src/routes-plan.ts |
+| `ResolvedRoutingConfig` | interface | `interface ResolvedRoutingConfig { readonly pagesDir: string; readonly documentFile: string; readonly layoutDocumentFile: string; readonly params:…` | src/routes-plan.ts |
 | `RoutePlan` | interface | `interface RoutePlan { readonly routes: readonly PlannedRoute[]; readonly roots: readonly string[]; readonly pagesDir: string; readonly projectDir:…` | src/routes-plan.ts |
 | `RouteWarning` | interface | `interface RouteWarning { readonly code: 'FLM3001' \| 'FLM3002' \| 'FLM3003' \| 'FLM3004'; readonly file: string; readonly message: string; }` | src/routes-plan.ts |
 | `emitRoutesModule` | function | `function emitRoutesModule(plan: RoutePlan)` | src/routes-module.ts |
@@ -643,11 +634,9 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | --- | --- | --- | --- |
 | `SfcParseError` | class | `class SfcParseError extends Error { readonly line: number; readonly column: number; constructor(message: string, line: number, column: number) {…` | src/sfc.ts |
 | `SfcScriptBlock` | interface | `interface SfcScriptBlock { readonly kind: 'setup' \| 'script'; readonly content: string; readonly offset: number; readonly lang: 'js' \| 'jsx' \| 'ts' \|…` | src/sfc.ts |
-| `SfcCustomBlock` | interface | `interface SfcCustomBlock { readonly type: string; readonly content: string; readonly offset: number; readonly index: number; readonly attrs:…` | src/sfc.ts |
-| `SfcAnalysis` | interface | `interface SfcAnalysis { readonly scripts: readonly SfcScriptBlock[]; readonly customBlocks: readonly SfcCustomBlock[]; }` | src/sfc.ts |
+| `SfcAnalysis` | interface | `interface SfcAnalysis { readonly scripts: readonly SfcScriptBlock[]; }` | src/sfc.ts |
 | `SfcAnalyzerName` | type | `type SfcAnalyzerName = 'vize' \| 'vue-compiler-sfc';` | src/sfc.ts |
 | `SfcAnalyzer` | interface | `interface SfcAnalyzer { readonly name: SfcAnalyzerName; analyze(source: string, filename: string): SfcAnalysis; }` | src/sfc.ts |
-| `deriveBlockName` | function | `function deriveBlockName(content: string, attrs: Readonly<Record<string, string \| true>>)` | src/sfc.ts |
 | `analyzeVueSfc` | function | `function analyzeVueSfc(source: string, filename: string)` | src/sfc.ts |
 | `createVueAnalyzer` | function | `function createVueAnalyzer()` | src/sfc.ts |
 

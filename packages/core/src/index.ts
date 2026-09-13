@@ -64,18 +64,30 @@ export {
   type ExtractResult,
   type GqlImport,
   type RawDocument,
+  type ScanBinding,
+  type ScanExport,
   type ScanResult,
 } from './extract.js';
 export {
   analyzeVueSfc,
   createVueAnalyzer,
-  deriveBlockName,
   type SfcAnalysis,
   type SfcAnalyzer,
   type SfcAnalyzerName,
-  type SfcCustomBlock,
   type SfcScriptBlock,
 } from './sfc.js';
+export {
+  DEFAULT_LAYOUT_DOCUMENT_FILE,
+  DEFAULT_PAGE_DOCUMENT_FILE,
+  LAYOUT_MODULE_FILE,
+  PAGE_EXPORT_NAME,
+  PAGE_MODULE_FILE,
+  pageModuleRole,
+  resolvePageModule,
+  type PageModuleCode,
+  type PageModuleResolution,
+  type ResolvePageModuleInput,
+} from './page-module.js';
 export {
   RESERVED_DIRECTIVES,
   SUPPORTED_DIRECTIVES,

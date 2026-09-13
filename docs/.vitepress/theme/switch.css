@@ -1,16 +1,13 @@
 /*
- * The syntax switch: the page control and the variant panels.
+ * The syntax switch: the nav bar control and the example panels.
  *
- * The markup is written at build time by `plugins/switch.mjs`, so these are the only rules it
- * needs. They use the site's tokens, which means the control looks the same in both themes and
- * changes with the palette rather than alongside it.
+ * The panels are written at build time by `plugins/switch.mjs`; the control is the
+ * `theme/FlammeSwitch.vue` component in the nav bar. These rules use the site's tokens, which means
+ * the control looks the same in both themes and changes with the palette rather than alongside it.
  *
- * The control is a segmented control rather than a row of tabs on purpose: the labels name reading
- * styles ("Document file", "TypeScript module", "Inline"), not sections of the page, and a
- * segmented control is what the WAI-ARIA authoring practices call a tablist whose panels are
- * alternatives. There is ONE control per page, at the top of the content column, and it stays
- * there while the page scrolls: a reader who decides halfway down a long page that they want the
- * `.gql` spelling does not have to scroll back to change every example.
+ * The control is a segmented control rather than a tab strip on purpose: it chooses a reading style
+ * for the whole site, so it is in the nav bar on every page and its buttons carry `aria-pressed`.
+ * A group is panels only, with no control of its own.
  *
  * The `hidden` attribute the build writes on every non-first panel is what makes the no-JavaScript
  * case work, and nothing here undoes it. The `html[data-flamme-style]` rules below are the
@@ -18,34 +15,11 @@
  * before the bundle runs, so the chosen variant is what the first paint shows.
  */
 
-.flamme-stylebar {
-  position: sticky;
-  top: var(--vp-nav-height, 64px);
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.75rem;
-  /* No top margin: the bar's own background has to meet the top edge it sticks at, or the page
-     scrolls through the gap. */
-  margin: 0 0 1.35rem;
-  padding: 0.55rem 0;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-
-.flamme-stylebar-label {
-  font-size: var(--step--2);
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-
-.flamme-switch-tabs {
+.flamme-navswitch {
   display: inline-flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 0.15rem;
+  margin-left: 0.75rem;
   padding: 0.2rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -63,6 +37,7 @@
   font-size: var(--step--1);
   font-weight: 550;
   line-height: 1.4;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 110ms ease, color 110ms ease;
 }
@@ -71,7 +46,7 @@
   color: var(--text);
 }
 
-.flamme-switch-tab[aria-selected='true'] {
+.flamme-switch-tab[aria-pressed='true'] {
   background: var(--bg-raised);
   color: var(--accent);
   box-shadow: var(--shadow-sm);
@@ -92,13 +67,8 @@
   margin-top: 0.6rem;
 }
 
-.flamme-stylebar + .flamme-switch,
-.flamme-stylebar + * .flamme-switch:first-child {
-  margin-top: 0;
-}
-
 /* A panel is a wrapper, not a frame: the code block inside it keeps its own border and margin,
-   so a one-variant example and a three-variant example look the same. */
+   so a one-variant example and a two-variant example look the same. */
 .flamme-switch-panel > .code-block:first-child {
   margin-top: 0;
 }
@@ -114,43 +84,45 @@
 /*
  * The remembered style, applied before the bundle runs.
  *
- * The second rule is what lifts the chosen panel over the `hidden` attribute the build wrote; the
- * first hides the other panels of a group that actually carries the chosen style. A group without
- * it (a two-style example) matches neither rule and keeps its own first variant, which is the one
- * the build left visible.
+ * The first rule below hides the other panels of a group that carries the chosen style; the second
+ * lifts the chosen panel over the `hidden` attribute the build wrote. A group without the chosen
+ * style (a one-variant example, which is what a fragment example is) matches neither rule and keeps
+ * its own first variant, which is the one the build left visible.
  */
-html[data-flamme-style='gql'] .flamme-switch-panel[data-style='gql'],
-html[data-flamme-style='ts'] .flamme-switch-panel[data-style='ts'],
-html[data-flamme-style='inline'] .flamme-switch-panel[data-style='inline'] {
-  display: block;
-}
-
 html[data-flamme-style='gql']
   .flamme-switch:has(.flamme-switch-panel[data-style='gql'])
   .flamme-switch-panel:not([data-style='gql']),
 html[data-flamme-style='ts']
   .flamme-switch:has(.flamme-switch-panel[data-style='ts'])
-  .flamme-switch-panel:not([data-style='ts']),
-html[data-flamme-style='inline']
-  .flamme-switch:has(.flamme-switch-panel[data-style='inline'])
-  .flamme-switch-panel:not([data-style='inline']) {
+  .flamme-switch-panel:not([data-style='ts']) {
   display: none;
 }
 
-/* On a narrow screen the label and the control stack, and the control keeps all three styles
-   visible by wrapping rather than hiding one behind a sideways scroll: a reader has to be able to
-   see that there is a second spelling to choose, and a hidden scrollbar does not say so. */
-@media (max-width: 640px) {
-  .flamme-stylebar {
-    gap: 0.3rem 0.5rem;
+html[data-flamme-style='gql'] .flamme-switch-panel[data-style='gql'],
+html[data-flamme-style='ts'] .flamme-switch-panel[data-style='ts'] {
+  display: block;
+}
+
+/* On a narrow screen the nav bar's own content column is cramped, so the control is hidden there
+   and the same component is rendered inside the mobile menu instead. It sits under the menu's own
+   entries, across the full width of the panel. */
+@media (max-width: 767px) {
+  .VPNavBar .flamme-navswitch {
+    display: none;
   }
 
-  .flamme-switch-tabs {
+  .VPNavScreen .flamme-navswitch {
+    display: flex;
     justify-content: center;
-  }
-
-  .flamme-switch-tab {
-    padding: 0.28rem 0.6rem;
+    width: 100%;
+    margin: 1rem 0 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--vp-c-divider);
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 0;
+    background: transparent;
   }
 }
 

@@ -10,8 +10,8 @@
  * to hang a generated loader on. A layout that *does* want a loader puts its document in
  * `+layout.gql` beside the file, which the generator picks up exactly like a page's `+page.gql`.
  *
- * The document is a `.gql` file imported here: one of the three document surfaces, alongside
- * `graphql()` tags and SFC gql blocks.
+ * The document is a `.gql` file imported here, alongside the `graphql()` tags a component uses for
+ * its own fragments.
  */
 import { computed } from 'vue';
 

@@ -14,7 +14,6 @@
 
 export { planRoutes, resolveRoutingConfig } from './routes-plan.js';
 export type {
-  DocumentChoice,
   PlannedLoader,
   PlannedRoute,
   PlanRoutesInput,

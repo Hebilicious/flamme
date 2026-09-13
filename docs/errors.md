@@ -64,25 +64,30 @@ then `hint:` when present.
 | `FLM1008` | error | `Directive "@<name>" is not supported by flamme <major>.x; it is reserved (see spec/spec.md §7.11).` Also `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "<Name>_Pagination_Query" (spec/spec.md §7.3, §14.3).` and `Directive "@cache" is only supported on operations; it is reserved for fragments (spec/spec.md §7.8).` | Any reserved directive, `@key` on a definition, `@paginate` inside a fragment, or `@cache` on a fragment. |
 | `FLM1009` | error | `Document "<name>" paginates two fields ("<a>", "<b>"); only one paginated field per document is supported.` | A second `@paginate` field in one document. |
 | `FLM1010` | error | `Ambiguous document filename "<base>": <a> and <b> cannot both be imported as './<base>'.` Related entry: `the other document with this filename`. | Two document files share a basename. |
-| `FLM1011` | error or warning | Many messages. Extraction: `cannot parse the script block`, `graphql(…) must be called with exactly one static string`, ``graphql`…` must be a static string; interpolation is not supported``, `cannot parse the document`, `a document must contain exactly one operation or fragment, found <n>`, `only operations and fragments can be compiled into artifacts`, `an empty <gql> block declares no document`, `a <gql src="…"> block must be empty`, `<gql src="…"> cannot be read`, `cannot read <script src="…">`, `src="…" resolves outside the project`. Validation (error): `@loading(count:) requires an integer literal.` Warning: ``a graphql`…` tag is not bound to an import from '$flamme' and was ignored.` (hint: `import { graphql } from '$flamme'`) and `@cache on a <kind> has no effect; the policy applies to queries only.` | A malformed extraction surface, a bad `@loading(count:)`, an unbound `graphql` tag (warning), or `@cache` on a mutation or subscription (warning). |
+| `FLM1011` | error or warning | Many messages. Extraction: `cannot parse the script block`, `graphql(…) must be called with exactly one static string`, ``graphql`…` must be a static string; interpolation is not supported``, `cannot parse the document`, `a document must contain exactly one operation or fragment, found <n>`, `only operations and fragments can be compiled into artifacts`, `cannot read <script src="…">`, `src="…" resolves outside the project`. Validation (error): `@loading(count:) requires an integer literal.` Warning: ``a graphql`…` tag is not bound to an import from '$flamme' and was ignored.` (hint: `import { graphql } from '$flamme'`) and `@cache on a <kind> has no effect; the policy applies to queries only.` | A malformed extraction surface, a bad `@loading(count:)`, an unbound `graphql` tag (warning), or `@cache` on a mutation or subscription (warning). |
 | `FLM1012` | error | `List "<name>" is also declared on type "<T>" at <path:line:col>.` Related entry: `first declared on "<T>" here`. | The same `@list(name:)` registered with a different element type. |
 | `FLM1013` | error | `@loading(count: <n>) requires a list field; "<field>" is <Parent>.<name>.` | `@loading(count:)` on a non-list field. |
 | `FLM1014` | error | `Conflicting mask directives on the spread of "<name>".` | Both `@mask_enable` and `@mask_disable` on one fragment spread. |
 | `FLM1015` | error | `Type "<T>" has more than one @key directive; declare the key fields once.` or `@key on type "<T>" names <fields>, which is not a scalar field of the type.` | A schema `@key` repeated on one type, or naming a non-scalar field. |
 | `FLM1016` | error | `Unknown list fragment "<name>"; no @list(name: "<list>") exists.` | A spread named `X_insert`/`X_remove`/`X_toggle` whose list is not registered. |
 | `FLM1017` | error | `<target> is imported by <file> but is not matched by include; add it to flamme.config.ts.` | A `.gql`/`.graphql` import whose target is excluded from discovery or produced no document. |
-| `FLM1018` | warning | `<path> declares <gql> "<name>" but never imports it from '$flamme'; the block compiles, but the component has no typed handle for it.` Hint: `import { <name> } from '$flamme'`. | A `<gql>` block whose document name is never imported. |
 | `FLM1019` | error | `Document name "<name>" (<path>) cannot be used as a TypeScript identifier; rename the <kind>.` Hint: `for example "<name>$doc"`. | A document name that is not a usable identifier or collides with a reserved type name. |
 | `FLM1020` | error | `Operation "<name>" and fragment "<name>" collide onto one artifact name; rename one of them (they are separate documents).` Related entry: `the fragment with the same name`. | An operation and a fragment share a name. |
 | `FLM1021` | error | `"<field>" is aliased to "<alias>", which is a key field of "<T>"; the cache would compute record ids from the alias. Select the real key field or rename the alias.` | An alias equal to a key-field name of the parent type but different from the field's real name. |
-| `FLM1022` | error | `GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql\`…\` template, or a <gql> block.` | A `GraphQL<…>` type reference with type arguments in a script block. A bare `GraphQL` reference is ignored. |
+| `FLM1022` | error | `GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql\`…\` tag, or the Page export of a +page.ts.` | A `GraphQL<…>` type reference with type arguments in a script block. A bare `GraphQL` reference is ignored. |
+| `FLM1027` | error | `<path> declares the query "<name>" (operation "<name>") in a component; move it to a colocated "+page.gql" document or a "+page.ts" Page export.` | A `query` operation declared inline in a component. A fragment, a mutation or a subscription may be declared inline; a query belongs to the route. |
+| `FLM1028` | error | `"<path>" has no "Page" export; …` (the rest names the three fixes: export the query as a `graphql()` tag, import it from a shared module, or delete the file) | A `+page.ts` or `+layout.ts` with no binding named `Page`. |
+| `FLM1029` | error | `"<path>" exports "Page" but it does not resolve to a document: <detail>.` | A `Page` export that resolves to neither a `graphql()` tag in the module nor an import that names exactly one document. |
+| `FLM1030` | error | `<path>: this directory declares both "+page.gql" and "+page.ts"; "+page.gql" is the page's loader. Delete one of them.` | A directory that declares both surfaces for one role. The document file is the loader. |
 | `FLM2001` | error (thrown `ConfigError`) | Config messages, for example `"<option>" must be one of <set>.`, `No schema source: set one of "schemaPath", "schema" or "url" in flamme.config.ts.`, `"runtimeDir" (<dir>) is inside "include"; move it outside the sources or fix the include globs.` Also `Cannot read directory "<dir>": <message>`. | An invalid config option, no schema source, `runtimeDir` inside `include`, or an unreadable directory during discovery. |
 | `FLM2002` | error (thrown `SchemaError`, or a diagnostic) | Schema messages, for example `Cannot read schema file "<path>": <message>`, `Cannot parse "<file>" as JSON: <message>`, `Introspection payload from "<file>" has no __schema field.`, `Cannot introspect "<url>": HTTP <status>.`, `No schema source configured.` Also `Invalid schema: <message>`. | The schema cannot be loaded, parsed or indexed, or `graphql.validate` throws on an invalid schema. |
 | `FLM2003` | error (thrown `EmitError`, or a diagnostic) | `cannot write <file>: <message>`, or the thrown message. | The generated tree cannot be written. |
 | `FLM2004` | error (thrown `ConfigError`) | `"<file>" exports a Promise; export the config object itself (an async config is not awaited, so every option would silently fall back to its default).`, `"<file>" has no default export.`, `Cannot load "<file>": <message>`, `No flamme.config.ts or graphql.config.ts found in "<root>".` | The config module is missing or malformed, or the Vite plugin cannot load a config. |
 
 The full trigger list for `FLM1011` lives in `packages/core/src/extract.ts` and
-`packages/core/src/validate.ts`.
+`packages/core/src/validate.ts`, and the `FLM1027`-`FLM1030` rules live in
+`packages/core/src/extract.ts` and `packages/core/src/page-module.ts`. The table above lists the
+codes the rest of this documentation names, not every code the compiler can raise.
 
 ## Runtime error classes (`FLM3xxx`, `FLM4xxx`)
 
@@ -110,13 +115,11 @@ is none, and `cause` is passed to `Error`.
 
 `VizeSeamError` is exported from `@flamme/vite` and carries `code = 'FLM2004'`, an optional `hint` and
 a `format()` method. It is thrown when a document surface cannot be served: an unanalyzable SFC, a
-`<gql>` block index that does not exist, a `src` target outside the project, a `<gql>` block with no
-compiled artifact, or a `graphql()` document still uncompiled in the module Vize's compiler produced.
-The last two are the fail-loudly seams: under `vize()` the transform receives
-`<abs>.vue.ts?vue&vize` rather than the SFC, and both a surviving tag and an unserved block would
-otherwise reach the browser as the runtime's `graphql() must be compiled away` throw and an empty
-`#app`. In a build, `buildEnd` additionally reports any `.vue` file with a `<gql>` block that neither
-the primary rewrite nor the secondary compiled-module rewrite served. See
+document file that cannot be read, or a `graphql()` document still uncompiled in the module Vize's
+compiler produced. The last two are the fail-loudly seams: under `vize()` the transform receives
+`<abs>.vue.ts?vue&vize` rather than the SFC, and a surviving tag would otherwise reach the browser as
+the runtime's `graphql() must be compiled away` throw and an empty `#app`. In a build, `buildEnd`
+additionally reports any document the rewrite compiled that never reached the bundle. See
 [getting-started.md](/getting-started).
 
 ## Compiler error classes

@@ -37,6 +37,7 @@ import type { GraphQLValue, ListSpec } from './contract.js';
 import type { ResolvedConfig } from './config.js';
 import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
 import type { RawDocument, GqlImport } from './extract.js';
+import { routingDocumentName } from './page-module.js';
 import { isUsableDocumentName } from './naming.js';
 import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
 import { cursorArgumentPlan, cursorTypeCompatible } from './paginate.js';
@@ -235,11 +236,18 @@ export function listElementType(
   return { type: node === undefined ? edgeName : getNamedType(node).name, connection: true };
 }
 
-/** Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1012. */
+/**
+ * Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1012.
+ *
+ * `exemptBasenames` lists the file names FLM1010 must not treat as ambiguous: the
+ * routing convention's own documents (`+page.gql`, `+layout.gql`) are never imported by
+ * path, so one per page directory is legal.
+ */
 export function indexProject(
   documents: readonly RawDocument[],
   schema: SchemaIndex,
   diagnostics: Diagnostic[],
+  exemptBasenames: readonly string[] = [],
 ): DocumentIndex {
   const operations: RawDocument[] = [];
   const fragments = new Map<string, FragmentDefinition>();
@@ -292,9 +300,8 @@ export function indexProject(
     if (definition === undefined || definition.kind !== Kind.OPERATION_DEFINITION) {
       continue;
     }
-    // The *document's* name, not the AST operation name: a `<gql name="X">` block
-    // around an anonymous or differently named operation names its artifact X
-    // (§4.3), and the duplicate rule must key on the artifact name.
+    // The *document's* name, which is the artifact name: the duplicate rule keys
+    // on it, never on the AST's spelling of the operation.
     const name = operation.name;
     if (name.length === 0) {
       continue;
@@ -350,8 +357,13 @@ export function indexProject(
   }
 
   // FLM1010: two standalone documents share a basename, so `./Info.gql` is ambiguous.
+  const conventional = new Set(exemptBasenames);
   const byBasename = new Map<string, RawDocument>();
-  for (const document of documents.filter((entry) => entry.surface === 'file')) {
+  for (const document of documents.filter(
+    (entry) =>
+      entry.surface === 'file' &&
+      !conventional.has(entry.relativePath.split('/').pop() ?? entry.relativePath),
+  )) {
     const basename = document.relativePath.split('/').pop() ?? document.relativePath;
     const existing = byBasename.get(basename);
     if (existing !== undefined) {
@@ -481,6 +493,7 @@ export interface ValidateOptions {
   readonly schema: SchemaIndex;
   readonly documents: readonly RawDocument[];
   readonly imports?: readonly GqlImport[];
+  /** Every name imported from `$flamme` anywhere in the project, for plugins that read it. */
   readonly importedNames?: readonly string[];
   /** A pre-built index; `generate` builds it once so IR sees the list registry. */
   readonly index?: DocumentIndex;
@@ -491,7 +504,10 @@ export function prepareProject(
   options: ValidateOptions,
 ): { readonly index: DocumentIndex; readonly diagnostics: readonly Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
-  const index = indexProject(options.documents, options.schema, diagnostics);
+  const index = indexProject(options.documents, options.schema, diagnostics, [
+    routingDocumentName(options.config, 'page'),
+    routingDocumentName(options.config, 'layout'),
+  ]);
   registerLists(options.documents, options.schema, index, diagnostics);
   return { index, diagnostics };
 }
@@ -524,7 +540,6 @@ export function validateProject(options: ValidateOptions): readonly Diagnostic[]
   }
 
   validateReachability(index, documents, diagnostics);
-  validateImports(options, index, diagnostics);
   return diagnostics;
 }
 
@@ -1271,35 +1286,6 @@ function validateReachability(
     );
   }
   void documents;
-}
-
-/** FLM1017 and FLM1018, both of which need project-wide import knowledge. */
-function validateImports(
-  options: ValidateOptions,
-  index: DocumentIndex,
-  diagnostics: Diagnostic[],
-): void {
-  const imported = new Set(options.importedNames ?? []);
-  for (const document of options.documents) {
-    if (document.surface !== 'gql-block' || document.name.length === 0) {
-      continue;
-    }
-    if (imported.has(document.name)) {
-      continue;
-    }
-    const where = locationAt(document.source, document.relativePath, document.offset);
-    diagnostics.push(
-      createDiagnostic({
-        code: 'FLM1018',
-        severity: 'warning',
-        message: `${document.relativePath} declares <gql> "${document.name}" but never imports it from '$flamme'; the block compiles, but the component has no typed handle for it.`,
-        location: where,
-        hint: `import { ${document.name} } from '$flamme'`,
-      }),
-    );
-  }
-  void index;
-  void options.imports;
 }
 
 /**

@@ -3,16 +3,14 @@
  *
  * Everything here is progressive enhancement over HTML the build already produced: the code
  * blocks carry their highlighted tokens, every copy button is in the markup, every group's first
- * variant is visible, and the theme is applied by VitePress's appearance switch. This module wires
- * the two things that come from markdown-rendered HTML rather than a component: the copy buttons
- * and the page's syntax control.
+ * variant is visible, and the theme is applied by VitePress's appearance switch. The syntax switch
+ * is a Vue component in the nav bar, so Vue binds its clicks; this module wires the one thing that
+ * comes from markdown-rendered HTML rather than a component: the copy buttons.
  *
- * Both are delegated from `document` and installed once per page load. A per-element binding
+ * The listener is delegated from `document` and installed once per page load. A per-element binding
  * would have to be redone on every client-side navigation and would leak the previous page's
  * listeners; the delegated form survives VitePress swapping the content in place.
  */
-
-import { onSwitchKeydown, selectStyle, tabFromEvent } from './switch';
 
 /** Copy text with the async clipboard API, falling back to `execCommand` on plain HTTP. */
 function copyText(text: string): Promise<void> {
@@ -63,21 +61,13 @@ export function enhanceSite(): void {
     if (!(target instanceof Element)) return;
 
     const copy = target.closest('.code-copy');
-    if (copy instanceof HTMLElement) {
-      onCopyClick(copy);
-      return;
-    }
-
-    const tab = tabFromEvent(event);
-    if (tab !== undefined) selectStyle(tab);
+    if (copy instanceof HTMLElement) onCopyClick(copy);
   });
-
-  document.addEventListener('keydown', onSwitchKeydown);
 }
 
 declare global {
   interface Window {
-    /** Set once so a hot reload does not stack a second pair of delegated listeners. */
+    /** Set once so a hot reload does not stack a second delegated listener. */
     __flammeSiteEnhanced?: boolean;
   }
 }

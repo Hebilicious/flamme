@@ -66,7 +66,7 @@ label is a CSS custom property applied through a class, so a figure follows the 
 code block does, and no client JavaScript is involved. An unknown figure name fails the build with
 the list of names that do exist.
 
-**The syntax switch.** Three adjacent fenced blocks, each tagged with the style it shows:
+**The syntax switch.** Adjacent fenced blocks, each tagged with the style it shows:
 
 ````markdown
 ```graphql {style=gql}
@@ -74,21 +74,23 @@ query Species { name }
 ```
 
 ```ts {style=ts}
-import Species from './Species.gql';
-```
-
-```ts {style=inline}
-const Species = graphql(`query Species { name }`);
+import { Species } from './documents/species.js';
 ```
 ````
 
-Adjacency is the whole syntax: a run of consecutive tagged fences becomes one group, and the control
-is inserted above it. There is no container to open or close. The run ends at the first token that
-is not a tagged fence (prose, a heading, an untagged fence), and a repeated style starts a new group.
-The known styles are `gql`, `ts` and `inline` (with `document`/`graphql`, `module`/`typescript` as
-aliases); an unknown `style=` fails the build. The control is a `role="tablist"`; the first variant
-is visible in the HTML and the others carry `hidden`, so the page reads without JavaScript, and the
-choice is remembered in `localStorage` under `flamme-doc-style`.
+Adjacency is the whole syntax: a run of consecutive tagged fences becomes one group. There is no
+container to open or close. The run ends at the first token that is not a tagged fence (prose, a
+heading, an untagged fence), and a repeated style starts a new group. A fence tagged with the style
+of the fence above it continues that panel, which is how one variant shows two files.
+
+The known styles are `gql` and `ts` (with `document`/`graphql` and `module`/`typescript` as
+aliases); an unknown `style=` fails the build. `gql` is a page query written as a document file and
+`ts` is the same query as a TypeScript module, which are the two page-query surfaces. A fragment is
+declared inline in its component and has no variants, so a fragment example carries no tag and is
+never hidden by the switch. The control is one `role="group"` in the nav bar with a pressed-state
+button per style; the first variant of every group is visible in the HTML and the others carry
+`hidden`, so the page reads without JavaScript, and the choice is remembered in `localStorage` under
+`flamme-doc-style` and applied through `html[data-flamme-style]` before the first paint.
 
 **The landing page** (`docs/index.md`) is the one page written as raw HTML. Prose everywhere else
 quotes tag-like tokens (`<Name>`, `<file>:<line>`) without them being parsed as HTML, which is why

@@ -178,10 +178,10 @@ export default defineConfig({
 ```vue:src/Species.vue
 <script setup lang="ts">
 import { useQuery } from '@flamme/vue';
-import { Info } from '$flamme';
+import Info from '../documents/Info.gql';
 
-// `Info` is a .gql file, a graphql() template or a <gql> block. The Vite
-// plugin compiles it and the import is typed against the result.
+// `Info` is a .gql file or a graphql() template in a module. The Vite plugin
+// compiles it and the import is typed against the result.
 const { data, errors, fetching } = useQuery(Info, { id: 1 });
 </script>
 

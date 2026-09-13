@@ -63,7 +63,8 @@ One route, `/:id?`, and the app does not write it. `src/pages/**` is the route t
 | File | Route | Its query |
 | --- | --- | --- |
 | `src/pages/+layout.vue` | wraps every page | `Favorites`, as a component read (the bar has no route of its own) |
-| `src/pages/[[id]].vue` | `/:id?` | `Info`, from the page's own `<gql>` block |
+| `src/pages/[[id]].vue` | `/:id?` | (the page component: it reads the query with `usePageQuery()`) |
+| `src/pages/[[id]]/+page.gql` | the page's query | `Info` |
 
 `src/main.ts` is the whole wiring. The client is named once, `createFlammeRouter` reads the generated
 table and binds every page's loader to it, and `DataLoaderPlugin` goes in before the router:
@@ -122,11 +123,14 @@ coerced is dropped so the document's default applies. The narrative, with the re
 
 ## The documents
 
-Three documents, deliberately written in three different surfaces, because an app can mix them.
+Three documents, deliberately written in the surfaces the convention gives each one, because the
+surface follows ownership. The page query is a route contract, so it is a file the router can find.
+The layout query is the same. The mutation is an operation no route owns, so it may be declared
+inline in the page component that sends it, which is what this app does.
 
-**`Info`, the page query, as a `<gql>` block** in `src/pages/[[id]].vue`:
+**`Info`, the page query, as `src/pages/[[id]]/+page.gql`:**
 
-```graphql:src/pages/[[id]].vue
+```graphql:src/pages/[[id]]/+page.gql
 query Info($id: Int! = 1) @loading {
   species(id: $id, delay: 500) {
     id
@@ -181,9 +185,12 @@ query Favorites @loading {
 `@list(name: "FavoriteSpecies")` registers an ordered list under that name. The first response seeds
 its membership; after that only list operations change it, which a later section uses.
 
-**`ToggleFavorite`, as a `graphql()` template** in the page component, because it is a one-off:
+**`ToggleFavorite`, as a `graphql()` template in the page component**, because it is a one-off and
+no route owns it. A query would be `FLM1027` here; a mutation is fine:
 
 ```ts:src/pages/[[id]].vue
+import { graphql } from '$flamme';
+
 const toggleFavoriteDocument = graphql(`
   mutation ToggleFavorite($id: Int!) {
     toggleFavorite(id: $id) {
@@ -453,6 +460,8 @@ app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
 - The list fragment means the favourite toggle updates a bar in a different component with no
   refetch and no shared state.
 - The pagination surface means the move browser has no cursor state of its own.
+- The app is being wired to `@flamme/local` for a durable cache and an offline queue; see
+  [Local-first apps](/local-first).
 
 ## Running it
 

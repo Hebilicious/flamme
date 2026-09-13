@@ -423,6 +423,10 @@ have the wrong shape, or whose `fetchedAt` is not a finite number. It throws `Sn
 
 There is no `snapshot`, `restore` or `deserialize` method.
 
+`@flamme/local` is the durable-cache story built on this pair: it stores `serialize()` plus a queue of
+local mutations and re-derives the optimistic layers on `hydrate()`. See
+[Local-first apps](/local-first).
+
 ## Related pages
 
 - [ssr.md](/ssr) for the per-request client and a worked serialize/hydrate example.

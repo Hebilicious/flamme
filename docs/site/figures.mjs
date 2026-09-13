@@ -316,7 +316,7 @@ function compilePipeline() {
 
   f.text(30, 26, 'SOURCE · WHAT YOU WRITE', { header: true, size: 10.5, tone: 'soft' });
   const source = f.box({ x: 30, y: 40, w: 186, h: 112, tone: 'plain' });
-  f.textInBox(source, ['Info.gql', 'graphql() / <gql>', 'Sprite.vue (fragment)', 'flamme.config.ts'], {
+  f.textInBox(source, ['+page.gql / +page.ts', 'Info.gql / info.ts', 'Sprite.vue (fragment)', 'flamme.config.ts'], {
     size: 11.5,
     lineHeight: 18,
     mono: true,

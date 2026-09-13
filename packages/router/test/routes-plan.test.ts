@@ -25,15 +25,28 @@ const CONFIG = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, '/app');
 /** The convention matrix, as absolute path -> source. */
 const FILES: Readonly<Record<string, string>> = {
   '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
+  // a page module: `Page` is a graphql() tag in the module itself
+  '/app/src/pages/index/+page.ts': `import { graphql } from '$flamme'
+
+export const Page = graphql\`query Home { species(id: 1) { id } }\`
+`,
   '/app/src/pages/+layout.vue': '<template><nav /><RouterView /></template>',
   '/app/src/pages/+layout.gql': 'query Favorites { favorites { id } }',
   '/app/src/pages/[id].vue': '<template><p /></template>',
+  // a page's document file lives in the directory named after the page
+  '/app/src/pages/[id]/+page.gql': 'query Species($id: Int! = 1) { species(id: $id) { id } }',
   '/app/src/pages/[[optional]].vue': '<template><p /></template>',
+  '/app/src/pages/[[optional]]/+page.gql':
+    'query Optional($optional: Int) { species(id: $optional) { id } }',
   '/app/src/pages/plain.vue': '<template><p /></p></template>',
   '/app/src/pages/teams/index.vue': '<template><p /></template>',
   '/app/src/pages/teams/[teamId].vue': '<template><p /></template>',
+  '/app/src/pages/teams/[teamId]/+page.gql':
+    'query Team($teamId: Int!, $after: String) { species(id: $teamId) { id } }',
   '/app/src/pages/teams/+layout.vue': '<template><RouterView /></template>',
   '/app/src/pages/teams/members/[memberId].vue': '<template><p /></template>',
+  '/app/src/pages/teams/members/+page.gql':
+    'query Member($memberId: ID!) { species(id: 1) { id } }',
   '/app/src/pages/404.vue': '<template><p>not found</p></template>',
   // outside the pages directory: never a route
   '/app/src/components/Card.vue': '<template><p><slot /></p></template>',
@@ -64,46 +77,46 @@ function document(
 }
 
 const DOCUMENTS: readonly RawDocument[] = [
-  document('src/pages/index.vue', 'Home', 'query Home { species(id: 1) { id } }', 'gql-block'),
+  document('src/pages/index/+page.ts', 'Home', 'query Home { species(id: 1) { id } }', 'tag'),
   document('src/pages/+layout.gql', 'Favorites', 'query Favorites { favorites { id } }', 'file'),
   document(
-    'src/pages/[id].vue',
+    'src/pages/[id]/+page.gql',
     'Species',
     'query Species($id: Int! = 1) { species(id: $id) { id } }',
-    'tag',
+    'file',
   ),
   document(
-    'src/pages/[[optional]].vue',
+    'src/pages/[[optional]]/+page.gql',
     'Optional',
     'query Optional($optional: Int) { species(id: $optional) { id } }',
-    'gql-block',
+    'file',
   ),
   document(
-    'src/pages/teams/[teamId].vue',
+    'src/pages/teams/[teamId]/+page.gql',
     'Team',
     'query Team($teamId: Int!, $after: String) { species(id: $teamId) { id } }',
-    'tag',
+    'file',
   ),
   document(
-    'src/pages/teams/members/[memberId].vue',
+    'src/pages/teams/members/+page.gql',
     'Member',
     'query Member($memberId: ID!) { species(id: 1) { id } }',
-    'script',
+    'file',
   ),
-  // a mutation declared by a page must never become the page's loader
+  // a mutation colocated in a component must never become the page's loader
   document(
     'src/pages/[id].vue',
     'Rename',
     'mutation Rename($id: Int!) { rename(id: $id) { id } }',
-    'tag',
+    'script',
     'mutation',
   ),
-  // nor may a fragment declared by a layout
+  // nor may a fragment colocated in a layout
   document(
     'src/pages/+layout.vue',
     'Bar',
     'fragment Bar on Species { id }',
-    'gql-block',
+    'script',
     'fragment',
   ),
   // a component outside the pages tree contributes no route
@@ -232,7 +245,7 @@ describe('the planned route table', () => {
           'src/pages/[id].vue',
           'Species',
           'query Species($id: Int! = 1) { species(id: $id) { id } }',
-          'gql-block',
+          'script',
         ),
       ],
     });
@@ -251,7 +264,7 @@ describe('the planned route table', () => {
           'src/pages/[[id]].vue',
           'Species',
           'query Species($id: Int!) { species(id: $id) { id } }',
-          'gql-block',
+          'script',
         ),
       ],
     });
@@ -262,14 +275,16 @@ describe('the planned route table', () => {
     expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3001');
   });
 
-  it('reads the query of each page from whichever surface it uses', () => {
+  it('reads the query of each page from its own surface', () => {
     const planned = plan();
 
+    // `index.vue` declares it programmatically, through the `Page` export of `index/+page.ts`
     expect(record(planned, 'index').loaders.map((loader) => loader.document)).toEqual(['Home']);
-    expect(record(planned, 'index').loaders[0]?.surface).toBe('gql-block');
+    expect(record(planned, 'index').loaders[0]?.surface).toBe('page-module');
+    // every other page has a colocated document file in the directory named after it
     expect(record(planned, '[id]').loaders.map((loader) => loader.document)).toEqual(['Species']);
-    expect(record(planned, '[id]').loaders[0]?.surface).toBe('tag');
-    expect(record(planned, 'teams.members.[memberId]').loaders[0]?.surface).toBe('script');
+    expect(record(planned, '[id]').loaders[0]?.surface).toBe('file');
+    expect(record(planned, 'teams.members.[memberId]').loaders[0]?.surface).toBe('file');
   });
 
   it('gives the layout of a directory the colocated +layout.gql, not the index page', () => {
@@ -365,7 +380,8 @@ describe('the planned route table', () => {
 
     expect(record(planned, '[id]').component).toBe('/app/src/pages/[id].vue');
     expect(record(planned, 'index').loaders[0]?.document).toBe('Home');
-    expect(record(planned, 'index').loaders[0]?.source).toBe('src/pages/index.vue');
+    // a loader's source is the file that declares it: the page module here
+    expect(record(planned, 'index').loaders[0]?.source).toBe('src/pages/index/+page.ts');
   });
 });
 
@@ -429,34 +445,19 @@ describe('the warnings the generator reports', () => {
     expect(planned.warnings.filter((entry) => entry.code === 'FLM3003')).toEqual([]);
   });
 
-  it('warns when a page declares two query documents, and names both', () => {
+  it('warns when a page somehow declares two query documents, and names both', () => {
     const planned = plan({
       documents: [
-        document('src/pages/index.vue', 'Block', 'query Block { species(id: 1) { id } }', 'gql-block'),
-        document('src/pages/index.vue', 'Tagged', 'query Tagged { species(id: 2) { id } }', 'tag'),
+        document('src/pages/plain.vue', 'First', 'query First { species(id: 1) { id } }', 'script'),
+        document('src/pages/plain.vue', 'Second', 'query Second { species(id: 2) { id } }', 'script'),
       ],
     });
 
     const warning = planned.warnings.find((entry) => entry.code === 'FLM3004');
-    expect(warning?.message).toContain('Block');
-    expect(warning?.message).toContain('Tagged');
-    // `auto` prefers the gql block
-    expect(record(planned, 'index').loaders.map((loader) => loader.document)).toEqual(['Block']);
-  });
-
-  it('picks the surface routing.document names when a page declares two', () => {
-    const planned = plan({
-      config: resolveConfig(
-        { schema: SCHEMA, include: ['src/**/*'], routing: { document: 'tag' } },
-        '/app',
-      ),
-      documents: [
-        document('src/pages/index.vue', 'Block', 'query Block { species(id: 1) { id } }', 'gql-block'),
-        document('src/pages/index.vue', 'Tagged', 'query Tagged { species(id: 2) { id } }', 'tag'),
-      ],
-    });
-
-    expect(record(planned, 'index').loaders.map((loader) => loader.document)).toEqual(['Tagged']);
+    expect(warning?.message).toContain('First');
+    expect(warning?.message).toContain('Second');
+    // the first candidate wins, so the choice is deterministic
+    expect(record(planned, 'plain').loaders.map((loader) => loader.document)).toEqual(['First']);
   });
 
   it('warns when a document has no compiled artifact', () => {

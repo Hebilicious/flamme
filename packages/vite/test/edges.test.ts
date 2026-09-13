@@ -8,16 +8,12 @@ import {
   CODEGEN_PLUGIN_NAME,
   MANIFEST_RESOLVED_ID,
   VizeSeamError,
-  blockVirtualId,
-  createArtifactIndex,
   createPluginState,
   formatCompileError,
   formatDiagnosticList,
   runCodegen,
   indexFromManifest,
   isOwnWrite,
-  registerBlocks,
-  runBuildEnd,
   runBuildStart,
   runConfig,
   runConfigResolved,
@@ -156,6 +152,27 @@ describe('config resolution edges', () => {
     }
   });
 
+  it('honours the configFile option instead of the conventional name', async () => {
+    const project = await createTempProject([
+      ...BASE_FILES,
+      {
+        path: 'custom.config.ts',
+        content: "export default { schema: './schema.graphql', runtimeDir: 'generated' }\n",
+      },
+      { path: 'src/main.ts', content: 'export {}\n' },
+    ]);
+    try {
+      const state = createPluginState({ configFile: 'custom.config.ts' });
+
+      await runConfig(state, { root: project.dir });
+
+      expect(state.configError).toBeUndefined();
+      expect(state.config?.runtimeDir).toBe(join(project.dir, 'generated'));
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('honours config.projectDir for the runtime directory', async () => {
     const project = await createTempProject([{ path: 'src/main.ts', content: 'export {}\n' }]);
     try {
@@ -250,10 +267,7 @@ describe('codegen failure edges', () => {
       if (state.config === undefined) {
         throw new Error('expected a resolved config');
       }
-      const failure = await runCodegen({
-        config: state.config,
-        analyze: (source, filename) => state.analyzer.analyze(source, filename),
-      }).catch((error: unknown) => error);
+      const failure = await runCodegen({ config: state.config }).catch((error: unknown) => error);
 
       if (!(failure instanceof CompileError)) {
         throw new Error('expected a CompileError');
@@ -268,7 +282,7 @@ describe('codegen failure edges', () => {
   });
 });
 
-describe('buildStart and buildEnd edges', () => {
+describe('buildStart edges', () => {
   it('does nothing in dev and writes nothing without a document change', async () => {
     const project = await createTempProject([...BASE_FILES]);
     try {
@@ -277,21 +291,6 @@ describe('buildStart and buildEnd edges', () => {
       await runBuildStart(state, context());
 
       await expect(project.exists('.flamme/artifacts/Info.ts')).resolves.toBe(false);
-    } finally {
-      await project.cleanup();
-    }
-  });
-
-  it('skips the seam guard when serving or when no file has a <gql> block', async () => {
-    const project = await createTempProject([...BASE_FILES]);
-    try {
-      const state = await stateFor(project.dir, { config: { schema: './schema.graphql' } }, 'serve');
-      expect(() => runBuildEnd(state, [join(project.dir, 'src/Info.gql')])).not.toThrow();
-
-      const build = await stateFor(project.dir);
-      await runBuildStart(build, context());
-      expect(() => runBuildEnd(build, [join(project.dir, 'src/main.ts')])).not.toThrow();
-      expect(() => runBuildEnd(build, ['\0flamme:manifest'])).not.toThrow();
     } finally {
       await project.cleanup();
     }
@@ -357,7 +356,7 @@ describe('transform edges', () => {
     }
   });
 
-  it('ignores the secondary path when the SFC is gone or has no block', async () => {
+  it('ignores the secondary path when the SFC is gone or has no document', async () => {
     const project = await createTempProject([
       ...BASE_FILES,
       { path: 'src/Plain.vue', content: '<script setup>const a = 1</script>\n' },
@@ -384,94 +383,6 @@ describe('transform edges', () => {
 });
 
 describe('virtual module edges', () => {
-  it('re-analyzes a file from disk when the registry lost it', async () => {
-    const project = await createTempProject([
-      ...BASE_FILES,
-      {
-        path: 'src/App.vue',
-        content: '<script setup>const a = 1</script>\n<gql>query Second { species(id: 1) { name } }</gql>\n',
-      },
-    ]);
-    try {
-      const state = await stateFor(project.dir);
-      await runBuildStart(state, context());
-      state.blocks.clear();
-
-      const loaded = await runLoad(
-        state,
-        context(),
-        blockVirtualId(join(project.dir, 'src/App.vue'), 0),
-      );
-
-      expect(loaded).toBe("export { default } from '$flamme/artifacts/Second'");
-    } finally {
-      await project.cleanup();
-    }
-  });
-
-  it('fails loudly for a file that cannot be analyzed', async () => {
-    const project = await createTempProject([...BASE_FILES]);
-    try {
-      const state = await stateFor(project.dir);
-
-      await expect(
-        runLoad(state, context(), blockVirtualId(join(project.dir, 'src/Missing.vue'), 0)),
-      ).rejects.toThrow(/cannot be served/);
-
-      state.analyzer = {
-        name: 'vue-compiler-sfc',
-        analyze: () => {
-          throw new Error('boom');
-        },
-      };
-      await expect(
-        runLoad(state, context(), blockVirtualId(join(project.dir, 'src/Missing.vue'), 0)),
-      ).rejects.toThrow(VizeSeamError);
-    } finally {
-      await project.cleanup();
-    }
-  });
-
-  it('returns an empty module for an unnamed block and fails loudly for an uncompiled one', async () => {
-    const project = await createTempProject([
-      ...BASE_FILES,
-      { path: 'src/Empty.vue', content: '<script setup>const a = 1</script>\n' },
-    ]);
-    try {
-      const state = await stateFor(project.dir);
-      const file = join(project.dir, 'src/Empty.vue');
-      registerBlocks(state, file, {
-        scripts: [],
-        customBlocks: [{ type: 'gql', content: '', offset: 0, index: 0, attrs: {}, name: undefined }],
-      });
-
-      expect(await runLoad(state, context(), blockVirtualId(file, 0))).toBe('export default null');
-
-      state.index = createArtifactIndex([]);
-      const named = join(project.dir, 'src/Named.vue');
-      registerBlocks(state, named, {
-        scripts: [],
-        customBlocks: [
-          {
-            type: 'gql',
-            content: 'query Ghost { species(id: 1) { id } }',
-            offset: 0,
-            index: 0,
-            attrs: {},
-            name: 'Ghost',
-          },
-        ],
-      });
-      // F3: a named block with no artifact must not be served as `null` (a green
-      // build shipping an uncompiled document); it is a seam error instead.
-      await expect(runLoad(state, context(), blockVirtualId(named, 0))).rejects.toThrow(
-        /has no compiled artifact/,
-      );
-    } finally {
-      await project.cleanup();
-    }
-  });
-
   it('serves a .gql id and an absent manifest gracefully', async () => {
     const project = await createTempProject([...BASE_FILES]);
     try {
@@ -600,9 +511,8 @@ describe('diagnostic reporting', () => {
         path: 'src/App.vue',
         content: [
           '<script setup lang="ts">',
-          'const a = 1',
+          'const local = graphql`fragment Info on Species { id }`',
           '</script>',
-          '<gql>query Info { species(id: 1) { id } }</gql>',
           '',
         ].join('\n'),
       },
@@ -613,8 +523,9 @@ describe('diagnostic reporting', () => {
 
       await runBuildStart(state, ctx);
 
-      // FLM1018: the block compiles, but no file imports the document name.
-      expect(ctx.warnings.join('\n')).toContain('FLM1018');
+      // FLM1011 (warning): the tag is not bound to an import from '$flamme' and
+      // was ignored, so the component compiles but the document is not compiled.
+      expect(ctx.warnings.join('\n')).toContain('FLM1011');
       expect(ctx.warnings.join('\n')).toContain('src/App.vue');
     } finally {
       await project.cleanup();

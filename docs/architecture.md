@@ -46,7 +46,7 @@ on the command line. It has four stages:
 
 | Stage | What it does |
 | --- | --- |
-| extract | Finds every document in the discovered files: `.gql`/`.graphql` files, `graphql()` tags in script blocks, and `<gql>` blocks in SFCs. A malformed surface is a diagnostic, not a silent drop. |
+| extract | Finds every document in the discovered files: `.gql`/`.graphql` files, the page and layout documents (`+page.gql`, `+page.ts`, `+layout.gql`, `+layout.ts`), and `graphql()` tags in script blocks, which is how a component declares its fragment. A malformed surface is a diagnostic, not a silent drop. |
 | validate | Runs `graphql.validate` against the schema and adds the compiler's own rules: a fragment no operation can reach is `FLM1002`, an unknown fragment is `FLM1001`, a reserved directive is `FLM1008`, and so on. |
 | IR | Builds the selection tree plus the metadata the directives carry: lists, pagination cursors, loading states, `@defer`/`@stream` targets, fragment spreads and their masking state. |
 | emit | Writes the generated tree: one artifact module per document, the barrel, the runtime re-exports, the route table when `src/pages/` exists, the schema copy, the manifests and the `tsconfig.json` that makes `$flamme` resolve. |
@@ -57,8 +57,8 @@ Two consequences explain most of the rest of the documentation:
   imports it, which is also why an artifact can be a dedupe key, an HMR key and a persisted-query id
   at the same time: all three are the artifact's hash.
 - **The build fails before the app does.** A field that is not in the schema, a fragment nothing
-  spreads, a document with two operations in one `<gql>` block: each is a diagnostic with a file,
-  a line and a code. `flamme check` runs the same pipeline without writing and exits non-zero.
+  spreads, an operation declared inline in a component: each is a diagnostic with a file, a line and
+  a code. `flamme check` runs the same pipeline without writing and exits non-zero.
 
 ## The runtime leg: artifact to component
 
@@ -147,6 +147,7 @@ layout record, which runs during the same navigation. [Core concepts](/concepts)
 | You need an editor language service | Not shipped, and not on the roadmap. `vue-tsc` and `vize check` are the type authorities. |
 | You want a package from a registry today | Not possible on this branch. Every package is `"private": true` at `0.0.0`; use `link:`/`file:` dependencies in your own app. |
 | You are not using Vue | The runtime is framework-agnostic, but every composable documented here is Vue. There is no React or Svelte binding. |
+| You want to use Flamme from an Effect program | `@flamme/effect` provides the same client through a `Layer`, with queries, mutations and subscriptions as `Effect`s and `Stream`s. See [Effect](/effect). |
 | You need server-side persisted-query registration | The manifest and the client half are shipped. The server half (register the ids, refuse unknown documents) is a contract you implement; see [Persisted queries](/persisted-queries). |
 | You cannot run a build step | Out of scope. A document is compiled before it runs. |
 

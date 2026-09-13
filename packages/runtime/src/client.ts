@@ -268,7 +268,13 @@ export class Client {
     }
   }
 
-  /** One-shot mutation: the optimistic layer is opened and resolved by the mutation plugin. */
+  /**
+   * One-shot mutation: the optimistic layer is opened and resolved by the mutation plugin.
+   *
+   * `options.signal` (additive) is bridged into the request's `AbortController` exactly as
+   * `Client.query` does, so an interrupt reaches the transport and the layer is rolled back by the
+   * mutation plugin, which already treats an aborted request as a failure.
+   */
   async mutate<TData>(
     artifact: Artifact<'mutation', TData>,
     options: MutationOptions,
@@ -277,10 +283,10 @@ export class Client {
     const lifecycle = lifecycleFor(this, artifact, options.variables);
     try {
       const optimistic = options.optimistic;
-      return await lifecycle.fetch(
-        options.variables,
-        optimistic === undefined ? {} : { sendOptions: { optimistic } },
-      );
+      return await lifecycle.fetch(options.variables, {
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(optimistic === undefined ? {} : { sendOptions: { optimistic } }),
+      });
     } finally {
       lifecycle.dispose();
     }

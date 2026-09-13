@@ -113,6 +113,10 @@ export const FIXTURE_SCHEMA = `type Query {
   favorites: [Species!]!
 }
 
+type Mutation {
+  favorite(id: ID!): Species
+}
+
 type Species {
   id: ID!
   name: String!

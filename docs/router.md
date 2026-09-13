@@ -129,10 +129,10 @@ reports the same GraphQL errors), and `loaderError` exposes the `QueryLoaderErro
 A hand-written route table, the way an app with routes outside `src/pages/` would build one. The
 file names here are illustrative: nothing about this layer depends on the pages convention.
 
-### The query, three ways
+### The query, from a document file or a module
 
-A loader takes the compiled artifact, not the document text, so the document can be written any of
-the three ways. The compiler exports the artifact from `$flamme` under the document's own name
+A loader takes the compiled artifact, not the document text, so the document can be written in
+either surface. The compiler exports the artifact from `$flamme` under the document's own name
 whichever surface declared it, which is why the loader below imports `Info` without knowing where
 `Info` was written.
 
@@ -164,24 +164,10 @@ export const Info = graphql(`
 `);
 ```
 
-```vue:src/pages/SpeciesPage.vue {style=inline}
-<script setup lang="ts">
-import { graphql } from '$flamme';
-
-// Declared where it is used; `$flamme` still exports the artifact as `Info`.
-const Info = graphql(`
-  query Info($id: Int!) {
-    species(id: $id) {
-      id
-      name
-      sprites {
-        front
-      }
-    }
-  }
-`);
-</script>
-```
+A query is never declared inline in a component: an inline query is `FLM1027`. A page's query has a
+home the router can find, `+page.gql` or `+page.ts`, and a query that is not a page's own belongs in
+a `.gql` file or a module exactly like the two above. Fragments are declared inline in the component
+that reads them, and a mutation or a subscription may be too.
 
 ```ts:src/loaders.ts
 import { createRouteLoaders, routeLoadersKey, useRouteLoaders } from '@flamme/router';

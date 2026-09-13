@@ -204,23 +204,15 @@ describe('validation diagnostics', () => {
     );
   });
 
-  it('FLM1011: a non-static tag, two definitions and an unresolvable <gql src>', async () => {
+  it('FLM1011: a non-static tag, a two-definition document and an unreadable <script src>', async () => {
     const diagnostics = await diagnose({
       'src/interp.ts': "import { graphql } from '$flamme'\nconst id = 1\nexport const q = graphql`query Q { species(id: ${id}) { id } }`\n",
       'src/two.gql': 'query A { species { id } }\nquery B { species { id } }',
-      'src/Block.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$flamme'
-</script>
-
-<gql src="./nope.gql" />
+      'src/Block.vue': `<script lang="ts" src="./nope.ts"></script>
 
 <template><div /></template>
 `,
-      'src/Escape.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$flamme'
-</script>
-
-<gql src="../../outside.gql" />
+      'src/Escape.vue': `<script lang="ts" src="../../outside.ts"></script>
 
 <template><div /></template>
 `,
@@ -232,27 +224,17 @@ import { FavoritePreview } from '$flamme'
     expect(messages.some((message) => message.includes('exactly one operation or fragment'))).toBe(
       true,
     );
-    expect(messages.some((message) => message.includes('cannot be read'))).toBe(true);
+    expect(messages.some((message) => message.includes('cannot read <script src'))).toBe(true);
     expect(messages.some((message) => message.includes('resolves outside the project'))).toBe(true);
   });
 
-  it('FLM1011: a <gql> block with two definitions', async () => {
+  it('FLM1011: two definitions in one graphql() tag', async () => {
     const diagnostics = await diagnose({
-      'src/Block.vue': `<script setup lang="ts">
-import { FavoritePreview } from '$flamme'
-</script>
-
-<gql>
-fragment FavoritePreview on Species { id }
-fragment Other on Species { id }
-</gql>
-
-<template><div /></template>
-`,
+      'src/two.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment A on Species { id }\nfragment B on Species { id }`\n",
     });
     const diagnostic = only(diagnostics, 'FLM1011');
-    expect(diagnostic.message).toContain('a <gql> block must contain exactly one operation or fragment');
-    expect(diagnostic.location.file).toBe('src/Block.vue');
+    expect(diagnostic.message).toContain('a document must contain exactly one operation or fragment');
+    expect(diagnostic.location.file).toBe('src/two.ts');
   });
 
   it('FLM1012: one @list name on two element types', async () => {
@@ -340,24 +322,6 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
     );
   });
 
-  it('FLM1018: a <gql> block whose name is never imported', async () => {
-    const diagnostics = await diagnose({
-      'src/Block.vue': `<script setup lang="ts">
-</script>
-
-<gql>
-fragment FavoritePreview on Species { id }
-</gql>
-
-<template><div /></template>
-`,
-    });
-    const diagnostic = only(diagnostics, 'FLM1018');
-    expect(diagnostic.severity).toBe('warning');
-    expect(diagnostic.message).toBe(
-      "src/Block.vue declares <gql> \"FavoritePreview\" but never imports it from '$flamme'; the block compiles, but the component has no typed handle for it.",
-    );
-  });
 
   it('FLM1023: not reported for a keyed type or a keyed interface, and reported for an embedded interface', async () => {
     const keyed = await diagnose({

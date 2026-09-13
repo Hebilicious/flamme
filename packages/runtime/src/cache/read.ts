@@ -324,7 +324,15 @@ function readListField(state: ReadState, spec: FieldSpec, previous: unknown): Fi
     return MISSING;
   }
   state.refs.push([listRecordId(list.name), LIST_IDS_FIELD]);
-  const ids = state.context.lists.ids(list.name);
+  // A list the cache knows nothing about is *missing*, not empty: `ids()` answers `[]` for an
+  // unregistered list too, and reporting that as a present value made a cold `@list` document a
+  // complete cache hit (`hasData: true`, `partial: false`), so it rendered empty forever and never
+  // fetched under `CacheOrNetwork`. The field keeps its ref either way, so the response that writes
+  // the membership dirties this key (§6.7, §6.12).
+  const ids = state.context.lists.knownIds(list.name);
+  if (ids === null) {
+    return MISSING;
+  }
   const elements: unknown[] = [];
   let cascaded = false;
   for (let index = 0; index < ids.length; index += 1) {
