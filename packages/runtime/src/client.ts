@@ -272,8 +272,10 @@ export class Client {
    * One-shot mutation: the optimistic layer is opened and resolved by the mutation plugin.
    *
    * `options.signal` (additive) is bridged into the request's `AbortController` exactly as
-   * `Client.query` does, so an interrupt reaches the transport and the layer is rolled back by the
-   * mutation plugin, which already treats an aborted request as a failure.
+   * `Client.query` does, so an interrupt reaches the transport; the mutation plugin already treats
+   * an aborted request as a failure and rolls the optimistic layer back. The pipeline records an
+   * abort instead of failing, so the post-check below turns it into the rejection a caller that
+   * passed a signal expects — without it an interrupted mutation would resolve as if it succeeded.
    */
   async mutate<TData>(
     artifact: Artifact<'mutation', TData>,
@@ -283,10 +285,14 @@ export class Client {
     const lifecycle = lifecycleFor(this, artifact, options.variables);
     try {
       const optimistic = options.optimistic;
-      return await lifecycle.fetch(options.variables, {
+      const result = await lifecycle.fetch(options.variables, {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(optimistic === undefined ? {} : { sendOptions: { optimistic } }),
       });
+      if (options.signal?.aborted === true) {
+        throw abortReasonOf(options.signal);
+      }
+      return result;
     } finally {
       lifecycle.dispose();
     }
@@ -522,6 +528,12 @@ export interface MutationOptions {
   readonly variables: Variables;
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>;
+  /**
+   * Bridged into the request's `AbortController`, like `QueryOptions.signal`: an aborted mutation
+   * rejects with the abort reason, the transport sees the abort and the optimistic layer is rolled
+   * back (additive; existing callers are unaffected).
+   */
+  readonly signal?: AbortSignal;
 }
 
 /* ------------------------------------------------------------------- the client's own state */

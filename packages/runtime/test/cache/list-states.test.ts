@@ -100,4 +100,28 @@ describe('the three states of a @list membership (§6.7)', () => {
     expect(read.hasData).toBe(true);
     expect(read.data).toEqual({ favorites: [] });
   });
+
+  it('reads a membership array whose registration was dropped as present', () => {
+    const cache = rooted();
+    cache.write({
+      selection: favoritesSelection,
+      parent: ROOT,
+      data: { favorites: [speciesPayload({ id: 1 })] },
+      variables: {},
+    });
+    // `lists.clear()` drops the registrations only; the membership array is a storage record, so
+    // the list is still *known* and must not turn into a missing field
+    cache.lists.clear();
+    expect(cache.lists.has('FavoriteSpecies')).toBe(false);
+
+    const read = cache.read({
+      selection: favoritesSelection,
+      parent: ROOT,
+      variables: {},
+    });
+
+    expect(read.partial).toBe(false);
+    expect(read.hasData).toBe(true);
+    expect(read.data).toEqual({ favorites: [{ id: 1, name: 'Bulbasaur' }] });
+  });
 });

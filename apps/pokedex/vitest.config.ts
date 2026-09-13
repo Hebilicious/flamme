@@ -46,6 +46,9 @@ export default defineConfig({
       '@flamme/vue': fromHere('../../packages/vue/src/index.ts'),
       '@flamme/vite': fromHere('../../packages/vite/src/index.ts'),
       '@flamme/cli': fromHere('../../packages/cli/src/index.ts'),
+      // the same prefix rule for `@flamme/local`: `/vue` must precede the bare entry
+      '@flamme/local/vue': fromHere('../../packages/local/src/vue.ts'),
+      '@flamme/local': fromHere('../../packages/local/src/index.ts'),
       // The generated tree is a directory alias; `flamme()` injects the same
       // pair, and repeating it keeps a bare `vitest` run working without the
       // plugin's `config` hook.

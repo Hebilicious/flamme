@@ -74,9 +74,9 @@ export function queryWith<TData>(
 }
 
 /**
- * One mutation through `client.mutate`. The runtime's mutation entry point takes no signal, so an
- * interrupted mutation stops the fiber and lets the request land in the cache; see the package
- * README for that limitation.
+ * One mutation through `client.mutate`. The runtime's `MutationOptions.signal` is bridged from the
+ * `Effect.tryPromise` signal, so interrupting the fiber aborts the request exactly as it does for a
+ * query, and the optimistic layer rolls back.
  */
 export function mutateWith<TData>(
   client: Client,
@@ -85,9 +85,10 @@ export function mutateWith<TData>(
 ): Effect.Effect<QueryResult<TData>, FlammeError> {
   const variables = options.variables;
   return Effect.tryPromise({
-    try: () =>
+    try: (signal) =>
       client.mutate(artifact, {
         variables,
+        signal,
         ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
       }),
     catch: (cause) => toFlammeError(cause, { operation: artifact.name, variables }),

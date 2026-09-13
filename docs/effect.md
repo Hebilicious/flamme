@@ -192,9 +192,10 @@ const bounded = query(Species, { variables: { id: '1' } }).pipe(Effect.retry(Sch
 
 Interrupting a fiber aborts the request in flight through the `AbortSignal` Effect hands the
 `Effect.tryPromise` thunk, and a stream's scope closes its subscription. A mutation is the one gap:
-`Client.mutate` takes no signal, so interrupting a mutation stops the fiber while the HTTP request
-completes and its payload still lands in the cache. That needs an optional `signal` on the runtime's
-mutation options, which does not exist yet.
+the mutation effect does not pass a signal, so interrupting it stops the fiber while the HTTP request
+completes and its payload still lands in the cache. The runtime's `MutationOptions` carries an
+optional `signal`, so the fix is to thread the thunk's signal into `client.mutate`; it has not landed
+in this package.
 
 ## Schema
 

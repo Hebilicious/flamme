@@ -1,0 +1,308 @@
+/**
+ * Local-first acceptance tests: the app's **real** client, its **real** generated route table and a
+ * memory adapter, exercised the way a browser uses them.
+ *
+ * Each test builds the whole app through {@link mountApp} (the same wiring `src/main.ts` performs),
+ * persists through an injected `memoryAdapter()` and drives the transport through a switch that can
+ * make the network dead. `mountApp({ adapter, hydrate: true })` is a **reload**: a second app on the
+ * same adapter, hydrated before its first render.
+ *
+ * What is proven, in order:
+ *
+ * 1. a warm snapshot paints the species page with **zero** requests;
+ * 2. an offline favourite is visible immediately, queued durably and still there after a reload;
+ * 3. reconnecting replays **exactly one** mutation and drains the queue;
+ * 4. the sync banner reports offline, the pending count, and nothing when there is nothing to say;
+ * 5. with the network available the online path is unchanged: one request, one drained queue.
+ */
+import { flushPromises } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+
+import { memoryAdapter, type LocalAdapter } from '@flamme/local';
+import { HttpError, type TransportFn } from '@flamme/runtime';
+
+import { LOCAL_SNAPSHOT_KEY } from '../src/client.js';
+import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
+import {
+  FIXTURE_SPECIES,
+  createMockTransport,
+  type MockTransport,
+  type RecordedCall,
+} from './helpers/mock-transport.js';
+
+/** A transport with a switch: while `online` is false, every request fails like a dead network. */
+interface GatedNetwork {
+  readonly transport: TransportFn;
+  readonly mock: MockTransport;
+  /** The requests that actually reached the server, in order. */
+  readonly delivered: readonly RecordedCall[];
+  online: boolean;
+}
+
+/**
+ * Builds the switchable network.
+ *
+ * The offline failure is a 503, which `@flamme/local` classifies as retryable (a 4xx would park the
+ * entry instead), so the app has to survive a dead socket rather than a rejected request. Nothing is
+ * recorded as delivered while the gate is shut: "zero network requests" counts what the server saw,
+ * not what the store attempted.
+ */
+function gatedNetwork(): GatedNetwork {
+  const mock = createMockTransport({ species: FIXTURE_SPECIES });
+  const delivered: RecordedCall[] = [];
+  const network: GatedNetwork = {
+    online: true,
+    mock,
+    delivered,
+    transport: async (request, signal) => {
+      if (!network.online) {
+        throw new HttpError('the network is down', 503, 'offline');
+      }
+      delivered.push({ operationName: request.operationName, variables: request.variables });
+      return mock.transport(request, signal);
+    },
+  };
+  return network;
+}
+
+/** Flips the gate and dispatches the browser event the store listens for. */
+function setOnline(network: GatedNetwork, online: boolean): void {
+  network.online = online;
+  globalThis.window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+}
+
+/** The operations the server was asked for. */
+function operations(network: GatedNetwork): string[] {
+  return network.delivered.map((call) => call.operationName).toSorted();
+}
+
+/** Clicks the star of the page under test, as the browser would. */
+async function clickStar(app: MountedApp): Promise<void> {
+  await app.wrapper.find('#favorite').trigger('click');
+}
+
+/** The star is filled only when the cache holds `favorite: true` for the species on screen. */
+function starred(app: MountedApp): boolean {
+  return app.wrapper.find('#favorite svg').attributes('fill') === 'goldenrod';
+}
+
+/** The sync banner's rendered state, or `undefined` when the app has nothing to report. */
+interface BannerState {
+  readonly text: string;
+  readonly online: string;
+  readonly pending: string;
+}
+
+/** Reads the page's one local-first control. */
+function banner(app: MountedApp): BannerState | undefined {
+  const node = app.wrapper.find('[data-testid="sync-status"]');
+  if (!node.exists()) {
+    return undefined;
+  }
+  return {
+    text: node.text(),
+    online: node.attributes('data-online') ?? '',
+    pending: node.attributes('data-pending') ?? '',
+  };
+}
+
+/** One app on `/1`, built on `adapter` with the gate as its connectivity source. */
+async function open(
+  network: GatedNetwork,
+  adapter: LocalAdapter,
+  hydrate = false,
+): Promise<MountedApp> {
+  return mountApp({
+    transport: network.transport,
+    adapter,
+    online: () => network.online,
+    hydrate,
+    path: '/1',
+  });
+}
+
+/** The species page has painted its data (a reload answers `Info` from the device). */
+async function waitForSpecies(app: MountedApp): Promise<void> {
+  await waitFor(
+    () => app.wrapper.find('[data-testid="dex-number"]').text() === '1',
+    app.client,
+    'the species page',
+  );
+}
+
+/** The store's pending count, with no page ref in the way. */
+function pending(app: MountedApp): number {
+  return app.local.status.pending;
+}
+
+describe('a warm cache paints with no request', () => {
+  it('serves the species page from the snapshot the first load persisted', async () => {
+    const adapter = memoryAdapter();
+    const cold = gatedNetwork();
+    const first = await open(cold, adapter);
+    await waitForSpecies(first);
+    // the cold load is what fills the snapshot: the route's `Info` and the bar's `Favorites`
+    expect(operations(cold)).toEqual(['Favorites', 'Info']);
+    await first.local.persist();
+    first.dispose();
+
+    // a second page load on the same adapter, with a network that never answers: everything the app
+    // renders has to come from the device
+    const warm = gatedNetwork();
+    setOnline(warm, false);
+    const second = await open(warm, adapter, true);
+    await waitForSpecies(second);
+
+    expect(operations(warm)).toEqual([]);
+    expect(second.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+    expect(second.wrapper.find('#species-sprite img').exists()).toBe(true);
+    expect(banner(second)).toMatchObject({ online: 'false', pending: '0' });
+    second.dispose();
+  });
+});
+
+describe('an offline favourite is local-first', () => {
+  it('is visible immediately, queued durably, and still there after a reload', async () => {
+    const adapter = memoryAdapter();
+    const network = gatedNetwork();
+    const app = await open(network, adapter);
+    await waitForSpecies(app);
+    expect(starred(app)).toBe(false);
+
+    setOnline(network, false);
+    await clickStar(app);
+    await flushPromises();
+
+    // visible with no server involved: the star can only have come from the local layer
+    expect(starred(app)).toBe(true);
+    expect(operations(network)).toEqual(['Favorites', 'Info']);
+
+    // queued, reported, and durable
+    await waitFor(() => pending(app) === 1, app.client, 'the queued write');
+    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['ToggleFavorite']);
+    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('ToggleFavorite');
+    expect(banner(app)).toMatchObject({ online: 'false', pending: '1' });
+    app.dispose();
+
+    // the reload: same adapter, still offline, a brand new client and router
+    const reloaded = gatedNetwork();
+    setOnline(reloaded, false);
+    const second = await open(reloaded, adapter, true);
+    await waitForSpecies(second);
+
+    expect(starred(second)).toBe(true);
+    expect(pending(second)).toBe(1);
+    expect(second.local.queue).toHaveLength(1);
+    expect(operations(reloaded)).toEqual([]);
+    second.dispose();
+  });
+
+  it('replays exactly one mutation when the connection comes back, and drains the queue', async () => {
+    const adapter = memoryAdapter();
+    const network = gatedNetwork();
+    const app = await open(network, adapter);
+    await waitForSpecies(app);
+    setOnline(network, false);
+    await clickStar(app);
+    await waitFor(() => pending(app) === 1, app.client, 'the queued write');
+    app.dispose();
+
+    const reloaded = gatedNetwork();
+    setOnline(reloaded, false);
+    const second = await open(reloaded, adapter, true);
+    await waitForSpecies(second);
+    expect(operations(reloaded)).toEqual([]);
+
+    // the browser's own `online` event is what reconnects the app
+    setOnline(reloaded, true);
+    await waitFor(() => pending(second) === 0, second.client, 'the drained queue');
+    await flushPromises();
+
+    expect(operations(reloaded)).toEqual(['ToggleFavorite']);
+    expect(reloaded.delivered[0]?.variables).toEqual({ id: 1 });
+    expect(reloaded.mock.count('ToggleFavorite')).toBe(1);
+    expect(second.local.queue).toEqual([]);
+    expect(second.local.status.error).toBeNull();
+    expect(second.local.status.lastSyncedAt).not.toBeNull();
+    expect(starred(second)).toBe(true);
+    expect(banner(second)).toBeUndefined();
+    second.dispose();
+  });
+});
+
+describe('the sync banner', () => {
+  it('is absent while online with an empty queue', async () => {
+    const app = await open(gatedNetwork(), memoryAdapter());
+    await waitForSpecies(app);
+    expect(banner(app)).toBeUndefined();
+    app.dispose();
+  });
+
+  it('says offline while the network is gone, and disappears once the write is confirmed', async () => {
+    const network = gatedNetwork();
+    const app = await open(network, memoryAdapter());
+    await waitForSpecies(app);
+
+    setOnline(network, false);
+    await waitFor(() => banner(app)?.online === 'false', app.client, 'the offline banner');
+    const offline = banner(app);
+    expect(offline).toMatchObject({ online: 'false', pending: '0' });
+    expect(offline?.text).toContain('Offline');
+
+    await clickStar(app);
+    await waitFor(() => pending(app) === 1, app.client, 'the queued write');
+    expect(banner(app)).toMatchObject({ online: 'false', pending: '1' });
+
+    setOnline(network, true);
+    await waitFor(() => pending(app) === 0, app.client, 'the confirmed write');
+    expect(banner(app)).toBeUndefined();
+    expect(starred(app)).toBe(true);
+    app.dispose();
+  });
+
+  it('counts the pending writes while online when the server parks one', async () => {
+    // A GraphQL error parks the entry: it stays queued (and counted) until the app resolves it, and
+    // the app surfaces the reason in its own error row.
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const parked: TransportFn = async (request, signal) =>
+      request.operationName === 'ToggleFavorite'
+        ? { data: null, errors: [{ message: 'the star is on strike' }] }
+        : mock.transport(request, signal);
+    const app = await mountApp({ transport: parked, adapter: memoryAdapter(), path: '/1' });
+    await waitForSpecies(app);
+
+    await clickStar(app);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="mutation-error"]').exists(),
+      app.client,
+      'the parked error row',
+    );
+
+    expect(app.wrapper.find('[data-testid="mutation-error"]').text()).toContain('on strike');
+    expect(pending(app)).toBe(1);
+    expect(banner(app)).toMatchObject({ online: 'true', pending: '1' });
+    expect(banner(app)?.text).toContain('1 change waiting to sync');
+    app.dispose();
+  });
+});
+
+describe('with the network available', () => {
+  it('sends exactly one mutation for an online toggle and drains the queue', async () => {
+    const network = gatedNetwork();
+    const app = await open(network, memoryAdapter());
+    await waitForSpecies(app);
+
+    await clickStar(app);
+    await waitFor(() => pending(app) === 0, app.client, 'the confirmed write');
+    await flushPromises();
+
+    expect(network.mock.count('ToggleFavorite')).toBe(1);
+    expect(operations(network)).toEqual(['Favorites', 'Info', 'ToggleFavorite']);
+    expect(starred(app)).toBe(true);
+    // no refetch: neither the page nor the bar asked again
+    expect(network.mock.count('Info')).toBe(1);
+    expect(network.mock.count('Favorites')).toBe(1);
+    expect(banner(app)).toBeUndefined();
+    app.dispose();
+  });
+});

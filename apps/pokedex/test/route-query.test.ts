@@ -20,6 +20,8 @@ import { describe, expect, it } from 'vitest';
 
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme/router';
 import { defineFlammeRoutes } from '@flamme/router/auto';
+import { memoryAdapter } from '@flamme/local';
+import { localFirstPlugin } from '@flamme/local/vue';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import FavoritePreview from '../src/components/FavoritePreview.vue';
@@ -49,15 +51,23 @@ const PageOnly = defineComponent({
 });
 
 /**
- * The generated records with every page's component swapped for the one under test.
+ * The generated records with every page's component swapped for the one under test, and **no
+ * layout**.
  *
  * `$flamme/routes` exports `records`, the flat generated table (`defineFlammeRoutes` is what nests
- * it), so the loader factories stay the generator's and only the component changes.
+ * it), so the loader factories stay the generator's and only the component changes. The layout
+ * record is dropped and the pages are re-rooted, which is what makes a navigation's traffic exactly
+ * the page's: the layout's own `Favorites` read would otherwise be part of every count below. The
+ * whole app, layout included, is mounted by `mountWholeApp`/`mountApp` (and by every other file).
  */
 function pageRoutes(component: Component): readonly FlammeRoute[] {
-  return records.map((route) =>
-    route.meta.flamme === 'page' ? Object.assign({}, route, { component }) : route,
-  );
+  return records
+    .filter((route) => route.meta.flamme !== 'layout')
+    .map((route) =>
+      route.meta.flamme === 'page'
+        ? Object.assign({}, route, { component, parent: undefined })
+        : route,
+    );
 }
 
 /** A route + app whose routed component is `component`, on the **generated** route table. */
@@ -72,7 +82,7 @@ function mountRouteWith(
   readonly fragmentPlugins: MountPlugins;
   dispose(): void;
 } {
-  const flamme = createAppClient({ fetch: options.transport });
+  const flamme = createAppClient({ fetch: options.transport, adapter: memoryAdapter() });
   // the generated records, their paths, params and loaders; the page alone, so the layout's own
   // `Favorites` query is not part of a navigation's count
   const router = createRouter({
@@ -81,6 +91,7 @@ function mountRouteWith(
   });
   const plugins: MountPlugins = [
     flamme.plugin,
+    localFirstPlugin(flamme.local),
     [DataLoaderPlugin, { router, errors: [QueryLoaderError] }],
     router,
   ];
