@@ -280,6 +280,48 @@ describe('two pages with a colocated document file', () => {
     const diagnostics = validateProject({ config, schema, documents: result.documents });
     expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
   });
+
+  it('does not report FLM1010 for two pages declaring the same document handle', async () => {
+    // `+page.<handle>.gql` is scoped to its own directory (the router reads it by handle), so two
+    // routes may each declare `types` — the exemption is the documentFile's *pattern*, not one name
+    const { result, root } = await extract({
+      'src/pages/a/+page.gql': 'query A { post(id: "1") { id } }',
+      'src/pages/a/+page.types.gql': 'query ATypes { post(id: "1") { id } }',
+      'src/pages/b/+page.gql': 'query B { post(id: "2") { id } }',
+      'src/pages/b/+page.types.gql': 'query BTypes { post(id: "2") { id } }',
+    });
+    const config = resolveConfig(
+      { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'] },
+      root,
+    );
+    const schema = await loadSchema(config, {
+      scalars: config.scalars,
+      types: config.types,
+      defaultKeys: config.defaultKeys,
+    });
+    const diagnostics = validateProject({ config, schema, documents: result.documents });
+    expect(diagnostics.map((entry) => entry.code)).toEqual([]);
+  });
+
+  it('does not exempt a name the documentFile pattern does not match', async () => {
+    // a file that only looks like a named document (`+pagefoo.gql` has no `.handle` infix, and a
+    // handle is `[A-Za-z0-9_]+`) is still imported by path, so FLM1010 keeps reporting it
+    const { result, root } = await extract({
+      'src/pages/a/+pagefoo.gql': 'query A { post(id: "1") { id } }',
+      'src/pages/b/+pagefoo.gql': 'query B { post(id: "2") { id } }',
+    });
+    const config = resolveConfig(
+      { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'] },
+      root,
+    );
+    const schema = await loadSchema(config, {
+      scalars: config.scalars,
+      types: config.types,
+      defaultKeys: config.defaultKeys,
+    });
+    const diagnostics = validateProject({ config, schema, documents: result.documents });
+    expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
+  });
 });
 
 /** A stand-in document: the resolver only reads `name` and `file`. */

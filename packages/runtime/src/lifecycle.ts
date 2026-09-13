@@ -188,11 +188,20 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const before = this.#result;
     this.#silentRequestId = send.silenceEcho === true ? requestId : null;
 
-    const ctx = this.#buildContext({ options, controller, requestId, setup, policy, resolved, send });
-    this.#context = ctx;
-    const state = requestStateOf(ctx);
     const entry = setup ? null : this.#acquire(artifact, resolved, controller, requestId);
     const joined = entry !== null && entry.controller !== controller;
+    const ctx = this.#buildContext({
+      options,
+      controller,
+      requestId,
+      setup,
+      policy,
+      resolved,
+      send,
+      entry,
+    });
+    this.#context = ctx;
+    const state = requestStateOf(ctx);
 
     try {
       if (entry !== null && joined) {
@@ -295,6 +304,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     readonly policy: CachePolicy;
     readonly resolved: Variables;
     readonly send: NonNullable<QueryOptions['sendOptions']>;
+    /** The in-flight entry this store leads, when no other store led it first. */
+    readonly entry: InFlightRequest<TData> | null;
   }): RequestContext<TData> {
     return createRequestContext<TData>({
       client: this.#client,
@@ -312,7 +323,18 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       ...(init.send.optimistic === undefined ? {} : { optimistic: init.send.optimistic }),
       ...(init.options.fetch === undefined ? {} : { fetcher: init.options.fetch }),
       ...(this.#reference === null ? {} : { reference: this.#reference }),
-      commit: (patch) => this.#commit(init.requestId, patch),
+      commit: (patch) => {
+        const entry = init.entry;
+        if (!this.#commit(init.requestId, patch)) {
+          return;
+        }
+        // §7.13: a store that joined this request shares the leader's commits as they happen, so its
+        // `hasNext`, `deferred` and data track the stream rather than freezing until the leader
+        // settles. Only the leader publishes: an entry this request merely joined has its own leader.
+        if (entry !== null && entry.controller === init.controller) {
+          entry.joins.publish(patch);
+        }
+      },
       commitBackground: (patch) => this.#write(patch, false),
       fetchNetwork: async (): Promise<TransportResponse> =>
         this.#client.config.fetch(
@@ -357,7 +379,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     return existing;
   }
 
-  /** A store that joined an in-flight request: it waits, then copies the leader's result. */
+  /** A store that joined an in-flight request: it follows the leader's commits, then copies its result. */
   async #join(
     entry: InFlightRequest<TData>,
     requestId: number,
@@ -367,6 +389,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   ): Promise<RequestOutcome<TData>> {
     entry.refs += 1;
     this.#commit(requestId, { fetching: true, variables: resolved, errors: null });
+    // §7.13: the leader publishes every commit it accepts, so a store that joined mid-stream sees
+    // the patches as they land — its `hasNext`/`deferred` and the data a patch wrote — instead of
+    // only the final result. The guard is the same one the copy below uses: a joiner that was
+    // superseded, or torn down, writes nothing.
+    const leave = entry.joins.add((patch) => {
+      if (requestId === this.#requestId && generation === this.#generation) {
+        this.#write(patch, false);
+      }
+    });
     let failure: unknown;
     try {
       await entry.promise;
@@ -390,6 +421,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         });
       }
     } finally {
+      leave();
       this.#requests?.release(entry);
     }
     this.#finish(requestId, generation, before);
@@ -482,12 +514,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#subscription = dispose;
   }
 
-  /** A commit from a stage of `requestId`; a superseded request's write is dropped (§5.6). */
-  #commit(requestId: number, patch: Partial<QueryResult<TData>>): void {
+  /**
+   * A commit from a stage of `requestId`; a superseded request's write is dropped (§5.6). The return
+   * value says whether the store accepted the commit, which is what the leader's fan-out to joined
+   * stores is gated on.
+   */
+  #commit(requestId: number, patch: Partial<QueryResult<TData>>): boolean {
     if (requestId !== this.#requestId) {
-      return;
+      return false;
     }
     this.#write(patch, this.#silentRequestId === requestId);
+    return true;
   }
 
   #write(patch: Partial<QueryResult<TData>>, silent: boolean): void {

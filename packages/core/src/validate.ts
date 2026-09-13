@@ -254,15 +254,16 @@ export function listElementType(
 /**
  * Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1012.
  *
- * `exemptBasenames` lists the file names FLM1010 must not treat as ambiguous: the
- * routing convention's own documents (`+page.gql`, `+layout.gql`) are never imported by
- * path, so one per page directory is legal.
+ * `exemptDocuments` lists the routing convention's own document files (`+page.gql`, `+layout.gql`).
+ * Such a file is never imported by path, so one per page directory is legal; the exemption follows
+ * the whole convention, so its named form (`+page.<handle>.gql` for any `[A-Za-z0-9_]+` handle) is
+ * exempt too.
  */
 export function indexProject(
   documents: readonly RawDocument[],
   schema: SchemaIndex,
   diagnostics: Diagnostic[],
-  exemptBasenames: readonly string[] = [],
+  exemptDocuments: readonly string[] = [],
 ): DocumentIndex {
   const operations: RawDocument[] = [];
   const fragments = new Map<string, FragmentDefinition>();
@@ -372,12 +373,9 @@ export function indexProject(
   }
 
   // FLM1010: two standalone documents share a basename, so `./Info.gql` is ambiguous.
-  const conventional = new Set(exemptBasenames);
   const byBasename = new Map<string, RawDocument>();
   for (const document of documents.filter(
-    (entry) =>
-      entry.surface === 'file' &&
-      !conventional.has(entry.relativePath.split('/').pop() ?? entry.relativePath),
+    (entry) => entry.surface === 'file' && !isRoutingDocument(entry, exemptDocuments),
   )) {
     const basename = document.relativePath.split('/').pop() ?? document.relativePath;
     const existing = byBasename.get(basename);
@@ -407,6 +405,33 @@ export function indexProject(
   const lists = new Map<string, ListRegistration>();
   void schema;
   return { operations, fragments, lists, spreadGraph };
+}
+
+/**
+ * `true` when a document file is one of the routing convention's own: the configured
+ * `documentFile` itself, or its named form `<stem>.<handle><extension>` (`+page.gql` →
+ * `+page.types.gql`, or `+page.<handle>` for a name without an extension).
+ *
+ * The handle is the same `[A-Za-z0-9_]+` the router's `documentHandle` accepts, because the two
+ * have to agree on what a named document is; the pattern is the one `withRoutingDocuments` already
+ * puts into `include` (`config.ts`). Such a file is addressed by its directory, never by path, so
+ * two routes may each declare the same handle.
+ */
+function isRoutingDocument(document: RawDocument, documentFiles: readonly string[]): boolean {
+  const basename = document.relativePath.split('/').pop() ?? document.relativePath;
+  return documentFiles.some((name) => {
+    if (basename === name) {
+      return true;
+    }
+    const at = name.lastIndexOf('.');
+    const stem = at <= 0 ? name : name.slice(0, at);
+    const extension = at <= 0 ? '' : name.slice(at);
+    if (!basename.startsWith(`${stem}.`) || !basename.endsWith(extension)) {
+      return false;
+    }
+    const end = extension.length === 0 ? basename.length : basename.length - extension.length;
+    return /^[A-Za-z0-9_]+$/u.test(basename.slice(stem.length + 1, end));
+  });
 }
 
 function collectSpreadNames(selectionSet: SelectionSetNode): readonly string[] {

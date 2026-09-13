@@ -33,6 +33,21 @@ export interface InFlightRequest<TData> {
   /** The leader's final result, copied by every joiner. */
   result: QueryResult<TData> | null;
   readonly resolve: (result: QueryResult) => void;
+  /** The commit channel: the leader publishes every commit, each store that joined subscribes. */
+  readonly joins: RequestJoins<TData>;
+}
+
+/**
+ * The commit channel of one in-flight request (§5.6, §7.13). A store that joins an in-flight request
+ * shares its whole result, not just its final state: the leader publishes each commit it accepts and
+ * every joiner receives it while the response is still streaming, so a joiner's `hasNext`,
+ * `deferred` and data track the patches the way the leader's do.
+ */
+export interface RequestJoins<TData> {
+  /** Registers one joiner; the returned function unregisters it. */
+  add(listener: (patch: Partial<QueryResult<TData>>) => void): () => void;
+  /** Fans one accepted leader commit out to every registered joiner. */
+  publish(patch: Partial<QueryResult<TData>>): void;
 }
 
 /** The per-client in-flight table. */
@@ -49,6 +64,7 @@ export class RequestRegistry {
     const promise = new Promise<QueryResult>((resolve) => {
       settle = resolve;
     });
+    const listeners = new Set<(patch: Partial<QueryResult<TData>>) => void>();
     const entry: InFlightRequest<TData> = {
       key,
       controller,
@@ -58,6 +74,20 @@ export class RequestRegistry {
       failure: undefined,
       result: null,
       resolve: (result) => settle?.(result),
+      joins: {
+        add: (listener) => {
+          listeners.add(listener);
+          return () => {
+            listeners.delete(listener);
+          };
+        },
+        // copied before iterating: a joiner may leave while the fan-out is running
+        publish: (patch) => {
+          for (const listener of Array.from(listeners)) {
+            listener(patch);
+          }
+        },
+      },
     };
     this.#entries.set(key, entry);
     return entry;

@@ -213,10 +213,13 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
     const { app } = await open('/1');
     await waitForDex(app, 1);
 
-    expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(3);
-    expect(
-      app.wrapper.find('[data-testid="evolution-chain"]').findAll('img'),
-    ).toHaveLength(3);
+    // The dex number paints on the first payload, so the chain can still be on the wire here: the
+    // loader resolves at its own first payload (§7.13) while the patch arrives with the rest of the
+    // stream. Waiting for the chain is what this assertion always meant.
+    const chain = app.wrapper.find('[data-testid="evolution-chain"]');
+    await waitFor(() => chain.findAll('a').length === 3, app.client, 'the deferred chain', SLOW);
+    expect(chain.findAll('a')).toHaveLength(3);
+    expect(chain.findAll('img')).toHaveLength(3);
     app.dispose();
   });
 
@@ -225,6 +228,7 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
     await waitForDex(app, 10);
 
     const chain = app.wrapper.find('[data-testid="evolution-chain"]');
+    await waitFor(() => chain.findAll('a').length === 2, app.client, 'the deferred chain', SLOW);
     expect(chain.findAll('a')).toHaveLength(2);
     expect(chain.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(1);
     app.dispose();

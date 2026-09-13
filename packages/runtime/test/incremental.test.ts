@@ -18,6 +18,7 @@ import {
   initialDeferredState,
   insertItems,
   isDeferred,
+  isPending,
   NO_DEFERRED,
   normalizePart,
   parseMultipart,
@@ -174,6 +175,79 @@ function cacheClient(): Client {
   });
 }
 
+/**
+ * The deferred document with `@loading(count: 3)` on the deferred list, which is the shape the
+ * Pokedex `Info` document has: a read of the target answers the absent field with a three-entry
+ * placeholder frame, and a frame is not data.
+ */
+const loadingDeferredArtifact: Artifact<
+  'query',
+  { species?: Record<string, unknown> | null }
+> = (() => {
+  const species = deferredArtifact.selection.fields?.['species'];
+  const chain = species?.selection?.fields?.['evolution_chain'];
+  if (species?.selection === undefined || chain === undefined) {
+    throw new Error('the deferred fixture document changed shape');
+  }
+  return {
+    ...deferredArtifact,
+    enableLoadingState: 'global',
+    selection: {
+      fields: {
+        ...deferredArtifact.selection.fields,
+        species: {
+          ...species,
+          selection: {
+            ...species.selection,
+            fields: {
+              ...species.selection.fields,
+              evolution_chain: {
+                ...chain,
+                loading: { kind: 'continue', list: { depth: 1, count: 3 } },
+                selection: insideLoadingSubtree(chain.selection),
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+})();
+
+/** `@loading` marks every field of the subtree: the compiler sets `kind: 'value'` on each one. */
+function insideLoadingSubtree(selection: SubscriptionSelection | undefined): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = {};
+  for (const [name, field] of Object.entries(selection?.fields ?? {})) {
+    fields[name] = { ...field, loading: { kind: 'value' } };
+  }
+  return { ...selection, fields };
+}
+
+/** The `evolution_chain` field of {@link loadingDeferredArtifact}'s species selection. */
+function loadingChainSelection(): SubscriptionSelection {
+  const selection = loadingDeferredArtifact.selection.fields?.['species']?.selection;
+  const chain = selection?.fields?.['evolution_chain'];
+  if (selection === undefined || chain === undefined) {
+    throw new Error('the loading fixture document changed shape');
+  }
+  return { fields: { evolution_chain: chain } };
+}
+
+/** The `moves` names of a stream document's result, through its masked data. */
+function moveNames(
+  result: QueryResult<{ species?: Record<string, unknown> | null }>,
+): readonly unknown[] {
+  const moves = recordOf(result.data?.['species'])?.['moves'];
+  if (!Array.isArray(moves)) {
+    return [];
+  }
+  const names: unknown[] = [];
+  for (const move of moves) {
+    names.push(recordOf(move)?.['name']);
+  }
+  return names;
+}
+
 /** The plain-object view of a value, or `null`. */
 function recordOf(value: unknown): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -243,7 +317,105 @@ async function collect(parts: AsyncIterable<unknown>): Promise<readonly unknown[
   return out;
 }
 
+/**
+ * A body the test writes piece by piece, so "the bytes after this part have not been written yet" is
+ * a real state rather than a chunk boundary the parser could see through. `write` hands one chunk to
+ * the awaiting parser; `end` closes the stream.
+ */
+function scriptedBody(): {
+  readonly chunks: AsyncIterable<Uint8Array>;
+  readonly write: (text: string) => void;
+  readonly end: () => void;
+} {
+  const queue: Uint8Array[] = [];
+  let wake: (() => void) | undefined;
+  let closed = false;
+  const nudge = (): void => {
+    const resolve = wake;
+    wake = undefined;
+    resolve?.();
+  };
+  return {
+    chunks: (async function* generate(): AsyncGenerator<Uint8Array> {
+      for (;;) {
+        const next = queue.shift();
+        if (next !== undefined) {
+          yield next;
+          continue;
+        }
+        if (closed) {
+          return;
+        }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the generator hands over one scripted chunk at a time
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+    })(),
+    write: (text) => {
+      queue.push(new TextEncoder().encode(text));
+      nudge();
+    },
+    end: () => {
+      closed = true;
+      nudge();
+    },
+  };
+}
+
+/** The next part, or `'idle'` when the parser is still waiting for bytes (one macrotask later). */
+async function emitted(next: Promise<IteratorResult<unknown>>): Promise<unknown> {
+  return Promise.race([next.then((result) => result.value), flush().then(() => 'idle' as const)]);
+}
+
 describe('the multipart parser', () => {
+  it('emits a part as soon as its own JSON body is complete, before the next boundary exists', async () => {
+    const body = scriptedBody();
+    const parts = parseMultipart(body.chunks, '-');
+    const first = parts.next();
+    // the initial payload, complete, with the patch's delimiter not written yet: the parked patch
+    // is exactly the case the cache write (and so a route loader) must not have to wait for
+    body.write(
+      '\r\n---\r\ncontent-type: application/json\r\n\r\n{"data":{"species":{"id":1}},"hasNext":true}',
+    );
+    const early = await emitted(first);
+    expect(early).not.toBe('idle');
+    expect(recordOf(early)?.['hasNext']).toBe(true);
+    expect(recordOf(recordOf(early)?.['data'])?.['species']).toEqual({ id: 1 });
+
+    body.write(
+      '\r\n---\r\ncontent-type: application/json\r\n\r\n{"incremental":[{"data":{"evolution_chain":[]},"path":["species"],"label":"chain"}],"hasNext":false}\r\n\r\n-----\r\n',
+    );
+    body.end();
+    const rest = await collect(parts);
+    expect(rest).toHaveLength(1);
+    expect(normalizePart(rest[0], new Map()).patches[0]?.label).toBe('chain');
+  });
+
+  it('emits a content-length-delimited part exactly when its declared bytes are complete', async () => {
+    const body = scriptedBody();
+    const parts = parseMultipart(body.chunks, '-');
+    const first = parts.next();
+    // the declared length is authoritative: the part is padded, so the JSON parses one byte short of
+    // what the part says its body is, and the parser must still wait for the declared bytes
+    const json = '{"data":{"species":{"id":1}}}';
+    const payload = `${json}   `;
+    body.write(
+      `\r\n---\r\ncontent-type: application/json\r\ncontent-length: ${payload.length}\r\n\r\n${json}`,
+    );
+    expect(await emitted(first)).toBe('idle');
+
+    body.write(payload.slice(json.length));
+    const early = await emitted(first);
+    expect(early).not.toBe('idle');
+    expect(recordOf(recordOf(early)?.['data'])?.['species']).toEqual({ id: 1 });
+
+    body.write('\r\n-----\r\n');
+    body.end();
+    expect(await collect(parts)).toHaveLength(0);
+  });
+
+
   it('reads every part of a 20220824 body, whatever the chunking', async () => {
     for (const size of [7, 64, MULTIPART_20220824.length]) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one parser run per chunk size
@@ -825,6 +997,47 @@ describe('the per-label delivery state', () => {
     expect(cacheDeferredState(client.cache, withoutDeferred, {})).toBe(NO_DEFERRED);
   });
 
+  it('does not count a loading frame as a delivered key', () => {
+    const client = cacheClient();
+    // the initial payload of the Pokedex species page: the record is there, the deferred list is not
+    client.cache.write({
+      selection: loadingDeferredArtifact.selection,
+      parent: ROOT,
+      data: { species: { __typename: 'Species', id: 1 } },
+      variables: { id: 1 },
+    });
+    // what a `@loading(count: 3)` document reads the absent field as: three placeholders, not data
+    const frame = client.cache.read<Record<string, unknown>>({
+      selection: loadingChainSelection(),
+      parent: SPECIES_1,
+      variables: { id: 1 },
+      loading: true,
+      mask: false,
+    });
+    expect(isPending(frame.data?.['evolution_chain'])).toBe(true);
+    // a frame is not presence: the boundary stays pending until its patch lands
+    expect(cacheDeferredState(client.cache, loadingDeferredArtifact, { id: 1 })).toEqual({
+      chain: 'pending',
+    });
+
+    // real data is presence, whatever shape the field takes
+    client.cache.write({
+      selection: loadingDeferredArtifact.selection,
+      parent: ROOT,
+      data: {
+        species: {
+          __typename: 'Species',
+          id: 1,
+          evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }],
+        },
+      },
+      variables: { id: 1 },
+    });
+    expect(cacheDeferredState(client.cache, loadingDeferredArtifact, { id: 1 })).toEqual({
+      chain: 'ready',
+    });
+  });
+
   it('treats a stream target as ready from the cache when its list field is there', () => {
     const client = cacheClient();
     client.cache.write({
@@ -890,6 +1103,49 @@ function incrementalTransport(
     return response;
   };
   return { fetch, calls: () => calls };
+}
+
+/**
+ * The same response, but with one gate per patch, so a test can look at the state of every store
+ * between two commits of one still-open response. Each `release` lets the next patch through.
+ */
+function gatedIncrementalTransport(
+  initial: Readonly<Record<string, unknown>>,
+  patches: readonly IncrementalPatch[],
+): { readonly fetch: TransportFn; readonly release: () => void; readonly calls: () => number } {
+  const gates: (() => void)[] = [];
+  const waits = patches.map(
+    () =>
+      new Promise<void>((resolve) => {
+        gates.push(resolve);
+      }),
+  );
+  let released = 0;
+  let calls = 0;
+  const fetch: TransportFn = () => {
+    calls += 1;
+    const response: TransportResponse = {
+      data: initial,
+      hasNext: true,
+      patches: (async function* generate(): AsyncGenerator<IncrementalPatch> {
+        for (const [index, wait] of waits.entries()) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- the test releases one patch at a time
+          await wait;
+          yield patches[index] ?? { path: [], hasNext: false };
+        }
+      })(),
+    };
+    return Promise.resolve(response);
+  };
+  return {
+    fetch,
+    release: () => {
+      const open = gates[released];
+      released += 1;
+      open?.();
+    },
+    calls: () => calls,
+  };
 }
 
 describe('a request whose transport streams patches', () => {
@@ -1028,6 +1284,107 @@ describe('a request whose transport streams patches', () => {
     expect(joinerRun.deferred).toEqual({ chain: 'ready' });
     expect(joiner.state.hasNext).toBe(false);
     expect(joiner.state.deferred).toEqual({ chain: 'ready' });
+  });
+
+  it('fans every patch commit out to a store that joined the in-flight request', async () => {
+    // §5.6 + §7.13: a second store joins the leader's request, and the leader's *intermediate*
+    // commits (the initial payload, then each patch) reach it as they happen. The second patch stays
+    // parked, so what the joiner shows after the first one is a state only the fan-out can produce:
+    // the leader's final result is not copied until the stream is over.
+    const transport = gatedIncrementalTransport(
+      {
+        species: {
+          __typename: 'Species',
+          id: 1,
+          moves: [{ __typename: 'Move', name: 'tackle' }],
+        },
+      },
+      [
+        {
+          path: ['species', 'moves', 1],
+          items: [{ __typename: 'Move', name: 'ember' }],
+          label: 'moves',
+          hasNext: true,
+        },
+        {
+          path: ['species', 'moves', 2],
+          items: [{ __typename: 'Move', name: 'flamethrower' }],
+          label: 'moves',
+          hasNext: false,
+        },
+      ],
+    );
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'], Move: ['name'] },
+      defaultKeys: ['id'],
+    });
+    const leader = client.observe({ artifact: streamArtifact, variables: { id: 1 } });
+    const leaderRun = leader.send();
+    await flush();
+    expect(leader.state.hasNext).toBe(true);
+
+    // a store created now reads the initial payload from the cache, then joins the same request
+    const joiner = client.observe({ artifact: streamArtifact, variables: { id: 1 } });
+    const joinerRun = joiner.send();
+    await flush();
+    expect(transport.calls()).toBe(1);
+    expect(joiner.state.fetching).toBe(true);
+
+    transport.release();
+    await flush();
+    // the leader read the first patch and the stream is still open (`hasNext`): the joiner sees the
+    // same commit, with the item the patch appended, rather than waiting for the leader to settle
+    expect(moveNames(leader.state)).toEqual(['tackle', 'ember']);
+    expect(leader.state.hasNext).toBe(true);
+    expect(moveNames(joiner.state)).toEqual(['tackle', 'ember']);
+    expect(joiner.state.hasNext).toBe(true);
+    expect(joiner.state.deferred).toEqual({ moves: 'pending' });
+
+    transport.release();
+    await Promise.all([leaderRun, joinerRun]);
+    expect(moveNames(joiner.state)).toEqual(['tackle', 'ember', 'flamethrower']);
+    expect(joiner.state.hasNext).toBe(false);
+    expect(joiner.state.deferred).toEqual({ moves: 'ready' });
+  });
+
+  it('starts a store that joins after the first payload pending, until its patch lands', async () => {
+    // the Pokedex page's own read joins the loader's request one payload in: the species record is
+    // already in the cache, the deferred list is not, and a `@loading` read answers it with
+    // placeholders — which is `pending`, not `ready`, so the boundary renders its fallback
+    const transport = gatedIncrementalTransport({ species: { __typename: 'Species', id: 1 } }, [
+      {
+        path: ['species'],
+        data: { evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }] },
+        label: 'chain',
+        hasNext: false,
+      },
+    ]);
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const leader = client.observe({ artifact: loadingDeferredArtifact, variables: { id: 1 } });
+    const leaderRun = leader.send();
+    await flush();
+    expect(leader.state.deferred).toEqual({ chain: 'pending' });
+
+    const joiner = client.observe({ artifact: loadingDeferredArtifact, variables: { id: 1 } });
+    expect(joiner.state.deferred).toEqual({ chain: 'pending' });
+    expect(joiner.state.hasNext).toBe(true);
+
+    const joinerRun = joiner.send();
+    await flush();
+    expect(transport.calls()).toBe(1);
+    expect(joiner.state.deferred).toEqual({ chain: 'pending' });
+
+    transport.release();
+    await flush();
+    expect(joiner.state.deferred).toEqual({ chain: 'ready' });
+
+    await Promise.all([leaderRun, joinerRun]);
+    expect(leader.state.deferred).toEqual({ chain: 'ready' });
   });
 
   it('leaves a non-incremental response exactly as it was', async () => {

@@ -215,27 +215,31 @@ transport wrapper.
   `spec/**`. The FLM1010 exemption and the three runtime changes above are reported, not applied.
 - The other parity rows (subscriptions, `@optimisticKey`, list positions, awaited SSR, fragment-level
   pagination, SSR patch streaming, editor tooling) were not attempted.
-- Pre-existing failures found and left alone (baseline-verified by stashing this work):
-  `apps/pokedex/test/integration.test.ts > behaviour 5` fails with two `favorites-list` elements
-  because the app mounts `+layout.vue` as its root **and** the planner emits a `+layout` record with
-  `redirect: '/1'` (visible in the browser as a doubled header). Not caused by these changes; it is a
-  planner/app-shell question outside the three items.
+- One observation left alone: in the **browser** the app shell renders twice (two "Pokédex" headers,
+  two favourites bars), because `src/main.ts` mounts `+layout.vue` as the app root while the planner
+  also emits a `+layout` record with `redirect: '/1'` for the same component. The suite no longer
+  notices (behaviour 5 passes), and it is an app-shell/planner question outside the three items; the
+  screenshots in this report were taken with it present. It also explains why the earlier
+  `integration.test.ts > behaviour 5` failure appeared and then disappeared while other agents were
+  editing `@flamme/local`.
 
 ## Gates
 
-Scoped (`moon run router:lint router:typecheck router:test router:build pokedex:lint pokedex:typecheck pokedex:test pokedex:build pokedex:build-vize --concurrency 1 --force`):
+Scoped (`moon run router:lint router:typecheck router:test router:build pokedex:lint pokedex:typecheck pokedex:test pokedex:build pokedex:build-vize --concurrency 1 --force`): **exit 0**.
 
-- `router:lint` 0 warnings / 0 errors; `router:typecheck` clean; `router:test` **170 passed**;
-  `router:build` ok.
-- `pokedex:lint` 0/0; `pokedex:typecheck` clean (app + server); `pokedex:test` **158 passed, 1
-  failed** — `integration.test.ts > behaviour 5` (see "What I did not do": pre-existing, reproduced
-  with this work stashed).
-- `pokedex:build` and `pokedex:build-vize` both succeed (run separately because moon stops the
-  remaining tasks once `pokedex:test` fails): lazy page chunks and both bundles as quoted above.
+- `router:lint` 0 warnings / 0 errors; `router:typecheck` clean; `router:test` **170 passed / 20
+  files**; `router:build` ok.
+- `pokedex:lint` 0/0; `pokedex:typecheck` clean (app + server); `pokedex:test` **159 passed / 16
+  files**; `pokedex:build` and `pokedex:build-vize` both build, with the layout and page each in
+  their own chunk (`_layout-DnEWD4zr.js` 4.21 kB, `__id__-DOLnht-i.js` 13.77 kB, entry
+  `index-BwFeYyL2.js` 12.66 kB, shared `routes-P84dajOa.js` 207.12 kB).
 
-Repo-wide (`moon run :lint :typecheck :test :build --concurrency 1 --force`): recorded in the
-session's gate log; the failures are other projects' in-flight work plus the pokedex behaviour-5 case
-above. Every router and pokedex task is green except that one.
+Repo-wide (`moon run :lint :typecheck :test :build --concurrency 1 --force`): **exit 0**. core,
+runtime, vue, vite, cli, local, effect and pokedex all lint, typecheck, test and build.
+
+One earlier run of the repo gate failed on `pokedex:test` for an infrastructure reason, not a test:
+"the coverage report directory ... is already in use by another Vitest process", i.e. another agent
+was running that suite concurrently. The sequential re-run is green.
 
 ## docs rows to change
 

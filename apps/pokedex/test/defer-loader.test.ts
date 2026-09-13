@@ -6,7 +6,8 @@
  * after the initial payload — the same way `vite.fixture-api.ts` does for the browser (600 ms there).
  * That window is what makes the claim measurable: the navigation must settle on the first payload
  * (with the chain still on the wire), the chain row must be unfilled at first paint, and the patch
- * must fill it without a second request.
+ * must fill it without a second request. The fixture writes nothing but the initial payload and the
+ * patch, so the window is the client parser's own doing.
  */
 import { createServer, type Server } from 'node:http';
 
@@ -28,7 +29,7 @@ let server: Server;
 let endpoint: string;
 
 beforeAll(async () => {
-  current = createGraphqlHandler({ deferDelayMs: 400, announceFirstPayload: true });
+  current = createGraphqlHandler({ deferDelayMs: 400 });
   server = createServer((request, response) => {
     void current(request, response);
   });
@@ -43,7 +44,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  current = createGraphqlHandler({ deferDelayMs: 400, announceFirstPayload: true });
+  current = createGraphqlHandler({ deferDelayMs: 400 });
 });
 
 afterAll(async () => {
