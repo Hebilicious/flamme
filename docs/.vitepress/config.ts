@@ -75,9 +75,10 @@ export default defineConfig({
   // The site has no canonical host yet; this keeps VitePress from warning about a missing one.
   // `base` stays `/` so every existing link and the preview URL work unchanged.
   cleanUrls: true,
-  // `plan.md` is the internal execution plan, not user documentation, and the README is the
-  // repository's own front page; neither is a site page.
-  srcExclude: [...SRC_EXCLUDE, 'README.md'],
+  // `plan.md` is the internal execution plan, not user documentation; the landing page is
+  // `index.md`. Nothing else in `docs/` is excluded: `checks.mjs` reports a markdown file that is
+  // neither a page nor in `UNRENDERED`.
+  srcExclude: SRC_EXCLUDE,
   // The built site lives where the hand-written generator put it, so `serve.mjs`, the checks and
   // anything that reads the built HTML keep one path. VitePress resolves `outDir` against the
   // project root rather than against this file, so it is given as an absolute path.

@@ -75,7 +75,7 @@ Going local-first cost exactly two things there:
 
 | Was | Is |
 |---|---|
-| `const { mutate, pending } = useMutation(toggleFavoriteDocument)` | `const { mutate, online, pending } = useLocalFirst()`, same call shape and the same optimistic payload |
+| `const { mutate, pending } = useMutation(toggleFavoriteDocument)` | `const { mutate, pending: favoritePending } = useLocalMutation()` for the call, `useLocalFirst()` for `online` and the queue's `pending`; the same optimistic payload, and the star's disabled state is the handle's own `pending` |
 | no sync UI | one banner: `data-testid="sync-status"`, offline or `N change(s) waiting to sync` |
 
 Everything else is unchanged: the favourites bar re-renders from the cache the moment the star moves

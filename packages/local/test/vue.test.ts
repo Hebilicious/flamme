@@ -9,14 +9,22 @@ import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 
 import { DEFAULT_KEY, createLocalFirst, memoryAdapter } from '../src/index.js';
 import type { LocalFirst } from '../src/index.js';
-import { LOCAL_KEY, localFirstPlugin, useLocalFirst } from '../src/vue.js';
+import { LOCAL_KEY, localFirstPlugin, useLocalFirst, useLocalMutation } from '../src/vue.js';
 import type { LocalFirstHandle } from '../src/vue.js';
 import { toggleFavoriteArtifact } from './fixture/documents.js';
-import { createHarness, flushQueue, togglePayload } from './fixture/harness.js';
+import {
+  createHarness,
+  flushQueue,
+  toggleData,
+  togglePayload,
+  type Harness,
+} from './fixture/harness.js';
 import { recordingAdapter } from './helpers.js';
 
 /** A component that hands its handle to the test and renders the pending count. */
-function probeComponent(probe: { handle: LocalFirstHandle | null }): ReturnType<typeof defineComponent> {
+function probeComponent(probe: {
+  handle: LocalFirstHandle | null;
+}): ReturnType<typeof defineComponent> {
   return defineComponent({
     name: 'LocalProbe',
     setup() {
@@ -160,5 +168,113 @@ describe('the vue entry', () => {
     expect(mounted.probe.handle?.pending.value).toBe(1);
     mounted.app.unmount();
     second.dispose();
+  });
+});
+
+/**
+ * Holds the next `ToggleFavorite` answer open, so a test can read the world while that delivery is
+ * genuinely in flight. `release()` lets the request finish and `arrived()` reports whether the
+ * server was reached at all.
+ */
+function holdToggles(harness: Harness): { release: () => void; arrived: () => boolean } {
+  let resolve: (() => void) | null = null;
+  let arrived = false;
+  const held = new Promise<void>((done) => {
+    resolve = done;
+  });
+  harness.transport.script = async (request) => {
+    if (request.operationName !== 'ToggleFavorite') {
+      throw new Error(`the gate only holds ToggleFavorite, not ${request.operationName}`);
+    }
+    arrived = true;
+    await held;
+    return { data: toggleData(true) };
+  };
+  return {
+    release: () => {
+      resolve?.();
+    },
+    arrived: () => arrived,
+  };
+}
+
+describe('the local mutation handle', () => {
+  it('throws without the plugin', () => {
+    expect(() => useLocalMutation()).toThrow(/no local-first store found/);
+  });
+
+  it('reports pending only for the call whose own delivery is in flight', async () => {
+    const harness = createHarness();
+    const mounted = mountProbe(harness.local);
+    const gate = holdToggles(harness);
+    const first = mounted.app.runWithContext(() => useLocalMutation());
+    const second = mounted.app.runWithContext(() => useLocalMutation());
+
+    // the first call's entry is the queue head, so this call's delivery is the one on the wire
+    const delivery = first.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+    await flushQueue();
+    expect(gate.arrived()).toBe(true);
+    expect(first.pending.value).toBe(true);
+
+    // the second call queues behind it: its own call is over while the first is still delivering
+    const queued = await second.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 2 },
+      optimistic: togglePayload(true),
+    });
+    expect(queued.status).toBe('queued');
+    expect(second.pending.value).toBe(false);
+    expect(second.result.value).toBe(queued);
+    // both entries are queued and a delivery pass is running, which is the queue-wide status, not
+    // this handle's pending: the second call is waiting for a later pass, not for its own delivery
+    expect(harness.local.status.pending).toBe(2);
+    expect(harness.local.status.syncing).toBe(true);
+    expect(harness.local.queue).toHaveLength(2);
+
+    gate.release();
+    const confirmed = await delivery;
+    expect(confirmed.status).toBe('confirmed');
+    expect(first.pending.value).toBe(false);
+    expect(first.result.value).toBe(confirmed);
+
+    // the queue drains the second entry, and neither call reports pending for that pass
+    await flushQueue();
+    expect(harness.local.status.pending).toBe(0);
+    expect(harness.operations()).toEqual(['ToggleFavorite', 'ToggleFavorite']);
+    expect(second.pending.value).toBe(false);
+
+    mounted.app.unmount();
+    harness.dispose();
+  });
+
+  it('reports a parked call as settled, with its entry left in the queue', async () => {
+    const harness = createHarness();
+    const mounted = mountProbe(harness.local);
+    const handle = mounted.app.runWithContext(() => useLocalMutation());
+    harness.transport.failNextWith = 'graphql';
+
+    const parked = await handle.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+
+    // the call is over: what remains is a queue entry, which is where the app reads it from
+    expect(parked.status).toBe('parked');
+    expect(handle.pending.value).toBe(false);
+    expect(handle.result.value).toBe(parked);
+    expect(harness.local.status.pending).toBe(1);
+    expect(harness.local.queue[0]?.artifact.name).toBe('ToggleFavorite');
+    expect(harness.local.status.error?.message).toBe('the species does not exist');
+
+    // the pass that replays it is the store's, not this call's: the handle stays settled
+    await harness.local.retry();
+    expect(handle.pending.value).toBe(false);
+    expect(harness.local.status.pending).toBe(0);
+    expect(harness.local.status.error).toBeNull();
+
+    mounted.app.unmount();
+    harness.dispose();
   });
 });

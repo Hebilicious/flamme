@@ -14,6 +14,7 @@
  *
  * // in a component
  * const { online, pending } = useLocalFirst()
+ * const { mutate, pending: saving } = useLocalMutation()
  * ```
  */
 import {
@@ -66,14 +67,94 @@ export interface LocalFirstHandle {
   readonly error: ComputedRef<LocalError | null>;
   /** The pending queue, oldest first. */
   readonly queue: ShallowRef<readonly StoredMutation[]>;
-  /** Applies a mutation locally and queues it; the same call the store exposes. */
-  mutate(artifact: Artifact<'mutation'>, options: LocalMutateOptions): Promise<LocalMutationOutcome>;
+  /**
+   * Applies a mutation locally and queues it; the same call the store exposes.
+   *
+   * The queue-wide state is {@link LocalFirstHandle.pending}, which is not a call's lifetime: a
+   * delivery pass or a queued entry elsewhere keeps it up. A control that has to disable itself
+   * while its own write is on the wire wants {@link useLocalMutation} instead.
+   */
+  mutate(
+    artifact: Artifact<'mutation'>,
+    options: LocalMutateOptions,
+  ): Promise<LocalMutationOutcome>;
   /** Sends the queue now. */
   flush(): Promise<void>;
   /** Drops a queued entry and undoes its local write. */
   discard(id: string): Promise<void>;
   /** Clears the parked failure and flushes again. */
   retry(): Promise<void>;
+}
+
+/** The store the plugin provided, or the same error `useLocalFirst` has always thrown. */
+function useLocalStore(): LocalFirst {
+  const local = inject(LOCAL_KEY);
+  if (local === undefined) {
+    throw new Error(
+      'no local-first store found; call app.use(localFirstPlugin(local)) with the store createLocalFirst() returned',
+    );
+  }
+  return local;
+}
+
+/**
+ * One mutation surface of the component: `mutate`, plus the lifetime of the calls made through it.
+ *
+ * This is `useMutation`'s shape (`@flamme/vue`) with the queue behind it, and it is what a control
+ * needs to disable itself: `pending` is `true` only between a call through **this** handle and that
+ * call's outcome, so the star does not re-enable itself because some other entry's delivery pass is
+ * running, and a store that is still replaying a queued write does not disable a control that is
+ * not waiting for anything.
+ *
+ * ```vue
+ * const { mutate, pending: favoritePending } = useLocalMutation()
+ * // <SpeciesPanel :favorite-pending="favoritePending" @toggle="toggleFavorite" />
+ * ```
+ */
+export interface LocalMutationHandle {
+  /** Applies a mutation locally and queues it; the same call the store exposes. */
+  mutate(
+    artifact: Artifact<'mutation'>,
+    options: LocalMutateOptions,
+  ): Promise<LocalMutationOutcome>;
+  /**
+   * A call made through this handle has not returned its outcome yet.
+   *
+   * The outcome is what settles it: `confirmed` and `parked` mean the delivery this call started is
+   * over, and `queued` means it is in {@link LocalFirstHandle.queue} for a later pass, which the
+   * queue-wide {@link LocalFirstHandle.pending} counts.
+   */
+  readonly pending: ComputedRef<boolean>;
+  /** The outcome of the last call made through this handle, or `null`. */
+  readonly result: ShallowRef<LocalMutationOutcome | null>;
+}
+
+/**
+ * The per-call local mutation handle of the app's store, reactive for the template.
+ *
+ * ```vue
+ * const { mutate, pending: favoritePending } = useLocalMutation()
+ * const outcome = await mutate(ToggleFavorite, { variables: { id }, optimistic: { … } })
+ * ```
+ */
+export function useLocalMutation(): LocalMutationHandle {
+  const local = useLocalStore();
+  const inFlight = shallowRef(0);
+  const result = shallowRef<LocalMutationOutcome | null>(null);
+  return {
+    pending: computed(() => inFlight.value > 0),
+    result,
+    async mutate(artifact, options): Promise<LocalMutationOutcome> {
+      inFlight.value += 1;
+      try {
+        const outcome = await local.mutate(artifact, options);
+        result.value = outcome;
+        return outcome;
+      } finally {
+        inFlight.value -= 1;
+      }
+    },
+  };
 }
 
 /**
@@ -84,12 +165,7 @@ export interface LocalFirstHandle {
  * ```
  */
 export function useLocalFirst(): LocalFirstHandle {
-  const local = inject(LOCAL_KEY);
-  if (local === undefined) {
-    throw new Error(
-      'no local-first store found; call app.use(localFirstPlugin(local)) with the store createLocalFirst() returned',
-    );
-  }
+  const local = useLocalStore();
   const status = shallowRef<LocalStatus>(local.status);
   const queue = shallowRef<readonly StoredMutation[]>(local.queue);
   const off = local.subscribe((event) => {

@@ -374,33 +374,37 @@ mutation ToggleFavorite($id: Int!) {
 `FavoriteSpecies_toggle`. Spreading `_toggle` in the payload is what inserts or removes the species,
 so the bar updates with no refetch and no manual list surgery.
 
-The component uses an optimistic payload so the star flips immediately:
+The favourite is a **local** write, so the star survives a reload and replays when the network comes
+back. The call is `useLocalMutation()`'s `mutate()`, with the same optimistic payload `useMutation`
+took:
 
 ```ts:src/pages/[[id]].vue
-const { mutate, pending } = useMutation(toggleFavoriteDocument);
+const { online, pending } = useLocalFirst();
+const { mutate, pending: favoritePending } = useLocalMutation();
 const mutationError = shallowRef<string | null>(null);
 
 async function toggleFavorite(): Promise<void> {
   const current = species.value;
   if (current === null) return;
   mutationError.value = null;
-  try {
-    await mutate({
-      variables: { id: current.id },
-      optimistic: {
-        toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
-      },
-    });
-  } catch (error) {
-    mutationError.value = error instanceof Error ? error.message : 'the favourite could not be saved';
-  }
+  const outcome = await mutate(toggleFavoriteDocument, {
+    variables: { id: current.id },
+    optimistic: {
+      toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
+    },
+  });
+  if (outcome.status === 'parked') mutationError.value = outcome.error.message;
 }
 ```
 
-`optimistic` is written as a cache layer before the request. On success the layer is resolved and the
-data is committed as `source: 'network'`. On failure the layer is rolled back, the affected data is
-marked `stale`, and `mutate` rejects with the first error. See [cache.md](/cache) for the layer
-mechanics.
+`optimistic` is written into a cache layer before anything is sent, so the star flips immediately and
+the `...FavoriteSpecies_toggle` spread moves the bar with it. `mutate()` then queues the entry
+durably: offline it stays visible and is replayed when the connection returns, and a GraphQL error
+parks it and is returned as `{ status: 'parked', error }` instead of rejecting, so the page reports it
+in the same error row. `favoritePending` is the handle's own `pending`: true only between this click's
+call and its outcome, which is what disables the star, so a delivery pass for some other entry never
+does. See [local-first.md](/local-first) for the queue rules and the conflict policy, and
+[cache.md](/cache) for the layer mechanics.
 
 ## The loading and error views
 
@@ -460,8 +464,10 @@ app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
 - The list fragment means the favourite toggle updates a bar in a different component with no
   refetch and no shared state.
 - The pagination surface means the move browser has no cursor state of its own.
-- The app is being wired to `@flamme/local` for a durable cache and an offline queue; see
-  [Local-first apps](/local-first).
+- `@flamme/local` makes the whole app local-first without changing how any of that is written: the
+  page still calls `usePageQuery()` and the components still declare their own fragments; only the
+  mutation call and one sync banner are new. A warm reload paints with no request, and the favourite
+  survives a reload and replays on reconnect. See [Local-first apps](/local-first).
 
 ## Running it
 
@@ -482,6 +488,23 @@ pnpm --filter ./apps/pokedex test
 # Compile without writing, the way CI does
 pnpm --filter ./apps/pokedex exec flamme check
 ```
+
+### Trying it offline
+
+The example app is the local-first example, so the browser can prove it:
+
+1. Load a species and let it render once (that fills the durable snapshot).
+2. DevTools → Network → **Offline**. The banner appears at once: `@flamme/local` follows
+   `navigator.onLine` and the browser's `offline` event.
+3. Click the star: it flips immediately and the banner counts `1 change waiting to sync`, with no
+   request on the wire.
+4. Reload: the species, its sprite and the star come back from IndexedDB with **zero** requests. (A
+   plain reload with the whole network off needs the app shell served locally; this app has no
+   service worker, so cut `/graphql` rather than the document — DevTools request blocking does it.)
+5. Go back online: the queued toggle is sent once, the banner disappears, and the server agrees.
+
+`apps/pokedex/test/local-first.test.ts` runs the same five steps against the real client, the real
+generated routes and a memory adapter.
 
 ## Related pages
 
