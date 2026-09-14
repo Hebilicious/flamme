@@ -1,12 +1,19 @@
 //! The napi-rs binding for the Flamme Rust compiler.
 //!
-//! One JSON-in/JSON-out entry point: `compile(requestJson) -> responseJson`. The
-//! request carries everything the compiler may not read for itself (the resolved
-//! config, the SDL, every discovered source file with its text, the committed
-//! persisted manifest), and the response carries the whole generated tree as data
-//! plus the diagnostics and the artifact metadata. Keeping the boundary at JSON
-//! rather than at napi objects means the native module has no JavaScript-facing
-//! types to keep in sync, and the TypeScript side owns serialization.
+//! Two JSON-in/JSON-out entry points over one pipeline:
+//!
+//! - `compile(requestJson) -> responseJson` takes the discovered files with their
+//!   text, for a caller that walked and read the project itself;
+//! - `compileProject(requestJson) -> responseJson` takes the resolved config (its
+//!   `projectDir`, `runtimeDir` and include/exclude globs) and walks, stats and reads
+//!   the project itself.
+//!
+//! Both carry the resolved config, the SDL, the run options and the previous run's
+//! cache, and both return the tree the run has to land plus the diagnostics, the
+//! artifact metadata and the cache state the next run continues from. Keeping the
+//! boundary at JSON rather than at napi objects means the native module has no
+//! JavaScript-facing types to keep in sync, and the TypeScript side owns
+//! serialization.
 
 use napi_derive::napi;
 
@@ -16,7 +23,7 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// Compiles one project.
+/// Compiles one project from the files the caller discovered and read.
 ///
 /// `request_json` is a `flamme_core::request::CompileRequest`; the return value is
 /// the `CompileResponse` of the same crate. A malformed request throws a
@@ -28,7 +35,26 @@ pub fn version() -> String {
 /// the build (or the dev server) down with it.
 #[napi]
 pub fn compile(request_json: String) -> napi::Result<String> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compile_inner(&request_json))) {
+    guarded(&request_json, flamme_core::compile)
+}
+
+/// Compiles one project by walking its `projectDir` itself.
+///
+/// The request is the same shape; its `files` must be absent, because the walk is
+/// what this entry point is for. Reading is all it does to the filesystem: nothing
+/// under `runtimeDir` is written.
+#[napi]
+pub fn compile_project(request_json: String) -> napi::Result<String> {
+    guarded(&request_json, flamme_core::compile_project)
+}
+
+/// One entry point's body, wrapped in the panic guard and the JSON codec.
+fn guarded(
+    request_json: &str,
+    run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
+) -> napi::Result<String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| compile_inner(request_json, run)))
+    {
         Ok(result) => result,
         Err(payload) => {
             let detail = payload
@@ -44,8 +70,11 @@ pub fn compile(request_json: String) -> napi::Result<String> {
     }
 }
 
-/// The compiling half of [`compile`], separated so the panic guard wraps all of it.
-fn compile_inner(request_json: &str) -> napi::Result<String> {
+/// The compiling half of an entry point, separated so the panic guard wraps all of it.
+fn compile_inner(
+    request_json: &str,
+    run: fn(&flamme_core::request::CompileRequest) -> flamme_core::request::CompileResponse,
+) -> napi::Result<String> {
     let request: flamme_core::request::CompileRequest =
         serde_json::from_str(request_json).map_err(|error| {
             napi::Error::new(
@@ -53,7 +82,7 @@ fn compile_inner(request_json: &str) -> napi::Result<String> {
                 format!("flamme: invalid compile request: {error}"),
             )
         })?;
-    let response = flamme_core::compile(&request);
+    let response = run(&request);
     serde_json::to_string(&response).map_err(|error| {
         napi::Error::new(
             napi::Status::GenericFailure,

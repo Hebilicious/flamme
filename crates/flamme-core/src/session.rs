@@ -1,0 +1,763 @@
+//! The incremental session: discovery, reading, the per-file cache and the compile
+//! that skips every document the cache already holds.
+//!
+//! The TypeScript side hands the session the resolved config, the schema source, the
+//! run options and the state the previous run left behind; the session walks the
+//! project (unless the caller already walked it), stats and reads the files a change
+//! set or a stale stamp makes current, extracts and compiles only what the cache
+//! cannot serve, emits the whole tree as data, and reports the state the next run
+//! may continue from.
+//!
+//! Reading is all the session does to the filesystem: the writer, its rollback and
+//! the tombstones stay in TypeScript. The one exception is a `stat` of an artifact
+//! module a re-used document owns, so the response still carries the bytes of a
+//! module a failed run removed (`packages/core/src/generate.ts` re-puts it).
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::RustConfig;
+use crate::contract::IrDocument;
+use crate::diagnostics::{
+    Diagnostic, DiagnosticInput, Severity, SourceLocation, create_diagnostic, has_errors,
+};
+use crate::emit::emit_tree_filtered;
+use crate::extract::{CachedFileResidue, RawDocument, SourceFile, extract_project_cached};
+use crate::ir::{build_ir, transitive_spreads};
+use crate::naming::{artifact_module_path, compare_names};
+use crate::offsets::to_posix;
+use crate::persisted::{PERSISTED_MANIFEST_FILE, persisted_manifest_diagnostic};
+use crate::request::{
+    CompileOptions, CompileResponse, CompiledArtifact, ExtractedDocument, ExtractedImport, OutFile,
+    SchemaInput,
+};
+use crate::schema::{SchemaIndexOptions, build_schema_index};
+use crate::validate::{DocumentIndex, ValidateOptions, prepare_project, validate_project};
+
+/// One file's contribution to the cache, keyed by its project-relative posix path.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedFile {
+    /// Posix path relative to `projectDir`.
+    pub relative: String,
+    /// Size in bytes as the run that cached it read it.
+    pub size: u64,
+    /// Modification time in milliseconds as that run read it.
+    pub mtime_ms: f64,
+    /// What extraction found in it.
+    pub residue: CachedFileResidue,
+}
+
+/// One compiled document, as the cache holds it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedIr {
+    /// The document text as written, which is what the re-use decision compares.
+    pub raw: String,
+    /// The IR; its `document` member is rebuilt from the extraction on the way in.
+    pub ir: IrDocument,
+}
+
+/// Everything one run hands the next: the schema and `@list` fingerprint it compiled
+/// against, the per-file extraction, and the IR of every document.
+///
+/// The state is JSON and opaque to the caller: TypeScript keeps the string only
+/// after the tree it describes is on disk, so a run that failed to write cannot
+/// make the next one believe its documents are current.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCache {
+    /// `schema.hash` of the run.
+    pub schema_hash: String,
+    /// The project's `@list` registrations, as a fingerprint string.
+    pub lists: String,
+    /// Fragment name to its text as written, for the dependency check.
+    pub fragments: Vec<(String, String)>,
+    /// One record per discovered file.
+    pub files: Vec<CachedFile>,
+    /// One record per compiled document, in document order.
+    pub documents: Vec<CachedIr>,
+}
+
+impl SessionCache {
+    /// The cached IR of `name`, when this state holds it.
+    fn document(&self, name: &str) -> Option<&CachedIr> {
+        self.documents.iter().find(|document| document.ir.name == name)
+    }
+
+    /// Fragment name to its text, as the re-use decision compares them.
+    fn fragment_map(&self) -> HashMap<String, String> {
+        self.fragments.iter().cloned().collect()
+    }
+}
+
+/// One file the session compiled from.
+struct InputFile {
+    /// Posix path relative to `projectDir`.
+    relative: String,
+    /// Absolute path on disk.
+    absolute: String,
+    /// Size in bytes, as this run stat'ed it.
+    size: u64,
+    /// Modification time in milliseconds, as this run stat'ed it.
+    mtime_ms: f64,
+    /// The caller's text, when it read the file itself.
+    text: Option<String>,
+}
+
+/// One run's input, assembled by the caller (`generate.rs`).
+pub struct SessionRequest<'a> {
+    /// The resolved config.
+    pub config: &'a RustConfig,
+    /// The schema source.
+    pub schema: &'a SchemaInput,
+    /// The discovered files, when the caller walked the project. `None` makes the
+    /// session walk `config.project_dir` by `include`/`exclude` itself.
+    pub files: Option<Vec<SourceFile>>,
+    /// The previous run's state, as [`SessionCache`] JSON.
+    pub cache: Option<String>,
+    /// The project-relative paths whose `text` in `files` is authoritative; `None`
+    /// means every one of them. A file outside the set is re-used from the cache or
+    /// read from disk.
+    pub read_texts: Option<HashSet<String>>,
+    /// The run options.
+    pub options: &'a CompileOptions,
+    /// The committed `persisted.json` text, for the drift check.
+    pub persisted_committed: Option<&'a str>,
+    /// The `persisted.json` path relative to `projectDir`, for `FLM1025`.
+    pub persisted_path: Option<&'a str>,
+}
+
+/// What one session produced.
+pub struct SessionOutcome {
+    /// The compile response.
+    pub response: CompileResponse,
+    /// The state the next run continues from; `None` when this run produced none
+    /// (a schema that failed to index, or a project that did not compile).
+    pub cache: Option<SessionCache>,
+}
+
+/// Compiles one project, re-using everything the previous run's cache still describes.
+pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
+    let config = request.config;
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+
+    // The schema first: a project whose SDL cannot be indexed reports that and
+    // nothing else, exactly like the TypeScript pipeline.
+    let index_options = SchemaIndexOptions::from_config(config);
+    let schema = match build_schema_index(&request.schema.sdl, &index_options, &request.schema.file) {
+        Ok(schema) => schema,
+        Err(error) => {
+            return SessionOutcome {
+                response: failure_response(schema_diagnostic(&error.message)),
+                cache: None,
+            };
+        }
+    };
+    diagnostics.extend(schema.diagnostics.iter().cloned());
+
+    // Discovery: the caller's walk when it made one, this crate's otherwise.
+    let mut extraction_diagnostics: Vec<Diagnostic> = Vec::new();
+    let mut files: Vec<InputFile> = match &request.files {
+        Some(files) => files
+            .iter()
+            .map(|file| {
+                let read = request
+                    .read_texts
+                    .as_ref()
+                    .is_none_or(|read| read.contains(&file.relative));
+                InputFile {
+                    relative: file.relative.clone(),
+                    absolute: file.absolute.clone(),
+                    size: 0,
+                    mtime_ms: 0.0,
+                    text: read.then(|| file.text.clone()),
+                }
+            })
+            .collect(),
+        None => walk_project(config, &mut extraction_diagnostics),
+    };
+    // Every stamp is this run's: the caller's file list carries no stat (the walk
+    // that produced it was about paths), and a stale stamp silently re-uses old
+    // text, so the session never trusts one it did not read.
+    for file in &mut files {
+        let (size, mtime_ms) = stamp(&file.absolute);
+        file.size = size;
+        file.mtime_ms = mtime_ms;
+    }
+
+    let previous: Option<SessionCache> =
+        request.cache.as_deref().and_then(|json| serde_json::from_str(json).ok());
+    let changed: Option<HashSet<&str>> = request
+        .options
+        .files
+        .as_deref()
+        .map(|files| files.iter().map(String::as_str).collect());
+
+    // Decide what the cache still describes. Without a change set nothing is
+    // re-usable (a full run re-reads the project); with one, every file the change
+    // set does not name (directly or through a `<script src>`) is re-used while its
+    // size and modification time are unchanged.
+    let mut stale: HashSet<String> = HashSet::new();
+    let mut reused: HashMap<String, String> = HashMap::new();
+    match (&previous, &changed) {
+        (Some(previous), Some(changed)) => {
+            let cached: HashMap<&str, &CachedFile> =
+                previous.files.iter().map(|file| (file.relative.as_str(), file)).collect();
+            let dependents: HashSet<&str> = previous
+                .files
+                .iter()
+                .filter(|file| {
+                    file.residue
+                        .dependencies
+                        .iter()
+                        .any(|dependency| changed.contains(dependency.as_str()))
+                })
+                .map(|file| file.relative.as_str())
+                .collect();
+            for file in &files {
+                let record = cached.get(file.relative.as_str());
+                let current = record.is_some_and(|record| {
+                    record.size == file.size && record.mtime_ms == file.mtime_ms
+                });
+                if !changed.contains(file.relative.as_str())
+                    && !dependents.contains(file.relative.as_str())
+                    && current
+                {
+                    let record = record.expect("a current record is a record");
+                    reused.insert(file.relative.clone(), record.residue.text.clone());
+                } else {
+                    stale.insert(file.relative.clone());
+                }
+            }
+        }
+        _ => {
+            stale.extend(files.iter().map(|file| file.relative.clone()));
+        }
+    }
+
+    // Read what the caller did not read, in parallel: an incremental run reads its
+    // change set, a full run reads the project.
+    let mut texts: HashMap<String, String> = HashMap::new();
+    let mut to_read: Vec<&InputFile> = Vec::new();
+    for file in &files {
+        if let Some(record) = reused.get(&file.relative) {
+            texts.insert(file.relative.clone(), record.clone());
+            continue;
+        }
+        match &file.text {
+            Some(text) => {
+                texts.insert(file.relative.clone(), text.clone());
+            }
+            None => to_read.push(file),
+        }
+    }
+    let read: Vec<(String, Result<String, String>)> = read_all(&to_read);
+    for (relative, outcome) in read {
+        match outcome {
+            Ok(text) => {
+                texts.insert(relative, text);
+            }
+            Err(message) => {
+                extraction_diagnostics.push(read_error(&relative, &message));
+                texts.insert(relative, String::new());
+            }
+        }
+    }
+
+    let sources: Vec<SourceFile> = files
+        .iter()
+        .map(|file| SourceFile {
+            relative: file.relative.clone(),
+            absolute: file.absolute.clone(),
+            text: texts.get(&file.relative).cloned().unwrap_or_default(),
+            size: file.size,
+            mtime_ms: file.mtime_ms,
+        })
+        .collect();
+
+    let cached_residues: HashMap<String, CachedFileResidue> = previous
+        .as_ref()
+        .map(|previous| {
+            previous
+                .files
+                .iter()
+                .map(|file| (file.relative.clone(), file.residue.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let (extracted, records) =
+        extract_project_cached(config, &sources, &stale, &cached_residues);
+    extraction_diagnostics.extend(extracted.diagnostics.iter().cloned());
+    diagnostics.extend(extraction_diagnostics.iter().cloned());
+
+    let prepared = prepare_project(config, &schema, &extracted.documents);
+    diagnostics.extend(prepared.diagnostics.iter().cloned());
+    diagnostics.extend(validate_project(&ValidateOptions {
+        config,
+        schema: &schema,
+        documents: &extracted.documents,
+        imports: &extracted.imports,
+        imported_names: &extracted.imported_names,
+        index: &prepared.index,
+    }));
+
+    // The IR: a document the cache still describes is not built again. A changed
+    // schema or a changed `@list` registration reaches every document, and neither
+    // is derivable from one document's own text.
+    let mut documents: Vec<IrDocument> = Vec::new();
+    let mut compiled: Vec<String> = Vec::new();
+    let current_fragments = fragment_raws(&extracted.documents, &prepared.index);
+    if !has_errors(&diagnostics) {
+        let previous_fragments =
+            previous.as_ref().map(SessionCache::fragment_map).unwrap_or_default();
+        let lists = list_fingerprint(&prepared.index);
+        let rebuild_everything = previous.as_ref().is_none_or(|previous| {
+            previous.schema_hash != schema.hash || previous.lists != lists
+        });
+        for document in &extracted.documents {
+            let cached = match (&previous, rebuild_everything) {
+                (Some(previous), false) => previous.document(&document.name),
+                _ => None,
+            };
+            if can_reuse(document, &prepared.index, cached, &previous_fragments, &current_fragments)
+            {
+                let mut ir = cached.expect("a re-usable document is a cached one").ir.clone();
+                ir.document = document.clone();
+                documents.push(ir);
+            } else {
+                compiled.push(document.name.clone());
+                documents.push(build_ir(
+                    document,
+                    &extracted.documents,
+                    &prepared.index,
+                    &schema,
+                    config,
+                ));
+            }
+        }
+    }
+
+    // The tree: every aggregate member, the artifacts this run rebuilt, and the
+    // artifact of a re-used document whose module is not on disk (a failed run's
+    // rollback or a plugin's tombstone removed it).
+    let mut tree: Vec<OutFile> = Vec::new();
+    if !has_errors(&diagnostics) {
+        let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
+        tree = emit_tree_filtered(&documents, &schema, config, request.options.persisted, |doc| {
+            rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name)
+        })
+        .into_iter()
+        .map(|(path, contents)| OutFile { path, contents })
+        .collect();
+        if request.options.persisted && request.options.check {
+            // Check mode writes nothing: the persisted plugin reports the drift
+            // instead, and a project that does not compile keeps its ordinary
+            // diagnostics only (the guard above is the same one).
+            let file = request
+                .persisted_path
+                .unwrap_or(PERSISTED_MANIFEST_FILE)
+                .to_string();
+            if let Some(diagnostic) =
+                persisted_manifest_diagnostic(&documents, &file, request.persisted_committed)
+            {
+                diagnostics.push(diagnostic);
+            }
+        }
+    }
+
+    let artifacts = documents
+        .iter()
+        .map(|document| CompiledArtifact {
+            name: document.name.clone(),
+            kind: document.kind,
+            hash: document.hash.clone(),
+            raw: document.raw.clone(),
+            file: document.file.clone(),
+            source: document.source.clone(),
+            artifact_file: document.artifact_module_path(),
+            paginated: document.paginated.clone(),
+            lists: document.lists.clone(),
+        })
+        .collect();
+
+    let documents_out = extracted
+        .documents
+        .iter()
+        .map(|document| ExtractedDocument {
+            name: document.name.clone(),
+            kind: document.kind,
+            raw: document.raw.clone(),
+            file: document.file.clone(),
+            relative_path: document.relative_path.clone(),
+            surface: surface_name(document),
+            offset: document.offset,
+            start: document.start,
+            end: document.end,
+            source_offsets: document.source_offsets.clone(),
+        })
+        .collect();
+
+    let imports = extracted
+        .imports
+        .iter()
+        .map(|entry| ExtractedImport {
+            file: entry.file.clone(),
+            relative_path: entry.relative_path.clone(),
+            specifier: entry.specifier.clone(),
+            resolved: entry.resolved.clone(),
+            offset: entry.offset,
+        })
+        .collect();
+
+    // The next run's state. Reported only when this run reached the IR stage: a
+    // project that did not compile may not claim its documents are current.
+    let cache = if has_errors(&diagnostics) {
+        None
+    } else {
+        let raw_by_name: HashMap<&str, &str> = extracted
+            .documents
+            .iter()
+            .map(|document| (document.name.as_str(), document.raw.as_str()))
+            .collect();
+        Some(SessionCache {
+            schema_hash: schema.hash.clone(),
+            lists: list_fingerprint(&prepared.index),
+            fragments: current_fragments.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            files: sources
+                .iter()
+                .map(|file| CachedFile {
+                    relative: file.relative.clone(),
+                    size: file.size,
+                    mtime_ms: file.mtime_ms,
+                    residue: records.get(&file.relative).cloned().unwrap_or_default(),
+                })
+                .collect(),
+            documents: documents
+                .iter()
+                .map(|ir| CachedIr {
+                    raw: raw_by_name.get(ir.name.as_str()).copied().unwrap_or("").to_string(),
+                    ir: ir.clone(),
+                })
+                .collect(),
+        })
+    };
+    let cache_state = cache
+        .as_ref()
+        .and_then(|cache| serde_json::to_string(cache).ok());
+
+    SessionOutcome {
+        response: CompileResponse {
+            files: tree,
+            diagnostics,
+            artifacts,
+            extraction_diagnostics,
+            documents: documents_out,
+            imports,
+            imported_names: extracted.imported_names.clone(),
+            ir_documents: if request.options.include_ir { Some(documents) } else { None },
+            compiled,
+            cache_state,
+            sources,
+        },
+        cache,
+    }
+}
+
+/// The response of a run that stopped before discovery.
+fn failure_response(diagnostic: Diagnostic) -> CompileResponse {
+    CompileResponse {
+        files: Vec::new(),
+        diagnostics: vec![diagnostic],
+        artifacts: Vec::new(),
+        extraction_diagnostics: Vec::new(),
+        documents: Vec::new(),
+        imports: Vec::new(),
+        imported_names: Vec::new(),
+        ir_documents: None,
+        compiled: Vec::new(),
+        cache_state: None,
+        sources: Vec::new(),
+    }
+}
+
+/// The `FLM2002` diagnostic a schema that cannot be indexed reports.
+fn schema_diagnostic(message: &str) -> Diagnostic {
+    create_diagnostic(DiagnosticInput {
+        code: "FLM2002".into(),
+        severity: Some(Severity::Error),
+        message: message.to_string(),
+        location: SourceLocation::config(),
+        related: None,
+        hint: None,
+    })
+}
+
+/// The `FLM1011` diagnostic a file this run could not read reports.
+fn read_error(relative: &str, message: &str) -> Diagnostic {
+    create_diagnostic(DiagnosticInput::error(
+        "FLM1011",
+        format!("{relative}: cannot read the file: {message}"),
+        SourceLocation {
+            file: relative.to_string(),
+            line: 1,
+            column: 1,
+            length: 1,
+        },
+    ))
+}
+
+/// The surface spelling the response reports.
+fn surface_name(document: &RawDocument) -> String {
+    match document.surface {
+        crate::extract::DocumentSurface::File => "file".into(),
+        crate::extract::DocumentSurface::Tag => "tag".into(),
+        crate::extract::DocumentSurface::Script => "script".into(),
+        crate::extract::DocumentSurface::Module => "module".into(),
+    }
+}
+
+/// `size` and `mtimeMs` of `absolute`, or a stamp that never matches a record.
+fn stamp(absolute: &str) -> (u64, f64) {
+    match std::fs::metadata(absolute) {
+        Ok(metadata) => (metadata.len(), mtime_ms(&metadata)),
+        Err(_) => (u64::MAX, -1.0),
+    }
+}
+
+/// `stat.mtimeMs`: milliseconds since the epoch, fractional part included.
+fn mtime_ms(metadata: &std::fs::Metadata) -> f64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs_f64() * 1000.0)
+        .unwrap_or(-1.0)
+}
+
+/// True when the artifact module of `name` is on disk under `runtimeDir`.
+///
+/// The writer stays in TypeScript; this is the one look at the generated tree, and
+/// it is what keeps a module a failed run removed in the response.
+fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
+    let path = Path::new(&config.runtime_dir).join(artifact_module_path(name));
+    std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
+}
+
+/// Reads every file `to_read` names, on as many threads as the machine has.
+fn read_all(files: &[&InputFile]) -> Vec<(String, Result<String, String>)> {
+    if files.is_empty() {
+        return Vec::new();
+    }
+    let workers = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4).min(files.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut results: Vec<(String, Result<String, String>)> = Vec::with_capacity(files.len());
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            handles.push(scope.spawn(|| {
+                let mut mine: Vec<(String, Result<String, String>)> = Vec::new();
+                loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(file) = files.get(index) else { break };
+                    mine.push((file.relative.clone(), read_text(&file.absolute)));
+                }
+                mine
+            }));
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(mine) => results.extend(mine),
+                Err(_) => {}
+            }
+        }
+    });
+    // The results arrive in completion order; the caller keys them by path, so the
+    // order only has to be deterministic for the read-error diagnostics. Sort by the
+    // walk's order instead of a thread's.
+    let order: HashMap<&str, usize> = files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| (file.relative.as_str(), index))
+        .collect();
+    results.sort_by_key(|(relative, _)| order.get(relative.as_str()).copied().unwrap_or(usize::MAX));
+    results
+}
+
+/// The text of `absolute`: `readFile(_, 'utf8')`, which replaces invalid sequences
+/// rather than failing.
+fn read_text(absolute: &str) -> Result<String, String> {
+    match std::fs::read(absolute) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Walks `config.project_dir` depth-first, returning the files `include` matches and
+/// `exclude` does not, sorted by their project-relative posix path. Port of
+/// `walkFiles` in `packages/core/src/glob.ts`: directories named `node_modules` and
+/// dot-directories are not entered, and an unreadable directory is reported rather
+/// than thrown. The result is reported to the caller as `sources`.
+fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<InputFile> {
+    let root = Path::new(&config.project_dir);
+    let mut found: Vec<InputFile> = Vec::new();
+    visit(root, root, config, &mut found, diagnostics);
+    found.sort_by(|a, b| compare_names(&a.relative, &b.relative));
+    found
+}
+
+/// One directory of the walk.
+fn visit(
+    root: &Path,
+    directory: &Path,
+    config: &RustConfig,
+    found: &mut Vec<InputFile>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) => {
+            diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                "FLM2001",
+                format!(
+                    "Cannot read directory \"{}\": {error}",
+                    to_posix(&directory.to_string_lossy())
+                ),
+                SourceLocation::config(),
+            )));
+            return;
+        }
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let mut directories: Vec<std::path::PathBuf> = Vec::new();
+    for name in names {
+        let absolute = directory.join(&name);
+        // `stat`, not `lstat`: a symlink to a file is a file, exactly as the
+        // TypeScript walk sees it.
+        let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
+        if metadata.is_file() {
+            let relative = to_posix(&absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy());
+            if crate::glob::matches_any(&config.include, &relative)
+                && !crate::glob::matches_any(&config.exclude, &relative)
+            {
+                found.push(InputFile {
+                    relative,
+                    absolute: to_posix(&absolute.to_string_lossy()),
+                    size: metadata.len(),
+                    mtime_ms: mtime_ms(&metadata),
+                    text: None,
+                });
+            }
+        } else if metadata.is_dir() && name != "node_modules" && !name.starts_with('.') {
+            directories.push(absolute);
+        }
+    }
+    for child in directories {
+        visit(root, &child, config, found, diagnostics);
+    }
+}
+
+/// Fragment name to its text as written, from the project index.
+fn fragment_raws(
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+) -> HashMap<String, String> {
+    index
+        .fragments
+        .iter()
+        .filter_map(|(name, entry)| {
+            documents
+                .get(entry.document)
+                .map(|document| (name.clone(), document.raw.clone()))
+        })
+        .collect()
+}
+
+/// A fingerprint of the project's `@list` registrations: they are the one piece of
+/// the index that crosses documents, so a change invalidates every document.
+fn list_fingerprint(index: &DocumentIndex) -> String {
+    let mut entries: Vec<String> = index
+        .lists
+        .iter()
+        .map(|(name, list)| format!("{name}:{}:{}", list.type_name, list.connection))
+        .collect();
+    entries.sort();
+    entries.join("|")
+}
+
+/// True when `cached` still describes `document`: same text, and every fragment the
+/// document inlines (before or after this run) has the same bytes.
+fn can_reuse(
+    document: &RawDocument,
+    index: &DocumentIndex,
+    cached: Option<&CachedIr>,
+    previous_fragments: &HashMap<String, String>,
+    current_fragments: &HashMap<String, String>,
+) -> bool {
+    let Some(cached) = cached else { return false };
+    if cached.raw != document.raw {
+        return false;
+    }
+    let mut used: Vec<String> =
+        cached.ir.fragment_selections.iter().map(|(name, _)| name.clone()).collect();
+    if let Some(definition) = document.ast.definitions.first() {
+        used.extend(transitive_spreads(definition, index));
+    }
+    for name in &used {
+        let previous = previous_fragments.get(name).cloned().unwrap_or_default();
+        let current = current_fragments.get(name).cloned().unwrap_or_default();
+        if previous != current {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The walk skips dot-directories and `node_modules`, and sorts its result.
+    #[test]
+    fn the_walk_matches_the_typescript_rules() {
+        let root = std::env::temp_dir().join(format!("flamme-walk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/nested")).expect("mkdir");
+        std::fs::create_dir_all(root.join("node_modules/pkg")).expect("mkdir");
+        std::fs::create_dir_all(root.join(".hidden")).expect("mkdir");
+        std::fs::write(root.join("src/b.gql"), "query B { a }").expect("write");
+        std::fs::write(root.join("src/a.gql"), "query A { a }").expect("write");
+        std::fs::write(root.join("src/nested/c.gql"), "query C { a }").expect("write");
+        std::fs::write(root.join("node_modules/pkg/d.gql"), "query D { a }").expect("write");
+        std::fs::write(root.join(".hidden/e.gql"), "query E { a }").expect("write");
+        std::fs::write(root.join("src/skip.gql"), "query F { a }").expect("write");
+
+        let config = RustConfig {
+            project_dir: to_posix(&root.to_string_lossy()),
+            include: vec!["src/**/*.gql".into()],
+            exclude: vec!["src/skip.gql".into()],
+            ..RustConfig::default()
+        };
+        let mut diagnostics = Vec::new();
+        let found = walk_project(&config, &mut diagnostics);
+        let relatives: Vec<&str> = found.iter().map(|file| file.relative.as_str()).collect();
+        assert_eq!(relatives, vec!["src/a.gql", "src/b.gql", "src/nested/c.gql"]);
+        assert!(diagnostics.is_empty(), "a readable tree reports nothing");
+        assert!(found.iter().all(|file| file.size > 0 && file.mtime_ms > 0.0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `list_fingerprint` is the TypeScript fingerprint, sorted and joined.
+    #[test]
+    fn the_list_fingerprint_is_stable() {
+        let index = DocumentIndex::default();
+        assert_eq!(list_fingerprint(&index), "");
+    }
+}

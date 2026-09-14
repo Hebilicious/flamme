@@ -33,9 +33,16 @@ import {
   resetNativeModule,
 } from '../src/native.js';
 import { createCompilerHost, definePlugin } from '../src/plugins/host.js';
-import { absoluteSchemaPath, needsTypeScriptPipeline, prepareNativeTree, runNative } from '../src/rust-backend.js';
+import {
+  absoluteSchemaPath,
+  needsTypeScriptPipeline,
+  prepareNativeTree,
+  runNative,
+} from '../src/rust-backend.js';
 
-const POC = fileURLToPath(new URL('../../../crates/flamme-core/tests/fixtures/poc', import.meta.url));
+const POC = fileURLToPath(
+  new URL('../../../crates/flamme-core/tests/fixtures/poc', import.meta.url),
+);
 const temporary: string[] = [];
 
 beforeEach(() => {
@@ -80,83 +87,119 @@ interface FakeNative {
 
 /**
  * Installs a fake native module behind `FLAMME_NATIVE_PATH`. It is a real CommonJS
- * module on disk, so the driver reaches it through the production loader.
+ * module on disk, so the driver reaches it through the production loader, and it
+ * answers `compile` (the caller's file list) and `compileProject` (the native walk)
+ * with the same body, so both request shapes are covered without Rust.
  */
 async function installFakeNative(
   tree: { path: string; contents: string }[],
-  options: { diagnostics?: Diagnostic[]; ir?: boolean; throwOnCompile?: boolean } = {},
+  options: {
+    diagnostics?: Diagnostic[];
+    ir?: boolean;
+    throwOnCompile?: boolean;
+    sources?: { relative: string; absolute: string; text?: string }[];
+    compiled?: string[];
+    cacheState?: string;
+  } = {},
 ): Promise<FakeNative> {
   const directory = await scratch('flamme-fake-native-');
   const file = join(directory, 'fake-native.cjs');
   const log = join(directory, 'requests.json');
   const ir = options.ir === true;
+  // A full run sends no file list: the fake answers as if it had walked the project
+  // and found these sources.
+  const walked = options.sources ?? [
+    {
+      relative: 'src/Fake.gql',
+      absolute: join(directory, 'src/Fake.gql'),
+      text: 'query Fake { ok }\n',
+    },
+  ];
   await writeFile(
     file,
     `const { readFileSync, writeFileSync } = require('node:fs');
 const log = ${JSON.stringify(log)};
+const walked = ${JSON.stringify(walked)};
 writeFileSync(log, '[]');
+function respond(requestJson) {
+  const request = JSON.parse(requestJson);
+  const seen = JSON.parse(readFileSync(log, 'utf8'));
+  seen.push(request);
+  writeFileSync(log, JSON.stringify(seen));
+  ${options.throwOnCompile === true ? 'throw new Error("boom");' : ''}
+  const inputs = request.files ?? walked;
+  const sources = inputs.map((file) => ({
+    relative: file.relative,
+    absolute: file.absolute,
+    text: file.text ?? '',
+    size: file.size ?? 0,
+    mtimeMs: file.mtimeMs ?? 0,
+  }));
+  // One document, whatever the file count: the driver's job is to carry the
+  // response, and a single artifact keeps the assertions about it exact.
+  const documents = sources.length === 0 ? [] : [{
+    name: 'Fake',
+    kind: 'query',
+    raw: 'query Fake { ok }',
+    file: sources[0].absolute,
+    relativePath: sources[0].relative,
+    surface: 'file',
+    offset: 0,
+    start: 0,
+    end: 0,
+    sourceOffsets: [0, 0],
+  }];
+  const artifacts = documents.map((document) => ({
+    name: document.name,
+    kind: document.kind,
+    hash: 'hash-' + document.name,
+    raw: document.raw,
+    file: document.file,
+    source: document.relativePath,
+    artifactFile: 'artifacts/' + document.name + '.ts',
+    paginated: [],
+    lists: [],
+  }));
+  const irDocuments = ${
+    ir
+      ? `documents.map((document) => ({
+    name: document.name,
+    kind: document.kind,
+    raw: document.raw,
+    hash: 'hash-' + document.name,
+    file: document.file,
+    source: document.relativePath,
+    rootType: 'Query',
+    selection: { fields: { ok: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'ok' } } },
+    input: { fields: {}, types: {}, defaults: {}, runtimeScalars: {} },
+    pluginData: {},
+    paginated: [],
+    lists: [],
+    injectedKeys: [['ok', 'Query']],
+    fragmentTypes: [['F', 'Query']],
+    fragmentSelections: [['F', { fields: {} }]],
+    stripVariables: [],
+  }))`
+      : 'null'
+  };
+  return JSON.stringify({
+    files: ${JSON.stringify(tree)},
+    diagnostics: ${JSON.stringify(options.diagnostics ?? [])},
+    artifacts,
+    extractionDiagnostics: [],
+    documents,
+    imports: [],
+    importedNames: [],
+    irDocuments,
+    compiled: ${JSON.stringify(options.compiled ?? null)} ?? artifacts.map((artifact) => artifact.name),
+    cacheState: ${JSON.stringify(options.cacheState ?? null)},
+    sources,
+  });
+}
 module.exports = {
   version: () => 'test',
-  compile: (requestJson) => {
-    const request = JSON.parse(requestJson);
-    const seen = JSON.parse(readFileSync(log, 'utf8'));
-    seen.push(request);
-    writeFileSync(log, JSON.stringify(seen));
-    ${options.throwOnCompile === true ? 'throw new Error("boom");' : ''}
-    // One document, whatever the file count: the driver's job is to carry the
-    // response, and a single artifact keeps the assertions about it exact.
-    const documents = request.files.length === 0 ? [] : [{
-      name: 'Fake',
-      kind: 'query',
-      raw: 'query Fake { ok }',
-      file: request.files[0].absolute,
-      relativePath: request.files[0].relative,
-      surface: 'file',
-      offset: 0,
-      start: 0,
-      end: 0,
-      sourceOffsets: [0, 0],
-    }];
-    const artifacts = documents.map((document) => ({
-      name: document.name,
-      kind: document.kind,
-      hash: 'hash-' + document.name,
-      raw: document.raw,
-      file: document.file,
-      source: document.relativePath,
-      artifactFile: 'artifacts/' + document.name + '.ts',
-      paginated: [],
-      lists: [],
-    }));
-    const irDocuments = ${ir ? `documents.map((document) => ({
-      name: document.name,
-      kind: document.kind,
-      raw: document.raw,
-      hash: 'hash-' + document.name,
-      file: document.file,
-      source: document.relativePath,
-      rootType: 'Query',
-      selection: { fields: { ok: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'ok' } } },
-      input: { fields: {}, types: {}, defaults: {}, runtimeScalars: {} },
-      pluginData: {},
-      paginated: [],
-      lists: [],
-      injectedKeys: [['ok', 'Query']],
-      fragmentTypes: [['F', 'Query']],
-      fragmentSelections: [['F', { fields: {} }]],
-      stripVariables: [],
-    }))` : 'null'};
-    return JSON.stringify({
-      files: ${JSON.stringify(tree)},
-      diagnostics: ${JSON.stringify(options.diagnostics ?? [])},
-      artifacts,
-      extractionDiagnostics: [],
-      documents,
-      imports: [],
-      importedNames: [],
-      irDocuments,
-    });
-  },
+  compile: (requestJson) => respond(requestJson),
+  compileProject: (requestJson) => respond(requestJson),
 };
 `,
     'utf8',
@@ -214,7 +257,9 @@ describe('backend selection', () => {
     const result = await generate(
       {
         ...config,
-        plugins: [definePlugin({ name: 'test:transform', transformDocument: (document) => document })],
+        plugins: [
+          definePlugin({ name: 'test:transform', transformDocument: (document) => document }),
+        ],
       },
       { update: false },
     );
@@ -239,9 +284,14 @@ describe('backend selection', () => {
 
   it('names every plugin hook the native backend cannot honour', () => {
     expect(needsTypeScriptPipeline([])).toBeUndefined();
-    expect(needsTypeScriptPipeline([definePlugin({ name: 'a', validate: () => undefined })])).toContain(
-      'validate',
-    );
+    expect(
+      needsTypeScriptPipeline([definePlugin({ name: 'a', validate: () => undefined })]),
+    ).toContain('validate');
+    // The schema index lives in Rust on this backend, so a `schema` hook has nothing
+    // to observe: the project runs on the TypeScript compiler, with a message.
+    expect(
+      needsTypeScriptPipeline([definePlugin({ name: 'd', schema: () => undefined })]),
+    ).toContain('schema');
     expect(
       needsTypeScriptPipeline([definePlugin({ name: 'b', afterExtract: () => undefined })]),
     ).toContain('afterExtract');
@@ -252,10 +302,18 @@ describe('backend selection', () => {
 });
 
 describe('the native compile request', () => {
-  it('carries the resolved config, the SDL and every discovered file', async () => {
+  it('carries the resolved config and the SDL, and lets the native side walk a full run', async () => {
     const runtimeDir = await scratch('flamme-request-');
     const config = await pocConfig(runtimeDir);
-    const fake = await installFakeNative([{ path: 'index.ts', contents: '// native\n' }]);
+    const fake = await installFakeNative([{ path: 'index.ts', contents: '// native\n' }], {
+      sources: [
+        {
+          relative: 'src/routes/+layout.gql',
+          absolute: join(POC, 'src/routes/+layout.gql'),
+          text: 'query Favorites @loading { favorites { id } }\n',
+        },
+      ],
+    });
     const diagnostics: Diagnostic[] = [];
     const run = await runNative(config, {}, diagnostics, []);
     expect(run.response.files).toHaveLength(1);
@@ -263,22 +321,60 @@ describe('the native compile request', () => {
     const request = (await fake.requests())[0] as {
       config: { projectDir: string; defaultKeys: string[] };
       schema: { sdl: string; file: string };
-      files: { relative: string; text: string; size: number; mtimeMs: number }[];
-      options: { check: boolean; persisted: boolean; includeIr: boolean };
+      files?: unknown;
+      options: { check: boolean; persisted: boolean; includeIr: boolean; saveCache: boolean };
+      cache: string | null;
     };
     expect(request.config.projectDir).toBe(POC);
     expect(request.config.defaultKeys).toEqual(['id']);
     expect(request.schema.sdl).toContain('type Query');
     expect(request.schema.file).toContain('schema.graphql');
-    expect(request.files.map((file) => file.relative)).toContain('src/routes/+layout.gql');
-    expect(request.files[0]?.text.length).toBeGreaterThan(0);
-    expect(request.files[0]?.size).toBeGreaterThan(0);
-    expect(request.files[0]?.mtimeMs).toBeGreaterThan(0);
-    expect(request.options).toMatchObject({ check: false, persisted: false, includeIr: false });
+    // A full run sends no file list: discovery and reading are the native side's.
+    expect(request.files).toBeUndefined();
+    expect(request.cache).toBeNull();
+    expect(request.options).toMatchObject({
+      check: false,
+      persisted: false,
+      includeIr: false,
+      // No cache to keep: the state a run would return is the IR of every document,
+      // and the CLI drops it.
+      saveCache: false,
+    });
+    // The walk's own result comes back as the response's sources.
+    expect(run.discovered.map((file) => file.relative)).toEqual(['src/routes/+layout.gql']);
     // The extraction the driver rebuilds is complete enough for the route pass.
     expect(run.extraction.documents.length).toBeGreaterThan(0);
     expect(run.extraction.documents[0]?.ast.kind).toBe('Document');
+    expect(run.extraction.documents[0]?.source).toContain('query Favorites');
     expect(run.extraction.byFile.size).toBe(0);
+  });
+
+  it('reads only the change set on an incremental run and passes the cache through', async () => {
+    const runtimeDir = await scratch('flamme-request-incremental-');
+    const config = await pocConfig(runtimeDir);
+    const fake = await installFakeNative([{ path: 'index.ts', contents: '// native\n' }], {
+      cacheState: '{"session":true}',
+    });
+    const cache = { native: '{"previous":true}' };
+    const run = await runNative(config, { files: ['src/routes/+layout.gql'], cache }, [], []);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake module's recorded request
+    const request = (await fake.requests())[0] as {
+      files: { relative: string; text: string }[];
+      sources: string[];
+      options: { files?: string[]; saveCache: boolean };
+      cache: string | null;
+    };
+    // The walk is complete, but only the change set was read: every other file
+    // travels as a path and is served from the cache by the native side.
+    expect(request.files.length).toBeGreaterThan(1);
+    expect(
+      request.files.filter((file) => file.text.length > 0).map((file) => file.relative),
+    ).toEqual(['src/routes/+layout.gql']);
+    expect(request.sources).toEqual(['src/routes/+layout.gql']);
+    expect(request.options.files).toEqual(['src/routes/+layout.gql']);
+    expect(request.options.saveCache).toBe(true);
+    expect(request.cache).toBe('{"previous":true}');
+    expect(run.response.cacheState).toBe('{"session":true}');
   });
 
   it('asks for the IR when a plugin hook reads the documents', async () => {
@@ -356,7 +452,10 @@ describe('the native tree', () => {
     await installFakeNative([{ path: 'index.ts', contents: '// index\n' }], {
       diagnostics: [diagnostic],
     });
-    const result = await generate({ ...config, compiler: 'rust' }, { check: true, persisted: true });
+    const result = await generate(
+      { ...config, compiler: 'rust' },
+      { check: true, persisted: true },
+    );
     expect(result.backend).toBe('rust');
     expect(result.written).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1025');
@@ -371,7 +470,9 @@ describe('the native tree', () => {
     const result = await compileProject({ ...config, compiler: 'rust' });
     expect(result.backend).toBe('rust');
     expect(result.written).toEqual([]);
-    expect(result.artifacts.map((artifact) => artifact.artifactFile)).toEqual(['artifacts/Fake.ts']);
+    expect(result.artifacts.map((artifact) => artifact.artifactFile)).toEqual([
+      'artifacts/Fake.ts',
+    ]);
   });
 
   it('deletes stale artifacts the native tree no longer names', async () => {

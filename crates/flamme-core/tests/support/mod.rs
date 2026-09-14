@@ -85,10 +85,12 @@ pub fn compile_with(inputs: &[SourceFile], config: &RustConfig, schema: &SchemaI
     flamme_core::compile(&CompileRequest {
         config: config.clone(),
         schema: schema.clone(),
-        files: inputs.to_vec(),
+        files: Some(inputs.to_vec()),
         options,
         persisted_committed: None,
         persisted_path: None,
+        cache: None,
+        sources: None,
     })
 }
 
@@ -125,6 +127,7 @@ pub fn assert_parity(project: &Path, extra_args: &[&str]) -> (BTreeMap<String, S
         persisted: extra_args.contains(&"--persisted"),
         files: None,
         include_ir: false,
+        save_cache: false,
     };
     let response = compile_with(&oracle.inputs, &oracle.config, &oracle.schema, options);
     let tree = tree_of(&response);

@@ -10,15 +10,16 @@
  * for the whole process (kilobytes on Linux; the number includes the Node runtime
  * and the loaded native module).
  *
- * One-edit runs, stated exactly:
- *   - TypeScript backend: the incremental path the Vite plugin uses, with a warm
- *     `GenerateCache` and `files: [<one changed source>]`, so only the documents
- *     that change set can affect are rebuilt.
- *   - Rust backend: the incremental cache lives in TypeScript and is not wired to
- *     the native call yet, so a one-edit run is a full compile with `files:`
- *     passed through. That is the honest comparison today; the `ts full` row is
- *     there so the reader can separate "Rust is faster at compiling" from "Rust
- *     does not skip work yet".
+ * One-edit runs: both backends take the incremental path the Vite plugin uses, with
+ * a warm `GenerateCache` and `files: [<one changed source>]`. The TypeScript walk
+ * names the changed file (the watcher's own list); the compiler re-uses every other
+ * file and every unchanged document from the cache, so only the documents the change
+ * set can affect are rebuilt. `ts full` and `rust full` are there so the reader can
+ * separate "faster at compiling" from "skips more work".
+ *
+ * A full run also goes through the cache when one is supplied, so the `rust full` row
+ * shows the native walk, read and emit; `rust one edit (incremental)` is the same
+ * pipeline with a change set, which is where the skipped work shows up.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -33,6 +34,10 @@ const RUNNER = join(HERE, 'native-bench-runner.mjs');
 const args = process.argv.slice(2);
 const runs = Number(argumentValue('--runs') ?? '3');
 const corpora = (argumentValue('--corpus') ?? 'pokedex,synthetic').split(',');
+// `--edit` rewrites the changed source between the warm-up and the measured
+// one-edit run, so that run has one document to rebuild. The default leaves the
+// source alone: that is the method the before/after numbers were taken with.
+const edit = args.includes('--edit');
 
 function argumentValue(flag) {
   const index = args.indexOf(flag);
@@ -136,17 +141,21 @@ const results = [];
 for (const corpus of corpora) {
   const project =
     corpus === 'pokedex'
-      ? { root: join(REPO, 'apps/pokedex'), changed: 'src/documents/Favorites.gql', configFile: true }
+      ? {
+          root: join(REPO, 'apps/pokedex'),
+          changed: 'src/documents/Favorites.gql',
+          configFile: true,
+        }
       : // oxlint-disable-next-line eslint/no-await-in-loop -- the synthetic corpus is built once per corpus
         { ...(await syntheticProject()), configFile: false };
   const scenarios = [
     ['ts full', { backend: 'ts', mode: 'full' }],
     ['ts one edit (incremental)', { backend: 'ts', mode: 'one-edit', cache: true }],
     ['rust full', { backend: 'rust', mode: 'full' }],
-    ['rust one edit (full compile)', { backend: 'rust', mode: 'one-edit', cache: false }],
+    ['rust one edit (incremental)', { backend: 'rust', mode: 'one-edit', cache: true }],
   ];
   for (const [label, options] of scenarios) {
-    results.push({ corpus, ...measure(label, project, { ...options, corpus }) });
+    results.push({ corpus, ...measure(label, project, { ...options, corpus, edit }) });
   }
 }
 
@@ -181,5 +190,6 @@ for (const row of rows) {
   process.stdout.write(`${render(row)}\n`);
 }
 process.stdout.write(
-  `\nruns per scenario: ${runs}; peak RSS is process.resourceUsage().maxRSS of the measurement child, Node runtime included.\n`,
+  `\nruns per scenario: ${runs}; peak RSS is process.resourceUsage().maxRSS of the measurement child, Node runtime included.\n` +
+    `one-edit runs ${edit ? 'rewrite the changed source between the warm-up and the measured run' : 'pass the change set without editing the source'}.\n`,
 );

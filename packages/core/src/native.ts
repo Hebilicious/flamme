@@ -1,12 +1,14 @@
 /**
  * The native compiler binding (`crates/flamme-napi`).
  *
- * One JSON-in/JSON-out entry point: `compile(requestJson)`. The module is loaded
- * lazily and cached, so a package that never compiles anything never touches the
- * filesystem for it. When the built module is missing the loader returns
- * `undefined` and the caller falls back to the TypeScript compiler with a message
- * that names the build command (`pnpm build:native`); `@flamme/core` must keep
- * working without the native module, so nothing here throws on a missing file.
+ * Two JSON-in/JSON-out entry points over one pipeline: `compile(requestJson)` takes
+ * the discovered files with their text, and `compileProject(requestJson)` walks the
+ * project itself. The module is loaded lazily and cached, so a package that never
+ * compiles anything never touches the filesystem for it. When the built module is
+ * missing the loader returns `undefined` and the caller falls back to the TypeScript
+ * compiler with a message that names the build command (`pnpm build:native`);
+ * `@flamme/core` must keep working without the native module, so nothing here throws
+ * on a missing file.
  */
 
 import { createRequire } from 'node:module';
@@ -26,8 +28,10 @@ export const NATIVE_MODULE_FILE = 'native/flamme.node';
 export interface NativeModule {
   /** The crate version. */
   version(): string;
-  /** Compiles one project; both arguments are JSON. */
+  /** Compiles one project from the files the caller discovered and read. */
   compile(requestJson: string): string;
+  /** Compiles one project by walking `projectDir` itself. */
+  compileProject(requestJson: string): string;
 }
 
 /** Why the native module could not be loaded. */
@@ -56,8 +60,12 @@ function isNativeModule(value: unknown): value is NativeModule {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
-  const candidate: { version?: unknown; compile?: unknown } = value;
-  return typeof candidate.version === 'function' && typeof candidate.compile === 'function';
+  const candidate: { version?: unknown; compile?: unknown; compileProject?: unknown } = value;
+  return (
+    typeof candidate.version === 'function' &&
+    typeof candidate.compile === 'function' &&
+    typeof candidate.compileProject === 'function'
+  );
 }
 
 /** Loads the native module once, returning `undefined` when it is not built. */
@@ -75,7 +83,7 @@ export function loadNativeModule(): NativeModule | undefined {
     return undefined;
   }
   if (!isNativeModule(value)) {
-    failure = { path, reason: 'the module does not export compile()' };
+    failure = { path, reason: 'the module does not export compile() and compileProject()' };
     return undefined;
   }
   loaded = value;

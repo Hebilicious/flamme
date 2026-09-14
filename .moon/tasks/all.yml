@@ -37,14 +37,24 @@ tasks:
       - '/tsconfig.base.json'
   test:
     command: 'vitest'
-    # The existing suites are the TypeScript compiler's own tests, and the
-    # TypeScript compiler is the parity oracle: they must not depend on whether
-    # the native module happens to be built. `FLAMME_COMPILER=ts` pins them to the
-    # oracle for every project, while the product default stays `rust`
-    # (`packages/core/src/config.ts`) and the Rust backend is covered by
-    # `packages/core/test/native-parity.test.ts` and `cargo test`.
-    env:
-      FLAMME_COMPILER: 'ts'
+    # The product default is the Rust compiler (`compiler: 'rust'` in
+    # `packages/core/src/config.ts`), so this is what the suites run against: a green
+    # `:test` is evidence for the backend a user gets, and the Rust code path is
+    # exercised by every project's suite. `test-oracle` runs the same suites against
+    # the TypeScript compiler, which is the parity oracle; `pnpm test` and
+    # `pnpm test:oracle` are the pair, and both must be green.
+    #
+    # The two are separate tasks on purpose: moon's hash does not see an ambient
+    # `FLAMME_COMPILER`, so one shared task name would replay the other backend's
+    # cached run.
+    #
+    # `core:native` is what makes the Rust backend the one under test rather than the
+    # one that happens to be installed: the module is rebuilt first (a no-change
+    # rebuild is ~0.2s), so a checkout without a built module cannot silently run the
+    # oracle instead. Without a Rust toolchain, run vitest directly
+    # (`pnpm exec vitest run --project core`), which falls back to the oracle.
+    deps:
+      - 'core:native'
     # The coverage gate (90 lines / 90 functions / 85 branches / 90 statements)
     # is repeated here as CLI arguments on purpose. `coverage` is a root-only
     # option in vitest, so a project that supplies its own config file replaces
@@ -67,6 +77,13 @@ tasks:
       - '@group(tests)'
       - '@group(configs)'
       - '/vitest.config.ts'
+  test-oracle:
+    # The same suites, against the TypeScript compiler (the parity oracle). Every
+    # setting is inherited from `test`, including whatever a project overrode there,
+    # so the only difference between the pair is which compiler runs.
+    extends: 'test'
+    env:
+      FLAMME_COMPILER: 'ts'
   lint:
     command: 'oxlint'
     args:

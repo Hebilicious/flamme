@@ -42,6 +42,11 @@ pub struct CompileOptions {
     /// only the TypeScript plugin contract needs it.
     #[serde(default)]
     pub include_ir: bool,
+    /// `true` when the caller keeps the cache state this run returns. A run whose
+    /// caller has no cache to store it in (the CLI, a one-off `check`) does not pay
+    /// for building and serializing one.
+    #[serde(default)]
+    pub save_cache: bool,
 }
 
 /// One native compile request.
@@ -52,8 +57,11 @@ pub struct CompileRequest {
     pub config: RustConfig,
     /// The schema source.
     pub schema: SchemaInput,
-    /// Every discovered source file, with its text.
-    pub files: Vec<SourceFile>,
+    /// The discovered files with their text, for `flame_core::compile`. The
+    /// `compile_project` entry point walks the project instead and requires the
+    /// field to be absent.
+    #[serde(default)]
+    pub files: Option<Vec<SourceFile>>,
     /// Run options.
     #[serde(default)]
     pub options: CompileOptions,
@@ -63,6 +71,15 @@ pub struct CompileRequest {
     /// The `persisted.json` path relative to `projectDir`, for `FLM1025`.
     #[serde(default)]
     pub persisted_path: Option<String>,
+    /// The state the previous run of the same project returned, as
+    /// [`crate::session::SessionCache`] JSON. `null` (or absent) compiles everything.
+    #[serde(default)]
+    pub cache: Option<String>,
+    /// The project-relative paths whose `text` the caller read and stands behind.
+    /// `null` (or absent) means every entry of `files` was read. Any other entry is
+    /// served from the cache, or read from disk when the cache cannot describe it.
+    #[serde(default)]
+    pub sources: Option<Vec<String>>,
 }
 
 /// One emitted file, keyed by its path relative to `runtimeDir`.
@@ -144,12 +161,17 @@ pub struct ExtractedImport {
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompileResponse {
-    /// The generated tree, in the order the built-ins contribute it. The caller
-    /// inserts it into the plugin emit bag, which sorts before writing.
+    /// The tree this run has to land, in the order the built-ins contribute it: the
+    /// aggregate members over the whole project, the artifacts of the documents this
+    /// run rebuilt, and the artifact of a re-used document whose module is not on
+    /// disk. The caller inserts it into the plugin emit bag, which sorts before
+    /// writing.
     pub files: Vec<OutFile>,
     /// Every diagnostic, in discovery order (the caller sorts for reporting).
     pub diagnostics: Vec<Diagnostic>,
-    /// The compiled artifacts, in extraction order.
+    /// Every compiled document, in extraction order, whether it was rebuilt or
+    /// re-used from the cache: `manifest.json` and the drivers describe the whole
+    /// project.
     pub artifacts: Vec<CompiledArtifact>,
     /// The extraction diagnostics alone, so the caller can rebuild an
     /// `ExtractResult` whose diagnostics are the extraction's own.
@@ -165,6 +187,19 @@ pub struct CompileResponse {
     /// order as `documents`; the caller reattaches the extracted document by name.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub ir_documents: Option<Vec<crate::contract::IrDocument>>,
+    /// The names of the documents this run built, rather than re-used from the
+    /// cache. Every other document's IR, artifact and diagnostics came from the
+    /// cache, and the caller re-serializes only these.
+    #[serde(default)]
+    pub compiled: Vec<String>,
+    /// The state the next run continues from (a [`crate::session::SessionCache`] as
+    /// JSON), or `None` when this run produced none. The caller keeps it only after
+    /// the tree is on disk.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub cache_state: Option<String>,
+    /// Every file the run compiled from, with its text, in walk order.
+    #[serde(default)]
+    pub sources: Vec<SourceFile>,
 }
 
 /// The source file kind, derived from the path's extension.
