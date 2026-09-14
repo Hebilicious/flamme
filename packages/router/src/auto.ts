@@ -37,6 +37,7 @@ import type { RouteRecordNormalized, Router, RouterHistory } from 'vue-router';
 
 import { defineFlammeRoutes, type FlammeRoute } from './define.js';
 import { composeFlammeRoutes } from './compose.js';
+import { GENERATED_SHIM_ID, importGeneratedShim } from './auto-shim.js';
 import { QueryLoaderError, type RouteQueryLoader } from './loader.js';
 import { useRouteQuery, type RouteQueryHandle, type UseRouteQueryOptions } from './query.js';
 import {
@@ -346,10 +347,10 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
  * The generated route table, installed by the `$flamme/auto-routes` shim.
  *
  * `@flamme/router` cannot statically import a file that does not exist when the package is
- * compiled, so {@link createFlammeRouter} imports the shim dynamically and the shim calls this once
- * at import time. The Flamme Vite plugin rewrites that dynamic import into a static one, so the
- * generated tree is part of the bundle; without the plugin, the dynamic import fails and the error
- * below is what the app sees.
+ * compiled, so {@link createFlammeRouter} imports the shim dynamically ({@link importGeneratedShim})
+ * and the shim calls this once at import time. The Flamme Vite plugin answers that specifier from
+ * its `resolveId`/`load` hooks, so the generated tree is part of the bundle; without the plugin the
+ * import fails and one of the errors below is what the app sees.
  */
 let generated: readonly FlammeRoute[] | undefined;
 
@@ -366,33 +367,91 @@ export function setGeneratedRoutes(routes: readonly FlammeRoute[]): void {
   generated = routes;
 }
 
-/** The `$flamme/auto-routes` specifier the Vite plugin generates and this module imports. */
-const GENERATED_SHIM_ID = '$flamme/auto-routes';
+/** The error codes a bundler or Node raises when the specifier resolves to no module at all. */
+const MISSING_MODULE_CODES: ReadonlySet<unknown> = new Set([
+  // Node ESM and CJS resolution, which is also what vitest's module runner falls back to
+  'ERR_MODULE_NOT_FOUND',
+  'MODULE_NOT_FOUND',
+  // Rollup's unresolved-import error, before it is wrapped in a plugin error
+  'UNRESOLVED_IMPORT',
+]);
+
+/**
+ * `true` when the shim import failed because there is no `$flamme/auto-routes` module, `false` for
+ * any other reason.
+ *
+ * The distinction is the whole opt-out. A project with no `src/pages` has no shim, and with
+ * hand-written records of its own that is not an error: the base is empty and those records are the
+ * whole table. A shim that resolves and then throws while it evaluates is the opposite case: the
+ * app has a generated tree, and treating that failure as "no generated routes" would install a
+ * router with every generated route silently missing.
+ *
+ * A resolution failure names itself three ways: Node sets `code`, the dev server and Rollup throw a
+ * message about the specifier ("Failed to load url … Does the file exist?" and "Failed to resolve
+ * import …"), and the message carries the specifier either way. A message from the shim's own
+ * evaluation is not matched: only a resolution failure says the module could not be found.
+ */
+function isMissingShimError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  if (MISSING_MODULE_CODES.has(Reflect.get(error, 'code'))) {
+    return true;
+  }
+  return (
+    error.message.includes(GENERATED_SHIM_ID) &&
+    /does not exist|failed to resolve import|failed to load url|cannot find module/iu.test(
+      error.message,
+    )
+  );
+}
+
+/** The `FLM4011` message for an app that has no `$flamme/auto-routes` module to import. */
+function noGeneratedRoutes(): string {
+  return (
+    'No generated routes were found (FLM4011). `createFlammeRouter()` without an explicit ' +
+    '`routes` option reads the `$flamme/auto-routes` shim, which exists only after ' +
+    '`flamme generate` ran with the Flamme Vite plugin (or the CLI) and only resolves inside ' +
+    'a bundle that carries the `$flamme` alias. Pass `routes` explicitly outside that setup.'
+  );
+}
+
+/**
+ * The `FLM4011` message for a shim that resolved and then threw while it evaluated: the app has a
+ * generated tree, and swallowing that failure would install a router with every generated route
+ * missing.
+ */
+function shimFailed(): string {
+  return (
+    'The generated `$flamme/auto-routes` shim failed to evaluate (FLM4011). It resolved, so the ' +
+    'app has a generated tree, but importing it threw before it could install the route table; ' +
+    'the router would otherwise ship without a single generated route. Fix the failure in the ' +
+    'generated tree (this error is the cause of that one), or pass `routes` explicitly to bypass ' +
+    'the shim.'
+  );
+}
 
 /**
  * The generated routes the alias serves, or `undefined` when no shim ran.
  *
  * `required` is false when the app brought hand-written records of its own: a project with no
  * `src/pages` has no `$flamme/auto-routes` shim at all, and its hand-written table is the whole
- * route table rather than a composition with nothing. The base is then empty, and only a shim that
- * *did* load without installing a table stays an error.
+ * route table rather than a composition with nothing. That exemption covers a **missing** shim
+ * only. A shim that resolves and throws is a broken generated tree, and reporting it is what keeps
+ * a project with `src/pages` from silently losing every generated route; a shim that loads without
+ * installing a table is the same failure with a different cause.
  */
 async function generatedRoutes(required = true): Promise<readonly FlammeRoute[]> {
   if (generated === undefined) {
     try {
       // the generated shim's only job is to call `setGeneratedRoutes`; its namespace is not read
-      await import(/* @vite-ignore */ GENERATED_SHIM_ID);
+      await importGeneratedShim();
     } catch (error) {
-      if (!required) {
+      const missing = isMissingShimError(error);
+      if (!required && missing) {
         return [];
       }
-      throw new Error(
-        'No generated routes were found (FLM4011). `createFlammeRouter()` without an explicit ' +
-          '`routes` option reads the `$flamme/auto-routes` shim, which exists only after ' +
-          '`flamme generate` ran with the Flamme Vite plugin (or the CLI) and only resolves inside ' +
-          'a bundle that carries the `$flamme` alias. Pass `routes` explicitly outside that setup.',
-        { cause: error },
-      );
+      throw new Error(missing ? noGeneratedRoutes() : shimFailed(), { cause: error });
     }
   }
   if (generated === undefined) {

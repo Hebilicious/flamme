@@ -246,7 +246,7 @@ What the convention decides, so you do not:
 | --- | --- |
 | route name | `<enclosing record name>/(name)`, e.g. `[[id]]/(types)` |
 | path | `''`: the group renders at the URL of the record it nests under |
-| parent | the enclosing route's record: the page whose directory holds the group (`[[id]]`), or the directory's `index` page. A top-level group nests under the root `index.vue` |
+| parent | the enclosing route's record, tried in this order: the group that encloses it (a nested group), the page whose directory holds the group (`[[id]]`), the directory's `index` page, or the directory's `+layout.vue`. A top-level group nests under the root `index.vue` |
 | loader | its own document, compiled exactly like a page document: same variables, same route-param coercion **by name** |
 | component | `(name)/+page.vue`, with `(name)/+layout.vue` composed around it if you add one |
 | request | issued in the same navigation as the parent's, in the same round trip |

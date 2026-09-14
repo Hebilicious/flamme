@@ -190,7 +190,9 @@ interface Nested {
  * Nests a flat generated route table for vue-router and binds every loader to `client`.
  *
  * A `parent` that names no record is a generator bug, not a user error, so it throws: silently
- * dropping the record would ship a route the app cannot reach.
+ * dropping the record would ship a route the app cannot reach. A `parent` chain that closes on
+ * itself is reported for the same reason: no record in the cycle is a root, so nesting it would
+ * install none of them (`FLM4019`).
  *
  * ```ts
  * const routes = defineFlammeRoutes(generated, client) // -> RouteRecordRaw[]
@@ -212,6 +214,7 @@ export function defineFlammeRoutes(
       );
     }
   }
+  rejectParentCycles(routes, byName);
 
   const childrenOf = new Map<string | undefined, FlammeRoute[]>();
   for (const route of routes) {
@@ -257,6 +260,43 @@ export function defineFlammeRoutes(
   };
 
   return (childrenOf.get(undefined) ?? []).map((route) => build(route).record);
+}
+
+/**
+ * Rejects a `parent` chain that closes on itself (`FLM4019`).
+ *
+ * Every record in a cycle nests under another record in it, so the cycle has no root and the
+ * nesting pass installs none of its members: without this check the router comes up missing those
+ * routes and says nothing. Each walk follows `parent` links until it reaches a root or repeats a
+ * name; the repeated segment is the cycle the message names.
+ *
+ * The walk runs after the missing-`parent` pass, so a link always resolves to a record or ends the
+ * chain, and the only way a walk does not end at a root is a cycle.
+ */
+function rejectParentCycles(
+  routes: readonly FlammeRoute[],
+  byName: ReadonlyMap<string, FlammeRoute>,
+): void {
+  for (const route of routes) {
+    const chain: string[] = [];
+    const at = new Map<string, number>();
+    let current: string | undefined = route.name;
+    while (current !== undefined) {
+      const seen = at.get(current);
+      if (seen !== undefined) {
+        const cycle = [...chain.slice(seen), current];
+        throw new Error(
+          `The route parent chain ${cycle.map((name) => `"${name}"`).join(' -> ')} is a cycle ` +
+            '(FLM4019). A record in the cycle nests under another record in it, so the cycle has ' +
+            'no root record and vue-router would install none of them: every route in the cycle ' +
+            'would be unreachable. Drop or change one of their `parent` fields.',
+        );
+      }
+      at.set(current, chain.length);
+      chain.push(current);
+      current = byName.get(current)?.parent;
+    }
+  }
 }
 
 /**
