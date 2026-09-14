@@ -7,15 +7,21 @@
  * consumer of `@flamme/core`, not of its internals.
  */
 
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
-import { CompileError } from '../src/diagnostics.js';
+import { CompileError, createDiagnostic } from '../src/diagnostics.js';
 import { emitTree } from '../src/emit.js';
-import { compileDocuments, compileProject, generate, type GenerateCache } from '../src/generate.js';
+import {
+  compileDocuments,
+  compileProject,
+  generate,
+  type CodegenResult,
+  type GenerateCache,
+} from '../src/generate.js';
 import {
   createCompilerHost,
   defaultPlugins,
@@ -632,6 +638,9 @@ describe('an additive plugin needs no core change', () => {
             beforeEmit: (context) => {
               context.emit.add('artifacts/./Dotted.ts', 'export const dotted = true\n');
               context.emit.add('artifacts//Doubled.ts', 'export const doubled = true\n');
+              // A backslash is a separator before normalization, as documented in
+              // docs/plugins.md: the key is stored (and written) as a nested path.
+              context.emit.add('custom\\Backslash.ts', 'export const backslash = true\n');
             },
           }),
         ],
@@ -644,16 +653,127 @@ describe('an additive plugin needs no core change', () => {
     expect(result.written).toContain('artifacts/Dotted.ts');
     expect(result.written).toContain('artifacts/Doubled.ts');
     expect(result.written).not.toContain('artifacts/./Dotted.ts');
+    expect(result.written).toContain('custom/Backslash.ts');
     expect(await readFile(join(config.runtimeDir, 'artifacts/Dotted.ts'), 'utf8')).toBe(
       'export const dotted = true\n',
     );
     expect(await readFile(join(config.runtimeDir, 'artifacts/Doubled.ts'), 'utf8')).toBe(
       'export const doubled = true\n',
     );
+    expect(await readFile(join(config.runtimeDir, 'custom/Backslash.ts'), 'utf8')).toBe(
+      'export const backslash = true\n',
+    );
   });
 });
 
 describe('a tree a failed run damaged', () => {
+  it('does not cache a document whose artifact a failed emit never wrote', async () => {
+    // A plugin that reports an error while it fills the bag: compilation succeeds, the
+    // cache is built, and `emitProject` returns before anything is written.
+    let block = false;
+    const config = await makeProject(
+      { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:blocked',
+            beforeEmit: (context) => {
+              if (block) {
+                context.report(
+                  createDiagnostic({
+                    code: 'FLM1001',
+                    severity: 'error',
+                    message: 'the emit is blocked',
+                    location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+                  }),
+                );
+              }
+            },
+          }),
+        ],
+      },
+    );
+    const cache: GenerateCache = {};
+    const first = await generate(config, { cache });
+    expect(first.diagnostics).toEqual([]);
+    const original = await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8');
+
+    await writeFile(
+      join(config.projectDir, 'src/Info.gql'),
+      'query Info { species(id: 1) { id name pokedexNumber } }',
+      'utf8',
+    );
+    block = true;
+    const second = await generate(config, { files: ['src/Info.gql'], cache });
+    expect(second.compiled).toEqual(['Info']);
+    expect(second.diagnostics.map((entry) => entry.code)).toEqual(['FLM1001']);
+    expect(second.written).toEqual([]);
+    // the previous tree is untouched
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toBe(original);
+
+    // The run that never wrote may not leave the cache claiming the edited document
+    // current: without a rebuild the artifact would stay stale until the next edit.
+    block = false;
+    const third = await generate(config, { files: [], cache });
+    expect(third.diagnostics).toEqual([]);
+    expect(third.written).toContain('artifacts/Info.ts');
+    const artifact = await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8');
+    expect(artifact).toContain('pokedexNumber');
+    const manifest: {
+      readonly documents: readonly { readonly name: string; readonly hash: string }[];
+    } = JSON.parse(await readFile(join(config.runtimeDir, 'manifest.json'), 'utf8'));
+    expect(manifest.documents.find((entry) => entry.name === 'Info')?.hash).toBe(
+      third.artifacts.find((entry) => entry.name === 'Info')?.hash,
+    );
+  });
+
+  it('rebuilds a document whose own write failed and left the old bytes in place', async () => {
+    const config = await makeProject(
+      { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
+      {},
+    );
+    const cache: GenerateCache = {};
+    const first = await generate(config, { cache });
+    expect(first.written).toContain('artifacts/Info.ts');
+    const original = await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8');
+
+    await writeFile(
+      join(config.projectDir, 'src/Info.gql'),
+      'query Info { species(id: 1) { id name pokedexNumber } }',
+      'utf8',
+    );
+    // A read-only `artifacts/`: the module writes fail before the rename, so every
+    // artifact keeps the bytes it already had, and the run rolls back the aggregate
+    // files it did manage to write.
+    const artifacts = join(config.runtimeDir, 'artifacts');
+    await chmod(artifacts, 0o555);
+    let second: CodegenResult;
+    try {
+      second = await generate(config, { files: ['src/Info.gql'], cache });
+    } finally {
+      await chmod(artifacts, 0o755);
+    }
+    expect(second.diagnostics.map((entry) => entry.code)).toContain('FLM2003');
+    expect(second.written).toEqual([]);
+    // The premise of the finding: the module still carries the old bytes, so the
+    // missing-module repair cannot see it.
+    expect(await readFile(join(artifacts, 'Info.ts'), 'utf8')).toBe(original);
+
+    // The failed run may not cache the document: without a rebuild the next run would
+    // rewrite the manifest from the cache and leave the module stale forever.
+    const third = await generate(config, { files: [], cache });
+    expect(third.diagnostics).toEqual([]);
+    expect(third.compiled).toEqual(['Info']);
+    expect(third.written).toContain('artifacts/Info.ts');
+    expect(await readFile(join(artifacts, 'Info.ts'), 'utf8')).toContain('pokedexNumber');
+    const manifest: {
+      readonly documents: readonly { readonly name: string; readonly hash: string }[];
+    } = JSON.parse(await readFile(join(config.runtimeDir, 'manifest.json'), 'utf8'));
+    expect(manifest.documents.find((entry) => entry.name === 'Info')?.hash).toBe(
+      third.artifacts.find((entry) => entry.name === 'Info')?.hash,
+    );
+  });
+
   it('re-puts an artifact a rollback removed on the next incremental run', async () => {
     const config = await makeProject(
       { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
@@ -680,12 +800,12 @@ describe('a tree a failed run damaged', () => {
       Error,
     );
 
-    // The cache still holds the edited document, so nothing is rebuilt: the repair has
-    // to come from the artifact being missing on disk.
+    // The failed run may not advance the cache: `Info` is rebuilt, not re-used, so
+    // the artifact that the rollback took away is rewritten from the source.
     await rm(join(config.runtimeDir, 'manifest.json'), { recursive: true, force: true });
     const third = await generate(config, { files: [], cache });
     expect(third.diagnostics).toEqual([]);
-    expect(third.compiled).toEqual([]);
+    expect(third.compiled).toEqual(['Info']);
     expect(third.written).toContain('artifacts/Info.ts');
     expect(await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toContain(
       'pokedexNumber',

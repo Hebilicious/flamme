@@ -169,10 +169,16 @@ export function reportResult(
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
   if (errors > 0) {
     // A write failure (`FLM2003`) may have rewritten part of the tree before it
-    // failed, so only a run that never reached the emitter can say that
-    // "nothing was written".
+    // failed, and an `afterEmit` failure is reported after the whole write, so only
+    // a run that wrote nothing can say that "nothing was written".
     if (mode !== 'generate') {
       sink(`flamme: ${errors} error diagnostic(s).`);
+    } else if (result.written.length > 0) {
+      // The only hook after the write is `afterEmit`, so this failure must not read
+      // like a run that never reached the emitter.
+      sink(
+        `flamme: ${errors} error diagnostic(s); the generated tree was written, but a plugin failed afterwards.`,
+      );
     } else if (diagnostics.some(isWriteFailure)) {
       sink(`flamme: ${errors} error diagnostic(s); the generated tree may be incomplete.`);
     } else {
