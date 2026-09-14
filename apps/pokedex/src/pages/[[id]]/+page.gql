@@ -12,7 +12,7 @@
 					...SpeciesPreview
 				}
 			}
-			moves(first: 1) @paginate(mode: SinglePage) {
+			moves(first: 1) @paginate(mode: SinglePage, name: "Species_Moves") {
 				edges @loading(count: 1) {
 					node {
 						learned_at

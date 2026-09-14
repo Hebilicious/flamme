@@ -145,6 +145,16 @@ function writeField(
 
   if (spec.list?.connection === true) {
     seedMembership(state, spec, connectionNodeIds(state, spec, single, target));
+    // §6.7: remember where this named connection lives, so a later mutation insert can
+    // synthesize an edge into its `edges` array without a refetch.
+    state.context.lists.rememberConnection({
+      name: spec.list.name,
+      parentId: recordId,
+      fieldKey,
+      connectionId: target,
+      field: spec,
+      variables: state.variables,
+    });
   }
 }
 

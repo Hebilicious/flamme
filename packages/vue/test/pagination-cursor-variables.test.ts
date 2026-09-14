@@ -129,8 +129,8 @@ describe('useQuery pagination with document-default cursor variables', () => {
     expect(harness.recorded[0]).toEqual({ id: 1, first: 1 });
     expect(marshalInputs(boundCursorArtifact(), INFO_VARIABLES)).toEqual({ id: 1, first: 1 });
     // the connection is addressable with the marshalled variables, so the arrow is usable
-    expect(harness.handle().hasNextPage.value).toBe(true);
-    expect(harness.handle().pageInfo.value?.endCursor).toBe('0');
+    expect(harness.handle().hasNextPage!.value).toBe(true);
+    expect(harness.handle().pageInfo!.value?.endCursor).toBe('0');
   });
 
   it('sends the cursor-augmented page variables and adopts the new page', async () => {
@@ -148,7 +148,7 @@ describe('useQuery pagination with document-default cursor variables', () => {
       last: null,
       before: null,
     });
-    expect(harness.handle().pageInfo.value?.endCursor).toBe('1');
-    expect(harness.handle().hasNextPage.value).toBe(false);
+    expect(harness.handle().pageInfo!.value?.endCursor).toBe('1');
+    expect(harness.handle().hasNextPage!.value).toBe(false);
   });
 });

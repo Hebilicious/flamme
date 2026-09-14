@@ -458,6 +458,17 @@ fragment SpriteInfo on Species {
                                 "kind": "continue",
                             },
                             "visible": true,
+                            "list": {
+                                "name": "Paged_fixtures",
+                                "connection": true,
+                                "type": "SpeciesMove",
+                            },
+                            "filters": {
+                                "first": {
+                                    "kind": "IntValue",
+                                    "value": "1",
+                                },
+                            },
                             "pagination": {
                                 "path": ["species", "moves"],
                                 "method": "cursor",
@@ -468,7 +479,7 @@ fragment SpriteInfo on Species {
                                 "paginated": true,
                                 "direction": "both",
                                 "supportsForward": true,
-                                "supportsBackward": false,
+                                "supportsBackward": true,
                                 "cursorType": "String",
                             },
                             "directives": [

@@ -20,7 +20,7 @@ use crate::graphql::ast::{
 use crate::js::JsObject;
 use crate::naming::{is_usable_document_name, json_string};
 use crate::offsets::{column_at, line_at, location_at, Offset, SourceText};
-use crate::paginate::{cursor_argument_plan, cursor_type_compatible};
+use crate::paginate::{cursor_argument_plan, cursor_type_compatible, offset_argument_plan};
 use crate::schema::{type_ref_string, SchemaIndex, SchemaTypeKind};
 
 /// Directives the compiler implements and strips from `raw` (§7.1–§7.13).
@@ -238,7 +238,15 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
     let view = SchemaView::build(schema);
     let mut cycles: HashSet<String> = HashSet::new();
     for document in documents {
-        validate_document(document, documents, &index, &view, &mut diagnostics, &mut cycles);
+        validate_document(
+            document,
+            documents,
+            &index,
+            &view,
+            options.config,
+            &mut diagnostics,
+            &mut cycles,
+        );
     }
     validate_reachability(&index, documents, &mut diagnostics);
     diagnostics
@@ -392,9 +400,14 @@ pub fn parse_type_ref(text: &str) -> TypeNode {
 }
 
 /// The `{ list, action }` a `<List>_<action>` fragment name encodes.
+///
+/// Houdini generates `<List>_insert`, `<List>_remove`, `<List>_toggle` and `<List>_upsert` as real
+/// internal fragments, and `<List>_update` as one that records **no** artifact operation
+/// (`insertOperations.go:285-335`, `artifacts/selection.go:1649-1669`). `<Type>_delete` is a generated
+/// *directive*, not a fragment, so neither `_update` nor `_delete` is a list-operation spread.
 pub fn list_fragment_action(name: &str) -> Option<(String, String)> {
     let (list, action) = name.rsplit_once('_')?;
-    if list.is_empty() || !matches!(action, "insert" | "remove" | "toggle") {
+    if list.is_empty() || !matches!(action, "insert" | "remove" | "toggle" | "upsert") {
         return None;
     }
     Some((list.to_string(), action.to_string()))
@@ -748,10 +761,23 @@ struct DocCtx<'a> {
     view: &'a SchemaView<'a>,
     definition: &'a Definition,
     defer_labels: HashMap<String, SourceLocation>,
-    declared_variables: HashMap<String, (String, Option<crate::graphql::ast::Loc>)>,
+    declared_variables: HashMap<String, DeclaredVariable>,
     document_name: String,
     paginated: usize,
     first_paginated: Option<String>,
+    /// `defaultPaginateMode`, for the checks that depend on the resolved mode.
+    default_paginate_mode: &'a str,
+}
+
+/// One variable definition of the document, as the pagination rules read it.
+#[derive(Clone, Debug)]
+struct DeclaredVariable {
+    /// The declared type, printed (`Int`, `[String!]!`).
+    type_name: String,
+    /// Where the variable was declared.
+    loc: Option<crate::graphql::ast::Loc>,
+    /// True when the definition carries a default value.
+    has_default: bool,
 }
 
 impl<'a> DocCtx<'a> {
@@ -766,6 +792,7 @@ fn validate_document(
     documents: &[RawDocument],
     index: &DocumentIndex,
     view: &SchemaView,
+    config: &RustConfig,
     diagnostics: &mut Vec<Diagnostic>,
     cycles: &mut HashSet<String>,
 ) {
@@ -871,12 +898,17 @@ fn validate_document(
         document_name: document.name.clone(),
         paginated: 0,
         first_paginated: None,
+        default_paginate_mode: &config.default_paginate_mode,
     };
     if let Definition::Operation(node) = definition {
         for variable in &node.variable_definitions {
             ctx.declared_variables.insert(
                 variable.variable.name.value.clone(),
-                (type_ref_string(&variable.type_node), variable.loc),
+                DeclaredVariable {
+                    type_name: type_ref_string(&variable.type_node),
+                    loc: variable.loc,
+                    has_default: variable.default_value.is_some(),
+                },
             );
         }
     }
@@ -1190,31 +1222,58 @@ fn register_lists(
                     if let Some(field_type) = field_type {
                         let directive = find_directive(&field.directives, "list");
                         let list_name = directive_string_argument(directive, "name");
-                        if let (Some(directive), Some(list_name)) = (directive, list_name) {
-                            if !list_name.is_empty() {
-                                let element =
-                                    list_element_type(schema, &type_ref_string(field_type))
-                                        .unwrap_or_else(|| {
-                                            (field_type.named_type().name.value.clone(), false)
-                                        });
-                                let connection =
-                                    directive_boolean_argument(Some(directive), "connection")
-                                        .unwrap_or(element.1);
-                                register(
-                                    Registration {
-                                        document,
-                                        name: list_name,
-                                        element: element.0,
-                                        connection,
-                                        offset: file_offset_of(
-                                            &documents[document],
-                                            directive.loc.map(|loc| loc.start).unwrap_or(0),
-                                        ),
-                                    },
-                                    documents,
-                                    index,
-                                    diagnostics,
-                                );
+                        // §7.10: `@paginate(name:)` names the paginated connection the same way
+                        // `@list(name:)` names a list, so `...<Name>_insert` reaches it. The two
+                        // share one namespace (Houdini's `discovered_lists`).
+                        let paginate = find_directive(&field.directives, "paginate");
+                        let paginate_name = directive_string_argument(paginate, "name");
+                        if list_name.is_some() || paginate_name.is_some() {
+                            let element = list_element_type(schema, &type_ref_string(field_type))
+                                .unwrap_or_else(|| {
+                                    (field_type.named_type().name.value.clone(), false)
+                                });
+                            if let (Some(directive), Some(name)) = (directive, list_name) {
+                                if !name.is_empty() {
+                                    let connection =
+                                        directive_boolean_argument(Some(directive), "connection")
+                                            .unwrap_or(element.1);
+                                    register(
+                                        Registration {
+                                            document,
+                                            name,
+                                            element: element.0.clone(),
+                                            connection,
+                                            offset: file_offset_of(
+                                                &documents[document],
+                                                directive.loc.map(|loc| loc.start).unwrap_or(0),
+                                            ),
+                                        },
+                                        documents,
+                                        index,
+                                        diagnostics,
+                                    );
+                                }
+                            }
+                            // The paginated connection's connection-ness comes from its value type
+                            // (Houdini's `type_modifiers NOT LIKE '%]%'`), never from an argument.
+                            if let (Some(directive), Some(name)) = (paginate, paginate_name) {
+                                if !name.is_empty() {
+                                    register(
+                                        Registration {
+                                            document,
+                                            name,
+                                            element: element.0,
+                                            connection: element.1,
+                                            offset: file_offset_of(
+                                                &documents[document],
+                                                directive.loc.map(|loc| loc.start).unwrap_or(0),
+                                            ),
+                                        },
+                                        documents,
+                                        index,
+                                        diagnostics,
+                                    );
+                                }
                             }
                         }
                     }
@@ -2000,7 +2059,11 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
         ),
         (
             "paginate",
-            directive("paginate", vec![arg("mode", "PaginateMode", Some(Value::EnumValue { value: "SinglePage".to_string(), loc: None }))], &["FIELD"]),
+            directive(
+                "paginate",
+                vec![arg("mode", "PaginateMode", None), arg("name", "String", None)],
+                &["FIELD"],
+            ),
         ),
         (
             "list",
@@ -2305,6 +2368,141 @@ fn has_list(node: &TypeNode) -> bool {
     }
 }
 
+/// The `mode` a `@paginate` field paginates in: the directive's own value, else
+/// `defaultPaginateMode` (`Infinite` unless the project overrides it).
+fn paginate_mode_of(directive: &Directive, default_mode: &str) -> String {
+    match directive.argument("mode").map(|entry| &entry.value) {
+        Some(Value::EnumValue { value, .. }) if value == "Infinite" || value == "SinglePage" => {
+            value.clone()
+        }
+        _ => default_mode.to_string(),
+    }
+}
+
+/// The named type of a field argument (`Int!` and `Int` both answer `Int`).
+fn argument_type_name(
+    schema: &SchemaIndex,
+    parent: &str,
+    field: &str,
+    argument: &str,
+) -> Option<String> {
+    schema
+        .argument_type(parent, field, argument)
+        .map(|node| node.named_type().name.value.clone())
+}
+
+/// Houdini's "applied" test for a page argument: a literal, a variable with a
+/// default, or a non-null variable (`validate.go:1247-1253`).
+fn page_argument_applied(
+    field: &Field,
+    name: &str,
+    declared: &HashMap<String, DeclaredVariable>,
+) -> bool {
+    let Some(argument) = field.arguments.iter().find(|argument| argument.name.value == name) else {
+        return false;
+    };
+    match &argument.value {
+        Value::Variable(variable) => match declared.get(&variable.name.value) {
+            Some(entry) => entry.has_default || entry.type_name.ends_with('!'),
+            None => false,
+        },
+        _ => true,
+    }
+}
+
+/// The list name a bare `@paginate` could take: the response key with a capital first letter.
+fn suggested_list_name(response_key: &str) -> String {
+    let mut characters = response_key.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + characters.as_str(),
+        None => "Items".to_string(),
+    }
+}
+
+/// The four argument shapes Houdini rejects (`lists/validate.go:1402-1448`).
+///
+/// The strategy comes from the **schema's** argument definitions on the field, and
+/// the checks run on the **applied** arguments. `SinglePage` exempts the cursor
+/// requirements, exactly as Houdini's `paginateMode != "SinglePage"` guards do.
+fn validate_pagination_arguments(
+    ctx: &DocCtx<'_>,
+    field: &Field,
+    directive: &Directive,
+    parent_type: Option<&str>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let schema = ctx.view.schema();
+    let field_name = field.name.value.as_str();
+    let Some(parent) = parent_type else {
+        return;
+    };
+    let forward = argument_type_name(schema, parent, field_name, "first").as_deref()
+        == Some("Int")
+        && schema.argument_type(parent, field_name, "after").is_some();
+    let backward = argument_type_name(schema, parent, field_name, "last").as_deref() == Some("Int")
+        && schema.argument_type(parent, field_name, "before").is_some();
+    let offset = argument_type_name(schema, parent, field_name, "offset").as_deref() == Some("Int")
+        && argument_type_name(schema, parent, field_name, "limit").as_deref() == Some("Int");
+    let mode = paginate_mode_of(directive, ctx.default_paginate_mode);
+    let response_key = field.response_key();
+    let document = ctx.document_name.as_str();
+
+    if forward || backward {
+        let first = page_argument_applied(field, "first", &ctx.declared_variables);
+        let last = page_argument_applied(field, "last", &ctx.declared_variables);
+        if !first && !last && mode != "SinglePage" {
+            diagnostics.push(
+                DiagnosticInput::error(
+                    "FLM1034",
+                    format!(
+                        "Field \"{response_key}\" in document \"{document}\" with cursor-based pagination must have either a \"first\" or a \"last\" argument; add \"first: 10\" (or \"last: 10\"), or use @paginate(mode: SinglePage)."
+                    ),
+                    ctx.at(directive.loc),
+                )
+                .build(),
+            );
+        }
+        if first && last && mode != "SinglePage" {
+            diagnostics.push(
+                DiagnosticInput::error(
+                    "FLM1035",
+                    format!(
+                        "Field \"{response_key}\" in document \"{document}\" with cursor-based pagination cannot have both \"first\" and \"last\" in Infinite mode; keep one of them, or use @paginate(mode: SinglePage)."
+                    ),
+                    ctx.at(directive.loc),
+                )
+                .build(),
+            );
+        }
+        return;
+    }
+    if offset {
+        if !page_argument_applied(field, "limit", &ctx.declared_variables) {
+            diagnostics.push(
+                DiagnosticInput::error(
+                    "FLM1036",
+                    format!(
+                        "Field \"{response_key}\" in document \"{document}\" with offset-based pagination must have a \"limit\" argument; add \"limit: 10\"."
+                    ),
+                    ctx.at(directive.loc),
+                )
+                .build(),
+            );
+        }
+        return;
+    }
+    diagnostics.push(
+        DiagnosticInput::error(
+            "FLM1037",
+            format!(
+                "Field \"{response_key}\" in document \"{document}\" does not support a valid pagination mode (cursor-based or offset-based); give {parent}.{field_name} \"first\"/\"after\" or \"offset\"/\"limit\" arguments."
+            ),
+            ctx.at(directive.loc),
+        )
+        .build(),
+    );
+}
+
 /// Walks one selection set, reporting the field and spread rules.
 fn walk_selections(
     ctx: &mut DocCtx<'_>,
@@ -2510,7 +2708,36 @@ fn walk_field(
         if name == "paginate" && field_type.is_some() {
             let field_type = field_type.clone().expect("checked");
             let named = field_type.named_type().name.value.clone();
-            if view.schema().field_type(&named, "edges").is_none() && !has_list(&field_type) {
+            let connection = view.schema().field_type(&named, "edges").is_some();
+            // §7.10: `@paginate(name:)` already enrols the field in the list system, so `@list`
+            // on the same field is redundant. Houdini's own wording, and the same rule.
+            if find_directive(&field.directives, "list").is_some() {
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1033",
+                    "@list is unnecessary on a field annotated with @paginate, simply use the 'name' parameter on @paginate instead",
+                    ctx.at(directive.loc),
+                ).build());
+            } else if directive_string_argument(Some(directive), "name").is_none() {
+                // Houdini declares `name: String!` but never enforces it, and a bare `@paginate`
+                // pages perfectly well; the name is only needed to target the connection from a
+                // mutation. Flamme keeps the document legal and names the missing piece.
+                diagnostics.push(
+                    DiagnosticInput::warning(
+                        "FLM1032",
+                        format!(
+                            "@paginate on \"{response_key}\" has no \"name\"; without one a mutation cannot insert into it.",
+                        ),
+                        ctx.at(directive.loc),
+                    )
+                    .with_hint(format!(
+                        "add name: \"{}\" to @paginate and spread ...{}_insert in the mutation",
+                        suggested_list_name(&response_key),
+                        suggested_list_name(&response_key)
+                    ))
+                    .build(),
+                );
+            }
+            if !connection && !has_list(&field_type) {
                 diagnostics.push(
                     DiagnosticInput::error(
                         "FLM1007",
@@ -2522,23 +2749,29 @@ fn walk_field(
                     .with_hint("select a field whose type has edges/pageInfo, or remove @paginate")
                     .build(),
                 );
+            } else {
+                validate_pagination_arguments(ctx, field, directive, parent_type, diagnostics);
             }
             if matches!(ctx.definition, Definition::Operation(_)) {
-                for binding in cursor_argument_plan(field).bindings {
-                    let Some((declared_type, declared_loc)) =
-                        ctx.declared_variables.get(&binding.name)
-                    else {
+                let plan = if connection {
+                    cursor_argument_plan(field)
+                } else {
+                    offset_argument_plan(field)
+                };
+                let kind = if connection { "cursor" } else { "offset" };
+                for binding in plan.bindings {
+                    let Some(declared) = ctx.declared_variables.get(&binding.name) else {
                         continue;
                     };
-                    if cursor_type_compatible(declared_type, &binding.type_name) {
+                    if cursor_type_compatible(&declared.type_name, &binding.type_name) {
                         continue;
                     }
-                    let declared_type = declared_type.clone();
-                    let declared_loc = *declared_loc;
+                    let declared_type = declared.type_name.clone();
+                    let declared_loc = declared.loc;
                     diagnostics.push(DiagnosticInput::error(
                         "FLM1024",
                         format!(
-                            "Cannot bind the cursor variable \"${}\": the document declares it as {declared_type}, but @paginate sends {} for \"{}\". Rename the variable or remove @paginate.",
+                            "Cannot bind the {kind} variable \"${}\": the document declares it as {declared_type}, but @paginate sends {} for \"{}\". Rename the variable or remove @paginate.",
                             binding.name, binding.type_name, binding.name
                         ),
                         ctx.at(declared_loc),
@@ -2704,7 +2937,7 @@ fn walk_spread(
             ).build());
             continue;
         }
-        let Some((declared_type, _)) = ctx.declared_variables.get(&argument) else {
+        let Some(declared) = ctx.declared_variables.get(&argument) else {
             diagnostics.push(
                 DiagnosticInput::error(
                     "FLM1011",
@@ -2721,12 +2954,12 @@ fn walk_spread(
             );
             continue;
         };
-        if declared_type != "Boolean" && declared_type != "Boolean!" {
+        if declared.type_name != "Boolean" && declared.type_name != "Boolean!" {
             diagnostics.push(DiagnosticInput::error(
                 "FLM1011",
                 format!(
-                    "@{}(argument: \"{argument}\") requires a boolean variable; \"{}\" declares ${argument}: {declared_type}.",
-                    directive.name.value, ctx.document_name
+                    "@{}(argument: \"{argument}\") requires a boolean variable; \"{}\" declares ${argument}: {}.",
+                    directive.name.value, ctx.document_name, declared.type_name
                 ),
                 ctx.at(directive.loc),
             ).build());

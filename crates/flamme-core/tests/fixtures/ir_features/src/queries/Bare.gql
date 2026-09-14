@@ -1,5 +1,5 @@
 query Bare {
-	bare @paginate(mode: Infinite) {
+	bare(first: 10) @paginate(mode: SinglePage, name: "Bare_Items") {
 		edges {
 			node {
 				id

@@ -13,13 +13,13 @@ defineExpose({ handle });
 <template>
   <div
     data-testid="moves"
-    :data-next="String(handle.hasNextPage.value)"
-    :data-previous="String(handle.hasPreviousPage.value)"
+    :data-next="String(handle.hasNextPage?.value ?? false)"
+    :data-previous="String(handle.hasPreviousPage?.value ?? false)"
     :data-loading-next="String(handle.loadingNextPage.value)"
-    :data-loading-previous="String(handle.loadingPreviousPage.value)"
+    :data-loading-previous="String(handle.loadingPreviousPage?.value ?? false)"
     :data-fetching="String(handle.fetching.value)"
   >
     <span data-testid="edges">{{ handle.data.value?.species?.moves.edges.length ?? 0 }}</span>
-    <span data-testid="end">{{ handle.pageInfo.value?.endCursor ?? '-' }}</span>
+    <span data-testid="end">{{ handle.pageInfo?.value?.endCursor ?? '-' }}</span>
   </div>
 </template>

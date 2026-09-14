@@ -169,7 +169,8 @@ export { extractPageInfo } from './cache/pages.js';
  * The imperative page helpers the Vue layer builds its handle on. Deliberately **not reactive**:
  * `runtime` has no Vue dependency (§2.2 rule 3).
  */
-export { cursorHandlers } from './cache/pages.js';
+export { countPage, cursorHandlers, offsetHandlers } from './cache/pages.js';
+export type { OffsetHandlers } from './cache/pages.js';
 
 export { StaleManager } from './cache/stale.js';
 

@@ -128,15 +128,15 @@ export const SpeciesPanelHarness = defineComponent({
         id: props.id,
         species: species.value,
         loading: species.value === null && handle.fetching.value,
-        hasNextPage: handle.hasNextPage.value,
-        hasPreviousPage: handle.hasPreviousPage.value,
+        hasNextPage: handle.hasNextPage!.value,
+        hasPreviousPage: handle.hasPreviousPage!.value,
         loadingNextPage: handle.loadingNextPage.value,
-        loadingPreviousPage: handle.loadingPreviousPage.value,
+        loadingPreviousPage: handle.loadingPreviousPage!.value,
         onNext: () => {
           void handle.loadNextPage();
         },
         onPrevious: () => {
-          void handle.loadPreviousPage();
+          void handle.loadPreviousPage!();
         },
       });
   },
@@ -174,7 +174,7 @@ export const RouteQueryHarness = defineComponent({
           { 'data-testid': 'rq-loader-errors' },
           (handle.loaderError.value?.errors ?? []).map((error) => error.message).join('|'),
         ),
-        h('span', { 'data-testid': 'rq-next' }, String(handle.pageInfo.value?.hasNextPage ?? false)),
+        h('span', { 'data-testid': 'rq-next' }, String(handle.pageInfo!.value?.hasNextPage ?? false)),
         h('span', { 'data-testid': 'rq-source' }, handle.source.value ?? 'none'),
         h(
           'button',

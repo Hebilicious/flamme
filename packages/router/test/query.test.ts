@@ -142,10 +142,10 @@ describe('useRouteQuery', () => {
     expect(handle.stale.value).toBe(false);
     expect(handle.variables.value).toEqual({ id: 1 });
     // no `refetch` spec on the fixture artifact, so there is no pagination surface
-    expect(handle.pageInfo.value).toBeNull();
-    expect(handle.hasNextPage.value).toBe(false);
+    expect(handle.pageInfo!.value).toBeNull();
+    expect(handle.hasNextPage!.value).toBe(false);
     expect(handle.loadingNextPage.value).toBe(false);
-    expect(handle.loadingPreviousPage.value).toBe(false);
+    expect(handle.loadingPreviousPage!.value).toBe(false);
     expect(handle.store).toBeDefined();
     expect(handle.loaderError.value).toBeNull();
 

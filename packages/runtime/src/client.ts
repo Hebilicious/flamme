@@ -634,8 +634,14 @@ async function fetchPage(
   const mode = refetch.mode;
   const policy: CachePolicy =
     mode === 'Infinite' ? 'NetworkOnly' : (artifact.policy ?? client.config.cachePolicy);
+  // An offset page always appends: the pages are the field's own array entries, and Houdini's
+  // framework wiring passes `applyUpdates: ['append']` in both modes (`selection.go:1373-1394`).
   const applyUpdates: readonly ('append' | 'prepend')[] =
-    mode === 'Infinite' ? [direction === 'forward' ? 'append' : 'prepend'] : [];
+    refetch.method === 'offset'
+      ? ['append']
+      : mode === 'Infinite'
+        ? [direction === 'forward' ? 'append' : 'prepend']
+        : [];
   const lifecycle = lifecycleFor(client, artifact, variables);
   try {
     await lifecycle.fetch(variables, {

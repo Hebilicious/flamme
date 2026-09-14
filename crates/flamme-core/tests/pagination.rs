@@ -1,0 +1,494 @@
+//! Pagination and list-operation rules (`spec/spec.md` §6.7, §6.8, §7.3).
+//!
+//! Rust-only on purpose: these are the surfaces the TypeScript oracle does **not** carry
+//! (`@paginate(name:)`'s list registration, the four argument-shape diagnostics, the offset
+//! argument plan and the `_upsert` spread). Everything the two backends share is pinned by the
+//! parity suites; this file pins what only the Rust compiler does, with inline projects so no
+//! shared fixture has to exercise it.
+
+use flamme_core::config::RustConfig;
+use flamme_core::contract::{ArtifactKind, IrDocument};
+use flamme_core::diagnostics::Diagnostic;
+use flamme_core::extract::{DocumentSurface, RawDocument};
+use flamme_core::ir::build_ir;
+use flamme_core::offsets::{Offset, SourceText};
+use flamme_core::schema::{SchemaIndexOptions, build_schema_index};
+use flamme_core::validate::{ValidateOptions, prepare_project, validate_project};
+
+/// A schema with every pagination shape the rules distinguish.
+const SCHEMA: &str = r#"
+type Query {
+	moves(first: Int, after: String, last: Int, before: String): MoveConnection!
+	movesFwd(first: Int, after: String): MoveConnection!
+	movesBack(last: Int, before: String): MoveConnection!
+	noCursor: MoveConnection!
+	plain(offset: Int, limit: Int): [Move!]!
+	plainNeither: [Move!]!
+}
+type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
+type MoveEdge { cursor: String node: Move! }
+type Move { id: ID! name: String! }
+type PageInfo { endCursor: String hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String }
+"#;
+
+/// One inline document.
+fn document(name: &str, kind: ArtifactKind, text: &str) -> RawDocument {
+    let ast = flamme_core::graphql::parse_document(text)
+        .unwrap_or_else(|error| panic!("the test document parses: {error}\n{text}"));
+    RawDocument {
+        name: name.to_string(),
+        kind,
+        raw: text.to_string(),
+        file: format!("src/{name}.gql"),
+        relative_path: format!("src/{name}.gql"),
+        surface: DocumentSurface::File,
+        offset: 0,
+        start: 0,
+        end: text.len() as Offset,
+        source_offsets: Vec::new(),
+        ast,
+        source: SourceText::new(text),
+    }
+}
+
+/// Every diagnostic of one document, in the order the pipeline reports them.
+fn diagnostics_of(text: &str) -> Vec<Diagnostic> {
+    let config = RustConfig::default();
+    let schema = build_schema_index(
+        SCHEMA,
+        &SchemaIndexOptions::from_config(&config),
+        "<inline>",
+    )
+    .expect("the test schema indexes");
+    let documents = vec![document("Doc", ArtifactKind::Query, text)];
+    let prepared = prepare_project(&config, &schema, &documents);
+    let mut diagnostics = Vec::new();
+    diagnostics.extend(prepared.diagnostics.iter().cloned());
+    diagnostics.extend(validate_project(&ValidateOptions {
+        config: &config,
+        schema: &schema,
+        documents: &documents,
+        imports: &[],
+        imported_names: &[],
+        index: &prepared.index,
+    }));
+    diagnostics
+}
+
+/// The codes one document's diagnostics carry.
+fn codes_of(text: &str) -> Vec<String> {
+    diagnostics_of(text)
+        .into_iter()
+        .map(|entry| entry.code)
+        .collect()
+}
+
+/// The one diagnostic with `code`.
+fn only(text: &str, code: &str) -> Diagnostic {
+    let matches: Vec<Diagnostic> = diagnostics_of(text)
+        .into_iter()
+        .filter(|entry| entry.code == code)
+        .collect();
+    assert_eq!(matches.len(), 1, "expected exactly one {code} in {text:?}");
+    matches.into_iter().next().expect("checked")
+}
+
+/// The IR of one document.
+fn ir_of(text: &str) -> IrDocument {
+    let config = RustConfig::default();
+    let schema = build_schema_index(
+        SCHEMA,
+        &SchemaIndexOptions::from_config(&config),
+        "<inline>",
+    )
+    .expect("the test schema indexes");
+    let documents = vec![document("Doc", ArtifactKind::Query, text)];
+    let prepared = prepare_project(&config, &schema, &documents);
+    build_ir(&documents[0], &documents, &prepared.index, &schema, &config)
+}
+
+// ---------------------------------------------------------------------------
+// `@paginate(name:)`
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_named_paginate_enrols_the_connection_in_the_list_system() {
+    let document = ir_of(
+        "query Q { moves(first: 1) @paginate(name: \"Moves_List\") { edges { node { id } } } }",
+    );
+    let moves = document
+        .selection
+        .fields
+        .get("moves")
+        .expect("the field is selected");
+    let list = moves
+        .list
+        .as_ref()
+        .expect("a named paginate writes a list spec");
+    assert_eq!(list.name, "Moves_List");
+    assert!(list.connection, "a connection stays a connection");
+    assert_eq!(
+        list.type_name, "Move",
+        "the element type, not the connection type"
+    );
+    // the artifact still carries the pagination spec beside it
+    assert_eq!(
+        moves.pagination.as_ref().map(|spec| spec.method.as_str()),
+        Some("cursor")
+    );
+}
+
+#[test]
+fn a_paginate_without_a_name_warns_and_names_the_fix() {
+    let diagnostic = only(
+        "query Q { moves(first: 1) @paginate { edges { node { id } } } }",
+        "FLM1032",
+    );
+    assert_eq!(
+        diagnostic.severity,
+        flamme_core::diagnostics::Severity::Warning
+    );
+    assert!(
+        diagnostic
+            .message
+            .contains("@paginate on \"moves\" has no \"name\"")
+    );
+    assert!(
+        diagnostic.hint.as_deref().is_some_and(
+            |hint| hint.contains("name: \"Moves\"") && hint.contains("...Moves_insert")
+        ),
+        "the hint names the fix: {:?}",
+        diagnostic.hint
+    );
+    // and the document still compiles: a bare `@paginate` pages, it just cannot be targeted
+    assert_eq!(
+        codes_of("query Q { moves(first: 1) @paginate { edges { node { id } } } }"),
+        ["FLM1032"]
+    );
+}
+
+#[test]
+fn list_and_paginate_on_one_field_is_rejected_with_houdinis_reasoning() {
+    let diagnostic = only(
+        "query Q { moves(first: 1) @paginate(name: \"Moves_List\") @list(name: \"Other\") { edges { node { id } } } }",
+        "FLM1033",
+    );
+    assert_eq!(
+        diagnostic.message,
+        "@list is unnecessary on a field annotated with @paginate, simply use the 'name' parameter on @paginate instead"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The four argument shapes (`lists/validate.go:1402-1448`)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_cursor_connection_needs_first_or_last_outside_single_page() {
+    let diagnostic = only(
+        "query Q { moves @paginate(mode: Infinite, name: \"M\") { edges { node { id } } } }",
+        "FLM1034",
+    );
+    assert!(
+        diagnostic
+            .message
+            .contains("with cursor-based pagination must have either")
+    );
+    assert!(diagnostic.message.contains("add \"first: 10\""));
+    // SinglePage exempts it, exactly as Houdini's `paginateMode != "SinglePage"` guard does
+    assert_eq!(
+        codes_of(
+            "query Q { moves @paginate(mode: SinglePage, name: \"M\") { edges { node { id } } } }"
+        ),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_cursor_connection_cannot_apply_first_and_last_in_infinite_mode() {
+    let diagnostic = only(
+        "query Q { moves(first: 1, last: 1) @paginate(mode: Infinite, name: \"M\") { edges { node { id } } } }",
+        "FLM1035",
+    );
+    assert!(
+        diagnostic
+            .message
+            .contains("cannot have both \"first\" and \"last\"")
+    );
+    assert!(diagnostic.message.contains("mode: SinglePage"));
+}
+
+#[test]
+fn an_offset_list_needs_a_limit() {
+    let diagnostic = only(
+        "query Q { plain(offset: 0) @paginate(mode: Infinite, name: \"P\") { id } }",
+        "FLM1036",
+    );
+    assert!(
+        diagnostic
+            .message
+            .contains("offset-based pagination must have a \"limit\"")
+    );
+    assert!(diagnostic.message.contains("add \"limit: 10\""));
+}
+
+#[test]
+fn a_field_with_neither_strategy_is_rejected() {
+    let diagnostic = only(
+        "query Q { noCursor @paginate(mode: Infinite, name: \"N\") { edges { node { id } } } }",
+        "FLM1037",
+    );
+    assert!(
+        diagnostic
+            .message
+            .contains("does not support a valid pagination mode")
+    );
+    assert!(diagnostic.message.contains("Query.noCursor"));
+}
+
+#[test]
+fn a_non_pagination_field_keeps_its_connection_diagnostic_only() {
+    // `plainNeither` is a list without offset/limit, so it is a valid *list* for `@list` and an
+    // invalid pagination target for `@paginate` (FLM1037). A field that is neither a connection nor
+    // a list is FLM1007, not a strategy diagnostic.
+    assert_eq!(
+        codes_of("query Q { plainNeither @paginate(mode: Infinite, name: \"P\") { id } }"),
+        ["FLM1037"]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// The IR's method, direction and offset data
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_method_comes_from_the_value_type_and_the_direction_from_the_schema() {
+    let both = ir_of(
+        "query Q { moves(first: 1, last: 2) @paginate(mode: SinglePage, name: \"M\") { edges { node { id } } } }",
+    );
+    let refetch = both
+        .refetch
+        .expect("a paginated document carries a refetch spec");
+    assert_eq!(refetch.method, "cursor");
+    assert_eq!(refetch.direction, "both");
+    assert_eq!(refetch.page_size, 1, "the first literal wins over last");
+    let spec = both
+        .selection
+        .fields
+        .get("moves")
+        .and_then(|field| field.pagination.as_ref());
+    assert_eq!(spec.map(|spec| spec.supports_forward), Some(true));
+    assert_eq!(spec.map(|spec| spec.supports_backward), Some(true));
+
+    let forward = ir_of(
+        "query Q { movesFwd(first: 2) @paginate(mode: Infinite, name: \"F\") { edges { node { id } } } }",
+    );
+    let refetch = forward.refetch.expect("refetch");
+    assert_eq!(refetch.direction, "forward");
+    assert_eq!(refetch.page_size, 2);
+
+    let backward = ir_of(
+        "query Q { movesBack(last: 3) @paginate(mode: Infinite, name: \"B\") { edges { node { id } } } }",
+    );
+    let refetch = backward.refetch.expect("refetch");
+    assert_eq!(refetch.direction, "backward");
+    assert_eq!(refetch.page_size, 3, "`last` is a page size too");
+}
+
+#[test]
+fn an_offset_list_paginates_forward_with_limit_offset_variables() {
+    let document = ir_of(
+        "query Q($limit: Int = 5) { plain(limit: $limit, offset: 0) @paginate(mode: Infinite, name: \"P\") { id name } }",
+    );
+    let refetch = document
+        .refetch
+        .clone()
+        .expect("an offset document carries a refetch spec");
+    assert_eq!(refetch.method, "offset");
+    assert_eq!(refetch.direction, "forward");
+    assert_eq!(
+        refetch.page_size, 5,
+        "the page size is the variable's own default"
+    );
+    assert_eq!(
+        refetch.page_size,
+        document
+            .selection
+            .fields
+            .get("plain")
+            .expect("plain")
+            .pagination
+            .as_ref()
+            .unwrap()
+            .page_size
+    );
+
+    let plain = document
+        .selection
+        .fields
+        .get("plain")
+        .expect("the field is selected");
+    assert_eq!(
+        plain.updates.as_deref(),
+        Some(["append".to_string()].as_slice()),
+        "an offset page merges into the field itself"
+    );
+    assert!(
+        plain
+            .selection
+            .as_ref()
+            .is_some_and(|child| child.fields.get("pageInfo").is_none()),
+        "a list has no pageInfo to inject"
+    );
+    // `keyRaw` keeps the user's own spelling (the offset literal included), which is what makes
+    // every Infinite page land under one key; `raw` is where the page variables appear.
+    assert_eq!(plain.key_raw, "plain(limit: $limit, offset: 0)::paginated");
+
+    // the literal `offset: 0` becomes a page variable with that default; `limit` was already one
+    assert!(
+        document
+            .raw
+            .contains("plain(limit: $limit, offset: $offset)"),
+        "{}",
+        document.raw
+    );
+    assert!(
+        !document.raw.contains("pageInfo"),
+        "a list has no pageInfo to inject into the document: {}",
+        document.raw
+    );
+    assert!(
+        document.raw.contains("$offset: Int"),
+        "the offset variable is declared: {}",
+        document.raw
+    );
+    assert!(
+        document.raw.contains("$limit: Int = 5"),
+        "the user's own declaration is untouched: {}",
+        document.raw
+    );
+    // the literal arrives as the injected variable's default in `input.defaults`
+    assert_eq!(
+        document.input.defaults.get("offset"),
+        Some(&serde_json::json!(0))
+    );
+}
+
+#[test]
+fn an_infinite_connection_records_its_page_size_and_merge_directions() {
+    let document = ir_of(
+        "query Q($first: Int = 10) { moves(first: $first) @paginate(mode: Infinite, name: \"M\") { edges { node { id } } } }",
+    );
+    let refetch = document.refetch.expect("refetch");
+    assert_eq!(refetch.method, "cursor");
+    assert_eq!(
+        refetch.page_size, 10,
+        "the variable's default supplies the page size"
+    );
+    let edges = document
+        .selection
+        .fields
+        .get("moves")
+        .expect("moves")
+        .selection
+        .as_ref()
+        .and_then(|selection| selection.fields.get("edges"))
+        .expect("edges");
+    assert_eq!(
+        edges.updates.as_deref(),
+        Some(["append".to_string()].as_slice())
+    );
+    let page_info = document
+        .selection
+        .fields
+        .get("moves")
+        .expect("moves")
+        .selection
+        .as_ref()
+        .and_then(|selection| selection.fields.get("pageInfo"))
+        .expect("pageInfo is injected when the document does not select it");
+    assert_eq!(
+        page_info.visible,
+        Some(false),
+        "the injected pageInfo stays hidden from masking"
+    );
+    let fields = page_info
+        .selection
+        .as_ref()
+        .expect("pageInfo has a selection");
+    for name in ["hasNextPage", "hasPreviousPage", "startCursor", "endCursor"] {
+        assert!(fields.fields.get(name).is_some(), "pageInfo carries {name}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `_upsert` is a list-operation spread
+// ---------------------------------------------------------------------------
+
+#[test]
+fn upsert_is_recognised_as_a_list_operation_spread() {
+    let config = RustConfig::default();
+    let schema = build_schema_index(
+        SCHEMA,
+        &SchemaIndexOptions::from_config(&config),
+        "<inline>",
+    )
+    .expect("the test schema indexes");
+    let documents = vec![
+        document(
+            "Favorites",
+            ArtifactKind::Query,
+            "query Favorites { plain(limit: 2) @list(name: \"Fav\") { id } }",
+        ),
+        document(
+            "AddMove",
+            ArtifactKind::Mutation,
+            "mutation AddMove { plain(limit: 1) { ...Fav_upsert } }",
+        ),
+        document(
+            "RemoveMove",
+            ArtifactKind::Mutation,
+            "mutation RemoveMove { plain(limit: 1) { ...Fav_remove } }",
+        ),
+    ];
+    let prepared = prepare_project(&config, &schema, &documents);
+    let diagnostics = validate_project(&ValidateOptions {
+        config: &config,
+        schema: &schema,
+        documents: &documents,
+        imports: &[],
+        imported_names: &[],
+        index: &prepared.index,
+    });
+    // No FLM1001: the pseudo-fragment resolves instead of being an unknown fragment.
+    let unknown: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|entry| entry.code == "FLM1001")
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "unexpected unknown fragments: {unknown:?}"
+    );
+    let action = flamme_core::validate::list_fragment_action("Fav_upsert");
+    assert_eq!(action, Some(("Fav".to_string(), "upsert".to_string())));
+    // the operation reaches the artifact as `upsert`, which the runtime's `ListManager` applies
+    let mutation = build_ir(&documents[1], &documents, &prepared.index, &schema, &config);
+    let operations = mutation
+        .selection
+        .fields
+        .get("plain")
+        .and_then(|field| field.operations.clone())
+        .unwrap_or_default();
+    assert_eq!(operations.len(), 1, "the spread records one operation");
+    assert_eq!(operations[0].action, "upsert");
+    assert_eq!(operations[0].list, "Fav");
+    // `_update` records no artifact operation and `_delete` is a directive, so neither is adopted.
+    assert_eq!(
+        flamme_core::validate::list_fragment_action("Fav_update"),
+        None
+    );
+    assert_eq!(
+        flamme_core::validate::list_fragment_action("Move_delete"),
+        None
+    );
+}

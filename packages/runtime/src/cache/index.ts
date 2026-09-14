@@ -30,8 +30,8 @@ import { SnapshotVersionMismatchError } from '../errors.js';
 import type { PageKey, SerializedCache, SerializedPage } from '../serialize.js';
 import { GarbageCollector } from './gc.js';
 import type { ReadContext, WriteContext } from './internal.js';
-import { fieldNameOf, isRecord } from './keys.js';
-import { ListManager } from './lists.js';
+import { asRecord, fieldNameOf, isRecord, recordIdFor, responseKeyFor } from './keys.js';
+import { ListManager, type ConnectionInsert, type ConnectionRemove, type ConnectionSite } from './lists.js';
 import {
   buildConnection,
   fromSerializedPage,
@@ -119,6 +119,12 @@ export class Cache {
       },
       onRecordsChanged: (records) => {
         this.#markRecordsDirty(records);
+      },
+      onConnectionInsert: (info) => {
+        this.#synthesizeEdge(info);
+      },
+      onConnectionRemove: (info) => {
+        this.#dropEdge(info);
       },
     });
     this.subscriptions = new CacheSubscriptions({
@@ -617,6 +623,85 @@ export class Cache {
     this.reset();
   }
 
+  /**
+   * Writes the edge a connection insert implies (§6.7).
+   *
+   * The node's own record was written by the mutation payload; the edge is the fresh, anonymous
+   * object Houdini's `addToList` writes, `{ __typename: "<T>Edge", node }` with **no cursor**
+   * (`cache/lists.ts:310-362`). The read path suppresses the missing-cursor partial flag, so the
+   * edge is readable as data before any refetch.
+   */
+  #synthesizeEdge(info: ConnectionInsert): void {
+    const located = connectionEdges(info.site);
+    if (located === null) {
+      return;
+    }
+    const node = this.read<Readonly<Record<string, unknown>>>({
+      selection: located.nodeSpec.selection ?? {},
+      parent: info.nodeId,
+      variables: info.site.variables,
+      mask: false,
+    });
+    if (!isRecord(node.data)) {
+      return;
+    }
+    const type =
+      typeof node.data['__typename'] === 'string'
+        ? node.data['__typename']
+        : located.nodeSpec.type;
+    const edge = { __typename: `${type}Edge`, [located.nodeName]: node.data };
+    this.write({
+      selection: {
+        // the edges field merges in the direction the operation's position asks for, whichever
+        // `updates` the compiler wrote for the document
+        fields: {
+          [located.edgesName]: { ...located.edgesSpec, updates: ['append', 'prepend'] },
+        },
+      },
+      parent: info.site.connectionId,
+      data: { [located.edgesName]: [edge] },
+      variables: info.site.variables,
+      layer: info.layer,
+      applyUpdates: [info.position === 'first' ? 'prepend' : 'append'],
+    });
+  }
+
+  /** Drops the edge that points at a node a connection list lost (§6.7). */
+  #dropEdge(info: ConnectionRemove): void {
+    const located = connectionEdges(info.site);
+    if (located === null) {
+      return;
+    }
+    const current = this.read<Readonly<Record<string, unknown>>>({
+      selection: { fields: { [located.edgesName]: located.edgesSpec } },
+      parent: info.site.connectionId,
+      variables: info.site.variables,
+      mask: false,
+    });
+    const data = isRecord(current.data) ? current.data : {};
+    const stored = data[located.edgesName];
+    const edges: readonly unknown[] = Array.isArray(stored) ? stored : [];
+    const next = edges.filter((entry) => {
+      const node = asRecord(asRecord(entry)?.[located.nodeName]);
+      if (node === null) {
+        return true;
+      }
+      const type =
+        typeof node['__typename'] === 'string' ? node['__typename'] : located.nodeSpec.type;
+      return recordIdFor(this.config, type, node) !== info.nodeId;
+    });
+    if (next.length === edges.length) {
+      return;
+    }
+    this.write({
+      selection: { fields: { [located.edgesName]: located.edgesSpec } },
+      parent: info.site.connectionId,
+      data: { [located.edgesName]: next },
+      variables: info.site.variables,
+      layer: info.layer,
+    });
+  }
+
   #readContext(): ReadContext {
     return {
       config: this.config,
@@ -945,4 +1030,27 @@ function fail(found: number, problem: string): never {
     found,
     { hint: 'discard the payload and start from an empty cache, or regenerate it' },
   );
+}
+
+/** The `edges`/`node` selection of a connection site, or `null` when it has no edges (§6.7). */
+function connectionEdges(site: ConnectionSite): {
+  readonly edgesName: string;
+  readonly edgesSpec: FieldSpec;
+  readonly nodeName: string;
+  readonly nodeSpec: FieldSpec;
+} | null {
+  const edgesName = responseKeyFor(site.field.selection, 'edges');
+  if (edgesName === undefined) {
+    return null;
+  }
+  const edgesSpec = site.field.selection?.fields?.[edgesName];
+  if (edgesSpec === undefined) {
+    return null;
+  }
+  const nodeName = responseKeyFor(edgesSpec.selection, 'node');
+  const nodeSpec = nodeName === undefined ? undefined : edgesSpec.selection?.fields?.[nodeName];
+  if (nodeName === undefined || nodeSpec === undefined) {
+    return null;
+  }
+  return { edgesName, edgesSpec, nodeName, nodeSpec };
 }

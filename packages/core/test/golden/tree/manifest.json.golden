@@ -2,7 +2,7 @@
   "version": 1,
   "compiler": "0.0.0",
   "runtime": "0.0.0",
-  "schemaHash": "78be57c013c2eec3385db22a15e0f3965d53804f32c3f65da9e4c602ebc95772",
+  "schemaHash": "607ccd019cc0c138cd7a0bdbf5b0b83b774b17c7aedd515e781a0f9fee1cf8a1",
   "documents": [
     {
       "name": "Deferred",
@@ -81,6 +81,10 @@
     "FavoriteSpecies": {
       "type": "Species",
       "connection": false
+    },
+    "Paged_fixtures": {
+      "type": "SpeciesMove",
+      "connection": true
     }
   },
   "fragments": {

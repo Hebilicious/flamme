@@ -70,7 +70,7 @@ function artifactOf(result: Compiled, name = 'Q'): IrDocument {
 
 const SPRITE_INFO = 'fragment SpriteInfo on Species { name sprites { front } }\n';
 
-const SPECIES_MOVES = `moves(first: 1) @paginate(mode: SinglePage) {
+const SPECIES_MOVES = `moves(first: 1) @paginate(mode: SinglePage, name: "Paged_directive_stripping_test") {
 			edges { node { learned_at } }
 		}`;
 

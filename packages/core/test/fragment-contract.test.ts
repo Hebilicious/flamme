@@ -86,7 +86,7 @@ const INFO = `query Info($id: Int! = 1) @loading {
 		sprites {
 			front
 		}
-		moves(first: 3) @paginate(mode: SinglePage) {
+		moves(first: 3) @paginate(mode: SinglePage, name: "Paged_fragment_contract_test") {
 			edges @loading(count: 2) {
 				node {
 					learned_at
