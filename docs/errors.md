@@ -19,7 +19,7 @@ diagnostics. `FLM2004` doubles as the Vite seam error code (`VizeSeamError`).
 The `FLM3xxx` block is **shared**, so the number alone does not identify a source: `@flamme/runtime`'s
 error classes and the router generator's route-tree findings both number from 3001, and `FLM3004` is
 additionally the Vue development warning for a client with no subscribe transport. The route
-generator's findings are listed under [Route-table findings](#route-table-findings-flm3001flm3008).
+generator's findings are listed under [Route-table findings](#route-table-findings-flm3001flm3009).
 
 ## How a request failure surfaces
 
@@ -101,7 +101,7 @@ The full trigger list for `FLM1011` lives in `packages/core/src/extract.ts` and
 `packages/core/src` and `packages/vite/src` can raise; `FLM1018` (the retired SFC custom-block document
 surface) is reserved and raised nowhere.
 
-## Route-table findings (`FLM3001`-`FLM3008`)
+## Route-table findings (`FLM3001`-`FLM3009`)
 
 `@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree as a **warning**
 through the Vite plugin's logger: the tree is still written, and the record the finding is about is
@@ -117,8 +117,9 @@ the finding is about. The CLI path (`flammeRoutesPlugin()`) plans the same route
 | `FLM3004` | `"<file>" declares <n> query documents (<names>); using "<name>" from the <surface> surface.` | More than one query document among one record's loader candidates (the `.vue` file's own documents plus its colocated `+page.gql`/`+page.ts`). |
 | `FLM3005` | `"<dir>" is a route group with no component; add "<dir>/+page.vue" to render its section, or delete the group.` | A `(name)` directory with no `+page.vue`. The group plans no record. |
 | `FLM3006` | `"<dir>" is a route group with no document; add "<dir>/+page.gql" (or a "+page.ts" exporting "Page"), or delete the group.` or `"<file>" declares no query, so the route group "<dir>" has no loader; …` | A `(name)` directory with no document (or page module), or a document that carries no query and the component that would render it. The group plans no record. |
-| `FLM3007` | `"<file>" is a named document, which this version no longer supports; a second document is a route group. Move it to "<dir>/(<handle>)/+page.gql", …` | The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling. It never becomes a loader. |
+| `FLM3007` | `"<file>" is a named document, which this version no longer supports; a page declares one document, and a second is a route group. Move it to "<dir>/(<handle>)/+page.gql", read it with usePageQuery() from "<dir>/(<handle>)/+page.vue", and render <RouterView /> where its section goes.` For a retired **layout** document: `"<file>" is a named layout document, … a layout declares one document. Move the query into "<dir>/+layout.gql" if the layout needs it, or into a route group's "+page.gql" if it belongs to a page's section; a group declares a page document, not a second layout one.` | The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling. It never becomes a loader. A page document's replacement is a route group; a layout's second document has no group equivalent (a group's `+layout.vue` carries no document of its own), so its message says so instead of naming a file the planner rejects. |
 | `FLM3008` | `"<file>" is inside the route group "<dir>", which declares only "+page.vue", "+page.gql" (or "+page.ts" exporting "Page") and an optional "+layout.vue"; move the file out of the group.` | A file in a group's directory that the convention does not use, including a file below a group's directory. |
+| `FLM3009` | `"<group dir>" is a route group at the pages root, but no "index.vue" page renders there; add "<pagesDir>/index.vue" and put "<RouterView />" where the group's section goes, or move the group into the directory of the route it belongs to. The group plans no record.` Or, in a directory no record covers: `"<group dir>" is a route group in "<dir>", which declares no page, index page or layout record; add "<dir>/index.vue" or "<dir>/+layout.vue", …`. Or, inside a group that plans no record: `"<group dir>" is a route group inside "<group>", which plans no record of its own; …` | A group whose enclosing directory has no route record to nest under: a top-level group with no root `index.vue` (the root `+layout.vue` is not a candidate, because the group's pathless record would take `/` and drop the layout's redirect), or a group in a directory no page, index page or layout declares. The group plans no record rather than being re-parented to `path: ''` at the URL root. |
 
 ## Runtime error classes (`FLM3xxx`, `FLM4xxx`)
 
@@ -153,7 +154,7 @@ none is a case an `Effect` program has to handle.
 | --- | --- | --- |
 | `FLM4009` | `useRouteLoaders()` (`@flamme/router`) | No loaders map was provided: `app.provide(routeLoadersKey(), loaders)` did not run before the mount. |
 | `FLM4010` | `usePageQuery()` (`@flamme/router`) | The deepest matched page record carries no loader, or the route matches no page record. A record whose own loader is missing falls back to an ancestor page record before it reports. |
-| `FLM4011` | `createFlammeRouter()` (`@flamme/router/auto`) | The `$flamme/auto-routes` shim could not be imported, or it loaded without a route table. Pass `routes` explicitly outside a generated build. |
+| `FLM4011` | `createFlammeRouter()` (`@flamme/router/auto`) | The `$flamme/auto-routes` shim could not be imported, or it loaded without a route table. Pass `routes` explicitly outside a generated build. A project with no `src/pages` is exempt when it passes `handwritten` records: they compose onto an empty base instead of reporting `FLM4011`. |
 | `FLM4012` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A generated record names a `parent` no record declares: the generated tree is stale or hand-edited. |
 | `FLM4013` | `useFlammeAtoms()` (`@flamme/effect/vue`) | No atom client was provided: `app.use(flammeAtomsPlugin(atoms))` did not run before the mount. |
 | `FLM4014` | the getter `usePageAtom()` returns, from `pageSourceOf` (`@flamme/effect/vue`) | The route is a page but carries no loader, or there is no page record for the route. |

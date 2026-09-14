@@ -365,9 +365,13 @@ const fetching = useAtomValue(() => queryFetching(page()))
 </template>
 ```
 
-**One request.** `usePageAtom()` resolves the loader the route record carries
-(`meta.pageLoaders`, then `meta.loaders`, layouts skipped), takes its artifact and the variables it
-computes from the route, and returns the shared query atom for that pair. The atom is keyed by the
+**One request.** `usePageAtom()` resolves the loader the route record carries for the component it
+is called from: vue-router's `matchedRouteKey` provides the record that renders the calling
+component, so a page and a route group nested inside it each read their own document, and a
+component outside a `<RouterView>` falls back to the deepest matched record whose `meta.flamme` is
+`'page'` (`meta.pageLoaders` before `meta.loaders`, layouts skipped). It takes that loader's
+artifact and the variables it computes from the route, and returns the shared query atom for that
+pair. The atom is keyed by the
 artifact's hash and the *marshalled* variables, so `{ id: '1' }`, `{ id: 1 }` and a variable left to
 its document default are one atom. It seeds synchronously from `client.readQuery` (the cache entry the
 loader wrote) and its own request is a `CacheOrNetwork` read the cache answers without a round trip.

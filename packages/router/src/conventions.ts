@@ -26,7 +26,9 @@
  * `pokemon/[id].vue` is `/pokemon/:id`.
  *
  * A directory whose name is wrapped in parentheses is a **route group**: it contributes no URL
- * segment and declares a nested, pathless record of the URL of the route it sits in. See
+ * segment and declares a nested, pathless record of the URL of the route it sits in. It needs that
+ * route's record to nest under, so a top-level group nests under the root `index.vue` and a group
+ * whose enclosing directory has no record is `FLM3009` rather than a root record at `''`. See
  * {@link groupNameOf} and {@link nameOfGroup}.
  */
 
@@ -82,8 +84,9 @@ export function isGroupDirectory(directory: string): boolean {
  * The route name of one group record: the enclosing record's name and the group's own directory.
  *
  * Deterministic and derived from the file tree, like every other name in the table
- * (`[[id]]/(types)`, `+layout/(auth)`, `x/(a)/(b)`), so the generated module is stable. A group at
- * the top level with no enclosing record is named `(name)`.
+ * (`[[id]]/(types)`, `index/(auth)`, `x/(a)/(b)`), so the generated module is stable. A group with
+ * no enclosing record is `FLM3009` and plans nothing, so the bare `(name)` spelling is a fallback
+ * the planner never emits.
  */
 export function nameOfGroup(parent: string | undefined, group: string): string {
   return parent === undefined ? `(${group})` : `${parent}/(${group})`;

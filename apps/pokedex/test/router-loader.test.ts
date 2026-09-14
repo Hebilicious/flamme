@@ -114,34 +114,47 @@ describe('the route loaders', () => {
     // The page (`Info`) and the `(types)` route group (`SpeciesTypes`) are two records nested under
     // the same URL, so a sequential guard would issue the group's request only after the page's
     // answered. `PAGE_OPERATIONS` is exactly the two route loaders (the layout's `Favorites` is a
-    // component-level read, issued after the navigation, so it is not part of the round trip). Each request therefore refuses to answer until every document of the navigation has
-    // arrived; a waterfall rejects the navigation instead of merely timing out.
+    // component-level read, issued after the navigation, so it is not part of the round trip). Each
+    // request therefore refuses to answer until every document of the navigation has arrived, and
+    // the peak in-flight count is asserted: a guard that awaited its loaders one at a time turns
+    // the barrier's rejection into an expected error and the navigation still completes, so the
+    // arrival list alone would not notice - the peak can never reach two under a serialized guard.
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const arrived: string[] = [];
+    let inFlight = 0;
+    let peak = 0;
     const transport: TransportFn = async (request, signal) => {
       arrived.push(request.operationName);
-      if (!PAGE_OPERATIONS.every((name) => arrived.includes(name))) {
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 250);
-        });
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        if (!PAGE_OPERATIONS.every((name) => arrived.includes(name))) {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 250);
+          });
+        }
+        const missing = PAGE_OPERATIONS.filter((name) => !arrived.includes(name));
+        if (missing.length > 0) {
+          throw new Error(
+            `waterfall: "${request.operationName}" was answered before ${missing.join(', ')} was requested`,
+          );
+        }
+        return await mock.transport(request, signal);
+      } finally {
+        inFlight -= 1;
       }
-      const missing = PAGE_OPERATIONS.filter((name) => !arrived.includes(name));
-      if (missing.length > 0) {
-        throw new Error(
-          `waterfall: "${request.operationName}" was answered before ${missing.join(', ')} was requested`,
-        );
-      }
-      return mock.transport(request, signal);
     };
     const app = await mountApp({ transport, path: '/1' });
 
     expect(arrived.toSorted()).toEqual([...PAGE_OPERATIONS].toSorted());
+    expect(peak).toBe(PAGE_OPERATIONS.length);
     expect(dexOf(app)).toBe('1');
     expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
     app.dispose();
   });
 
-  it('cancels the request of a navigation that is superseded', async () => {    const slow = abortAwareTransport(60);
+  it('cancels the request of a navigation that is superseded', async () => {
+    const slow = abortAwareTransport(60);
     const app = await mountApp({ transport: slow.transport, path: '/1' });
     expect(dexOf(app)).toBe('1');
     expect(slow.answered()).toBe(1);

@@ -39,7 +39,12 @@
  *
  * The record's `parent` is the enclosing route's record, its `path` is `''` and its name is
  * `<enclosing record name>/(name)`, so the table stays deterministic. Groups nest, and a group at
- * the top level nests under the root record (the root `+layout` or the root `index` page). Data
+ * the top level nests under the root `index` page, which is the record that renders `/` and hosts
+ * the group's `<RouterView />`. The root layout is deliberately not a candidate there: a pathless
+ * group child would be the last record vue-router matches for `/`, so it would take the URL from
+ * the layout (and drop the layout's `/` redirect with it). A group whose enclosing directory has no
+ * record to nest under - a top-level group with no root `index.vue`, or a group in a directory no
+ * page, index page or layout declares - is `FLM3009`, not a silent re-rooting at `path: ''`. Data
  * flows downward only: the enclosing component renders `<RouterView />` where the section goes and
  * cannot read the group's document. A group that declares no component (`FLM3005`) or no document
  * (`FLM3006`) is reported and plans no record; a file in a group's directory that the convention
@@ -171,7 +176,8 @@ export interface RouteWarning {
     | 'FLM3005'
     | 'FLM3006'
     | 'FLM3007'
-    | 'FLM3008';
+    | 'FLM3008'
+    | 'FLM3009';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
@@ -264,6 +270,34 @@ function groupDirectoryOf(dir: string): string | undefined {
     }
     current = parentDirectoryOf(current);
   }
+}
+
+/**
+ * Every route-group directory on a pages-relative directory's path, outermost first.
+ *
+ * A file belongs to the **nearest** group (`groupDirectoryOf`), but every group on the path is a
+ * group of its own: `x/(a)/(b)/+page.vue` declares `(b)` and also declares `(a)`, which holds only
+ * `(b)` and therefore has no component and no document of its own. Registering the whole chain is
+ * what makes `(a)`'s `FLM3005`/`FLM3006` fire instead of leaving a group the planner never saw.
+ */
+function groupDirectoriesAlong(dir: string): readonly string[] {
+  const found: string[] = [];
+  let current = '';
+  for (const segment of segmentsOfDirectory(dir)) {
+    current = current === '' ? segment : `${current}/${segment}`;
+    if (groupNameOf(segment) !== undefined) {
+      found.push(current);
+    }
+  }
+  return found;
+}
+
+/** Joins path parts with single slashes, so a pages-root directory never yields `//`. */
+function joinPath(...parts: readonly string[]): string {
+  return parts
+    .flatMap((part) => part.split('/'))
+    .filter((segment) => segment !== '')
+    .join('/');
 }
 
 /** Reads `config.routing`, filling in every default (`FlammeConfig.routing`). */
@@ -392,25 +426,39 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     const inside = pagesPrefix === '' ? relative : relative.slice(pagesPrefix.length);
     const { dir, file } = splitPath(inside);
     // The retired named-document spelling is reported wherever it sits (a page directory or a
-    // group's), and never becomes a loader.
-    const retired =
-      retiredDocumentHandle(file, routing.documentFile) ??
-      retiredDocumentHandle(file, routing.layoutDocumentFile);
+    // group's), and never becomes a loader. A page and a layout document have different homes now,
+    // so each gets its own message: a group's `+page.gql` is read by the group's component, and a
+    // group declares no second layout document (`FLM3008`).
+    const pageHandle = retiredDocumentHandle(file, routing.documentFile);
+    const layoutHandle = retiredDocumentHandle(file, routing.layoutDocumentFile);
+    const retired = pageHandle ?? layoutHandle;
     if (retired !== undefined) {
+      const groupPath = joinPath(pagesPrefix, dir, `(${retired})`);
       warnings.push({
         code: 'FLM3007',
         file: relative,
         message:
-          `"${relative}" is a named document, which this version no longer supports; a second ` +
-          `document is a route group. Move it to "${pagesPrefix}${dir}/(${retired})/${routing.documentFile}", ` +
-          `read it with \`usePageQuery()\` from "${pagesPrefix}${dir}/(${retired})/${GROUP_PAGE_FILE}", and ` +
-          'render `<RouterView />` where its section goes.',
+          pageHandle === undefined
+            ? `"${relative}" is a named layout document, which this version no longer supports; ` +
+              'a layout declares one document. Move the query into ' +
+              `"${joinPath(pagesPrefix, dir, routing.layoutDocumentFile)}" if the layout needs it, ` +
+              `or into a route group's "${routing.documentFile}" if it belongs to a page's section; ` +
+              'a group declares a page document, not a second layout one.'
+            : `"${relative}" is a named document, which this version no longer supports; a page ` +
+              'declares one document, and a second is a route group. Move it to ' +
+              `"${joinPath(groupPath, routing.documentFile)}", read it with \`usePageQuery()\` from ` +
+              `"${joinPath(groupPath, GROUP_PAGE_FILE)}", and render \`<RouterView />\` where its ` +
+              'section goes.',
       });
       continue;
     }
+    // Every group on the path is a group of its own, so a group that holds only nested groups is
+    // diagnosed (`FLM3005`/`FLM3006`) rather than never discovered.
+    for (const ancestor of groupDirectoriesAlong(dir)) {
+      groupDirectories.add(ancestor);
+    }
     const group = groupDirectoryOf(dir);
     if (group !== undefined) {
-      groupDirectories.add(group);
       if (group !== dir) {
         // A group owns its own directory only: anything below it is not a route of this convention.
         if (isStrayGroupFile(file, routing)) {
@@ -709,9 +757,14 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
    *
    * A route group contributes no URL segment, so it nests under the route it sits *in*: the record
    * of its own directory (a group inside a group), the page whose document directory this is
-   * (`[[id]].vue` owns `[[id]]/`), the layout of the directory, or the directory's `index` page, in
-   * that order. A directory no record is anchored at (a directory that only groups files) leaves the
-   * group with no parent: it becomes a root record, and `path: ''` is the URL it renders at.
+   * (`[[id]].vue` owns `[[id]]/`), the directory's `index` page, or the directory's layout, in that
+   * order. The index page comes before the layout because vue-router matches the first same-path
+   * sibling and an `index.vue` is inserted before the `+layout.vue` beside it, so the index is the
+   * record its URL actually resolves to.
+   *
+   * A directory no record is anchored at (a directory that only groups files) leaves the group with
+   * no parent, which the group pass reports (`FLM3009`). The pages root is decided there too: a
+   * top-level group nests under the root `index` record or not at all.
    */
   const recordOfDirectory = (dir: string): string | undefined => {
     if (groupNameOf(lastSegmentOf(dir)) !== undefined) {
@@ -725,12 +778,52 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
         return page;
       }
     }
-    const layout = nameOfLayout(segments);
-    if (byName.has(layout)) {
-      return layout;
-    }
     const index = nameOfPage(segments, 'index.vue');
+    if (byName.has(index)) {
+      return index;
+    }
+    const layout = nameOfLayout(segments);
+    return byName.has(layout) ? layout : undefined;
+  };
+
+  /** The root `index.vue` record, or `undefined` when the pages root has no index page. */
+  const rootIndexRecord = (): string | undefined => {
+    const index = nameOfPage([], 'index.vue');
     return byName.has(index) ? index : undefined;
+  };
+
+  /**
+   * The `FLM3009` message for a group whose enclosing directory has no record to nest under.
+   *
+   * A group contributes no URL segment, so without an enclosing record it has no URL at all. The
+   * message names the directory and the page or layout that would anchor it, because re-parenting
+   * the group to the URL root would silently drop the path (`foo/(x)` at `/`) or take `/` from the
+   * record that owns it.
+   */
+  const orphanGroupMessage = (dir: string, enclosing: string): string => {
+    const groupPath = joinPath(pagesPrefix, dir);
+    if (enclosing === '') {
+      return (
+        `"${groupPath}" is a route group at the pages root, but no "index.vue" page renders there; ` +
+        `add "${joinPath(pagesPrefix, 'index.vue')}" and put "<RouterView />" where the group's ` +
+        'section goes, or move the group into the directory of the route it belongs to. The group ' +
+        'plans no record.'
+      );
+    }
+    const enclosingPath = joinPath(pagesPrefix, enclosing);
+    if (groupNameOf(lastSegmentOf(enclosing)) !== undefined) {
+      return (
+        `"${groupPath}" is a route group inside "${enclosingPath}", which plans no record of its ` +
+        `own; give that group its own "${GROUP_PAGE_FILE}" and document, or move this group into ` +
+        'the directory of the route it belongs to. The group plans no record.'
+      );
+    }
+    return (
+      `"${groupPath}" is a route group in "${enclosingPath}", which declares no page, index page ` +
+      `or layout record; add "${joinPath(enclosingPath, 'index.vue')}" or ` +
+      `"${joinPath(enclosingPath, LAYOUT_FILE)}", or move the group into the directory of the route ` +
+      'it belongs to. The group plans no record.'
+    );
   };
 
   /** The document candidates one route group declares: its document file, else its page module. */
@@ -992,8 +1085,22 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       }
       continue;
     }
-    const parentName = recordOfDirectory(parentDirectoryOf(dir));
+    // A group contributes no URL segment, so it needs the record that renders the URL it sits in.
+    // A top-level group nests under the root `index` page and nowhere else: the root layout's own
+    // `path: '/'` would be taken by the pathless group (vue-router reads a redirect from the last
+    // matched record, so the layout's `/` redirect would die with it) and a root `index.vue` beside
+    // it would be left in no match at any URL.
+    const enclosing = parentDirectoryOf(dir);
+    const parentName = enclosing === '' ? rootIndexRecord() : recordOfDirectory(enclosing);
     const parent = parentName === undefined ? undefined : byName.get(parentName);
+    if (parentName === undefined || parent === undefined) {
+      warnings.push({
+        code: 'FLM3009',
+        file: joinPath(pagesPrefix, dir),
+        message: orphanGroupMessage(dir, enclosing),
+      });
+      continue;
+    }
     const name = nameOfGroup(parentName, group);
     if (byName.has(name)) {
       warnings.push({

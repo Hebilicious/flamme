@@ -111,4 +111,28 @@ export function run({ decoded, tagFreeText, rowsOf, has, ok, section }) {
     errors.includes('more than one @key directive'),
     'the FLM1015 row no longer describes the schema @key misuse',
   );
+  // The route-group diagnostics this round corrected: the unrooted-group code is documented, its row
+  // carries the root-index rule, and the retired layout document no longer points at a file the same
+  // planner rejects.
+  has('errors: the unrooted-group diagnostic has a row', errors, 'FLM3009');
+  has(
+    'errors: the unrooted-group row states the root-index rule',
+    errors,
+    'but no "index.vue" page renders there',
+  );
+  has(
+    'errors: the unrooted-group row says the group plans no record',
+    errors,
+    'plans no record rather than being re-parented',
+  );
+  has(
+    'errors: the retired layout document has its own message',
+    errors,
+    'not a second layout one',
+  );
+  has(
+    'errors: the FLM4011 row exempts hand-written records',
+    errors,
+    'they compose onto an empty base instead of reporting',
+  );
 }

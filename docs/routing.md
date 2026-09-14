@@ -246,14 +246,19 @@ What the convention decides, so you do not:
 | --- | --- |
 | route name | `<enclosing record name>/(name)`, e.g. `[[id]]/(types)` |
 | path | `''`: the group renders at the URL of the record it nests under |
-| parent | the enclosing route's record: the page whose directory holds the group (`[[id]]`), the layout of that directory, or the directory's `index` page |
+| parent | the enclosing route's record: the page whose directory holds the group (`[[id]]`), or the directory's `index` page. A top-level group nests under the root `index.vue` |
 | loader | its own document, compiled exactly like a page document: same variables, same route-param coercion **by name** |
 | component | `(name)/+page.vue`, with `(name)/+layout.vue` composed around it if you add one |
 | request | issued in the same navigation as the parent's, in the same round trip |
 
 Groups nest: `(a)/(b)/+page.vue` nests under the `(a)` record. A group at the top level of
-`src/pages/` nests under the root record (the root `+layout.vue`, or the root `index.vue`), and a
-group whose enclosing directory has no record at all becomes a root record itself.
+`src/pages/` nests under the root `index.vue`, the record that renders `/` and hosts the group's
+`<RouterView />`; the root `+layout.vue` is deliberately not a candidate, because a pathless group
+child is the last record vue-router matches for `/`, so the group would take `/` and leave the
+layout's redirect (and the layout's own index page, if it has one) dead. A group whose enclosing
+directory has no record at all is `FLM3009`, not a root record: without an enclosing record the group
+has no URL, and re-parenting it to the URL root would silently drop its path (`foo/(x)` would render
+at `/`).
 
 **Data flows downward only.** The parent renders `<RouterView />` where the section goes and calls
 `usePageQuery()` for its own document; the group's component calls `usePageQuery()` for the group's
@@ -268,13 +273,15 @@ A group is a diagnostic, not a silent partial route, when a file is missing:
 | `(name)/` has no `+page.gql` (and no `+page.ts` exporting `Page`) | `FLM3006`, naming the file to add; the group plans no record |
 | `(name)/+page.gql` is not a query (a mutation, an empty module) | `FLM3006` naming the file; a group with no query has nothing to load, so it plans no record either |
 | a file in `(name)/` that the convention does not use (`helper.vue`, a second document, a layout document) | `FLM3008`, naming the file: a group declares only `+page.vue`, its document and an optional `+layout.vue` |
-| `+page.<handle>.gql` / `+layout.<handle>.gql` | `FLM3007`, naming the group the document belongs in; it never becomes a loader |
+| `+page.<handle>.gql` / `+layout.<handle>.gql` | `FLM3007`, naming the group the document belongs in; it never becomes a loader. A retired **layout** document gets its own message: a layout declares one document, and a group declares a page document, not a second layout one |
+| a group whose enclosing directory has no record (a top-level group with no root `index.vue`, or a group in a directory no page, index page or layout declares) | `FLM3009`, naming the directory and the file to add; the group plans no record, so it is never re-parented to the URL root |
 | the group's document uses a variable no enclosing route param provides | `FLM3003`, against the enclosing route's path |
 
 The type argument on a group's read is optional and only there to name the data when the app has
-more than one record: `usePageQuery<SpeciesTypes$result>()`. The generated registry
-(`FlammeGeneratedRoutes`) holds every record's data, so its default is the union of all of them; the
-runtime always picks the caller's own loader.
+more than one record: `usePageQuery<SpeciesTypes$result>()`. It is constrained to the generated
+registry's union, so it names one of the app's own records and an invented type is a compile error.
+The generated registry (`FlammeGeneratedRoutes`) holds every record's data, so its default is the
+union of all of them; the runtime always picks the caller's own loader.
 
 ### Components are loaded lazily
 
@@ -295,8 +302,8 @@ documents on one route write the same `id` and `__typename` fields.
 One precision worth knowing: a store created **after** the first payload reads a missing
 `@loading(count:)` field as a delivered key, so `<Deferred>` sees the label as ready and renders its
 default slot. The pending state is therefore visible as the `@loading` placeholders rather than as the
-boundary's `#fallback` slot. `research/parity-router-report.md` names the runtime change that closes
-that gap; [limitations.md](/limitations) records it. Server-rendered HTML does not stream patches.
+boundary's `#fallback` slot; [limitations.md](/limitations) records that gap. Server-rendered HTML
+does not stream patches.
 
 ::: diagram The route-loading sequence
 route-loading
@@ -491,6 +498,8 @@ export function useSpeciesPrefetch(): (id: number) => void {
 | A layout with no index page | `/` redirects to the root page that owns a static spelling, a sibling layout, or a dynamic page at its variable default (`[[id]].vue` with `$id: Int! = 1` is `/1`). A root page whose only spelling is dynamic and has no default leaves the layout with no record: the page becomes top-level and renders the layout through `meta.layout`, and the generator warns `FLM3001`. |
 | Two **primary** query documents in one page directory | `routing.document` decides (`auto` prefers the document file) and `FLM3004` names both documents either way. A directory that declares both `+page.gql` and `+page.ts` is `FLM1030`, and the document file is the loader. A second query is a route group instead, which is not a conflict. |
 | A route group with a missing file | `FLM3005` for a missing `(name)/+page.vue`, `FLM3006` for a missing `(name)/+page.gql` (or `+page.ts`); either way the group plans no record, so the route it belonged to stays exactly as it was. |
+| A top-level route group with no root `index.vue` | `FLM3009` naming `src/pages/index.vue`: the root `+layout.vue` cannot host the group, because the pathless record would take `/` and drop the layout's redirect. Nothing is re-parented. |
+| A route group in a directory no page, index page or layout declares | `FLM3009` naming the directory and the `index.vue` or `+layout.vue` to add; the group's path is not silently dropped to the URL root. |
 | A file in a group's directory that the convention does not use | `FLM3008`, naming the file. A group declares `+page.vue`, its own document and an optional `+layout.vue`; nested directories inside a group are not routes. |
 | The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling | `FLM3007`, naming the `(handle)` group the document belongs in. It produces no loader, and `usePageQuery({ document })` throws `FLM4015` rather than reading nothing. |
 | A mutation in the same file as the page query | Never a loader. Only the first `query` operation of a document that belongs to the page becomes one. |

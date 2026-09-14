@@ -137,9 +137,23 @@ and returns the router together with the route table it built:
 ```ts:src/routes.ts (excerpt)
 import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme/router/auto';
 import type { Client } from '@flamme/runtime';
-import type { RouterHistory } from 'vue-router';
+import type { RouteLocation, RouteLocationRaw, RouterHistory } from 'vue-router';
 
 import { records } from '$flamme/routes';
+
+/** The one route `src/pages/**` cannot express: the app's legacy species URL. */
+export const handwrittenRoutes: readonly FlammeRoute[] = [
+  {
+    name: 'legacy-species',
+    path: '/pokemon/:id',
+    parent: '+layout',
+    meta: { flamme: 'page' },
+    redirect: (to: RouteLocation): RouteLocationRaw => ({
+      name: '[[id]]',
+      params: { id: String(to.params['id']) },
+    }),
+  },
+];
 
 export interface AppRouterOptions {
   readonly client: Client;
@@ -157,6 +171,7 @@ export async function createAppRouter(
     client: options.client,
     ...(options.history === undefined ? {} : { history: options.history }),
     routes,
+    handwritten: handwrittenRoutes,
   });
   return { ...created, routes };
 }
@@ -165,8 +180,11 @@ export async function createAppRouter(
 `stripLoaders(generated)` moves a record's loaders out of the navigation guard's list, which is how a
 test reproduces the pending first paint; the app never calls it.
 
-There is no hand-written route record, no `meta.loaders`, no loader factory module and no variables
-getter. The generated `records` entry for the page carries
+The app has exactly one hand-written route: `/pokemon/:id`, its URL before the pages tree existed,
+redirects onto the generated `[[id]]` page (`createFlammeRouter({ handwritten })`), so `/pokemon/1`
+lands on `/1` and the generated record runs the loader. It renders nothing and declares no document
+of its own. Everything else is the file tree: no `meta.loaders` to write, no loader factory module
+and no variables getter. The generated `records` entry for the page carries
 `createPageLoader(client, DocInfo, [{ variable: 'id', param: 'id', coercion: 'int' }])`, which is how
 `/:id?` becomes `$id: Int!` without anyone writing the mapping.
 

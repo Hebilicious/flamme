@@ -47,6 +47,36 @@ export function run({ decoded, count, has, section }) {
     routing,
     'router#hand-written-routes-beside-the-generated-table',
   );
+  // The group placement rules: a top-level group nests under the root `index.vue` (the root layout's
+  // `/` would otherwise be taken by the pathless record), and a group with no enclosing record is
+  // FLM3009 instead of a silent root record at `path: ''`.
+  has(
+    'route group: a top-level group nests under the root index page',
+    routing,
+    'A top-level group nests under the root <code>index.vue</code>',
+  );
+  has('route group: the root layout is not a candidate', routing, 'is deliberately not a candidate');
+  has('route group: FLM3009 documented', routing, 'FLM3009');
+  has(
+    'route group: an unrooted group is not re-parented',
+    routing,
+    're-parenting it to the URL root would silently drop its path',
+  );
+  has(
+    'route group: a top-level group with no index is an edge case',
+    routing,
+    'A top-level route group with no root <code>index.vue</code>',
+  );
+  has(
+    'route group: FLM3007 names the group the document moved to',
+    routing,
+    'naming the group the document belongs in',
+  );
+  has(
+    'route group: a retired layout document gets its own message',
+    routing,
+    'not a second layout one',
+  );
 
   section('router.html (served)');
   const router = decoded('router.html');
@@ -69,4 +99,13 @@ export function run({ decoded, count, has, section }) {
   has('composition: hand-written routes alone need no generated table', router, 'FLM4011');
   has('composition: the composed flat table is returned', router, 'readonly routes');
   has('composition: the replacement is used as written', router, 'nothing is inherited');
+  // A group is the generator's pathless child, and the placement rule is part of the composition
+  // contract: the root index hosts it, and an unrooted group is FLM3009.
+  has(
+    'composition: the group placement rule',
+    router,
+    'nests under the root <code>index.vue</code>',
+  );
+  has('composition: the unrooted group diagnostic', router, 'FLM3009');
+  has('composition: the unrooted group names the file to add', router, 'naming the directory and the file to add');
 }
