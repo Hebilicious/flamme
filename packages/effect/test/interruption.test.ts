@@ -75,7 +75,7 @@ describe('interruption', () => {
     const frames = await Effect.runPromise(program.pipe(Effect.provide(clientLayer(client))));
 
     expect(frames).toHaveLength(1);
-    expect(frames[0]?.data).toEqual({ speciesToggled: { id: '1', favourite: true } });
+    expect(frames[0]).toEqual({ speciesToggled: { id: '1', favourite: true } });
     expect(subscription.closes).toBe(1);
     client.dispose();
   });

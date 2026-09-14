@@ -1,18 +1,20 @@
 /**
- * The three one-shot operations, implemented against a `Client`.
+ * The one-shot operations, implemented against a `Client` (and, for mutations, a queue).
  *
  * Each one wraps exactly one call of the runtime's one-shot API in `Effect.tryPromise`, so
  * interruption aborts the request through the `AbortSignal` Effect hands the thunk, and every
- * rejection is mapped by {@link toFlammeError} into the tagged error channel. The declared result
- * stays the runtime's `QueryResult`, the same shape the Vue layer's handles carry.
+ * rejection is mapped by {@link toFlammeError} into the tagged error channel. A query resolves with
+ * the runtime's `QueryResult` unchanged; a mutation resolves with {@link FlammeMutationResult},
+ * which is what carries the local-first queue's outcome into the Effect world.
  */
 import * as Effect from 'effect/Effect';
 
 import { isCacheMiss } from '@flamme/runtime';
 import type { Artifact, CachePolicy, Client, QueryResult, Variables } from '@flamme/runtime';
 
-import { FlammeCacheMissError, toFlammeError } from './errors.js';
+import { FlammeCacheMissError, FlammeParkedError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';
+import type { FlammeQueue } from './queue.js';
 
 /** What `query` and `prefetch` accept: the request's variables and its cache policy. */
 export interface FlammeQueryOptions {
@@ -27,8 +29,19 @@ export interface FlammeMutationOptions {
   /** The mutation variables. */
   readonly variables: Variables;
   /** Written into an optimistic layer before the request and rolled back on failure. */
-  readonly optimistic?: Readonly<Record<string, unknown>>;
+  readonly optimistic?: Variables;
 }
+
+/**
+ * What one mutation did: the server confirmed it, or the local-first queue owns it now.
+ *
+ * The queue parks a mutation the server rejected with a GraphQL error, or one that spent the
+ * store's attempt budget; that is a failure of the effect (`FlammeParkedError`), not an outcome,
+ * because the caller has to decide between retrying and discarding.
+ */
+export type FlammeMutationResult<TData> =
+  | { readonly status: 'confirmed'; readonly data: TData | null }
+  | { readonly status: 'queued'; readonly id: string };
 
 /**
  * `CacheOnly` reads have no failure to reject with, so the marker the runtime leaves in
@@ -74,25 +87,60 @@ export function queryWith<TData>(
 }
 
 /**
- * One mutation through `client.mutate`. The runtime's `MutationOptions.signal` is bridged from the
- * `Effect.tryPromise` signal, so interrupting the fiber aborts the request exactly as it does for a
- * query, and the optimistic layer rolls back.
+ * One mutation, through the queue when the layer was given one and through `client.mutate`
+ * otherwise.
+ *
+ * Both paths bridge `Effect.tryPromise`'s signal, so interrupting the fiber aborts an in-flight
+ * request and rolls the optimistic layer back. A queued mutation is the exception the local-first
+ * model demands: the thunk has no signal, the write is already durable when the promise settles,
+ * and interrupting the fiber only stops the caller waiting for the outcome.
  */
 export function mutateWith<TData>(
   client: Client,
+  queue: FlammeQueue | null,
   artifact: Artifact<'mutation', TData>,
   options: FlammeMutationOptions,
-): Effect.Effect<QueryResult<TData>, FlammeError> {
+): Effect.Effect<FlammeMutationResult<TData>, FlammeError> {
   const variables = options.variables;
-  return Effect.tryPromise({
-    try: (signal) =>
-      client.mutate(artifact, {
-        variables,
-        signal,
-        ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
-      }),
-    catch: (cause) => toFlammeError(cause, { operation: artifact.name, variables }),
-  });
+  if (queue !== null) {
+    return Effect.tryPromise({
+      try: () =>
+        queue
+          .mutate<TData>(artifact, {
+            variables,
+            ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
+          })
+          .then((outcome): FlammeMutationResult<TData> => {
+            if (outcome.status === 'parked') {
+              throw new FlammeParkedError({
+                message: `"${artifact.name}" is parked in the local-first queue: ${outcome.error.message}`,
+                id: outcome.id,
+                cause: outcome.error,
+              });
+            }
+            if (outcome.status === 'queued') {
+              return { status: 'queued', id: outcome.id };
+            }
+            return { status: 'confirmed', data: outcome.data };
+          }),
+      catch: (cause) =>
+        cause instanceof FlammeParkedError
+          ? cause
+          : toFlammeError(cause, { operation: artifact.name, variables }),
+    });
+  }
+  return Effect.map(
+    Effect.tryPromise({
+      try: (signal) =>
+        client.mutate(artifact, {
+          variables,
+          signal,
+          ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
+        }),
+      catch: (cause) => toFlammeError(cause, { operation: artifact.name, variables }),
+    }),
+    (result): FlammeMutationResult<TData> => ({ status: 'confirmed', data: result.data }),
+  );
 }
 
 /**

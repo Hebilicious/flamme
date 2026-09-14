@@ -1,10 +1,15 @@
 /**
- * Configuring and providing the client.
+ * Configuring and providing the client, and the local-first queue with it.
  *
  * {@link flammeLayer} builds a runtime `Client` from an endpoint (or a transport override) and
  * provides the `Flamme` service from it; the layer's scope owns the client, so closing the scope
  * disposes it and aborts whatever is in flight. {@link clientLayer} provides the service over a
  * client the caller already owns, optionally disposing it with the layer.
+ *
+ * `local` is where the local-first queue enters: pass the store `createLocalFirst()` returned (or a
+ * factory that builds one over the client this layer creates) and every mutation the `Flamme`
+ * service runs goes through it. The app keeps the store: the layer only calls `mutate`, and
+ * `dispose` when its scope closes.
  */
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
@@ -21,7 +26,11 @@ import type {
   TransportFn,
 } from '@flamme/runtime';
 
+import type { FlammeQueue } from './queue.js';
 import { Flamme, makeFlammeService } from './service.js';
+
+/** Builds the queue from the client, for a layer that creates the client itself. */
+export type FlammeQueueInput = FlammeQueue | ((client: Client) => FlammeQueue);
 
 /** The `ClientConfig` fields both config shapes accept. */
 interface FlammeConfigBase {
@@ -43,6 +52,11 @@ interface FlammeConfigBase {
   readonly hydrate?: SerializedCache;
   /** `false` installs the client with fetching disabled. */
   readonly enabled?: boolean;
+  /**
+   * The local-first queue (`@flamme/local`'s store, or anything shaped like it). Given a factory,
+   * it is built with the client this layer creates and disposed with it.
+   */
+  readonly local?: FlammeQueueInput;
 }
 
 /** Builds the HTTP transport from an endpoint, the headers and an optional `fetch` implementation. */
@@ -68,7 +82,9 @@ export type FlammeConfig = FlammeEndpointConfig | FlammeTransportConfig;
 
 /** Options of {@link clientLayer}. */
 export interface ClientLayerOptions {
-  /** Dispose the client when the layer's scope closes. Defaults to `false`: you own it. */
+  /** The local-first queue to route mutations through. */
+  readonly local?: FlammeQueueInput;
+  /** Dispose the queue and the client when the layer's scope closes. Defaults to `false`. */
   readonly dispose?: boolean;
 }
 
@@ -100,15 +116,35 @@ export function buildClient(config: FlammeConfig): Client {
   return client;
 }
 
-/** A layer that builds a client from a config and disposes it when the scope closes. */
+/** Resolves the queue input against the client the layer built. */
+function queueOf(input: FlammeQueueInput | undefined, client: Client): FlammeQueue | null {
+  if (input === undefined) {
+    return null;
+  }
+  return typeof input === 'function' ? input(client) : input;
+}
+
+/** Disposes a service's queue and client in that order; the queue owns a view of the client. */
+function disposeService(service: {
+  readonly client: Client;
+  readonly queue: FlammeQueue | null;
+}): void {
+  service.queue?.dispose?.();
+  service.client.dispose();
+}
+
+/** A layer that builds a client from a config and disposes it (and its queue) when the scope closes. */
 export function flammeLayer(config: FlammeConfig): Layer.Layer<Flamme> {
   return Layer.effect(
     Flamme,
     Effect.acquireRelease(
-      Effect.sync(() => makeFlammeService(buildClient(config))),
+      Effect.sync(() => {
+        const client = buildClient(config);
+        return makeFlammeService(client, queueOf(config.local, client));
+      }),
       (service) =>
         Effect.sync(() => {
-          service.client.dispose();
+          disposeService(service);
         }),
     ),
   );
@@ -116,16 +152,17 @@ export function flammeLayer(config: FlammeConfig): Layer.Layer<Flamme> {
 
 /** A layer that provides the service over a client you already have. */
 export function clientLayer(client: Client, options: ClientLayerOptions = {}): Layer.Layer<Flamme> {
+  const queue = queueOf(options.local, client);
   if (options.dispose !== true) {
-    return Layer.succeed(Flamme, makeFlammeService(client));
+    return Layer.succeed(Flamme, makeFlammeService(client, queue));
   }
   return Layer.effect(
     Flamme,
     Effect.acquireRelease(
-      Effect.sync(() => makeFlammeService(client)),
+      Effect.sync(() => makeFlammeService(client, queue)),
       (service) =>
         Effect.sync(() => {
-          service.client.dispose();
+          disposeService(service);
         }),
     ),
   );
