@@ -347,20 +347,22 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
  * The generated route table, installed by the `$flamme/auto-routes` shim.
  *
  * `@flamme/router` cannot statically import a file that does not exist when the package is
- * compiled, so {@link createFlammeRouter} imports the shim dynamically ({@link importGeneratedShim})
- * and the shim calls this once at import time. The Flamme Vite plugin answers that specifier from
- * its `resolveId`/`load` hooks, so the generated tree is part of the bundle; without the plugin the
- * import fails and one of the errors below is what the app sees.
+ * compiled, so {@link createFlammeRouter} imports the shim on demand (through
+ * `importGeneratedShim`) and the shim calls this once at import time. The specifier is a literal, so
+ * the Flamme Vite plugin's `resolveId`/`load` hooks answer it while the app is built and the
+ * generated tree is part of the bundle; outside such a build the import rejects and one of the
+ * errors below is what the app sees.
  */
 let generated: readonly FlammeRoute[] | undefined;
 
 /**
- * Installs the generated route table. Called by the generated `$flamme/auto-routes` shim:
+ * Installs the generated route table, the flat form `composeFlammeRoutes` reads. Called by the
+ * generated `$flamme/auto-routes` shim:
  *
  * ```ts
  * import { setGeneratedRoutes } from '@flamme/router/auto'
- * import routes from '$flamme/routes'
- * setGeneratedRoutes(routes)
+ * import { records } from '$flamme/routes'
+ * setGeneratedRoutes(records)
  * ```
  */
 export function setGeneratedRoutes(routes: readonly FlammeRoute[]): void {
@@ -376,6 +378,30 @@ const MISSING_MODULE_CODES: ReadonlySet<unknown> = new Set([
   'UNRESOLVED_IMPORT',
 ]);
 
+/** The resolution-failure spellings a bundler or a dev server puts in the message. */
+const RESOLUTION_FAILURE_PHRASE =
+  /does not exist|failed to resolve import|failed to load url|cannot find module/iu;
+
+/**
+ * The phrases a browser's module loader rejects a bare specifier with.
+ *
+ * A page whose chunk still carries `import('$flamme/auto-routes')` (a dev server with no plugin, a
+ * bundler that left the specifier alone) hands its module loader a bare specifier, which is not a
+ * URL it can fetch. Chromium ("Failed to resolve module specifier …") and WebKit ("… is not a valid
+ * absolute URL") both name the specifier; Firefox ("invalid module specifier") names neither it nor
+ * a file to fix, which is why {@link FIREFOX_SPECIFIER_PHRASE} exists separately.
+ */
+const BROWSER_SPECIFIER_PHRASE =
+  /failed to resolve module specifier|invalid module specifier|not a valid absolute url/iu;
+
+/**
+ * Firefox's bare-specifier rejection, anchored because it carries no specifier to match against.
+ *
+ * The anchor is what keeps it narrow: only the bare phrase counts, so a `TypeError` thrown while the
+ * generated tree evaluates that merely mentions module specifiers stays the broken-shim case.
+ */
+const FIREFOX_SPECIFIER_PHRASE = /^(?:typeerror: )?invalid module specifier\.?$/iu;
+
 /**
  * `true` when the shim import failed because there is no `$flamme/auto-routes` module, `false` for
  * any other reason.
@@ -386,10 +412,12 @@ const MISSING_MODULE_CODES: ReadonlySet<unknown> = new Set([
  * app has a generated tree, and treating that failure as "no generated routes" would install a
  * router with every generated route silently missing.
  *
- * A resolution failure names itself three ways: Node sets `code`, the dev server and Rollup throw a
+ * A resolution failure names itself four ways: Node sets `code`; the dev server and Rollup throw a
  * message about the specifier ("Failed to load url … Does the file exist?" and "Failed to resolve
- * import …"), and the message carries the specifier either way. A message from the shim's own
- * evaluation is not matched: only a resolution failure says the module could not be found.
+ * import …"); a browser handed the un-resolved bare specifier rejects with Chromium's, WebKit's or
+ * Firefox's wording; and every one of them but Firefox's carries the specifier. A message from the
+ * shim's own evaluation is not matched: only a resolution failure says the module could not be
+ * found.
  */
 function isMissingShimError(error: unknown): boolean {
   if (!(error instanceof Error)) {
@@ -398,12 +426,11 @@ function isMissingShimError(error: unknown): boolean {
   if (MISSING_MODULE_CODES.has(Reflect.get(error, 'code'))) {
     return true;
   }
-  return (
-    error.message.includes(GENERATED_SHIM_ID) &&
-    /does not exist|failed to resolve import|failed to load url|cannot find module/iu.test(
-      error.message,
-    )
-  );
+  const message = error.message;
+  if (message.includes(GENERATED_SHIM_ID)) {
+    return RESOLUTION_FAILURE_PHRASE.test(message) || BROWSER_SPECIFIER_PHRASE.test(message);
+  }
+  return error instanceof TypeError && FIREFOX_SPECIFIER_PHRASE.test(message.trim());
 }
 
 /** The `FLM4011` message for an app that has no `$flamme/auto-routes` module to import. */

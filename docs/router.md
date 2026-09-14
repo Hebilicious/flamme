@@ -91,7 +91,7 @@ export interface FlammeRouter {
 | its `parent` names no record in either table | `FLM4016`, naming both the record and the parent, instead of a route that never mounts |
 | its `parent` chain closes on itself | `FLM4019` from `defineFlammeRoutes`, naming the cycle (`"A" -> "B" -> "A"`). Every record in a cycle nests under another record in it, so the cycle has no root record and vue-router would install none of them, silently |
 | its `path` is one a **different** record already owns | `FLM4017`, naming the path and both records, instead of a route vue-router silently never matches. Ownership is read off the **composed** table, so the path a replacement moved away from is free. Empty paths are exempt |
-| it replaces a generated record, declares a different `path`, and generated records still nest under that name | `FLM4020`, naming the record and those children: the generator planned their URLs against the generated path, a pathless child renders at its parent's URL and moves with it, and an absolute-path child keeps its own path while the parent's URL no longer contains it. Replace those children in the same table to move the whole subtree deliberately |
+| it replaces a generated record, declares a different `path` **or** a different `parent`, and generated records still nest under that name | `FLM4020`, naming the record, every link it declares instead, and those children: the generator planned their URLs against the generated path **and** the generated parent link, a pathless child renders at its parent's URL and moves with either, and an absolute-path child keeps its own path while the parent's URL no longer contains it. Replace those children in the same table to move the whole subtree deliberately |
 | `path: ''` | a **pathless child**: it renders at its parent's URL, which is exactly what a route group (`(name)/+page.vue`) emits. Any number of pathless children may share one parent path |
 | neither a `component` nor a `redirect` | a **grouping record**: it has no view of its own and its children render through the nearest `<RouterView>` |
 | two hand-written records with one `name` | `FLM4018`: one `name` is what replacement and `parent` resolve through, so a duplicate would drop one of them |
@@ -145,6 +145,16 @@ A project with **no `src/pages`** passes hand-written records alone:
 // and the missing generated tree is not the FLM4011 failure
 const { router } = await createFlammeRouter({ client, handwritten: [stats] });
 ```
+
+`createFlammeRouter` reads the generated table through a **literal** dynamic
+`import('$flamme/auto-routes')`, and only when the `routes` option is absent. Inside a Flamme build
+the Vite plugin answers that specifier from its `resolveId`/`load` hooks, so the generated module is
+in the bundle and the browser is never handed a bare specifier; outside such a build (a test runner,
+a dev server with no `$flamme` alias, a bundler with no plugin) the import is what fails, and every
+spelling of that failure counts as "there is no shim": Node's `ERR_MODULE_NOT_FOUND`, the dev
+server's and Rollup's "Failed to load url" / "Failed to resolve import", and the browser's own
+wording (Chromium's "Failed to resolve module specifier", WebKit's "not a valid absolute URL",
+Firefox's "invalid module specifier").
 
 That exemption covers a **missing** shim only. A `$flamme/auto-routes` module that exists and throws
 while it evaluates is `FLM4011` with the original error as its cause, hand-written records or not:

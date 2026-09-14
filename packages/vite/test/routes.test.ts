@@ -390,8 +390,8 @@ describe('the generated shim', () => {
     const shim = run.files.get(ROUTES_SHIM_FILE);
 
     expect(shim).toContain("import { setGeneratedRoutes } from '@flamme/router/auto'");
-    expect(shim).toContain("import routes from '$flamme/routes'");
-    expect(shim).toContain('setGeneratedRoutes(routes)');
+    expect(shim).toContain("import { records } from '$flamme/routes'");
+    expect(shim).toContain('setGeneratedRoutes(records)');
   });
 });
 
@@ -453,7 +453,7 @@ describe('the CLI codegen path', () => {
     const shim = await readFile(join(config.runtimeDir, ROUTES_SHIM_FILE), 'utf8');
     expect(routes).toContain("name: '[[optional]]',");
     expect(routes).toContain("createPageLoader(client, DocOptional,");
-    expect(shim).toContain('setGeneratedRoutes(routes)');
+    expect(shim).toContain('setGeneratedRoutes(records)');
   });
 
   it('leaves the generated modules alone when the plan has not changed', async () => {

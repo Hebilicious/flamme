@@ -186,10 +186,11 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
   const body = [
     '',
     '/**',
-    ' * The route records, flat: `defineFlammeRoutes` nests them from each record’s parent. The',
-    ' * generated `routes` below is the nested result a router installs; this export is the same',
-    ' * table before nesting, which is what a caller that needs to reshape a record (a test',
-    ' * swapping one page component in, a tool listing the loaders) rebuilds from.',
+    ' * The route records, flat: `defineFlammeRoutes` nests them from each record’s parent, and the',
+    ' * nested `routes` below is for a caller that installs vue-router directly. This is the table',
+    ' * `createFlammeRouter()` composes and installs (through the `$flamme/auto-routes` shim), and',
+    ' * what a caller that needs to reshape a record (a test swapping one page component in, a tool',
+    ' * listing the loaders) rebuilds from.',
     ' */',
     'export const records: readonly FlammeRoute[] = [',
     ...routeLines,
@@ -236,9 +237,10 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     '}',
     '',
     '/**',
-    ' * The generated route table, nested by `defineFlammeRoutes` and typed as vue-router records.',
-    ' * `createFlammeRouter()` installs this; a caller that needs the flat generated form (a test',
-    ' * swapping one page component in) uses `records` above and nests it itself.',
+    ' * The generated route table, nested by `defineFlammeRoutes` and typed as vue-router records, for',
+    ' * a caller that installs vue-router directly. `createFlammeRouter()` installs the flat `records`',
+    ' * above instead (through the `$flamme/auto-routes` shim), because composition reads `parent`',
+    ' * links off the flat table.',
     ' */',
     'export const routes = defineFlammeRoutes(records)',
     '',
@@ -356,4 +358,3 @@ function loaderSource(
   lines.push('      },');
   return lines;
 }
-

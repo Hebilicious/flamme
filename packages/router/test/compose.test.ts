@@ -13,8 +13,9 @@
  *   - a hand-written `parent` must name a record the composed table declares (`FLM4016`);
  *   - a hand-written `path` another record already owns is a diagnostic (`FLM4017`), not a silently
  *     unreachable route, and a path a replacement **moved away from** is free;
- *   - a replacement that moves the `path` of a generated record the composed table still nests
- *     records under is `FLM4020`: those children's URLs were planned against the generated path;
+ *   - a replacement that moves the `path` or the `parent` of a generated record the composed table
+ *     still nests records under is `FLM4020`: those children's URLs were planned against the
+ *     generated record's path and its place in the tree;
  *   - `path: ''` marks a pathless child, the shape a route group emits, and collides with nothing;
  *   - a record with neither a `component` nor a `redirect` is a grouping record: it has no view of
  *     its own and its children render through the nearest `<RouterView>`;
@@ -119,16 +120,80 @@ describe('composeFlammeRoutes', () => {
     expect(root?.children?.[0]?.children?.[0]?.name).toBe('[[id]]/(types)');
   });
 
-  it('replaces a generated record even when the hand-written record drops its parent', () => {
+  it('refuses a replacement that drops the parent of a generated record its child nests under (FLM4020)', () => {
+    const compose = () =>
+      composeFlammeRoutes(generated(), [
+        handwritten({ name: '[[id]]', path: '/:id?', component: replacement }),
+      ]);
+
+    // nothing is inherited from the generated record, so dropping `parent` makes the replacement top
+    // level: the generated `(types)` group still nests under it by name and its URL moves from
+    // `/:id?/(types)` to a root-level group, which is the silent move the path rule already refuses
+    expect(compose).toThrowError(/FLM4020/u);
+    expect(compose).toThrowError(/declares no parent instead of the parent "\+layout"/u);
+    expect(compose).toThrowError(/"\[\[id\]\]\/\(types\)"/u);
+  });
+
+  it('refuses a replacement that moves a generated parent link onto another record (FLM4020)', () => {
+    const table: readonly FlammeRoute[] = [
+      { name: 'A', path: '/a', component, meta: { flamme: 'layout' } },
+      { name: 'B', path: '/b', component, meta: { flamme: 'layout' } },
+      { name: 'P', path: 'p', parent: 'A', component, meta: { flamme: 'page' } },
+      { name: 'C', path: '', parent: 'P', component, meta: { flamme: 'page' } },
+    ];
+    const compose = () =>
+      composeFlammeRoutes(table, [
+        handwritten({ name: 'P', path: 'p', parent: 'B', component: replacement }),
+      ]);
+
+    // the path is unchanged, so only the parent link says the pathless child's URL moved (`/a/p` to
+    // `/b/p`), and the diagnostic names the old and the new parent
+    expect(compose).toThrowError(/FLM4020/u);
+    expect(compose).toThrowError(/declares the parent "B" instead of the parent "A"/u);
+    expect(compose).toThrowError(/"C"/u);
+  });
+
+  it('names the path and the parent in one diagnostic when a replacement moves both', () => {
+    const table: readonly FlammeRoute[] = [
+      { name: 'A', path: '/a', component, meta: { flamme: 'layout' } },
+      { name: 'P', path: 'p', parent: 'A', component, meta: { flamme: 'page' } },
+      { name: 'C', path: '', parent: 'P', component, meta: { flamme: 'page' } },
+    ];
+    const compose = () =>
+      composeFlammeRoutes(table, [
+        handwritten({ name: 'P', path: 'moved', component: replacement }),
+      ]);
+
+    expect(compose).toThrowError(
+      /declares the path "moved" instead of "p" and declares no parent instead of the parent "A"/u,
+    );
+  });
+
+  it('accepts a replacement that drops a generated parent link when its children are replaced too', () => {
     const composed = composeFlammeRoutes(generated(), [
       handwritten({ name: '[[id]]', path: '/:id?', component: replacement }),
+      handwritten({ name: '[[id]]/(types)', path: '', parent: '[[id]]', component: replacement }),
     ]);
 
-    // nothing is inherited from the generated record: with no `parent` the replacement is top level,
-    // and the generated child still nests under it by name
+    // every record that nested under `[[id]]` is a hand-written record of its own, so where it sits
+    // is the author's declaration and not a generated URL that moved underneath it
     const roots = nested(composed);
     expect(roots.map((record) => record.name)).toEqual(['+layout', '[[id]]']);
     expect(roots[1]?.children?.[0]?.name).toBe('[[id]]/(types)');
+  });
+
+  it('accepts a replacement that drops a generated parent link when only hand-written records nest under it', () => {
+    const table: readonly FlammeRoute[] = [
+      { name: 'A', path: '/a', component, meta: { flamme: 'layout' } },
+      { name: 'P', path: 'p', parent: 'A', component, meta: { flamme: 'page' } },
+    ];
+    const composed = composeFlammeRoutes(table, [
+      handwritten({ name: 'P', path: 'p', component: replacement }),
+      handwritten({ name: 'X', path: '', parent: 'P' }),
+    ]);
+
+    // `X` declares its own parent, so the composition has no generator-planned URL to protect
+    expect(composed.map((route) => route.name)).toEqual(['A', 'P', 'X']);
   });
 
   it('appends a hand-written sibling after the generated records, in the order given', () => {
@@ -207,8 +272,10 @@ describe('composeFlammeRoutes', () => {
   });
 
   it('allows the record that replaces a generated record to keep its path', () => {
+    // a takeover that keeps the generated path *and* the generated parent link moves nothing, which
+    // is what lets the generated children stay where the generator put them
     const composed = composeFlammeRoutes(generated(), [
-      handwritten({ name: '[[id]]', path: '/:id?', component: replacement }),
+      handwritten({ name: '[[id]]', path: '/:id?', parent: '+layout', component: replacement }),
     ]);
 
     expect(composed).toHaveLength(3);

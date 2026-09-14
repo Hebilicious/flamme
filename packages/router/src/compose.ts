@@ -21,10 +21,10 @@
  *   so a hand-written path a different record owns in the **composed** table is `FLM4017`. Ownership
  *   is read off that table rather than off the generated one: the record that *replaces* a generated
  *   one may keep that record's path, and a replacement that moves away frees the path it left.
- * - **A moved parent path is `FLM4020`.** A replacement that changes the `path` of a generated
- *   record the composed table still nests generated records under is reported: those children were
- *   planned against the generated path, and a pathless child (a route group) renders at its parent's
- *   URL, so it moves with the parent.
+ * - **A moved generated record is `FLM4020`.** A replacement that changes the `path` or the
+ *   `parent` of a generated record the composed table still nests generated records under is
+ *   reported: those children were planned against the generated path **and** the generated parent
+ *   link, a pathless child (a route group) renders at its parent's URL, so it moves with either.
  * - **`path: ''` is a child.** A pathless record renders at its parent's URL, which is exactly what a
  *   route group (`(name)/+page.vue`) emits. Empty paths are exempt from the collision rule, because
  *   any number of pathless children may share one parent path.
@@ -49,9 +49,9 @@ import type { FlammeRoute } from './define.js';
  *
  * Throws when a hand-written record cannot be placed: an unknown `parent` (`FLM4016`), a `path`
  * another record owns in the composed table (`FLM4017`), a duplicated hand-written `name`
- * (`FLM4018`), or a replacement that moves the path of a generated record whose generated children
- * still nest under it (`FLM4020`). `generated` may be empty: hand-written records alone are a route
- * table, which is what a project with no `src/pages` has.
+ * (`FLM4018`), or a replacement that moves the `path` or the `parent` of a generated record whose
+ * generated children still nest under it (`FLM4020`). `generated` may be empty: hand-written records
+ * alone are a route table, which is what a project with no `src/pages` has.
  */
 export function composeFlammeRoutes(
   generated: readonly FlammeRoute[],
@@ -127,18 +127,22 @@ export function composeFlammeRoutes(
   }
 
   // A replacement still parents every record that nested under the generated record by name. Those
-  // children were planned against the generated path, so a replacement that moves it is reported
-  // rather than left to move a pathless child's URL (a route group renders at its parent's URL).
+  // children were planned against the generated record's path **and** its parent link, so a
+  // replacement that moves either is reported rather than left to move a pathless child's URL (a
+  // route group renders at its parent's URL) or to relocate the whole subtree silently.
   for (const [name, replacement] of replacements) {
     const original = generatedByName.get(name);
-    if (original === undefined || original.path === replacement.path) {
+    if (original === undefined) {
+      continue;
+    }
+    if (original.path === replacement.path && original.parent === replacement.parent) {
       continue;
     }
     const children = composed.filter(
       (route) => route.parent === name && !handwrittenNames.has(route.name),
     );
     if (children.length > 0) {
-      throw new Error(movedParentPath(name, original.path, replacement.path, children));
+      throw new Error(movedGeneratedRecord(name, original, replacement, children));
     }
   }
 
@@ -173,26 +177,48 @@ function pathCollision(
 }
 
 /**
- * The `FLM4020` message: a replacement moved the path of a generated record whose generated
- * children still nest under it by name.
+ * The `FLM4020` message: a replacement moved the `path` or the `parent` of a generated record whose
+ * generated children still nest under it by name.
  *
- * The message names the record, the path it declares against the generated one, and every child
- * that stayed, because the child list is what the author has to re-declare (or keep the path for).
+ * The message names the record, every link it declares against the generated one (a replacement may
+ * move both at once, and each is a way the subtree's URLs move), and every child that stayed,
+ * because the child list is what the author has to re-declare (or leave the generated record's links
+ * alone for).
  */
-function movedParentPath(
+function movedGeneratedRecord(
   name: string,
-  generatedPath: string,
-  declaredPath: string,
+  original: FlammeRoute,
+  replacement: FlammeRoute,
   children: readonly FlammeRoute[],
 ): string {
+  const moved: string[] = [];
+  if (original.path !== replacement.path) {
+    moved.push(`declares the path "${replacement.path}" instead of "${original.path}"`);
+  }
+  if (original.parent !== replacement.parent) {
+    moved.push(
+      `declares ${parentLink(replacement.parent)} instead of ${parentLink(original.parent)}`,
+    );
+  }
   const list = children.map((child) => `"${child.name}" (path "${child.path}")`).join(', ');
   return (
-    `The hand-written route "${name}" replaces the generated record of the same name but declares ` +
-    `the path "${declaredPath}" instead of "${generatedPath}" (FLM4020). The generated records ` +
-    `${list} still nest under it, and the generator planned their URLs against ` +
-    `"${generatedPath}": a pathless child renders at its parent's URL and moves with it, and an ` +
-    "absolute-path child keeps its own path, so the parent's URL no longer contains it. Keep the " +
-    `generated path, replace those children in the same hand-written table, or give this route a ` +
-    'name of its own.'
+    `The hand-written route "${name}" replaces the generated record of the same name but ` +
+    `${moved.join(' and ')} (FLM4020). The generated records ${list} still nest under it, and the ` +
+    `generator planned their URLs against ${plannedAgainst(original)}: a pathless child renders at ` +
+    "its parent's URL and moves with it, and an absolute-path child keeps its own path, so the " +
+    "parent's URL no longer contains it. Keep the generated path and parent, replace those children " +
+    'in the same hand-written table, or give this route a name of its own.'
   );
+}
+
+/** How a declared `parent` link reads in the "declares … instead of …" clause. */
+function parentLink(parent: string | undefined): string {
+  return parent === undefined ? 'no parent' : `the parent "${parent}"`;
+}
+
+/** How the generated record's own links read in the explanation clause. */
+function plannedAgainst(original: FlammeRoute): string {
+  return original.parent === undefined
+    ? `path "${original.path}" at the top level`
+    : `path "${original.path}" under "${original.parent}"`;
 }

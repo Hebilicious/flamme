@@ -389,7 +389,7 @@ describe('virtual modules', () => {
 
       expect(runResolveId(state, ROUTES_VIRTUAL_ID)).toBe(ROUTES_RESOLVED_ID);
       await expect(runLoad(state, ctx, ROUTES_RESOLVED_ID)).resolves.toContain(
-        'setGeneratedRoutes(routes)',
+        'setGeneratedRoutes(records)',
       );
 
       // Without a resolved config there is no generated module to read.
