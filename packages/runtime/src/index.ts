@@ -163,6 +163,8 @@ export type {
   WebSocketLike,
   WebSocketTransportOptions,
 } from './network/websocket.js';
+export { createSseTransport } from './network/sse.js';
+export type { SseMode, SseTransportOptions } from './network/sse.js';
 
 export { isOptimisticId, OPTIMISTIC_ID_PREFIX } from './optimistic.js';
 export type { OptimisticKeySite } from './optimistic.js';
