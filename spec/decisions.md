@@ -143,6 +143,13 @@ Adopt the hybrid (design c) from `research/vue-reactivity-ssr.md` E:
 - Extraction follows the verified six-step algorithm (appendix of the same report): walk → extract
   offsets → Babel scan for `graphql` tagged templates → parse/validate/name → emit artifact → rewrite
   the tag to an artifact import → HMR via `hotUpdate`.
+- The pipeline is a **plugin host**, not a fixed pipeline with one extension point: `definePlugin`,
+  `createCompilerHost`, `defaultPlugins({ persisted })` and its six built-in factories, with
+  `enforce: 'pre' | 'post'`, `config`/`configResolved`, `beforeExtract`, `transformDocument`,
+  `validate` and `beforeEmit`/`afterEmit`. A hook that throws fails the run with one `FLM2005`
+  diagnostic naming the plugin and the hook, and the previous generated tree stays intact. The
+  alternative, letting a plugin write into the tree itself, would give up that guarantee; the staged
+  host is what makes "nothing is written on a failure" true for every hook (spec §4.1.2).
 - Supported document surfaces: `.graphql`/`.gql` files, `graphql()` tagged templates in `.ts` and in
   `<script setup>`, and `<gql>` SFC custom blocks (the Vize-native form).
 
@@ -189,6 +196,16 @@ One-directional, per `research/vize.md` F:
   `prefetch` for the PoC. A loader runs during navigation, outside any component, so it has no
   injection context: the client must be passed explicitly and an options object leaves room for
   `policy`/`enabled` without a fourth positional argument (spec §11.1, §14.2 row 32).
+- A route declares a second document by nesting a **route group**: `(name)/+page.gql` (or a
+  `(name)/+page.ts` exporting `Page`) plus `(name)/+page.vue` and an optional `(name)/+layout.vue`.
+  The planner gives the group a nested, pathless record with its own loader and its own component, the
+  parent renders it through `<RouterView />`, and every loader of the matched records runs in one
+  navigation. `usePageQuery()` takes no argument and each record's component reads its own document.
+  The alternative, keeping the named-document handle API (`+page.<handle>.gql` read with
+  `usePageQuery({ document })`), was rejected: the handle was a second source of truth for which
+  document a component reads, it survived neither a rename nor a type-level lookup, and it let one
+  component read a document it does not own. The retired spelling is FLM3007 and the retired option
+  throws FLM4015 (spec §11.3).
 
 ## D10. Testing and quality
 

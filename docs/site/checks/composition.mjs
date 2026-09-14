@@ -6,8 +6,8 @@
 
 export function run({ articleText, codeBlocks, decode, has, section }) {
   section('composition: one operation, one request (served)');
-  // The owner's question, and the page that answers it: a page query and the fragments it spreads are
-  // ONE GraphQL document in ONE request.
+  // What the page must demonstrate: a page query and the fragments it spreads are ONE GraphQL
+  // document in ONE request.
   const frText = articleText('fragments.html');
   const frCode = codeBlocks('fragments.html').map(decode).join('\n');
   has(

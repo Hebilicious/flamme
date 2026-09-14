@@ -302,11 +302,11 @@ two exact strings count. The plugin then loads the artifact index from `.flamme/
   changed artifact modules, and sends two websocket messages: a `js-update` for each artifact and a
   custom `flamme:artifact-update` event. Debounce is 50 ms.
 - Regeneration is incremental. A change set reuses the extraction of every untouched source and the
-  IR of every unchanged document, so one edit costs **145-190 ms** on a 400-document project instead
-  of the 549 ms a full run costs (**28-29 ms** on the Pokedex), and only the files whose bytes changed
-  are written. The tree is byte-identical cold and incremental; the residue is validation, which is
-  still whole-project. See [architecture.md](/architecture#what-an-edit-costs) and
-  [limitations.md](/limitations).
+  IR of every unchanged document, so one edit costs **112-147 ms** on a 400-document project instead
+  of the **271-336 ms** a full run costs (**18-29 ms** on the Pokedex), and only the files whose bytes
+  changed are written. The tree is byte-identical cold and incremental; the residue is validation,
+  which is still whole-project. See [architecture.md](/architecture#what-an-edit-costs) for the method
+  and the raw runs, and [limitations.md](/limitations) for what remains.
 
 ## 4. Generate
 

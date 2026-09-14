@@ -59,8 +59,8 @@ table also carries the surfaces that were removed rather than fixed:
 
 ## Declared but not wired
 
-These are surfaces the code declares but does not use (for `MutationOptions.stream`, the declaration is
-in the spec rather than the code). They are safe to rely on only after they are wired.
+These are surfaces the code declares but does not use (for `MutationOptions.stream`, no runtime code
+reads the field). They are safe to rely on only after they are wired.
 
 | Surface | State |
 | --- | --- |
@@ -80,7 +80,7 @@ in the spec rather than the code). They are safe to rely on only after they are 
 
 | Gap | Detail |
 | --- | --- |
-| Incremental compilation still validates the whole project | An incremental run reuses per-file extraction and per-document IR, so on a 400-document corpus a one-edit run costs about 220-300 ms against about 530 ms for a full warm run (minimum of four full and five one-edit runs in one process, on a contended machine). The residue is `validateProject`, which re-validates every document (49-64% of the tick), the directory walk plus the mtime check (25-29%), and the write of the changed files. The compiler's share of a real loop is small: on the Pokedex a one-edit tick is 32 ms against a 3.4 s production build. | Making validation incremental is the first item of compiler work, and every option stays in TypeScript. |
+| Incremental compilation still validates the whole project | An incremental run reuses per-file extraction and per-document IR, so on a 400-document corpus a one-edit run costs 112-147 ms against 271-336 ms for a full warm run ([architecture.md](/architecture#what-an-edit-costs) has the method and the raw runs). The residue is `validateProject`, which re-validates every document (51% of an operation edit), the directory walk plus the mtime check (25%), and the write of the changed files (4%). The compiler's share of a real loop is small: on the Pokedex a one-edit tick is 18-29 ms against a 4.1-4.2 s production build. | Making validation incremental is the first item of compiler work, and every option stays in TypeScript. |
 | Only `.gql` gets an ambient declaration | `ambient.d.ts` declares `declare module '*/<Name>.gql'` for non-fragment documents. Importing a `.graphql` file has no ambient declaration. |
 | `GraphQL<...>` is not a document surface | A `GraphQL<...>` type reference with type arguments in a script block is `FLM1022`. A bare `GraphQL` reference is ignored. Use a `.gql` file or a `graphql()` template. |
 | CLI command set | `generate`, `check`, `explain`, `refs` and `init`. `commands/report.ts` and `commands/project.ts` are internal helper modules, not commands. |

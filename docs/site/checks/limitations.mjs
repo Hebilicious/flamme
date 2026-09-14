@@ -71,7 +71,7 @@ export function run({ decoded, tagFreeText, rowsOf, has, ok, section }) {
   has('unmarked-value limitation added', declarations, 'No validator for an unmarked value');
   has('filesystem routing recorded as landed', declarations, 'Filesystem routing');
   has('runtime prop descriptors recorded as landed', declarations, 'Runtime prop descriptors');
-  has('the incremental-compilation gap is stated with its numbers', declarations, '220-300 ms');
+  has('the incremental-compilation gap is stated with its numbers', declarations, '112-147 ms');
   // The facts this page's "Landed" and "Behavioral gaps" rows now carry: a re-measured count, the
   // route-group diagnostics, the sixth comparison column, and no pointer into this repository's
   // internal notes (spec/, research/), which a reader of the published site cannot open.

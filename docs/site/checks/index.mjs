@@ -4,7 +4,7 @@
  * Without this module the page's assertions are scattered through the syntax-switch, banner, build
  * tooling, renderer, code-block, offline, header and performance sections, because those checks run
  * over `PAGES`. They hand the landing page's lines to this module instead, which prints them in one
- * block and in the order they used to appear.
+ * block and in the order the page presents them.
  */
 
 import { rustPage } from './performance.mjs';

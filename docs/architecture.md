@@ -51,10 +51,12 @@ the guide to writing one; this is the map of where they attach.
 | Client | In the app (`@flamme/runtime`) | `ClientPlugin`, from `createFlamme()` and `createClient()` | `cachePlugin`, `fetchPlugin`, the artifact kind's plugin and `throwOnError` |
 | Vite | The dev server and the build (`@flamme/vite`) | `FlammeVitePlugin`, from `flamme({ plugins })` | the document transform and the codegen/HMR plugin |
 
-The three share a shape: a plugin is an object with a `name` and optional hooks, the order is fixed
-and documented, and a plugin that throws fails the run with a diagnostic that names it. What differs
-is the unit of work. A compiler plugin runs once per project or once per document, a client plugin
-runs once per request, and a Vite plugin runs per module.
+The three share a shape: a plugin is an object with a `name` and optional hooks, and the order is
+fixed and documented. A throwing plugin fails its own host: the compiler writes nothing and reports
+`FLM2005` naming the plugin and the hook, a client hook rejects the request, and a contributed Vite
+plugin's failure surfaces through Vite. What differs is the unit of work. A compiler plugin runs once
+per project or once per document, a client plugin runs once per request, and a Vite plugin runs per
+module.
 
 ## The compiler host: document to artifact
 
@@ -104,20 +106,25 @@ writes only the files whose bytes changed, while the aggregate members (`index.t
 `props.ts`, `ambient.d.ts`) still describe the whole project. A run without a change set still emits
 the complete tree, and the cold and incremental trees are byte-identical.
 
-The numbers are measured, on a contended machine, as the minimum of five repetitions:
+The numbers are measured on an Intel Core Ultra 9 185H (22 hardware threads) running Node 25.9.0,
+in a warm process against a warm tree, with the load average between 5.6 and 6.5 from unrelated
+work on the machine. Each cell is the minimum and the median over seven repetitions (five for every
+Pokedex row), one scenario per process. The 400-document corpus is 200 SFC components, each
+declaring one inline fragment on `Species`, plus 200 operation documents, each spreading its own
+component's fragment and the next one's: 409 generated files from 69,894 bytes of source. The
+Pokedex figures are its eight documents under `apps/pokedex`'s own config.
 
-| Corpus | Full run, warm tree | One edit |
-| --- | --- | --- |
-| the Pokedex (7 documents) | 33 ms | 28-29 ms |
-| 200 components + 200 operations (400 documents, 409 generated files) | 549 ms | 145-190 ms |
+| Corpus | Full run, warm tree | One operation edit | One fragment edit |
+| --- | --- | --- | --- |
+| the Pokedex (8 documents) | 36 ms min / 37 ms median | 18 ms min / 19 ms median | 24 ms min / 29 ms median |
+| 200 components + 200 operations (400 documents, 409 generated files) | 271 ms min / 336 ms median | 118 ms min / 140 ms median | 112 ms min / 147 ms median |
 
-So on the larger corpus an edit costs roughly a third of a full run and the end-to-end Vite HMR tick
-went from about 726 ms to 145-190 ms, most of the saving being the second project walk the route pass
-used to run. The residue of an edit is validation, which is still whole-project (53-59% of the tick),
-the directory walk and its mtime check (24-28%), and the write of the changed files. For scale, the
-compiler's share of a developer loop on that app is 29 ms against a 9-11 s `vue-tsc` run and a 4.7 s
-production build. [Limitations](/limitations) records what remains, and the measurements and the
-reproduction live in `research/compiler-perf-report.md`.
+So on the larger corpus an edit costs roughly two fifths of a full run. The route pass reads the
+extraction the run already performed instead of walking the project a second time. The residue of an
+operation edit is validation, which is still whole-project (51% of the tick), the directory walk and
+its mtime check (25%), and the write of the changed files (4%). For scale, the compiler's share of a
+developer loop on the Pokedex is 18-29 ms against an 8.4-11.8 s `vue-tsc` run and a 4.1-4.2 s
+production build. [Limitations](/limitations) records what remains.
 
 ## The client host: artifact to component
 

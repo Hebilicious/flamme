@@ -249,7 +249,7 @@ The chain is typed at both ends and has no runtime document parsing in the middl
   `usePageQuery()` and `useFragment()` read it, subscribe to it, and return typed data. A later
   write updates the same component with no refetch and no cast.
 
-I checked this against the generated tree of `apps/pokedex`: `.flamme/routes.ts` for the loader
+The generated tree of `apps/pokedex` shows each of these: `.flamme/routes.ts` for the loader
 records and the coercion, `.flamme/artifacts/Info.ts` for `Info$result` and `Info$input`,
 `.flamme/artifacts/SpriteInfo.ts` for `SpriteInfo$key` and `SpriteInfo$data`, `.flamme/index.ts` for
 the barrel and `DocumentMap`, and the call sites `src/pages/[[id]].vue` and

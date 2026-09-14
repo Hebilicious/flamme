@@ -48,7 +48,7 @@ const STYLE_HEAD_SCRIPT =
  */
 const NOSCRIPT_STYLE = '<style>.flamme-navswitch{display:none !important}</style>';
 
-/** The sidebar: the same four groups, in the same order, as the hand-written site had. */
+/** The sidebar: the four groups of `PAGES`, in their declared order. */
 function sidebar() {
   const groups = [];
   for (const page of PAGES) {
@@ -60,8 +60,8 @@ function sidebar() {
     group.items.push({
       text: page.nav,
       // `cleanUrls` is on, so a link points at the extensionless path VitePress serves. The
-      // built page is still written as `<name>.html`, which is what the previous site served
-      // and what every existing `./page.html` link in the prose resolves to.
+      // built page is still written as `<name>.html`, which is what every `./page.html` link in
+      // the prose resolves to.
       link: page.hero ? '/' : `/${page.file.replace(/\.md$/, '')}`,
     });
   }
@@ -75,18 +75,17 @@ export default defineConfig({
   // The site has no canonical host yet; this keeps VitePress from warning about a missing one.
   // `base` stays `/` so every existing link and the preview URL work unchanged.
   cleanUrls: true,
-  // `plan.md` is the internal execution plan, not user documentation; the landing page is
-  // `index.md`. Nothing else in `docs/` is excluded: `docs/site/checks/coverage.mjs` fails the check
-  // run when a markdown file under `docs/` (outside `docs/site/`) is neither a page nor in
-  // `SRC_EXCLUDE`.
+  // The landing page is `index.md`; nothing under `docs/` is excluded except `site/README.md`.
+  // `docs/site/checks/coverage.mjs` fails the check run when a markdown file under `docs/`
+  // (outside `docs/site/`) is neither a page nor in `SRC_EXCLUDE`.
   srcExclude: SRC_EXCLUDE,
-  // The built site lives where the hand-written generator put it, so `serve.mjs`, the checks and
-  // anything that reads the built HTML keep one path. VitePress resolves `outDir` against the
-  // project root rather than against this file, so it is given as an absolute path.
+  // The built site defaults to `docs/site/dist`, the one path `serve.mjs`, the checks and anything
+  // that reads the built HTML use. VitePress resolves `outDir` against the project root rather than
+  // against this file, so it is given as an absolute path.
   //
-  // `FLAMME_DOCS_OUT` moves the build somewhere else, which is what lets several agents build the
-  // site at once without writing over each other. The checks read the matching directory through
-  // `FLAMME_DOCS_DIST`; both are documented in `docs/site/README.md`.
+  // `FLAMME_DOCS_OUT` moves the build somewhere else, so concurrent builds do not write over each
+  // other. The checks read the matching directory through `FLAMME_DOCS_DIST`; both are documented in
+  // `docs/site/README.md`.
   outDir: process.env.FLAMME_DOCS_OUT || resolve(docsDir, 'site/dist'),
   // `lastUpdated` is off: it needs a git call per page and the repository's history is not the
   // document's history. A date next to a page would be a claim the build cannot make honestly.

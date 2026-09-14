@@ -2,13 +2,12 @@
 /**
  * Targeted assertions over the built site in `docs/site/dist`.
  *
- * This is the VitePress port of two scripts the hand-written generator owned:
+ * Two groups of facts are asserted about the built site:
  *
- *   - `checks.mjs`, which asserted that specific documented facts reached the served HTML, so a
- *     section could not be dropped by an edit that still built;
- *   - the parts of `verify.mjs` that are facts about the reader's copy rather than about a page:
- *     no remote asset, every referenced asset on disk, every code block whole, and the local
- *     search index.
+ *   - that specific documented facts reached the served HTML, so a section cannot be dropped by an
+ *     edit that still builds;
+ *   - that the reader's copy is self-contained: no remote asset, every referenced asset on disk,
+ *     every code block whole, and the local search index.
  *
  * Both read the output of `vitepress build docs` and nothing else: a page is checked as it is
  * served, not as it was authored. Run it with `pnpm docs:site`, with `pnpm docs:checks`, or on its
@@ -24,17 +23,16 @@
  * page module prints their lines in one block. A page whose assertions live in one section keeps its
  * own module in that section's place: `directives.mjs`, `routing.mjs`, `parity.mjs` and the rest.
  *
- * Three details of the port are worth knowing when reading the assertions:
+ * Three rendering details matter when reading the assertions:
  *
- *   - VitePress slugifies a heading differently from the old generator: `_` becomes `-` and a
- *     leading digit is prefixed with `_`, so `#when_and_when_not` is `id="when-and-when-not"` and
- *     `## 8. Routing` is `id="_8-routing-and-data-loading"`. No page links to the old spellings.
+ *   - VitePress slugifies a heading: `_` becomes `-` and a leading digit is prefixed with `_`, so
+ *     `#when_and_when_not` is `id="when-and-when-not"` and `## 8. Routing` is
+ *     `id="_8-routing-and-data-loading"`. Every in-page link uses the slugified form.
  *   - Text and attributes arrive with entities (`&#39;` for an apostrophe, `&amp;` for an
  *     ampersand), so every page is read through `decoded()` and the assertions name the character
  *     a reader sees.
- *   - The content container is VitePress's `class="vp-doc"`, not the old `<article class="prose">`,
- *     and `contentOf()` stops at `</main>` so the sidebar and the footer cannot satisfy a
- *     content assertion.
+ *   - The content container is `class="vp-doc"`, and `contentOf()` stops at `</main>` so the
+ *     sidebar and the footer cannot satisfy a content assertion.
  *
  * Usage:  node docs/site/checks.mjs
  *         node docs/site/checks.mjs --only routing
