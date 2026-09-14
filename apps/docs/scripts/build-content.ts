@@ -1,0 +1,706 @@
+/**
+ * The markdown pipeline: `docs/**` and `content/**` in, one typed content module out.
+ *
+ * The documentation app has no server, so the content is compiled at build time into
+ * `.content/content.ts`, whose value is a `ContentModule` (`src/content-model.ts`). The app reads it
+ * through Flamme: `schema.graphql` describes the same shapes and `src/transport.ts` resolves every
+ * compiled document against this module. Nothing here runs in the browser.
+ *
+ * What the pipeline does, in one pass per page:
+ *
+ *   - lexes the markdown with `marked`;
+ *   - highlights every fenced block with Shiki, **at build time**, both themes in one pass
+ *     (`--shiki-light` / `--shiki-dark` on every token), so a page ships no highlighter;
+ *   - renders the site's three authoring conventions that are not markdown: `::: note|tip|warning|
+ *     danger` callouts, `::: diagram <figure>` figures (the SVG comes from `docs/site/figures.mjs`,
+ *     the same module the VitePress build uses) and a run of `{style=gql}` / `{style=ts}` fences,
+ *     which becomes one panel group;
+ *   - extracts ```proof blocks into the page's `proofs`, which is what the proof harness renders;
+ *   - rewrites relative `*.md` links to the app's routes, so a migrated page links to a route
+ *     instead of to a file the browser cannot open.
+ *
+ * An unknown fence language, an unknown figure or a malformed `proof` block fails the build. That is
+ * the same contract `pnpm docs:site` has today, and it is what keeps a typo from shipping as a
+ * silently plain code block.
+ *
+ * The page table (`PAGES`) and the site facts come from `docs/.vitepress/site.mjs` by import, not by
+ * copy: while both sites exist they must agree about what a page is and what order it is read in.
+ */
+
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  Marked,
+  type RendererObject,
+  type RendererThis,
+  type Token,
+  type TokenizerAndRendererExtension,
+  type TokenizerThis,
+  type Tokens,
+} from 'marked';
+import { format } from 'prettier';
+import { createHighlighter, type Highlighter } from 'shiki';
+
+import { PAGES, SITE } from '../../../docs/.vitepress/site.mjs';
+import { renderFigure } from '../../../docs/site/figures.mjs';
+import type {
+  ContentModule,
+  HeadingContent,
+  NavItemContent,
+  NavSectionContent,
+  PageContent,
+  ProofContent,
+  SiteContent,
+} from '../src/content-model.ts';
+
+const here = dirname(fileURLToPath(import.meta.url));
+/** `apps/docs`. */
+export const appDir = resolve(here, '..');
+/** The repository root, where `docs/` lives. */
+export const repoRoot = resolve(appDir, '../..');
+const docsDir = resolve(repoRoot, 'docs');
+const appContentDir = resolve(appDir, 'content');
+/** Where the generated module is written; gitignored, and the `content` moon task's output. */
+export const contentModulePath = resolve(appDir, '.content/content.ts');
+
+/** Shiki grammars to load, once per build. The alias table below maps the fences' names onto them. */
+const SHIKI_LANGS = [
+  'typescript',
+  'javascript',
+  'vue',
+  'graphql',
+  'bash',
+  'json',
+  'html',
+] as const;
+
+/** The loaded grammar names, as a set, so a fence's language is checked without an assertion. */
+const SHIKI_LANG_NAMES: ReadonlySet<string> = new Set<string>(SHIKI_LANGS);
+
+/** Fence language → Shiki grammar. `text` and an empty info string are deliberate plain blocks. */
+const LANG_ALIASES = new Map<string, string>([
+  ['ts', 'typescript'],
+  ['tsx', 'typescript'],
+  ['js', 'javascript'],
+  ['mjs', 'javascript'],
+  ['jsx', 'javascript'],
+  ['gql', 'graphql'],
+  ['sh', 'bash'],
+  ['shell', 'bash'],
+  ['console', 'bash'],
+  ['jsonc', 'json'],
+]);
+
+/** The two syntax-switch styles, with the site's own labels so both sites name them the same way. */
+const STYLE_LABELS = new Map<string, string>([
+  ['gql', 'Document file'],
+  ['ts', 'TypeScript module'],
+]);
+
+/** The long form, for a button's `title` (the site's `STYLE_TITLES`). */
+const STYLE_TITLES = new Map<string, string>([
+  ['gql', 'Document file (+page.gql or +layout.gql)'],
+  ['ts', 'TypeScript module (+page.ts exporting Page)'],
+]);
+
+const STYLE_ALIASES = new Map<string, string>([
+  ['gql', 'gql'],
+  ['document', 'gql'],
+  ['graphql', 'gql'],
+  ['ts', 'ts'],
+  ['module', 'ts'],
+  ['typescript', 'ts'],
+]);
+
+const STYLE_TAG = /\{style=([A-Za-z0-9_-]+)\}/;
+
+/** `true` for the ```proof fence, which carries a proof rather than code to highlight. */
+function isProofFence(info: string): boolean {
+  return info.split(/[\s:]/)[0] === 'proof';
+}
+
+/** The proof fence's four required keys, in the order a reader sees them in the source. */
+const PROOF_KEYS = ['id', 'claim', 'check', 'expected'] as const;
+
+function escapeHtml(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+function escapeAttr(value: string): string {
+  return escapeHtml(value).replaceAll('"', '&quot;');
+}
+
+/**
+ * The anchor id a heading gets, using VitePress's rules so an in-page link written for the
+ * VitePress site keeps working: lowercase, `_` becomes `-`, spaces become `-`, everything that is
+ * not a word character or `-` is dropped, and a leading digit is prefixed with `_`.
+ */
+export function anchorId(text: string): string {
+  const slug = text
+    .trim()
+    .toLowerCase()
+    .replaceAll('_', '-')
+    .replaceAll(/\s+/g, '-')
+    .replaceAll(/[^\w-]/g, '');
+  return /^\d/.test(slug) ? `_${slug}` : slug;
+}
+
+/** Plain text of an inline HTML fragment, for a heading's outline entry and its anchor id. */
+function plainText(html: string): string {
+  return html
+    .replaceAll(/<[^>]*>/g, '')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .trim();
+}
+
+/** One page's render state: the highlighter's cache, the facts collected, and the warnings. */
+interface PageRender {
+  readonly highlighter: Highlighter;
+  readonly source: string;
+  readonly highlighted: Map<string, string>;
+  readonly warnings: string[];
+  readonly headings: HeadingContent[];
+  readonly proofs: ProofContent[];
+  readonly anchorCounts: Map<string, number>;
+  figures: number;
+}
+
+interface FenceSpec {
+  readonly lang: string | null;
+  readonly label: string;
+  readonly caption: string;
+  readonly style: string | null;
+}
+
+/** The info string of a fence: `ts:src/main.ts {style=ts}` → grammar, caption and style. */
+function parseInfo(info: string, page: PageRender, raw: string): FenceSpec {
+  const styleMatch = STYLE_TAG.exec(info);
+  const written = styleMatch?.[1]?.toLowerCase();
+  const style = written === undefined ? null : (STYLE_ALIASES.get(written) ?? null);
+  if (written !== undefined && style === null) {
+    throw new Error(`${page.source}: unknown style=${written} on a fence`);
+  }
+  const head = info.replace(STYLE_TAG, '').trim();
+  const colon = head.indexOf(':');
+  const writtenLang = (colon === -1 ? head : head.slice(0, colon)).trim().toLowerCase();
+  const caption = colon === -1 ? '' : head.slice(colon + 1).trim();
+  if (writtenLang === '' || writtenLang === 'text') {
+    return { lang: null, label: 'text', caption, style };
+  }
+  const lang = LANG_ALIASES.get(writtenLang) ?? writtenLang;
+  if (!SHIKI_LANG_NAMES.has(lang)) {
+    throw new Error(
+      `${page.source}: no highlighter for fence language ${JSON.stringify(writtenLang)}; ` +
+        `known: ${SHIKI_LANGS.join(', ')}, text. Block starts: ${raw.slice(0, 40)}`,
+    );
+  }
+  return { lang, label: writtenLang, caption, style };
+}
+
+/** One fenced block as HTML: the frame, the caption and Shiki's own body (both themes in it). */
+function highlight(page: PageRender, code: string, spec: FenceSpec): string {
+  if (spec.lang === null) {
+    return `<pre class="code-plain"><code>${escapeHtml(code)}</code></pre>`;
+  }
+  const key = `${spec.lang}\u0000${code}`;
+  const cached = page.highlighted.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const html = page.highlighter.codeToHtml(code, {
+    lang: spec.lang,
+    themes: { light: 'github-light', dark: 'github-dark' },
+    defaultColor: false,
+  });
+  page.highlighted.set(key, html);
+  return html;
+}
+
+function codeFrame(body: string, spec: FenceSpec): string {
+  const badge = spec.label === '' ? '' : `<span class="code-lang">${escapeHtml(spec.label)}</span>`;
+  const caption =
+    spec.caption === '' ? '' : `<span class="code-caption">${escapeHtml(spec.caption)}</span>`;
+  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}</div>`;
+}
+
+/**
+ * A ```proof block → a {@link ProofContent} plus an anchor in the prose.
+ *
+ * The syntax is one `key: value` per line, the four keys in {@link PROOF_KEYS}. It is deliberately
+ * the simplest thing that can carry a claim: no nesting, no YAML, and a missing key fails the build
+ * with the page that is wrong.
+ */
+function proofBlock(body: string, page: PageRender): string {
+  const fields = new Map<string, string>();
+  for (const line of body.split('\n')) {
+    const match = /^([a-z]+):\s*(.*)$/.exec(line.trim());
+    if (match === null) {
+      if (line.trim() === '') continue;
+      throw new Error(`${page.source}: a proof line is not \`key: value\`: ${line}`);
+    }
+    fields.set(match[1] ?? '', (match[2] ?? '').trim());
+  }
+  for (const key of PROOF_KEYS) {
+    if (!fields.get(key)) {
+      throw new Error(`${page.source}: a proof block is missing the \`${key}:\` line`);
+    }
+  }
+  const proof: ProofContent = {
+    __typename: 'Proof',
+    id: fields.get('id') ?? '',
+    claim: fields.get('claim') ?? '',
+    check: fields.get('check') ?? '',
+    expected: fields.get('expected') ?? '',
+  };
+  if (page.proofs.some((existing) => existing.id === proof.id)) {
+    throw new Error(`${page.source}: two proofs share the id ${JSON.stringify(proof.id)}`);
+  }
+  page.proofs.push(proof);
+  return `<span class="proof-anchor" id="proof-${escapeAttr(proof.id)}"></span>`;
+}
+
+/** The tab control over a run of `{style=...}` fences and the panels it switches between. */
+function switchGroup(
+  run: readonly { readonly style: string; readonly html: string }[],
+): string {
+  const styles = run.map((entry) => entry.style);
+  const group = styles[0] ?? 'gql';
+  const tabs = run
+    .map((entry, index) => {
+      const label = STYLE_LABELS.get(entry.style) ?? entry.style;
+      const title = STYLE_TITLES.get(entry.style) ?? label;
+      return `<button class="style-switch-tab" type="button" data-style="${escapeAttr(entry.style)}" aria-pressed="${index === 0}" title="${escapeAttr(title)}">${escapeHtml(label)}</button>`;
+    })
+    .join('');
+  const panels = run
+    .map((entry, index) => {
+      return `<div class="style-switch-panel" data-style="${escapeAttr(entry.style)}" id="${escapeAttr(group)}-panel-${index}">${entry.html}</div>`;
+    })
+    .join('');
+  return `<div class="style-switch" data-group="${escapeAttr(group)}"><div class="style-switch-tabs" role="group" aria-label="Query syntax">${tabs}</div>${panels}</div>`;
+}
+
+/** `true` for a fenced code token. */
+function isCodeToken(token: Token): token is Tokens.Code {
+  return token.type === 'code' && typeof Reflect.get(token, 'text') === 'string';
+}
+
+/** `true` for a markdown token, which is what a nested token list holds. */
+function isToken(value: unknown): value is Token {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'type') === 'string' &&
+    typeof Reflect.get(value, 'raw') === 'string'
+  );
+}
+
+/** The tokens of a nested list (`token.tokens`, `token.items`), read without an assertion. */
+function nestedTokens(token: Token): Token[] {
+  const nested: unknown = Reflect.get(token, 'tokens') ?? Reflect.get(token, 'items');
+  return Array.isArray(nested) ? nested.filter(isToken) : [];
+}
+
+/** Every code token of a tree, top level and nested (a fence inside a list or a callout). */
+function codeTokens(tokens: readonly Token[]): Tokens.Code[] {
+  const found: Tokens.Code[] = [];
+  const visit = (list: readonly Token[]): void => {
+    for (const token of list) {
+      if (isCodeToken(token)) {
+        found.push(token);
+        continue;
+      }
+      visit(nestedTokens(token));
+    }
+  };
+  visit(tokens);
+  return found;
+}
+
+/** Renders one page's markdown. */
+export async function renderMarkdown(
+  source: string,
+  options: { readonly highlighter: Highlighter; readonly origin: string; readonly linkFor: (slug: string) => string | null },
+): Promise<{ html: string; headings: HeadingContent[]; proofs: ProofContent[]; warnings: string[] }> {
+  const page: PageRender = {
+    highlighter: options.highlighter,
+    source: options.origin,
+    highlighted: new Map(),
+    warnings: [],
+    headings: [],
+    proofs: [],
+    anchorCounts: new Map(),
+    figures: 0,
+  };
+
+  // Proof fences are collected while rendering; the highlighted bodies are pre-computed here
+  // because `marked`'s renderer is synchronous and Shiki is not.
+  const marked = new Marked({ gfm: true, extensions: [calloutExtension(page)] });
+  const tokens = marked.lexer(source);
+  for (const token of codeTokens(tokens)) {
+    const info = token.lang ?? '';
+    if (isProofFence(info)) continue;
+    const spec = parseInfo(info, page, token.text);
+    highlight(page, token.text, spec);
+  }
+
+  const renderer: Partial<RendererObject> = {
+    code(token: Tokens.Code): string {
+      const info = token.lang ?? '';
+      if (isProofFence(info)) {
+        return proofBlock(token.text, page);
+      }
+      const spec = parseInfo(info, page, token.text);
+      const body = page.highlighted.get(`${spec.lang ?? 'text'}\u0000${token.text}`);
+      return codeFrame(body ?? `<pre class="code-plain"><code>${escapeHtml(token.text)}</code></pre>`, spec);
+    },
+    heading(token: Tokens.Heading): string {
+      const inline = this.parser.parseInline(token.tokens);
+      const text = plainText(inline);
+      const base = anchorId(text);
+      const seen = page.anchorCounts.get(base) ?? 0;
+      page.anchorCounts.set(base, seen + 1);
+      const id = seen === 0 ? base : `${base}-${seen}`;
+      page.headings.push({ __typename: 'Heading', id, text, depth: token.depth });
+      return `<h${token.depth} id="${escapeAttr(id)}">${inline}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1">#</a></h${token.depth}>`;
+    },
+    link(token: Tokens.Link): string {
+      const href = rewriteHref(token.href, options.linkFor);
+      const title = token.title === null || token.title === undefined ? '' : ` title="${escapeAttr(token.title)}"`;
+      const external = /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//');
+      const rel = external ? ' target="_blank" rel="noreferrer"' : '';
+      return `<a href="${escapeAttr(href)}"${title}${rel}>${this.parser.parseInline(token.tokens)}</a>`;
+    },
+  };
+  marked.use({ renderer });
+
+  let html = '';
+  const list: readonly Token[] = tokens;
+  for (let index = 0; index < list.length; index += 1) {
+    const token = list[index];
+    if (token === undefined) continue;
+    // A run of tagged fences is one control, so it is rendered as a unit rather than token by token.
+    if (
+      token.type === 'code' &&
+      !isProofFence(token.lang ?? '') &&
+      parseInfo(token.lang ?? '', page, '').style !== null
+    ) {
+      const run: { style: string; html: string }[] = [];
+      let cursor = index;
+      const styles = new Set<string>();
+      while (cursor < list.length) {
+        const candidate = list[cursor];
+        if (candidate === undefined) break;
+        // The blank line between two panels of one example is a `space` token in marked, not prose.
+        if (candidate.type === 'space') {
+          cursor += 1;
+          continue;
+        }
+        if (candidate.type !== 'code' || isProofFence(candidate.lang ?? '')) break;
+        const spec = parseInfo(candidate.lang ?? '', page, '');
+        if (spec.style === null || styles.has(spec.style)) break;
+        styles.add(spec.style);
+        const body = page.highlighted.get(`${spec.lang ?? 'text'}\u0000${candidate.text}`);
+        run.push({ style: spec.style, html: codeFrame(body ?? '', spec) });
+        cursor += 1;
+      }
+      html += switchGroup(run);
+      index = cursor - 1;
+      continue;
+    }
+    html += marked.parser([token]);
+  }
+
+  return { html, headings: page.headings, proofs: page.proofs, warnings: page.warnings };
+}
+
+/** A `href` from the markdown to the route that serves it. Unknown targets are left alone. */
+function rewriteHref(href: string, linkFor: (slug: string) => string | null): string {
+  // Only a relative link to a markdown file is a route: a URL, a protocol-relative link and a
+  // bare fragment are the reader's, not the pipeline's.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) {
+    return href;
+  }
+  if (!href.endsWith('.md') && !/\.md#/.test(href)) {
+    return href;
+  }
+  const [file = '', hash = ''] = href.split('#');
+  const slug = (file.split('/').pop() ?? '').replace(/\.md$/, '');
+  const path = linkFor(slug);
+  if (path === null) {
+    return href;
+  }
+  return hash === '' ? path : `${path}#${hash}`;
+}
+
+/**
+ * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts and the `diagram` figures.
+ *
+ * The body of a callout is markdown and is lexed as such, so a callout can hold a list or a fenced
+ * block. A figure's body is one name from `docs/site/figures.mjs`, which throws on an unknown name.
+ */
+function calloutExtension(page: PageRender): TokenizerAndRendererExtension {
+  return {
+    name: 'docsContainer',
+    level: 'block',
+    start(source: string): number | undefined {
+      const index = source.match(/^:::/m)?.index;
+      return index === undefined || index < 0 ? undefined : index;
+    },
+    tokenizer(this: TokenizerThis, source: string): Tokens.Generic | undefined {
+      const match = /^:::[ \t]*([a-zA-Z]+)[ \t]*(.*)\n([\s\S]*?)\n:::[ \t]*(?:\n|$)/.exec(source);
+      if (match === null) {
+        return undefined;
+      }
+      const [, kind = '', title = '', body = ''] = match;
+      const isFigure = kind === 'diagram' || kind === 'figure';
+      const token: Tokens.Generic = {
+        type: 'docsContainer',
+        raw: match[0],
+        kind,
+        title: title.trim(),
+        text: isFigure ? body.trim() : body,
+        tokens: isFigure ? [] : this.lexer.blockTokens(body, []),
+      };
+      return token;
+    },
+    renderer(this: RendererThis, token: Tokens.Generic): string {
+      const kind: unknown = Reflect.get(token, 'kind');
+      const title: unknown = Reflect.get(token, 'title');
+      const text: unknown = Reflect.get(token, 'text');
+      if (typeof kind !== 'string' || typeof title !== 'string' || typeof text !== 'string') {
+        throw new Error(`${page.source}: a ::: container lost its kind, title or body`);
+      }
+      if (kind === 'diagram' || kind === 'figure') {
+        page.figures += 1;
+        const svg = renderFigure(text);
+        const caption = `<figcaption>Figure ${page.figures}${title === '' ? '' : ` · ${escapeHtml(title)}`}</figcaption>`;
+        return `<figure class="diagram"><div class="diagram-body">${svg}</div>${caption}</figure>`;
+      }
+      if (!['note', 'tip', 'warning', 'danger'].includes(kind)) {
+        throw new Error(`${page.source}: unknown ::: container ${JSON.stringify(kind)}`);
+      }
+      const heading = title === '' ? '' : `<p class="callout-title">${escapeHtml(title)}</p>`;
+      return `<aside class="callout callout-${escapeAttr(kind)}">${heading}${this.parser.parse(nestedTokens(token))}</aside>`;
+    },
+  };
+}
+
+/** The front matter of an app-owned page (`content/*.md`): four flat keys. */
+interface AppPageMeta {
+  readonly title: string;
+  readonly group: string;
+  readonly order: number;
+  readonly slug: string;
+}
+
+function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; body: string } {
+  const match = /^---\n([\s\S]*?)\n---\n?/.exec(source);
+  if (match === null) {
+    throw new Error(`content/${file}: a content page starts with front matter`);
+  }
+  const fields = new Map<string, string>();
+  for (const line of (match[1] ?? '').split('\n')) {
+    const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
+    if (pair !== null) fields.set(pair[1] ?? '', (pair[2] ?? '').replace(/^"|"$/g, ''));
+  }
+  const slug = fields.get('slug') ?? file.replace(/\.md$/, '');
+  const order = Number(fields.get('order') ?? '99');
+  return {
+    meta: {
+      title: fields.get('title') ?? slug,
+      group: fields.get('group') ?? 'Docs app',
+      order: Number.isFinite(order) ? order : 99,
+      slug,
+    },
+    body: source.slice(match[0].length),
+  };
+}
+
+/** One page of `docs/` as the site table describes it. */
+interface SourcePage {
+  readonly slug: string;
+  readonly title: string;
+  readonly group: string;
+  readonly order: number;
+  readonly file: string;
+  readonly markdown: string;
+}
+
+function navItemOf(page: { slug: string; title: string; group: string }): NavItemContent {
+  return {
+    __typename: 'NavItem',
+    title: page.title,
+    slug: page.slug,
+    path: page.slug === 'index' ? '/' : `/${page.slug}`,
+    group: page.group,
+  };
+}
+
+/** Groups nav entries into sidebar sections, in the order the groups first appear. */
+function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
+  const sections = new Map<string, NavItemContent[]>();
+  for (const item of items) {
+    const bucket = sections.get(item.group);
+    if (bucket === undefined) {
+      sections.set(item.group, [item]);
+    } else {
+      bucket.push(item);
+    }
+  }
+  return [...sections].map(([title, entries]) => ({
+    __typename: 'NavSection',
+    title,
+    slug: anchorId(title),
+    items: entries,
+  }));
+}
+
+/** Reads every source page: `docs/**` from the site table, then this app's own `content/**`. */
+async function readSourcePages(): Promise<SourcePage[]> {
+  const pages: SourcePage[] = [];
+  const sitePages = await Promise.all(
+    PAGES.map(async (entry) => {
+      const markdown = await readFile(resolve(docsDir, entry.file), 'utf8');
+      const slug = entry.file.replace(/\.md$/, '');
+      return {
+        slug,
+        title: entry.nav,
+        group: entry.group,
+        order: entry.order,
+        file: `docs/${entry.file}`,
+        markdown,
+      };
+    }),
+  );
+  pages.push(...sitePages);
+
+  const appFiles = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
+    left.localeCompare(right),
+  );
+  const appPages = await Promise.all(
+    appFiles.map(async (file): Promise<SourcePage> => {
+      const raw = await readFile(resolve(appContentDir, file), 'utf8');
+      const { meta, body } = parseFrontMatter(raw, file);
+      return {
+        slug: meta.slug,
+        title: meta.title,
+        group: meta.group,
+        order: meta.order,
+        file: `apps/docs/content/${file}`,
+        markdown: body,
+      };
+    }),
+  );
+  pages.push(...appPages);
+  return pages;
+}
+
+async function readDirMarkdown(dir: string): Promise<string[]> {
+  const { readdir } = await import('node:fs/promises');
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.filter((entry) => entry.isFile() && entry.name.endsWith('.md')).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Builds the content module. Pure with respect to the repository: it reads the markdown and returns
+ * the value, so `test/content.test.ts` can assert over the same thing the build ships.
+ */
+export async function buildContent(): Promise<{ content: ContentModule; warnings: readonly string[] }> {
+  const sourcePages = await readSourcePages();
+  const slugs = new Set(sourcePages.map((page) => page.slug));
+  const highlighter = await createHighlighter({
+    themes: ['github-light', 'github-dark'],
+    langs: [...SHIKI_LANGS],
+  });
+  const warnings: string[] = [];
+
+  const rendered: PageContent[] = await Promise.all(
+    sourcePages.map(async (page): Promise<PageContent> => {
+      const result = await renderMarkdown(page.markdown, {
+        highlighter,
+        origin: page.file,
+        linkFor: (slug) => (slugs.has(slug) ? (slug === 'index' ? '/' : `/${slug}`) : null),
+      });
+      warnings.push(...result.warnings);
+      return {
+        __typename: 'DocPage',
+        slug: page.slug,
+        title: page.title,
+        group: page.group,
+        order: page.order,
+        html: result.html,
+        headings: result.headings,
+        proofs: result.proofs,
+        prev: null,
+        next: null,
+        source: page.file,
+      };
+    }),
+  );
+
+  // The reading order is the site table's own (which is not the sidebar order), with this app's
+  // pages after it, so the pager walks a reader out of the migrated docs and into the harness pages.
+  const items = rendered.map((page) => navItemOf(page));
+  for (const [index, page] of rendered.entries()) {
+    const prev = items[index - 1] ?? null;
+    const next = items[index + 1] ?? null;
+    rendered[index] = { ...page, prev, next };
+  }
+
+  const site: SiteContent = {
+    __typename: 'Site',
+    name: SITE.name,
+    tagline: SITE.tagline,
+    description: SITE.description,
+    repo: SITE.repo,
+    nav: sectionsOf(items),
+  };
+
+  highlighter.dispose();
+  return { content: { site, pages: rendered }, warnings };
+}
+
+/** Writes `.content/content.ts`, formatted with the repository's Prettier config. */
+export async function writeContentModule(content: ContentModule): Promise<void> {
+  const raw = `/** This file is generated by apps/docs/scripts/build-content.ts. Do not edit. */
+import type { ContentModule } from '../src/content-model.ts';
+
+export const content: ContentModule = ${JSON.stringify(content, null, 2)};
+
+export const site = content.site;
+export const pages = content.pages;
+`;
+  const formatted = await format(raw, { filepath: contentModulePath });
+  await mkdir(dirname(contentModulePath), { recursive: true });
+  await writeFile(contentModulePath, formatted, 'utf8');
+}
+
+/** The CLI the `content` moon task runs. */
+async function main(): Promise<void> {
+  const { content, warnings } = await buildContent();
+  await writeContentModule(content);
+  const pages = content.pages.length;
+  const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
+  const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);
+  console.log(
+    `content: ${pages} pages, ${headings} headings, ${proofs} proofs → ${relative(repoRoot, contentModulePath)}`,
+  );
+  for (const warning of warnings) {
+    console.warn(`content: warning: ${warning}`);
+  }
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

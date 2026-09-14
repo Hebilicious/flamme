@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!--
+      The title, the description and the prerendered markup are injected per route by
+      `scripts/prerender.ts`. The placeholders below are what `vite build` leaves in `dist/index.html`
+      for a route the prerender pass does not cover, so the app still boots.
+    -->
+    <title>Flamme · GraphQL for Vue</title>
+    <meta name="description" content="A compiler-first, fragment-first GraphQL client for Vue." />
+    <script>
+      // Applied before the first paint so a dark-mode reader never sees a white flash, and so the
+      // syntax switch shows one style from the start. The keys and the attributes are the ones the
+      // stylesheet and `src/style-switch.ts` read.
+      try {
+        var stored = localStorage.getItem('flamme-docs-theme');
+        var dark = stored === 'dark' || (stored === null && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.dataset['theme'] = dark ? 'dark' : 'light';
+        document.documentElement.dataset['flammeStyle'] = localStorage.getItem('flamme-doc-style') === 'ts' ? 'ts' : 'gql';
+      } catch (error) {
+        document.documentElement.dataset['theme'] = 'light';
+        document.documentElement.dataset['flammeStyle'] = 'gql';
+      }
+    </script>
+  </head>
+  <body>
+    <div id="app"><!--app-html--></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
