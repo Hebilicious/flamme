@@ -1,10 +1,10 @@
 /**
- * `local-first.html`: the invariant sentence, the mode as the documented default, and the explicit
- * path a reader can still build by hand. The retired `local.hydrate()` spelling is guarded by
- * `restore.mjs`.
+ * `local-first.html`: the invariant sentence, the mode as opt-in through the container's `local`
+ * option, and the explicit path a reader can still build by hand. The retired `local.hydrate()`
+ * spelling is guarded by `restore.mjs`.
  */
 
-export function run({ read, codeBlocks, tagFreeText, decode, count, has, section }) {
+export function run({ read, codeBlocks, tagFreeText, decode, count, has, ok, section }) {
   section('local-first.html (served)');
   // The invariant is the page's whole design and the wiring is the part a reader copies, so both are
   // asserted as the page serves them: the wiring from the code block, the prose from the article.
@@ -19,11 +19,14 @@ export function run({ read, codeBlocks, tagFreeText, decode, count, has, section
     localText,
     'the serialized cache is the confirmed state; the queue is the local intent',
   );
+  // The mode is opt-in, not a default: the page has to show the option and say that it is off until
+  // the app sets it, or a reader concludes that local-first is what `createFlamme` always does.
   has(
-    'local-first: the mode is the documented default',
+    'local-first: the mode is turned on through the local option',
     localCode,
     'createFlamme({ fetch, keys, defaultKeys, local: true })',
   );
+  has('local-first: the page says the mode is off until it is set', localText, 'The mode is off until you set it');
   has('local-first: the mode awaits ready before the first render', localCode, 'await flamme.ready');
   has(
     'local-first: the explicit path still builds the store',
@@ -43,5 +46,25 @@ export function run({ read, codeBlocks, tagFreeText, decode, count, has, section
     'local-first: local intent wins while pending, the server once it answers',
     localText,
     'the local intent is authoritative while an entry is pending and the server authoritative once it answers',
+  );
+  // The page is a core concept, so the sidebar has to carry it there, between the cache page and
+  // the directives page, under the label the page serves. What this reads is what a reader sees,
+  // and `site.mjs` asserts only that the header and the sidebar never disagree.
+  const shell = read('local-first.html');
+  const sidebar = shell.slice(shell.indexOf('id="VPSidebarNav"'));
+  const entries = [
+    ...sidebar.matchAll(/<a class="[^"]*VPLink[^"]*"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g),
+  ].map((match) => ({
+    href: match[1],
+    label: decode(match[2].replace(/<[^>]*>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim(),
+  }));
+  const at = entries.findIndex((item) => item.href === '/local-first');
+  has('local-first: the sidebar entry is named Local-first', entries[at]?.label ?? '', 'Local-first');
+  ok(
+    'local-first: the sidebar places it among the core concepts',
+    at > 0 && entries[at - 1]?.href === '/cache' && entries[at + 1]?.href === '/directives',
+    `neighbours: ${entries[at - 1]?.href ?? 'none'}, ${entries[at + 1]?.href ?? 'none'}`,
   );
 }

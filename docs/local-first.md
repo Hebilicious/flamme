@@ -1,13 +1,42 @@
 ---
-title: "Local-first apps"
+title: "Local-first"
 ---
 
-# Local-first apps
+# Local-first
 
 A local-first app answers from the device, not from the network: a reload paints from a durable
 cache, a mutation is visible immediately and survives a reload, and the server catches up when it
 can. Flamme has that as a **mode of the app container**: one option on `createFlamme`, no second
 client, no change to the routing convention or the document syntax.
+
+The mode is **off until you set it**. `createFlamme({ local: true })` is the browser defaults;
+`createFlamme({ local: { … } })` configures the store; without the option there is no store,
+`flamme.local` is `null`, and every other page of this documentation describes the app you have.
+
+The concept is one invariant: **the serialized cache is the confirmed state; the queue is the local
+intent**. The terms it is built from are [Core concepts](/concepts#local-first)'s: the confirmed
+state a snapshot carries, the local intent one call writes into an optimistic layer, the durable
+queue of intents the server has not confirmed, the replay that delivers them in order, and the
+outcome `'confirmed'`, `'queued'` or `'parked'` a call returns.
+
+The mechanism behind the invariant is one sentence: **a local write goes into an optimistic layer
+and onto the durable queue, and the layers are re-derived from the queue on restore.**
+`client.serialize()` is base-layer only, so a snapshot never contains a local write. An optimistic
+payload therefore cannot be applied twice, and a reload cannot resurrect a write the app discarded.
+The package imports `@flamme/runtime` and never Vue; the composables live in the separate
+`@flamme/local/vue` entry point.
+
+Three properties follow, and they are the reason to turn the mode on:
+
+- **A warm cache paints with zero requests.** The snapshot is restored before the router is built,
+  so the first navigation's loaders are cache hits.
+- **An offline write is state, not an error.** The optimistic payload is readable at once, is
+  durable, and comes back after a reload.
+- **Replay is exactly once, in order.** The snapshot holds the confirmed cache and the queue
+  separately, and the local layers are re-derived from the queue on restore.
+
+The rest of this page is the mode in detail: how to turn it on, what `useMutation` does with it,
+what the status surface reports, the queue's rules, the conflict policy and what is durable when.
 
 ## Install
 
@@ -37,17 +66,6 @@ Like every package in this repository, `@flamme/local` is `"private": true` at v
 this branch, so an install command does not resolve from a registry. [Getting started](/getting-started)
 has the `link:`/`file:` form to use until it is published.
 :::
-
-## The one invariant
-
-The design rests on one invariant: the serialized cache is the confirmed state; the queue is the
-local intent.
-
-A local write goes into an optimistic layer and onto the durable queue. `client.serialize()` is
-base-layer only, so a snapshot never contains a local write; on restore the layers are re-derived
-from the queue. An optimistic payload therefore cannot be applied twice, and a reload cannot
-resurrect a write the app discarded. The package imports `@flamme/runtime` and never Vue; the
-composables live in the separate `@flamme/local/vue` entry point.
 
 ## Wiring
 
