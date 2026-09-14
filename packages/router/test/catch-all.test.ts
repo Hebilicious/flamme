@@ -486,4 +486,36 @@ describe('404.vue and [...notFound].vue in one directory', () => {
       'admin.not-found',
     ]);
   });
+
+  it('keeps the absolute path when a caller promotes a nested record to a root', async () => {
+    const planned = planOf({
+      '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
+      '/app/src/pages/index.vue': '<template><p /></template>',
+      '/app/src/pages/admin/settings.vue': '<template><p /></template>',
+      '/app/src/pages/admin/settings/+page.gql':
+        'query Settings { species(id: 1) { id name } }',
+    });
+
+    // The generated table holds the child spelling on a nested record. A caller that filters the
+    // table (the Pokedex's page-only harness drops the layout) hands vue-router that record as a
+    // root, and a root path has to start with `/`: the segment is a nested spelling only.
+    const generated = flatOf(planned);
+    expect(record(planned, 'admin.settings').segment).toBe('admin/settings');
+    const kept = generated.filter((route) => route.name !== '+layout');
+    const names = new Set(kept.map((route) => route.name));
+    // The Pokedex's page-only harness drops the layout and clears the dangling `parent`, while the
+    // record keeps the `segment` the generated table wrote.
+    const withoutLayout = kept.map((route) =>
+      route.parent !== undefined && !names.has(route.parent)
+        ? Object.assign({}, route, { parent: undefined })
+        : route,
+    );
+    const routes = defineFlammeRoutes(withoutLayout);
+    expect(routes.map((route) => route.path)).toContain('/admin/settings');
+
+    const router = createRouter({ history: createMemoryHistory(), routes });
+    await router.push('/admin/settings');
+    expect(router.currentRoute.value.name).toBe('admin.settings');
+  });
+
 });

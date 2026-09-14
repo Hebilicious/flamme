@@ -235,8 +235,8 @@ export function defineFlammeRoutes(
     childrenOf.set(route.parent, list);
   }
 
-  const build = (route: FlammeRoute): Nested => {
-    const nested = (childrenOf.get(route.name) ?? []).map(build);
+  const build = (route: FlammeRoute, isNested: boolean): Nested => {
+    const childRecords = (childrenOf.get(route.name) ?? []).map((child) => build(child, true));
     // Each definition is materialised exactly once, so a record's loaders are the navigation
     // guard's list and the instances a component reads, which is what keeps one request per
     // document.
@@ -266,12 +266,12 @@ export function defineFlammeRoutes(
         ? {}
         : { pageLoaders: unattached }),
     };
-    const children = nested.map((child) => child.record);
-    const record = routeRecord(route, component, meta, children);
-    return { record, children: nested };
+    const children = childRecords.map((child) => child.record);
+    const record = routeRecord(route, component, meta, children, isNested);
+    return { record, children: childRecords };
   };
 
-  return (childrenOf.get(undefined) ?? []).map((route) => build(route).record);
+  return (childrenOf.get(undefined) ?? []).map((route) => build(route, false).record);
 }
 
 /**
@@ -325,15 +325,21 @@ function routeRecord(
   component: FlammeRoute['component'],
   meta: NonNullable<RouteRecordRaw['meta']>,
   children: readonly RouteRecordRaw[],
+  isNested: boolean,
 ): RouteRecordRaw {
   // vue-router reads a child's `path` against its parent's, so a generated record nests by its
   // `segment` (the path its planner computed relative to its parent); `path` stays the absolute URL.
   // A hand-written record that declares no `segment` keeps its `path` as the child spelling. The
   // test is `undefined` and not falsiness: `''` is the pathless child, and falling back to the
   // absolute `path` there would install a second record on the parent's own URL.
+  //
+  // `segment` is only a *nested* spelling. A record the table hands to vue-router as a root (its
+  // parent is absent, which is what a caller that filters the table produces) keeps its absolute
+  // `path`: a root path has to start with `/`, and a segment like `:id?` makes vue-router reject the
+  // whole table.
   const base = {
     name: route.name,
-    path: route.segment === undefined ? route.path : route.segment,
+    path: isNested && route.segment !== undefined ? route.segment : route.path,
     meta,
   };
   const nested = children.length === 0 ? {} : { children: [...children] };
