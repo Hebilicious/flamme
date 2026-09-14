@@ -117,7 +117,7 @@ whole library is built around; [Fragments](/fragments) states the thesis and the
 
 | Surface | Looks like | Choose it when | The cost |
 | --- | --- | --- | --- |
-| Document file (declarative) | `+page.gql` | the query is the page's contract, and a reviewer should read it as a document | a second file per page |
+| Document file (declarative) | `+page.gql` | the query is the page's contract, and it reads as a document on its own | a second file per page |
 | TypeScript module (programmatic) | `+page.ts` exporting `Page` | several pages share one document, or the document is easier to build in TypeScript | the query sits one import away from the page |
 | Inline fragment | `graphql()` in `<script setup>` | every component that reads fragment fields | none: this is the only form a fragment takes |
 

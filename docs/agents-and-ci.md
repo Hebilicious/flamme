@@ -4,13 +4,13 @@ title: "For agents and CI"
 
 # For agents and CI
 
-Flamme is developed by agents, and its compiler is designed to be driven by them: every check the
-Vite plugin runs in development has a non-interactive equivalent that exits with a code and prints
-something a program can parse. This page is the contract for those surfaces.
+The compiler is designed to be driven by programs: every check the Vite plugin runs in development
+has a non-interactive equivalent that exits with a code and prints something a program can parse.
+This page is the contract for those surfaces.
 
 ## Why a compiler-first client is scriptable
 
-The compiler already knows everything a reviewer would ask about a document: its selection, its
+The compiler already knows everything a program can ask about a document: its selection, its
 variables, the fragments it spreads, the fragments that spread it, the lists it touches and the
 diagnostics it produced. Most GraphQL clients only expose that knowledge through an editor or a
 build log. Here it is a file tree and an exit code, which is what a CI job or an agent can use.
@@ -293,7 +293,7 @@ raw:
 ```
 
 The capture is trimmed at the `raw` line: the block that follows is around seventy lines of the
-printed document. The two parts that answer the questions a reviewer actually has are `keys`, which
+printed document. The two parts that answer the questions a reader actually has are `keys`, which
 shows every record the cache will create and the fields it will key it on, and `raw`, which is the
 exact document the transport sends with the fragment spreads already printed in.
 

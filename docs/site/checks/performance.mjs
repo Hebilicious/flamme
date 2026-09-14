@@ -22,14 +22,15 @@ export function run(h) {
   // The two corpora and what an edit costs on each.
   const gs = decoded('getting-started.html');
   const archText = articleText('architecture.html');
-  has('getting-started: the incremental tick is measured', gs, '145-190 ms');
-  has('getting-started: the full-run figure is given for contrast', gs, '549 ms');
+  has('getting-started: the incremental tick is measured', gs, '112-147 ms');
+  has('getting-started: the full-run figure is given for contrast', gs, '271-336 ms');
   has('getting-started: the residue is named', gs, 'still whole-project');
   has('getting-started: the tree is byte-identical either way', gs, 'byte-identical cold and incremental');
   has('architecture: the reuse rule is stated', archText, 'Extraction keeps one record per source file');
-  has('architecture: the edit cost is measured', archText, '145-190 ms');
-  has('architecture: the full-run cost is measured', archText, '549 ms');
-  has('architecture: the compiler share of the loop is stated', archText, 'against a 9-11 s');
+  has('architecture: the edit cost is measured', archText, '112 ms min / 147 ms median');
+  has('architecture: the full-run cost is measured', archText, '271 ms min / 336 ms median');
+  has('architecture: the Pokedex row names eight documents', archText, 'the Pokedex (8 documents)');
+  has('architecture: the compiler share of the loop is stated', archText, 'against an 8.4-11.8 s');
   has('getting-started: the banner inventory names the four files that cannot carry it', gs, 'Four files in the tree cannot hold that line');
   for (const file of ['manifest.json', 'persisted.json', 'tsconfig.json', 'schema.graphql']) {
     has(`getting-started: the banner exception ${file} is in the inventory`, gs, `<code>${file}</code>`);

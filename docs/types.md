@@ -166,7 +166,7 @@ equivalent.
 
 ### Surfaces with no equivalent
 
-Four of these are deliberate, and each was decided against for a reason a reviewer can check.
+Four of these are deliberate, and each was decided against for a checkable reason.
 
 - **`parseDocument` and the type-level parser.** Flamme's whole reason for existing is that the
   document is parsed once, in the compiler, against the real schema. A type-level parse moves that

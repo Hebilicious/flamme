@@ -4,7 +4,7 @@
  * `config.ts` is loaded by VitePress through esbuild, which can import a plain `.mjs`; the
  * checks script is plain Node. Keeping the page list in one place is what lets `checks.mjs`
  * assert that every markdown page in `docs/` is either rendered or explicitly excluded, and it
- * is what makes the sidebar mirror the previous site's information architecture.
+ * is what the sidebar and the pager read for their order.
  */
 
 import { readFileSync } from 'node:fs';
@@ -27,14 +27,13 @@ export const SITE = {
 };
 
 /**
- * The top navigation, which is deliberately NOT a second copy of the sidebar.
+ * The top navigation: the two links the sidebar does not carry.
  *
  * The sidebar is the navigation spine: every documentation page is one of its entries, in reading
- * order. Repeating three of those pages in the header was two navigation systems for one job, and
- * a reader could not tell which one was authoritative. What is left is the two things the sidebar
- * cannot offer, both outside the site: the released version (which opens the repository's
- * releases) and the repository itself. The local search button sits beside them, not in the
- * sidebar, so search is reachable from the header on every page.
+ * order. The header holds only what the sidebar cannot offer, both outside the site: the released
+ * version (which opens the repository's releases) and the repository itself. The local search
+ * button sits beside them, not in the sidebar, so search is reachable from the header on every
+ * page, and no entry here duplicates a sidebar label or link.
  *
  * `checks.mjs` asserts that no entry here shares a label with, or links to, a sidebar page.
  */
@@ -75,17 +74,16 @@ export const PAGES = [
   { file: 'switch-demo.md', nav: 'Syntax switch', group: 'Operating', order: 7 },
 ];
 
-/** Pages in `docs/` that are deliberately not part of the site. */
 /**
- * Markdown under `docs/` that is not a user-facing page: the internal execution
- * plan, and the authoring notes for the site itself (`docs/site/README.md`
- * shows the `::: diagram` syntax, which the figure plugin would try to resolve).
+ * Markdown under `docs/` that is not a user-facing page: the authoring notes for the site itself.
+ * `docs/site/README.md` shows the `::: diagram` syntax, which the figure plugin would try to
+ * resolve, so it is excluded from the build.
  */
-export const UNRENDERED = new Set(['plan.md', 'site/README.md']);
+export const UNRENDERED = new Set(['site/README.md']);
 
 /**
  * Markdown files that are not pages: the repository README stays at the root, and the VitePress
- * plugin sources are `.mjs`. `srcExclude` also keeps `plan.md` out of the build.
+ * plugin sources are `.mjs`.
  */
 export const SRC_EXCLUDE = [...UNRENDERED];
 

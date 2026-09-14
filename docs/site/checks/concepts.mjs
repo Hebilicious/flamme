@@ -4,7 +4,7 @@
  * The page's assertions are spread across the syntax-switch, banner, build tooling, renderer,
  * code-block, offline, header, composition and performance sections, because most of those checks run
  * over `PAGES`. They hand the concepts page's lines to this module instead, which prints them in one
- * block and in the order they used to appear.
+ * block and in the order the page presents them.
  */
 
 import { rustPage } from './performance.mjs';

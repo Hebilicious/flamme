@@ -89,7 +89,7 @@ backend. Each of these is listed in `docs/limitations.md` (§13.8).
 
 | Package | Vue-aware | Runtime peer | Exports (public surface) |
 |---|---|---|---|
-| `@flamme/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
+| `@flamme/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, the compiler plugin host (`definePlugin`, `createCompilerHost`, `defaultPlugins`, the six built-in factories `artifactsPlugin`/`propsPlugin`/`schemaPlugin`/`tsconfigPlugin`/`runtimePlugin`/`persistedPlugin`, `CompilerPlugin`, `PluginContext`, `EmitBag`, `PLUGIN_ERROR_CODE`), error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
 | `@flamme/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
 | `@flamme/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `GarbageCollector`, `DisposalStack`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `MaskedFieldReadError`, `FrozenSnapshotError`) |
 | `@flamme/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
@@ -1449,14 +1449,43 @@ export interface EmitContext {
 
 export interface CompilerPlugin {
   readonly name: string
+  /** `pre` runs before the built-ins, `post` after every plugin that declares neither. */
+  readonly enforce?: 'pre' | 'post'
+  /** Runs in `loadConfig`, before the config is resolved. May return a replacement config. */
   config?(config: FlammeConfig): FlammeConfig | undefined
+  /** Once per run, on the resolved config. Observe only: use `config` to change it. */
+  configResolved?(config: ResolvedConfig): unknown
   schema?(schema: SchemaIndex, projectDir: string): void
-  afterExtract?(documents: readonly RawDocument[], projectDir: string): void
-  validate?(document: CompiledDocument, diagnostics: DiagnosticSink): void
-  beforeEmit?(context: EmitContext): void
-  afterEmit?(context: EmitContext): void
+  /** After the schema, before discovery. A returned promise is awaited. */
+  beforeExtract?(context: PluginContext): unknown
+  afterExtract?(documents: RawDocument[], context: PluginContext): unknown
+  /** Observes or replaces one compiled document; `undefined` keeps it. */
+  transformDocument?(
+    document: IrDocument,
+    context: PluginContext,
+  ): IrDocument | undefined | Promise<IrDocument | undefined>
+  validate?(document: IrDocument, diagnostics: DiagnosticSink): void
+  beforeEmit?(context: PluginContext): unknown
+  afterEmit?(context: PluginContext): unknown
 }
 
+/** The context every run-level hook receives. `documents` grows while `transformDocument` runs. */
+export interface PluginContext extends EmitContext {
+  readonly documents: readonly IrDocument[]
+  readonly rawDocuments: readonly RawDocument[]
+  readonly schema: SchemaIndex | undefined
+  readonly projectDir: string
+  readonly options: CompilerRunOptions
+  readonly diagnostics: readonly Diagnostic[]
+  readonly hasErrors: boolean
+  readonly emit: EmitBag
+  report(diagnostic: Diagnostic): void
+}
+
+export function definePlugin(plugin: CompilerPlugin): CompilerPlugin
+export function createCompilerHost(config: ResolvedConfig, options?: CompilerHostOptions): CompilerHost
+export function defaultPlugins(options?: DefaultPluginsOptions): readonly CompilerPlugin[]
+```
 /** What `loadConfig` returns: every option resolved, no `undefined` left. */
 export interface ResolvedConfig extends FlammeConfig {
   readonly projectDir: string
@@ -1518,13 +1547,40 @@ export default defineConfig({
 
 #### 4.1.2 Compiler plugin seam (REQ-2.9)
 
-`plugins` is an ordered array of Node-side objects; hooks are optional and called in array order except
-`validate`, which is called for every plugin per document. A plugin cannot change the artifact shape (the
-emitter is closed); it can change config (`config`), observe/replace the schema before compilation
-(`schema`), add documents (`afterExtract`), add diagnostics (`validate`) and write extra files
-(`beforeEmit`/`afterEmit`). This is deliberately smaller than Houdini's Go plugin SDK, which proves the
-hooks are enough to build a framework layer `[houdini-architecture.md F]`; a Vue framework layer does not
-need a plugin because artifacts and types already exist.
+`plugins` is an ordered array of Node-side objects (`definePlugin` is the identity helper that gives one
+full type checking). Every hook is optional, and one host function, `createCompilerHost(config, options)`,
+owns the lifecycle: `generate()` creates it once per run and calls its stage methods in order. A plugin
+cannot change the artifact shape (the emitter is closed), so the seam is the stages around it:
+
+| Hook | When | What it may do |
+|---|---|---|
+| `config` | in `loadConfig`, before resolution | return a replacement config |
+| `configResolved` | once per run, before the schema loads | observe the resolved config |
+| `schema` | after the schema index is built, before extraction | observe the index |
+| `beforeExtract` | after the schema, before discovery | observe; read the config |
+| `afterExtract` | once, after discovery and parsing | add a raw document |
+| `transformDocument` | per compiled document, after the IR exists | return a replacement document |
+| `validate` | per document, after every transform | report diagnostics through the sink |
+| `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
+| `afterEmit` | once, after the tree is on disk | observe `ctx.written` |
+
+`enforce: 'pre'` runs a plugin before the built-ins and `enforce: 'post'` after every plugin that
+declares neither; everything else keeps the order the config file gives, and inside a stage the host
+awaits a hook that returns a promise before it starts the next one. The built-ins are
+`defaultPlugins({ persisted })`: `artifactsPlugin`, `propsPlugin`, `schemaPlugin`, `tsconfigPlugin` and
+`runtimePlugin`, plus `persistedPlugin` under `--persisted`.
+
+**Failure contract (FLM2005).** A plugin that throws, or whose hook rejects, fails the run with one
+`FLM2005` error diagnostic naming the plugin and the hook: `Compiler plugin "<name>" failed in <hook>:
+<message>`, located at `flamme.config.ts:1:1` for a run-level hook and at the document's own source for
+`transformDocument`/`validate`. The run continues so every remaining diagnostic is still reported, and
+the error severity stops the write: nothing is written and the previous tree stays intact. The host is
+also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it), which is
+what makes that guarantee hold for every hook.
+
+This seam is deliberately smaller than Houdini's Go plugin SDK, which proves the hooks are enough to
+build a framework layer `[houdini-architecture.md F]`; a Vue framework layer does not need a plugin
+because artifacts and types already exist.
 
 ### 4.2 Discovery
 
@@ -4553,6 +4609,42 @@ const { data } = useQuery(Info, () => ({ id: props.id }))
 | Caching | the router's loader cache is irrelevant to us: the basic loader has no cache of its own and its `key` is only an SSR hydration slot | `[router-loaders-and-rstore.md A.5, A.8]` |
 | SSR | loaders run during the server navigation; `SERVER_INITIAL_DATA_KEY` is never assigned by the experimental package (there is a skipped test for it), so payload serialization is ours: `client.serialize()` after render (§8.1) | `[router-loaders-and-rstore.md A.8]` |
 | Versioning | `vue-router` is pinned exactly (`5.3.1` at the time of writing; the minimum that has the loaders is `5.0.0`, D9); the experimental subpath carries no semver promise | `[router-loaders-and-rstore.md A.1, E; verification-findings.md §4]` |
+
+### 11.3 Filesystem routing and route groups
+
+`src/pages` (`routing.pagesDir`) is the route table. `planRoutes` (`packages/router/src/routes-plan.ts`)
+turns the file tree, the extracted documents and the compiled artifact names into a flat plan of records
+with a `parent` name; `defineFlammeRoutes` nests them at runtime and `createFlammeRouter` installs them.
+A record's documents become its `meta.loaders`, and each loader resolves the record's params into the
+document's variables by name, coerced by the variable types (§11.2). `usePageQuery()` takes no argument:
+it reads the loader of the record that renders the calling component, so a page and a nested record each
+read their own document and neither call site names one.
+
+| Surface | Role |
+|---|---|
+| `index.vue`, `[id].vue`, `[[id]].vue`, `404.vue`, `[...rest].vue` | pages; a param becomes a variable of the same name, the container form included (`[id]/[id].vue`) |
+| `+layout.vue` | wraps the pages of its directory; `+layout.gql` (or `+layout.ts` exporting `Page`) is its own document and loader |
+| `+page.gql` in the page's directory, or `+page.ts` exporting `Page` | the page's **primary** query; both spellings in one directory is FLM1030 and the document file wins |
+| `(name)/+page.gql` or `(name)/+page.ts` exporting `Page` | a **route group**'s own document |
+| `(name)/+page.vue` | the component that renders the group's section and reads its document with `usePageQuery()` |
+| `(name)/+layout.vue` | optional; composed around the group's page component |
+
+**Route groups** are how one route declares more than one document. A group contributes no URL segment:
+it plans a nested, pathless record (`path: ''`, name `<enclosing record>/(name)`) of the URL it sits in,
+with its own loader and its own component. Data flows downward only: the enclosing component renders
+`<RouterView />` where the section goes and cannot read the group's document, and the group cannot read
+the parent's. Every loader of the matched records is issued in the same navigation (`Promise.all` over
+the union of `meta.loaders`), so a page and its groups are one round trip, not a waterfall. A group that
+declares no component is FLM3005 and one that declares no document is FLM3006; neither plans a record. A
+file in a group's directory the convention does not use is FLM3008. Nothing is pruned: a declared
+document is always loaded, even when no component reads it.
+
+**The retired spelling.** The named-document handle API is gone: `+page.<handle>.gql` and
+`+layout.<handle>.gql` never become loaders, and the planner reports them as FLM3007 with the route group
+the document moves to (`(handle)/+page.gql`, read by `(handle)/+page.vue`). `usePageQuery({ document })`
+throws FLM4015 and names the same group. Two query documents among one record's loader candidates is
+FLM3004, and the first candidate wins. Both the route groups and the retirement are recorded in
+`decisions.md` D9.
 
 ---
 
