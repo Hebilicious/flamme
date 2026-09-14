@@ -1,0 +1,13 @@
+[
+ {
+  "code": "FLM1007",
+  "severity": "error",
+  "message": "src/Overlap.gql:3:5 Fields \"name\" conflict because \"name\" and \"id\" are different fields. Use different aliases on the fields to fetch both if this was intentional.",
+  "location": {
+   "file": "src/Overlap.gql",
+   "line": 3,
+   "column": 5,
+   "length": 1
+  }
+ }
+]

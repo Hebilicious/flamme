@@ -24,3 +24,19 @@ tasks:
   build:
     deps:
       - '^:build'
+
+  native:
+    # Builds the napi module the Rust backend loads. It is not a dependency of
+    # `test`: the parity suite skips the native-only assertions (with a message)
+    # when the module is absent, so a checkout without a Rust toolchain still
+    # tests the TypeScript compiler. Run it before a parity or benchmark run.
+    command: 'node'
+    args:
+      - '../../crates/flamme-napi/install-native.mjs'
+    inputs:
+      - '/crates/**/*'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/rust-toolchain.toml'
+    options:
+      cache: false

@@ -24,6 +24,7 @@ export { ConfigError };
  */
 export type { CompilerPlugin, DiagnosticSink, EmitContext } from './plugins/host.js';
 import { matchesAny } from './glob.js';
+import { COMPILER_ENV } from './native.js';
 import { toPosix } from './offsets.js';
 
 /** Custom scalar mapping. `type` is the TS type; `module` emits an import. */
@@ -123,6 +124,15 @@ export interface FlammeConfig {
   readonly routing?: RoutingConfig;
   /** Verbosity of the compiler's own reporting. */
   readonly logLevel?: 'error' | 'warn' | 'info' | 'debug';
+  /**
+   * Which compiler backend runs (`docs/architecture.md`). `rust` is the default: the
+   * native module owns schema indexing, extraction, validation, the IR and emit,
+   * while TypeScript keeps config loading, discovery, the plugin host, the writer
+   * and route planning. `ts` selects the TypeScript compiler, which stays as the
+   * parity oracle. The `FLAMME_COMPILER` environment variable overrides the option;
+   * a `rust` request with no built module falls back to `ts` with a message.
+   */
+  readonly compiler?: 'rust' | 'ts';
   /** Compiler plugin hooks. Node-only; see `./plugins/host.ts` and §4.1.2. */
   readonly plugins?: readonly CompilerPlugin[];
 }
@@ -143,6 +153,8 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly defaultFragmentMasking: 'enable' | 'disable';
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly logLevel: 'error' | 'warn' | 'info' | 'debug';
+  /** The requested backend; `generate` probes the binding and may fall back to `ts`. */
+  readonly compiler: 'rust' | 'ts';
   readonly plugins: readonly CompilerPlugin[];
 }
 
@@ -345,8 +357,28 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     defaultListTarget: config.defaultListTarget ?? 'single',
     defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
     logLevel: config.logLevel ?? 'info',
+    compiler: resolveCompilerOption(config.compiler),
     plugins: config.plugins ?? [],
   };
+}
+
+/**
+ * The requested backend: the `compiler` option, overridden by `FLAMME_COMPILER`.
+ * Resolution stays pure (it never probes the binding), so `resolveConfig` keeps
+ * working in a package that has no native module; `generate` decides the effective
+ * backend and prints the fallback message.
+ */
+function resolveCompilerOption(value: FlammeConfig['compiler']): 'rust' | 'ts' {
+  const override = process.env[COMPILER_ENV];
+  if (override !== undefined && override.length > 0) {
+    assertOneOf(override, COMPILER_ENV, ['rust', 'ts']);
+    return override === 'rust' ? 'rust' : 'ts';
+  }
+  if (value !== undefined) {
+    assertOneOf(value, 'compiler', ['rust', 'ts']);
+    return value;
+  }
+  return 'rust';
 }
 
 /**

@@ -1,0 +1,14 @@
+query Paginated {
+  species(first: 2) @paginate(mode: Infinite) {
+    edges {
+      node {
+        id
+        name
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}

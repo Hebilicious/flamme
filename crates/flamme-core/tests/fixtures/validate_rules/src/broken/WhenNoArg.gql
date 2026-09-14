@@ -1,0 +1,6 @@
+query WhenNoArg {
+  viewer {
+    id
+    ...UserName @when
+  }
+}

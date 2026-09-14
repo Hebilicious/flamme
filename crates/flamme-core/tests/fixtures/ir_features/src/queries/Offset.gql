@@ -1,0 +1,10 @@
+query OffsetPage($offset: Int = 0, $limit: Int = 5) {
+	paged(offset: $offset, limit: $limit) @paginate {
+		edges {
+			node {
+				id
+				...PostCard @mask_disable @required
+			}
+		}
+	}
+}

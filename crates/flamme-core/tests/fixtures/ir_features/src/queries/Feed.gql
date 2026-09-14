@@ -1,0 +1,15 @@
+query Feed($first: Int = 10, $showAuthor: Boolean!) {
+	posts(first: $first) @paginate(mode: Infinite) {
+		edges @loading(count: 3) {
+			node {
+				id
+				title
+				...PostCard @when(argument: "showAuthor")
+			}
+		}
+		pageInfo {
+			hasNextPage
+			startCursor
+		}
+	}
+}
