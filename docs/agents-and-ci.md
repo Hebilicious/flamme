@@ -26,7 +26,7 @@ The exit codes are the primary contract and are stable.
 | Code | Meaning | What to do |
 | --- | --- | --- |
 | `0` | Everything compiled. Warnings are allowed. | Continue. |
-| `1` | At least one `FLM1xxx` error diagnostic. | Read the diagnostics; `generate` wrote nothing. |
+| `1` | At least one `FLM1xxx` error diagnostic. | Read the diagnostics. `generate` wrote nothing, unless the failure came from `afterEmit`, which reports after the tree is on disk. |
 | `2` | A missing or invalid config file, or an unusable command line. | Fix the invocation or the config. |
 | `3` | The GraphQL schema could not be loaded (`FLM2002`). | Check `schemaPath`, `schema` or `url`. |
 | `4` | A bug in the CLI. The only code that prints a stack trace. | Report it with the stack. |

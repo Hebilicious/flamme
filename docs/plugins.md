@@ -101,10 +101,13 @@ directory.
 | `size` | How many files the bag holds. |
 
 A key is a path relative to the generated directory. Every member normalizes it, so
-`artifacts/./A.ts` is `artifacts/A.ts` in `paths()`, in `entries()` and in the `written` list. `add`,
-`set` and `delete` reject an absolute path, or one that normalizes out of the directory
-(`../escaped.ts`): the call throws, and the host reports it as the `FLM2005` failure of the hook that
-made it. `get` and `has` treat a key outside the directory as absent instead of throwing.
+`artifacts/./A.ts` is `artifacts/A.ts` in `paths()`, in `entries()` and in the `written` list. A
+backslash is rewritten to `/` before that normalization, so `artifacts\A.ts` is the same key as
+`artifacts/A.ts`, and a POSIX file name whose text contains a backslash (`a\b.ts`) is stored as
+`a/b.ts` rather than as a file of its own. `add`, `set` and `delete` reject an absolute path, or one
+that normalizes out of the directory (`../escaped.ts`): the call throws, and the host reports it as
+the `FLM2005` failure of the hook that made it. `get` and `has` treat a key outside the directory as
+absent instead of throwing.
 
 The check is lexical: it compares path text, so a **symlink** inside the generated directory that
 points elsewhere is not caught. A plugin that writes through one writes outside the directory, and

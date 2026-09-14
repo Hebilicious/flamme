@@ -118,6 +118,11 @@ export interface GenerateOptions {
  * because a cache is only valid while the caller owns change detection: `files`
  * must name every source that changed since the previous run, and no compiler
  * plugin may mutate an `IrDocument` in place (`plugin.validate` receives one).
+ *
+ * A run installs its state only once its tree is on disk, so the cache always
+ * describes what was written: a run that fails before or during the write leaves
+ * the previous state in place, and the next run rebuilds the documents whose
+ * modules it never landed.
  */
 export interface GenerateCache {
   /** The previous extraction, reused per file. */
@@ -130,6 +135,33 @@ export interface GenerateCache {
   schemaHash?: string;
   /** The `@list` registrations of the previous run. */
   lists?: string;
+}
+
+/** The state one run would record in the caller's {@link GenerateCache}. */
+interface CacheState {
+  readonly extraction: ExtractResult;
+  readonly fragmentRaws: ReadonlyMap<string, string>;
+  readonly documents: ReadonlyMap<string, IrDocument>;
+  readonly schemaHash: string;
+  readonly lists: string;
+}
+
+/**
+ * Installs what a run compiled. It is called only once the tree the state
+ * describes is on disk: a run whose write did not land may not claim that its
+ * documents are current, or the artifact an unfinished run left behind would
+ * never be rebuilt (`emitProject`'s missing-module repair only sees a file that
+ * is gone, not one carrying older bytes).
+ */
+function commitCache(cache: GenerateCache | undefined, state: CacheState | undefined): void {
+  if (cache === undefined || state === undefined) {
+    return;
+  }
+  cache.extraction = state.extraction;
+  cache.documents = state.documents;
+  cache.fragmentRaws = state.fragmentRaws;
+  cache.schemaHash = state.schemaHash;
+  cache.lists = state.lists;
 }
 
 interface RunResult {
@@ -146,6 +178,12 @@ interface RunResult {
    * incremental re-serialization set.
    */
   readonly compiledArtifacts: ReadonlySet<string>;
+  /**
+   * What this run would record in the caller's cache, once `emitProject` has put
+   * the tree it describes on disk. `undefined` when there is no cache to update
+   * or the run never reached the IR stage.
+   */
+  readonly cacheState: CacheState | undefined;
   readonly diagnostics: readonly Diagnostic[];
   /** The plugin host of this run; `emitProject` fills the bag through it. */
   readonly host: CompilerHost;
@@ -275,6 +313,7 @@ async function run(
       documents: [],
       compiled: [],
       compiledArtifacts: new Set(),
+      cacheState: undefined,
       diagnostics,
       host,
     };
@@ -321,6 +360,7 @@ async function run(
   diagnostics.push(...validation);
 
   let documents: readonly IrDocument[] = [];
+  let cacheState: CacheState | undefined;
   const compiled: string[] = [];
   const compiledArtifacts = new Set<string>();
   if (!hasErrors(diagnostics)) {
@@ -361,20 +401,35 @@ async function run(
       return host.context.documents;
     });
     await host.validate(documents);
-    if (cache !== undefined) {
-      cache.extraction = extracted;
-      cache.documents = new Map(built.map((document) => [document.name, document]));
-      cache.fragmentRaws = currentFragments;
-      cache.schemaHash = schema.hash;
-      cache.lists = listFingerprint(index);
-    }
+    // Recorded, not installed: `emitProject` commits this only after the tree is on disk.
+    cacheState =
+      cache === undefined
+        ? undefined
+        : {
+            extraction: extracted,
+            documents: new Map(built.map((document) => [document.name, document])),
+            fragmentRaws: currentFragments,
+            schemaHash: schema.hash,
+            lists: listFingerprint(index),
+          };
   }
-  return { config, schema, extracted, documents, compiled, compiledArtifacts, diagnostics, host };
+  return {
+    config,
+    schema,
+    extracted,
+    documents,
+    compiled,
+    compiledArtifacts,
+    cacheState,
+    diagnostics,
+    host,
+  };
 }
 
 /**
  * Compiles a resolved config without writing: extraction, validation and IR,
- * throwing `CompileError` when an error diagnostic exists (§4.9).
+ * throwing `CompileError` when an error diagnostic exists (§4.9). A `cache` passed
+ * here is read but never advanced: it describes the tree a previous write left.
  */
 export async function compileProject(
   config: ResolvedConfig,
@@ -489,6 +544,10 @@ export async function emitProject(
   await removeEmitted(result.config, host.emit.deleted());
   await removeStaleArtifacts(result.config, staleKeepSet(result));
   await host.afterEmit(written);
+  // The tree is on disk, so the state that describes it may be handed to the next run.
+  // Every path above that returns before the write leaves the cache alone, and so does
+  // a thrown write failure: the next run rebuilds what this one did not land.
+  commitCache(options.cache, result.cacheState);
   return written;
 }
 
@@ -623,7 +682,8 @@ export async function generate(
     // what check mode reports (the persisted plugin compares the committed
     // manifest with what a generate would write, which is the `--persisted` CI
     // gate), and the bag it fills is discarded. A project that does not compile
-    // keeps its ordinary diagnostics only.
+    // keeps its ordinary diagnostics only, and nothing was written, so the cache
+    // is left alone either way.
     await result.host.beforeEmit();
     return {
       artifacts: result.documents.map(toArtifact),
@@ -640,7 +700,9 @@ export async function generate(
     written = await emitProject(result, options);
   } catch (error) {
     // A write failure is a diagnostic, not an unhandled rejection with a raw Node
-    // stack, and `emitProject` has already rolled back what it wrote (A23).
+    // stack, and `emitProject` has already rolled back what it wrote (A23). The
+    // cache keeps the previous run's state, so the next run rebuilds and lands the
+    // documents this one did not.
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
       artifacts: result.documents.map(toArtifact),
@@ -658,6 +720,8 @@ export async function generate(
       extraction: result.extracted,
     };
   }
+  // The tree is on disk (an `afterEmit` failure reports after the write and does
+  // not undo it), so `emitProject` has already handed the new state to the cache.
   return {
     artifacts: result.documents.map(toArtifact),
     diagnostics: result.diagnostics,

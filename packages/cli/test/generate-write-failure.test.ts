@@ -58,6 +58,36 @@ describe('a write failure mid-emit', () => {
   });
 });
 
+describe('an afterEmit failure after the write', () => {
+  it('reports that the tree was written instead of claiming nothing was written', async () => {
+    const project = await fixture({
+      'flamme.config.ts': `export default {
+  schemaPath: './server/schema.graphql',
+  include: ['src/**/*.{vue,ts,tsx,graphql,gql}'],
+  plugins: [
+    {
+      name: 'custom:after',
+      afterEmit: () => {
+        throw new Error('the tree is on disk by now');
+      },
+    },
+  ],
+};
+`,
+    });
+
+    expect(await run(['generate'], project.io)).toBe(1);
+    const text = [...project.out, ...project.err].join('\n');
+    expect(text).toContain('FLM2005');
+    expect(text).toContain('afterEmit');
+    expect(text).not.toContain('nothing was written');
+    expect(text).toContain('the generated tree was written');
+    // Premise of that wording: the write happened before the hook failed.
+    expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
+    expect(await project.read('.flamme/manifest.json')).toContain('"Info"');
+  });
+});
+
 describe('generate --force on a read-only generated directory', () => {
   it('reports FLM2003 and exits 1 without a stack', async () => {
     const project = await fixture();
