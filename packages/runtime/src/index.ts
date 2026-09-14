@@ -13,7 +13,15 @@
 
 /* -------------------------------------------------------------------------- values (§2.1) */
 
-export { isLoaded, isLoadingFrame, isPending, LOADING_FRAME, markLoadingFrame, Pending, PendingValue } from './loading.js';
+export {
+  isLoaded,
+  isLoadingFrame,
+  isPending,
+  LOADING_FRAME,
+  markLoadingFrame,
+  Pending,
+  PendingValue,
+} from './loading.js';
 export {
   advanceDeferredState,
   applyIncrementalPatch,
@@ -81,6 +89,7 @@ export type {
   InputObject,
   ListOperation,
   ListSpec,
+  ListWhen,
   LoadingSpec,
   PaginationSpec,
   RecordId,
@@ -115,7 +124,13 @@ export type {
   TransportResponse,
 } from './client.js';
 
-export { cleanupPlugins, createRequestContext, requestStateOf, runPipeline, REQUEST_STATE } from './pipeline.js';
+export {
+  cleanupPlugins,
+  createRequestContext,
+  requestStateOf,
+  runPipeline,
+  REQUEST_STATE,
+} from './pipeline.js';
 export type { ClientPlugin, PipelineStage, RequestContext, RequestState } from './pipeline.js';
 
 export { createQueryLifecycle, DefaultQueryLifecycle, isStoreLifecycle } from './lifecycle.js';
@@ -132,7 +147,13 @@ export type { QueryResult } from './result.js';
 
 export { DisposalStack } from './disposal.js';
 
-export { RequestRegistry, dedupeConfigOf, requestKey, resolveCachePolicy, stableStringify } from './requests.js';
+export {
+  RequestRegistry,
+  dedupeConfigOf,
+  requestKey,
+  resolveCachePolicy,
+  stableStringify,
+} from './requests.js';
 export type { DedupeConfig, InFlightRequest } from './requests.js';
 
 export {
@@ -190,6 +211,7 @@ export {
   offsetHandlers,
   extractPageInfo,
   keyFieldsForType,
+  opaqueListID,
 } from './cache.js';
 export type {
   CacheConfig,

@@ -475,14 +475,17 @@ fn field_lit(spec: &FieldSpec) -> Lit {
         ));
     }
     if let Some(list) = &spec.list {
-        entries.push(entry(
-            "list",
-            obj(vec![
-                entry("name", str_lit(list.name.clone())),
-                entry("connection", bool_lit(list.connection)),
-                entry("type", str_lit(list.type_name.clone())),
-            ]),
-        ));
+        let mut list_entries = vec![
+            entry("name", str_lit(list.name.clone())),
+            entry("connection", bool_lit(list.connection)),
+            entry("type", str_lit(list.type_name.clone())),
+        ];
+        // §5: `@includeListID` puts the opaque `__id` on the read value, so the list
+        // spec is what tells the reader to stamp it.
+        if list.include_list_id == Some(true) {
+            list_entries.push(entry("includeListID", bool_lit(true)));
+        }
+        entries.push(entry("list", obj(list_entries)));
     }
     if let Some(filters) = &spec.filters {
         let mut keys: Vec<&str> = filters.keys();
@@ -577,6 +580,54 @@ fn field_lit(spec: &FieldSpec) -> Lit {
                         }
                         if let Some(target) = &operation.target {
                             entries.push(entry("target", str_lit(target.clone())));
+                        }
+                        // §4: the filters the operation applies under, both polarities.
+                        if let Some(when) = &operation.when {
+                            let mut when_entries: Vec<LitEntry> = Vec::new();
+                            if !when.must.is_empty() {
+                                let mut keys: Vec<&str> = when.must.keys();
+                                keys.sort_by(|a, b| compare_names(a, b));
+                                when_entries.push(entry(
+                                    "must",
+                                    obj(keys
+                                        .into_iter()
+                                        .map(|name| {
+                                            entry_of(
+                                                name,
+                                                graphql_value_lit(
+                                                    when.must.get(name).expect("key from keys()"),
+                                                ),
+                                            )
+                                        })
+                                        .collect()),
+                                ));
+                            }
+                            if !when.must_not.is_empty() {
+                                let mut keys: Vec<&str> = when.must_not.keys();
+                                keys.sort_by(|a, b| compare_names(a, b));
+                                when_entries.push(entry(
+                                    "mustNot",
+                                    obj(keys
+                                        .into_iter()
+                                        .map(|name| {
+                                            entry_of(
+                                                name,
+                                                graphql_value_lit(
+                                                    when
+                                                        .must_not
+                                                        .get(name)
+                                                        .expect("key from keys()"),
+                                                ),
+                                            )
+                                        })
+                                        .collect()),
+                                ));
+                            }
+                            entries.push(entry("when", obj(when_entries)));
+                        }
+                        // §5: the opaque list id `@listID(value:)` names.
+                        if let Some(list_id) = &operation.list_id {
+                            entries.push(entry("listID", graphql_value_lit(list_id)));
                         }
                         obj(entries)
                     })
@@ -710,6 +761,12 @@ fn artifact_lit(document: &IrDocument) -> Lit {
                 entry("direction", str_lit(refetch.direction.clone())),
             ]),
         ));
+    }
+    // §3: a paginated fragment's page requests are sent as its companion query; the
+    // generated module carries it so `usePaginatedFragment` has the document to send.
+    if let Some(companion) = &document.pagination_companion {
+        entries.push(sep_entry("paginationArtifact", raw("paginationArtifact")));
+        let _ = companion;
     }
     entries.push(sep_entry("pluginData", obj(Vec::new())));
     if let Some(deferred) = &document.deferred {
@@ -908,6 +965,11 @@ pub fn emit_artifact(document: &IrDocument, schema: &SchemaIndex, config: &RustC
         GENERATED_BANNER.to_string(),
         format!("// source: {}", document.source),
     ];
+    if let Some(companion) = &document.pagination_companion {
+        lines.push(format!(
+            "import paginationArtifact from './{companion}.js'"
+        ));
+    }
     lines.extend(imports);
     lines.push(String::new());
     lines.push("const artifact = {".into());

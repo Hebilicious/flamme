@@ -1,6 +1,0 @@
-query WhenConflict($flag: Boolean!) {
-  viewer {
-    id
-    ...UserName @when(argument: "flag") @when_not(argument: "flag")
-  }
-}

@@ -1,6 +1,0 @@
-query WhenMissing {
-  viewer {
-    id
-    ...UserName @when(argument: "nope")
-  }
-}

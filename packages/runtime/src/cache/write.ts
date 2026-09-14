@@ -9,7 +9,7 @@
  */
 import type { FieldSpec, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
-import { isIncluded, whenSatisfied } from '../directives.js';
+import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
 import { asRecord, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
 import type { ResolvedField } from './storage.js';
@@ -220,13 +220,17 @@ function writeArrayField(
  * confirmed mutation operation. Overwriting would drop an id the server confirmed (the
  * `optimistic` + response flow of §7.4, `review-slice34-adversarial.md` M2/M3), so the payload's
  * ids keep their order and any confirmed id the payload does not mention follows them.
+ *
+ * The declaring field's arguments are resolved against this write's variables and remembered with
+ * the registration: a mutation operation's `@when`/`@when_not` compares the mutation's own
+ * variables against exactly these values (§6.7).
  */
 function seedMembership(state: WriteState, spec: FieldSpec, ids: readonly RecordId[]): void {
   const list = spec.list;
   if (list === undefined) {
     return;
   }
-  state.context.lists.register(list.name, list);
+  state.context.lists.register(list.name, list, resolveFilters(spec, state.variables));
   const base = state.context.storage.baseLayer();
   const stored = state.layer === base ? state.context.lists.ids(list.name, base) : [];
   const next = [...ids];
@@ -236,6 +240,24 @@ function seedMembership(state: WriteState, spec: FieldSpec, ids: readonly Record
     }
   }
   state.context.lists.seed(list.name, next, state.layer);
+}
+
+/**
+ * The declaring field's `filters` with every artifact value resolved against the write's variables,
+ * or `undefined` when the field declares none (which leaves the manager's stored filters alone).
+ */
+function resolveFilters(
+  spec: FieldSpec,
+  variables: Variables,
+): Readonly<Record<string, unknown>> | undefined {
+  if (spec.filters === undefined) {
+    return undefined;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(spec.filters)) {
+    out[name] = evaluateValue(value, variables);
+  }
+  return out;
 }
 
 /** The membership ids of a connection list: one per `edges[].node` (§7.4). */
@@ -405,7 +427,9 @@ function sameValue(left: unknown, right: unknown): boolean {
     return true;
   }
   if (Array.isArray(left) && Array.isArray(right)) {
-    return left.length === right.length && left.every((entry, index) => Object.is(entry, right[index]));
+    return (
+      left.length === right.length && left.every((entry, index) => Object.is(entry, right[index]))
+    );
   }
   return false;
 }

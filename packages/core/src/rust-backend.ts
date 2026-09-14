@@ -458,15 +458,27 @@ function pairMap<T>(
   return new Map(Object.entries(value as Readonly<Record<string, T>>));
 }
 
-/** Rebuilds the IR documents the plugin host exposes, when the request asked. */
+/**
+ * Rebuilds the IR documents the plugin host exposes, when the request asked.
+ *
+ * The native response carries every artifact, including the pagination companions a
+ * paginated fragment generates; those are not extracted documents, so the plugin
+ * surface keeps only the documents the project actually wrote.
+ */
 function rehydrateDocuments(
   response: NativeResponse,
   extraction: ExtractResult,
 ): readonly IrDocument[] {
   const byName = new Map(extraction.documents.map((document) => [document.name, document]));
-  return (response.irDocuments ?? []).map((document): IrDocument =>
-    rehydrateDocument(document, byName.get(document.name)),
-  );
+  const documents: IrDocument[] = [];
+  for (const document of response.irDocuments ?? []) {
+    const raw = byName.get(document.name);
+    if (raw === undefined) {
+      continue;
+    }
+    documents.push(rehydrateDocument(document, raw));
+  }
+  return documents;
 }
 
 /** One IR document from the response, with its `RawDocument` reattached. */
@@ -508,6 +520,9 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       paginated: document.paginated,
       lists: document.lists,
       ...(document.deferred === undefined ? {} : { deferred: document.deferred }),
+      ...(document.paginationCompanion === undefined
+        ? {}
+        : { paginationCompanion: document.paginationCompanion }),
       ...(document.optimisticKeys === undefined ? {} : { optimisticKeys: document.optimisticKeys }),
       injectedKeys: pairMap(document.injectedKeys),
       fragmentTypes: pairMap(document.fragmentTypes),

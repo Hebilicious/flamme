@@ -121,7 +121,7 @@ export type CacheMessage =
 
 export { CacheSubscriptions } from './cache/subscriptions.js';
 
-export { ListManager } from './cache/lists.js';
+export { ListManager, opaqueListID } from './cache/lists.js';
 
 export interface ListHandle {
   readonly name: string;

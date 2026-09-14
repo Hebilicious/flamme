@@ -91,6 +91,12 @@ export interface IrDocument {
   readonly lists: readonly string[];
   /** Every `@defer`/`@stream` target the document declares, in source order (§7.13). */
   readonly deferred?: readonly DeferredSpec[];
+  /**
+   * The companion query a paginated fragment's pages are sent as
+   * (`<FragmentName>_Pagination_Query`), when one was generated. The Rust backend
+   * generates companions; the oracle does not (§3).
+   */
+  readonly paginationCompanion?: string;
   /** `true` when a field of the document is marked `@optimisticKey` (§7.14). */
   readonly optimisticKeys?: boolean;
   /** `<selection path>.<key field>` → the type whose key field was injected there. */
@@ -233,7 +239,9 @@ export function buildIr(
     ...(state.deferred.length === 0 ? {} : { deferred: state.deferred }),
     ...(state.optimisticKeys ? { optimisticKeys: true } : {}),
     injectedKeys: state.injectedKeys,
-    fragmentTypes: new Map([...index.fragments].map(([name, value]) => [name, value.typeCondition])),
+    fragmentTypes: new Map(
+      [...index.fragments].map(([name, value]) => [name, value.typeCondition]),
+    ),
     fragmentSelections,
     ast: document.ast,
     document,
@@ -275,7 +283,10 @@ function hasLoading(selectionSet: SelectionSetNode): boolean {
   return false;
 }
 
-function policyOf(definition: DocumentNode['definitions'][number], config: ResolvedConfig): CachePolicy {
+function policyOf(
+  definition: DocumentNode['definitions'][number],
+  config: ResolvedConfig,
+): CachePolicy {
   const directive = 'directives' in definition ? findDirective(definition, 'cache') : undefined;
   const value = directive?.arguments?.find((entry) => entry.name.value === 'policy')?.value;
   const text = value?.kind === Kind.ENUM ? value.value : undefined;
@@ -287,18 +298,25 @@ function policyOf(definition: DocumentNode['definitions'][number], config: Resol
     : config.defaultCachePolicy;
 }
 
-function partialOf(definition: DocumentNode['definitions'][number], config: ResolvedConfig): boolean {
+function partialOf(
+  definition: DocumentNode['definitions'][number],
+  config: ResolvedConfig,
+): boolean {
   const directive = 'directives' in definition ? findDirective(definition, 'cache') : undefined;
   const value = directive?.arguments?.find((entry) => entry.name.value === 'partial')?.value;
   return value?.kind === Kind.BOOLEAN ? value.value : config.defaultPartial;
 }
 
-function buildPluginData(definition: DocumentNode['definitions'][number]): Readonly<Record<string, unknown>> {
+function buildPluginData(
+  definition: DocumentNode['definitions'][number],
+): Readonly<Record<string, unknown>> {
   const directive = 'directives' in definition ? findDirective(definition, 'dedupe') : undefined;
   if (directive === undefined) {
     return {};
   }
-  const cancelFirst = directive.arguments?.find((entry) => entry.name.value === 'cancelFirst')?.value;
+  const cancelFirst = directive.arguments?.find(
+    (entry) => entry.name.value === 'cancelFirst',
+  )?.value;
   const match = directive.arguments?.find((entry) => entry.name.value === 'match')?.value;
   return {
     dedupe: {
@@ -669,7 +687,10 @@ function abstractFieldsOf(
   const result: Record<string, SubscriptionSelection> = {};
   const base: SubscriptionSelection = { fields: { ...common } };
   for (const condition of conditions) {
-    result[condition] = mergeSelection(base, withoutTypename(branches[condition] ?? { fields: {} }));
+    result[condition] = mergeSelection(
+      base,
+      withoutTypename(branches[condition] ?? { fields: {} }),
+    );
   }
   result['%other'] = base;
   return result;
@@ -706,7 +727,8 @@ function mergeFieldSpec(existing: FieldSpec | undefined, spec: FieldSpec): Field
   }
   const base = existing.visible === true || spec.visible !== true ? existing : spec;
   const directives = mergeFieldDirectives(existing, spec);
-  let merged: FieldSpec = directives === undefined ? withoutDirectives(base) : { ...base, directives };
+  let merged: FieldSpec =
+    directives === undefined ? withoutDirectives(base) : { ...base, directives };
   // `@required` is a claim about the response key, so it survives a merge with a nullable
   // occurrence of the same key: the user asserted the field is always there.
   if (existing.required === true || spec.required === true) {
@@ -768,7 +790,10 @@ function mergeFieldDirectives(
       ? []
       : [
           ...new Map(
-            [...leftWhen, ...rightWhen].map((directive) => [whenDirectiveKey(directive), directive]),
+            [...leftWhen, ...rightWhen].map((directive) => [
+              whenDirectiveKey(directive),
+              directive,
+            ]),
           ).values(),
         ];
   if (passthrough.length === 0 && when.length === 0) {
@@ -916,7 +941,11 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   }
   // Houdini injects `pageInfo` for a connection only (`addFields.go:191-206`); an
   // offset-paginated list has no page info at all.
-  if (child !== undefined && pagination?.paginated === true && child.fields?.['pageInfo'] === undefined) {
+  if (
+    child !== undefined &&
+    pagination?.paginated === true &&
+    child.fields?.['pageInfo'] === undefined
+  ) {
     const ordered: Record<string, FieldSpec> = { __typename: TYPENAME };
     for (const name of ['endCursor', 'hasNextPage', 'hasPreviousPage', 'startCursor']) {
       ordered[name] = pageInfoField(state, name, undefined, cascade);
@@ -941,9 +970,13 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   // present, which validation rejects anyway.
   const listDirectiveForList = listDirective ?? paginateDirective;
   const list =
-    listDirectiveForList === undefined ? undefined : buildList(state, listDirectiveForList, fieldType);
+    listDirectiveForList === undefined
+      ? undefined
+      : buildList(state, listDirectiveForList, fieldType);
   const loading = loadingSpec(loadingDirective, cascade, child !== undefined, fieldType);
-  const directives = recordedDirectives(node);
+  const resolvedMode =
+    paginateDirective === undefined ? undefined : (pagination?.mode ?? paginateMode(node, state));
+  const directives = recordedDirectives(node, resolvedMode);
   const updates = updatesFor(state, path, child, node.name.value, pagination);
   const args = node.arguments ?? [];
   const operations = state.operations.get(key(path));
@@ -1000,7 +1033,11 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     ...(list === undefined ? {} : { list }),
     ...(list === undefined || args.length === 0
       ? {}
-      : { filters: Object.fromEntries(args.map((argument) => [argument.name.value, toGraphQLValue(argument.value)])) }),
+      : {
+          filters: Object.fromEntries(
+            args.map((argument) => [argument.name.value, toGraphQLValue(argument.value)]),
+          ),
+        }),
     ...(pagination === undefined ? {} : { pagination }),
     ...(updates === undefined ? {} : { updates }),
     ...(directives.length === 0 ? {} : { directives }),
@@ -1271,11 +1308,7 @@ function registerPagination(
   const supportsForward = argumentNamedType('first') === 'Int' && hasArgument('after');
   const supportsBackward = argumentNamedType('last') === 'Int' && hasArgument('before');
   const direction =
-    supportsForward && supportsBackward
-      ? 'both'
-      : supportsBackward
-        ? 'backward'
-        : 'forward';
+    supportsForward && supportsBackward ? 'both' : supportsBackward ? 'backward' : 'forward';
   state.paginated.push({ path, mode, method: 'cursor', direction, parentType, pageSize });
   const edges = schema.fieldType(typeName, 'edges');
   let element: GraphQLType | undefined = edges;
@@ -1283,9 +1316,7 @@ function registerPagination(
     element = element.ofType;
   }
   const cursor =
-    element === undefined
-      ? undefined
-      : schema.fieldType(getNamedType(element).name, 'cursor');
+    element === undefined ? undefined : schema.fieldType(getNamedType(element).name, 'cursor');
   return {
     path,
     method: 'cursor',
@@ -1328,7 +1359,11 @@ function intDefaultOf(state: State, name: string): string | undefined {
  */
 function pageSizeOf(state: State, node: FieldNode): number {
   for (const argument of node.arguments ?? []) {
-    if (argument.name.value !== 'first' && argument.name.value !== 'last' && argument.name.value !== 'limit') {
+    if (
+      argument.name.value !== 'first' &&
+      argument.name.value !== 'last' &&
+      argument.name.value !== 'limit'
+    ) {
       continue;
     }
     const value =
@@ -1370,25 +1405,32 @@ function buildList(
   const registered = state.index.lists.get(name.value);
   return {
     name: name.value,
-    connection:
-      registered?.connection ??
-      false,
+    connection: registered?.connection ?? false,
     type: registered?.type ?? getNamedType(fieldType).name,
   };
 }
 
-function recordedDirectives(node: FieldNode): readonly DirectiveSpec[] {
+/**
+ * The directives of a field the artifact keeps.
+ *
+ * `resolvedMode` is the mode a `@paginate` actually paginates with, which is the configured
+ * default when the document spelled none; recording the raw spelling made a bare `@paginate`
+ * claim `SinglePage` beside an `Infinite` pagination spec.
+ */
+function recordedDirectives(
+  node: FieldNode,
+  resolvedMode: string | undefined,
+): readonly DirectiveSpec[] {
   const result: DirectiveSpec[] = [];
   for (const directive of node.directives ?? []) {
     const name = directive.name.value;
     if (name === 'paginate') {
-      const mode = directive.arguments?.find((entry) => entry.name.value === 'mode')?.value;
       result.push({
         name,
         arguments: {
           mode: {
             kind: 'EnumValue',
-            value: mode?.kind === Kind.ENUM ? mode.value : 'SinglePage',
+            value: resolvedMode ?? 'SinglePage',
           },
         },
       });
@@ -1445,8 +1487,7 @@ function fragmentDeferSpec(
   path: readonly string[],
   fragment: string | undefined,
 ): DeferredSpec {
-  const fallback =
-    fragment ?? `defer_${path.length === 0 ? 'root' : path.join('_')}`;
+  const fallback = fragment ?? `defer_${path.length === 0 ? 'root' : path.join('_')}`;
   const ifArgument = deferIfArgument(directive);
   return {
     label: deferLabel(state, directive, fallback),
@@ -1685,7 +1726,8 @@ function printVariables(definition: OperationDefinitionNode, state: PrintState):
     if (variable === undefined || declared.has(name)) {
       continue;
     }
-    const value = variable.defaultValue === undefined ? '' : ` = ${printAst(variable.defaultValue)}`;
+    const value =
+      variable.defaultValue === undefined ? '' : ` = ${printAst(variable.defaultValue)}`;
     parts.push(`$${name}: ${variable.type}${value}`);
   }
   return parts.length === 0 ? '' : `(${parts.join(', ')})`;

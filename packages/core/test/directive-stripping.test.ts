@@ -160,13 +160,15 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
     {
       directive: '@dedupe',
       documents: {
-        'src/Q.gql': 'mutation Q @dedupe(cancelFirst: true, match: all) { toggleFavorite(id: 1) { species { id } } }',
+        'src/Q.gql':
+          'mutation Q @dedupe(cancelFirst: true, match: all) { toggleFavorite(id: 1) { species { id } } }',
       },
       markers: ['@dedupe'],
-      ir: (artifact) => expect(artifact.pluginData['dedupe']).toEqual({
-        cancelFirst: true,
-        match: 'all',
-      }),
+      ir: (artifact) =>
+        expect(artifact.pluginData['dedupe']).toEqual({
+          cancelFirst: true,
+          match: 'all',
+        }),
     },
     {
       directive: '@prepend',
@@ -197,8 +199,10 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       documents: { 'src/Q.gql': 'query Q { pokemon(first: 1) { edges { cursor @required } } }' },
       markers: ['@required'],
       ir: (artifact) => {
-        const cursor = artifact.selection.fields?.['pokemon']?.selection?.fields?.['edges']
-          ?.selection?.fields?.['cursor'];
+        const cursor =
+          artifact.selection.fields?.['pokemon']?.selection?.fields?.['edges']?.selection?.fields?.[
+            'cursor'
+          ];
         expect(cursor?.required).toBe(true);
         expect(cursor?.nullable).toBeUndefined();
       },
@@ -211,38 +215,11 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       },
       markers: ['@required'],
       ir: (artifact) => {
-        const cursor = artifact.selection.fields?.['pokemon']?.selection?.fields?.['edges']
-          ?.selection?.fields?.['cursor'];
+        const cursor =
+          artifact.selection.fields?.['pokemon']?.selection?.fields?.['edges']?.selection?.fields?.[
+            'cursor'
+          ];
         expect(cursor?.required).toBe(true);
-      },
-    },
-    {
-      directive: '@when on a spread',
-      documents: {
-        'src/Q.gql':
-          'query Q($isLoggedIn: Boolean!) { species(id: 1) { id ...SpriteInfo @when(argument: "isLoggedIn") } }',
-        'src/F.gql': SPRITE_INFO,
-      },
-      markers: ['@when'],
-      ir: (artifact) => {
-        expect(JSON.stringify(artifact.selection)).toContain(
-          '"when":[{"variable":"isLoggedIn","polarity":true}]',
-        );
-        expect(JSON.stringify(artifact.selection)).toContain('"name":"when"');
-      },
-    },
-    {
-      directive: '@when_not on a spread',
-      documents: {
-        'src/Q.gql':
-          'query Q($isLoggedIn: Boolean!) { species(id: 1) { id ...SpriteInfo @when_not(argument: "isLoggedIn") } }',
-        'src/F.gql': SPRITE_INFO,
-      },
-      markers: ['@when_not'],
-      ir: (artifact) => {
-        expect(JSON.stringify(artifact.selection)).toContain(
-          '"when":[{"variable":"isLoggedIn","polarity":false}]',
-        );
       },
     },
     {

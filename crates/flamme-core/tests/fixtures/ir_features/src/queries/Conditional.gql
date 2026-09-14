@@ -1,8 +1,8 @@
 query Conditional($withAuthor: Boolean!, $withComments: Boolean!) {
 	feed {
 		id
-		...PostCard @when(argument: "withAuthor")
-		...PostCard @when_not(argument: "withComments")
+		...PostCard @include(if: $withAuthor)
+		...PostCard @skip(if: $withComments)
 		...PostCard
 	}
 }

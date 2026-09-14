@@ -492,3 +492,64 @@ fn upsert_is_recognised_as_a_list_operation_spread() {
         None
     );
 }
+
+// ---------------------------------------------------------------------------
+// The resolved `@paginate` mode in the artifact's recorded directives
+// ---------------------------------------------------------------------------
+
+/// A bare `@paginate` records the **resolved** mode, not the directive's spelling.
+///
+/// `FieldSpec.pagination.mode` follows the config default (`Infinite`), so the
+/// `directives` entry a reader compares it against has to name the same mode; the old
+/// hardcoded `SinglePage` made the two disagree on the same artifact
+/// (`packages/core/src/ir.ts:1380-1405`).
+#[test]
+fn a_bare_paginate_records_the_resolved_mode() {
+    let document = ir_of("query Q { moves(first: 1) @paginate(name: \"M\") { edges { node { id } } } }");
+    let moves = document.selection.fields.get("moves").expect("selected");
+    let resolved = moves
+        .pagination
+        .as_ref()
+        .expect("a paginated field carries the spec");
+    assert_eq!(resolved.mode, "Infinite", "the config default resolves the mode");
+    let mode = moves
+        .directives
+        .as_ref()
+        .expect("the artifact keeps the paginate directive")
+        .iter()
+        .find(|directive| directive.name == "paginate")
+        .and_then(|directive| directive.arguments.get("mode"))
+        .expect("the recorded directive carries a mode");
+    assert_eq!(
+        mode,
+        &flamme_core::contract::GraphQLValue::EnumValue {
+            value: "Infinite".to_string()
+        },
+        "the recorded mode is the resolved one, not the directive's default spelling"
+    );
+}
+
+/// An explicit mode still wins over the config default.
+#[test]
+fn an_explicit_paginate_mode_is_recorded_verbatim() {
+    let document = ir_of(
+        "query Q { moves(first: 1) @paginate(mode: SinglePage, name: \"M\") { edges { node { id } } } }",
+    );
+    let moves = document.selection.fields.get("moves").expect("selected");
+    assert_eq!(
+        moves.pagination.as_ref().map(|spec| spec.mode.as_str()),
+        Some("SinglePage")
+    );
+    let recorded = moves
+        .directives
+        .as_ref()
+        .and_then(|directives| directives.iter().find(|entry| entry.name == "paginate"))
+        .and_then(|directive| directive.arguments.get("mode"))
+        .expect("a recorded mode");
+    assert_eq!(
+        recorded,
+        &flamme_core::contract::GraphQLValue::EnumValue {
+            value: "SinglePage".to_string()
+        }
+    );
+}
