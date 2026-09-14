@@ -1,0 +1,52 @@
+/**
+ * `tutorial-pokedex.html`: the tour is the app's own code, so the local-first property is stated
+ * before the first step and the explicit path never appears as the code a reader copies.
+ */
+
+export function run({ read, articleText, codeBlocks, decode, has, ok, section }) {
+  section('tutorial-pokedex.html (served)');
+  // The tutorial is the page a reader builds from, so the local-first property has to be stated before
+  // the first step rather than discovered at the end: durable data, offline answers, a queue that
+  // replays. The offline walkthrough is a section of the tour, not a subsection of "Running it".
+  const tutorialText = articleText('tutorial-pokedex.html');
+  const tutorialCode = codeBlocks('tutorial-pokedex.html').map(decode).join('\n');
+  has(
+    'tutorial: the app is introduced as local-first',
+    tutorialText,
+    'The app is local-first, and that is part of the story rather than a step at the end',
+  );
+  has('tutorial: the durable read is stated up front', tutorialText, 'a reload paints from it');
+  has('tutorial: answering offline is stated up front', tutorialText, 'the app answers with the network off');
+  has(
+    'tutorial: the queue and its replay are stated up front',
+    tutorialText,
+    'is queued and replayed when the connection returns',
+  );
+  has(
+    'tutorial: the offline walkthrough is a section of its own',
+    read('tutorial-pokedex.html'),
+    'id="proving-it-offline"',
+  );
+  has('tutorial: the client turns on the container\'s local mode', tutorialCode, 'local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY }');
+  has('tutorial: the entry point awaits flamme.ready', tutorialCode, 'await flamme.ready;');
+  ok(
+    'tutorial: the retired local.hydrate() spelling is gone',
+    !tutorialCode.includes('local.hydrate()'),
+    'the code blocks still name local.hydrate()',
+  );
+  has(
+    'tutorial: the offline section names the app test that runs the same steps',
+    tutorialText,
+    'apps/pokedex/test/local-first.test.ts runs the same five steps',
+  );
+  // The tutorial is the app's own code, so it may not use the explicit path: that is what the local
+  // mode replaced, and a reader who copies the tour has no store to install by hand.
+  has('tutorial: the page uses the ordinary useMutation', tutorialCode, 'useMutation(toggleFavoriteDocument)');
+  ok(
+    'tutorial: no code block uses the explicit local composables',
+    !/useLocalFirst\(|useLocalMutation\(|localFirstPlugin\(/.test(tutorialCode),
+    'the tour still shows the explicit path as the app code',
+  );
+  has('tutorial: the named document is part of the tour', tutorialCode, "+page.types.gql");
+  has('tutorial: the page reads its second document by handle', tutorialCode, "usePageQuery({ document: 'types' })");
+}

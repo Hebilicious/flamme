@@ -82,7 +82,11 @@ export default defineConfig({
   // The built site lives where the hand-written generator put it, so `serve.mjs`, the checks and
   // anything that reads the built HTML keep one path. VitePress resolves `outDir` against the
   // project root rather than against this file, so it is given as an absolute path.
-  outDir: resolve(docsDir, 'site/dist'),
+  //
+  // `FLAMME_DOCS_OUT` moves the build somewhere else, which is what lets several agents build the
+  // site at once without writing over each other. The checks read the matching directory through
+  // `FLAMME_DOCS_DIST`; both are documented in `docs/site/README.md`.
+  outDir: process.env.FLAMME_DOCS_OUT || resolve(docsDir, 'site/dist'),
   // `lastUpdated` is off: it needs a git call per page and the repository's history is not the
   // document's history. A date next to a page would be a claim the build cannot make honestly.
   lastUpdated: false,
