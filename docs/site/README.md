@@ -8,6 +8,7 @@ and this directory holds the page list, the figures, the API-reference generator
 
 ```bash
 pnpm docs:site     # node docs/site/api-rows.mjs --check && vitepress build docs && node docs/site/checks.mjs
+pnpm docs:checks   # node docs/site/checks.mjs            (the checks alone, against docs/site/dist)
 pnpm docs:dev      # vitepress dev docs        (http://localhost:5173/)
 pnpm docs:serve    # vitepress preview docs --port 4178
 pnpm docs:api      # node docs/site/api-rows.mjs --write
@@ -31,7 +32,8 @@ VitePress cannot render a page, or when a check below fails. The built site is w
 | `docs/.vitepress/theme/` | The palette remap onto `--vp-*`, the switch's client behaviour and the copy buttons. |
 | `docs/site/figures.mjs` | The hand-written figures, rendered to inline SVG at build time. |
 | `docs/site/api-rows.mjs` | The `docs/api-reference.md` generator and its `--check`. |
-| `docs/site/checks.mjs` | The post-build assertions. |
+| `docs/site/checks.mjs` | The check runner: imports the modules in a fixed order, prints their sections and the total line, and takes `--only`. |
+| `docs/site/checks/` | One module per page or concern (`directives.mjs`, `routing.mjs`, `parity.mjs`, `site.mjs`, ...), each exporting `run(harness)`, plus `harness.mjs` with the readers and the failure counting they share. |
 
 `build.mjs`, `verify.mjs`, `serve.mjs`, `port-content.mjs`, `port-style.mjs` and `assets/` are the
 retired hand-written generator and its one-off port scripts. Nothing loads them; `docs:site`,
@@ -107,7 +109,8 @@ page is the repository link in the nav.
 
 ## Checks
 
-`node docs/site/checks.mjs` runs after the build and asserts, against `docs/site/dist`:
+`node docs/site/checks.mjs` (or `pnpm docs:checks`) runs after the build and asserts, against
+`docs/site/dist`:
 
 - the documented facts of `directives.html`, `limitations.html`, `routing.html`, `fragments.html`,
   `getting-started.html` and `agents-and-ci.html`: the reserved-directive list, the coercion table,
@@ -125,3 +128,24 @@ page is the repository link in the nav.
 - that no page or stylesheet references a remote resource, that every local link and asset resolves
   under `dist/`, that the local search index exists, and that no page names this repository's task
   runner outside the paragraph in `agents-and-ci.md` that says plainly it is internal.
+
+The assertions live in `docs/site/checks/`, one module per page or concern. `checks.mjs` imports them
+in a fixed order and prints their sections in that order; `--only` runs a subset.
+
+### Running one page's checks against an isolated build
+
+The build writes into `docs/site/dist` and the checks read it, so two agents running either at the
+same time would overwrite each other. Both paths take an environment variable: `FLAMME_DOCS_OUT`
+moves where `vitepress build docs` writes (`outDir` in `docs/.vitepress/config.ts`), and
+`FLAMME_DOCS_DIST` moves where the checks read.
+
+```bash
+FLAMME_DOCS_OUT=/tmp/flamme-docs-x pnpm exec vitepress build docs && FLAMME_DOCS_DIST=/tmp/flamme-docs-x node docs/site/checks.mjs --only routing
+```
+
+`--only` takes one name, a comma-separated list (`--only routing,parity`), or repeated flags
+(`--only routing --only site`). The names are the module files in `docs/site/checks/`: `directives`,
+`limitations`, `routing`, `fragments`, `getting-started`, `agents-and-ci`, `figures`,
+`syntax-switch`, `parity`, `site`, `composition`, `effect`, `local-first`, `restore`, `performance`
+and `tutorial`. An unknown name is reported and exits 1. Unset, both variables leave the build and
+the checks exactly where they were, so `pnpm docs:site` and `pnpm docs:checks` are unchanged.
