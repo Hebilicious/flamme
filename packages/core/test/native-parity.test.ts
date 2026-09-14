@@ -13,17 +13,23 @@
  * skips with a message naming the build command when it is not built.
  */
 
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
+import {
+  loadConfig,
+  resolveConfig,
+  type FlammeConfig,
+  type ResolvedConfig,
+} from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { generate, type GenerateOptions } from '../src/generate.js';
+import { generate, type GenerateCache, type GenerateOptions } from '../src/generate.js';
 import { nativeModuleBuilt, nativeModulePath } from '../src/native.js';
+import { createPocProject } from './fixtures.js';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 const FIXTURES = join(REPO, 'crates/flamme-core/tests/fixtures');
@@ -91,6 +97,10 @@ interface RunResult {
   readonly backend: 'rust' | 'ts';
   readonly files: ReadonlyMap<string, string>;
   readonly diagnostics: readonly Diagnostic[];
+  /** The documents the run built, rather than re-used from the cache. */
+  readonly compiled: readonly string[];
+  /** The files the run wrote. */
+  readonly written: readonly string[];
 }
 
 const temporary: string[] = [];
@@ -117,7 +127,13 @@ async function compileWith(
   }
   const result = await generate({ ...config, compiler: backend, runtimeDir }, options);
   const files = options.check === true ? new Map<string, string>() : await readTree(runtimeDir);
-  return { backend: result.backend, files, diagnostics: result.diagnostics };
+  return {
+    backend: result.backend,
+    files,
+    diagnostics: result.diagnostics,
+    compiled: result.compiled,
+    written: result.written,
+  };
 }
 
 /**
@@ -134,8 +150,11 @@ async function readTree(root: string): Promise<Map<string, string>> {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the walk recurses one entry at a time
         await visit(absolute);
       } else if (entry.isFile()) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the walk reads one file at a time
-        files.set(absolute.slice(root.length + 1).replaceAll('\\', '/'), await readFile(absolute, 'utf8'));
+        files.set(
+          absolute.slice(root.length + 1).replaceAll('\\', '/'),
+          // oxlint-disable-next-line eslint/no-await-in-loop -- the walk reads one file at a time
+          await readFile(absolute, 'utf8'),
+        );
       }
     }
   };
@@ -205,50 +224,134 @@ async function assertSameTree(
   // makes one failing project readable.
   expect(typescript.backend, `${label}: the TypeScript backend ran`).toBe('ts');
   expect(rust.backend, `${label}: the Rust backend ran`).toBe('rust');
-  expect(treeEntries(rust.files), `${label}: generated tree`).toEqual(treeEntries(typescript.files));
+  expect(treeEntries(rust.files), `${label}: generated tree`).toEqual(
+    treeEntries(typescript.files),
+  );
   expect(rust.diagnostics.map(diagnosticKey), `${label}: diagnostics`).toEqual(
     typescript.diagnostics.map(diagnosticKey),
   );
 }
 
 describe('native compiler parity', () => {
-  it.skipIf(!nativeBuilt)('compiles apps/pokedex to the same tree and diagnostics as the TypeScript compiler', async () => {
-    const config = await loadConfig(POKEDEX);
-    await assertSameTree('pokedex', config);
-    const typescript = await compileWith(config, 'ts');
-    // A tree comparison that both backends fail identically is not evidence: the
-    // app must actually have produced artifacts, routes included.
-    expect(typescript.files.size).toBeGreaterThan(10);
-    expect([...typescript.files.keys()]).toContain('manifest.json');
-    expect([...typescript.files.keys()]).toContain('routes.ts');
-  });
+  it.skipIf(!nativeBuilt)(
+    'compiles apps/pokedex to the same tree and diagnostics as the TypeScript compiler',
+    async () => {
+      const config = await loadConfig(POKEDEX);
+      await assertSameTree('pokedex', config);
+      const typescript = await compileWith(config, 'ts');
+      // A tree comparison that both backends fail identically is not evidence: the
+      // app must actually have produced artifacts, routes included.
+      expect(typescript.files.size).toBeGreaterThan(10);
+      expect([...typescript.files.keys()]).toContain('manifest.json');
+      expect([...typescript.files.keys()]).toContain('routes.ts');
+    },
+  );
 
-  it.skipIf(!nativeBuilt)('reports the same persisted-query diagnostics in check mode', async () => {
-    const config = await loadConfig(POKEDEX);
-    // No committed `persisted.json` in a fresh generated directory, so both
-    // backends report the missing manifest (FLM1025) and write nothing.
-    await assertSameTree('pokedex persisted check', config, { check: true, persisted: true });
-    expect(true, 'assertSameTree reports the differences itself').toBe(true);
-  });
+  it.skipIf(!nativeBuilt)(
+    'reports the same persisted-query diagnostics in check mode',
+    async () => {
+      const config = await loadConfig(POKEDEX);
+      // No committed `persisted.json` in a fresh generated directory, so both
+      // backends report the missing manifest (FLM1025) and write nothing.
+      await assertSameTree('pokedex persisted check', config, { check: true, persisted: true });
+      expect(true, 'assertSameTree reports the differences itself').toBe(true);
+    },
+  );
 
-  it.skipIf(!nativeBuilt)('compiles every Rust fixture project to the same tree and diagnostics', async () => {
-    const projects = await fixtureProjects();
-    expect(projects.length, 'fixture projects discovered').toBeGreaterThan(0);
-    const skipped: string[] = [];
-    let checked = 0;
-    for (const project of projects) {
-      const gap = KNOWN_GAPS.get(project.name);
-      if (gap !== undefined) {
-        skipped.push(`${project.name}: ${gap}`);
-        continue;
+  it.skipIf(!nativeBuilt)(
+    'rebuilds, writes and re-uses exactly what the TypeScript compiler does',
+    async () => {
+      // The incremental contract, both backends: a change set plus the previous run's
+      // cache compiles the documents the edit reaches and nothing else, writes the same
+      // files and leaves the same tree. The fragment edit below reaches its parent
+      // (`SpeciesPreview`) and `Info`, which spreads them both.
+      const project = await createPocProject();
+      temporary.push(project.root);
+      const runtime = {
+        ts: await mkdtemp(join(tmpdir(), 'flamme-parity-')),
+        rust: await mkdtemp(join(tmpdir(), 'flamme-parity-')),
+      };
+      temporary.push(runtime.ts, runtime.rust);
+      const caches: Record<'ts' | 'rust', GenerateCache> = { ts: {}, rust: {} };
+      const configOf = (backend: 'ts' | 'rust'): ResolvedConfig => ({
+        ...project.config,
+        compiler: backend,
+        runtimeDir: runtime[backend],
+      });
+
+      const coldTs = await compileWith(configOf('ts'), 'ts', { cache: caches.ts }, runtime.ts);
+      const coldRust = await compileWith(
+        configOf('rust'),
+        'rust',
+        { cache: caches.rust },
+        runtime.rust,
+      );
+      expect(coldTs.compiled.length, 'a cold run compiles every document').toBe(
+        coldTs.files.size > 0 ? 7 : 0,
+      );
+      expect(coldRust.compiled.toSorted()).toEqual(coldTs.compiled.toSorted());
+
+      const sprite = join(project.root, 'src/components/Sprite.vue');
+      const original = await readFile(sprite, 'utf8');
+      await writeFile(sprite, original.replace('\t\tfront\n', '\t\tfront\n\t\tback\n'), 'utf8');
+      const files = ['src/components/Sprite.vue'];
+      const ts = await compileWith(configOf('ts'), 'ts', { files, cache: caches.ts });
+      const rust = await compileWith(configOf('rust'), 'rust', { files, cache: caches.rust });
+      expect(ts.compiled.toSorted(), 'the oracle rebuilds the fragment and its parents').toEqual([
+        'Info',
+        'SpeciesPreview',
+        'SpriteInfo',
+      ]);
+      expect(rust.compiled.toSorted(), 'the Rust backend rebuilds the same documents').toEqual(
+        ts.compiled.toSorted(),
+      );
+      expect(rust.written, 'the same files are written').toEqual(ts.written);
+      expect(treeEntries(rust.files), 'the tree after the edit').toEqual(treeEntries(ts.files));
+      expect(rust.diagnostics.map(diagnosticKey)).toEqual(ts.diagnostics.map(diagnosticKey));
+
+      // A run whose change set is empty rebuilds nothing on either backend, and an
+      // artifact a failed run removed is put back by both.
+      const againTs = await compileWith(configOf('ts'), 'ts', { files: [], cache: caches.ts });
+      const againRust = await compileWith(configOf('rust'), 'rust', {
+        files: [],
+        cache: caches.rust,
+      });
+      expect(againTs.compiled).toEqual([]);
+      expect(againRust.compiled).toEqual([]);
+      expect(againRust.written).toEqual(againTs.written);
+      await rm(join(runtime.rust, 'artifacts/Info.ts'), { force: true });
+      await rm(join(runtime.ts, 'artifacts/Info.ts'), { force: true });
+      const repairTs = await compileWith(configOf('ts'), 'ts', { files: [], cache: caches.ts });
+      const repairRust = await compileWith(configOf('rust'), 'rust', {
+        files: [],
+        cache: caches.rust,
+      });
+      expect(repairRust.written).toEqual(repairTs.written);
+      expect(repairRust.written).toContain('artifacts/Info.ts');
+    },
+  );
+
+  it.skipIf(!nativeBuilt)(
+    'compiles every Rust fixture project to the same tree and diagnostics',
+    async () => {
+      const projects = await fixtureProjects();
+      expect(projects.length, 'fixture projects discovered').toBeGreaterThan(0);
+      const skipped: string[] = [];
+      let checked = 0;
+      for (const project of projects) {
+        const gap = KNOWN_GAPS.get(project.name);
+        if (gap !== undefined) {
+          skipped.push(`${project.name}: ${gap}`);
+          continue;
+        }
+        checked += 1;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one project at a time keeps a failure readable
+        await assertSameTree(project.name, project.config);
       }
-      checked += 1;
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one project at a time keeps a failure readable
-      await assertSameTree(project.name, project.config);
-    }
-    expect(checked, 'fixture projects compared').toBeGreaterThan(0);
-    if (skipped.length > 0) {
-      console.warn(`native parity: known gaps skipped:\n  ${skipped.join('\n  ')}`);
-    }
-  });
+      expect(checked, 'fixture projects compared').toBeGreaterThan(0);
+      if (skipped.length > 0) {
+        console.warn(`native parity: known gaps skipped:\n  ${skipped.join('\n  ')}`);
+      }
+    },
+  );
 });

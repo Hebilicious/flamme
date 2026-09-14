@@ -2,20 +2,32 @@
  * The Rust backend driver (`docs/architecture.md`).
  *
  * What stays here is orchestration: resolve the config (already done by the
- * caller), discover and read every source file, read the SDL and the committed
- * persisted manifest, hand the native compiler one JSON request, then run the
- * plugin host over the tree it returned and write it with the same atomic writer,
- * rollback and tombstone semantics the TypeScript pipeline uses. The native call
- * itself does schema indexing, extraction, validation, IR and emit, and returns
- * the whole tree as data.
+ * caller), read the SDL and the committed persisted manifest, hand the native
+ * compiler one JSON request, then run the plugin host over the tree it returned and
+ * write it with the same atomic writer, rollback and tombstone semantics the
+ * TypeScript pipeline uses. The native call itself does discovery, reading, the
+ * incremental cache, schema indexing, extraction, validation, IR and emit, and
+ * returns the tree the run has to land plus the state the next run continues from.
  *
- * A user plugin that needs the compiler's own IR (`transformDocument`, `validate`)
- * or that mutates the extracted documents (`afterExtract`) cannot be honoured by a
- * single native pass, and such a project falls back to the TypeScript compiler
- * with a message (see `generate.ts`). A plugin that only observes (`config`,
- * `configResolved`, `beforeExtract`, `schema`) or contributes files (`beforeEmit`,
- * `afterEmit`) runs unchanged, and when one of those hooks is registered the
- * request asks for the full IR so `context.documents` is the real thing.
+ * Two request shapes, one pipeline:
+ *
+ * - a **full run** (`options.files === undefined`) calls `compileProject`, which
+ *   walks `projectDir` by the resolved include/exclude globs, stats and reads the
+ *   tree in Rust and caches every file;
+ * - a **change-set run** (`options.files`) keeps the TypeScript walk, because the
+ *   watcher's change set is the caller's own knowledge, and reads only the files it
+ *   names; the native side re-uses every other file from the cache, so an edit
+ *   compiles the edited document and the documents it reaches, and reads nothing
+ *   else. `readSources` is that path; `compileProject` is what replaces it.
+ *
+ * A user plugin that needs the compiler's own IR (`transformDocument`, `validate`),
+ * that mutates the extracted documents (`afterExtract`) or that reads the schema
+ * index (`schema`) cannot be honoured by a single native pass, and such a project
+ * falls back to the TypeScript compiler with a message (see `generate.ts`). A plugin
+ * that only observes (`config`, `configResolved`, `beforeExtract`) or contributes
+ * files (`beforeEmit`, `afterEmit`) runs unchanged, and when a `beforeEmit` or
+ * `afterEmit` hook is registered the request asks for the full IR so
+ * `context.documents` is the real thing.
  */
 
 import { readFile, stat } from 'node:fs/promises';
@@ -91,14 +103,41 @@ type NativeIrDocument = Omit<IrDocument, 'ast' | 'document'> & {
 
 /** The native module's response. */
 export interface NativeResponse {
+  /**
+   * The tree this run has to land: the aggregate members over the whole project,
+   * the artifacts it rebuilt, and the artifact of a re-used document whose module
+   * is not on disk. A document the cache served and whose module is already on
+   * disk is not in here, so the writer never re-compares the whole tree.
+   */
   readonly files: readonly { readonly path: string; readonly contents: string }[];
   readonly diagnostics: readonly Diagnostic[];
+  /** Every document, in extraction order, whether it was rebuilt or re-used. */
   readonly artifacts: readonly NativeArtifact[];
   readonly extractionDiagnostics: readonly Diagnostic[];
   readonly documents: readonly NativeDocument[];
   readonly imports: readonly NativeImport[];
   readonly importedNames: readonly string[];
   readonly irDocuments?: readonly NativeIrDocument[] | undefined;
+  /** The documents this run built, rather than re-used from the cache. */
+  readonly compiled: readonly string[];
+  /** The state the next run continues from; opaque, kept only after the write. */
+  readonly cacheState?: string | undefined;
+  /** Every file the run compiled from, with its text, in walk order. */
+  readonly sources: readonly NativeSource[];
+}
+
+/** One file the native compiler compiled from. */
+export interface NativeSource {
+  /** Posix path relative to `projectDir`. */
+  readonly relative: string;
+  /** Absolute path on disk. */
+  readonly absolute: string;
+  /** The file's text. */
+  readonly text: string;
+  /** Size in bytes. */
+  readonly size: number;
+  /** Modification time in milliseconds. */
+  readonly mtimeMs: number;
 }
 
 /** Everything one native pass produced, in the shape the drivers consume. */
@@ -107,9 +146,22 @@ export interface RustRun {
   readonly response: NativeResponse;
   readonly extraction: ExtractResult;
   readonly discovered: readonly DiscoveredFile[];
+  /**
+   * `false` when the schema source itself could not be read: the response carries
+   * that `FLM2002` and nothing else, and the driver must not run the hooks a
+   * project that never reached extraction does not run.
+   */
+  readonly prepared: boolean;
 }
 
-/** True when a plugin needs IR the single-pass native compiler cannot provide. */
+/**
+ * True when a plugin needs something a single native pass cannot provide.
+ *
+ * `transformDocument`, `validate` and `afterExtract` need the compiler's IR in
+ * TypeScript; `schema` and `beforeEmit`-with-`context.schema` need the schema index
+ * there, which the native backend builds inside Rust and never sends back. A project
+ * with one of those hooks runs on the TypeScript compiler instead, with a message.
+ */
 export function needsTypeScriptPipeline(plugins: readonly CompilerPlugin[]): string | undefined {
   for (const plugin of plugins) {
     if (plugin.transformDocument !== undefined) {
@@ -120,6 +172,9 @@ export function needsTypeScriptPipeline(plugins: readonly CompilerPlugin[]): str
     }
     if (plugin.afterExtract !== undefined) {
       return `plugin "${plugin.name}" defines afterExtract`;
+    }
+    if (plugin.schema !== undefined) {
+      return `plugin "${plugin.name}" defines schema`;
     }
   }
   return undefined;
@@ -153,14 +208,25 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
   };
 }
 
-/** Reads every discovered file into the request's `SourceFile` shape. */
+/**
+ * The discovered files, in the request's `SourceFile` shape.
+ *
+ * The TypeScript walk is the author of a change-set run (`options.files`): the
+ * watcher's list is the caller's own knowledge. Only the files it names are read
+ * here; every other file travels as a path, and the native side serves it from the
+ * cache or reads it when its stamp says it changed behind the watcher's back. The
+ * walk still has to be complete: the generated tree describes the whole project.
+ */
 async function readSources(
   discovered: readonly DiscoveredFile[],
-): Promise<
-  { relative: string; absolute: string; text: string; size: number; mtimeMs: number }[]
-> {
+  files: readonly string[],
+): Promise<{ relative: string; absolute: string; text: string; size: number; mtimeMs: number }[]> {
+  const changed = new Set(files);
   return Promise.all(
     discovered.map(async (file) => {
+      if (!changed.has(file.relative)) {
+        return { relative: file.relative, absolute: file.absolute, text: '', size: 0, mtimeMs: 0 };
+      }
       const text = await readFile(file.absolute, 'utf8');
       const info = await stat(file.absolute);
       return {
@@ -172,6 +238,16 @@ async function readSources(
       };
     }),
   );
+}
+
+/** The `FLM2002` diagnostic a schema source that cannot be read reports. */
+function schemaFailure(message: string): Diagnostic {
+  return createDiagnostic({
+    code: 'FLM2002',
+    severity: 'error',
+    message,
+    location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+  });
 }
 
 /**
@@ -197,61 +273,125 @@ export async function runNative(
   }
 
   const inputsStarted = performance.now();
-  const discovered = await walkFiles(config.projectDir, config.include, config.exclude, diagnostics);
-  const sources = await readSources(discovered);
-  const schema = await readSchemaSourceForCompiler(config);
+  // A full run lets the native side own discovery and reading; a change-set run
+  // keeps the TypeScript walk (the watcher's list) and reads the files it names.
+  const discovered =
+    options.files === undefined
+      ? []
+      : await walkFiles(config.projectDir, config.include, config.exclude, diagnostics);
+  const sources = options.files === undefined ? [] : await readSources(discovered, options.files);
+  let schema: Awaited<ReturnType<typeof readSchemaSourceForCompiler>> | undefined;
+  let failure: string | undefined;
+  try {
+    schema = await readSchemaSourceForCompiler(config);
+  } catch (error) {
+    // A schema source that cannot be read is a diagnostic, not a throw: the caller
+    // reports it exactly as the TypeScript pipeline's `loadSchema` failure.
+    failure = errorMessage(error);
+  }
   options.onPhase?.({ phase: 'inputs', ms: performance.now() - inputsStarted });
   const check = options.check === true || options.update === false;
   const persisted = options.persisted === true;
-  const persistedPath = toPosix(relative(config.projectDir, join(config.runtimeDir, 'persisted.json')));
+  const persistedPath = toPosix(
+    relative(config.projectDir, join(config.runtimeDir, 'persisted.json')),
+  );
   const committed =
     persisted && check
       ? await readFile(join(config.runtimeDir, 'persisted.json'), 'utf8').catch(() => undefined)
       : undefined;
 
+  const host = createCompilerHost(config, {
+    plugins,
+    defaults: [],
+    run: { check, persisted, ...(options.files === undefined ? {} : { files: options.files }) },
+    diagnostics,
+  });
+  if (schema === undefined) {
+    diagnostics.push(schemaFailure(failure ?? 'the schema source could not be read'));
+    return {
+      host,
+      response: emptyResponse(),
+      extraction: emptyExtraction(),
+      discovered,
+      prepared: false,
+    };
+  }
+
   const request = {
     config: nativeConfig(config),
     schema: { sdl: schema.sdl, file: schema.file },
-    files: sources,
+    ...(options.files === undefined ? {} : { files: sources, sources: options.files }),
     options: {
       check,
       persisted,
       ...(options.files === undefined ? {} : { files: options.files }),
       includeIr: needsIr(plugins),
+      // Only a caller with a cache to keep pays for one: the state carries the IR of
+      // every document, and the CLI (which passes no cache) would serialize it into
+      // a value it drops.
+      saveCache: options.cache !== undefined,
     },
     persistedCommitted: committed ?? null,
     persistedPath,
+    cache: options.cache?.native ?? null,
   };
 
   const nativeStarted = performance.now();
   let response: NativeResponse;
   try {
+    const requestJson = JSON.stringify(request);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the native module's own contract
-    response = JSON.parse(native.compile(JSON.stringify(request))) as NativeResponse;
+    response = JSON.parse(
+      options.files === undefined
+        ? native.compileProject(requestJson)
+        : native.compile(requestJson),
+    ) as NativeResponse;
   } catch (error) {
     throw new CompileError([
       ...diagnostics,
-      createDiagnostic({
-        code: 'FLM2002',
-        severity: 'error',
-        message: `the Rust compiler failed: ${errorMessage(error)}`,
-        location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
-      }),
+      schemaFailure(`the Rust compiler failed: ${errorMessage(error)}`),
     ]);
   }
 
   options.onPhase?.({ phase: 'native', ms: performance.now() - nativeStarted });
   diagnostics.push(...response.diagnostics);
   return {
-    host: createCompilerHost(config, {
-      plugins,
-      defaults: [],
-      run: { check, persisted, ...(options.files === undefined ? {} : { files: options.files }) },
-      diagnostics,
-    }),
+    host,
     response,
-    extraction: rehydrateExtraction(response, sources, discovered),
-    discovered,
+    extraction: rehydrateExtraction(response, response.sources, response.sources),
+    discovered: response.sources.map((source) => ({
+      relative: source.relative,
+      absolute: source.absolute,
+    })),
+    prepared: true,
+  };
+}
+
+/** The response of a run that never reached the native compiler. */
+function emptyResponse(): NativeResponse {
+  return {
+    files: [],
+    diagnostics: [],
+    artifacts: [],
+    extractionDiagnostics: [],
+    documents: [],
+    imports: [],
+    importedNames: [],
+    compiled: [],
+    cacheState: undefined,
+    sources: [],
+  };
+}
+
+/** The extraction of a run that never reached the native compiler. */
+function emptyExtraction(): ExtractResult {
+  return {
+    documents: [],
+    diagnostics: [],
+    imports: [],
+    importedNames: [],
+    files: [],
+    byFile: new Map(),
   };
 }
 
@@ -305,7 +445,9 @@ export function rehydrateExtraction(
  * A record the native side may send either as a JSON object (a `JsObject`) or as
  * an array of pairs (a Rust `Vec<(String, T)>`), rebuilt as a `Map`.
  */
-function pairMap<T>(value: Readonly<Record<string, T>> | readonly (readonly [string, T])[] | undefined): Map<string, T> {
+function pairMap<T>(
+  value: Readonly<Record<string, T>> | readonly (readonly [string, T])[] | undefined,
+): Map<string, T> {
   if (value === undefined) {
     return new Map();
   }
@@ -377,17 +519,41 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
 }
 
 /**
+ * The document name an `artifacts/<name>.ts` path belongs to, or `undefined` for
+ * every other path (the aggregate members, and a plugin's own module under
+ * `artifacts/` with a nested path).
+ */
+export function artifactNameOf(path: string): string | undefined {
+  if (!path.startsWith('artifacts/') || !path.endsWith('.ts')) {
+    return undefined;
+  }
+  const name = path.slice('artifacts/'.length, -'.ts'.length);
+  return name.includes('/') || name.length === 0 ? undefined : name;
+}
+
+/**
  * Fills the emit bag from a native response, runs the plugin host's emit hooks and
  * returns the host plus the documents the stale sweep must keep.
+ *
+ * `artifacts`, when given, is the set of documents this run re-serializes: the
+ * artifact modules of every other document stay out of the bag, because the native
+ * response only carries them when their file is missing on disk. The aggregate
+ * members are always set: they describe the whole project and the writer compares
+ * them before it writes.
  */
 export async function prepareNativeTree(
   run: RustRun,
   plugins: readonly CompilerPlugin[],
+  artifacts?: ReadonlySet<string>,
 ): Promise<{ host: CompilerHost; documentNames: readonly string[] }> {
   const host = run.host;
   await host.resolveConfig();
   await host.beforeExtract();
   for (const file of run.response.files) {
+    const name = artifactNameOf(file.path);
+    if (artifacts !== undefined && name !== undefined && !artifacts.has(name)) {
+      continue;
+    }
     host.emit.set(file.path, file.contents);
   }
   // The built-in output is the native tree, so the host's own document list is the

@@ -253,7 +253,13 @@ fn emit_tree_contributes_files_in_plugin_order() {
         &oracle.inputs,
         &oracle.config,
         &oracle.schema,
-        CompileOptions { check: false, persisted: true, files: None, include_ir: false },
+        CompileOptions {
+            check: false,
+            persisted: true,
+            files: None,
+            include_ir: false,
+            save_cache: false,
+        },
     );
     let paths: Vec<String> = response.files.iter().map(|file| file.path.clone()).collect();
     let first_aggregate = paths
@@ -297,10 +303,18 @@ fn persisted_check_mode_reports_a_missing_manifest() {
     let response = flamme_core::compile(&CompileRequest {
         config: oracle.config.clone(),
         schema: oracle.schema.clone(),
-        files: oracle.inputs.clone(),
-        options: CompileOptions { check: true, persisted: true, files: None, include_ir: false },
+        files: Some(oracle.inputs.clone()),
+        options: CompileOptions {
+            check: true,
+            persisted: true,
+            files: None,
+            include_ir: false,
+            save_cache: false,
+        },
         persisted_committed: None,
         persisted_path: Some(path.clone()),
+        cache: None,
+        sources: None,
     });
     assert_eq!(response.diagnostics.len(), 1);
     let diagnostic = &response.diagnostics[0];

@@ -2578,8 +2578,29 @@ pub fn emit_tree(
     config: &RustConfig,
     persisted: bool,
 ) -> Vec<(String, String)> {
+    emit_tree_filtered(documents, schema, config, persisted, |_| true)
+}
+
+/// [`emit_tree`], with the artifact modules of the documents `keep_artifact`
+/// rejects left out.
+///
+/// The aggregate members are always emitted and always describe the whole
+/// project: an incremental run re-serializes the documents it rebuilt, while
+/// `index.ts` and `manifest.json` still carry every document. The caller keeps
+/// the artifacts it skips on disk (`session.rs`), so the tree a run returns stays
+/// the tree the writer must land.
+pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
+    documents: &[IrDocument],
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    persisted: bool,
+    keep_artifact: F,
+) -> Vec<(String, String)> {
     let mut files: Vec<(String, String)> = Vec::new();
     for document in documents {
+        if !keep_artifact(document) {
+            continue;
+        }
         files.push((
             format!("artifacts/{}.ts", document.name),
             emit_artifact(document, schema, config),

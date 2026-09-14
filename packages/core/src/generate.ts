@@ -144,15 +144,26 @@ export interface GenerateCache {
   schemaHash?: string;
   /** The `@list` registrations of the previous run. */
   lists?: string;
+  /**
+   * The Rust backend's session state, opaque to TypeScript
+   * (`crates/flamme-core/src/session.rs`). It carries the per-file extraction and
+   * the IR of every document, so a native run compiles only what changed; the
+   * TypeScript fields above are the oracle's own cache and are never mixed with it.
+   */
+  native?: string;
 }
 
-/** The state one run would record in the caller's {@link GenerateCache}. */
+/**
+ * The state one run would record in the caller's {@link GenerateCache}. The
+ * TypeScript pipeline fills the first five members; a native run fills `native`.
+ */
 interface CacheState {
-  readonly extraction: ExtractResult;
-  readonly fragmentRaws: ReadonlyMap<string, string>;
-  readonly documents: ReadonlyMap<string, IrDocument>;
-  readonly schemaHash: string;
-  readonly lists: string;
+  readonly extraction?: ExtractResult;
+  readonly fragmentRaws?: ReadonlyMap<string, string>;
+  readonly documents?: ReadonlyMap<string, IrDocument>;
+  readonly schemaHash?: string;
+  readonly lists?: string;
+  readonly native?: string;
 }
 
 /**
@@ -166,18 +177,61 @@ function commitCache(cache: GenerateCache | undefined, state: CacheState | undef
   if (cache === undefined || state === undefined) {
     return;
   }
-  cache.extraction = state.extraction;
-  cache.documents = state.documents;
-  cache.fragmentRaws = state.fragmentRaws;
-  cache.schemaHash = state.schemaHash;
-  cache.lists = state.lists;
+  if (state.native !== undefined) {
+    // A native run advances the native state and invalidates the oracle's: the two
+    // describe the tree in different shapes, and a run of the other backend would
+    // read the wrong one.
+    cache.native = state.native;
+    delete cache.extraction;
+    delete cache.documents;
+    delete cache.fragmentRaws;
+    delete cache.schemaHash;
+    delete cache.lists;
+    return;
+  }
+  if (state.extraction !== undefined) {
+    cache.extraction = state.extraction;
+  }
+  if (state.documents !== undefined) {
+    cache.documents = state.documents;
+  }
+  if (state.fragmentRaws !== undefined) {
+    cache.fragmentRaws = state.fragmentRaws;
+  }
+  if (state.schemaHash !== undefined) {
+    cache.schemaHash = state.schemaHash;
+  }
+  if (state.lists !== undefined) {
+    cache.lists = state.lists;
+  }
+  delete cache.native;
 }
 
 interface RunResult {
   readonly config: ResolvedConfig;
   readonly schema: SchemaIndex | undefined;
   readonly extracted: ExtractResult | undefined;
+  /**
+   * The IR of this run, on the TypeScript pipeline. A native run leaves it empty:
+   * the IR lives in Rust and crosses the boundary only as `artifacts`.
+   */
   readonly documents: readonly IrDocument[];
+  /**
+   * Every document this run describes, after `transformDocument`. It is what the
+   * stale sweep must keep in `artifacts/`, and what {@link emitSet} walks.
+   */
+  readonly documentNames: readonly string[];
+  /**
+   * `false` when the run never reached a tree (a schema that did not load): nothing
+   * is emitted and nothing is deleted.
+   */
+  readonly emittable: boolean;
+  /**
+   * The artifacts this run re-serializes, when the caller already computed them (the
+   * native path computes them before it fills the emit bag). `undefined` lets
+   * {@link emitProject} compute them from the fields below.
+   */
+  readonly emitArtifacts?: ReadonlySet<string> | undefined;
   /** Names of the documents this run built, rather than reused from the cache. */
   readonly compiled: readonly string[];
   /**
@@ -320,6 +374,8 @@ async function run(
       schema: undefined,
       extracted: undefined,
       documents: [],
+      documentNames: [],
+      emittable: false,
       compiled: [],
       compiledArtifacts: new Set(),
       cacheState: undefined,
@@ -427,6 +483,8 @@ async function run(
     schema,
     extracted,
     documents,
+    documentNames: documents.map((document) => document.name),
+    emittable: true,
     compiled,
     compiledArtifacts,
     cacheState,
@@ -503,6 +561,12 @@ async function compileProjectWithRust(
 ): Promise<CodegenResult> {
   const diagnostics: Diagnostic[] = [];
   const nativeRun = await runNative(config, options, diagnostics, config.plugins);
+  if (!nativeRun.prepared) {
+    // The schema source could not be read: the TypeScript pipeline stops before
+    // `beforeExtract`, and so does this one.
+    await nativeRun.host.resolveConfig();
+    throw new CompileError(diagnostics);
+  }
   const { host } = await prepareNativeTree(nativeRun, config.plugins);
   await host.beforeEmit();
   if (hasErrors(diagnostics)) {
@@ -513,7 +577,7 @@ async function compileProjectWithRust(
     artifacts: nativeRun.response.artifacts.map(toCompiledArtifact),
     diagnostics,
     written: [],
-    compiled: nativeRun.response.artifacts.map((artifact) => artifact.name),
+    compiled: nativeRun.response.compiled,
     extraction: nativeRun.extraction,
   };
 }
@@ -537,6 +601,12 @@ function toCompiledArtifact(artifact: NativeArtifact): CompiledArtifact {
  * The native generate: one compile, the plugin host over the tree it returned, and
  * the ordinary atomic write. Check mode and a failed compile write nothing, exactly
  * like the TypeScript path.
+ *
+ * The write runs through {@link emitProject}, so the emit set, the plugins'
+ * `beforeEmit`, the atomic writer with its rollback and tombstones and the cache
+ * commit are the same code the TypeScript backend uses. The native side reports
+ * which documents it rebuilt and the state the next run continues from; the tree it
+ * returned already carries the artifacts of the documents this run re-serializes.
  */
 async function generateWithRust(
   config: ResolvedConfig,
@@ -544,9 +614,50 @@ async function generateWithRust(
   diagnostics: Diagnostic[],
 ): Promise<CodegenResult> {
   const nativeRun = await runNative(config, options, diagnostics, config.plugins);
-  const { host, documentNames } = await prepareNativeTree(nativeRun, config.plugins);
   const artifacts = nativeRun.response.artifacts.map(toCompiledArtifact);
-  const compiled = nativeRun.response.artifacts.map((artifact) => artifact.name);
+  const compiled = nativeRun.response.compiled;
+  if (!nativeRun.prepared) {
+    // The schema source could not be read: no tree, no write, nothing deleted.
+    await nativeRun.host.resolveConfig();
+    return {
+      backend: 'rust',
+      artifacts,
+      diagnostics,
+      written: [],
+      compiled,
+      extraction: undefined,
+    };
+  }
+  const documentNames = artifacts.map((artifact) => artifact.name);
+  // The emit set is computed before the bag is filled: the native response leaves
+  // out the artifacts it re-used and whose module is already on disk, and the bag
+  // must not put them back (`landTree` would compare the whole tree otherwise).
+  const compiledArtifacts = new Set(compiled);
+  const emitArtifacts = await emitSet({
+    config,
+    documentNames,
+    emittable: true,
+    compiled,
+    compiledArtifacts,
+  });
+  const { host } = await prepareNativeTree(nativeRun, config.plugins, emitArtifacts);
+  const result: RunResult = {
+    config,
+    schema: undefined,
+    extracted: nativeRun.extraction,
+    documents: [],
+    documentNames,
+    emittable: !hasErrors(diagnostics),
+    emitArtifacts,
+    compiled,
+    compiledArtifacts,
+    cacheState:
+      nativeRun.response.cacheState === undefined
+        ? undefined
+        : { native: nativeRun.response.cacheState },
+    diagnostics,
+    host,
+  };
   const check = options.check === true || options.update === false;
   if (hasErrors(diagnostics) || check) {
     // Check mode is read-only: `beforeEmit` still runs, because a plugin decides
@@ -561,29 +672,11 @@ async function generateWithRust(
       extraction: nativeRun.extraction,
     };
   }
-  // The bag already holds the native tree; `beforeEmit` is what lets a user plugin
-  // add, replace or tombstone a file before anything is written.
-  await host.beforeEmit();
-  if (hasErrors(diagnostics)) {
-    // A plugin reported an error while it built the tree: leave the previous
-    // generation alone rather than write a half-described one.
-    return {
-      backend: 'rust',
-      artifacts,
-      diagnostics,
-      written: [],
-      compiled,
-      extraction: nativeRun.extraction,
-    };
-  }
   let written: readonly string[];
   try {
-    written = await landTree({
-      config,
-      host,
-      documentNames,
-      ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
-    });
+    // `emitProject` runs `beforeEmit` with the emit set, writes the bag, rolls a
+    // failed batch back and commits the cache only once the tree is on disk.
+    written = await emitProject(result, options);
   } catch (error) {
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
@@ -636,13 +729,13 @@ export async function emitProject(
   options: GenerateOptions = {},
 ): Promise<readonly string[]> {
   const host = result.host;
-  if (result.schema === undefined || hasErrors(result.diagnostics)) {
+  if (!result.emittable || hasErrors(result.diagnostics)) {
     return [];
   }
   // Only the documents this run rebuilt are re-serialized, plus any whose module file
   // a previous run's rollback or a plugin's `emit.delete` removed; an artifact whose IR
   // came from the cache and whose file is on disk already has its bytes.
-  const artifacts = await emitSet(result);
+  const artifacts = result.emitArtifacts ?? (await emitSet(result));
   await timed(options.onPhase, 'emit', async () => host.beforeEmit(artifacts));
   if (hasErrors(result.diagnostics)) {
     // A plugin reported an error while it built the tree: leave the previous
@@ -652,7 +745,7 @@ export async function emitProject(
   const written = await landTree({
     config: result.config,
     host,
-    documentNames: result.documents.map((document) => document.name),
+    documentNames: result.documentNames,
     ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
   });
   // The tree is on disk, so the state that describes it may be handed to the next run.
@@ -744,10 +837,7 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
  * The `artifacts/` names the stale sweep must keep: every document, plus every path
  * the bag itself carries, so a plugin's own module under `artifacts/` survives.
  */
-function staleKeepSet(
-  documentNames: readonly string[],
-  host: CompilerHost,
-): ReadonlySet<string> {
+function staleKeepSet(documentNames: readonly string[], host: CompilerHost): ReadonlySet<string> {
   const keep = new Set(documentNames);
   for (const file of host.emit.paths()) {
     const artifact = file.startsWith('artifacts/') ? file.slice('artifacts/'.length) : undefined;
@@ -775,23 +865,33 @@ async function removeEmitted(config: ResolvedConfig, deleted: readonly string[])
  * plus any cached document whose module file is missing on disk. A rollback or an `emit.delete` can
  * remove an artifact the incremental cache still considers current, and a later run has to put it
  * back rather than leave a manifest that names a file which is gone. `undefined` means "every
- * artifact", which is what a caller with no cache (the CLI, `flamme check`) gets.
+ * artifact", which is what a caller with no cache (the CLI, `flamme check`) gets. The native path
+ * computes this set itself, before it fills the emit bag, and passes it as `emitArtifacts`.
  */
-async function emitSet(result: RunResult): Promise<ReadonlySet<string> | undefined> {
-  if (result.extracted === undefined || result.compiled.length === result.documents.length) {
+/** What {@link emitSet} reads; a {@link RunResult} satisfies it structurally. */
+interface EmitSetInput {
+  readonly config: ResolvedConfig;
+  readonly documentNames: readonly string[];
+  readonly emittable: boolean;
+  readonly compiled: readonly string[];
+  readonly compiledArtifacts: ReadonlySet<string>;
+}
+
+async function emitSet(input: EmitSetInput): Promise<ReadonlySet<string> | undefined> {
+  if (!input.emittable || input.compiled.length === input.documentNames.length) {
     return undefined;
   }
-  const emit = new Set(result.compiledArtifacts);
+  const emit = new Set(input.compiledArtifacts);
   const missing = await Promise.all(
-    result.documents
-      .filter((document) => !emit.has(document.name))
-      .map(async (document): Promise<string | undefined> => {
-        const file = join(result.config.runtimeDir, artifactModulePath(document.name));
+    input.documentNames
+      .filter((name) => !emit.has(name))
+      .map(async (name): Promise<string | undefined> => {
+        const file = join(input.config.runtimeDir, artifactModulePath(name));
         const present = await stat(file).then(
           (entry) => entry.isFile(),
           () => false,
         );
-        return present ? undefined : document.name;
+        return present ? undefined : name;
       }),
   );
   for (const name of missing) {

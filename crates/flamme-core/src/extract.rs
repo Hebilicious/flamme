@@ -1,9 +1,9 @@
 //! Extraction: finding documents in `.vue`/`.ts`/`.tsx`/`.gql` files.
 //! Port of `packages/core/src/extract.ts`, `sfc.ts` and `page-module.ts`.
 //!
-//! OWNER: the extraction port. The file reading and the directory walk stay in
-//! TypeScript: the native entry point receives every discovered file with its text
-//! and returns the documents, imports and diagnostics it found.
+//! OWNER: the extraction port. A file's contribution is assembled per file
+//! (`FileResidue`), which is what lets an incremental run re-use the files a
+//! change set does not name (see `session.rs`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -2227,13 +2227,201 @@ fn document_from_candidate(
 // ---------------------------------------------------------------------------
 
 /// One file's contribution to an extraction.
-struct FileResidue {
-    documents: Vec<RawDocument>,
-    diagnostics: Vec<Diagnostic>,
-    imports: Vec<GqlImport>,
-    imported_names: Vec<String>,
+#[derive(Clone, Debug, Default)]
+pub struct FileResidue {
+    /// The documents the file declares.
+    pub documents: Vec<RawDocument>,
+    /// The diagnostics extraction reported for it.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The `.gql` imports it carries.
+    pub imports: Vec<GqlImport>,
+    /// The `$flamme` names it imports.
+    pub imported_names: Vec<String>,
+    /// The `<script src="…">` targets its extraction read from another file.
+    pub dependencies: Vec<String>,
     /// The file's text, for the page-module pass; `None` when it cannot be used.
-    source: Option<SourceText>,
+    pub source: Option<SourceText>,
+}
+
+/// One file's contribution, in the serializable form the incremental cache holds.
+///
+/// Every member is plain data: a document's parsed AST is rebuilt from its `raw`
+/// on the way back in, and `text` carries the file so a reused file never has to
+/// be read again (the `<script src>` and page-module passes read it).
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedFileResidue {
+    /// The file's exact text.
+    pub text: String,
+    /// `true` when the extraction could use the file as a source. A file it could
+    /// not parse (an invalid component) reports `false`, and the page-module pass
+    /// skips it exactly as a fresh extraction does.
+    #[serde(default)]
+    pub usable: bool,
+    /// The documents the file declares.
+    pub documents: Vec<CachedDocument>,
+    /// The diagnostics extraction reported for it.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The `.gql` imports it carries.
+    pub imports: Vec<CachedImport>,
+    /// The `$flamme` names it imports.
+    pub imported_names: Vec<String>,
+    /// The `<script src="…">` targets its extraction read from another file.
+    pub dependencies: Vec<String>,
+}
+
+/// One extracted document, without its parsed AST or source text.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedDocument {
+    /// The document name.
+    pub name: String,
+    /// The document's kind.
+    pub kind: ArtifactKind,
+    /// The document text as written.
+    pub raw: String,
+    /// Absolute path of the file the document came from.
+    pub file: String,
+    /// Posix path relative to `projectDir`.
+    pub relative_path: String,
+    /// `file`, `tag`, `script` or `module`.
+    pub surface: String,
+    /// Absolute offset of `raw[0]` in the file.
+    pub offset: Offset,
+    /// Absolute offset of the document's first source byte.
+    pub start: Offset,
+    /// Absolute offset just past the document's last source byte.
+    pub end: Offset,
+    /// `source_offsets[i]` is the absolute file offset of `raw[i]`.
+    pub source_offsets: Vec<Offset>,
+}
+
+/// One `.gql` import, in the serializable form the incremental cache holds.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedImport {
+    /// Absolute path of the importing file.
+    pub file: String,
+    /// Posix path of the importing file, relative to `projectDir`.
+    pub relative_path: String,
+    /// The specifier as written.
+    pub specifier: String,
+    /// Absolute path the specifier resolves to.
+    pub resolved: Option<String>,
+    /// Absolute offset of the import declaration.
+    pub offset: Offset,
+}
+
+/// The surface spelling of one cached document, back as its enum.
+fn surface_of(value: &str) -> DocumentSurface {
+    match value {
+        "tag" => DocumentSurface::Tag,
+        "script" => DocumentSurface::Script,
+        "module" => DocumentSurface::Module,
+        _ => DocumentSurface::File,
+    }
+}
+
+/// The surface's spelling, as [`CachedDocument`] stores it.
+fn surface_name(surface: DocumentSurface) -> &'static str {
+    match surface {
+        DocumentSurface::File => "file",
+        DocumentSurface::Tag => "tag",
+        DocumentSurface::Script => "script",
+        DocumentSurface::Module => "module",
+    }
+}
+
+/// The AST of a cached document: its `raw` re-parsed, which reproduces the tree
+/// the original parse produced (`raw` is the printer's output for the parsed AST).
+fn cached_ast(raw: &str) -> crate::graphql::ast::Document {
+    crate::graphql::parse_document(raw)
+        .unwrap_or(crate::graphql::ast::Document { definitions: Vec::new() })
+}
+
+impl FileResidue {
+    /// This residue in the form the cache stores. `text` is the file's text as
+    /// read: a file the extraction could not use still carries it, because a
+    /// `<script src>` in another file may read it.
+    pub fn to_cache(&self, text: &str) -> CachedFileResidue {
+        CachedFileResidue {
+            text: text.to_string(),
+            usable: self.source.is_some(),
+            documents: self
+                .documents
+                .iter()
+                .map(|document| CachedDocument {
+                    name: document.name.clone(),
+                    kind: document.kind,
+                    raw: document.raw.clone(),
+                    file: document.file.clone(),
+                    relative_path: document.relative_path.clone(),
+                    surface: surface_name(document.surface).to_string(),
+                    offset: document.offset,
+                    start: document.start,
+                    end: document.end,
+                    source_offsets: document.source_offsets.clone(),
+                })
+                .collect(),
+            diagnostics: self.diagnostics.clone(),
+            imports: self
+                .imports
+                .iter()
+                .map(|entry| CachedImport {
+                    file: entry.file.clone(),
+                    relative_path: entry.relative_path.clone(),
+                    specifier: entry.specifier.clone(),
+                    resolved: entry.resolved.clone(),
+                    offset: entry.offset,
+                })
+                .collect(),
+            imported_names: self.imported_names.clone(),
+            dependencies: self.dependencies.clone(),
+        }
+    }
+}
+
+impl CachedFileResidue {
+    /// The residue back, with every document's AST and source text rebuilt.
+    pub fn to_residue(&self) -> FileResidue {
+        let source = SourceText::new(self.text.clone());
+        FileResidue {
+            documents: self
+                .documents
+                .iter()
+                .map(|document| RawDocument {
+                    name: document.name.clone(),
+                    kind: document.kind,
+                    raw: document.raw.clone(),
+                    file: document.file.clone(),
+                    relative_path: document.relative_path.clone(),
+                    surface: surface_of(&document.surface),
+                    offset: document.offset,
+                    start: document.start,
+                    end: document.end,
+                    source_offsets: document.source_offsets.clone(),
+                    ast: cached_ast(&document.raw),
+                    source: source.clone(),
+                })
+                .collect(),
+            diagnostics: self.diagnostics.clone(),
+            imports: self
+                .imports
+                .iter()
+                .map(|entry| GqlImport {
+                    file: entry.file.clone(),
+                    relative_path: entry.relative_path.clone(),
+                    specifier: entry.specifier.clone(),
+                    resolved: entry.resolved.clone(),
+                    offset: entry.offset,
+                    source: source.clone(),
+                })
+                .collect(),
+            imported_names: self.imported_names.clone(),
+            dependencies: self.dependencies.clone(),
+            source: if self.usable { Some(SourceText::new(self.text.clone())) } else { None },
+        }
+    }
 }
 
 /// Appends a document unless it is absent, keeping declaration order.
@@ -2287,6 +2475,7 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
         diagnostics: Vec::new(),
         imports: Vec::new(),
         imported_names: Vec::new(),
+        dependencies: Vec::new(),
         source: None,
     };
     let source = SourceText::new(&entry.text);
@@ -2365,6 +2554,8 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 content = prepared.text.clone();
                 target_source = SourceText::new(&prepared.text);
                 target_offset = 0;
+                // The incremental cache re-extracts this file when its target changed.
+                residue.dependencies.push(target_relative.clone());
             }
             let scanned = scan_code(
                 &content,
@@ -2484,14 +2675,48 @@ fn unbound_tag_diagnostic(relative_path: &str, source: &SourceText, offset: Offs
 
 /// Runs extraction over the files the TypeScript side discovered and read.
 pub fn extract_project(config: &RustConfig, files: &[SourceFile]) -> ExtractResult {
+    let stale: HashSet<String> = files.iter().map(|file| file.relative.clone()).collect();
+    extract_project_cached(config, files, &stale, &HashMap::new()).0
+}
+
+/// Runs extraction over `files`, re-using the cached residue of every file whose
+/// relative path is not in `stale`.
+///
+/// The assembly is identical either way: a reused residue replaces work, never a
+/// decision, so an incremental extraction is byte-identical to a cold one. The
+/// second half of the return value is the per-file record of every file this run
+/// covered, for the next run's cache.
+pub fn extract_project_cached(
+    config: &RustConfig,
+    files: &[SourceFile],
+    stale: &HashSet<String>,
+    cached: &HashMap<String, CachedFileResidue>,
+) -> (ExtractResult, HashMap<String, CachedFileResidue>) {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut documents: Vec<RawDocument> = Vec::new();
     let mut imports: Vec<GqlImport> = Vec::new();
     let mut imported_names: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
 
-    let residues: Vec<FileResidue> =
-        files.iter().map(|entry| extract_file(config, entry, files)).collect();
+    let residues: Vec<FileResidue> = files
+        .iter()
+        .map(|entry| {
+            if !stale.contains(&entry.relative) {
+                if let Some(record) = cached.get(&entry.relative) {
+                    return record.to_residue();
+                }
+            }
+            extract_file(config, entry, files)
+        })
+        .collect();
+
+    // The record of this run, for the next one's cache. Only files the run covered:
+    // a file without a residue was never read, so nothing may be claimed about it.
+    let records: HashMap<String, CachedFileResidue> = files
+        .iter()
+        .zip(residues.iter())
+        .map(|(entry, residue)| (entry.relative.clone(), residue.to_cache(&entry.text)))
+        .collect();
 
     // Assembly runs over the walk's order, so the assembled result cannot depend on
     // which files a cache happened to hold: every document passes the same
@@ -2586,21 +2811,24 @@ pub fn extract_project(config: &RustConfig, files: &[SourceFile]) -> ExtractResu
         }
     }
 
-    ExtractResult {
-        documents,
-        diagnostics,
-        imports,
-        imported_names: unique_names,
-        files: files
-            .iter()
-            .map(|file| DiscoveredFile {
-                absolute: file.absolute.clone(),
-                relative: file.relative.clone(),
-                size: file.size,
-                mtime_ms: file.mtime_ms,
-            })
-            .collect(),
-    }
+    (
+        ExtractResult {
+            documents,
+            diagnostics,
+            imports,
+            imported_names: unique_names,
+            files: files
+                .iter()
+                .map(|file| DiscoveredFile {
+                    absolute: file.absolute.clone(),
+                    relative: file.relative.clone(),
+                    size: file.size,
+                    mtime_ms: file.mtime_ms,
+                })
+                .collect(),
+        },
+        records,
+    )
 }
 
 /// The document a page module resolves to, or the diagnostic that explains its absence.

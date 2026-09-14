@@ -377,7 +377,9 @@ pub struct InputObject {
 /// Serialized for the TypeScript plugin host: every field crosses the boundary
 /// except `document`, whose parsed AST the caller rebuilds from `raw`. The field
 /// names are the runtime's, so the JSON is the same shape the TypeScript IR has.
-#[derive(Clone, Debug, Serialize)]
+/// Deserialized by the incremental cache (`session.rs`), which stores the IR of
+/// every document so an unchanged document is never built twice.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IrDocument {
     /// The document name.
@@ -423,10 +425,30 @@ pub struct IrDocument {
     /// Fragment name to its artifact selection.
     pub fragment_selections: Vec<(String, SubscriptionSelection)>,
     /// The document's AST and source; rebuilt by the caller from `raw`.
-    #[serde(skip)]
+    #[serde(skip, default = "placeholder_document")]
     pub document: crate::extract::RawDocument,
     /// The strip variables the artifact carries.
     pub strip_variables: Vec<String>,
+}
+
+/// The `document` a deserialized [`IrDocument`] starts with: an empty placeholder
+/// the caller replaces with the extracted document (`session.rs`) or ignores
+/// (the TypeScript plugin host reattaches its own).
+fn placeholder_document() -> crate::extract::RawDocument {
+    crate::extract::RawDocument {
+        name: String::new(),
+        kind: ArtifactKind::Query,
+        raw: String::new(),
+        file: String::new(),
+        relative_path: String::new(),
+        surface: crate::extract::DocumentSurface::File,
+        offset: 0,
+        start: 0,
+        end: 0,
+        source_offsets: Vec::new(),
+        ast: crate::graphql::ast::Document { definitions: Vec::new() },
+        source: crate::offsets::SourceText::new(""),
+    }
 }
 
 impl IrDocument {

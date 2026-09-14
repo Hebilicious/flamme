@@ -312,9 +312,18 @@ describe('the hotUpdate hook', () => {
     // The dev loop's whole cost model: one edit re-parses one file and rebuilds
     // one document. The IR objects are the observable: an unchanged document must
     // come back as the very same object the previous pass cached.
+    //
+    // `compiler: 'ts'` because this asserts the TypeScript compiler's own cache
+    // (`GenerateCache.documents`, the parity oracle's IR objects); the product
+    // default, the Rust backend, keeps its session state opaque in
+    // `GenerateCache.native` and re-uses documents there, which
+    // `packages/core/test/native-parity.test.ts` covers backend against backend.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      {
+        path: 'flamme.config.ts',
+        content: `export default {\n  schema: './schema.graphql',\n  compiler: 'ts',\n}\n`,
+      },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
       { path: 'src/Other.gql', content: 'query Other { species(id: 1) { name } }\n' },
     ]);
@@ -347,9 +356,14 @@ describe('the hotUpdate hook', () => {
   });
 
   it('recompiles the parents of an edited fragment', async () => {
+    // `compiler: 'ts'` for the same reason as the test above: the observable is the
+    // oracle's own IR cache.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      {
+        path: 'flamme.config.ts',
+        content: `export default {\n  schema: './schema.graphql',\n  compiler: 'ts',\n}\n`,
+      },
       {
         path: 'src/Child.vue',
         content:
