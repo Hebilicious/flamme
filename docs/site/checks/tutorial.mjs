@@ -27,7 +27,11 @@ export function run({ read, articleText, codeBlocks, decode, has, ok, section })
     read('tutorial-pokedex.html'),
     'id="proving-it-offline"',
   );
-  has('tutorial: the client turns on the container\'s local mode', tutorialCode, 'local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY }');
+  has(
+    "tutorial: the client turns on the container's local mode",
+    tutorialCode,
+    'local: {\n      adapter: options.adapter ?? browserAdapter(),',
+  );
   has('tutorial: the entry point awaits flamme.ready', tutorialCode, 'await flamme.ready;');
   ok(
     'tutorial: the retired local.hydrate() spelling is gone',
@@ -47,6 +51,25 @@ export function run({ read, articleText, codeBlocks, decode, has, ok, section })
     !/useLocalFirst\(|useLocalMutation\(|localFirstPlugin\(/.test(tutorialCode),
     'the tour still shows the explicit path as the app code',
   );
-  has('tutorial: the named document is part of the tour', tutorialCode, "+page.types.gql");
-  has('tutorial: the page reads its second document by handle', tutorialCode, "usePageQuery({ document: 'types' })");
+  // A page's second document is a route group now: a `(name)/+page.gql` with a `(name)/+page.vue`
+  // beside it, read by the group's own record and rendered where the parent puts `<RouterView />`.
+  // The retired `+page.<handle>.gql` spelling (FLM3007) and the `{ document }` option (FLM4015) are
+  // gone from the tree, so the assertions name the surface that replaced them.
+  has('tutorial: the second document is a route group', tutorialCode, '(types)/+page.gql');
+  has(
+    'tutorial: the group component reads its own record',
+    tutorialCode,
+    'usePageQuery<SpeciesTypes$result>()',
+  );
+  has(
+    'tutorial: the parent renders the group through RouterView',
+    tutorialCode,
+    '<template #types><RouterView /></template>',
+  );
+  ok(
+    'tutorial: the retired named-document spelling is gone from the code',
+    !tutorialCode.includes("usePageQuery({ document: 'types' })") &&
+      !tutorialCode.includes('+page.types.gql'),
+    'the tour still shows the retired second-document spelling',
+  );
 }

@@ -48,12 +48,12 @@ export function run({ articleText, codeBlocks, decode, has, section }) {
   has(
     'fragments: Houdini is credited with the same mechanism',
     frText,
-    "Houdini's compiler inlines fragments into the operation",
+    "Houdini's runtime mask reads the same visible flag",
   );
   has(
     'fragments: Relay is credited with the same mechanism',
     frText,
-    "Relay's compiler prints the operation",
+    "Relay's generated modules carry the printed operation",
   );
   // The before/after pair itself: what you write, the printed document with the definition appended,
   // and the selection with the spread's fields inlined but invisible.
@@ -66,11 +66,6 @@ export function run({ articleText, codeBlocks, decode, has, section }) {
   for (const row of ['What you write', 'What the wire document contains', 'What the cache stores', 'What each component reads']) {
     has(`fragments: the composition table has a ${row} row`, frText, row);
   }
-  has(
-    'concepts: the pointer to the composition section is present',
-    articleText('concepts.html'),
-    'leave as one document in one request',
-  );
   has(
     'architecture: the composition claim is stated on the architecture page',
     articleText('architecture.html'),

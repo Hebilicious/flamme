@@ -37,7 +37,7 @@ export function run({ decoded, tagFreeText, rowsOf, has, ok, section }) {
     !declarations.includes("A named document's basename must be unique"),
     'the limitation page still claims two routes cannot declare the same handle',
   );
-  has('the pattern exemption is recorded as landed', declarations, 'so two routes may declare the same handle');
+  has('the pattern exemption is recorded as landed', declarations, 'so two routes may declare the same document file name');
   ok(
     'the one-query-per-page row is gone',
     !declarations.includes('One query per page'),
@@ -71,5 +71,44 @@ export function run({ decoded, tagFreeText, rowsOf, has, ok, section }) {
   has('unmarked-value limitation added', declarations, 'No validator for an unmarked value');
   has('filesystem routing recorded as landed', declarations, 'Filesystem routing');
   has('runtime prop descriptors recorded as landed', declarations, 'Runtime prop descriptors');
-  has('the incremental-compilation gap is stated with its numbers', declarations, '145-190 ms');
+  has('the incremental-compilation gap is stated with its numbers', declarations, '220-300 ms');
+  // The facts this page's "Landed" and "Behavioral gaps" rows now carry: a re-measured count, the
+  // route-group diagnostics, the sixth comparison column, and no pointer into this repository's
+  // internal notes (spec/, research/), which a reader of the published site cannot open.
+  has('the Pokedex test count is current', declarations, 'Implemented, 160 tests.');
+  has('the comparison list names Relay', declarations, 'Houdini, Relay, urql');
+  has('the route-group diagnostics are named', declarations, 'FLM3005');
+  has('the unused-file group diagnostic is named', declarations, 'FLM3008');
+  has('the retired document option is named', declarations, 'FLM4015');
+  ok(
+    'the page carries no internal spec pointer',
+    !declarations.includes('spec/spec.md'),
+    'the page still points at spec/spec.md',
+  );
+  ok(
+    'the page carries no internal research pointer',
+    !declarations.includes('research/'),
+    'the page still points at a research/ note',
+  );
+  // The codes this page now names that had no row before they were added: one assertion per code,
+  // so a dropped row cannot survive a build that still renders.
+  const errors = decoded('errors.html');
+  has('errors: the plugin-failure row is present', errors, 'FLM2005');
+  has('errors: the plugin failure names the plugin and the hook', errors, 'Compiler plugin');
+  has('errors: the embedded-type warning has a row', errors, 'FLM1023');
+  has('errors: the cursor-binding error has a row', errors, 'FLM1024');
+  has('errors: the manifest error has a row', errors, 'FLM1025');
+  has('errors: the defer/stream label error has a row', errors, 'FLM1026');
+  has('errors: the deprecation warning has a row', errors, 'FLM1031');
+  has('errors: @cache misuse is documented as FLM1011', errors, 'FLM1011');
+  has(
+    'errors: the @cache warning carries the real message',
+    errors,
+    'has no effect; the policy applies to queries only',
+  );
+  ok(
+    'errors: FLM1015 stays the @key code',
+    errors.includes('more than one @key directive'),
+    'the FLM1015 row no longer describes the schema @key misuse',
+  );
 }

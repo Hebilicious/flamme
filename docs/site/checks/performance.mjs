@@ -4,7 +4,20 @@
  * inventory itself is asserted by the `.flamme/` example checks in `site.mjs`.
  */
 
-export function run({ PAGES, decoded, articleText, has, ok, section }) {
+import { OWNED_PAGES } from './harness.mjs';
+
+/**
+ * One page: no Rust port is offered as the answer to the measured latency. `run` asserts the
+ * "Go compiler" half separately, and `parity.html` is exempt from both: that page's matrix names
+ * Houdini's Go compiler and Relay's Rust compiler as facts about those projects, not as a port this
+ * project offers. The exemption is the page's, not the assertion's: every other page is still swept.
+ */
+export const rustPage = (h, name) => {
+  h.ok(`${name}: no Rust port is offered`, !/\bRust\b/i.test(h.articleText(name)));
+};
+
+export function run(h) {
+  const { PAGES, decoded, articleText, has, ok, section } = h;
   section('compiler performance and the banner (served)');
   // The two corpora and what an edit costs on each.
   const gs = decoded('getting-started.html');
@@ -21,12 +34,14 @@ export function run({ PAGES, decoded, articleText, has, ok, section }) {
   for (const file of ['manifest.json', 'persisted.json', 'tsconfig.json', 'schema.graphql']) {
     has(`getting-started: the banner exception ${file} is in the inventory`, gs, `<code>${file}</code>`);
   }
-  // No page may offer a compiler rewrite as the answer to the measured latency. `parity.html` is
-  // exempt from the "Go compiler" half: that phrase is Houdini's column in the matrix, not an offer.
+  // No page may offer a compiler rewrite as the answer to the measured latency.
   for (const page of PAGES) {
     const name = page.file.replace(/\.md$/, '.html');
-    const text = articleText(name);
-    ok(`${name}: no Rust port is offered`, !/\bRust\b/i.test(text));
+    if (OWNED_PAGES.has(name)) continue;
+    // The comparison page names other clients' compilers (Houdini's Go, Relay's Rust) in its
+    // matrix, so it is exempt from the Rust sweep exactly as it is from the "Go compiler" one below.
+    if (name === 'parity.html') continue;
+    rustPage(h, name);
   }
   for (const name of ['architecture.html', 'getting-started.html']) {
     ok(
