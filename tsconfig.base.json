@@ -1,5 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
+  // The one ambient declaration every project needs: `@flamme/router`'s `auto-shim-import` holds a
+  // literal `import('$flamme/auto-routes')` (a bundler only resolves a literal), and the specifier
+  // exists after codegen, not when `tsc` runs. `files` is inherited by every project that extends
+  // this config, so a package whose program reaches the router's sources through the path mappings
+  // below resolves the specifier too, instead of failing with TS2307.
+  "files": ["./packages/router/src/auto-routes.d.ts"],
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],

@@ -3,15 +3,18 @@
  *
  * `createFlammeRouter()` must read the generated route table without `@flamme/router` depending on a
  * file that does not exist when the package is compiled. The plugin writes **this** module next to
- * the generated tree and `@flamme/router/auto` imports it dynamically by its `$flamme` specifier, so:
+ * the generated tree and `@flamme/router/auto` imports it by its `$flamme` specifier, so:
  *
  * - the router package has no build-time import of the generated module (nothing to resolve at
  *   package-build time, and the published `dist/auto.js` is complete on its own);
- * - an app that never runs the generator still imports `@flamme/router/auto` successfully, because
- *   the dynamic import only happens when `createFlammeRouter()` is actually called;
- * - a bundler that cannot resolve `$flamme/auto-routes` (no Flamme plugin, a plain Node test) gets
- *   the actionable `FLM4011` message from `setGeneratedRoutes`'s default instead of a resolution
- *   crash at module load.
+ * - a runtime that never creates a router never asks for the generated module: the import happens
+ *   inside `createFlammeRouter()`, so a plain Node test or a dev server that cannot resolve
+ *   `$flamme/auto-routes` gets the actionable `FLM4011` message instead of a resolution crash at
+ *   module load;
+ * - the shim installs the **flat** `records` export, not the nested default. `composeFlammeRoutes`
+ *   reads `parent` links off the flat table, and the nested table has already dropped the loader
+ *   definitions `defineFlammeRoutes` materialises with a client, so a `RouteRecordRaw` tree is not
+ *   a table `createFlammeRouter()` can compose or install.
  *
  * The shim itself is three lines; `emitRoutesShim` renders it so the plugin and the tests share one
  * spelling of the import.
@@ -24,12 +27,12 @@ export const GENERATED_ROUTES_SPECIFIER = '$flamme/routes';
 export const GENERATED_SHIM_SPECIFIER = '$flamme/auto-routes';
 
 /**
- * Renders the shim: the module `@flamme/router/auto` dynamically imports.
+ * Renders the shim: the module `@flamme/router/auto` imports.
  *
  * ```ts
  * import { setGeneratedRoutes } from '@flamme/router/auto'
- * import routes from '$flamme/routes'
- * setGeneratedRoutes(routes)
+ * import { records } from '$flamme/routes'
+ * setGeneratedRoutes(records)
  * ```
  */
 export function emitRoutesShim(): string {
@@ -40,9 +43,9 @@ export function emitRoutesShim(): string {
     '// this module dynamically; a build without a generated tree never loads it.',
     '',
     "import { setGeneratedRoutes } from '@flamme/router/auto'",
-    `import routes from '${GENERATED_ROUTES_SPECIFIER}'`,
+    `import { records } from '${GENERATED_ROUTES_SPECIFIER}'`,
     '',
-    'setGeneratedRoutes(routes)',
+    'setGeneratedRoutes(records)',
     '',
   ].join('\n');
 }
