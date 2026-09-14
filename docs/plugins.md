@@ -138,7 +138,7 @@ A failed `config` hook is reported the same way, `FLM2005` naming the plugin and
 the config it returned is discarded, the remaining hooks still run, and the run fails before
 anything is written.
 
-The one built-in exception is the route plugin. The route planner's findings (`FLM3001`-`FLM3008`)
+The one built-in exception is the route plugin. The route planner's findings (`FLM3001`-`FLM3009`)
 are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:
 
 | `onError` | What happens | `flamme generate` | `flamme check` |

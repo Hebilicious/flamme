@@ -72,7 +72,7 @@ export const bannerPage = (h, name) => bannerExamples(h, name, true);
 /** One page's banner examples, counted only: the site loop numbers every page's examples itself. */
 export const bannerCounts = (h, name) => bannerExamples(h, name, false);
 
-/** The owner's rule: a reader of the docs must never be told to run this repository's task runner. */
+/** The site guarantee: a reader of the docs is never told to run this repository's task runner. */
 const INTERNAL_NOTE = /This repository's own workflow[\s\S]*?on moon\./;
 
 /**
