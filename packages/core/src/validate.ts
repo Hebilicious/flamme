@@ -71,7 +71,7 @@ export const PASS_THROUGH_DIRECTIVES: readonly string[] = ['include', 'skip', 'd
  * that will hold a created record's server id, so a spread or a definition has nothing to mark.
  */
 const OPTIMISTIC_KEY_LOCATION_MESSAGE =
-  'Directive "@optimisticKey" is only supported on a field; it marks the field that will hold a created record\'s server id (spec/spec.md §7.14).';
+  'Directive "@optimisticKey" is only supported on a field; it marks the field that will hold a created record\'s server id.';
 
 /**
  * FLM1008's message for `@listTarget` anywhere but a list operation spread (§7.10): the directive
@@ -79,7 +79,7 @@ const OPTIMISTIC_KEY_LOCATION_MESSAGE =
  * nothing for it to name.
  */
 const LIST_TARGET_LOCATION_MESSAGE =
-  'Directive "@listTarget" is only supported on a list operation spread ("...<List>_insert", "...<List>_remove", "...<List>_toggle"); it names the list the operation targets (spec/spec.md §7.10).';
+  'Directive "@listTarget" is only supported on a list operation spread ("...<List>_insert", "...<List>_remove", "...<List>_toggle"); it names the list the operation targets.';
 
 /** Directives the parser recognizes and rejects with FLM1008 (§7.11). */
 export const RESERVED_DIRECTIVES: readonly string[] = [
@@ -484,7 +484,7 @@ function checkDeferSupported(
     createDiagnostic({
       code: 'FLM1008',
       severity: 'error',
-      message: `Directive "@${directive.name.value}" is not supported inside a fragment definition; the directive belongs on the spread in the operation that requests the data (spec/spec.md §7.13).`,
+      message: `Directive "@${directive.name.value}" is not supported inside a fragment definition; the directive belongs on the spread in the operation that requests the data.`,
       location: documentLocation(document, directive),
     }),
   );
@@ -512,7 +512,7 @@ function checkDeferLabel(
       createDiagnostic({
         code: 'FLM1026',
         severity: 'error',
-        message: `The @${directive.name.value} label "${label}" is used twice in "${document.name}"; labels must be unique across a document so a patch can be attributed (spec/spec.md §7.13).`,
+        message: `The @${directive.name.value} label "${label}" is used twice in "${document.name}"; labels must be unique across a document so a patch can be attributed.`,
         location,
         related: [{ message: 'the first use of this label', location: first }],
       }),
@@ -784,7 +784,7 @@ function validateDocument(
           createDiagnostic({
             code: 'FLM1008',
             severity: 'error',
-            message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+            message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved.`,
             location: documentLocation(document, directive),
           }),
         );
@@ -838,7 +838,7 @@ function validateDocument(
             createDiagnostic({
               code: 'FLM1008',
               severity: 'error',
-              message: `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "${documentName}_Pagination_Query" (spec/spec.md §7.3, §14.3).`,
+              message: `Directive "@paginate" is not supported inside a fragment definition; it would generate the companion document "${documentName}_Pagination_Query".`,
               location: documentLocation(document, directive),
             }),
           );
@@ -878,7 +878,7 @@ function validateDocument(
             createDiagnostic({
               code: 'FLM1008',
               severity: 'error',
-              message: `Directive "@stream" is not supported inside a fragment definition; a fragment has no request of its own, so the stream cannot be delivered. Put the field and its @stream in the operation (spec/spec.md §7.13).`,
+              message: `Directive "@stream" is not supported inside a fragment definition; a fragment has no request of its own, so the stream cannot be delivered. Put the field and its @stream in the operation.`,
               location: documentLocation(document, directive),
             }),
           );
@@ -1014,7 +1014,7 @@ function validateDocument(
               createDiagnostic({
                 code: 'FLM1008',
                 severity: 'error',
-                message: `Directive "@${directive.name.value}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+                message: `Directive "@${directive.name.value}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved.`,
                 location: documentLocation(document, directive),
               }),
             );
@@ -1077,7 +1077,7 @@ function validateDocument(
                 createDiagnostic({
                   code: 'FLM1008',
                   severity: 'error',
-                  message: `Directive "@${directive.name.value}" is not supported on a list operation spread ("...${name}"); conditional list operations are reserved and the spread's fields are not selected (spec/spec.md §7.11).`,
+                  message: `Directive "@${directive.name.value}" is not supported on a list operation spread ("...${name}"); conditional list operations are reserved and the spread's fields are not selected.`,
                   location: documentLocation(document, directive),
                 }),
               );
@@ -1130,7 +1130,7 @@ function validateDocument(
               createDiagnostic({
                 code: 'FLM1008',
                 severity: 'error',
-                message: `Directive "@${directive.name.value}" is not supported inside a fragment definition; a fragment's own read has no operation variables, so the condition cannot be evaluated. Put the spread in the operation (spec/spec.md §7.11).`,
+                message: `Directive "@${directive.name.value}" is not supported inside a fragment definition; a fragment's own read has no operation variables, so the condition cannot be evaluated. Put the spread in the operation.`,
                 location: documentLocation(document, directive),
               }),
             );
@@ -1222,7 +1222,7 @@ function validateDocument(
         createDiagnostic({
           code: 'FLM1008',
           severity: 'error',
-          message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved (see spec/spec.md §7.11).`,
+          message: `Directive "@${name}" is not supported by flamme ${compilerVersionMajor()}.x; it is reserved.`,
           location: documentLocation(document, directive),
         }),
       );
@@ -1243,7 +1243,7 @@ function validateDocument(
           code: 'FLM1008',
           severity: 'error',
           message:
-            'Directive "@cache" is only supported on operations; it is reserved for fragments (spec/spec.md §7.8).',
+            'Directive "@cache" is only supported on operations; it is reserved for fragments.',
           location: documentLocation(document, directive),
         }),
       );

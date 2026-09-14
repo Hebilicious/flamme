@@ -229,8 +229,8 @@ function reportServerReuse(client: Client): void {
     warnOnce(
       'shared-server-client',
       'The same flamme client was installed into a second app on the server. Create one client per ' +
-        'SSR request (createFlamme({ fetch, … }) inside the request), or the previous request\'s ' +
-        'records leak into this request\'s serialize() payload (FLM4008, §8.11).',
+        "SSR request (createFlamme({ fetch, … }) inside the request), or the previous request's " +
+        "records leak into this request's serialize() payload (FLM4008).",
     );
   }
 }
