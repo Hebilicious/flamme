@@ -120,6 +120,33 @@ function artifact<K extends Artifact['kind'], TData, TInput, TKey = never>(docum
 /** The variables of every `$id` document in this fixture. */
 const idInput = { fields: { id: 'Int' }, types: {}, defaults: {}, runtimeScalars: {} };
 
+/**
+ * A second page document with a root field of its own: `query SpeciesTypes($id: Int!) { types(id: $id) }`.
+ *
+ * It stands for a route group's `+page.gql`. The field has to be one no other document selects,
+ * because the cache keys a field by its record and arguments: were it `species(id: $id)` again, a
+ * read could not tell which record's loader wrote it, and "the page resolved its **own** loader"
+ * would not be observable.
+ */
+export interface SpeciesTypesData {
+  readonly types: string | null;
+}
+
+export const SpeciesTypes: Artifact<'query', SpeciesTypesData, { id: number }> = artifact({
+  name: 'SpeciesTypes',
+  kind: 'query',
+  hash: 'hash-species-types',
+  raw: 'query SpeciesTypes($id: Int!) { types(id: $id) }',
+  rootType: 'Query',
+  selection: { fields: { types: leaf('String', 'String', 'types(id: $id)') } },
+  input: idInput,
+});
+
+/** What `SpeciesTypes` answers with. */
+export function typesPayload(id: number): Record<string, unknown> {
+  return { types: `types ${String(id)}` };
+}
+
 /** `query SpeciesInfo($id: Int!) { species(id: $id) { id name ...FavouriteBadge } }`. */
 export const SpeciesInfo: Artifact<'query', SpeciesInfoData, { id: number }> = artifact({
   name: 'SpeciesInfo',

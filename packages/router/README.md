@@ -42,6 +42,13 @@ document's own `Int!` (a param that cannot be coerced falls back to the document
 explicit API below is unchanged and is the **escape hatch** for routes that do not follow the
 convention — a hover prefetch, an app with its own route table, a loader with no page.
 
+One route the file tree cannot express (a legacy URL, a redirect) does not need that escape hatch:
+`createFlammeRouter({ client, routes: records, handwritten: [record] })` composes hand-written
+`FlammeRoute` records with the generated table. A hand-written `name` that matches a generated record
+**replaces** it, a `parent` nests under a generated record, `path: ''` is a pathless child (the
+route-group shape), and a `path` collision or an unknown `parent` is a diagnostic (`FLM4017`,
+`FLM4016`) rather than a route that is silently unreachable.
+
 ```ts
 // src/loaders.ts — the escape hatch: the one place the query is declared, client included
 import { createRouteLoaders, routeLoadersKey, type RouteQueryLoader } from '@flamme/router'

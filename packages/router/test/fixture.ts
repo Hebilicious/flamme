@@ -156,6 +156,35 @@ export function speciesPayload(id: number, name: string): Record<string, unknown
   return { species: { __typename: 'Species', id, name } };
 }
 
+/* ------------------------------------------------------------------- the route-group fixture */
+
+/**
+ * A third document that selects a root field **no other fixture document selects**.
+ *
+ * It exists for the route-group runtime suite: the cache keys a field by its record and arguments, so
+ * two documents selecting the same root field with the same variables share one cache slot and a
+ * read could not tell which loader wrote it. `notice(id: $id)` is this document's own field, which is
+ * what makes "the group read its own loader" observable.
+ */
+export interface NoticeData {
+  readonly notice: string;
+}
+
+/** The generated-shaped artifact for `query SpeciesTypes($id: Int!) { notice(id: $id) }`. */
+export function noticeArtifact(): Artifact<'query', NoticeData, HelloInput> {
+  return {
+    name: 'SpeciesTypes',
+    kind: 'query',
+    hash: 'species-types-notice-hash',
+    raw: 'query SpeciesTypes($id: Int!) { notice(id: $id) }',
+    rootType: 'Query',
+    selection: { fields: { notice: scalar('String', 'notice(id: $id)') } },
+    stripVariables: [],
+    pluginData: {},
+    input: { fields: { id: 'Int' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} },
+  };
+}
+
 /** The `Species` record id the cache builds from `{ __typename, id }` and the default key fields. */
 export function speciesRecord(id: number): string {
   return `Species:${id}`;

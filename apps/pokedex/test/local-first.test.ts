@@ -148,7 +148,7 @@ describe('a warm cache paints with no request', () => {
     const first = await open(cold, adapter);
     await waitForSpecies(first);
     // the cold load is what fills the snapshot: the layout's `Favorites` and the route's two
-    // documents (`Info` and the named `SpeciesTypes`)
+    // documents (`Info` and the `(types)` group's `SpeciesTypes`)
     expect(operations(cold)).toEqual([...WHOLE_APP_OPERATIONS]);
     await first.local.persist();
     first.dispose();

@@ -52,23 +52,32 @@ const PageOnly = defineComponent({
 });
 
 /**
- * The generated records with every page's component swapped for the one under test, and **no
+ * The generated records with the page's component swapped for the one under test, and **no
  * layout**.
  *
  * `$flamme/routes` exports `records`, the flat generated table (`defineFlammeRoutes` is what nests
  * it), so the loader factories stay the generator's and only the component changes. The layout
- * record is dropped and the pages are re-rooted, which is what makes a navigation's traffic exactly
- * the page's: the layout's own `Favorites` read would otherwise be part of every count below. The
- * whole app, layout included, is mounted by `mountWholeApp`/`mountApp` (and by every other file).
+ * record is dropped and the page is re-rooted, which is what makes a navigation's traffic exactly
+ * the page's: the layout's own `Favorites` read would otherwise be part of every count below.
+ *
+ * A **route group** keeps its own component and its parent: it is a section of the page (its own
+ * record, its own `SpeciesTypes` loader, its own `usePageQuery()`), not a second copy of the page
+ * under test, and swapping its component would either lose its read or render the page recursively.
+ * The whole app, layout included, is mounted by `mountApp` (and by every other file).
  */
 function pageRoutes(component: Component): readonly FlammeRoute[] {
-  return records
-    .filter((route) => route.meta.flamme !== 'layout')
-    .map((route) =>
-      route.meta.flamme === 'page'
-        ? Object.assign({}, route, { component, parent: undefined })
-        : route,
-    );
+  const kept = records.filter((route) => route.meta.flamme !== 'layout');
+  const names = new Set(kept.map((route) => route.name));
+  return kept.map((route) => {
+    // a group's name is `<enclosing record name>/(name)`; its component is the group's own
+    if (route.meta.flamme !== 'page' || route.name.includes('/')) {
+      return route;
+    }
+    return Object.assign({}, route, {
+      component,
+      ...(route.parent !== undefined && names.has(route.parent) ? {} : { parent: undefined }),
+    });
+  });
 }
 
 /** A route + app whose routed component is `component`, on the **generated** route table. */

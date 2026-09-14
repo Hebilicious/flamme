@@ -110,6 +110,16 @@ page that renders it, and `src/pages/+layout.vue` is the shared layout; the gene
 `createFlammeRouter` in `src/routes.ts` binds every page's loader to the app's client. There is no
 hand-written loader list and no `meta.loaders` in the app.
 
+One route is hand-written, because a redirect is not something a page file can express:
+`src/routes.ts` passes `handwritten: [legacySpecies]` to `createFlammeRouter`, and `legacySpecies`
+(`/pokemon/:id`, nested under the generated `+layout` record) redirects onto the generated `[[id]]`
+page, which loads the species. That is the whole record: no component, no document, no loader. The
+composition rules (a matching `name` replaces a record, a `parent` nests under one, `path: ''` is a
+pathless child, a path collision is `FLM4017`) are on
+[router.md](../docs/router.md#hand-written-routes-beside-the-generated-table), and
+`test/handwritten-route.test.ts` drives the redirect through the app's own router and asserts the
+composed table.
+
 `src/pages/[[id]].vue` renders that read through `usePageQuery()` with **no argument**: it reads the
 loader of the page currently rendering from vue-router's own records, so the component names no
 document, no client and no variables. The handle is `useQuery`'s (data, errors, fetching, partial,

@@ -9,6 +9,11 @@ record, a loader, a variables getter or a `meta.loaders` entry: put a page in `s
 query in `+page.gql` or `+page.ts` in the same directory, and the compiler wires the navigation
 guard to it. The page reads its own data with `usePageQuery()`, which takes no argument.
 
+A route that needs a **second** document nests a **route group**: a directory named `(something)`
+with a document of its own and a component of its own, which the parent renders where the section
+goes. The group is a nested route record, not a second document on the page's record, so the two
+reads stay independent. [A second document: a route group](#a-second-document-a-route-group).
+
 This is the default path. The explicit API (`createRouteLoaders`, `queryLoader`, `useRouteQuery`,
 `prefetchFragment`) still exists for routes that do not follow the convention, and it is documented
 as the escape hatch on [router.md](/router).
@@ -55,10 +60,11 @@ steps per page, all of them naming things the compiler already knows.
 | `teams/[teamId].vue` | `/teams/:teamId` | `$teamId` from `params.teamId` |
 | `+layout.vue` | wraps its directory's pages through a nested `<router-view>` | from its `+layout.gql` |
 | `+page.gql` | the page query the page's directory declares | – |
-| `+page.<handle>.gql` | a named second query of the same page, e.g. `+page.types.gql` | its own loader, after the primary one |
 | `+page.ts` | the same query, as a module exporting `Page` | – |
 | `+layout.gql` | the layout query the layout's directory declares | – |
-| `+layout.<handle>.gql` | a named second query of a layout | its own loader |
+| `(name)/+page.vue` | a **route group**: no URL segment of its own, a nested record rendered where the parent puts `<RouterView />` | from its own `(name)/+page.gql` |
+| `(name)/+page.gql` / `(name)/+page.ts` | the group's own document, compiled like any page document | it is the group's loader |
+| `(name)/+layout.vue` | composed around the group's page component | – |
 | `404.vue` | `/:pathMatch(.*)*` (top level) | – |
 
 `[param]` is the canonical spelling and `:param` is an accepted alias. A directory whose name is
@@ -66,12 +72,12 @@ dynamic nests like any other, so `[region]/[id].vue` is `/:region/:id`. The catc
 top-level record, because vue-router only matches a `*` parameter at the end of a path.
 
 **What the compiler knows, so you do not write it.** `src/pages/**` is the route table; a page's
-query is the `+page.gql` or `+page.ts` its directory declares; a second query can sit beside it as
-`+page.<handle>.gql` and gets its own loader; the loader's variables are the
-route's params **by name**, coerced from the document's own variable types (`$id: Int!` turns the
-URL's `"152"` into `152`); the generated records carry those loaders in `meta.loaders`, so the
-navigation runs them before the page mounts; and `usePageQuery()` reads the page's own loader from
-the route, with no argument.
+query is the `+page.gql` or `+page.ts` its directory declares; a second query is a `(name)`
+directory whose `+page.gql`/`+page.ts` becomes its own record's loader; the loader's variables are
+the route's params **by name**, coerced from the document's own variable types (`$id: Int!` turns
+the URL's `"152"` into `152`); the generated records carry those loaders in `meta.loaders`, so the
+navigation runs all of them before the page mounts; and `usePageQuery()` reads the loader of the
+record that renders the component it is called from, with no argument.
 
 **What you write by hand.** Only the exceptions: `routing.params` when a param and a variable are
 named differently, `routing.pagesDir` / `routing.documentFile` / `routing.document` when the
@@ -82,7 +88,8 @@ conventions do not fit, and the explicit API (`createRouteLoaders`, `queryLoader
 Your `include` globs do not need to mention the page documents: the routing convention adds
 `src/pages/**/+page.gql` and `src/pages/**/+layout.gql` (or the names you configure) to the
 compiler's discovery, so a project whose `include` names only `.vue` files still compiles the
-document its page's loader comes from. A `.gql` file you import yourself is still your own `include`
+document its page's loader comes from. A route group's `(name)/+page.gql` is the same convention in
+a nested directory, so it is discovered the same way. A `.gql` file you import yourself is still your own `include`
 entry, and `FLM1017` names it if you forget.
 
 ## The whole setup
@@ -191,13 +198,17 @@ export default defineConfig({
 installed table first and only imports the shim (`$flamme/auto-routes`) when nothing has installed
 it, so a bundle that already ran the shim pays nothing.
 
-### A second document beside the page's own
+### A second document: a route group
 
-A surface declares one **primary** query, the one `usePageQuery()` returns. Any number of **named**
-documents may sit beside it, spelled `+page.<handle>.gql` (and `+layout.<handle>.gql` for a layout),
-where the handle matches `[A-Za-z0-9_]+`:
+A directory whose name is wrapped in parentheses is a **route group**. It contributes no URL
+segment, and it declares a nested route record for the URL of the route it sits in. The record has
+its own document, its own component and its own loader, so the two documents are independent at
+every level: two records, two requests, two `usePageQuery()` calls, and neither component can read
+the other's document.
 
-```graphql:src/pages/[[id]]/+page.types.gql
+Three files, and the parent gains one line:
+
+```graphql:src/pages/[[id]]/(types)/+page.gql
 query SpeciesTypes($id: Int! = 1) {
   species(id: $id) {
     types
@@ -205,28 +216,70 @@ query SpeciesTypes($id: Int! = 1) {
 }
 ```
 
-Each named document becomes its own loader, ordered after the primary one and sorted by handle, and
-each is read with the same composable:
-
-```vue
+```vue:src/pages/[[id]]/(types)/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 
-const info = usePageQuery(); // the primary document
-const types = usePageQuery({ document: 'types' }); // +page.types.gql
+// No argument: this component reads the loader of the record that renders it, which is `(types)`.
+const { data } = usePageQuery();
 </script>
+
+<template>
+  <ul>
+    <li v-for="type in data?.species?.types ?? []" :key="type">{{ type }}</li>
+  </ul>
+</template>
 ```
 
-`usePageQuery({ document: 0 })` is the indexed spelling, and `0` is the primary document. Both are
-typed from the generated registries (`FlammeGeneratedPageDocuments` for a handle,
-`FlammeGeneratedRouteDocuments` for an index), so a named read carries its own query's data with no
-type argument. Two **primary** documents on one surface are still `FLM3004`: the named spelling is
-what a second document uses.
+```vue:src/pages/[[id]].vue
+<template>
+  <SpeciesPanel :species="species">
+    <!-- The group's section: `(types)/+page.vue` renders here. -->
+    <template #types><RouterView /></template>
+  </SpeciesPanel>
+</template>
+```
+
+What the convention decides, so you do not:
+
+| The group's | Value |
+| --- | --- |
+| route name | `<enclosing record name>/(name)`, e.g. `[[id]]/(types)` |
+| path | `''`: the group renders at the URL of the record it nests under |
+| parent | the enclosing route's record: the page whose directory holds the group (`[[id]]`), the layout of that directory, or the directory's `index` page |
+| loader | its own document, compiled exactly like a page document: same variables, same route-param coercion **by name** |
+| component | `(name)/+page.vue`, with `(name)/+layout.vue` composed around it if you add one |
+| request | issued in the same navigation as the parent's, in the same round trip |
+
+Groups nest: `(a)/(b)/+page.vue` nests under the `(a)` record. A group at the top level of
+`src/pages/` nests under the root record (the root `+layout.vue`, or the root `index.vue`), and a
+group whose enclosing directory has no record at all becomes a root record itself.
+
+**Data flows downward only.** The parent renders `<RouterView />` where the section goes and calls
+`usePageQuery()` for its own document; the group's component calls `usePageQuery()` for the group's
+document. The compiler plans the two on different records, so `usePageQuery()` in the parent cannot
+return the group's loader and there is no way to name the group's document from the parent.
+
+A group is a diagnostic, not a silent partial route, when a file is missing:
+
+| Situation | Behaviour |
+| --- | --- |
+| `(name)/` has no `+page.vue` | `FLM3005`, naming the file to add; the group plans no record |
+| `(name)/` has no `+page.gql` (and no `+page.ts` exporting `Page`) | `FLM3006`, naming the file to add; the group plans no record |
+| `(name)/+page.gql` is not a query (a mutation, an empty module) | `FLM3006` naming the file; a group with no query has nothing to load, so it plans no record either |
+| a file in `(name)/` that the convention does not use (`helper.vue`, a second document, a layout document) | `FLM3008`, naming the file: a group declares only `+page.vue`, its document and an optional `+layout.vue` |
+| `+page.<handle>.gql` / `+layout.<handle>.gql` | `FLM3007`, naming the group the document belongs in; it never becomes a loader |
+| the group's document uses a variable no enclosing route param provides | `FLM3003`, against the enclosing route's path |
+
+The type argument on a group's read is optional and only there to name the data when the app has
+more than one record: `usePageQuery<SpeciesTypes$result>()`. The generated registry
+(`FlammeGeneratedRoutes`) holds every record's data, so its default is the union of all of them; the
+runtime always picks the caller's own loader.
 
 ### Components are loaded lazily
 
-A generated record imports its page and layout components with a dynamic `import()`, and
-`defineFlammeRoutes` wraps that in `defineAsyncComponent`, so each route is its own chunk. The loader
+A generated record imports its page, layout and route-group components with a dynamic `import()`,
+and `defineFlammeRoutes` wraps that in `defineAsyncComponent`, so each route is its own chunk. The loader
 factories stay eager, which is what keeps `meta.loaders` complete before the first navigation: the
 data request starts during the guard even though the component's chunk may still be arriving.
 
@@ -316,26 +369,45 @@ export const records: readonly FlammeRoute[] = [
       },
     ],
   },
+  {
+    name: '[[id]]/(types)',
+    path: '',
+    parent: '[[id]]',
+    meta: { flamme: 'page' },
+    component: Page3,
+    params: ['id'],
+    loaders: [
+      {
+        load: (client) =>
+          createPageLoader(client, DocSpeciesTypes, [
+            { variable: 'id', param: 'id', coercion: 'int' },
+          ]),
+      },
+    ],
+  },
 ];
 ```
 
 | Export | Read by | Why |
 | --- | --- | --- |
-| `records` | tests, tools | the flat table (one record per page and layout) with its loader factories; `defineFlammeRoutes` nests it. A named document's loader carries its `handle` |
+| `records` | tests, tools | the flat table (one record per page, layout and route group) with its loader factories; `defineFlammeRoutes` nests it |
 | `routes` (default) | `createFlammeRouter()` | the nested vue-router table, loaders materialised against the app's client |
-| `pages` | app code (typed links), tests | file, path, params and document names per route |
+| `pages` | app code (typed links), tests | file, path, params and document names per record |
 | `pageQueries` | types only | the type carrier for the registry (its values are `null` at runtime) |
-| the `declare module` block | TypeScript | fills `FlammeGeneratedRoutes` and, for a page with named documents, `FlammeGeneratedPageDocuments` and `FlammeGeneratedRouteDocuments` |
+| the `declare module` block | TypeScript | fills `FlammeGeneratedRoutes`, one entry per record with a query (a group's record included) |
 
 `.flamme/auto-routes.ts` is the shim `createFlammeRouter` imports when nothing has installed the
 table yet. It is three lines: import `setGeneratedRoutes`, import the table, install it.
 
-The registry is what makes the call site typed with nothing at either end. The generated module
-augments `FlammeGeneratedRoutes`, so `usePageQuery()` returns **that page's** query handle:
+The registry is what types the call site. The generated module augments `FlammeGeneratedRoutes`,
+one entry per record that declares a query, so `usePageQuery()` returns that registry's query handle:
 `data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, `pageInfo`, `hasNextPage`,
 `hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`,
-`refetch` and `loaderError`. A page with no query has no entry, and `usePageQuery()` there throws
-`FLM4010` naming the route.
+`refetch` and `loaderError`. Which record renders a component is a runtime fact (the `<RouterView>`
+nesting), so the default is the **union** of the registry's entries; an app with one record gets its
+exact data, and a component with siblings (a second page, a route group) names its own with a type
+argument: `usePageQuery<SpeciesTypes$result>()`. A page with no query has no entry, and
+`usePageQuery()` there throws `FLM4010` naming the route.
 
 ## What it costs: the request counts
 
@@ -346,15 +418,15 @@ subscription), a counting transport and generated-shaped artifacts.
 | --- | --- | --- |
 | Navigate to `/:id` | `Hello` (layout) + `SpeciesInfo` (page) | 2, one per document, both issued during navigation; the page component issues none |
 | Param arrived as a string, document wants `Int!` | same two | every request carries the **number** |
-| The page's own handle | – | resolves the **page's** loader, not the layout's |
-| A page with a named document | the primary + `+page.<handle>.gql` | **1 per document**, both issued during navigation; the component issues none |
+| The page's own handle | – | resolves the **page's** loader, not the layout's; a group's component resolves the group's |
+| A page with a route group | the page's + `(name)/+page.gql` | **1 per record**, all issued during navigation in one round trip; neither component issues one |
 | Colocated fragment child | `SpeciesInfo` only | **0 extra**: the child reads through the reference the page's one request wrote |
 | Back, then forward to an already-visited route | `Hello` once, `SpeciesInfo` once per distinct id | **0** on back and **0** on forward |
 | Change only the param (`/1` → `/2`) | `SpeciesInfo` refetches | exactly **1** new request; the layout does not refetch and the page's `setup()` ran **once** (no remount) |
 | A failed page read | – | the navigation resolves and the page's loader carries the error |
 
-The shape behind those numbers: one navigation issues the requests of the **documents it renders**,
-and nothing else. Fragments never add a request, because a fragment has no request of its own; it
+The shape behind those numbers: one navigation issues the requests of the **records it matches**
+(a layout, a page, its route groups), and nothing else. Fragments never add a request, because a fragment has no request of its own; it
 reaches the cache through the document that spreads it. A page with five fragment children is still
 one request.
 
@@ -375,9 +447,15 @@ when a route does not follow the convention at all, and read
   on hover or on mount. The Pokedex keeps this: a hover is not a navigation, so no route can own it.
 - **A page that must not prefetch.** `usePageQuery({ fetchOnMount: false })`, which leaves the
   request to `refetch()` — the loading-state path.
-- **A page with more than one document.** A named document (`+page.<handle>.gql`) gets its own
-  loader and is read with `usePageQuery({ document: '<handle>' })`; the explicit API
-  (`createRouteLoaders` plus `queryLoader`) is for a document the convention does not cover at all.
+- **A page with more than one document.** Nest a route group: `(name)/+page.gql` and
+  `(name)/+page.vue`, with `<RouterView />` where the section goes. The explicit API
+  (`createRouteLoaders` plus `queryLoader`) is for a document the convention does not cover at all,
+  for example a route table built outside `src/pages/`.
+- **One route beside the file tree.** A legacy URL or a redirect is a hand-written `FlammeRoute`
+  record passed to `createFlammeRouter` in the `handwritten` option, where it composes with the
+  generated table (a matching `name` replaces a record, a `parent` nests under one, `path: ''` is a
+  pathless child, and a path collision is `FLM4017`). The rules table and the Pokedex's own record
+  are on [router.md](/router#hand-written-routes-beside-the-generated-table).
 
 ```ts:src/prefetch.ts — a hover prefetch, still worth writing by hand
 import { prefetchFragment } from '@flamme/router';
@@ -411,7 +489,10 @@ export function useSpeciesPrefetch(): (id: number) => void {
 | A redirect from a loader | Throw `reroute({ path })`, for example from `enabled`. The navigation lands on the target and no request is issued for the original route. |
 | A page with no query | No loader is generated, and `usePageQuery()` throws `FLM4010` naming the route. Use `useQuery` for a component-level read. |
 | A layout with no index page | `/` redirects to the root page that owns a static spelling, a sibling layout, or a dynamic page at its variable default (`[[id]].vue` with `$id: Int! = 1` is `/1`). A root page whose only spelling is dynamic and has no default leaves the layout with no record: the page becomes top-level and renders the layout through `meta.layout`, and the generator warns `FLM3001`. |
-| Two **primary** query documents in one page directory | `routing.document` decides (`auto` prefers the document file) and `FLM3004` names both documents either way. A directory that declares both `+page.gql` and `+page.ts` is `FLM1030`, and the document file is the loader. A second query is declared as `+page.<handle>.gql` instead, which is not a conflict. |
+| Two **primary** query documents in one page directory | `routing.document` decides (`auto` prefers the document file) and `FLM3004` names both documents either way. A directory that declares both `+page.gql` and `+page.ts` is `FLM1030`, and the document file is the loader. A second query is a route group instead, which is not a conflict. |
+| A route group with a missing file | `FLM3005` for a missing `(name)/+page.vue`, `FLM3006` for a missing `(name)/+page.gql` (or `+page.ts`); either way the group plans no record, so the route it belonged to stays exactly as it was. |
+| A file in a group's directory that the convention does not use | `FLM3008`, naming the file. A group declares `+page.vue`, its own document and an optional `+layout.vue`; nested directories inside a group are not routes. |
+| The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling | `FLM3007`, naming the `(handle)` group the document belongs in. It produces no loader, and `usePageQuery({ document })` throws `FLM4015` rather than reading nothing. |
 | A mutation in the same file as the page query | Never a loader. Only the first `query` operation of a document that belongs to the page becomes one. |
 | A component outside `src/pages/` | Produces no route, whatever its name. |
 
@@ -430,13 +511,13 @@ The production bundle was driven with a browser:
 | Action | Result |
 | --- | --- |
 | Open `/` | Redirects to `/1`: dex 1, flavour text, sprite, chain `/1 /2 /3`, no favourites. |
-| Navigate to `/2` | Dex 2, chain names, one move. Three POSTs, one per document the route renders: `Favorites` (the layout), `Info` and `SpeciesTypes` (the page's primary and named documents). |
+| Navigate to `/2` | Dex 2, chain names, one move. Three POSTs, one per record the route matches: `Favorites` (the layout), `Info` (the page) and `SpeciesTypes` (the `(types)` route group). |
 | Hover `/3` | No new request: species 3 is already in the loaded chain, so its fragment is warm. |
-| Click `next` | Dex 5, one new POST per page document (`Info` and `SpeciesTypes`). |
+| Click `next` | Dex 5, one new POST per record of the page (`Info` and the `(types)` group's `SpeciesTypes`). |
 | Go back | Dex 4 with zero new requests. |
 
-The count is per document, not per component: the page component issues none of them, and the named
-document is a second document of the same route rather than a second read of the first. The route
+The count is per record, not per component: the page and the group components issue none of them,
+and the group's document is a record of its own rather than a second read of the page's. The route
 navigation, the redirect, the warm hover and the zero-request back navigation were observed in the
 browser; the POST counts follow the generated loader list, which is what the counts table above
 asserts against a real client.

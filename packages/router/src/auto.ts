@@ -17,8 +17,10 @@
  * ```
  *
  * The generated route module carries `meta.loaders` (so the navigation guard runs the loaders) and
- * `meta.flamme` (`'page'` or `'layout'`), which is what {@link usePageQuery} reads to find the
- * loader of the page that is rendering. The explicit API in the package's main entry
+ * `meta.flamme` (`'page'` or `'layout'`). {@link usePageQuery} reads the record that renders **the
+ * component it is called from** (vue-router's `<RouterView>` provides it at each nesting level), so
+ * a page and a nested route group (`(types)/+page.vue`) each read their own document and neither
+ * can read the other's. The explicit API in the package's main entry
  * (`createRouteLoaders`, `queryLoader`, `useRouteQuery`, `prefetchFragment`) is unchanged and stays
  * the escape hatch for routes that do not follow the convention.
  *
@@ -28,83 +30,73 @@
  * from.
  */
 
+import { inject } from 'vue';
+
 import type { Artifact, ArtifactData, Client } from '@flamme/runtime';
-import type { Router, RouterHistory } from 'vue-router';
+import type { RouteRecordNormalized, Router, RouterHistory } from 'vue-router';
 
 import { defineFlammeRoutes, type FlammeRoute } from './define.js';
+import { composeFlammeRoutes } from './compose.js';
 import { QueryLoaderError, type RouteQueryLoader } from './loader.js';
 import { useRouteQuery, type RouteQueryHandle, type UseRouteQueryOptions } from './query.js';
-import { createMemoryHistory, createRouter, createWebHistory, useRoute } from './vue-router.js';
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  matchedRouteKey,
+  useRoute,
+} from './vue-router.js';
 
 export { DataLoaderPlugin, QueryLoaderError, reroute } from './loader.js';
 export type { RouteQueryDefinition, RouteQueryLoader } from './loader.js';
 export { createPageLoader, defineFlammeRoutes } from './define.js';
 export type { FlammeLoaderDefinition, FlammeRoute, PageLoader } from './define.js';
+export { composeFlammeRoutes } from './compose.js';
 export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
 
 /**
- * The build-time registry of the pages a **specific app** declares, which is what makes
+ * The build-time registry of the page records a **specific app** declares, which is what makes
  * `usePageQuery()` typed without an argument.
  *
- * The generated `$flamme/routes` module augments this interface, one entry per page, with the loader
- * that page's query produces:
+ * The generated `$flamme/routes` module augments this interface, one entry per record that declares
+ * a query (a page, a layout and a route group alike), with the data that record's loader produces:
  *
  * ```ts
- * declare global {
+ * declare module '@flamme/router/auto' {
  *   interface FlammeGeneratedRoutes {
- *     readonly '[id]': typeof pageLoader
+ *     readonly '[id]': PageData<typeof DocInfo>
+ *     readonly '[id]/(types)': PageData<typeof DocSpeciesTypes>
  *   }
  * }
  * ```
  *
- * `usePageQuery()` is typed against `FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes]`, so a page
- * with a query gets that query's exact `data`/`errors`/pagination surface and nothing else. The
- * registry is empty until the generated module augments it, so an app that never runs the generator
- * has no page query to type (`never`) - and `usePageQuery()` would report `FLM4010` at runtime.
+ * The registry is empty until the generated module augments it, so an app that never runs the
+ * generator has no page query to type (`never`) - and `usePageQuery()` would report `FLM4010` at
+ * runtime.
+ *
+ * ## Why the call site may name its own data type
+ *
+ * Which record renders a component is a **runtime** fact (vue-router's `<RouterView>` nesting), so
+ * TypeScript cannot resolve it from a call site: the default is therefore
+ * `FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes]`, the union of every record's data in the app.
+ * One record makes the union exact; several records (two pages, or a page and its route group) make
+ * it a union, and a component that wants **its own** record's fields names them:
+ *
+ * ```ts
+ * const { data } = usePageQuery<SpeciesTypes$result>() // this record's document
+ * ```
+ *
+ * The runtime is unchanged by the type argument: the loader is still the one the record that renders
+ * the component carries.
  */
 export interface FlammeGeneratedRoutes {}
 
 /**
- * The named documents an app declares, keyed by handle, which the generated `$flamme/routes` module
- * augments when a page declares `+page.<handle>.gql`:
- *
- * ```ts
- * declare module '@flamme/router/auto' {
- *   interface FlammeGeneratedPageDocuments {
- *     readonly evolution: PageData<typeof DocEvolution>
- *   }
- * }
- * ```
- *
- * `usePageQuery({ document: 'evolution' })` is typed against it, so a named read carries its own
- * query's data with no type argument. An app with no named document leaves the registry empty and
- * every `{ document }` read is a compile error, which is the truth: there is no such document.
- */
-export interface FlammeGeneratedPageDocuments {}
-
-/**
- * Each page's documents in loader order, which is what an indexed read
- * (`usePageQuery({ document: 0 })`) is typed against. Like {@link FlammeGeneratedPageDocuments}, it
- * is only augmented by an app that declares more than one document on a route.
- */
-export interface FlammeGeneratedRouteDocuments {}
-
-/**
- * The data type of the page the generated registry declares. An app that never ran the generator
+ * The data type of the records the generated registry declares. An app that never ran the generator
  * leaves the registry empty, so this is `never`: `usePageQuery()` has nothing to return there, which
  * is exactly what the runtime reports (`FLM4010`).
  */
 type GeneratedData = FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes];
-
-/** Every document of every page, as the generated tuple registry carries them. */
-type GeneratedDocuments = FlammeGeneratedRouteDocuments[keyof FlammeGeneratedRouteDocuments];
-
-/** What an indexed read returns: the page's own document tuple, or the primary document's data. */
-type IndexedPageData = keyof FlammeGeneratedRouteDocuments extends never
-  ? GeneratedData
-  : GeneratedDocuments extends readonly unknown[]
-    ? GeneratedDocuments[number]
-    : GeneratedData;
 
 /**
  * The data type one page's query produces. The generated module types each entry of its page
@@ -117,16 +109,6 @@ type IndexedPageData = keyof FlammeGeneratedRouteDocuments extends never
  */
 export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
 
-/** What `usePageQuery()` accepts: the `useQuery` switches, exactly as `useRouteQuery` takes them. */
-export type UsePageQueryOptions = UseRouteQueryOptions & {
-  /**
-   * Which of the page's documents to read: a named handle (`+page.<handle>.gql`) or a zero-based
-   * index into the route's loader list (`0` is the primary document `usePageQuery()` returns).
-   * Omitted, the primary document is read.
-   */
-  readonly document?: string | number | undefined;
-};
-
 /**
  * The current page's own query, with no argument (REQ-3).
  *
@@ -136,99 +118,59 @@ export type UsePageQueryOptions = UseRouteQueryOptions & {
  * </script>
  * ```
  *
- * The loader comes from the route the component is rendering under: the deepest matched record whose
- * `meta.flamme` is `'page'`. Layout records are skipped deliberately, so a page and its layout may
- * each declare a query and neither call site has to say which one it means. A page whose query the
- * generator never saw throws a message that says so, because there is nothing sensible to return.
+ * The loader comes from the **record that renders the calling component**: vue-router's
+ * `<RouterView>` provides that record to every component it renders, so a page and a route group
+ * nested inside it each read their own document. A component outside a `<RouterView>` falls back to
+ * the deepest matched record whose `meta.flamme` is `'page'`; layout records are skipped
+ * deliberately, so a page and its layout may each declare a query and neither call site has to say
+ * which one it means. A page whose query the generator never saw throws a message that says so,
+ * because there is nothing sensible to return.
  *
- * A page that declares more than one document (`+page.<handle>.gql`) reads each of them with the
- * same handle and no second composable:
- *
- * ```ts
- * const info = usePageQuery()
- * const moves = usePageQuery({ document: 'moves' })
- * ```
+ * A route that needs a second document nests a **route group** instead: `(types)/+page.gql` with
+ * `(types)/+page.vue`, whose component calls `usePageQuery()` itself and renders where the parent
+ * puts `<RouterView />`. This call takes no argument and never names a document.
  */
-export function usePageQuery<K extends keyof FlammeGeneratedPageDocuments>(
-  options: UseRouteQueryOptions & { readonly document: K },
-): RouteQueryHandle<FlammeGeneratedPageDocuments[K]>;
-export function usePageQuery(
-  options: UseRouteQueryOptions & { readonly document: number },
-): RouteQueryHandle<IndexedPageData>;
-export function usePageQuery(
-  options?: UseRouteQueryOptions & { readonly document?: undefined },
-): RouteQueryHandle<GeneratedData>;
-export function usePageQuery(options?: UsePageQueryOptions): RouteQueryHandle<unknown> {
-  // vue-router's `meta` is untyped, so the loader is re-typed once here: the generated registry
-  // above is the assertion that this page's loader carries this page's data (the same narrow the
-  // generated `pageQueries` map performs at its own boundary).
-  const loader: RouteQueryLoader<unknown> = pageLoader(options?.document);
-  return useRouteQuery(loader, routeQueryOptions(options));
-}
-
-/** The two `useRouteQuery` switches of a `usePageQuery` call; `document` is consumed here. */
-function routeQueryOptions(options: UsePageQueryOptions | undefined): UseRouteQueryOptions {
-  return {
-    ...(options?.fetchOnMount === undefined ? {} : { fetchOnMount: options.fetchOnMount }),
-    ...(options?.keepPreviousData === undefined
-      ? {}
-      : { keepPreviousData: options.keepPreviousData }),
-  };
+export function usePageQuery<TData = GeneratedData>(
+  options?: UseRouteQueryOptions,
+): RouteQueryHandle<TData>;
+export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<unknown> {
+  // vue-router's `meta` is untyped, so the loader is re-typed once here: the overload above is the
+  // assertion that the record's loader carries this data (its default is the generated registry's
+  // union, and the generated `pageQueries` map performs the same narrow at its own boundary).
+  const loader: RouteQueryLoader<unknown> = pageLoader(options);
+  return useRouteQuery(loader, options ?? {});
 }
 
 /**
- * The page loader of the route currently rendering, from vue-router's own route records.
+ * The page loader of the record that renders the calling component.
  *
- * `document` selects one of a multi-document page's loaders: a string is a handle from the
- * generated `meta.documents` map, a number an index into `meta.loaders`. Omitted, the primary
- * loader is the first entry of the guard's list, exactly as it always was.
+ * A component rendered through vue-router's `<RouterView>` injects {@link matchedRouteKey}, the
+ * record that view rendered, and that record's loader is the one this component owns. That is what
+ * makes a page and a route group nested inside it independent: both call `usePageQuery()` with no
+ * argument and each reads its own document, because each is rendered by its own record.
+ *
+ * A component outside a `<RouterView>` (an app root, a component mounted directly in a test) has no
+ * injected record, and falls back to the deepest matched record whose `meta.flamme` is `'page'`:
+ * the page currently rendering. Layout records are skipped deliberately, so a page and its layout
+ * may each declare a query and neither call site has to say which one it means.
  */
-function pageLoader(document?: string | number): RouteQueryLoader<unknown> {
+function pageLoader(options?: UseRouteQueryOptions): RouteQueryLoader<unknown> {
+  rejectDocumentOption(options);
   const route = useRoute();
-  const matched = [...route.matched].toReversed();
-  for (const record of matched) {
-    const meta: unknown = record.meta;
-    if (typeof meta !== 'object' || meta === null || Reflect.get(meta, 'flamme') !== 'page') {
+  const own = ownRecord();
+  if (own !== undefined) {
+    const loader = loaderOfRecord(own.meta);
+    if (loader !== undefined) {
+      return loader;
+    }
+  }
+  for (const record of [...route.matched].toReversed()) {
+    if (Reflect.get(record.meta, 'flamme') !== 'page') {
       continue;
     }
-    // `meta.loaders` is the navigation guard's list; `meta.pageLoaders` holds a loader the record
-    // keeps out of that list (a test's pending-paint mount), which the page still renders through
-    const lists = ['pageLoaders', 'loaders'].map((member) => listOf(meta, member));
-    if (document === undefined) {
-      for (const list of lists) {
-        const first = list[0];
-        if (isRouteLoader(first)) {
-          return first;
-        }
-      }
-    } else if (typeof document === 'number') {
-      for (const list of lists) {
-        const picked = list[document];
-        if (isRouteLoader(picked)) {
-          return picked;
-        }
-      }
-      throw new Error(
-        `The route "${record.path}" has no document at index ${String(document)} (FLM4013). ` +
-          `It declares ${String(Math.max(...lists.map((list) => list.length)))} document(s); ` +
-          'indices are zero-based and match the generated `documents` list.',
-      );
-    } else {
-      for (const member of ['pageDocuments', 'documents'] as const) {
-        const documents: unknown = Reflect.get(meta, member);
-        if (typeof documents !== 'object' || documents === null) {
-          continue;
-        }
-        const picked = Reflect.get(documents, document);
-        if (isRouteLoader(picked)) {
-          return picked;
-        }
-      }
-      throw new Error(
-        `The route "${record.path}" declares no document with the handle "${document}" (FLM4013). ` +
-          `Available handles: ${handleList(meta)}. A named document is a \`+page.${document}.gql\` ` +
-          "file beside the page; the primary document is read with `usePageQuery()`.",
-      );
+    const loader = loaderOfRecord(record.meta);
+    if (loader !== undefined) {
+      return loader;
     }
     throw new Error(
       `The route "${record.path}" is a page but carries no loader (FLM4010). A page ` +
@@ -243,25 +185,54 @@ function pageLoader(document?: string | number): RouteQueryLoader<unknown> {
   );
 }
 
-/** One `meta` member as a list, or an empty list when it is absent or not an array. */
-function listOf(meta: object, member: string): readonly unknown[] {
-  const value: unknown = Reflect.get(meta, member);
-  return Array.isArray(value) ? value : [];
+/**
+ * The route record that renders the calling component, or `undefined` outside a `<RouterView>`.
+ *
+ * The injected ref is a `RouteRecordNormalized` for the current navigation; reading `.value` once in
+ * `setup()` is enough because a record never changes identity for a mounted component (a navigation
+ * that reuses the record reuses the component).
+ */
+function ownRecord(): RouteRecordNormalized | undefined {
+  const record = inject(matchedRouteKey, null);
+  return record?.value;
 }
 
-/** The handles a page record declares, for the FLM4013 message. */
-function handleList(meta: object): string {
-  for (const member of ['pageDocuments', 'documents'] as const) {
-    const documents: unknown = Reflect.get(meta, member);
-    if (typeof documents !== 'object' || documents === null) {
-      continue;
-    }
-    const handles = Object.keys(documents);
-    if (handles.length > 0) {
-      return handles.join(', ');
+/** The record's own loader: the guard's list first, then the one a test kept out of it. */
+function loaderOfRecord(meta: unknown): RouteQueryLoader<unknown> | undefined {
+  if (typeof meta !== 'object' || meta === null || Reflect.get(meta, 'flamme') !== 'page') {
+    return undefined;
+  }
+  for (const member of ['pageLoaders', 'loaders'] as const) {
+    const value: unknown = Reflect.get(meta, member);
+    const first = Array.isArray(value) ? value[0] : undefined;
+    if (isRouteLoader(first)) {
+      return first;
     }
   }
-  return 'none';
+  return undefined;
+}
+
+/**
+ * Fails loudly on the retired `usePageQuery({ document })` option.
+ *
+ * A second document is a route group now, and renaming the option to something that quietly reads
+ * nothing would hide a page that fetches nothing after the upgrade. JavaScript call sites reach this
+ * too: the option is gone from the type, not merely deprecated.
+ */
+function rejectDocumentOption(options: UseRouteQueryOptions | undefined): void {
+  const document: unknown = options === undefined ? undefined : Reflect.get(options, 'document');
+  if (document === undefined) {
+    return;
+  }
+  const group = typeof document === 'string' ? `(${document})` : '(name)';
+  const from = typeof document === 'string' ? `+page.${document}.gql` : 'the second document';
+  throw new Error(
+    `usePageQuery({ document: ${JSON.stringify(document)} }) was removed (FLM4015): a route's ` +
+      `second document is a route group now. Move ${from} to \`${group}/+page.gql\`, add ` +
+      `\`${group}/+page.vue\` beside it, call \`usePageQuery()\` from that component with no ` +
+      'argument, and render `<RouterView />` in the parent where the section goes. The parent ' +
+      'cannot read the group’s document.',
+  );
 }
 
 /** `true` for a value that is a route query loader (a callable carrying its artifact). */
@@ -280,17 +251,41 @@ export interface FlammeRouterOptions {
   /** Defaults to `createWebHistory()`; tests pass a memory history. */
   readonly history?: RouterHistory;
   /**
-   * The generated route table. Defaults to `$flamme/routes`, which the Flamme Vite plugin (or the
-   * CLI) generates and the `$flamme` alias resolves. Pass it explicitly in a test or in a bundle
-   * that has no `$flamme` alias.
+   * The generated route table, the **base** the hand-written records compose with. Defaults to
+   * `$flamme/routes`, which the Flamme Vite plugin (or the CLI) generates and the `$flamme` alias
+   * resolves. Pass it explicitly in a test or in a bundle that has no `$flamme` alias.
    */
   readonly routes?: readonly FlammeRoute[] | undefined;
+  /**
+   * Hand-written route records, composed with the base table by {@link composeFlammeRoutes}: a
+   * `name` that matches a generated record replaces it, a `parent` nests under a generated record,
+   * and `path: ''` marks a pathless child (the shape a route group emits).
+   *
+   * ```ts
+   * const { router } = await createFlammeRouter({
+   *   client,
+   *   routes: records, // the generated table
+   *   handwritten: [legacySpecies], // one route the file tree cannot express
+   * })
+   * ```
+   *
+   * A project with no `src/pages` passes hand-written records alone: with no generated table to
+   * import, the base is empty rather than the `FLM4011` failure. Collisions and unknown parents are
+   * diagnostics (`FLM4016`, `FLM4017`, `FLM4018`), not silently unreachable routes.
+   */
+  readonly handwritten?: readonly FlammeRoute[] | undefined;
 }
 
 /** What {@link createFlammeRouter} returns. */
 export interface FlammeRouter {
   /** The vue-router instance, with every generated loader in its records' `meta.loaders`. */
   readonly router: Router;
+  /**
+   * The composed flat table the router was built from: the generated records with the hand-written
+   * ones merged in. Exported for tools and tests (a route listing, a diagnostic), never read by
+   * vue-router, which holds the nested result.
+   */
+  readonly routes: readonly FlammeRoute[];
   /**
    * Builds the `DataLoaderPlugin` options for this router. The plugin has to be installed on the app
    * **before** the router and it takes the router as an argument, which is why this is a function:
@@ -319,9 +314,14 @@ export interface FlammeRouter {
  * Asynchronous because reading the generated route table is a module import. A factory rather than a
  * module singleton, because a router belongs to one app and one client (one client per page load,
  * spec §8.11).
+ *
+ * Hand-written records compose with the generated table here, before `defineFlammeRoutes` nests it
+ * (see {@link FlammeRouterOptions.handwritten}).
  */
 export async function createFlammeRouter(options: FlammeRouterOptions): Promise<FlammeRouter> {
-  const routes = options.routes ?? (await generatedRoutes());
+  const handwritten = options.handwritten ?? [];
+  const generated = options.routes ?? (await generatedRoutes(handwritten.length === 0));
+  const routes = composeFlammeRoutes(generated, handwritten);
   const router = createRouter({
     history: options.history ?? createWebHistory(),
     routes: defineFlammeRoutes(routes, options.client),
@@ -332,7 +332,7 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
     readonly router: Router;
     readonly errors: (typeof QueryLoaderError)[];
   } => ({ router, errors: [QueryLoaderError] });
-  return { router, dataLoader };
+  return { router, dataLoader, routes };
 }
 
 /**
@@ -362,13 +362,23 @@ export function setGeneratedRoutes(routes: readonly FlammeRoute[]): void {
 /** The `$flamme/auto-routes` specifier the Vite plugin generates and this module imports. */
 const GENERATED_SHIM_ID = '$flamme/auto-routes';
 
-/** The generated routes the alias serves, or `undefined` when no shim ran. */
-async function generatedRoutes(): Promise<readonly FlammeRoute[]> {
+/**
+ * The generated routes the alias serves, or `undefined` when no shim ran.
+ *
+ * `required` is false when the app brought hand-written records of its own: a project with no
+ * `src/pages` has no `$flamme/auto-routes` shim at all, and its hand-written table is the whole
+ * route table rather than a composition with nothing. The base is then empty, and only a shim that
+ * *did* load without installing a table stays an error.
+ */
+async function generatedRoutes(required = true): Promise<readonly FlammeRoute[]> {
   if (generated === undefined) {
     try {
       // the generated shim's only job is to call `setGeneratedRoutes`; its namespace is not read
       await import(/* @vite-ignore */ GENERATED_SHIM_ID);
     } catch (error) {
+      if (!required) {
+        return [];
+      }
       throw new Error(
         'No generated routes were found (FLM4011). `createFlammeRouter()` without an explicit ' +
           '`routes` option reads the `$flamme/auto-routes` shim, which exists only after ' +

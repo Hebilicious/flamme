@@ -182,49 +182,6 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     const loader = route.loaders[0];
     return loader === undefined ? [] : [{ route, loader }];
   });
-  // The named documents an app declares, as `handle -> data`; empty for a single-document app, which
-  // is what keeps that generated module byte-identical.
-  const named = new Map<string, PlannedLoader>();
-  for (const route of plan.routes) {
-    for (const loader of route.loaders) {
-      if (loader.handle !== undefined && !named.has(loader.handle)) {
-        named.set(loader.handle, loader);
-      }
-    }
-  }
-  const documentsRegistry =
-    named.size === 0
-      ? []
-      : [
-          '  /**',
-          '   * The named documents this app declares, keyed by their handle (`+page.<handle>.gql`).',
-          '   * `usePageQuery({ document: \'<handle>\' })` is typed against this registry, so a named read',
-          '   * carries its own query’s data with no type argument at the call site. A handle is app-wide',
-          '   * here because a handle’s document is what gives it its data type; two pages may use the same',
-          '   * handle for the same document shape.',
-          '   */',
-          '  interface FlammeGeneratedPageDocuments {',
-          ...[...named.entries()].map(
-            ([handle, loader]) =>
-              `    readonly ${key(handle)}: PageData<typeof ${artifactOf(loader.document)}>`,
-          ),
-          '  }',
-          '',
-          '  /**',
-          '   * Each page’s documents in loader order, which is what `usePageQuery({ document: 0 })` reads.',
-          '   * The first entry is the page’s primary document, the one `usePageQuery()` returns.',
-          '   */',
-          '  interface FlammeGeneratedRouteDocuments {',
-          ...plan.routes
-            .filter((route) => route.loaders.some((loader) => loader.handle !== undefined))
-            .map(
-              (route) =>
-                `    readonly ${key(route.name)}: readonly [${route.loaders
-                  .map((loader) => `PageData<typeof ${artifactOf(loader.document)}>`)
-                  .join(', ')}]`,
-            ),
-          '  }',
-        ];
   const body = [
     '',
     '/**',
@@ -275,7 +232,6 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
         `    readonly ${key(route.name)}: PageData<typeof ${artifactOf(loader.document)}>`,
     ),
     '  }',
-    ...(documentsRegistry.length === 0 ? [] : ['', ...documentsRegistry]),
     '}',
     '',
     '/**',
@@ -360,9 +316,6 @@ function loaderSource(
     `${paramsLiteral(loader)})`;
   const single = `        load: ${call},`;
   const lines = ['      {'];
-  if (loader.handle !== undefined) {
-    lines.push(`        handle: ${quote(loader.handle)},`);
-  }
   if (single.length <= MAX_SINGLE_LINE) {
     lines.push(single);
   } else {

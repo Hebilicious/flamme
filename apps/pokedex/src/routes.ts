@@ -1,22 +1,50 @@
 /**
- * The app's router: `createFlammeRouter` over the generated route table.
+ * The app's router: `createFlammeRouter` over the generated route table plus the one hand-written
+ * route the file tree cannot express.
  *
  * `src/pages/**` is the route table and `flamme()` writes it to `$flamme/routes`, so this module is
  * the one place a caller names the generated module - and it only re-exports the generated-router
  * factory, so `src/main.ts` and the test helpers mount the same wiring.
  *
- * There is no route table here and no loader list: the generator owns both. `stripLoaders` is the
- * test-only seam that reproduces the page-owned read (behaviour 6's pending first paint); the app
- * never uses it.
+ * There is no route table to build and no loader list to write: the generator owns both.
+ * {@link handwrittenRoutes} is the exception, and it is deliberately one record with no component
+ * and no document. `stripLoaders` is the test-only seam that reproduces the page-owned read
+ * (behaviour 6's pending first paint); the app never uses it.
  */
 import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme/router/auto';
 import type { Client } from '@flamme/runtime';
-import type { RouterHistory } from 'vue-router';
+import type { RouteLocation, RouteLocationRaw, RouterHistory } from 'vue-router';
 
 import { records } from '$flamme/routes';
 
 export { createFlammeRouter };
 export type { FlammeRoute, FlammeRouter };
+
+/**
+ * The routes `src/pages/**` cannot express: one record, the app's legacy species URL.
+ *
+ * `/pokemon/:id` was this app's URL before the pages tree existed. It is a **redirect** to the
+ * generated page: it renders nothing, declares no document and owns no loader, so the generated
+ * `[[id]]` record loads the species after the redirect (one `Info` request, and the same page
+ * component). It is the composition rule set in one record: it **nests under the generated
+ * `+layout` record** by `parent`, and its `path` is one no generated record owns, so it is
+ * reachable rather than colliding (`FLM4017` would say so).
+ *
+ * A project with no `src/pages` passes records like this alone; this app passes them *beside* the
+ * generated table, which is the case that needs the name/parent/path rules.
+ */
+export const handwrittenRoutes: readonly FlammeRoute[] = [
+  {
+    name: 'legacy-species',
+    path: '/pokemon/:id',
+    parent: '+layout',
+    meta: { flamme: 'page' },
+    redirect: (to: RouteLocation): RouteLocationRaw => ({
+      name: '[[id]]',
+      params: { id: String(to.params['id']) },
+    }),
+  },
+];
 
 /** Options for {@link createAppRouter}: the client the generated loaders bind to, and the history. */
 export interface AppRouterOptions {
@@ -47,8 +75,11 @@ export async function createAppRouter(
     client: options.client,
     ...(options.history === undefined ? {} : { history: options.history }),
     routes,
+    handwritten: handwrittenRoutes,
   });
-  return { ...created, routes };
+  // `created.routes` is the composed flat table (`routes` option + `handwritten`), which is what a
+  // test asserting the composition reads
+  return { ...created };
 }
 
 /**

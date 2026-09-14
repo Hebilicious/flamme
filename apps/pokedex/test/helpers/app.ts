@@ -27,7 +27,7 @@ import { DataLoaderPlugin } from '@flamme/router';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import { createAppClient } from '../../src/client.js';
-import { createAppRouter } from '../../src/routes.js';
+import { createAppRouter, type FlammeRoute } from '../../src/routes.js';
 
 /** The plugin list test-utils takes, named once so fragment mounts can reuse the app's list. */
 export type MountPlugins = NonNullable<
@@ -44,6 +44,11 @@ interface LoaderRefs {
 export interface MountedApp {
   readonly wrapper: VueWrapper;
   readonly router: Router;
+  /**
+   * The composed flat route table the router was built from: the generated records with the app's
+   * hand-written ones merged in (`createFlammeRouter`'s `handwritten` option).
+   */
+  readonly routes: readonly FlammeRoute[];
   readonly client: Client;
   /** The app's local-first store: the durable cache, the queue and the replay. */
   readonly local: LocalFirst;
@@ -58,18 +63,20 @@ export interface MountedApp {
   dispose(): void;
 }
 
-/** The page's loader as the generated record carries it, or a thrown explanation. */
-function pageLoaderOf(router: Router): (() => LoaderRefs) | undefined {
-  for (const record of router.getRoutes()) {
-    if (Reflect.get(record.meta, 'flamme') !== 'page') {
-      continue;
-    }
-    const loaders: unknown = Reflect.get(record.meta, 'loaders');
-    const first = Array.isArray(loaders) ? loaders[0] : undefined;
-    if (typeof first === 'function') {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record's loader is the one `defineFlammeRoutes` built
-      return first as () => LoaderRefs;
-    }
+/**
+ * One generated page record's loader, by route name, or `undefined` when the table has no such
+ * record.
+ *
+ * The name matters now that a route group is a `page` record of its own (`[[id]]/(types)` carries
+ * the `SpeciesTypes` loader): "the page's loader" is the one the `[[id]]` record owns.
+ */
+function pageLoaderOf(router: Router, name: string): (() => LoaderRefs) | undefined {
+  const record = router.getRoutes().find((entry) => entry.name === name);
+  const loaders: unknown = record === undefined ? undefined : Reflect.get(record.meta, 'loaders');
+  const first = Array.isArray(loaders) ? loaders[0] : undefined;
+  if (typeof first === 'function') {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record's loader is the one `defineFlammeRoutes` built
+    return first as () => LoaderRefs;
   }
   return undefined;
 }
@@ -102,27 +109,31 @@ export async function mountApp(options: {
     // the documented order: the cache and the queue exist before the first component renders
     await flamme.ready;
   }
-  const { router, dataLoader } = await createAppRouter({
+  const { router, dataLoader, routes } = await createAppRouter({
     client: flamme.client,
     history: createMemoryHistory(),
     ...(options.loaders === undefined ? {} : { loaders: options.loaders }),
   });
   // The generated table nests pages under the root layout record, so the harness mounts a bare
   // `RouterView`: mounting the layout here too would render the shell twice.
-  const wrapper = mount({ render: () => h(RouterView) }, {
-    global: {
-      plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
+  const wrapper = mount(
+    { render: () => h(RouterView) },
+    {
+      global: {
+        plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
+      },
     },
-  });
+  );
   await router.push(options.path ?? '/');
   await router.isReady();
   // `$` is the internal instance test-utils reaches through `vm`; its app context is what the
   // loader composable needs to find the router's loader entry.
   const vueApp: VueApp = wrapper.vm.$.appContext.app;
-  const loader = pageLoaderOf(router);
+  const loader = pageLoaderOf(router, '[[id]]');
   return {
     wrapper,
     router,
+    routes,
     client: flamme.client,
     local: flamme.local,
     fragmentPlugins: [flamme.plugin, router],

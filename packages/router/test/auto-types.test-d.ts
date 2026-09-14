@@ -1,14 +1,12 @@
 /**
- * Type-level contract of several documents on one route: a named read is typed from the generated
- * handle registry, an indexed read from the generated per-route tuple, and a handle the app never
- * declared is a compile error (there is no such document to read).
+ * Type-level contract of the page read: `usePageQuery()` is typed from the generated page registry,
+ * takes only `useRouteQuery`'s switches, and the retired `{ document }` option is a compile error.
  *
- * The augmentation below is what the generated `$flamme/routes` module writes for such an app.
+ * The augmentation below is what the generated `$flamme/routes` module writes for an app.
  */
 import { expectTypeOf, test } from 'vitest';
 
 import { usePageQuery, type RouteQueryHandle } from '../src/auto.js';
-import type { HelloData } from './fixture.js';
 
 interface SpeciesData {
   readonly species: { readonly id: number; readonly name: string } | null;
@@ -17,43 +15,31 @@ interface SpeciesData {
 declare module '../src/auto.js' {
   interface FlammeGeneratedRoutes {
     readonly species: SpeciesData;
-  }
-  interface FlammeGeneratedPageDocuments {
-    readonly hello: HelloData;
-  }
-  interface FlammeGeneratedRouteDocuments {
-    readonly species: readonly [SpeciesData, HelloData];
+    readonly 'species/(types)': SpeciesData;
   }
 }
 
-test('a named read is typed from the handle registry', () => {
-  const named = usePageQuery({ document: 'hello' });
+test('the no-argument read is typed from the generated page registry', () => {
+  const primary = usePageQuery();
+  const switches = usePageQuery({ fetchOnMount: false });
 
-  expectTypeOf(named).toEqualTypeOf<RouteQueryHandle<HelloData>>();
-  expectTypeOf(named.data.value).toEqualTypeOf<HelloData | null>();
-
-  // a handle the app never declared is a compile error: there is no such document to read
-  // @ts-expect-error -- no `+page.moves.gql` exists
-  const missing = usePageQuery({ document: 'moves' });
-  void missing;
-});
-
-test('an indexed read is typed from the per-route tuple', () => {
-  const indexed = usePageQuery({ document: 1 });
-
-  expectTypeOf(indexed.data.value).toEqualTypeOf<SpeciesData | HelloData | null>();
-});
-
-test('a handle the app never declared is a compile error', () => {
-  // `expectTypeOf` on the call's return type is the assertion: the `@ts-expect-error` below is the
-  // negative case, and the positive one keeps the type test from being an empty body.
-  expectTypeOf(usePageQuery).toBeFunction();
-  // @ts-expect-error -- no `+page.moves.gql` exists, so there is no such document to read
-  usePageQuery({ document: 'moves' });
-});
-
-test('the primary read keeps the no-argument overload', () => {
-  const primary = usePageQuery({ fetchOnMount: false });
-
+  expectTypeOf(primary).toEqualTypeOf<RouteQueryHandle<SpeciesData>>();
   expectTypeOf(primary.data.value).toEqualTypeOf<SpeciesData | null>();
+  expectTypeOf(switches).toEqualTypeOf<RouteQueryHandle<SpeciesData>>();
+});
+
+test('the retired document option is a compile error', () => {
+  expectTypeOf(usePageQuery).toBeFunction();
+  // @ts-expect-error -- a second document is a route group now, read with `usePageQuery()` there
+  usePageQuery({ document: 'types' });
+  // @ts-expect-error -- the indexed spelling is gone with it
+  usePageQuery({ document: 0 });
+});
+
+test('every record reads through the same no-argument call', () => {
+  // the group's component calls the same function; the generated registry carries an entry per
+  // record, and the runtime resolves the caller's own
+  const group = usePageQuery();
+
+  expectTypeOf(group.data.value).toEqualTypeOf<SpeciesData | null>();
 });
