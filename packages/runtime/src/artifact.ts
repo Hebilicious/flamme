@@ -44,6 +44,13 @@ export interface Artifact<
   /** Variables that survive printing but are unused by the operation. */
   readonly stripVariables: readonly string[];
   readonly refetch?: RefetchSpec;
+  /**
+   * The companion query a **paginated fragment**'s page requests are sent as
+   * (`<FragmentName>_Pagination_Query`, §7.3): the fragment's fields inlined into a query rooted at
+   * its owner type. `Client.fetchFragmentPage` sends it, and the page it writes lands on the owner
+   * record the fragment reads through. Absent on every other artifact.
+   */
+  readonly paginationArtifact?: Artifact<'query'>;
   readonly operations?: readonly ListOperation[];
   readonly pluginData: Readonly<Record<string, unknown>>;
   /** Queries only. */
@@ -232,9 +239,11 @@ export type GraphQLValue =
  * wrote the parent record, so it exists before the deferred fields do — that is what lets
  * `useFragment` return `partial: true` instead of "no reference".
  */
-export type Incremental<T> = T | {
-  [P in keyof T]?: P extends ' $fragments' | '__typename' ? T[P] : never;
-};
+export type Incremental<T> =
+  | T
+  | {
+      [P in keyof T]?: P extends ' $fragments' | '__typename' ? T[P] : never;
+    };
 
 /**
  * The frame discriminant every generated composite carries: `undefined` on the loaded branch,
@@ -259,8 +268,25 @@ export interface ListSpec {
   readonly connection: boolean;
   /** The element type name. */
   readonly type: string;
-  /** Reserved: `@includeListID` is rejected with FLM1008. */
+  /**
+   * `@includeListID` on the list-declaring field: the read stamps the opaque list id
+   * `"<parentRecordId>::<listName>"` on the field's value as `__id`, so a mutation's
+   * `@listID(value:)` can name exactly that list instance (§6.7).
+   */
   readonly includeListID?: boolean;
+}
+
+/**
+ * `@when` / `@when_not` on a list-operation spread (§6.7): the list filters the operation applies
+ * under. Every entry is resolved against the **mutation's** variables and compared, by deep
+ * equality, with the filter values the declaring field's own arguments resolved to at write time
+ * (Houdini's `cache/lists.ts:524-553`). A filter the list never stored is `undefined`.
+ */
+export interface ListWhen {
+  /** `@when(...)`: the list's stored filter must equal each entry. */
+  readonly must?: Readonly<Record<string, GraphQLValue>>;
+  /** `@when_not(...)`: the list's stored filter must equal none of them. */
+  readonly mustNot?: Readonly<Record<string, GraphQLValue>>;
 }
 
 /** A cache mutation carried by a mutation payload for a `@list`. */
@@ -268,8 +294,13 @@ export interface ListOperation {
   readonly action: 'insert' | 'remove' | 'delete' | 'toggle' | 'modify' | 'upsert';
   readonly list: string;
   readonly position?: 'first' | 'last';
+  /** `@allLists` sets `'all'`: the operation applies to every instance of the list name. */
   readonly target?: 'all' | 'single';
   readonly path?: readonly string[];
+  /** `@when` / `@when_not`: the list filters the operation applies under. */
+  readonly when?: ListWhen;
+  /** `@listID(value:)`: an opaque list id `"<parentRecordId>::<listName>"`, literal or a variable. */
+  readonly listID?: GraphQLValue;
 }
 
 /** `@paginate`. Attached to the paginated field; the artifact-level `refetch` is derived from it. */

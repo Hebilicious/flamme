@@ -1,6 +1,0 @@
-query When($id: Int!, $showSprites: Boolean!) {
-	species(id: $id) {
-		id
-		...SpriteField @when(argument: "showSprites")
-	}
-}

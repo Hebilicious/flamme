@@ -2,7 +2,7 @@ query SpeciesSearch($term: String!, $withMove: Boolean!) @cache(policy: CacheOnl
   searched(term: $term) @loading(count: 3) {
     id
     ...SpeciesCard
-    ...SpeciesHeader @when(argument: "withMove")
+    ...SpeciesHeader @include(if: $withMove)
     ... on Species @defer(label: "friends") {
       friends @stream(initialCount: 2) {
         id

@@ -83,7 +83,7 @@ pub fn is_page_argument(name: &str, method: &str) -> bool {
 }
 
 /// The GraphQL type a page argument takes.
-fn page_argument_type(name: &str) -> &'static str {
+pub fn page_argument_type(name: &str) -> &'static str {
     CURSOR_TYPES
         .iter()
         .chain(OFFSET_TYPES.iter())

@@ -21,7 +21,7 @@ import { fragmentKey } from '../mask.js';
 import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
 import type { FieldRef, ReadContext } from './internal.js';
 import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
-import { LIST_IDS_FIELD, listRecordId } from './lists.js';
+import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './lists.js';
 
 /** The mutable state of one read; `refs` is the field list the registry indexes. */
 interface ReadState {
@@ -119,6 +119,7 @@ function readRecord(
   selection: SubscriptionSelection,
   recordId: RecordId,
   previous: unknown,
+  stamp?: string,
 ): RecordRead {
   if (!state.context.storage.hasRecord(recordId, state.top)) {
     // A missing record still resolves *which* fields the selection reads. Returning without the
@@ -189,13 +190,24 @@ function readRecord(
     out[name] = result.value;
   }
 
+  // The `@includeListID` stamp belongs in the object *before* `reuse` runs, both because a frozen
+  // container cannot take a new property afterwards and because a key the previous snapshot already
+  // carries is what keeps its identity across reads (§6.5 rule 1, §6.7).
+  if (stamp !== undefined) {
+    out['__id'] = stamp;
+  }
+
   // The marker is the **masked** read's channel to a child fragment (§3.5, §6.4): an unmasked read
   // inlines the spread's fields instead (`$unmasked` declares no marker), so it must not carry one.
   // A spread with `@when`/`@when_not` keeps its reference either way: the reference points at the
   // parent record, which exists whatever the condition says, and the child's `$key` type is a
   // required-property shape — only the *fields* are conditional, so a child read of an excluded
   // spread reports `partial: true` with the fields absent.
-  if (state.mask && selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
+  if (
+    state.mask &&
+    selection.fragments !== undefined &&
+    Object.keys(selection.fragments).length > 0
+  ) {
     out[fragmentKey] = reuseMarker(
       previousValue(previous, fragmentKey),
       buildMarker(selection, recordId, state.variables, false),
@@ -264,7 +276,7 @@ function readField(
   previous: unknown,
 ): FieldValue {
   if (spec.list !== undefined && !spec.list.connection) {
-    return readListField(state, spec, previous);
+    return readListField(state, spec, recordId, previous);
   }
 
   const resolved = state.context.storage.resolve(recordId, fieldKey, state.top);
@@ -327,13 +339,47 @@ function readField(
     return { missing: false, value: reuseArray(previous, elements) };
   }
 
-  const read = readRecord(state, selectionFor(state, spec, link), link, previous);
+  const read = readRecord(
+    state,
+    selectionFor(state, spec, link),
+    link,
+    previous,
+    listIDOf(spec, recordId),
+  );
   if (read.cascaded) {
-    return spec.abstractHasRequired === true
-      ? { missing: false, value: poison() }
-      : CASCADED;
+    return spec.abstractHasRequired === true ? { missing: false, value: poison() } : CASCADED;
   }
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
+}
+
+/**
+ * The opaque list id a field marked `@includeListID` stamps on the value it returns, or `undefined`
+ * when the field does not ask for one (§6.7). The parent is the record that *holds* the field.
+ */
+function listIDOf(spec: FieldSpec, parentId: RecordId): string | undefined {
+  const list = spec.list;
+  return list !== undefined && list.includeListID === true
+    ? opaqueListID(parentId, list.name)
+    : undefined;
+}
+
+/** An array that may carry the runtime-stamped `__id` a `@list` field with `@includeListID` has. */
+function isIDArray(value: unknown): value is readonly unknown[] & { readonly ['__id']?: string } {
+  return Array.isArray(value);
+}
+
+/**
+ * Attaches the opaque list id to the array a plain `@list` field reads (§6.7).
+ *
+ * `reuseArray` hands back a **frozen** array, so a copy is built when the id is not on it yet; an
+ * array that already carries the same id (the previous read's value, reused by identity) is returned
+ * untouched, which is what keeps structural sharing working across reads.
+ */
+function stampListID(value: unknown, id: string | undefined): unknown {
+  if (id === undefined || !isIDArray(value) || value['__id'] === id) {
+    return value;
+  }
+  return freeze(Object.assign([...value], { ['__id']: id }));
 }
 
 /** `true` when a resolved link value is a record id, a record id array or `null`. */
@@ -351,7 +397,12 @@ function isStringArray(value: unknown): value is readonly string[] {
 }
 
 /** A `@list` field reads its membership array, not the payload's stale link array (§6.7). */
-function readListField(state: ReadState, spec: FieldSpec, previous: unknown): FieldValue {
+function readListField(
+  state: ReadState,
+  spec: FieldSpec,
+  recordId: RecordId,
+  previous: unknown,
+): FieldValue {
   const list = spec.list;
   if (list === undefined) {
     return MISSING;
@@ -389,11 +440,19 @@ function readListField(state: ReadState, spec: FieldSpec, previous: unknown): Fi
   if (cascaded) {
     return CASCADED;
   }
-  return { missing: false, value: reuseArray(previous, elements) };
+  return {
+    missing: false,
+    value: stampListID(reuseArray(previous, elements), listIDOf(spec, recordId)),
+  };
 }
 
 /** Reads an inlined embedded value, descending with the same selection and variable state. */
-function readInline(state: ReadState, spec: FieldSpec, value: unknown, previous: unknown): FieldValue {
+function readInline(
+  state: ReadState,
+  spec: FieldSpec,
+  value: unknown,
+  previous: unknown,
+): FieldValue {
   if (Array.isArray(value)) {
     const elements: unknown[] = [];
     let cascaded = false;
@@ -562,7 +621,11 @@ function buildFrame(
     found += 1;
   }
 
-  if (state.mask && selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) {
+  if (
+    state.mask &&
+    selection.fragments !== undefined &&
+    Object.keys(selection.fragments).length > 0
+  ) {
     // §7.1/§8.7: a frame keeps its `FragmentRef`s so it is assignable to a child's `$key`; a
     // composite the compiler does not promise a reference for keeps the key count the generated
     // frame type has and carries no marker (K1/K1c).
@@ -626,7 +689,9 @@ function placeholder(
   let nested: unknown = build;
   for (let level = 0; level < meta.depth; level += 1) {
     const inner = nested;
-    nested = Array.from({ length: meta.count }, () => (typeof inner === 'function' ? inner() : inner));
+    nested = Array.from({ length: meta.count }, () =>
+      typeof inner === 'function' ? inner() : inner,
+    );
   }
   return typeof nested === 'function' ? nested() : nested;
 }
@@ -664,9 +729,7 @@ function isMarker(value: unknown): value is Record<string, FragmentReference> {
 
 /** Structural check for one `{ parent, variables }` entry of a flat marker. */
 function isFragmentRefLike(value: unknown): boolean {
-  return (
-    isRecord(value) && typeof value['parent'] === 'string' && isRecord(value['variables'])
-  );
+  return isRecord(value) && typeof value['parent'] === 'string' && isRecord(value['variables']);
 }
 
 /** Reuses the previous marker when its references are unchanged, so parents keep identity. */
@@ -720,7 +783,11 @@ export function evaluateArguments(
 }
 
 /** The concrete selection for a target record: the abstract branch's fields are merged in (§3.2). */
-function selectionFor(state: ReadState, spec: FieldSpec, recordId: RecordId): SubscriptionSelection {
+function selectionFor(
+  state: ReadState,
+  spec: FieldSpec,
+  recordId: RecordId,
+): SubscriptionSelection {
   const base = spec.selection ?? {};
   const branches = spec.abstractFields;
   if (branches === undefined) {
@@ -764,7 +831,8 @@ function reuse(previous: unknown, out: Record<string, unknown>): Record<string, 
 }
 
 /** Reuses the previous array when it has the same shape and every element is identical (§6.5). */
-function reuseArray(previous: unknown, elements: readonly unknown[]): unknown {  if (Array.isArray(previous) && previous.length === elements.length) {
+function reuseArray(previous: unknown, elements: readonly unknown[]): unknown {
+  if (Array.isArray(previous) && previous.length === elements.length) {
     let identical = true;
     for (let index = 0; index < elements.length; index += 1) {
       if (!Object.is(previous[index], elements[index])) {

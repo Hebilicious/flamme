@@ -166,6 +166,19 @@ describe.skipIf(IS_ORACLE)('@paginate(name:) and offset pagination (Rust backend
     expect(source).not.toContain('pageInfo');
   });
 
+  it('records the resolved mode for a bare @paginate', async () => {
+    // The residual from the previous slice: a bare `@paginate` resolves to the
+    // configured default (`Infinite`), and the artifact's recorded `directives` entry
+    // has to name the same mode the `pagination` spec does.
+    const compiled = await compile({
+      'src/B.gql': 'query B { moves(first: 3) @paginate(name: "Bare_Moves") { edges { node { name } } } }',
+    });
+    expect(compiled.diagnostics).toEqual([]);
+    const source = await compiled.artifact('B');
+    expect(source).toContain('"mode": "Infinite"');
+    expect(source).not.toContain('"mode": "SinglePage"');
+  });
+
   it('reads the method from the value type even when the arguments look offset', async () => {
     const compiled = await compile({
       'src/M.gql':

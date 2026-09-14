@@ -518,17 +518,6 @@
   }
  },
  {
-  "code": "FLM1008",
-  "severity": "error",
-  "message": "Directive \"@when\" is not supported on a list operation spread (\"...Species_insert\"); conditional list operations are reserved and the spread's fields are not selected.",
-  "location": {
-   "file": "src/broken/ListSpread.gql",
-   "line": 2,
-   "column": 31,
-   "length": 1
-  }
- },
- {
   "code": "FLM1016",
   "severity": "error",
   "message": "@listTarget(name: \"Nope\") names a list that no document declares; no @list(name: \"Nope\") exists.",
@@ -1016,73 +1005,6 @@
   }
  },
  {
-  "code": "FLM1011",
-  "severity": "error",
-  "message": "@when(argument: \"name\") requires a boolean variable; \"When\" declares $name: String.",
-  "location": {
-   "file": "src/broken/When.gql",
-   "line": 4,
-   "column": 17,
-   "length": 1
-  }
- },
- {
-  "code": "FLM1008",
-  "severity": "error",
-  "message": "Conflicting \"@when\" and \"@when_not\" on the spread of \"UserName\"; a spread is included under one condition.",
-  "location": {
-   "file": "src/broken/WhenConflict.gql",
-   "line": 4,
-   "column": 5,
-   "length": 1
-  }
- },
- {
-  "code": "FLM1008",
-  "severity": "error",
-  "message": "Directive \"@when\" is not supported inside a fragment definition; a fragment's own read has no operation variables, so the condition cannot be evaluated. Put the spread in the operation.",
-  "location": {
-   "file": "src/broken/WhenInFragment.gql",
-   "line": 2,
-   "column": 15,
-   "length": 1
-  }
- },
- {
-  "code": "FLM1011",
-  "severity": "error",
-  "message": "@when(argument: \"nope\") names a variable that \"WhenMissing\" does not declare.",
-  "location": {
-   "file": "src/broken/WhenMissing.gql",
-   "line": 4,
-   "column": 17,
-   "length": 1
-  },
-  "hint": "declare $nope: Boolean! in the operation, or move the spread next to it"
- },
- {
-  "code": "FLM1007",
-  "severity": "error",
-  "message": "src/broken/WhenNoArg.gql:4:17 Directive \"@when\" argument \"argument\" of type \"String!\" is required, but it was not provided.",
-  "location": {
-   "file": "src/broken/WhenNoArg.gql",
-   "line": 4,
-   "column": 17,
-   "length": 1
-  }
- },
- {
-  "code": "FLM1011",
-  "severity": "error",
-  "message": "@when requires a string literal naming a boolean variable: @when(argument: \"isLoggedIn\").",
-  "location": {
-   "file": "src/broken/WhenNoArg.gql",
-   "line": 4,
-   "column": 17,
-   "length": 1
-  }
- },
- {
   "code": "FLM1007",
   "severity": "error",
   "message": "src/broken/WrongLocation.gql:2:10 Directive \"@cache\" may not be used on FIELD.",
@@ -1165,17 +1087,6 @@
   "message": "Fragment \"StreamInFragment\" (src/broken/StreamInFragment.gql:1:1) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/broken/StreamInFragment.gql",
-   "line": 1,
-   "column": 1,
-   "length": 1
-  }
- },
- {
-  "code": "FLM1002",
-  "severity": "error",
-  "message": "Fragment \"WhenInFragment\" (src/broken/WhenInFragment.gql:1:1) is never spread by an operation; add it to a query or delete it.",
-  "location": {
-   "file": "src/broken/WhenInFragment.gql",
    "line": 1,
    "column": 1,
    "length": 1

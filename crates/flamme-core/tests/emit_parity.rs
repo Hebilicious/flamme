@@ -98,6 +98,7 @@ fn stub_document(name: &str, kind: ArtifactKind, hash: &str, raw: &str) -> IrDoc
         paginated: Vec::new(),
         lists: Vec::new(),
         deferred: None,
+        pagination_companion: None,
         optimistic_keys: None,
         injected_keys: Vec::new(),
         fragment_types: Vec::new(),

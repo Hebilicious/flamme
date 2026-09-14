@@ -305,6 +305,29 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         index: &prepared.index,
     }));
 
+    // Fragment pagination (research §3): every fragment that owns a `@paginate` field
+    // gets an internal `<Fragment>_paginated` clone plus a `<Fragment>_Pagination_Query`
+    // companion. The clone is registered in the index so the companion can inline it,
+    // and the companions are ordinary query documents from here on.
+    let companions = if has_errors(&diagnostics) {
+        crate::companion::CompanionSet {
+            companions: Vec::new(),
+            index: prepared.index.clone(),
+            documents: Vec::new(),
+        }
+    } else {
+        crate::companion::build_companions(
+            &extracted.documents,
+            &prepared.index,
+            &schema,
+            config,
+            &mut diagnostics,
+        )
+    };
+    let companion_index = &companions.index;
+    let mut all_documents: Vec<RawDocument> = extracted.documents.clone();
+    all_documents.extend(companions.documents.iter().cloned());
+
     // The IR: a document the cache still describes is not built again. A changed
     // schema or a changed `@list` registration reaches every document, and neither
     // is derivable from one document's own text.
@@ -323,7 +346,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 (Some(previous), false) => previous.document(&document.name),
                 _ => None,
             };
-            if can_reuse(document, &prepared.index, cached, &previous_fragments, &current_fragments)
+            if can_reuse(document, companion_index, cached, &previous_fragments, &current_fragments)
             {
                 let mut ir = cached.expect("a re-usable document is a cached one").ir.clone();
                 ir.document = document.clone();
@@ -333,11 +356,43 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 documents.push(build_ir(
                     document,
                     &extracted.documents,
-                    &prepared.index,
+                    companion_index,
                     &schema,
                     config,
                 ));
             }
+        }
+        // A companion is derived from its fragment and cheap to rebuild, so it is
+        // never cached: it is rebuilt every run and the fragment points at it.
+        for companion in &companions.companions {
+            compiled.push(companion.document.name.clone());
+            let mut ir = build_ir(
+                &companion.document,
+                &all_documents,
+                companion_index,
+                &schema,
+                config,
+            );
+            // The companion exists to write into the fragment's own connection, and a
+            // cache field is addressed by `keyRaw`. The clone binds the page arguments
+            // as variables, so its own key differs from the fragment's; the companion
+            // takes the fragment's key so a page lands where the fragment reads.
+            let fragment_key = documents
+                .iter()
+                .find(|entry| entry.name == companion.fragment)
+                .and_then(crate::companion::paginated_field_key);
+            if let Some(key) = &fragment_key {
+                if let Some(path) = ir.paginated.first().cloned() {
+                    crate::companion::set_paginated_field_key(&mut ir, &path, key);
+                }
+            }
+            if let Some(fragment) =
+                documents.iter_mut().find(|entry| entry.name == companion.fragment)
+            {
+                fragment.pagination_companion = Some(companion.document.name.clone());
+            }
+            ir.pagination_companion = None;
+            documents.push(ir);
         }
     }
 
@@ -458,6 +513,9 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents: documents_out,
             imports,
             imported_names: extracted.imported_names.clone(),
+            // The IR surface carries the generated companions too: the TypeScript
+            // plugin host keeps only the extracted documents (`rehydrateDocuments`),
+            // while a caller that asked for the IR gets the whole artifact set.
             ir_documents: if request.options.include_ir { Some(documents) } else { None },
             compiled,
             cache_state,

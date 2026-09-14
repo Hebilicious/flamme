@@ -13,9 +13,9 @@ use crate::diagnostics::{
 };
 use crate::extract::{DocumentSurface, GqlImport, RawDocument};
 use crate::graphql::ast::{
-    Definition, Directive, Field, FragmentDefinition as FragmentNode, FragmentSpread, InlineFragment,
-    NamedType, ObjectField, OperationDefinition, OperationType, Selection, SelectionSet, TypeNode,
-    Value, VariableDefinition,
+    Argument, Definition, Directive, Field, FragmentDefinition as FragmentNode, FragmentSpread,
+    InlineFragment, NamedType, ObjectField, OperationDefinition, OperationType, Selection,
+    SelectionSet, TypeNode, Value, VariableDefinition,
 };
 use crate::js::JsObject;
 use crate::naming::{is_usable_document_name, json_string};
@@ -39,6 +39,9 @@ pub const SUPPORTED_DIRECTIVES: &[&str] = &[
     "required",
     "when",
     "when_not",
+    "allLists",
+    "includeListID",
+    "listID",
 ];
 
 /// Directives passed through to the server.
@@ -51,10 +54,7 @@ pub const RESERVED_DIRECTIVES: &[&str] = &[
     "refetchable",
     "arguments",
     "with",
-    "listID",
     "parentID",
-    "includeListID",
-    "allLists",
     "endpoint",
     "session",
     "componentField",
@@ -64,6 +64,79 @@ pub const RESERVED_DIRECTIVES: &[&str] = &[
 /// FLM1008's message for `@optimisticKey` outside a field (§7.14).
 const OPTIMISTIC_KEY_LOCATION_MESSAGE: &str =
     "Directive \"@optimisticKey\" is only supported on a field; it marks the field that will hold a created record's server id.";
+
+/// FLM1046: Houdini's own wording (`lists/validate.go:1369-1379`).
+const PAGINATED_IN_LIST_MESSAGE: &str =
+    "Paginated fields cannot be inside of lists. Please move this field into a fragment";
+
+/// True when a fragment's own selections carry a `@paginate`, through nested spreads.
+fn fragment_paginates(ctx: &DocCtx<'_>, name: &str, seen: &mut Vec<String>) -> bool {
+    if seen.iter().any(|entry| entry == name) {
+        return false;
+    }
+    seen.push(name.to_string());
+    let Some(fragment) = ctx.index.fragment_node(ctx.documents, name) else {
+        return false;
+    };
+    fn selection_paginates(
+        ctx: &DocCtx<'_>,
+        selection_set: &SelectionSet,
+        seen: &mut Vec<String>,
+    ) -> bool {
+        for selection in &selection_set.selections {
+            match selection {
+                Selection::Field(field) => {
+                    if find_directive(&field.directives, "paginate").is_some() {
+                        return true;
+                    }
+                    if let Some(nested) = &field.selection_set {
+                        if selection_paginates(ctx, nested, seen) {
+                            return true;
+                        }
+                    }
+                }
+                Selection::InlineFragment(inline) => {
+                    if selection_paginates(ctx, &inline.selection_set, seen) {
+                        return true;
+                    }
+                }
+                Selection::FragmentSpread(spread) => {
+                    if fragment_paginates(ctx, &spread.name.value, seen) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    selection_paginates(ctx, &fragment.selection_set, seen)
+}
+
+/// FLM1008's message for `@allLists` anywhere but a list operation spread (§4).
+const ALL_LISTS_LOCATION_MESSAGE: &str =
+    "Directive \"@allLists\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it applies the operation to every cached instance of the list.";
+
+/// FLM1045's message for `@listID` anywhere but a list operation spread (§5).
+const LIST_ID_LOCATION_MESSAGE: &str =
+    "Directive \"@listID\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it names the opaque id of one list instance.";
+
+/// FLM1039: the old `@when(argument: "x")` boolean-variable gate, which duplicates
+/// the standard `@include`/`@skip` and is no longer how `@when` behaves (§4).
+fn old_when_diagnostic(directive: &Directive, ctx: &DocCtx<'_>) -> Diagnostic {
+    let variable = directive_string_argument(Some(directive), "argument").unwrap_or_default();
+    DiagnosticInput::error(
+        "FLM1039",
+        format!(
+            "@{}(argument: \"{variable}\") was Flamme's boolean-variable gate; the standard spelling is @include(if: ${variable}) or @skip(if: ${variable}), and @{} now takes filter key/value pairs matched against the @list field's own arguments.",
+            directive.name.value, directive.name.value
+        ),
+        ctx.at(directive.loc),
+    )
+    .with_hint(format!(
+        "replace it with @include(if: ${variable}) or @skip(if: ${variable}), or write a filter pair the list field declares (for example @when(status: \"active\"))"
+    ))
+    .build()
+}
 
 /// FLM1008's message for `@listTarget` anywhere but a list operation spread (§7.10).
 const LIST_TARGET_LOCATION_MESSAGE: &str =
@@ -314,6 +387,11 @@ pub fn directive_int_argument(directive: Option<&Directive>, name: &str) -> Opti
 /// True when the directive carries the named argument.
 pub fn directive_has_argument(directive: Option<&Directive>, name: &str) -> bool {
     directive.is_some_and(|directive| directive.argument(name).is_some())
+}
+
+/// The argument node with this name, or `None`.
+pub fn find_argument<'a>(directive: &'a Directive, name: &str) -> Option<&'a Argument> {
+    directive.argument(name)
 }
 
 /// The boolean argument of a directive, or `None` when absent or not a boolean.
@@ -767,6 +845,8 @@ struct DocCtx<'a> {
     first_paginated: Option<String>,
     /// `defaultPaginateMode`, for the checks that depend on the resolved mode.
     default_paginate_mode: &'a str,
+    /// Every extracted document, so a rule can read a fragment's own selections.
+    documents: &'a [RawDocument],
 }
 
 /// One variable definition of the document, as the pagination rules read it.
@@ -899,6 +979,7 @@ fn validate_document(
         paginated: 0,
         first_paginated: None,
         default_paginate_mode: &config.default_paginate_mode,
+        documents,
     };
     if let Definition::Operation(node) = definition {
         for variable in &node.variable_definitions {
@@ -961,7 +1042,14 @@ fn validate_document(
         Definition::Operation(_) => root_type,
     };
     let loading = has_document_loading(definition);
-    walk_selections(&mut ctx, definition_selection_set(definition), start_type.as_deref(), loading, diagnostics);
+    walk_selections(
+        &mut ctx,
+        definition_selection_set(definition),
+        start_type.as_deref(),
+        loading,
+        false,
+        diagnostics,
+    );
 
     // FLM1006: fragment spread cycles, reported once per document that takes part.
     let cycle = find_fragment_cycle(&document.name, index);
@@ -2504,21 +2592,27 @@ fn validate_pagination_arguments(
 }
 
 /// Walks one selection set, reporting the field and spread rules.
+///
+/// `in_list` is true once an ancestor field's value type is a list, which is what
+/// makes a `@paginate` inside it an error (`lists/validate.go:1369-1379`).
 fn walk_selections(
     ctx: &mut DocCtx<'_>,
     selection_set: &SelectionSet,
     parent_type: Option<&str>,
     loading_state: bool,
+    in_list: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for selection in &selection_set.selections {
         match selection {
             Selection::Field(field) => {
-                walk_field(ctx, field, parent_type, loading_state, diagnostics)
+                walk_field(ctx, field, parent_type, loading_state, in_list, diagnostics)
             }
-            Selection::FragmentSpread(spread) => walk_spread(ctx, spread, parent_type, diagnostics),
+            Selection::FragmentSpread(spread) => {
+                walk_spread(ctx, spread, parent_type, in_list, diagnostics)
+            }
             Selection::InlineFragment(inline) => {
-                walk_inline(ctx, inline, parent_type, loading_state, diagnostics)
+                walk_inline(ctx, inline, parent_type, loading_state, in_list, diagnostics)
             }
         }
     }
@@ -2530,6 +2624,7 @@ fn walk_field(
     field: &Field,
     parent_type: Option<&str>,
     loading_state: bool,
+    in_list: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let view = ctx.view;
@@ -2577,6 +2672,66 @@ fn walk_field(
             ).build());
             continue;
         }
+        if name == "allLists" {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1041",
+                ALL_LISTS_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
+            continue;
+        }
+        if name == "listID" {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1045",
+                LIST_ID_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
+            continue;
+        }
+        // §4: `@when`/`@when_not` filter a list operation spread; on a field they
+        // have nothing to filter, and the boolean gate they used to spell is
+        // `@include`/`@skip`.
+        if name == "when" || name == "when_not" {
+            if find_argument(directive, "argument").is_some() {
+                diagnostics.push(old_when_diagnostic(directive, ctx));
+            } else {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1040",
+                        format!(
+                            "Directive \"@{name}\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it filters which @list instances the operation applies to."
+                        ),
+                        ctx.at(directive.loc),
+                    )
+                    .with_hint(
+                        "use @include(if: $x) / @skip(if: $x) to gate a field on a boolean variable",
+                    )
+                    .build(),
+                );
+            }
+            continue;
+        }
+        // §5: `@includeListID` puts an opaque `__id` on the list value, so the field
+        // has to declare a list (`@list` or `@paginate(name:)`) to expose.
+        if name == "includeListID" {
+            if find_directive(&field.directives, "list").is_none()
+                && find_directive(&field.directives, "paginate").is_none()
+            {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1043",
+                        format!(
+                            "@includeListID can only be used on fields that also have @list or @paginate in document \"{}\".",
+                            ctx.document_name
+                        ),
+                        ctx.at(directive.loc),
+                    )
+                    .with_hint("add @list(name: \"...\") or @paginate(name: \"...\") to the field")
+                    .build(),
+                );
+            }
+            continue;
+        }
         if name == "required"
             && field_type.as_ref().is_some_and(|node| matches!(node, TypeNode::NonNull(_)))
         {
@@ -2595,6 +2750,20 @@ fn walk_field(
             );
         }
         if name == "paginate" {
+            // §8: "Paginated fields cannot be inside of lists" (`lists/validate.go:1369-1379`).
+            if in_list {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1046",
+                        PAGINATED_IN_LIST_MESSAGE.to_string(),
+                        ctx.at(directive.loc),
+                    )
+                    .with_hint(format!(
+                        "move \"{response_key}\" out of the list field, or select it in a fragment the list does not spread"
+                    ))
+                    .build(),
+                );
+            }
             ctx.paginated += 1;
             if ctx.paginated == 1 {
                 ctx.first_paginated = Some(response_key.clone());
@@ -2605,16 +2774,6 @@ fn walk_field(
                         "Document \"{}\" paginates two fields (\"{}\", \"{response_key}\"); only one paginated field per document is supported.",
                         ctx.document_name,
                         ctx.first_paginated.clone().unwrap_or_default()
-                    ),
-                    ctx.at(directive.loc),
-                ).build());
-            }
-            if ctx.document.kind == ArtifactKind::Fragment {
-                diagnostics.push(DiagnosticInput::error(
-                    "FLM1008",
-                    format!(
-                        "Directive \"@paginate\" is not supported inside a fragment definition; it would generate the companion document \"{}_Pagination_Query\".",
-                        ctx.document_name
                     ),
                     ctx.at(directive.loc),
                 ).build());
@@ -2790,7 +2949,10 @@ fn walk_field(
         if !view.is_leaf(&named) {
             validate_key_availability(ctx, field, &named, diagnostics);
         }
-        walk_selections(ctx, selection, Some(&named), cascade, diagnostics);
+        // a list-typed field constrains everything under it: a `@paginate` there has
+        // no single connection to page
+        let child_in_list = in_list || field_type.as_ref().is_some_and(has_list);
+        walk_selections(ctx, selection, Some(&named), cascade, child_in_list, diagnostics);
     }
 }
 
@@ -2799,6 +2961,7 @@ fn walk_spread(
     ctx: &mut DocCtx<'_>,
     spread: &FragmentSpread,
     parent_type: Option<&str>,
+    in_list: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let view = ctx.view;
@@ -2845,6 +3008,49 @@ fn walk_spread(
                 ctx.at(misplaced.loc),
             ).build());
         }
+        for misplaced in &spread.directives {
+            let name = misplaced.name.value.as_str();
+            if name == "allLists" {
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1041",
+                    ALL_LISTS_LOCATION_MESSAGE,
+                    ctx.at(misplaced.loc),
+                ).build());
+            }
+            if name == "listID" {
+                diagnostics.push(DiagnosticInput::error(
+                    "FLM1045",
+                    LIST_ID_LOCATION_MESSAGE,
+                    ctx.at(misplaced.loc),
+                ).build());
+            }
+        }
+        // §4: `@when`/`@when_not` are list filters, so a spread that is not a list
+        // operation has nothing to filter. The old boolean-variable gate is diagnosed
+        // by its `argument:` shape, wherever it appears.
+        for directive in &spread.directives {
+            let directive_name = directive.name.value.as_str();
+            if directive_name != "when" && directive_name != "when_not" {
+                continue;
+            }
+            if find_argument(directive, "argument").is_some() {
+                diagnostics.push(old_when_diagnostic(directive, ctx));
+                continue;
+            }
+            diagnostics.push(
+                DiagnosticInput::error(
+                    "FLM1040",
+                    format!(
+                        "Directive \"@{directive_name}\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it filters which @list instances the operation applies to."
+                    ),
+                    ctx.at(directive.loc),
+                )
+                .with_hint(
+                    "use @include(if: $x) / @skip(if: $x) to gate a spread on a boolean variable",
+                )
+                .build(),
+            );
+        }
     }
     if let Some((list_name, action)) = reserved {
         // §7.10: `@listTarget(name:)` pins the operation to a list some document declares.
@@ -2870,12 +3076,40 @@ fn walk_spread(
                 }
             }
         }
+        // §4: `@allLists` selects every cached instance, so naming one instance beside
+        // it is contradictory (Houdini's `@parentID cannot appear alongside @allLists`,
+        // `lists/validate.go:115-163`).
+        if find_directive(&spread.directives, "allLists").is_some()
+            && find_directive(&spread.directives, "listTarget").is_some()
+        {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1042",
+                format!(
+                    "\"@listTarget\" cannot appear alongside \"@allLists\" in document \"{}\"; @allLists already selects every instance of the list.",
+                    ctx.document_name
+                ),
+                ctx.at(spread.loc),
+            ).build());
+        }
+        // §5: `@listID(value:)` carries the opaque list id the runtime resolves back
+        // to one instance, so it has to have a value.
+        if let Some(list_id) = find_directive(&spread.directives, "listID") {
+            if find_argument(list_id, "value").is_none() {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1044",
+                        "@listID requires a value: a variable or a string literal naming the opaque list id (the \"__id\" an @includeListID field exposes on its value), as in @listID(value: $listId)."
+                            .to_string(),
+                        ctx.at(list_id.loc),
+                    )
+                    .with_hint("read the id from an @includeListID field and pass it as a variable")
+                    .build(),
+                );
+            }
+        }
         for directive in &spread.directives {
             let directive_name = directive.name.value.as_str();
-            if directive_name == "required"
-                || directive_name == "when"
-                || directive_name == "when_not"
-            {
+            if directive_name == "required" {
                 diagnostics.push(DiagnosticInput::error(
                     "FLM1008",
                     format!(
@@ -2884,6 +3118,31 @@ fn walk_spread(
                     ),
                     ctx.at(directive.loc),
                 ).build());
+            }
+            // §4: the two polarities are complementary (`must` and `must_not`), so both
+            // may appear on one spread; an empty one is a diagnostic, and the old
+            // `argument:` gate points at the standard directives.
+            if directive_name != "when" && directive_name != "when_not" {
+                continue;
+            }
+            if find_argument(directive, "argument").is_some() {
+                diagnostics.push(old_when_diagnostic(directive, ctx));
+                continue;
+            }
+            if directive.arguments.is_empty() {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1038",
+                        format!(
+                            "@{directive_name}() requires at least one filter entry, as in {directive_name}(status: \"active\"); an empty filter matches every list, which is written by omitting the directive."
+                        ),
+                        ctx.at(directive.loc),
+                    )
+                    .with_hint(format!(
+                        "write the key/value pair the @list field declares, or drop @{directive_name}"
+                    ))
+                    .build(),
+                );
             }
         }
         if !ctx.index.lists.contains_key(&list_name) {
@@ -2895,75 +3154,24 @@ fn walk_spread(
         }
         return;
     }
-    let polarities: Vec<&Directive> = spread
-        .directives
-        .iter()
-        .filter(|directive| directive.name.value == "when" || directive.name.value == "when_not")
-        .collect();
-    if polarities.len() > 1 {
-        diagnostics.push(DiagnosticInput::error(
-            "FLM1008",
-            format!(
-                "Conflicting \"{}\" on the spread of \"{name}\"; a spread is included under one condition.",
-                polarities
-                    .iter()
-                    .map(|entry| format!("@{}", entry.name.value))
-                    .collect::<Vec<_>>()
-                    .join("\" and \"")
-            ),
-            ctx.at(spread.loc),
-        ).build());
-    }
-    for directive in polarities {
-        let Some(argument) = directive_string_argument(Some(directive), "argument") else {
-            diagnostics.push(DiagnosticInput::error(
-                "FLM1011",
+    // §8: a paginated field a fragment owns cannot be spread inside a list either:
+    // the page request needs one connection per owner record, and a list element is
+    // not addressable that way (`lists/validate.go:542-555, 1369-1379`).
+    if in_list && fragment_paginates(ctx, &name, &mut Vec::new()) {
+        diagnostics.push(
+            DiagnosticInput::error(
+                "FLM1046",
                 format!(
-                    "@{} requires a string literal naming a boolean variable: @{}(argument: \"isLoggedIn\").",
-                    directive.name.value, directive.name.value
+                    "{} Fragment \"{name}\" is spread inside a list field, so its paginated field has no single owner record to page.",
+                    PAGINATED_IN_LIST_MESSAGE
                 ),
-                ctx.at(directive.loc),
-            ).build());
-            continue;
-        };
-        if ctx.document.kind == ArtifactKind::Fragment {
-            diagnostics.push(DiagnosticInput::error(
-                "FLM1008",
-                format!(
-                    "Directive \"@{}\" is not supported inside a fragment definition; a fragment's own read has no operation variables, so the condition cannot be evaluated. Put the spread in the operation.",
-                    directive.name.value
-                ),
-                ctx.at(directive.loc),
-            ).build());
-            continue;
-        }
-        let Some(declared) = ctx.declared_variables.get(&argument) else {
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1011",
-                    format!(
-                        "@{}(argument: \"{argument}\") names a variable that \"{}\" does not declare.",
-                        directive.name.value, ctx.document_name
-                    ),
-                    ctx.at(directive.loc),
-                )
-                .with_hint(format!(
-                    "declare ${argument}: Boolean! in the operation, or move the spread next to it"
-                ))
-                .build(),
-            );
-            continue;
-        };
-        if declared.type_name != "Boolean" && declared.type_name != "Boolean!" {
-            diagnostics.push(DiagnosticInput::error(
-                "FLM1011",
-                format!(
-                    "@{}(argument: \"{argument}\") requires a boolean variable; \"{}\" declares ${argument}: {}.",
-                    directive.name.value, ctx.document_name, declared.type_name
-                ),
-                ctx.at(directive.loc),
-            ).build());
-        }
+                ctx.at(spread.loc),
+            )
+            .with_hint(format!(
+                "move the spread of \"{name}\" out of the list field, or remove @paginate from the fragment"
+            ))
+            .build(),
+        );
     }
     if !ctx.index.fragments.contains_key(&name) {
         let where_ = ctx.at(spread.loc);
@@ -3000,6 +3208,7 @@ fn walk_inline(
     inline: &InlineFragment,
     parent_type: Option<&str>,
     loading_state: bool,
+    in_list: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for directive in &inline.directives {
@@ -3018,6 +3227,40 @@ fn walk_inline(
                 ctx.at(directive.loc),
             ).build());
         }
+        if directive.name.value == "when" || directive.name.value == "when_not" {
+            if find_argument(directive, "argument").is_some() {
+                diagnostics.push(old_when_diagnostic(directive, ctx));
+            } else {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1040",
+                        format!(
+                            "Directive \"@{}\" is only supported on a list operation spread (\"...<List>_insert\", \"...<List>_remove\", \"...<List>_toggle\", \"...<List>_upsert\"); it filters which @list instances the operation applies to.",
+                            directive.name.value
+                        ),
+                        ctx.at(directive.loc),
+                    )
+                    .with_hint(
+                        "use @include(if: $x) / @skip(if: $x) to gate an inline fragment on a boolean variable",
+                    )
+                    .build(),
+                );
+            }
+        }
+        if directive.name.value == "allLists" {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1041",
+                ALL_LISTS_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
+        }
+        if directive.name.value == "listID" {
+            diagnostics.push(DiagnosticInput::error(
+                "FLM1045",
+                LIST_ID_LOCATION_MESSAGE,
+                ctx.at(directive.loc),
+            ).build());
+        }
     }
     let condition = inline
         .type_condition
@@ -3033,6 +3276,7 @@ fn walk_inline(
         &inline.selection_set,
         next.as_deref(),
         loading_state,
+        in_list,
         diagnostics,
     );
 }
@@ -4599,8 +4843,17 @@ impl<'a> Validator<'a> {
     }
 
     /// Rule 20: `KnownArgumentNames`, on a directive.
+    ///
+    /// `@when`/`@when_not` are the one exception: their arguments **are** the filter
+    /// key/value pairs matched against the list field's own arguments, so no fixed
+    /// declaration can enumerate them (Houdini declares none and reads them
+    /// dynamically, `schema/generateDefinitions_test.go:96-100`,
+    /// `documents/artifacts/selection.go:1572-1606`).
     fn known_argument_names_directive(&mut self, node: &'a Directive) {
         let directive_name = node.name.value.clone();
+        if directive_name == "when" || directive_name == "when_not" {
+            return;
+        }
         let Some(known) = self.directive_args.get(&directive_name).cloned() else {
             return;
         };
@@ -4868,6 +5121,10 @@ impl<'a> Validator<'a> {
     /// Rule 23: `ProvidedRequiredArguments`, on a directive.
     fn provided_required_arguments_directive(&mut self, node: &'a Directive) {
         let directive_name = node.name.value.clone();
+        if directive_name == "when" || directive_name == "when_not" {
+            // the filters are free-form; an empty one is FLM1038, not a missing-argument error
+            return;
+        }
         let Some(required) = self.required_directive_args.get(&directive_name).cloned() else {
             return;
         };

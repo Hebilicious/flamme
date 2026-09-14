@@ -1,6 +1,0 @@
-query When($name: String) {
-  viewer {
-    id
-    ...UserName @when(argument: "name")
-  }
-}

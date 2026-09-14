@@ -10,6 +10,7 @@
 //! rollback and tombstones, and route planning), and `packages/core` keeps the
 //! TypeScript compiler as the parity oracle.
 
+pub mod companion;
 pub mod config;
 pub mod contract;
 pub mod diagnostics;

@@ -11,8 +11,8 @@
 use crate::config::RustConfig;
 use crate::contract::{
     ArtifactKind, CachePolicy, DeferredSpec, DirectiveSpec, FieldSpec, FragmentSpec, GraphQLValue,
-    InputObject, IrDocument, ListOperation, ListSpec, LoadingListSpec, LoadingSpec, PaginationSpec,
-    RefetchSpec, SubscriptionSelection, WhenCondition,
+    InputObject, IrDocument, ListOperation, ListSpec, ListWhen, LoadingListSpec, LoadingSpec,
+    PaginationSpec, RefetchSpec, SubscriptionSelection, WhenCondition,
 };
 use crate::extract::RawDocument;
 use crate::graphql::ast::{
@@ -65,6 +65,9 @@ pub struct PaginatedField {
     pub parent_type: String,
     /// Page size.
     pub page_size: i64,
+    /// `true` when the paginated field lives in a fragment rather than in the
+    /// document's own selection (Houdini's `documents.kind == 'fragment'`).
+    pub embedded: bool,
 }
 
 /// The mutable state one `buildIr` call threads through the walk.
@@ -218,7 +221,7 @@ pub fn build_ir(
         root_type,
         selection,
         input: build_input(definition, schema, &state.injected_variables),
-        refetch: paginated.as_ref().map(refetch_of),
+        refetch: paginated.as_ref().map(|entry| refetch_of(entry, &document.name)),
         plugin_data: build_plugin_data(definition),
         enable_loading_state: loading.map(str::to_string),
         policy: if is_query { Some(policy_of(definition, config)) } else { None },
@@ -226,6 +229,7 @@ pub fn build_ir(
         paginated: paginated_paths,
         lists: state.lists.clone(),
         deferred: if state.deferred.is_empty() { None } else { Some(state.deferred.clone()) },
+        pagination_companion: None,
         optimistic_keys: if state.optimistic_keys { Some(true) } else { None },
         injected_keys: state.injected_keys.clone(),
         fragment_types,
@@ -283,7 +287,7 @@ fn definition_type_condition(definition: &Definition) -> &str {
 }
 
 /// The root type name an artifact of this kind is selected against.
-fn root_type_of(kind: ArtifactKind, schema: &SchemaIndex) -> String {
+pub fn root_type_of(kind: ArtifactKind, schema: &SchemaIndex) -> String {
     let operation = match kind {
         ArtifactKind::Mutation => OperationType::Mutation,
         ArtifactKind::Subscription => OperationType::Subscription,
@@ -696,15 +700,29 @@ impl State<'_> {
                             find_directive(&node.directives, "listTarget"),
                             "name",
                         );
+                        // §4: `@allLists` overrides the configured target and applies the
+                        // operation to every cached instance of the list
+                        // (`artifacts/selection.go:1677-1686`); naming one list with
+                        // `@listTarget` is the opposite, so it stays `single`.
+                        let all_lists = find_directive(&node.directives, "allLists").is_some();
                         operations.push(ListOperation {
                             action: action.clone(),
                             list: list_target.clone().unwrap_or(list),
                             position: Some(list_position_of(node, self.config)),
-                            target: Some(match list_target {
-                                Some(_) => "single".to_string(),
-                                None => self.config.default_list_target.clone(),
+                            target: Some(if all_lists {
+                                "all".to_string()
+                            } else if list_target.is_some() {
+                                "single".to_string()
+                            } else {
+                                self.config.default_list_target.clone()
                             }),
                             path: None,
+                            // §4: the `@when`/`@when_not` pairs the operation applies under.
+                            when: list_when_of(node),
+                            // §5: the opaque list instance the operation targets.
+                            list_id: find_directive(&node.directives, "listID")
+                                .and_then(|directive| directive.argument("value"))
+                                .map(|argument| value_node_to_graphql_value(&argument.value)),
                         });
                         map_set(&mut self.operations, path_key, operations);
                         continue;
@@ -858,7 +876,13 @@ impl State<'_> {
             let mut ordered: JsObject<FieldSpec> = JsObject::new();
             ordered.insert(TYPENAME, typename_spec());
             for name in ["endCursor", "hasNextPage", "hasPreviousPage", "startCursor"] {
-                let spec = page_info_field(self, name, fields.get(name), context.cascade);
+                let spec = page_info_field(
+                    self,
+                    name,
+                    fields.get(name),
+                    context.cascade,
+                    self.is_fragment,
+                );
                 ordered.insert(name, spec);
             }
             let mut result = SubscriptionSelection { fields: ordered, ..Default::default() };
@@ -965,8 +989,13 @@ impl State<'_> {
             {
                 let mut ordered: JsObject<FieldSpec> = JsObject::new();
                 ordered.insert(TYPENAME, typename_spec());
+                // A paginated **fragment**'s handle reads `pageInfo` out of the
+                // fragment's own (masked) data, so the injected page info is visible
+                // there; in a document the unmasked connection read serves the page
+                // helpers and masked reads keep the injection out of the user's view.
+                let page_info_visible = self.is_fragment;
                 for name in ["endCursor", "hasNextPage", "hasPreviousPage", "startCursor"] {
-                    let spec = page_info_field(self, name, None, cascade);
+                    let spec = page_info_field(self, name, None, cascade, page_info_visible);
                     ordered.insert(name, spec);
                 }
                 let mut fields = current.fields.clone();
@@ -985,7 +1014,7 @@ impl State<'_> {
                         } else {
                             None
                         },
-                        visible: Some(false),
+                        visible: Some(self.is_fragment),
                         ..Default::default()
                     },
                 );
@@ -1001,11 +1030,21 @@ impl State<'_> {
         // carries the same `list` spec `@list(name:)` would write (Houdini's
         // `discovered_lists.name`). `@list` wins when both are present, which validation
         // rejects anyway.
+        let include_list_id = find_directive(&node.directives, "includeListID").is_some();
         let list = list_directive
             .or(paginate_directive)
-            .and_then(|directive| build_list(self, directive, &field_type));
+            .and_then(|directive| build_list(self, directive, &field_type, include_list_id));
         let loading = loading_spec(loading_directive, cascade, child.is_some(), &field_type);
-        let directives = recorded_directives(node);
+        // The recorded `@paginate` names the **resolved** mode: a bare `@paginate` takes the
+        // configured default, so the artifact's `directives` entry and its `pagination` spec
+        // never disagree about the same field.
+        let resolved_mode = paginate_directive.map(|_| {
+            pagination
+                .as_ref()
+                .map(|spec| spec.mode.clone())
+                .unwrap_or_else(|| paginate_mode(node, self.config))
+        });
+        let directives = recorded_directives(node, resolved_mode.as_deref());
         let updates =
             updates_for(self, &path, child.as_ref(), &node.name.value, pagination.as_ref());
         let args = node.arguments.clone();
@@ -1141,6 +1180,7 @@ impl State<'_> {
             direction: direction.to_string(),
             parent_type: parent_type.to_string(),
             page_size,
+            embedded: self.is_fragment,
         });
         let mut element = schema.field_type(type_name, "edges");
         while let Some(node) = element {
@@ -1260,6 +1300,7 @@ fn page_info_field(
     name: &str,
     existing: Option<&FieldSpec>,
     cascade: bool,
+    visible: bool,
 ) -> FieldSpec {
     if let Some(existing) = existing {
         return existing.clone();
@@ -1284,7 +1325,7 @@ fn page_info_field(
         } else {
             None
         },
-        visible: Some(false),
+        visible: Some(visible),
         ..Default::default()
     }
 }
@@ -1409,6 +1450,35 @@ fn when_conditions(directives: &[DirectiveSpec]) -> Vec<WhenCondition> {
     conditions
 }
 
+/// The `@when` / `@when_not` filters of a list-operation spread (§4).
+///
+/// Houdini records the two polarities separately and compares each entry, resolved
+/// against the mutation's variables, with the list's own stored filters
+/// (`documents/artifacts/selection.go:1572-1606`).
+fn list_when_of(node: &FragmentSpread) -> Option<ListWhen> {
+    let mut when = ListWhen::default();
+    for directive in &node.directives {
+        let must = match directive.name.value.as_str() {
+            "when" => true,
+            "when_not" => false,
+            _ => continue,
+        };
+        for argument in &directive.arguments {
+            let value = value_node_to_graphql_value(&argument.value);
+            if must {
+                when.must.insert(argument.name.value.clone(), value);
+            } else {
+                when.must_not.insert(argument.name.value.clone(), value);
+            }
+        }
+    }
+    if when.is_empty() {
+        None
+    } else {
+        Some(when)
+    }
+}
+
 /// The position of a generated list insert (§7.10).
 fn list_position_of(node: &FragmentSpread, config: &RustConfig) -> String {
     if find_directive(&node.directives, "prepend").is_some() {
@@ -1496,8 +1566,14 @@ fn key_raw_for(
     }
 }
 
-/// `@list(name:)` on a field.
-fn build_list(state: &State, directive: &Directive, field_type: &TypeNode) -> Option<ListSpec> {
+/// `@list(name:)` on a field, or `@paginate(name:)`, which enrols the connection in
+/// the same system (§7.10). `@includeListID` on the field exposes the opaque id.
+fn build_list(
+    state: &State,
+    directive: &Directive,
+    field_type: &TypeNode,
+    include_list_id: bool,
+) -> Option<ListSpec> {
     let name = directive_string_argument(Some(directive), "name")?;
     if name.is_empty() {
         return None;
@@ -1510,7 +1586,7 @@ fn build_list(state: &State, directive: &Directive, field_type: &TypeNode) -> Op
             Some(entry) => entry.type_name.clone(),
             None => named_type_of(field_type).to_string(),
         },
-        include_list_id: None,
+        include_list_id: if include_list_id { Some(true) } else { None },
     })
 }
 
@@ -1518,13 +1594,24 @@ fn build_list(state: &State, directive: &Directive, field_type: &TypeNode) -> Op
 ///
 /// Every value is the planner's: `method` from the field's value type, `direction` from
 /// the schema's directional support. Nothing here is guessed from the applied arguments.
-fn refetch_of(paginated: &PaginatedField) -> RefetchSpec {
+fn refetch_of(paginated: &PaginatedField, document: &str) -> RefetchSpec {
+    // §3: a companion query wraps the fragment in a resolve field (`node(id: $id)`),
+    // and the fragment's own data has no such wrapper, so the first path element is
+    // dropped from the **refetch** path (`artifacts/selection.go:366-375`). The strip
+    // is name-based in Houdini, and it is here too.
+    let path = if document.ends_with(crate::companion::PAGINATION_QUERY_SUFFIX)
+        && paginated.path.len() > 1
+    {
+        paginated.path[1..].to_vec()
+    } else {
+        paginated.path.clone()
+    };
     RefetchSpec {
-        path: paginated.path.clone(),
+        path,
         method: paginated.method.clone(),
         mode: paginated.mode.clone(),
         page_size: paginated.page_size,
-        embedded: false,
+        embedded: paginated.embedded,
         target_type: paginated.parent_type.clone(),
         paginated: true,
         direction: paginated.direction.clone(),
@@ -1532,20 +1619,20 @@ fn refetch_of(paginated: &PaginatedField) -> RefetchSpec {
 }
 
 /// The directives of a field the artifact keeps.
-fn recorded_directives(node: &Field) -> Vec<DirectiveSpec> {
+///
+/// `resolved_mode` is the mode a `@paginate` actually paginates with, which is the configured
+/// default when the document spelled none; recording the raw spelling made a bare `@paginate`
+/// claim `SinglePage` beside an `Infinite` pagination spec.
+fn recorded_directives(node: &Field, resolved_mode: Option<&str>) -> Vec<DirectiveSpec> {
     let mut result = Vec::new();
     for directive in &node.directives {
         let name = directive.name.value.as_str();
         if name == "paginate" {
-            let mode = directive.argument("mode").map(|entry| &entry.value);
             let mut arguments = JsObject::new();
             arguments.insert(
                 "mode",
                 GraphQLValue::EnumValue {
-                    value: match mode {
-                        Some(Value::EnumValue { value, .. }) => value.clone(),
-                        _ => "SinglePage".to_string(),
-                    },
+                    value: resolved_mode.unwrap_or("SinglePage").to_string(),
                 },
             );
             result.push(DirectiveSpec { name: name.to_string(), arguments });
@@ -1947,6 +2034,11 @@ struct PrintState<'a> {
     list_fragments: Vec<String>,
     /// The cursor variables the operation has to declare for its `@paginate` field.
     injected_variables: &'a InjectedVariables,
+    /// Keep the compiler's own directives (`@paginate`, `@list`, …) in the printed
+    /// text. `true` only while the companion clone is being generated: its **text** is
+    /// re-parsed to build the companion's IR, so the directives have to survive, while
+    /// the artifact's final `raw` still strips them.
+    keep_compiler_directives: bool,
 }
 
 /// The per-selection-set options of the printer.
@@ -1980,8 +2072,9 @@ pub fn print_raw(
     let state = PrintState {
         schema,
         paginated,
-        list_fragments: list_fragment_names(index),
+        list_fragments: list_fragment_names(index.lists.keys().into_iter()),
         injected_variables,
+        keep_compiler_directives: false,
     };
     let source_order = matches!(definition, Definition::Fragment(_));
     let mut parts = vec![print_definition(definition, &state, source_order)];
@@ -1998,14 +2091,34 @@ pub fn print_raw(
 }
 
 /// Every `<list>_<action>` fragment name the project's lists generate.
-fn list_fragment_names(index: &DocumentIndex) -> Vec<String> {
+pub fn list_fragment_names<'a>(lists: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut names = Vec::new();
-    for list in index.lists.values() {
-        for action in ["insert", "remove", "toggle"] {
-            names.push(format!("{}_{action}", list.name));
+    for name in lists {
+        for action in ["insert", "remove", "toggle", "upsert"] {
+            names.push(format!("{name}_{action}"));
         }
     }
     names
+}
+
+/// Prints a paginated fragment's internal clone (§3): the fragment's own text with
+/// every `@paginate` field binding the canonical page variables and its connection
+/// carrying the injected `pageInfo`.
+pub fn print_companion_clone(
+    node: &FragmentDefinition,
+    schema: &SchemaIndex,
+    paginated: &[PaginatedField],
+    list_fragments: &[String],
+) -> String {
+    let empty = InjectedVariables::new();
+    let state = PrintState {
+        schema,
+        paginated,
+        list_fragments: list_fragments.to_vec(),
+        injected_variables: &empty,
+        keep_compiler_directives: true,
+    };
+    print_definition(&Definition::Fragment(node.clone()), &state, true)
 }
 
 /// One definition plus its (sorted or source-ordered) selection set.
@@ -2342,11 +2455,16 @@ fn print_field(
         Some(alias) => format!("{}: ", alias.value),
         None => String::new(),
     };
+    let directives = if state.keep_compiler_directives {
+        print_compiler_directives(&node.directives)
+    } else {
+        print_pass_through_directives(&node.directives)
+    };
     let head = format!(
         "{alias}{}{}{}",
         node.name.value,
         if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) },
-        print_pass_through_directives(&node.directives),
+        directives,
     );
     let Some(selection_set) = &node.selection_set else {
         return head;
@@ -2404,6 +2522,16 @@ fn print_pass_through_directives(directives: &[Directive]) -> String {
     directives
         .iter()
         .filter(|directive| PASS_THROUGH_DIRECTIVES.contains(&directive.name.value.as_str()))
+        .map(|directive| format!(" {}", print_directive(directive)))
+        .collect::<Vec<String>>()
+        .join("")
+}
+
+/// Every directive the compiler owns, as written (`@paginate`, `@list`, `@includeListID`).
+fn print_compiler_directives(directives: &[Directive]) -> String {
+    directives
+        .iter()
+        .filter(|directive| !PASS_THROUGH_DIRECTIVES.contains(&directive.name.value.as_str()))
         .map(|directive| format!(" {}", print_directive(directive)))
         .collect::<Vec<String>>()
         .join("")

@@ -301,6 +301,39 @@ pub struct ListOperation {
     /// Field path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<Vec<String>>,
+    /// `@when` / `@when_not`: the list filters the operation applies under.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<ListWhen>,
+    /// `@listID(value:)`: the opaque id of the list instance to target.
+    #[serde(rename = "listID", default, skip_serializing_if = "Option::is_none")]
+    pub list_id: Option<GraphQLValue>,
+}
+
+/// The `@when` / `@when_not` filters of one list operation.
+///
+/// Houdini records both polarities on the operation (`must`/`must_not`) and compares
+/// each entry, resolved against the mutation's variables, with the list's own stored
+/// filters using deep equality (`cache/lists.ts:524-553`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ListWhen {
+    /// `@when(...)`: the list must match every entry.
+    #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
+    pub must: JsObject<GraphQLValue>,
+    /// `@when_not(...)`: the list must match none of them.
+    #[serde(
+        rename = "mustNot",
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
+    pub must_not: JsObject<GraphQLValue>,
+}
+
+impl ListWhen {
+    /// `true` when neither polarity carries an entry.
+    pub fn is_empty(&self) -> bool {
+        self.must.is_empty() && self.must_not.is_empty()
+    }
 }
 
 /// `@paginate`, attached to the paginated field.
@@ -416,6 +449,10 @@ pub struct IrDocument {
     pub lists: Vec<String>,
     /// Every `@defer`/`@stream` target, in source order.
     pub deferred: Option<Vec<DeferredSpec>>,
+    /// The companion query a paginated fragment's pages are sent as
+    /// (`<FragmentName>_Pagination_Query`), when one was generated.
+    #[serde(rename = "paginationCompanion", default, skip_serializing_if = "Option::is_none")]
+    pub pagination_companion: Option<String>,
     /// `true` when a field of the document is marked `@optimisticKey`.
     pub optimistic_keys: Option<bool>,
     /// Selection path plus key field, to the type whose key field was injected.

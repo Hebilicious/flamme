@@ -4,8 +4,8 @@ query Deferred($id: Int! = 1, $with: Boolean!) @cache(policy: NetworkOnly, parti
     name @required
     flavorText @include(if: $with)
     ...SpeciesPreview @defer(label: "preview")
-    ...SpeciesName @when(argument: "with")
-    ...SpeciesId @when_not(argument: "with")
+    ...SpeciesName @include(if: $with)
+    ...SpeciesId @skip(if: $with)
     ... @defer(label: "Preview") {
       flavorText
     }

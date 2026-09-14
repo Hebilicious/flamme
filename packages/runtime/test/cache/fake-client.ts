@@ -92,7 +92,8 @@ export function createFakeClient(cache: Cache): FakeClient {
     cache,
     config,
     epoch: 0,
-    observe: <TData>(_options: ObserveOptions<TData>): DocumentStore<TData> => notImplemented('observe'),
+    observe: <TData>(_options: ObserveOptions<TData>): DocumentStore<TData> =>
+      notImplemented('observe'),
     query: async <TData>(_artifact: Artifact<'query', TData>, _options?: QueryOptions) =>
       EMPTY_RESULT,
     mutate: async <TData>(_artifact: Artifact<'mutation', TData>, _options: MutationOptions) =>
@@ -103,8 +104,10 @@ export function createFakeClient(cache: Cache): FakeClient {
       _reference: FragmentReference | null | undefined,
     ): QueryResult<TData> => EMPTY_RESULT,
     subscribeFragment: () => () => {},
-    readQuery: <TData>(_artifact: Artifact<'query', TData>, _variables: Variables): QueryResult<TData> =>
-      EMPTY_RESULT,
+    readQuery: <TData>(
+      _artifact: Artifact<'query', TData>,
+      _variables: Variables,
+    ): QueryResult<TData> => EMPTY_RESULT,
     readConnection: (artifact: Artifact, variables: Variables): ConnectionSnapshot =>
       cache.connection(artifact, variables) ?? {
         path: [],
@@ -120,6 +123,15 @@ export function createFakeClient(cache: Cache): FakeClient {
     fetchPreviousPage: async (_artifact: Artifact, variables: Variables): Promise<void> => {
       fetches.push({ direction: 'previous', variables });
       handler?.('previous', variables);
+    },
+    fetchFragmentPage: async (
+      _companion: Artifact,
+      _reference: FragmentReference,
+      direction: 'forward' | 'backward',
+      variables: Variables,
+    ): Promise<void> => {
+      fetches.push({ direction: direction === 'forward' ? 'next' : 'previous', variables });
+      handler?.(direction === 'forward' ? 'next' : 'previous', variables);
     },
     serialize: (): SerializedCache => cache.serialize(),
     hydrate: (snapshot: SerializedCache): void => {

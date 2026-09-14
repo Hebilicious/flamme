@@ -30,12 +30,7 @@ import {
 } from 'graphql';
 
 import type { ScalarConfig, TypeConfig } from './config.js';
-import {
-  SchemaError,
-  createDiagnostic,
-  errorMessage,
-  type Diagnostic,
-} from './diagnostics.js';
+import { SchemaError, createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
 import { toPosix } from './offsets.js';
 
 /** The directive and enum definitions the compiler adds to the user's schema (§7). */
@@ -58,8 +53,17 @@ export const SCHEMA_DIRECTIVE_DEFINITIONS: readonly string[] = [
   // optimistic insert can be written under a generated id and remapped on confirmation.
   'directive @optimisticKey on FIELD',
   'directive @required on FIELD | FRAGMENT_SPREAD',
-  'directive @when(argument: String!) on FRAGMENT_SPREAD',
-  'directive @when_not(argument: String!) on FRAGMENT_SPREAD',
+  // §4: `@when`/`@when_not` carry arbitrary filter key/value pairs matched against the `@list`
+  // field's own arguments, so no fixed argument list can be declared (Houdini declares none and
+  // reads them dynamically, `selection.go:1572-1606`).
+  'directive @when on FRAGMENT_SPREAD',
+  'directive @when_not on FRAGMENT_SPREAD',
+  // §4: `@allLists` applies a list operation to every cached instance of the list.
+  'directive @allLists on FRAGMENT_SPREAD',
+  // §5: `@listID(value:)` names the opaque id an `@includeListID` field exposes.
+  'directive @listID(value: ID!) on FRAGMENT_SPREAD',
+  // §5: `@includeListID` exposes an opaque `__id` on the list value.
+  'directive @includeListID on FIELD',
   // §7.13: `@defer`/`@stream` are real GraphQL directives, so they stay in `raw` and the server
   // applies them. Declaring them here is what makes `graphql.validate` accept a document using one
   // (an unknown directive is FLM1007) and what lets an editor complete their arguments.
@@ -431,24 +435,19 @@ async function readSchemaSource(
     try {
       return { sdl: await readFile(path, 'utf8'), file: toPosix(path) };
     } catch (error) {
-      throw new SchemaError(
-        `Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`,
-      );
+      throw new SchemaError(`Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`);
     }
   }
   if (typeof source.schema === 'string') {
-    const looksLikeSdl = /^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/m.test(
-      source.schema,
-    );
+    const looksLikeSdl =
+      /^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/m.test(source.schema);
     if (!looksLikeSdl) {
       const path = absolute(source.schema);
       let text: string;
       try {
         text = await readFile(path, 'utf8');
       } catch (error) {
-        throw new SchemaError(
-          `Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`,
-        );
+        throw new SchemaError(`Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`);
       }
       // A JSON file is an introspection result, not SDL.
       if (text.trimStart().startsWith('{')) {
@@ -525,8 +524,6 @@ function fromIntrospection(
     const schema = buildClientSchema(inner);
     return { sdl: printSchema(schema), file };
   } catch (error) {
-    throw new SchemaError(
-      `Invalid introspection payload from "${file}": ${errorMessage(error)}`,
-    );
+    throw new SchemaError(`Invalid introspection payload from "${file}": ${errorMessage(error)}`);
   }
 }

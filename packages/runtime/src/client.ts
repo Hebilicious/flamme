@@ -9,13 +9,21 @@
  * **structurally** typed exactly as §5.1 declares it: a test double that implements the declared
  * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies on.
  */
-import type { Artifact, ArtifactKind, CachePolicy, FragmentReference, Variables } from './artifact.js';
+import type {
+  Artifact,
+  ArtifactKind,
+  CachePolicy,
+  FragmentReference,
+  Variables,
+} from './artifact.js';
 import { Cache, type ConnectionSnapshot } from './cache.js';
+import { keyFieldsForType } from './cache/keys.js';
 import { NULL_PAGE_INFO } from './cache/pages.js';
 import type { IncrementalPatch } from './incremental.js';
 import { NO_DEFERRED } from './incremental.js';
 import { DefaultQueryLifecycle } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
+import { isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
 import type { SerializedCache } from './serialize.js';
@@ -103,7 +111,10 @@ export interface GraphQLResponseError {
 }
 
 /** The transport seam. Always receives a signal; must reject with an AbortError when aborted. */
-export type TransportFn = (request: TransportRequest, signal: AbortSignal) => Promise<TransportResponse>;
+export type TransportFn = (
+  request: TransportRequest,
+  signal: AbortSignal,
+) => Promise<TransportResponse>;
 
 export type SubscribeFn = (
   request: TransportRequest,
@@ -405,7 +416,10 @@ export class Client {
   }
 
   /** The unmasked connection snapshot of an artifact's paginated field (§6.8). */
-  readConnection<TData>(artifact: Artifact<'query', TData>, variables: Variables): ConnectionSnapshot {
+  readConnection<TData>(
+    artifact: Artifact<'query', TData>,
+    variables: Variables,
+  ): ConnectionSnapshot {
     assertAlive(this, 'readConnection');
     const resolved = marshalInputs(artifact, variables);
     return (
@@ -427,6 +441,53 @@ export class Client {
   /** Fetches the previous page into the cache (§6.8). */
   fetchPreviousPage(artifact: Artifact, variables: Variables): Promise<void> {
     return fetchPage(this, artifact, variables, 'backward');
+  }
+
+  /**
+   * Fetches one page of a **paginated fragment** through its companion document (§6.8, §7.3).
+   *
+   * `companion` is the query artifact the compiler generates for the fragment
+   * (`<Name>_Pagination_Query`): the fragment's fields inlined into a query rooted at the fragment's
+   * owner type. The owner's key fields are read off `reference.parent` and layered **under** the
+   * fragment's own variables and the page's cursor variables, exactly as Houdini's
+   * `pagination.ts:62-109` builds them, so `user(id: $id)` resolves to the record the fragment is
+   * reading. The request then goes through the same {@link fetchPage} path a query page does:
+   * `Infinite` pagination is `NetworkOnly`, the artifact's own policy applies otherwise, the merge
+   * direction follows the page direction and `cacheParams.disableSubscriptions` keeps the write from
+   * committing anyone's document state.
+   *
+   * A reference that is a pending loading frame has no owner record to read yet, and a companion
+   * that is not a query has no page to fetch: both are no-ops.
+   *
+   * The page lands on the owner record because the companion's inlined fragment selection keeps the
+   * fragment's own `::paginated` field key and its `updates: ['append']` metadata.
+   */
+  async fetchFragmentPage(
+    companion: Artifact,
+    reference: FragmentReference,
+    direction: 'forward' | 'backward',
+    pageVariables: Variables,
+  ): Promise<void> {
+    assertAlive(this, 'fetchFragmentPage');
+    if (isPending(reference) || companion.kind !== 'query') {
+      return;
+    }
+    const refetch = companion.refetch;
+    if (refetch === undefined) {
+      devWarn(
+        `A page request was made for "${companion.name}", which has no @paginate field (FLM4004).`,
+        'add @paginate(mode: Infinite) to the connection field the fragment reads',
+      );
+      return;
+    }
+
+    const variables: Record<string, unknown> = {
+      ...companion.input?.defaults,
+      ...entityVariables(this, reference, refetch.targetType),
+      ...reference.variables,
+      ...pageVariables,
+    };
+    return fetchPage(this, companion, variables, direction, 'fetchFragmentPage');
   }
 
   /** The one wire format (§6.10). */
@@ -621,8 +682,9 @@ async function fetchPage(
   artifact: Artifact,
   variables: Variables,
   direction: 'forward' | 'backward',
+  member?: string,
 ): Promise<void> {
-  assertAlive(client, direction === 'forward' ? 'fetchNextPage' : 'fetchPreviousPage');
+  assertAlive(client, member ?? (direction === 'forward' ? 'fetchNextPage' : 'fetchPreviousPage'));
   const refetch = artifact.refetch;
   if (refetch === undefined) {
     devWarn(
@@ -656,6 +718,29 @@ async function fetchPage(
   } finally {
     lifecycle.dispose();
   }
+}
+
+/**
+ * The fragment owner's key fields, read off the record the reference points at (§6.8).
+ *
+ * A key the record holds no value for is skipped rather than sent as `undefined`: the request would
+ * otherwise carry a key the write never produced. Houdini reads the same fields off
+ * `reference.parent` in `pagination.ts:62-109`.
+ */
+function entityVariables(
+  client: Client,
+  reference: FragmentReference,
+  targetType: string,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keyFieldsForType(client.cache.config, targetType)) {
+    const resolved = client.cache.storage.resolve(reference.parent, key);
+    if (!resolved.found || resolved.value === undefined || resolved.value === null) {
+      continue;
+    }
+    out[key] = resolved.value;
+  }
+  return out;
 }
 
 /** The `QueryOptions` a one-shot call builds from its own options. */

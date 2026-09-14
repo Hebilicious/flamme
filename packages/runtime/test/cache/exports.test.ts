@@ -17,10 +17,26 @@ const CACHE_VALUES: readonly (readonly [name: string, value: unknown])[] = [
   ['keyFieldsForType', runtime.keyFieldsForType],
   ['extractPageInfo', runtime.extractPageInfo],
   ['cursorHandlers', runtime.cursorHandlers],
+  ['opaqueListID', runtime.opaqueListID],
 ];
 
-const CLASSES = ['Cache', 'InMemoryStorage', 'CacheSubscriptions', 'ListManager', 'StaleManager', 'GarbageCollector'];
-const FUNCTIONS = ['computeKey', 'evaluateKey', 'computeID', 'keyFieldsForType', 'extractPageInfo', 'cursorHandlers'];
+const CLASSES = [
+  'Cache',
+  'InMemoryStorage',
+  'CacheSubscriptions',
+  'ListManager',
+  'StaleManager',
+  'GarbageCollector',
+];
+const FUNCTIONS = [
+  'computeKey',
+  'evaluateKey',
+  'computeID',
+  'keyFieldsForType',
+  'extractPageInfo',
+  'cursorHandlers',
+  'opaqueListID',
+];
 
 /** The namespace as a plain record: an export is looked up by name, never by a computed reference. */
 const exported = (name: string): unknown => ({ ...runtime })[name];

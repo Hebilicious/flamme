@@ -7,7 +7,13 @@
  * real values again. Every operation is applied with `cache.lists.apply`, so an optimistic toggle
  * and its rollback are one layer-scoped array write and no cache logic lives in the client.
  */
-import type { Artifact, ListOperation, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
+import type {
+  Artifact,
+  ListOperation,
+  RecordId,
+  SubscriptionSelection,
+  Variables,
+} from '../artifact.js';
 import type { Cache, CacheLayer } from '../cache.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
@@ -18,7 +24,10 @@ import { devWarn } from '../dev.js';
 import { optimisticRecordId, stampOptimisticKeys, valueAtPath } from '../optimistic.js';
 
 /** `true` when a mutation request failed: aborted, a transport error, or errors with no data. */
-function failed(ctx: RequestContext, response: { readonly data?: unknown; readonly errors?: unknown } | null): boolean {
+function failed(
+  ctx: RequestContext,
+  response: { readonly data?: unknown; readonly errors?: unknown } | null,
+): boolean {
   const state = requestStateOf(ctx);
   if (state.aborted || state.error !== undefined) {
     return true;
@@ -62,10 +71,7 @@ export function mutationPlugin(): ClientPlugin {
       });
       ctx.commit({
         data: read.data,
-        partial: reportPartial(
-          read.partial,
-          ctx.artifact.partial ?? ctx.client.config.partial,
-        ),
+        partial: reportPartial(read.partial, ctx.artifact.partial ?? ctx.client.config.partial),
         stale: false,
         source: 'optimistic',
         variables: state.storeVariables,
@@ -217,7 +223,8 @@ function describePath(path: readonly (string | number)[]): string {
  * (`FieldSpec.operations`, what the compiler emits for `...FavoriteSpecies_toggle`) target that
  * field's record; an artifact-level operation carries an explicit `path` into the payload. An
  * operation naming a list that was never registered is FLM4003: a DEV warning, and the payload write
- * still happens (§12.2).
+ * still happens (§12.2). The request's variables reach `ListManager.apply` so the operation's
+ * `@when`/`@when_not` conditions can be resolved against them (§6.7).
  */
 export function applyOperations(
   cache: Cache,
@@ -251,9 +258,8 @@ export function applyOperations(
       }
       cache.lists.register(operation.list, spec);
     }
-    cache.lists.apply(operation, target, layer);
+    cache.lists.apply(operation, target, layer, variables);
   }
-  void variables;
 }
 
 /**
