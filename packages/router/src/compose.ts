@@ -11,12 +11,20 @@
  * - **`name` decides identity.** A hand-written record whose `name` matches a generated record
  *   **replaces** it, in the generated record's own slot. That is deliberate: taking a filesystem
  *   route over is spelled by naming it, and the generated record's children (the records that nest
- *   under it by `parent`) keep nesting under the replacement.
- * - **`parent` nests.** A hand-written record may nest under a generated record (or under another
- *   hand-written one) by naming it. A `parent` no record declares is `FLM4016`, not a dropped route.
+ *   under it by `parent`) keep nesting under the replacement. The replacement is used **verbatim**:
+ *   nothing of the generated record is inherited, so it declares its own `path` and `parent` too.
+ * - **`parent` nests.** A hand-written record may nest under a generated record or under another
+ *   hand-written one by naming it, whatever the order of the two in the hand-written list. A
+ *   `parent` no record declares is `FLM4016`, not a dropped route, and a `parent` chain that closes
+ *   on itself is `FLM4019` from the nesting step, not a subtree that silently never installs.
  * - **`path` is unique.** vue-router matches the first record that fits and never reports the loser,
- *   so a hand-written path a different record already owns is `FLM4017`. The record that *replaces*
- *   a generated one may keep that record's path: same name, same route, new definition.
+ *   so a hand-written path a different record owns in the **composed** table is `FLM4017`. Ownership
+ *   is read off that table rather than off the generated one: the record that *replaces* a generated
+ *   one may keep that record's path, and a replacement that moves away frees the path it left.
+ * - **A moved parent path is `FLM4020`.** A replacement that changes the `path` of a generated
+ *   record the composed table still nests generated records under is reported: those children were
+ *   planned against the generated path, and a pathless child (a route group) renders at its parent's
+ *   URL, so it moves with the parent.
  * - **`path: ''` is a child.** A pathless record renders at its parent's URL, which is exactly what a
  *   route group (`(name)/+page.vue`) emits. Empty paths are exempt from the collision rule, because
  *   any number of pathless children may share one parent path.
@@ -40,9 +48,10 @@ import type { FlammeRoute } from './define.js';
  * ```
  *
  * Throws when a hand-written record cannot be placed: an unknown `parent` (`FLM4016`), a `path`
- * another record owns (`FLM4017`), or a duplicated hand-written `name` (`FLM4018`). `generated` may
- * be empty: hand-written records alone are a route table, which is what a project with no
- * `src/pages` has.
+ * another record owns in the composed table (`FLM4017`), a duplicated hand-written `name`
+ * (`FLM4018`), or a replacement that moves the path of a generated record whose generated children
+ * still nest under it (`FLM4020`). `generated` may be empty: hand-written records alone are a route
+ * table, which is what a project with no `src/pages` has.
  */
 export function composeFlammeRoutes(
   generated: readonly FlammeRoute[],
@@ -55,6 +64,7 @@ export function composeFlammeRoutes(
   }
 
   const replacements = new Map<string, FlammeRoute>();
+  const handwrittenNames = new Set<string>();
   for (const route of handwritten) {
     if (replacements.has(route.name)) {
       throw new Error(
@@ -64,12 +74,15 @@ export function composeFlammeRoutes(
       );
     }
     replacements.set(route.name, route);
+    handwrittenNames.add(route.name);
   }
 
   // every name the composed table declares: the generated records plus the hand-written ones, which
   // is also the set a `parent` may point at
-  const declared = new Set<string>(generated.map((route) => route.name));
-  for (const name of replacements.keys()) {
+  const generatedByName = new Map(generated.map((route) => [route.name, route]));
+  const generatedNames = new Set(generatedByName.keys());
+  const declared = new Set<string>(generatedNames);
+  for (const name of handwrittenNames) {
     declared.add(name);
   }
   for (const route of handwritten) {
@@ -82,40 +95,104 @@ export function composeFlammeRoutes(
     }
   }
 
-  // the path each record owns, with the name that owns it, so the diagnostic can name both sides.
-  // Empty paths are skipped here: they are the pathless-child convention, and many may share one.
-  const generatedNames = new Set(generated.map((route) => route.name));
-  const byPath = new Map<string, FlammeRoute>();
-  for (const route of generated) {
-    if (route.path !== '') {
-      byPath.set(route.path, route);
-    }
-  }
-  for (const route of handwritten) {
-    if (route.path === '') {
-      continue;
-    }
-    const owner = byPath.get(route.path);
-    if (owner !== undefined && owner.name !== route.name) {
-      const from = generatedNames.has(owner.name)
-        ? 'the generated route'
-        : 'the hand-written route';
-      throw new Error(
-        `The hand-written route "${route.name}" declares the path "${route.path}", which ${from} ` +
-          `"${owner.name}" already owns (FLM4017). Two records with one path make the later one ` +
-          'unreachable: give the hand-written record a path of its own, nest it under ' +
-          `"${owner.name}" with \`path: ''\`, or claim "${owner.name}" as its \`name\` to take that ` +
-          'record over deliberately.',
-      );
-    }
-    byPath.set(route.path, route);
-  }
-
+  // the composed table, in order: a replacement keeps the generated record's slot, and a
+  // hand-written record that declares a new name is appended. Built before the collision rule
+  // because ownership is a property of the *result*: a replacement that moves a generated record's
+  // path frees the path the generated table had for it.
   const composed = generated.map((route) => replacements.get(route.name) ?? route);
   for (const route of handwritten) {
     if (!generatedNames.has(route.name)) {
       composed.push(route);
     }
   }
+
+  // the path each record owns, with the record that owns it, so the diagnostic can name both sides.
+  // Empty paths are skipped here: they are the pathless-child convention, and many may share one.
+  const byPath = new Map<string, FlammeRoute>();
+  for (const route of composed) {
+    if (route.path === '') {
+      continue;
+    }
+    const owner = byPath.get(route.path);
+    // Two records of one generated table are the generator's own business: the composition never
+    // polices a table it did not write. A hand-written record on either side is its business.
+    if (
+      owner !== undefined &&
+      owner.name !== route.name &&
+      (handwrittenNames.has(route.name) || handwrittenNames.has(owner.name))
+    ) {
+      throw new Error(pathCollision(route, owner, handwrittenNames));
+    }
+    byPath.set(route.path, route);
+  }
+
+  // A replacement still parents every record that nested under the generated record by name. Those
+  // children were planned against the generated path, so a replacement that moves it is reported
+  // rather than left to move a pathless child's URL (a route group renders at its parent's URL).
+  for (const [name, replacement] of replacements) {
+    const original = generatedByName.get(name);
+    if (original === undefined || original.path === replacement.path) {
+      continue;
+    }
+    const children = composed.filter(
+      (route) => route.parent === name && !handwrittenNames.has(route.name),
+    );
+    if (children.length > 0) {
+      throw new Error(movedParentPath(name, original.path, replacement.path, children));
+    }
+  }
+
   return composed;
+}
+
+/** How the diagnostic names one side of a path collision. */
+function kindOf(name: string, handwrittenNames: ReadonlySet<string>): string {
+  return handwrittenNames.has(name) ? 'hand-written route' : 'generated route';
+}
+
+/**
+ * The `FLM4017` message: one record's path is one another record in the composed table already
+ * owns, which makes the later record unreachable.
+ *
+ * The offender is usually a hand-written record and the owner is usually a generated one; a
+ * replacement that moves its path onto a surviving generated record's, and a hand-written record
+ * that reuses an earlier hand-written one's, are the same failure with the sides swapped.
+ */
+function pathCollision(
+  offender: FlammeRoute,
+  owner: FlammeRoute,
+  handwrittenNames: ReadonlySet<string>,
+): string {
+  return (
+    `The ${kindOf(offender.name, handwrittenNames)} "${offender.name}" declares the path ` +
+    `"${offender.path}", which the ${kindOf(owner.name, handwrittenNames)} "${owner.name}" already ` +
+    'owns (FLM4017). Two records with one path make the later one unreachable: give the ' +
+    `hand-written record a path of its own, nest it under "${owner.name}" with \`path: ''\`, or ` +
+    `claim "${owner.name}" as its \`name\` to take that record over deliberately.`
+  );
+}
+
+/**
+ * The `FLM4020` message: a replacement moved the path of a generated record whose generated
+ * children still nest under it by name.
+ *
+ * The message names the record, the path it declares against the generated one, and every child
+ * that stayed, because the child list is what the author has to re-declare (or keep the path for).
+ */
+function movedParentPath(
+  name: string,
+  generatedPath: string,
+  declaredPath: string,
+  children: readonly FlammeRoute[],
+): string {
+  const list = children.map((child) => `"${child.name}" (path "${child.path}")`).join(', ');
+  return (
+    `The hand-written route "${name}" replaces the generated record of the same name but declares ` +
+    `the path "${declaredPath}" instead of "${generatedPath}" (FLM4020). The generated records ` +
+    `${list} still nest under it, and the generator planned their URLs against ` +
+    `"${generatedPath}": a pathless child renders at its parent's URL and moves with it, and an ` +
+    "absolute-path child keeps its own path, so the parent's URL no longer contains it. Keep the " +
+    `generated path, replace those children in the same hand-written table, or give this route a ` +
+    'name of its own.'
+  );
 }

@@ -103,11 +103,16 @@ surface) is reserved and raised nowhere.
 
 ## Route-table findings (`FLM3001`-`FLM3009`)
 
-`@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree as a **warning**
-through the Vite plugin's logger: the tree is still written, and the record the finding is about is
-left out rather than half-built. The file in each message is the project-relative file (or directory)
-the finding is about. The CLI path (`flammeRoutesPlugin()`) plans the same routes but does not read
-`plan.warnings`, so a CLI-only build reports no finding.
+`@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree through
+`flammeRoutesPlugin({ onError })`, the compiler plugin `flamme generate`, `flamme check` and the Vite
+plugin's compiler pass all run: the tree is still written, and the record the finding is about is left
+out rather than half-built. The file in each message is the project-relative file (or directory) the
+finding is about. `'report'` (the default) reports every finding as a **warning** diagnostic and the
+run exits `0`; `'fail'` reports them as errors, so the run stops before anything is written and exits
+`1`; `'ignore'` reports nothing and writes the table. The Vite plugin's own route pass plans the same
+tree and logs each finding a registered plugin did not report, so a project that never registers the
+plugin still sees them as warnings. The three modes are tabulated in
+[plugins.md](/plugins#a-compiler-plugin).
 
 | Code | Message (template) | Raised when |
 | --- | --- | --- |
@@ -143,7 +148,7 @@ is none, and `cause` is passed to `Error`.
 | `FLM4007` | `MaskedFieldReadError` | `field: string`, `recordId: RecordId` | A read of a field that masking excluded. Declared, not thrown anywhere in the runtime on this branch; a masked read omits the field. |
 | `FLM4008` | `FrozenSnapshotError` | `recordId: RecordId` | A write into a frozen snapshot. Declared, not thrown anywhere in the runtime on this branch. |
 
-### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4015`, `FLM4016`-`FLM4018`)
+### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4015`, `FLM4016`-`FLM4020`)
 
 A misconfiguration in a composable's surroundings is reported as a plain `Error` whose message carries
 the code, thrown **synchronously** rather than through the tagged-error taxonomy, because the mistake is
@@ -154,14 +159,16 @@ none is a case an `Effect` program has to handle.
 | --- | --- | --- |
 | `FLM4009` | `useRouteLoaders()` (`@flamme/router`) | No loaders map was provided: `app.provide(routeLoadersKey(), loaders)` did not run before the mount. |
 | `FLM4010` | `usePageQuery()` (`@flamme/router`) | The deepest matched page record carries no loader, or the route matches no page record. A record whose own loader is missing falls back to an ancestor page record before it reports. |
-| `FLM4011` | `createFlammeRouter()` (`@flamme/router/auto`) | The `$flamme/auto-routes` shim could not be imported, or it loaded without a route table. Pass `routes` explicitly outside a generated build. A project with no `src/pages` is exempt when it passes `handwritten` records: they compose onto an empty base instead of reporting `FLM4011`. |
+| `FLM4011` | `createFlammeRouter()` (`@flamme/router/auto`) | The `$flamme/auto-routes` shim could not be resolved, threw while it evaluated, or loaded without a route table. Pass `routes` explicitly outside a generated build. A project with no `src/pages` is exempt when it passes `handwritten` records **and the shim is missing**: they compose onto an empty base instead of reporting `FLM4011`. A shim that exists and throws is always reported, with the original error as the cause, because treating it as "no generated routes" would install a router with every generated route missing. |
 | `FLM4012` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A generated record names a `parent` no record declares: the generated tree is stale or hand-edited. |
 | `FLM4013` | `useFlammeAtoms()` (`@flamme/effect/vue`) | No atom client was provided: `app.use(flammeAtomsPlugin(atoms))` did not run before the mount. |
 | `FLM4014` | the getter `usePageAtom()` returns, from `pageSourceOf` (`@flamme/effect/vue`) | The route is a page but carries no loader, or there is no page record for the route. |
 | `FLM4015` | `usePageQuery({ document })` (`@flamme/router`) | The retired `document` option: a route's second document is a route group. The message names the group the document moved to. |
 | `FLM4016` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A hand-written route names a `parent` that neither the generated table nor the hand-written records declare. |
-| `FLM4017` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A hand-written route declares a `path` another record already owns, which would make one of the two unreachable. |
+| `FLM4017` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A record declares a `path` another record owns in the composed table, which would make one of the two unreachable: a hand-written record reusing one, or a replacement that moves onto a generated record's path. Ownership is read off the composed table, so the path a replacement moved away from is free. |
 | `FLM4018` | `composeFlammeRoutes()` (`@flamme/router/auto`) | Two hand-written routes share one `name`, which is what a record's `parent` points at. |
+| `FLM4019` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A `parent` chain closes on itself (a self-parent, or two or more records in a cycle). The message names the cycle (`"A" -> "B" -> "A"`). No record in the cycle is a root, so the nesting pass would install none of them. |
+| `FLM4020` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A replacement declares a different `path` from the generated record it replaces, and generated records still nest under that name. The message names the record, both paths and every such child: the children's URLs were planned against the generated path, and a pathless child (a route group) renders at its parent's URL and moves with it. |
 
 `FLM4013` is no longer raised by `packages/router`: nothing there carries the code, and a route's
 second document is a route group, so there is no handle to look up. It survives only as the "no atom

@@ -87,9 +87,11 @@ export interface FlammeRouter {
 | The hand-written record | What the composition does |
 | --- | --- |
 | its `name` matches a generated record | it **replaces** it, in the generated record's slot. That is how a project takes a filesystem route over deliberately: the replacement is used as written, so it declares its own `path`, `component`, `params` and `parent` (nothing is inherited), and the generated records that nest under it by `parent` stay under it, because nesting is by name |
-| its `parent` names a generated record (or an earlier hand-written one) | it nests under that record, exactly as a generated child does |
+| its `parent` names a generated or hand-written record | it nests under that record, exactly as a generated child does. The order of the two in the list does not matter: a `parent` may name a hand-written record declared **later** |
 | its `parent` names no record in either table | `FLM4016`, naming both the record and the parent, instead of a route that never mounts |
-| its `path` is one a **different** record already owns | `FLM4017`, naming the path and both records, instead of a route vue-router silently never matches. Empty paths are exempt |
+| its `parent` chain closes on itself | `FLM4019` from `defineFlammeRoutes`, naming the cycle (`"A" -> "B" -> "A"`). Every record in a cycle nests under another record in it, so the cycle has no root record and vue-router would install none of them, silently |
+| its `path` is one a **different** record already owns | `FLM4017`, naming the path and both records, instead of a route vue-router silently never matches. Ownership is read off the **composed** table, so the path a replacement moved away from is free. Empty paths are exempt |
+| it replaces a generated record, declares a different `path`, and generated records still nest under that name | `FLM4020`, naming the record and those children: the generator planned their URLs against the generated path, a pathless child renders at its parent's URL and moves with it, and an absolute-path child keeps its own path while the parent's URL no longer contains it. Replace those children in the same table to move the whole subtree deliberately |
 | `path: ''` | a **pathless child**: it renders at its parent's URL, which is exactly what a route group (`(name)/+page.vue`) emits. Any number of pathless children may share one parent path |
 | neither a `component` nor a `redirect` | a **grouping record**: it has no view of its own and its children render through the nearest `<RouterView>` |
 | two hand-written records with one `name` | `FLM4018`: one `name` is what replacement and `parent` resolve through, so a duplicate would drop one of them |
@@ -143,6 +145,11 @@ A project with **no `src/pages`** passes hand-written records alone:
 // and the missing generated tree is not the FLM4011 failure
 const { router } = await createFlammeRouter({ client, handwritten: [stats] });
 ```
+
+That exemption covers a **missing** shim only. A `$flamme/auto-routes` module that exists and throws
+while it evaluates is `FLM4011` with the original error as its cause, hand-written records or not:
+treating it as "no generated routes" would install a router with every generated route silently
+missing, which is the failure the diagnostic exists to prevent.
 
 The composed table is flat, and it is what `createFlammeRouter` returns as `routes`, so a tool or a
 test can read the composition without re-deriving it: generated records keep the generated order (a
