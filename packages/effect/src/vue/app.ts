@@ -5,36 +5,51 @@
  * `createFlammeAtoms(flammeLayer({ url: '/graphql' }))` is the whole client-side wiring. The layer is
  * built once, eagerly, in the registry's own memo map: the runtime atom is kept alive for the
  * registry's whole life, so the client never goes away and never gets built twice, and
- * `registry.dispose()` (what the Vue plugin does on unmount) closes the layer's scope, which runs
- * `flammeLayer`'s release and disposes the client, aborting whatever is in flight.
+ * `registry.dispose()` (what the Vue plugin does on unmount) closes the layer's scope, which
+ * disposes the client and the local-first queue and aborts whatever is in flight.
  *
  * The client is exposed because the rest of an app needs it: `createFlammeRouter({ client })` binds
  * the generated route loaders to the same client the atoms use, which is what makes a page query
  * cost one request instead of two.
+ *
+ * ```ts
+ * // main.ts
+ * const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }))
+ * app.use(flammeAtomsPlugin(atoms))
+ * ```
+ * ```vue
+ * <!-- a component: the atoms are the same ones an Effect-only app would write -->
+ * <script setup lang="ts">
+ * import { useAtomValue } from '@effect/atom-vue'
+ * import { AsyncResult } from '@effect/atom-vue'
+ * const species = useAtomValue(() => atoms.query(Info, { id: 1 }))
+ * </script>
+ * ```
  */
 import * as Atom from 'effect/unstable/reactivity/Atom';
 import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
 import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import * as Cause from 'effect/Cause';
 import * as Context from 'effect/Context';
+import * as Option from 'effect/Option';
 import type * as Layer from 'effect/Layer';
 
 import { registryKey } from '@effect/atom-vue';
-import type { Artifact, Client } from '@flamme/runtime';
+import { fragmentKey, stableStringify } from '@flamme/runtime';
+import type { Artifact, ArtifactData, Client } from '@flamme/runtime';
 import { inject, type App, type InjectionKey } from 'vue';
-import type { RouteLocationNormalizedLoaded } from 'vue-router';
 
 import { Flamme } from '../service.js';
-import { fragmentAtom } from './fragment.js';
-import type { FragmentAtom } from './fragment.js';
-import { asVariables } from './keys.js';
-import { mutationAtom } from './mutation.js';
-import type { MutationAtom } from './mutation.js';
-import type { PageQuerySource } from './page.js';
-import { sharedQueryAtom } from './query.js';
-import type { QueryAtom, QueryAtomOptions } from './query.js';
-import { subscriptionAtom } from './subscription.js';
-import type { SubscriptionAtom } from './subscription.js';
+import { makeFragmentAtoms, type FragmentAtom, type FragmentAtomKey } from './fragment.js';
+import { asVariables, queryKey } from './keys.js';
+import { mutationAtom, type MutationAtom } from './mutation.js';
+import {
+  makeQueryAtoms,
+  type FlammeAtomMeta,
+  type QueryAtom,
+  type QueryAtomOptions,
+} from './query.js';
+import { subscriptionAtom, type SubscriptionAtom } from './subscription.js';
 
 /** What {@link createFlammeAtoms} accepts besides the layer. */
 export interface FlammeAtomsOptions {
@@ -60,24 +75,21 @@ export interface FlammeAtoms {
     variables?: TInput,
     options?: QueryAtomOptions,
   ): QueryAtom<TData>;
-  /** The query atom for a generated page loader: same request, the data the loader already fetched. */
-  page<TData>(
-    source: PageQuerySource<TData>,
-    route: RouteLocationNormalizedLoaded,
-  ): QueryAtom<TData>;
-  /** One mutation atom: write it to run the mutation through Effect and watch `isWaiting`. */
+  /** One fragment atom over the generated `$key` a parent hands down. */
+  fragment<A extends Artifact<'fragment'>>(
+    artifact: A,
+    key: FragmentAtomKey<A>,
+  ): FragmentAtom<ArtifactData<A>>;
+  /** One mutation atom: write it to run the mutation through Effect and watch `AsyncResult`. */
   mutate<TData, TInput>(artifact: Artifact<'mutation', TData, TInput>): MutationAtom<TData, TInput>;
-  /** One subscription atom: the current payload of the Effect `Stream` the subscription opens. */
+  /** One subscription atom: the current payload of the `Stream` the subscription opens. */
   subscribe<TData, TInput>(
     artifact: Artifact<'subscription', TData, TInput>,
     variables?: TInput,
   ): SubscriptionAtom<TData>;
-  /** One fragment atom: reads the ` $fragments` entry of the `parent` record it is given. */
-  fragment<TData>(
-    artifact: Artifact<'fragment', TData>,
-    parent: Atom.Atom<unknown>,
-  ): FragmentAtom<TData>;
-  /** Re-sends one query atom's request with `NetworkOnly` (the atom's write, callable directly). */
+  /** The Flamme signals of a query or fragment atom's current cache read. */
+  meta<TData>(atom: QueryAtom<TData> | FragmentAtom<TData>): Atom.Atom<FlammeAtomMeta>;
+  /** Re-runs one query atom's request, keeping the current value on screen while it runs. */
   refetch<TData>(atom: QueryAtom<TData>): void;
   /** Disposes the registry: every atom finalizer runs and the client is disposed. Idempotent. */
   dispose(): void;
@@ -93,8 +105,15 @@ export function createFlammeAtoms(
   // would be disposed, closing the layer's scope and disposing the client mid-session
   const runtime = Atom.keepAlive(Atom.runtime(layer));
   const client = buildClientOf(registry, runtime);
-  const queries = new Map<string, unknown>();
-  const mutations = new Map<string, unknown>();
+  const queries = new Map<string, QueryAtom<unknown>>();
+  const mutations = new Map<string, MutationAtom<unknown, unknown>>();
+  const subscriptions = new Map<string, SubscriptionAtom<unknown>>();
+  const fragments = new Map<string, FragmentAtom<unknown>>();
+  /** The per-atom extras the families cannot carry: meta, and the refetch flag. */
+  const extras = new WeakMap<
+    object,
+    { readonly meta: Atom.Atom<FlammeAtomMeta>; readonly network?: Atom.Writable<boolean> }
+  >();
 
   return {
     runtime,
@@ -105,49 +124,83 @@ export function createFlammeAtoms(
       variables?: TInput,
       options: QueryAtomOptions = {},
     ): QueryAtom<TData> {
-      return sharedQueryAtom(queries, client, artifact, asVariables(variables), options);
+      const vars = asVariables(variables);
+      const key = `${queryKey(artifact, vars)}|${options.policy ?? ''}|${options.enabled === false ? 'off' : 'on'}`;
+      const existing = queries.get(key);
+      if (existing !== undefined) {
+        return asQueryAtom<TData>(existing);
+      }
+      const built = makeQueryAtoms<TData, TInput>(runtime, client, artifact, vars, options);
+      // the families are type-erased: a document's data type is only known to the caller that asked
+      // for it, and `ArtifactData<A>` is a conditional type a `Map` cannot carry. The one cast per
+      // call restores the caller's own type.
+      queries.set(key, asUnknownAtom<TData>(built.atom));
+      extras.set(built.atom, { meta: built.meta, network: built.network });
+      return built.atom;
     },
-    page<TData>(
-      source: PageQuerySource<TData>,
-      route: RouteLocationNormalizedLoaded,
-    ): QueryAtom<TData> {
-      const enabled = source.enabled?.(route);
-      return sharedQueryAtom(
-        queries,
-        client,
-        source.artifact,
-        asVariables(source.variables(route)),
-        {
-          ...(source.policy === undefined ? {} : { policy: source.policy }),
-          ...(enabled === undefined ? {} : { enabled }),
-        },
-      );
+    fragment<A extends Artifact<'fragment'>>(
+      artifact: A,
+      key: FragmentAtomKey<A>,
+    ): FragmentAtom<ArtifactData<A>> {
+      // A fragment atom is shared like the others, which is what makes
+      // `useAtomValue(() => atoms.fragment(F, keyOf(id)))` safe: the factory is re-run on every
+      // render, and without sharing it would hand the component a brand-new atom each time and never
+      // settle. The key's identity is the atom that carries it (`keyOf(id)`, a family) or, for a
+      // plain value, the reference the value holds.
+      const familyKey = `fragment|${artifact.hash}|${keyIdentity(key)}`;
+      const existing = fragments.get(familyKey);
+      if (existing !== undefined) {
+        return asFragmentAtom<ArtifactData<A>>(existing);
+      }
+      const built = makeFragmentAtoms(client, artifact, key);
+      fragments.set(familyKey, asUnknownFragment(built.atom));
+      extras.set(built.atom, { meta: built.meta });
+      return built.atom;
     },
     mutate<TData, TInput>(
       artifact: Artifact<'mutation', TData, TInput>,
     ): MutationAtom<TData, TInput> {
       const existing = mutations.get(artifact.hash);
-      if (existing !== undefined && isMutationFor<TData, TInput>(existing)) {
-        return existing;
+      if (existing !== undefined) {
+        return asMutationAtom<TData, TInput>(existing);
       }
-      const created = mutationAtom(runtime, artifact);
-      mutations.set(artifact.hash, created);
+      const created = mutationAtom<TData, TInput>(runtime, artifact);
+      mutations.set(artifact.hash, asUnknownMutation(created));
       return created;
     },
     subscribe<TData, TInput>(
       artifact: Artifact<'subscription', TData, TInput>,
       variables?: TInput,
     ): SubscriptionAtom<TData> {
-      return subscriptionAtom(runtime, artifact, asVariables(variables));
+      const key = queryKey(artifact, asVariables(variables));
+      const existing = subscriptions.get(key);
+      if (existing !== undefined) {
+        return asSubscriptionAtom<TData>(existing);
+      }
+      const created = subscriptionAtom<TData, TInput>(runtime, artifact, asVariables(variables));
+      subscriptions.set(key, asUnknownSubscription(created));
+      return created;
     },
-    fragment<TData>(
-      artifact: Artifact<'fragment', TData>,
-      parent: Atom.Atom<unknown>,
-    ): FragmentAtom<TData> {
-      return fragmentAtom(client, artifact, parent);
+    meta<TData>(atom: QueryAtom<TData> | FragmentAtom<TData>): Atom.Atom<FlammeAtomMeta> {
+      const found = extras.get(atom);
+      if (found === undefined) {
+        throw new Error(
+          'FlammeAtoms.meta() was given an atom this client did not build. Read the document with ' +
+            '`atoms.query()` or `atoms.fragment()` and pass that atom.',
+        );
+      }
+      return found.meta;
     },
     refetch<TData>(atom: QueryAtom<TData>): void {
-      registry.set(atom, undefined);
+      const found = extras.get(atom);
+      if (found?.network === undefined) {
+        throw new Error(
+          'FlammeAtoms.refetch() was given an atom this client did not build. Pass the atom ' +
+            '`atoms.query()` returned.',
+        );
+      }
+      registry.set(found.network, true);
+      registry.refresh(atom);
     },
     dispose(): void {
       registry.dispose();
@@ -158,8 +211,9 @@ export function createFlammeAtoms(
 /**
  * Builds the layer now and returns the client it provides.
  *
- * Reading the runtime atom is what builds the layer; `flammeLayer` is synchronous, so the client
- * exists before `createFlammeAtoms` returns and a router can be bound to it in the same `main.ts`.
+ * Reading the runtime atom is what builds the layer; `flammeLayer` is synchronous unless its `local`
+ * is a factory that has to await, so the client exists before `createFlammeAtoms` returns and a
+ * router can be bound to it in the same `main.ts`.
  */
 function buildClientOf(
   registry: AtomRegistry.AtomRegistry,
@@ -174,9 +228,67 @@ function buildClientOf(
   return Context.get(boot.value, Flamme).client;
 }
 
-/** The mutation family is keyed by the artifact's hash, so the check is that artifact's own atom. */
-function isMutationFor<TData, TInput>(value: unknown): value is MutationAtom<TData, TInput> {
-  return Atom.isAtom(value);
+/** Identity numbers for key atoms, so a fragment family can share by the atom that carries the key. */
+const keyIdentities = new WeakMap<object, number>();
+let nextKeyIdentity = 1;
+
+/** The identity of a fragment key: the atom that carries it, or the reference a plain value holds. */
+function keyIdentity(key: unknown): string {
+  if (Atom.isAtom(key)) {
+    const known = keyIdentities.get(key);
+    if (known !== undefined) {
+      return `atom:${String(known)}`;
+    }
+    const identity = nextKeyIdentity;
+    nextKeyIdentity += 1;
+    keyIdentities.set(key, identity);
+    return `atom:${String(identity)}`;
+  }
+  if (key === null || key === undefined) {
+    return 'none';
+  }
+  const value: unknown = AsyncResult.isAsyncResult(key)
+    ? Option.getOrNull(AsyncResult.value(key))
+    : key;
+  if (typeof value !== 'object' || value === null) {
+    return 'none';
+  }
+  return `value:${stableStringify(Reflect.get(value, fragmentKey) ?? null)}`;
+}
+
+/* The erasure boundaries of the three families; each is the caller's own key restored. */
+function asQueryAtom<TData>(atom: QueryAtom<unknown>): QueryAtom<TData> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the family is type-erased on purpose; the caller's own key restores the document's type
+  return atom as QueryAtom<TData>;
+}
+function asUnknownAtom<TData>(atom: QueryAtom<TData>): QueryAtom<unknown> {
+  return atom;
+}
+function asMutationAtom<TData, TInput>(
+  atom: MutationAtom<unknown, unknown>,
+): MutationAtom<TData, TInput> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see asQueryAtom
+  return atom as MutationAtom<TData, TInput>;
+}
+function asUnknownMutation<TData, TInput>(
+  atom: MutationAtom<TData, TInput>,
+): MutationAtom<unknown, unknown> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the write type is contravariant, so the family needs the erasure
+  return atom as unknown as MutationAtom<unknown, unknown>;
+}
+function asFragmentAtom<TData>(atom: FragmentAtom<unknown>): FragmentAtom<TData> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see asQueryAtom
+  return atom as FragmentAtom<TData>;
+}
+function asUnknownFragment<TData>(atom: FragmentAtom<TData>): FragmentAtom<unknown> {
+  return atom;
+}
+function asSubscriptionAtom<TData>(atom: SubscriptionAtom<unknown>): SubscriptionAtom<TData> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see asQueryAtom
+  return atom as SubscriptionAtom<TData>;
+}
+function asUnknownSubscription<TData>(atom: SubscriptionAtom<TData>): SubscriptionAtom<unknown> {
+  return atom;
 }
 
 /** The injection key {@link useFlammeAtoms} reads; the plugin provides it. */

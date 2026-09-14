@@ -6,6 +6,7 @@
  * lifecycle) and the transport is a counting one, so every number a test asserts is a count of wire
  * requests.
  */
+import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
 import { createClient } from '@flamme/runtime';
 import type {
   Client,
@@ -17,6 +18,7 @@ import type {
 import { createApp, h, nextTick, type App, type Component } from 'vue';
 
 import { clientLayer } from '../../src/layer.js';
+import type { FlammeQueue } from '../../src/queue.js';
 import { createFlammeAtoms, flammeAtomsPlugin, type FlammeAtoms } from '../../src/vue/index.js';
 
 /** One recorded wire request. */
@@ -104,9 +106,13 @@ export function countingClient(transport: Counting, subscribe?: SubscribeFn): Cl
 export function atomsOver(
   transport: Counting,
   subscribe?: SubscribeFn,
-): { atoms: FlammeAtoms; client: Client } {
+  local?: FlammeQueue,
+): { atoms: FlammeAtoms; client: Client; registry: AtomRegistry.AtomRegistry } {
   const client = countingClient(transport, subscribe);
-  return { atoms: createFlammeAtoms(clientLayer(client)), client };
+  const registry = AtomRegistry.make();
+  const layer = local === undefined ? clientLayer(client) : clientLayer(client, { local });
+  const atoms = createFlammeAtoms(layer, { registry });
+  return { atoms, client, registry };
 }
 
 /** What a mounted app exposes to a test. */
@@ -115,6 +121,8 @@ export interface Mounted {
   readonly container: HTMLElement;
   /** The text of the first element matching `selector`, or `null` when it is not rendered. */
   text(selector: string): string | null;
+  /** The name of every element matching `selector`. */
+  texts(selector: string): (string | null)[];
   /** Runs one callable in the app's injection context. */
   run<T>(call: () => T): T;
   unmount(): void;
@@ -132,6 +140,8 @@ export async function mountApp(atoms: FlammeAtoms, component: Component): Promis
     app,
     container,
     text: (selector) => container.querySelector(selector)?.textContent ?? null,
+    texts: (selector) =>
+      Array.from(container.querySelectorAll(selector)).map((node) => node.textContent),
     run: (call) => app.runWithContext(call),
     unmount: () => {
       app.unmount();
@@ -140,7 +150,30 @@ export async function mountApp(atoms: FlammeAtoms, component: Component): Promis
   };
 }
 
-/** Polls a condition across macrotasks; throws rather than hanging when it never holds. */
+/** A promise and its one-shot resolver, for a test that gates a transport answer. */
+export function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
+  const box: { settle?: () => void } = {};
+  const promise = new Promise<void>((resolve) => {
+    box.settle = resolve;
+  });
+  return { promise, resolve: () => box.settle?.() };
+}
+
+/**
+ * The tag of a tagged error, read without spelling the discriminant out.
+ *
+ * Effect's `Data.TaggedError` writes `_tag`; the workspace lint forbids dangling underscores in
+ * source, so a test that asserts a tag reads it through this one helper.
+ */
+export function tagOf(value: unknown): string {
+  if (typeof value !== 'object' || value === null) {
+    return 'none';
+  }
+  const tag: unknown = Reflect.get(value, '_tag');
+  return typeof tag === 'string' ? tag : 'none';
+}
+
+/** Polls a condition across macrotasks and renders; throws rather than hanging when it never holds. */
 export async function waitFor(predicate: () => boolean, turns = 64): Promise<void> {
   const attempt = async (remaining: number): Promise<void> => {
     if (predicate()) {
@@ -170,3 +203,5 @@ export async function settle(): Promise<void> {
 export function probe(testid: string, text: string): ReturnType<typeof h> {
   return h('div', { 'data-testid': testid }, text);
 }
+
+export { h, nextTick };

@@ -2,38 +2,40 @@
  * The public type surface, checked by `tsc` (the vitest `typecheck.include` glob and
  * `moon run effect:typecheck` both cover `test/**`).
  *
- * These assertions are the contract of the package: what a query is, what a subscription is, which
- * services a program requires, and what `catchTag` narrows to.
+ * These assertions are the contract of the package: what a query is, what a mutation resolves with,
+ * what a subscription is, which services a program requires, what `catchTag` narrows to, and that
+ * `@flamme/local`'s store fits the seam without an adapter.
  */
 import * as Effect from 'effect/Effect';
 import type * as Layer from 'effect/Layer';
 import type * as ManagedRuntime from 'effect/ManagedRuntime';
-import * as Schema from 'effect/Schema';
 import type * as Stream from 'effect/Stream';
 import { expectTypeOf, test } from 'vitest';
 
+import type { LocalFirst } from '@flamme/local';
 import type { Client, GraphQLResponseError, QueryResult } from '@flamme/runtime';
-import type { SchemaError } from 'effect/Schema';
 
 import type {
   Flamme,
   FlammeCacheMissError,
+  FlammeConfig,
   FlammeDisposedError,
+  FlammeError,
+  FlammeFragmentError,
   FlammeGraphQLError,
   FlammeGraphQLHttpError,
   FlammeHttpError,
+  FlammeMutationResult,
+  FlammeParkedError,
+  FlammeQueue,
   FlammeRuntimeFailure,
+  FlammeService,
   FlammeSubscriptionError,
   FlammeTransportError,
   FlammeUnknownError,
-  FlammeConfig,
-  FlammeError,
-  FlammeService,
 } from '../src/index.js';
 import {
   clientLayer,
-  decodeResult,
-  decodeVariables,
   flammeLayer,
   incremental,
   makeRuntime,
@@ -53,17 +55,33 @@ test('query is an Effect of the artifact data, with the tagged union and the Fla
     Effect.Effect<QueryResult<SpeciesData>, FlammeError, Flamme>
   >();
   expectTypeOf(prefetch(Species)).toEqualTypeOf<Effect.Effect<void, FlammeError, Flamme>>();
-  expectTypeOf(mutate(ToggleFavourite, { variables: { id: '1' } })).toEqualTypeOf<
-    Effect.Effect<QueryResult<ToggleFavouriteData>, FlammeError, Flamme>
-  >();
 });
 
-test('a subscription and an incremental query are Streams of results', () => {
+test('mutate resolves with the outcome union, so `queued` is not a failure', () => {
+  expectTypeOf(mutate(ToggleFavourite, { variables: { id: '1' } })).toEqualTypeOf<
+    Effect.Effect<FlammeMutationResult<ToggleFavouriteData>, FlammeError, Flamme>
+  >();
+
+  const program = Effect.gen(function* () {
+    const outcome = yield* mutate(ToggleFavourite, { variables: { id: '1' } });
+    if (outcome.status === 'queued') {
+      // the discriminant narrows to the queued member
+      expectTypeOf(outcome.id).toEqualTypeOf<string>();
+      return yield* Effect.succeed('queued' as const);
+    }
+    expectTypeOf(outcome.data).toEqualTypeOf<ToggleFavouriteData | null>();
+    return yield* Effect.succeed('confirmed' as const);
+  });
+
+  expectTypeOf(program).toEqualTypeOf<Effect.Effect<'queued' | 'confirmed', FlammeError, Flamme>>();
+});
+
+test('a subscription and an incremental query are Streams of the document data', () => {
   expectTypeOf(subscribe(SpeciesToggled)).toEqualTypeOf<
-    Stream.Stream<QueryResult<SpeciesToggledData>, FlammeError, Flamme>
+    Stream.Stream<SpeciesToggledData, FlammeError, Flamme>
   >();
   expectTypeOf(incremental(DeferredSpecies)).toEqualTypeOf<
-    Stream.Stream<QueryResult<SpeciesData>, FlammeError, Flamme>
+    Stream.Stream<SpeciesData, FlammeError, Flamme>
   >();
 });
 
@@ -74,11 +92,36 @@ test('the layers provide Flamme and demand nothing', () => {
   expectTypeOf(makeRuntime(config)).toEqualTypeOf<ManagedRuntime.ManagedRuntime<Flamme, never>>();
 });
 
-test('the service exposes the client and the five operations', () => {
+declare const store: FlammeQueue;
+
+test("@flamme/local's store is a FlammeQueue without an adapter", () => {
+  expectTypeOf<LocalFirst>().toExtend<FlammeQueue>();
+  expectTypeOf(clientLayer).parameter(1).toEqualTypeOf<
+    | {
+        readonly local?: FlammeQueue | ((client: Client) => FlammeQueue);
+        readonly dispose?: boolean;
+      }
+    | undefined
+  >();
+  const config: FlammeConfig = {
+    url: '/graphql',
+    local: (client) => {
+      expectTypeOf(client).toEqualTypeOf<Client>();
+      return store;
+    },
+  };
+  expectTypeOf(config).toExtend<FlammeConfig>();
+});
+
+test('the service exposes the client, the queue and the operations', () => {
   expectTypeOf<FlammeService['client']>().toEqualTypeOf<Client>();
+  expectTypeOf<FlammeService['queue']>().toEqualTypeOf<FlammeQueue | null>();
   expectTypeOf<FlammeService['query']>().toBeFunction();
   expectTypeOf<ReturnType<FlammeService['query']>>().toEqualTypeOf<
     Effect.Effect<QueryResult, FlammeError>
+  >();
+  expectTypeOf<ReturnType<FlammeService['mutate']>>().toEqualTypeOf<
+    Effect.Effect<FlammeMutationResult<unknown>, FlammeError>
   >();
 });
 
@@ -91,6 +134,8 @@ test('every failure is a class with a literal tag, and the union is not any', ()
   expectTypeOf<FlammeCacheMissError['_tag']>().toEqualTypeOf<'FlammeCacheMissError'>();
   expectTypeOf<FlammeDisposedError['_tag']>().toEqualTypeOf<'FlammeDisposedError'>();
   expectTypeOf<FlammeSubscriptionError['_tag']>().toEqualTypeOf<'FlammeSubscriptionError'>();
+  expectTypeOf<FlammeParkedError['_tag']>().toEqualTypeOf<'FlammeParkedError'>();
+  expectTypeOf<FlammeFragmentError['_tag']>().toEqualTypeOf<'FlammeFragmentError'>();
   expectTypeOf<FlammeRuntimeFailure['_tag']>().toEqualTypeOf<'FlammeRuntimeFailure'>();
   expectTypeOf<FlammeUnknownError['_tag']>().toEqualTypeOf<'FlammeUnknownError'>();
   expectTypeOf<FlammeHttpError>().toExtend<FlammeError>();
@@ -116,11 +161,13 @@ test('catchTags narrows every tag, and the map is exhaustive over the union', ()
     FlammeCacheMissError: (error) => Effect.succeed(error.artifact),
     FlammeDisposedError: () => Effect.succeed('disposed'),
     FlammeSubscriptionError: () => Effect.succeed('subscription'),
+    FlammeParkedError: (error) => Effect.succeed(error.id),
+    FlammeFragmentError: (error) => Effect.succeed(error.fragment),
     FlammeRuntimeFailure: (error) => Effect.succeed(error.code),
     FlammeUnknownError: (error) => Effect.succeed(String(error.cause)),
   });
 
-  // a handler for every tag: the union is exactly these nine, and E is empty afterwards
+  // a handler for every tag: the union is exactly these eleven, and E is empty afterwards
   expectTypeOf(program).toEqualTypeOf<
     Effect.Effect<QueryResult<SpeciesData> | string, never, Flamme>
   >();
@@ -142,21 +189,4 @@ test('catchTag rejects a tag outside the union', () => {
   // @ts-expect-error `FlammeMissingError` is not a tag of the FlammeError union
   const recovered = Effect.catchTag(program, 'FlammeMissingError', () => Effect.void);
   expectTypeOf(recovered).not.toBeAny();
-});
-
-test('the Schema bridge takes a user codec and returns the wire types', () => {
-  const IdVariables = Schema.Struct({ id: Schema.Union([Schema.Number, Schema.String]) });
-  const decode = decodeVariables(IdVariables);
-  expectTypeOf(decode).parameters.toEqualTypeOf<[unknown]>();
-  expectTypeOf<ReturnType<typeof decode>>().toEqualTypeOf<
-    Effect.Effect<{ readonly id: string | number }, SchemaError>
-  >();
-
-  const SpeciesSchema = Schema.Struct({
-    species: Schema.NullOr(Schema.Struct({ id: Schema.String })),
-  });
-  const decodeSpecies = decodeResult(SpeciesSchema);
-  expectTypeOf(decodeSpecies<SpeciesData>).returns.toEqualTypeOf<
-    Effect.Effect<QueryResult<{ readonly species: { readonly id: string } | null }>, SchemaError>
-  >();
 });

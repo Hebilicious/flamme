@@ -5,6 +5,10 @@
  * so the stream's scope owns the transport: closing the scope (an interrupt, a `Stream.take`, the
  * end of `Stream.runCollect`) runs the release and unsubscribes, and a query stream's release also
  * tears the store down, which aborts a request still in flight.
+ *
+ * Both emit the document's **data**: one element per payload, already read through the cache and
+ * masked exactly as the Vue layer's handles read it. A payload the server answered with errors and
+ * no data fails the stream with `FlammeGraphQLError`, which is the same rule the query effect uses.
  */
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
@@ -14,7 +18,7 @@ import * as Stream from 'effect/Stream';
 import { SubscriptionTransportError, createClient } from '@flamme/runtime';
 import type { Artifact, Client, QueryResult, SubscribeFn } from '@flamme/runtime';
 
-import { toFlammeError } from './errors.js';
+import { FlammeGraphQLError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';
 import type { FlammeQueryOptions } from './operations.js';
 
@@ -52,18 +56,29 @@ function payloadTappedClient(client: Client, onPayload: () => void): Client {
   });
 }
 
+/** The data of one result, failing with the result's GraphQL errors when it carries none. */
+function dataOf<TData>(result: QueryResult<TData>, artifact: string): TData {
+  if (result.data !== null) {
+    return result.data;
+  }
+  throw new FlammeGraphQLError({
+    message: `"${artifact}" answered with ${result.errors?.length ?? 0} GraphQL error(s) and no data.`,
+    errors: result.errors ?? [],
+  });
+}
+
 /**
- * One element per subscription payload, as the store's masked results; the transport's failure
- * fails the stream with `FlammeSubscriptionError` and its completion ends it.
+ * One element per subscription payload, as the store's masked data; the transport's failure fails
+ * the stream with `FlammeSubscriptionError` and its completion ends it.
  */
 export function subscribeWith<TData>(
   client: Client,
   artifact: Artifact<'subscription', TData>,
   options: FlammeQueryOptions = {},
-): Stream.Stream<QueryResult<TData>, FlammeError> {
+): Stream.Stream<TData, FlammeError> {
   const variables = options.variables ?? {};
   const context = { operation: artifact.name, variables };
-  return Stream.callback<QueryResult<TData>, FlammeError>((queue) =>
+  return Stream.callback<TData, FlammeError>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         let payload = false;
@@ -90,7 +105,11 @@ export function subscribeWith<TData>(
                 return;
               }
               payload = false;
-              Queue.offerUnsafe(queue, result);
+              try {
+                Queue.offerUnsafe(queue, dataOf(result, artifact.name));
+              } catch (error) {
+                Queue.failCauseUnsafe(queue, Cause.fail(toFlammeError(error, context)));
+              }
             },
             close: () => {
               Queue.endUnsafe(queue);
@@ -113,16 +132,18 @@ export function subscribeWith<TData>(
  *
  * Only the commits the network stage produced are elements. A cache write wakes the document's own
  * cache subscription, which re-reads and commits the same values again; those frames are the same
- * data and are not part of the response, so they are filtered out by their `source`.
+ * data and are not part of the response, so they are filtered out by their `source`. A frame whose
+ * read produced no data (a `@stream` patch that only appends to a list the document has not read
+ * yet) is skipped rather than offered as `null`.
  */
 export function incrementalWith<TData>(
   client: Client,
   artifact: Artifact<'query', TData>,
   options: FlammeQueryOptions = {},
-): Stream.Stream<QueryResult<TData>, FlammeError> {
+): Stream.Stream<TData, FlammeError> {
   const variables = options.variables ?? {};
   const context = { operation: artifact.name, variables };
-  return Stream.callback<QueryResult<TData>, FlammeError>((queue) =>
+  return Stream.callback<TData, FlammeError>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const store = client.observe<TData>({ artifact, variables });
@@ -143,11 +164,18 @@ export function incrementalWith<TData>(
             return;
           }
           last = result;
-          Queue.offerUnsafe(queue, result);
+          if (result.data !== null) {
+            Queue.offerUnsafe(queue, result.data);
+          }
           maybeEnd();
         });
         const settle = (): void => {
           settled = true;
+          if (last !== null && last.data === null && last.errors !== null) {
+            ended = true;
+            Queue.failCauseUnsafe(queue, Cause.fail(toFlammeError(last.errors, context)));
+            return;
+          }
           maybeEnd();
         };
         const failed = (cause: unknown): void => {

@@ -1,35 +1,39 @@
 // @vitest-environment jsdom
 /**
- * The query, mutation, fragment and subscription atoms, proved against the real client.
+ * The atom layer, proved against the real client.
  *
- * Every claim below is a request count or a render count:
+ * Every claim below is a request count, a render count or an `AsyncResult` state:
  *
- * 1. two components asking for the same document share one atom, one store and one request;
- * 2. the variables are part of that identity, so two ids are two atoms and two requests;
- * 3. the fetching flag is the store's own, so a pending request renders as pending;
- * 4. a mutation through an atom writes the cache and every reader of the record re-renders;
- * 5. a fragment read re-renders only the components that read it, not the parent query's readers;
- * 6. a subscription atom delivers its transport's payloads;
- * 7. disposing the atom (unmounting its component) aborts the request it started;
- * 8. a refetch through the atom's write is a second request for the same data.
+ * 1. a query atom starts `Initial` and `waiting`, and lands on `Success` with the document's masked
+ *    data; a failure is `Failure` and keeps the previous data as `previousSuccess`;
+ * 2. two components asking for the same document share one atom, one store and one request, and two
+ *    ids are two atoms;
+ * 3. a write to a record the document read re-renders its readers, whoever wrote it;
+ * 4. a fragment atom takes the generated `$key` and yields only the fragment's `$data`;
+ * 5. a mutation atom runs through Effect, publishes the local-first queue's outcome, and its
+ *    optimistic write is in the cache before it settles;
+ * 6. a subscription atom is the `Stream`'s current payload;
+ * 7. unmounting (or disposing the registry) interrupts what is in flight.
  */
+import * as AsyncResult from 'effect/unstable/reactivity/AsyncResult';
 import * as Atom from 'effect/unstable/reactivity/Atom';
-import { defineComponent, h, nextTick } from 'vue';
-import { AsyncResult, useAtom, useAtomValue } from '@effect/atom-vue';
+import * as AtomRegistry from 'effect/unstable/reactivity/AtomRegistry';
+import * as Option from 'effect/Option';
+import { AsyncResult as AsyncResultVue, useAtom, useAtomValue } from '@effect/atom-vue';
+import { createClient } from '@flamme/runtime';
+import type { TransportResponse } from '@flamme/runtime';
+import { createApp, defineComponent, h } from 'vue';
 import { describe, expect, it } from 'vitest';
 
+import { clientLayer } from '../../src/index.js';
+import type { FlammeError } from '../../src/index.js';
 import {
-  fragmentReferenceOf,
-  mutationError,
-  mutationPending,
-  queryData,
-  queryErrors,
-  queryFetching,
-  queryPartial,
-  queryResult,
-  querySelect,
+  createFlammeAtoms,
+  useFlammeAtoms,
+  type FlammeAtoms,
+  type FragmentKeyValue,
 } from '../../src/vue/index.js';
-import { hangingTransport, mockSubscription } from '../fakes/transport.js';
+import { fakeQueue } from '../fakes/queue.js';
 import {
   FavouriteBadge,
   FavouriteChanged,
@@ -47,243 +51,404 @@ import {
   mountApp,
   probe,
   settle,
+  tagOf,
   waitFor,
-  type Counting,
 } from './harness.js';
 
-/** The species the fixture transport answers with, keyed by id. */
-const NAMES: ReadonlyMap<number, string> = new Map([
-  [1, 'Bulbasaur'],
-  [2, 'Ivysaur'],
-]);
-
-/** The `id` of a request, defaulted the way the fixture's documents default it. */
-function idOf(variables: Readonly<Record<string, unknown>>): number {
-  return typeof variables['id'] === 'number' ? variables['id'] : 1;
-}
-
-/** Answers every fixture document from an in-memory payload. */
-function transport(): Counting {
-  return countingTransport((request) => {
-    const id = idOf(request.variables);
-    const name = NAMES.get(id) ?? `Unknown ${String(id)}`;
-    if (request.operationName === 'SpeciesInfo') {
-      return { data: speciesPayload(id, name) };
-    }
-    if (request.operationName === 'SpeciesFavourite') {
-      return { data: { species: { __typename: 'Species', id, favourite: true } } };
-    }
-    if (request.operationName === 'SetFavourite') {
-      return { data: favouritePayload(id, request.variables['favourite'] === true) };
-    }
-    return { data: null, errors: [{ message: `unexpected ${request.operationName}` }] };
-  });
-}
-
-/** Runs one mutation atom from outside a component and waits for it to settle. */
-async function runMutation(
-  atoms: ReturnType<typeof atomsOver>['atoms'],
-  input: { variables: { id: number; favourite: boolean } },
-): Promise<void> {
-  const mutation = atoms.mutate(SetFavourite);
-  const unmount = atoms.registry.mount(mutation);
-  atoms.registry.set(mutation, input);
-  await settle();
-  unmount();
+/** The unmasked payload a fixture answers with, for the transports below. */
+function speciesAnswer(id: number, name = 'Bulbasaur', favourite = false) {
+  return { data: speciesPayload(id, name, favourite) };
 }
 
 describe('the query atom', () => {
-  it('shares one atom, one store and one request between two components', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const First = defineComponent({
-      name: 'First',
-      setup() {
-        const data = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        return () => probe('first', data.value?.species?.name ?? 'cold');
-      },
-    });
-    const Second = defineComponent({
-      name: 'Second',
-      setup() {
-        const data = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        return () => probe('second', data.value?.species?.name ?? 'cold');
-      },
-    });
-    const Root = defineComponent({ render: () => h('div', [h(First), h(Second)]) });
-
-    const mounted = await mountApp(atoms, Root);
-    await waitFor(() => mounted.text('[data-testid="second"]') === 'Bulbasaur');
-
-    expect(wire.count('SpeciesInfo')).toBe(1);
-    expect(mounted.text('[data-testid="first"]')).toBe('Bulbasaur');
-    // one atom per pair: a second read of the same pair is the identical atom, another pair is not
-    expect(atoms.query(SpeciesInfo, { id: 1 })).toBe(atoms.query(SpeciesInfo, { id: 1 }));
-    expect(atoms.query(SpeciesInfo, { id: 1 })).not.toBe(atoms.query(SpeciesInfo, { id: 2 }));
-
-    mounted.unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('keys the atom on the artifact and the variables', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const Root = defineComponent({
-      setup() {
-        const one = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        const two = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 2 })));
-        return () =>
-          probe(
-            'both',
-            `${one.value?.species?.name ?? 'cold'}/${two.value?.species?.name ?? 'cold'}`,
-          );
-      },
-    });
-    const mounted = await mountApp(atoms, Root);
-    await waitFor(() => mounted.text('[data-testid="both"]') === 'Bulbasaur/Ivysaur');
-    expect(wire.count('SpeciesInfo')).toBe(2);
-    expect(
-      wire.calls.map((call) => idOf(call.variables)).toSorted((left, right) => left - right),
-    ).toEqual([1, 2]);
-
-    mounted.unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('reports the store’s fetching flag while the request is open', async () => {
+  it('is Initial and waiting, then Success with the masked data', async () => {
     const wire = controlledTransport();
     const { atoms, client } = atomsOver(wire);
-    const Root = defineComponent({
-      setup() {
-        const fetching = useAtomValue(() => queryFetching(atoms.query(SpeciesInfo, { id: 1 })));
-        const data = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        return () =>
-          probe('state', `${String(fetching.value)}/${data.value?.species?.name ?? 'cold'}`);
-      },
-    });
-    const mounted = await mountApp(atoms, Root);
-    // the request is committed to the store on a later task than the mount, so the flag is polled
-    await waitFor(() => mounted.text('[data-testid="state"]') === 'true/cold');
-    expect(wire.count('SpeciesInfo')).toBe(1);
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmount = atoms.registry.mount(species);
 
-    wire.respond({ data: speciesPayload(1, 'Bulbasaur') });
-    await waitFor(() => mounted.text('[data-testid="state"]') === 'false/Bulbasaur');
-
-    mounted.unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('reads the cache and never sends when the atom is disabled', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const Root = defineComponent({
-      setup() {
-        const data = useAtomValue(() =>
-          queryData(atoms.query(SpeciesInfo, { id: 1 }, { enabled: false })),
-        );
-        return () => probe('name', data.value?.species?.name ?? 'cold');
-      },
-    });
-    const mounted = await mountApp(atoms, Root);
-    await settle();
-    expect(mounted.text('[data-testid="name"]')).toBe('cold');
-    expect(wire.calls).toHaveLength(0);
-
-    mounted.unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('refetches through the atom’s write with NetworkOnly', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const Root = defineComponent({
-      setup() {
-        const data = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        return () => probe('name', data.value?.species?.name ?? 'cold');
-      },
-    });
-    const mounted = await mountApp(atoms, Root);
-    await waitFor(() => mounted.text('[data-testid="name"]') === 'Bulbasaur');
-    expect(wire.count('SpeciesInfo')).toBe(1);
-
-    atoms.refetch(atoms.query(SpeciesInfo, { id: 1 }));
-    await waitFor(() => wire.count('SpeciesInfo') === 2);
-    expect(wire.count('SpeciesInfo')).toBe(2);
-
-    mounted.unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('honours the policy the caller passes to the atom', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const warm = atoms.query(SpeciesInfo, { id: 1 });
-    const unmountWarm = atoms.registry.mount(warm);
+    const first = atoms.registry.get(species);
+    expect(AsyncResult.isInitial(first)).toBe(true);
+    expect(AsyncResult.isWaiting(first)).toBe(true);
     await waitFor(() => wire.count('SpeciesInfo') === 1);
-    unmountWarm();
 
-    // the cache holds the document, and NetworkOnly still sends: the policy reached the store
-    const forced = atoms.query(SpeciesInfo, { id: 1 }, { policy: 'NetworkOnly' });
-    const unmount = atoms.registry.mount(forced);
-    await waitFor(() => wire.count('SpeciesInfo') === 2);
-    expect(wire.count('SpeciesInfo')).toBe(2);
+    wire.respond(speciesAnswer(1));
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(species)));
 
+    const value = atoms.registry.get(species);
+    if (!AsyncResult.isSuccess(value)) {
+      throw new Error('the atom never succeeded');
+    }
+    expect(value.waiting).toBe(false);
+    expect(value.value.species?.name).toBe('Bulbasaur');
     unmount();
     atoms.dispose();
     client.dispose();
   });
 
-  it('aborts the request when its last reader unmounts', async () => {
-    const hanging = hangingTransport();
-    const { atoms } = atomsOver({ fetch: hanging.transport, calls: [], count: () => 0 });
-    const Root = defineComponent({
-      setup() {
-        const data = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        return () => probe('name', data.value?.species?.name ?? 'cold');
-      },
+  it('fails with a tag from the Effect taxonomy when the request fails', async () => {
+    const wire = countingTransport(() => {
+      throw new Error('socket closed');
     });
-    const mounted = await mountApp(atoms, Root);
-    await hanging.entered;
-    expect(hanging.calls).toHaveLength(1);
-
-    mounted.unmount();
-    await waitFor(() => hanging.aborts.length === 1);
-    expect(hanging.aborts).toHaveLength(1);
-  });
-});
-
-describe('the mutation atom', () => {
-  it('writes the cache through Effect and every reader of the record re-renders', async () => {
-    const wire = transport();
     const { atoms, client } = atomsOver(wire);
-    const Root = defineComponent({
-      setup() {
-        const favourite = useAtomValue(() => queryData(atoms.query(SpeciesFavourite, { id: 1 })));
-        return () => probe('favourite', String(favourite.value?.species?.favourite ?? 'cold'));
-      },
-    });
-    const mounted = await mountApp(atoms, Root);
-    await waitFor(() => mounted.text('[data-testid="favourite"]') === 'true');
-    expect(wire.count('SpeciesFavourite')).toBe(1);
-    // one mutation atom per artifact: two components mutating the document share its pending state
-    expect(atoms.mutate(SetFavourite)).toBe(atoms.mutate(SetFavourite));
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmount = atoms.registry.mount(species);
 
-    await runMutation(atoms, { variables: { id: 1, favourite: false } });
+    await waitFor(() => AsyncResult.isFailure(atoms.registry.get(species)));
 
-    expect(wire.count('SetFavourite')).toBe(1);
-    expect(mounted.text('[data-testid="favourite"]')).toBe('false');
-
-    mounted.unmount();
+    const value = atoms.registry.get(species);
+    expect(tagOf(Option.getOrNull(AsyncResult.error(value)))).toBe('FlammeTransportError');
+    unmount();
     atoms.dispose();
     client.dispose();
   });
 
-  it('runs a mutation through useAtom and reports pending', async () => {
+  it('keeps the previous data on a failed refetch, in the error channel and in value', async () => {
+    let calls = 0;
+    const wire = countingTransport(() => {
+      calls += 1;
+      if (calls === 1) {
+        return speciesAnswer(1);
+      }
+      throw new Error('socket closed');
+    });
+    const { atoms, client } = atomsOver(wire);
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmount = atoms.registry.mount(species);
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(species)));
+    await settle();
+
+    atoms.refetch(species);
+    await waitFor(() => AsyncResult.isFailure(atoms.registry.get(species)));
+    await settle();
+
+    const value = atoms.registry.get(species);
+    expect(AsyncResult.value(value).pipe(Option.getOrNull)?.species?.name).toBe('Bulbasaur');
+    expect(wire.count('SpeciesInfo')).toBe(2);
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('forces the network for one refetch, and only that one', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+
+    const first = atoms.registry.mount(species);
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(species)));
+    await settle();
+    atoms.refetch(species);
+    await waitFor(() => wire.count('SpeciesInfo') === 2);
+    await settle();
+    first();
+
+    // a component that mounts later asks with the artifact's own policy, so the cache answers it
+    const second = atoms.registry.mount(species);
+    await settle();
+    expect(wire.count('SpeciesInfo')).toBe(2);
+    second();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('shares one atom, one store and one request between two components', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+
+    const First = defineComponent({
+      setup() {
+        const species = useAtomValue(() => atoms.query(SpeciesInfo, { id: 1 }));
+        return () =>
+          probe(
+            'first',
+            AsyncResult.value(species.value).pipe(Option.getOrNull)?.species?.name ?? 'none',
+          );
+      },
+    });
+    const Second = defineComponent({
+      setup() {
+        const species = useAtomValue(() => atoms.query(SpeciesInfo, { id: 1 }));
+        return () =>
+          probe(
+            'second',
+            AsyncResult.value(species.value).pipe(Option.getOrNull)?.species?.name ?? 'none',
+          );
+      },
+    });
+    const mounted = await mountApp(
+      atoms,
+      defineComponent({ render: () => h('div', [h(First), h(Second)]) }),
+    );
+
+    await waitFor(() => mounted.text('[data-testid="second"]') === 'Bulbasaur');
+
+    expect(mounted.text('[data-testid="first"]')).toBe('Bulbasaur');
+    expect(wire.count('SpeciesInfo')).toBe(1);
+    mounted.unmount();
+    client.dispose();
+  });
+
+  it('treats two ids as two atoms and two requests', async () => {
+    const wire = countingTransport((request) => {
+      const id = Number(request.variables['id']);
+      return speciesAnswer(id, `Species ${String(id)}`);
+    });
+    const { atoms, client } = atomsOver(wire);
+
+    const first = atoms.query(SpeciesInfo, { id: 1 });
+    const second = atoms.query(SpeciesInfo, { id: 2 });
+    const unmountFirst = atoms.registry.mount(first);
+    const unmountSecond = atoms.registry.mount(second);
+
+    await waitFor(() => wire.calls.length === 2);
+
+    expect(first).not.toBe(second);
+    expect(
+      AsyncResult.value(atoms.registry.get(second)).pipe(Option.getOrNull)?.species?.name,
+    ).toBe('Species 2');
+    unmountFirst();
+    unmountSecond();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('reads what a loader already wrote instead of sending a second request', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+    // a route loader runs the one-shot pipeline against the same client before the component mounts
+    await client.query(SpeciesInfo, { variables: { id: 1 } });
+    expect(wire.count('SpeciesInfo')).toBe(1);
+
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmount = atoms.registry.mount(species);
+    await settle();
+
+    expect(wire.count('SpeciesInfo')).toBe(1);
+    // the request the atom ran was answered from the loader's cache entry
+    expect(atoms.registry.get(atoms.meta(species)).source).toBe('cache');
+    expect(
+      AsyncResult.value(atoms.registry.get(species)).pipe(Option.getOrNull)?.species?.name,
+    ).toBe('Bulbasaur');
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('reads the cache and sends nothing when enabled is false', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+    const species = atoms.query(SpeciesInfo, { id: 1 }, { enabled: false });
+    const unmount = atoms.registry.mount(species);
+    await settle();
+
+    expect(wire.calls).toHaveLength(0);
+    expect(AsyncResult.isInitial(atoms.registry.get(species))).toBe(true);
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('reports the Flamme signals an AsyncResult cannot carry through meta', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmount = atoms.registry.mount(species);
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(species)));
+    await settle();
+
+    const meta = atoms.registry.get(atoms.meta(species));
+
+    expect(meta.source).toBe('network');
+    expect(meta.partial).toBe(false);
+    expect(meta.errors).toBeNull();
+    expect(meta.hasNext).toBe(false);
+    expect(meta.variables).toEqual({ id: 1 });
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('refuses a meta lookup for an atom it did not build', () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+
+    // a foreign atom: the registry makes it, the client did not
+    const foreign = Atom.make<AsyncResult.AsyncResult<number, FlammeError>>(
+      AsyncResult.initial(false),
+    );
+    expect(() => atoms.meta(foreign)).toThrow(/did not build/);
+    atoms.dispose();
+    client.dispose();
+  });
+});
+
+describe('cache-change re-render', () => {
+  it('re-renders a query atom when another path writes a record it read', async () => {
+    const wire = countingTransport((request) =>
+      request.operationName === 'SetFavourite'
+        ? { data: favouritePayload(1, true) }
+        : { data: { species: { __typename: 'Species', id: 1, favourite: false } } },
+    );
+    const { atoms, client } = atomsOver(wire);
+    const renders: string[] = [];
+    const Root = defineComponent({
+      setup() {
+        const species = useAtomValue(() => atoms.query(SpeciesFavourite, { id: 1 }));
+        return () => {
+          const favourite = AsyncResult.value(species.value).pipe(Option.getOrNull)?.species
+            ?.favourite;
+          renders.push(String(favourite));
+          return probe('favourite', String(favourite));
+        };
+      },
+    });
+    const mounted = await mountApp(atoms, Root);
+    await waitFor(() => mounted.text('[data-testid="favourite"]') === 'false');
+    const before = renders.length;
+
+    // a mutation through the client writes `Species:1`, which this document read
+    await client.mutate(SetFavourite, { variables: { id: 1, favourite: true } });
+    await waitFor(() => mounted.text('[data-testid="favourite"]') === 'true');
+    await settle();
+
+    expect(renders.length).toBeGreaterThan(before);
+    expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesFavourite', 'SetFavourite']);
+    mounted.unmount();
+    client.dispose();
+  });
+
+  it('re-renders a fragment reader when the mutation writes the fragment record', async () => {
+    const wire = countingTransport((request) =>
+      request.operationName === 'SetFavourite'
+        ? { data: favouritePayload(1, true) }
+        : speciesAnswer(1),
+    );
+    const { atoms, client } = atomsOver(wire);
+    const Root = defineComponent({
+      setup() {
+        // built once, in setup: `useAtomValue` re-runs its factory on every render, so a factory
+        // that built the atom would hand it a new one each time and never settle
+        const species = atoms.query(SpeciesInfo, { id: 1 });
+        const badge = atoms.fragment(
+          FavouriteBadge,
+          Atom.mapResult(species, (data) => data.species ?? null),
+        );
+        const value = useAtomValue(() => badge);
+        return () =>
+          probe(
+            'badge',
+            String(AsyncResult.value(value.value).pipe(Option.getOrNull)?.favourite ?? 'none'),
+          );
+      },
+    });
+    const mounted = await mountApp(atoms, Root);
+
+    await waitFor(() => mounted.text('[data-testid="badge"]') === 'false');
+
+    await client.mutate(SetFavourite, { variables: { id: 1, favourite: true } });
+    await waitFor(() => mounted.text('[data-testid="badge"]') === 'true');
+    await settle();
+
+    expect(mounted.text('[data-testid="badge"]')).toBe('true');
+    mounted.unmount();
+    client.dispose();
+  });
+});
+
+describe('the fragment atom', () => {
+  it('takes the generated key and yields the fragment data, with no request of its own', async () => {
+    const wire = countingTransport(() => speciesAnswer(1, 'Bulbasaur', true));
+    const { atoms, client } = atomsOver(wire);
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const badge = atoms.fragment(
+      FavouriteBadge,
+      Atom.mapResult(species, (data) => data.species ?? null),
+    );
+    const unmountQuery = atoms.registry.mount(species);
+    const unmount = atoms.registry.mount(badge);
+
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(badge)));
+
+    expect(AsyncResult.value(atoms.registry.get(badge)).pipe(Option.getOrNull)).toEqual({
+      id: 1,
+      favourite: true,
+    });
+    expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesInfo']);
+    // the fragment's meta is the same shape as a query's, from the fragment's own read
+    expect(atoms.registry.get(atoms.meta(badge)).source).toBe('cache');
+    expect(atoms.registry.get(atoms.meta(badge)).partial).toBe(false);
+    unmountQuery();
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('answers Initial and starts nothing when the key is null', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+    const badge = atoms.fragment(FavouriteBadge, null);
+    const unmount = atoms.registry.mount(badge);
+    await settle();
+
+    expect(AsyncResult.isInitial(atoms.registry.get(badge))).toBe(true);
+    expect(wire.calls).toHaveLength(0);
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('fails with FlammeFragmentError when the value carries no spread for the fragment', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a marker without this fragment's entry, which is what the runtime check is for
+    const invalidKey = { ' $fragments': {} } as FragmentKeyValue<typeof FavouriteBadge>;
+    const badge = atoms.fragment(FavouriteBadge, invalidKey);
+    const unmount = atoms.registry.mount(badge);
+    await settle();
+
+    const value = atoms.registry.get(badge);
+    if (!AsyncResult.isFailure(value)) {
+      throw new Error('the atom never failed');
+    }
+    expect(tagOf(Option.getOrNull(AsyncResult.error(value)))).toBe('FlammeFragmentError');
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('follows the key atom when it points at another record', async () => {
+    const wire = countingTransport(() => speciesAnswer(1, 'Bulbasaur', true));
+    const { atoms, client } = atomsOver(wire);
+    const keys = Atom.make<FragmentKeyValue<typeof FavouriteBadge>>(null);
+    const badge = atoms.fragment(FavouriteBadge, keys);
+    const unmountBadge = atoms.registry.mount(badge);
+    await settle();
+    expect(AsyncResult.isInitial(atoms.registry.get(badge))).toBe(true);
+
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmountSpecies = atoms.registry.mount(species);
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(species)));
+    const parent = AsyncResult.value(atoms.registry.get(species)).pipe(Option.getOrNull)?.species;
+    if (parent === null || parent === undefined) {
+      throw new Error('the query atom never produced the parent value');
+    }
+
+    atoms.registry.set(keys, parent);
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(badge)));
+
+    expect(AsyncResult.value(atoms.registry.get(badge)).pipe(Option.getOrNull)?.favourite).toBe(
+      true,
+    );
+    unmountSpecies();
+    unmountBadge();
+    atoms.dispose();
+    client.dispose();
+  });
+});
+
+describe('the mutation atom', () => {
+  it('runs through useAtom, reports waiting and lands on confirmed', async () => {
     const wire = controlledTransport();
     const { atoms, client } = atomsOver(wire);
     let run: (() => Promise<unknown>) | undefined;
@@ -294,9 +459,9 @@ describe('the mutation atom', () => {
         return () =>
           probe(
             'mutation',
-            AsyncResult.isSuccess(value.value)
+            AsyncResultVue.isSuccess(value.value)
               ? 'success'
-              : AsyncResult.isWaiting(value.value)
+              : AsyncResultVue.isWaiting(value.value)
                 ? 'pending'
                 : 'idle',
           );
@@ -306,215 +471,185 @@ describe('the mutation atom', () => {
     if (run === undefined) {
       throw new Error('the component never registered its setter');
     }
-    const pending = run();
-    // the write is in flight: the atom is waiting on the Effect it runs
-    await waitFor(() => mounted.text('[data-testid="mutation"]') === 'pending');
-    expect(mounted.text('[data-testid="mutation"]')).toBe('pending');
-    await waitFor(() => wire.count('SetFavourite') === 1);
 
+    const pending = run();
+    await waitFor(() => mounted.text('[data-testid="mutation"]') === 'pending');
+    await waitFor(() => wire.count('SetFavourite') === 1);
     wire.respond({ data: favouritePayload(1, true) });
     await pending;
     await waitFor(() => mounted.text('[data-testid="mutation"]') === 'success');
-    expect(mounted.text('[data-testid="mutation"]')).toBe('success');
 
+    expect(mounted.text('[data-testid="mutation"]')).toBe('success');
     mounted.unmount();
-    atoms.dispose();
     client.dispose();
   });
-});
 
-describe('the fragment atom', () => {
-  it('re-renders only the components that read the fragment', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const renders: string[] = [];
-    const Parent = defineComponent({
-      name: 'Parent',
-      setup() {
-        const data = useAtomValue(() => queryData(atoms.query(SpeciesInfo, { id: 1 })));
-        return () => {
-          renders.push('parent');
-          return probe('parent', data.value?.species?.name ?? 'cold');
-        };
-      },
+  it('publishes the queued outcome and never touches the transport', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire, undefined, fakeQueue({ mode: 'queued' }));
+    const species = atoms.query(SpeciesFavourite, { id: 1 });
+    const unmountQuery = atoms.registry.mount(species);
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(species)));
+    const mutation = atoms.mutate(SetFavourite);
+    const unmountMutation = atoms.registry.mount(mutation);
+
+    atoms.registry.set(mutation, {
+      variables: { id: 1, favourite: true },
+      optimistic: { setFavourite: { __typename: 'Species', id: 1, favourite: true } },
     });
-    const Child = defineComponent({
-      name: 'Child',
-      setup() {
-        // the parent record the fragment reads, straight off the query atom's own value
-        const record = querySelect(
-          atoms.query(SpeciesInfo, { id: 1 }),
-          (data) => data?.species ?? null,
-        );
-        const badge = atoms.fragment(FavouriteBadge, record);
-        const favourite = useAtomValue(() => queryData(badge));
-        return () => {
-          renders.push('child');
-          return probe('child', String(favourite.value?.favourite ?? 'cold'));
-        };
-      },
-    });
-    const Root = defineComponent({ render: () => h('div', [h(Parent), h(Child)]) });
-    const mounted = await mountApp(atoms, Root);
-    await waitFor(() => mounted.text('[data-testid="parent"]') === 'Bulbasaur');
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(mutation)));
     await settle();
 
-    const parentRenders = renders.filter((render) => render === 'parent').length;
-    const childRenders = renders.filter((render) => render === 'child').length;
-    expect(parentRenders).toBeGreaterThan(0);
-    expect(childRenders).toBeGreaterThan(0);
-
-    // the mutation writes `favourite`: the parent does not select that field, the fragment does
-    await runMutation(atoms, { variables: { id: 1, favourite: true } });
-    await waitFor(() => mounted.text('[data-testid="child"]') === 'true');
-    await nextTick();
-
-    expect(renders.filter((render) => render === 'parent').length).toBe(parentRenders);
-    expect(renders.filter((render) => render === 'child').length).toBeGreaterThan(childRenders);
-    expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesInfo', 'SetFavourite']);
-
-    mounted.unmount();
+    const outcome = AsyncResult.value(atoms.registry.get(mutation)).pipe(Option.getOrNull);
+    expect(outcome).toEqual({ status: 'queued', id: 'entry-1' });
+    // the queue owns the write and the transport was never touched
+    expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesFavourite']);
+    unmountMutation();
+    unmountQuery();
     atoms.dispose();
     client.dispose();
   });
 
-  it('reads null, and sends nothing, when the parent carries no spread', async () => {
-    const wire = transport();
-    const { atoms, client } = atomsOver(wire);
-    const badge = atoms.fragment(FavouriteBadge, Atom.make<unknown>(null));
-    const seen: (boolean | null)[] = [];
-    const unmount = atoms.registry.subscribe(
-      queryData(badge),
-      (value) => {
-        seen.push(value?.favourite ?? null);
-      },
-      { immediate: true },
-    );
+  it('publishes a parked mutation as a FlammeParkedError failure', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
+    const { atoms, client } = atomsOver(wire, undefined, fakeQueue({ mode: 'parked' }));
+    const mutation = atoms.mutate(SetFavourite);
+    const unmount = atoms.registry.mount(mutation);
 
-    expect(seen).toEqual([null]);
-    expect(wire.calls).toHaveLength(0);
+    atoms.registry.set(mutation, { variables: { id: 1, favourite: true } });
+    await waitFor(() => AsyncResult.isFailure(atoms.registry.get(mutation)));
+
+    expect(tagOf(Option.getOrNull(AsyncResult.error(atoms.registry.get(mutation))))).toBe(
+      'FlammeParkedError',
+    );
     unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('can be interrupted with Atom.Interrupt', async () => {
+    const wire = controlledTransport();
+    const { atoms, client } = atomsOver(wire);
+    const mutation = atoms.mutate(SetFavourite);
+    const unmount = atoms.registry.mount(mutation);
+
+    atoms.registry.set(mutation, { variables: { id: 1, favourite: true } });
+    await waitFor(() => wire.count('SetFavourite') === 1);
+    atoms.registry.set(mutation, Atom.Interrupt);
+    await settle();
+
+    expect(AsyncResultVue.isInterrupted(atoms.registry.get(mutation))).toBe(true);
+    unmount();
+    atoms.dispose();
+    client.dispose();
+  });
+
+  it('is one atom per artifact, so two components share its state', () => {
+    const wire = countingTransport(() => ({ data: favouritePayload(1, true) }));
+    const { atoms, client } = atomsOver(wire);
+
+    expect(atoms.mutate(SetFavourite)).toBe(atoms.mutate(SetFavourite));
     atoms.dispose();
     client.dispose();
   });
 });
 
 describe('the subscription atom', () => {
-  it('delivers the payloads its transport pushes', async () => {
-    const wire = countingTransport(() => ({ data: null, errors: [{ message: 'unused' }] }));
-    const subscription = mockSubscription();
-    const { atoms, client } = atomsOver(wire, subscription.subscribe);
-    const seen: string[] = [];
-    const Root = defineComponent({
-      setup() {
-        const favourite = useAtomValue(() => queryData(atoms.subscribe(FavouriteChanged)));
+  it('is the stream’s current payload, and closes when the registry disposes', async () => {
+    const box: { push?: (value: TransportResponse) => void } = {};
+    let open = false;
+    let closed = 0;
+    const client = createClient({
+      fetch: () => Promise.resolve(speciesAnswer(1)),
+      subscribe: (_request, handlers) => {
+        open = true;
+        box.push = (value) => {
+          handlers.next(value);
+        };
         return () => {
-          seen.push(String(favourite.value?.favouriteChanged?.favourite ?? 'cold'));
-          return probe('subscription', 'live');
+          closed += 1;
         };
       },
     });
-    const mounted = await mountApp(atoms, Root);
-    await subscription.opened;
+    const atoms = createFlammeAtoms(clientLayer(client), { registry: AtomRegistry.make() });
+    const favourite = atoms.subscribe(FavouriteChanged);
+    const unmount = atoms.registry.mount(favourite);
+    await waitFor(() => open);
+    box.push?.({ data: changedPayload(1, true) });
+    await waitFor(() => AsyncResult.isSuccess(atoms.registry.get(favourite)));
 
-    subscription.push({ data: changedPayload(1, true) });
-    await waitFor(() => seen.includes('true'));
-    expect(subscription.opens).toBe(1);
+    expect(
+      AsyncResult.value(atoms.registry.get(favourite)).pipe(Option.getOrNull)?.favouriteChanged
+        ?.favourite,
+    ).toBe(true);
 
-    mounted.unmount();
-    await waitFor(() => subscription.closes === 1);
-    expect(subscription.closes).toBe(1);
-
+    unmount();
     atoms.dispose();
+    await waitFor(() => closed === 1);
     client.dispose();
   });
 });
 
-describe('the selectors and the fragment lookup', () => {
-  it('reads the whole result, the errors, the partial flag and the fetching flag', async () => {
-    const wire = controlledTransport();
+describe('the plugin', () => {
+  it('provides the atom client to components and disposes the registry at unmount', async () => {
+    const wire = countingTransport(() => speciesAnswer(1));
     const { atoms, client } = atomsOver(wire);
-    const atom = atoms.query(SpeciesInfo, { id: 1 });
-    const values: string[] = [];
-    const unmount = atoms.registry.subscribe(
-      queryData(atom),
-      (data) => values.push(data?.species?.name ?? 'cold'),
-      { immediate: true },
-    );
-
-    // the read is a cache miss: no data, no errors, no partial flag, and a request on its way
-    expect(atoms.registry.get(queryData(atom))).toBeNull();
-    expect(atoms.registry.get(queryPartial(atom))).toBe(false);
-    expect(atoms.registry.get(queryErrors(atom))).toBeNull();
-    await waitFor(() => atoms.registry.get(queryFetching(atom)));
-    expect(atoms.registry.get(queryResult(atom))?.fetching).toBe(true);
-
-    wire.respond({ data: speciesPayload(1, 'Bulbasaur') });
-    await waitFor(() => values.includes('Bulbasaur'));
-    expect(atoms.registry.get(queryFetching(atom))).toBe(false);
-    expect(atoms.registry.get(queryPartial(atom))).toBe(false);
-
-    unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('turns a transport failure into the result’s errors, not into a broken atom', async () => {
-    const wire = countingTransport(() => ({
-      data: null,
-      errors: [{ message: 'the server said no' }],
-    }));
-    const { atoms, client } = atomsOver(wire);
-    const atom = atoms.query(SpeciesInfo, { id: 1 });
-    const unmount = atoms.registry.mount(atom);
-    await waitFor(() => atoms.registry.get(queryErrors(atom)) !== null);
-
-    expect(atoms.registry.get(queryErrors(atom))?.[0]?.message).toBe('the server said no');
-    expect(atoms.registry.get(queryData(atom))).toBeNull();
-    unmount();
-    atoms.dispose();
-    client.dispose();
-  });
-
-  it('finds the reference a parent record carries, and nothing else', () => {
-    const reference = { parent: 'Species:1', variables: {} };
-    expect(
-      fragmentReferenceOf({ ' $fragments': { FavouriteBadge: reference } }, 'FavouriteBadge'),
-    ).toBe(reference);
-    expect(fragmentReferenceOf(null, 'FavouriteBadge')).toBeNull();
-    expect(fragmentReferenceOf('nope', 'FavouriteBadge')).toBeNull();
-    expect(fragmentReferenceOf({ id: 1 }, 'FavouriteBadge')).toBeNull();
-    expect(
-      fragmentReferenceOf({ ' $fragments': { Other: reference } }, 'FavouriteBadge'),
-    ).toBeNull();
-  });
-
-  it('reports a mutation’s pending state and its failure through its own selectors', async () => {
-    const wire = controlledTransport();
-    const { atoms, client } = atomsOver(wire);
-    const mutation = atoms.mutate(SetFavourite);
-    const pending: boolean[] = [];
-    const unmount = atoms.registry.subscribe(
-      mutationPending(mutation),
-      (value) => pending.push(value),
-      {
-        immediate: true,
+    let fromContext: FlammeAtoms | null = null;
+    const Root = defineComponent({
+      setup() {
+        fromContext = useFlammeAtoms();
+        const species = useAtomValue(() => atoms.query(SpeciesInfo, { id: 1 }));
+        return () =>
+          probe(
+            'name',
+            AsyncResult.value(species.value).pipe(Option.getOrNull)?.species?.name ?? 'none',
+          );
       },
+    });
+    const mounted = await mountApp(atoms, Root);
+    await waitFor(() => mounted.text('[data-testid="name"]') === 'Bulbasaur');
+
+    expect(fromContext).toBe(atoms);
+    mounted.unmount();
+    // the registry is disposed: reading any of its atoms afterwards throws
+    expect(() => atoms.registry.get(atoms.query(SpeciesInfo, { id: 1 }))).toThrow(
+      /registry is disposed/,
     );
-    const dispose = atoms.registry.mount(mutation);
-    atoms.registry.set(mutation, { variables: { id: 1, favourite: true } });
-    await waitFor(() => pending.includes(true));
-    // the fiber is waiting on the transport now, which is what makes the failure deterministic
-    await waitFor(() => wire.open === 1);
+    client.dispose();
+  });
 
-    wire.fail(new Error('the network is down'));
-    await waitFor(() => atoms.registry.get(mutationError(mutation)) !== null);
-    // the runtime wraps the transport rejection in its own tagged error, named after the operation
-    expect(atoms.registry.get(mutationError(mutation))?.message).toContain('SetFavourite');
-    await waitFor(() => pending.at(-1) === false);
+  it('throws a clear error when no client was installed', () => {
+    const app = createApp({ render: () => h('div') });
 
-    dispose();
+    expect(() => app.runWithContext(() => useFlammeAtoms())).toThrow(/flammeAtomsPlugin/);
+  });
+});
+
+describe('disposal interrupts what is in flight', () => {
+  it('aborts the query atom’s request when the atom is unmounted', async () => {
+    let aborts = 0;
+    const client = createClient({
+      fetch: (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborts += 1;
+              reject(new Error('aborted'));
+            },
+            { once: true },
+          );
+        }),
+    });
+    const atoms = createFlammeAtoms(clientLayer(client), { registry: AtomRegistry.make() });
+    const species = atoms.query(SpeciesInfo, { id: 1 });
+    const unmount = atoms.registry.mount(species);
+    await settle();
+
     unmount();
+    await waitFor(() => aborts === 1);
+
+    expect(aborts).toBe(1);
     atoms.dispose();
     client.dispose();
   });

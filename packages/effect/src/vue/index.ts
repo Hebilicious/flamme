@@ -1,35 +1,35 @@
 /**
- * `@flamme/effect/vue` — the client side of the Effect integration.
+ * `@flamme/effect/vue` — the Flamme-to-Effect direction of the seam: atoms over the same client.
  *
- * The package's main entry is server-shaped: queries, mutations and subscriptions as `Effect`s and
- * `Stream`s for a Node program. This entry is the other half. An app builds one atom client
- * ({@link createFlammeAtoms}) over its Flamme layer, installs it on the Vue app
- * ({@link flammeAtomsPlugin}), and reads documents with `useAtom` / `useAtomValue` from
- * `@effect/atom-vue`:
+ * The package's main entry is Effect-shaped: queries, mutations and subscriptions as `Effect`s and
+ * `Stream`s. This entry is the other half. An app builds one atom client ({@link createFlammeAtoms})
+ * over its Flamme layer, installs it on the Vue app ({@link flammeAtomsPlugin}), and reads documents
+ * with `useAtom` / `useAtomValue` from `@effect/atom-vue`:
  *
  * ```ts
  * // main.ts — one client for the router's loaders and for the atoms
- * const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }))
- * const { router, dataLoader } = await createFlammeRouter({ client: atoms.client })
- * app.use(DataLoaderPlugin, dataLoader())
- * app.use(router)
+ * const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql', local }))
  * app.use(flammeAtomsPlugin(atoms))
+ * app.use(createFlammeRouter({ client: atoms.client }).plugin)
  * ```
  * ```vue
- * <!-- src/pages/[[id]].vue — the page declares `query Info` in +page.gql and reads it here -->
+ * <!-- a component: nothing here is Flamme-specific except the artifact -->
  * <script setup lang="ts">
- * import { useAtomValue } from '@effect/atom-vue'
- * import { usePageAtom, queryData, queryFetching } from '@flamme/effect/vue'
+ * import { AsyncResult, useAtomValue } from '@effect/atom-vue'
+ * import { atoms } from '../atoms'
  *
- * const page = usePageAtom()
- * const data = useAtomValue(() => queryData(page()))
- * const fetching = useAtomValue(() => queryFetching(page()))
+ * const species = useAtomValue(() => atoms.query(Info, { id: 1 }))
  * </script>
+ * <template>
+ *   <p v-if="AsyncResult.isWaiting(species)">loading</p>
+ *   <p v-else-if="AsyncResult.isFailure(species)">{{ species.cause }}</p>
+ *   <p v-else>{{ species.value.species?.name }}</p>
+ * </template>
  * ```
  *
- * The atom the page reads is the query atom for the loader's artifact and the route's variables, so
- * it reads the cache entry the loader wrote during navigation: no second request, and a fragment
- * read through {@link fragmentReferenceOf} re-renders only its own component.
+ * Every value is the natural Effect shape: `AsyncResult` for anything that loads, `AtomResultFn`
+ * for a mutation, a `Stream`-backed atom for a subscription. The Flamme-specific signals an
+ * `AsyncResult` cannot carry live in {@link FlammeAtoms.meta}, one derived atom away.
  */
 
 /* --------------------------------------------------------------------------------- the runtime */
@@ -37,37 +37,28 @@
 export { createFlammeAtoms, flammeAtomsKey, flammeAtomsPlugin, useFlammeAtoms } from './app.js';
 export type { FlammeAtoms, FlammeAtomsOptions } from './app.js';
 
-/* ------------------------------------------------------------------------------- the fragments */
-
-export { fragmentReferenceOf } from './fragment.js';
-export type { FragmentAtom } from './fragment.js';
-
-/* ----------------------------------------------------------------------------- the page queries */
-
-export { isPageQuerySource, pageSourceOf, usePageAtom } from './page.js';
-export type { FlammePageRegistry, PageQuerySource } from './page.js';
-
 /* --------------------------------------------------------------------------------- the queries */
 
-export {
-  queryData,
-  queryErrors,
-  queryFetching,
-  queryPartial,
-  queryResult,
-  querySelect,
-} from './query.js';
-export type { QueryAtom, QueryAtomOptions } from './query.js';
+export type { FlammeAtomMeta, QueryAtom, QueryAtomOptions } from './query.js';
+
+/* ------------------------------------------------------------------------------- the fragments */
+
+export type { FragmentAtom, FragmentAtomKey, FragmentKeyValue } from './fragment.js';
 
 /* ------------------------------------------------------------------------------- the mutations */
 
-export { mutationError, mutationPending } from './mutation.js';
 export type { MutationAtom, MutationInput } from './mutation.js';
 
 /* --------------------------------------------------------------------------- the subscriptions */
 
 export type { SubscriptionAtom } from './subscription.js';
 
-/* -------------------------------------------------------------------------- the error surface */
+/* ---------------------------------------------------------------------------- the Effect types */
 
-export type { FlammeError } from '../errors.js';
+export type {
+  FlammeError,
+  FlammeMutationResult,
+  FlammeParkedError,
+  FlammeQueue,
+  FlammeQueueOutcome,
+} from '../index.js';

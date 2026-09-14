@@ -1,10 +1,11 @@
 /**
  * `subscribe` and `incremental`: the two push channels as `Stream`s.
  *
- * The subscription transport is the mock the test drives by hand, so every frame, failure and
- * completion is deterministic; the incremental transport answers with `hasNext` and an async
- * iterable of patches, which is the shape the runtime's own HTTP transport produces for a multipart
- * response.
+ * Both emit the document's data, read through the cache and masked exactly as the Vue layer's
+ * handles read it, so a Node program and a component see the same values. The subscription transport
+ * is the mock the test drives by hand, so every frame, failure and completion is deterministic; the
+ * incremental transport answers with `hasNext` and an async iterable of patches, which is the shape
+ * the runtime's own HTTP transport produces for a multipart response.
  */
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
@@ -28,7 +29,7 @@ import { mockSubscription, recordingTransport } from './fakes/transport.js';
 async function collectSubscription(
   pushes: readonly ((subscription: ReturnType<typeof mockSubscription>) => void)[],
   count: number,
-): Promise<readonly { readonly data: unknown }[]> {
+): Promise<readonly unknown[]> {
   const subscription = mockSubscription();
   const mock = recordingTransport(() => ({ data: speciesPayload() }));
   const client = createClient({ fetch: mock.transport, subscribe: subscription.subscribe });
@@ -61,7 +62,7 @@ describe('subscribe', () => {
       2,
     );
 
-    expect(frames.map((frame) => frame.data)).toEqual([
+    expect(frames).toEqual([
       { speciesToggled: { id: '1', favourite: true } },
       { speciesToggled: { id: '1', favourite: false } },
     ]);
@@ -82,7 +83,7 @@ describe('subscribe', () => {
     const frames = await Effect.runPromise(program.pipe(Effect.provide(clientLayer(client))));
 
     expect(frames).toHaveLength(1);
-    expect(frames[0]?.fetching).toBe(false);
+    expect(frames[0]).toEqual({ speciesToggled: { id: '1', favourite: true } });
     expect(subscription.closes).toBe(1);
     client.dispose();
   });
@@ -102,6 +103,24 @@ describe('subscribe', () => {
     );
 
     await expect(Effect.runPromise(program)).resolves.toBe('FlammeSubscriptionError');
+    client.dispose();
+  });
+
+  it('fails with the GraphQL errors of a payload that carries no data', async () => {
+    const subscription = mockSubscription();
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const client = createClient({ fetch: mock.transport, subscribe: subscription.subscribe });
+    const program = Effect.gen(function* () {
+      const fiber = yield* subscribe(SpeciesToggled).pipe(Stream.runCollect, Effect.forkChild);
+      yield* Effect.promise(() => subscription.opened);
+      subscription.push({ data: null, errors: [{ message: 'subscription exploded' }] });
+      return yield* Fiber.join(fiber);
+    }).pipe(
+      Effect.provide(clientLayer(client)),
+      Effect.catchTag('FlammeGraphQLError', (error) => Effect.succeed(error.errors.length)),
+    );
+
+    await expect(Effect.runPromise(program)).resolves.toBe(1);
     client.dispose();
   });
 
@@ -141,12 +160,8 @@ describe('incremental', () => {
     );
 
     expect(frames).toHaveLength(2);
-    expect(frames.map((frame) => frame.source)).toEqual(['network', 'network']);
-    expect(frames[0]?.hasNext).toBe(true);
-    expect(frames[0]?.deferred['Details']).toBe('pending');
-    expect(frames[1]?.hasNext).toBe(false);
-    expect(frames[1]?.deferred['Details']).toBe('ready');
-    expect(frames[1]?.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    expect(frames[0]).toEqual({ species: { id: '1' } });
+    expect(frames[1]).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
     client.dispose();
   });
 
@@ -162,8 +177,7 @@ describe('incremental', () => {
     );
 
     expect(frames).toHaveLength(1);
-    expect(frames[0]?.hasNext).toBe(false);
-    expect(frames[0]?.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    expect(frames[0]).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
     expect(mock.calls).toHaveLength(1);
     client.dispose();
   });
@@ -181,7 +195,7 @@ describe('incremental', () => {
     const frames = await Effect.runPromise(program);
 
     expect(mock.calls).toHaveLength(3);
-    expect(frames[0]?.source).toBe('network');
+    expect(frames[0]).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
     client.dispose();
   });
 

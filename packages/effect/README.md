@@ -1,26 +1,30 @@
 # @flamme/effect
 
-The Effect-native way to use [Flamme](../../README.md): queries, mutations and subscriptions as
-`Effect`s and `Stream`s, with the runtime's error taxonomy as tagged errors, dependency injection
-through a `Layer`, and interruption that reaches the underlying request.
+The Effect v4 seam for [Flamme](../../README.md), in two directions:
 
-`effect` is a peer dependency. This package adds nothing to `@flamme/runtime`.
+- **Effect → Flamme**: the client as a `Context.Service` provided by a `Layer`, queries and mutations
+  as `Effect`s with the runtime's error taxonomy as tagged errors, subscriptions and incremental
+  responses as scoped `Stream`s, and the local-first queue behind `mutate`.
+- **Flamme → Effect**: query, fragment, mutation and subscription atoms over the same client
+  (`@flamme/effect/vue`), whose values are the natural Effect shapes: `AsyncResult` for anything that
+  loads, `AtomResultFn` for a mutation.
 
-```
-pnpm add @flamme/effect effect
-```
+`effect` is a peer dependency. This package adds nothing to `@flamme/runtime`, and nothing to
+`@flamme/local`: the queue enters through one interface that package's store satisfies structurally.
 
-## A query
+The full page is [docs/effect.md](../../docs/effect.md), and the worked app is [`example/`](./example).
+
+## A query, as an Effect
 
 ```ts
 import { Effect } from 'effect';
 import { Flamme, flammeLayer, query } from '@flamme/effect';
-import { Species } from './graphql/Species.js'; // a generated artifact
+import { SpeciesList } from './graphql/SpeciesList.js'; // a generated artifact
 
 const program = Effect.gen(function* () {
-  const flamme = yield* Flamme;
-  const result = yield* query(Species, { variables: { id: '1' } });
-  return result.data; // QueryResult<Species$result>['data']
+  const flamme = yield* Flamme; // { client, queue, query, mutate, prefetch, subscribe, incremental }
+  const result = yield* query(SpeciesList);
+  return result.data; // QueryResult<SpeciesList$data>['data']
 });
 
 const data = await Effect.runPromise(
@@ -28,159 +32,69 @@ const data = await Effect.runPromise(
 );
 ```
 
-`flammeLayer` builds the client from the endpoint, provides the `Flamme` service and disposes the
-client when the layer's scope closes. When you already have a client (the Vue app's, or one per SSR
-request) use `clientLayer(client)` instead.
-
-## A mutation
+## A mutation, with the local-first queue
 
 ```ts
-import { Effect } from 'effect';
-import { mutate } from '@flamme/effect';
-import { ToggleFavourite } from './graphql/ToggleFavourite.js';
+import { buildClient, clientLayer, mutate } from '@flamme/effect';
+import { createLocalFirst, memoryAdapter } from '@flamme/local';
+import { ToggleFavorite } from './graphql/ToggleFavorite.js';
 
-const toggle = mutate(ToggleFavourite, {
-  variables: { id: '1' },
-  optimistic: { toggleFavourite: { id: '1', favourite: true } }, // rolled back on failure
-});
+const client = buildClient({ url: '/graphql' });
+const local = createLocalFirst({ client, adapter: memoryAdapter() });
+await local.restore();
+
+const toggle = mutate(ToggleFavorite, {
+  variables: { id: 1 },
+  optimistic: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+}).pipe(Effect.provide(clientLayer(client, { local })));
+// => { status: 'confirmed', data } once the server took it
+// => { status: 'queued', id }      while the queue owns it (offline, or a retryable failure)
+// => FlammeParkedError             when the server rejected it with a GraphQL error
 ```
 
-## A subscription
+## The same documents, as atoms
 
 ```ts
-import { Effect, Stream } from 'effect';
-import { subscribe } from '@flamme/effect';
-import { SpeciesToggled } from './graphql/SpeciesToggled.js';
+import { createFlammeAtoms, flammeAtomsPlugin } from '@flamme/effect/vue';
+import { flammeLayer } from '@flamme/effect';
 
-const program = subscribe(SpeciesToggled).pipe(
-  Stream.take(3),
-  Stream.runForEach((result) => Effect.sync(() => console.log(result.data))),
-);
+const atoms = createFlammeAtoms(flammeLayer({ url: '/graphql' }));
+app.use(flammeAtomsPlugin(atoms));
 ```
 
-The stream's scope owns the transport: `Stream.take`, an interruption, or the end of the run closes
-the subscription, and a transport failure fails the stream with `FlammeSubscriptionError`.
+```vue
+<script setup lang="ts">
+import { useAtom, useAtomValue } from '@effect/atom-vue';
 
-A document with `@defer`/`@stream` has `incremental` for its patches:
-
-```ts
-import { incremental } from '@flamme/effect';
-
-const frames = incremental(SpeciesPage, { variables: { id: '1' } }); // one element per patch
+const list = useAtomValue(() => atoms.query(SpeciesList)); // AsyncResult<SpeciesList$data, FlammeError>
+const card = useAtomValue(() => atoms.fragment(SpeciesCard, keyOf(id))); // AsyncResult<SpeciesCard$data, …>
+const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: 'promise' });
+</script>
 ```
 
-## Typed errors
+- the value carries the loading state (`Initial`/`Success`/`Failure`, `AsyncResult.isWaiting`), and the
+  Flamme-only signals live in `atoms.meta(atom)`;
+- a fragment atom takes the generated `$key` and yields the fragment's `$data`, so masking holds in
+  both directions;
+- every atom reads the normalized cache and re-renders on a write to a record it read, so a mutation
+  atom's optimistic write shows up without an invalidation key.
 
-Every failure the runtime can produce is a `Data.TaggedError`, so `Effect.catchTag` selects it:
+## Errors
 
-```ts
-const program = query(Species, { variables: { id: '1' } }).pipe(
-  Effect.catchTags({
-    FlammeHttpError: (error) => Effect.succeed(`HTTP ${error.status}: ${error.body}`),
-    FlammeGraphQLError: (error) => Effect.succeed(error.errors.map((e) => e.message).join(', ')),
-    FlammeCacheMissError: () => Effect.succeed('not in the cache'),
-    FlammeTransportError: () => Effect.succeed('offline'),
-    FlammeGraphQLHttpError: () => Effect.succeed('not a GraphQL endpoint'),
-    FlammeDisposedError: () => Effect.succeed('the client was disposed'),
-    FlammeSubscriptionError: () => Effect.succeed('the subscription dropped'),
-    FlammeRuntimeFailure: (error) => Effect.succeed(error.code),
-    FlammeUnknownError: () => Effect.succeed('unknown'),
-  }),
-);
-```
+`FlammeTransportError`, `FlammeHttpError`, `FlammeGraphQLHttpError`, `FlammeGraphQLError`,
+`FlammeCacheMissError`, `FlammeDisposedError`, `FlammeSubscriptionError`, `FlammeParkedError`,
+`FlammeFragmentError`, `FlammeRuntimeFailure` and `FlammeUnknownError`: all `Data.TaggedError`s, all
+selectable with `Effect.catchTag`, all documented in [docs/effect.md](../../docs/effect.md).
 
-| Tag                       | The runtime reported                                                         |
-| ------------------------- | ---------------------------------------------------------------------------- |
-| `FlammeTransportError`    | `NetworkError` (FLM3001): the transport rejected                             |
-| `FlammeHttpError`         | `HttpError` (FLM3002): a non-2xx response; carries `status` and `body`       |
-| `FlammeGraphQLHttpError`  | `GraphQLHttpError` (FLM3003): 2xx with a body that is not a GraphQL response |
-| `FlammeGraphQLError`      | an error list with no data; carries `errors`                                 |
-| `FlammeCacheMissError`    | a `CacheOnly` read with no data (the runtime's `CACHE_MISS`)                 |
-| `FlammeDisposedError`     | `ClientDisposedError` (FLM4006)                                              |
-| `FlammeSubscriptionError` | `SubscriptionTransportError` (FLM3004)                                       |
-| `FlammeRuntimeFailure`    | any other runtime error; carries `code` and `hint`                           |
-| `FlammeUnknownError`      | a thrown value outside the taxonomy; carries `cause`                         |
-
-## Interruption and retry
-
-Interruption is Effect's, and it reaches the wire: the request runs inside `Effect.tryPromise`, so
-the `AbortSignal` Effect aborts on interruption is the one the client's request carries.
-
-```ts
-import { Effect, Schedule } from 'effect';
-import { query } from '@flamme/effect';
-
-// the request is aborted through the client's AbortSignal when the timeout fires
-const patient = query(Species, { variables: { id: '1' } }).pipe(Effect.timeoutOption('2 seconds'));
-
-// retry forever with jittered exponential backoff, or exactly three times
-const resilient = query(Species, { variables: { id: '1' } }).pipe(
-  Effect.retry(Schedule.jittered(Schedule.exponential('50 millis'))),
-);
-const bounded = query(Species, { variables: { id: '1' } }).pipe(Effect.retry(Schedule.recurs(3)));
-```
-
-A mutation is the one exception: `Client.mutate` takes no signal, so interrupting a mutation stops
-the fiber while the request finishes and lands in the cache (see below).
-
-## Schema
-
-Effect `Schema` is the bridge at an untyped boundary, not a second type system: the generated
-artifact types stay the source of truth.
-
-```ts
-import { Effect, Schema } from 'effect';
-import { decodeResult, decodeVariables, query } from '@flamme/effect';
-
-const IdVariables = Schema.Struct({ id: Schema.Union([Schema.Number, Schema.String]) });
-const SpeciesSchema = Schema.Struct({
-  species: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
-});
-
-const program = Effect.gen(function* () {
-  // an untrusted input becomes the client's wire variables through your own codec
-  const variables = yield* decodeVariables(IdVariables)(route.params);
-  const result = yield* query(Species, { variables });
-  // the generated types are erased at runtime; the schema checks what a boundary handed back
-  return yield* decodeResult(SpeciesSchema)(result);
-});
-```
-
-## Server: one `ManagedRuntime` per request
+## Server
 
 ```ts
 import { makeRuntime } from '@flamme/effect';
 
 const runtime = makeRuntime({ url: 'https://api.example/graphql', headers: { authorization } });
 try {
-  return await runtime.runPromise(
-    Effect.gen(function* () {
-      const result = yield* query(Species, { variables: { id } });
-      return render(result.data);
-    }),
-  );
+  return await runtime.runPromise(query(SpeciesList));
 } finally {
-  await runtime.dispose(); // disposes the client, which owns the normalized cache
+  await runtime.dispose(); // the client owns the cache: one runtime per request
 }
 ```
-
-One runtime per request, disposed in a `finally`: the client holds the cache, so a runtime shared
-across requests leaks one request's records into the next request's `serialize()`. Use
-`makeClientRuntime(client)` when the request already has a client.
-
-## What this package does not wrap
-
-Everything the runtime does is still reachable through `service.client` (`const service = yield* Flamme`): the cache
-(`client.cache`), fragment reads (`readFragment`, `subscribeFragment`), pagination
-(`fetchNextPage`, `fetchPreviousPage`), `serialize`/`hydrate` and the Vue layer's own composables.
-Those are deliberately not duplicated here:
-
-- **Pagination**: the cursor and page-cache rules live in the runtime, and the Vue layer already
-  exposes them; an Effect program calls `client.fetchNextPage` and re-reads.
-- **Mutations and interruption**: `Client.mutate` has no `signal`, so an interrupted mutation stops
-  waiting but cannot abort the request. A mutation is not cancellable once sent, and the runtime's
-  optimistic layer still resolves or rolls back on its own.
-- **The cache**: it is deliberately mutable, synchronous and framework-free; wrapping it in an
-  `Effect` would add ceremony without adding a guarantee.
-- **Vue reactivity**: use `@flamme/vue` inside components. This package is for programs without a
-  component tree (servers, workers, scripts, Effect services).

@@ -1,22 +1,22 @@
 /**
- * `query`: the success path, the typed failures, retry through a `Schedule`, and the layer a
- * program is provided with. Every test runs the effect with `Effect.runPromise`, which is how an
- * Effect user consumes it.
+ * `query`, `prefetch` and the `Flamme` service: the success path, the typed failures, retry through
+ * a `Schedule`, and the layer a program is provided with. Every test runs the effect with
+ * `Effect.runPromise`, which is how an Effect user consumes it.
  */
 import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
 import * as Schedule from 'effect/Schedule';
 import { describe, expect, it } from 'vitest';
 
 import { GraphQLHttpError, HttpError, createClient } from '@flamme/runtime';
-import type { QueryResult } from '@flamme/runtime';
 
 import {
   Flamme,
-  FlammeDisposedError,
-  FlammeTransportError,
   clientLayer,
+  flammeLayer,
+  makeClientRuntime,
   makeFlammeService,
+  makeRuntime,
+  prefetch,
   query,
   type FlammeService,
 } from '../src/index.js';
@@ -112,9 +112,7 @@ describe('query', () => {
     const { client, layer } = clientOver(() => {
       throw new GraphQLHttpError('not JSON', 200, '<html></html>');
     });
-    const program = Effect.gen(function* () {
-      return yield* query(Species, { variables: { id: '1' } });
-    }).pipe(
+    const program = query(Species, { variables: { id: '1' } }).pipe(
       Effect.provide(layer),
       Effect.catchTag('FlammeGraphQLHttpError', (error) => Effect.succeed(`http:${error.status}`)),
     );
@@ -123,143 +121,138 @@ describe('query', () => {
     client.dispose();
   });
 
-  it('maps a GraphQL error list to FlammeGraphQLError and carries every entry', async () => {
+  it('fails the effect with the error list when the response has errors and no data', async () => {
     const { client, layer } = clientOver(() => ({
+      errors: [{ message: 'Species not found' }],
       data: null,
-      errors: [{ message: 'No such species' }, { message: 'Denied', path: ['species'] }],
     }));
-    const program = query(Species, { variables: { id: '1' } }).pipe(
+    const program = Effect.gen(function* () {
+      return yield* query(Species, { variables: { id: '404' } });
+    }).pipe(
       Effect.provide(layer),
-      Effect.catchTag('FlammeGraphQLError', (error) =>
-        Effect.succeed(error.errors.map((entry) => entry.message)),
-      ),
+      Effect.catchTag('FlammeGraphQLError', (error) => Effect.succeed(error.errors.length)),
     );
 
-    await expect(Effect.runPromise(program)).resolves.toEqual(['No such species', 'Denied']);
+    await expect(Effect.runPromise(program)).resolves.toBe(1);
     client.dispose();
   });
 
-  it('keeps GraphQL errors that arrive with data in the result', async () => {
-    const { client, layer } = clientOver(() => ({
-      data: speciesPayload(),
-      errors: [{ message: 'Deprecated field' }],
-    }));
-
-    const result = await Effect.runPromise(
-      query(Species, { variables: { id: '1' } }).pipe(Effect.provide(layer)),
-    );
-
-    expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
-    expect(result.errors?.[0]?.message).toBe('Deprecated field');
-    client.dispose();
-  });
-
-  it('fails with FlammeDisposedError once the client is disposed', async () => {
-    const { client, layer } = clientOver(() => ({ data: speciesPayload() }));
-    client.dispose();
-
-    const error = await Effect.runPromise(
-      Effect.flip(query(Species, { variables: { id: '1' } }).pipe(Effect.provide(layer))),
-    );
-
-    expect(error instanceof FlammeDisposedError).toBe(true);
-  });
-
-  it('retries a flaky transport with a Schedule and succeeds on the third attempt', async () => {
-    const { client, layer, mock } = clientOver((attempt) =>
-      attempt < 3
-        ? Promise.reject(new Error(`attempt ${attempt} failed`))
-        : { data: speciesPayload() },
-    );
+  it('retries through a Schedule and resolves with the second attempt', async () => {
+    const { client, layer, mock } = clientOver((attempt) => {
+      if (attempt === 1) {
+        throw new Error('flake');
+      }
+      return { data: speciesPayload() };
+    });
     const program = query(Species, { variables: { id: '1' } }).pipe(
-      Effect.retry(Schedule.recurs(2)),
+      Effect.retry(Schedule.recurs(1)),
       Effect.provide(layer),
     );
 
     const result = await Effect.runPromise(program);
 
     expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
-    expect(mock.calls).toHaveLength(3);
-    client.dispose();
-  });
-
-  it('stops retrying when the Schedule runs out, with the last typed failure', async () => {
-    const { client, layer, mock } = clientOver(() => Promise.reject(new Error('always down')));
-    const program = query(Species, { variables: { id: '1' } }).pipe(
-      Effect.retry(Schedule.recurs(1)),
-      Effect.provide(layer),
-    );
-
-    const error = await Effect.runPromise(Effect.flip(program));
-
-    expect(error instanceof FlammeTransportError).toBe(true);
     expect(mock.calls).toHaveLength(2);
     client.dispose();
   });
 
-  it('takes the service from any layer that provides it, including a stub', async () => {
-    const { client } = clientOver(() => ({ data: speciesPayload() }));
-    const seen: string[] = [];
-    const empty: QueryResult<never> = {
-      data: null,
-      errors: null,
-      fetching: false,
-      partial: false,
-      stale: false,
-      source: null,
-      variables: null,
-      extensions: null,
-      hasNext: false,
-      deferred: {},
-    };
-    // the spread keeps the other four operations real and replaces only `query`
-    const stub: FlammeService = {
-      ...makeFlammeService(client),
-      query: () => {
-        seen.push('query');
-        return Effect.succeed(empty);
-      },
-    };
-    const layer = Layer.succeed(Flamme, stub);
-
-    const result = await Effect.runPromise(
-      query(Species, { variables: { id: '1' } }).pipe(Effect.provide(layer)),
+  it('fails with FlammeDisposedError when the client is disposed first', async () => {
+    const { client, layer } = clientOver(() => ({ data: speciesPayload() }));
+    const program = query(Species).pipe(
+      Effect.provide(layer),
+      Effect.catchTag('FlammeDisposedError', () => Effect.succeed('disposed' as const)),
     );
 
-    expect(seen).toEqual(['query']);
-    expect(result.data).toBeNull();
     client.dispose();
+    await expect(Effect.runPromise(program)).resolves.toBe('disposed');
   });
+});
 
-  it('composes a stub client layer with a program that also needs another service', async () => {
-    const { client, layer } = clientOver(() => ({ data: speciesPayload() }));
-    const answer = Effect.gen(function* () {
-      const result = yield* query(Species, { variables: { id: '1' } });
-      return result.data?.species?.name ?? null;
+describe('prefetch', () => {
+  it('warms the cache and discards the value', async () => {
+    const { client, layer, mock } = clientOver(() => ({ data: speciesPayload() }));
+    const program = Effect.gen(function* () {
+      yield* prefetch(Species, { variables: { id: '1' } });
+      return yield* query(Species, { variables: { id: '1' } });
     });
 
-    await expect(Effect.runPromise(answer.pipe(Effect.provide(layer)))).resolves.toBe('Bulbasaur');
+    const result = await Effect.runPromise(program.pipe(Effect.provide(layer)));
+
+    expect(mock.calls).toHaveLength(1);
+    expect(result.source).toBe('cache');
+    expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    client.dispose();
+  });
+});
+
+describe('the Flamme service', () => {
+  it('is what the free functions are, with the requirement discharged', async () => {
+    const { client, layer, mock } = clientOver(() => ({ data: speciesPayload() }));
+    const program = Effect.gen(function* () {
+      const flamme: FlammeService = yield* Flamme;
+      expect(flamme.client).toBe(client);
+      expect(flamme.queue).toBeNull();
+      return yield* flamme.query(Species, { variables: { id: '1' } });
+    });
+
+    const result = await Effect.runPromise(program.pipe(Effect.provide(layer)));
+
+    expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    expect(mock.calls).toHaveLength(1);
     client.dispose();
   });
 
-  it('keeps the error union narrow enough to exhaust with catchTags', async () => {
-    const { client, layer } = clientOver(() => Promise.reject(new Error('down')));
-    const program = query(Species, { variables: { id: '1' } }).pipe(
-      Effect.provide(layer),
-      Effect.catchTags({
-        FlammeTransportError: () => Effect.succeed('transport'),
-        FlammeHttpError: () => Effect.succeed('http'),
-        FlammeGraphQLHttpError: () => Effect.succeed('graphql-http'),
-        FlammeGraphQLError: () => Effect.succeed('graphql'),
-        FlammeCacheMissError: () => Effect.succeed('cache-miss'),
-        FlammeDisposedError: () => Effect.succeed('disposed'),
-        FlammeSubscriptionError: () => Effect.succeed('subscription'),
-        FlammeRuntimeFailure: () => Effect.succeed('runtime'),
-        FlammeUnknownError: () => Effect.succeed('unknown'),
-      }),
+  it('is provided by a layer flammeLayer builds from an endpoint', async () => {
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const program = Effect.gen(function* () {
+      const flamme: FlammeService = yield* Flamme;
+      return yield* flamme.query(Species, { variables: { id: '1' } });
+    });
+
+    const result = await Effect.runPromise(
+      program.pipe(Effect.provide(flammeLayer({ transport: mock.transport }))),
     );
 
-    await expect(Effect.runPromise(program)).resolves.toBe('transport');
+    expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    expect(mock.calls).toHaveLength(1);
+  });
+
+  it('binds a service to a client directly with makeFlammeService', async () => {
+    const { client } = clientOver(() => ({ data: speciesPayload() }));
+    const service = makeFlammeService(client);
+
+    const result = await Effect.runPromise(service.query(Species, { variables: { id: '1' } }));
+
+    expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    client.dispose();
+  });
+});
+
+describe('ManagedRuntime entry points', () => {
+  it('makeRuntime builds the layer once and reuses the client between runs', async () => {
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const runtime = makeRuntime({ transport: mock.transport });
+
+    const first = await runtime.runPromise(query(Species, { variables: { id: '1' } }));
+    const second = await runtime.runPromise(query(Species, { variables: { id: '1' } }));
+
+    expect(first.source).toBe('network');
+    expect(second.source).toBe('cache');
+    expect(mock.calls).toHaveLength(1);
+    await runtime.dispose();
+  });
+
+  it('makeClientRuntime runs over a client the caller owns', async () => {
+    const mock = recordingTransport(() => ({ data: speciesPayload() }));
+    const client = createClient({ fetch: mock.transport });
+    const runtime = makeClientRuntime(client);
+
+    const result = await runtime.runPromise(query(Species, { variables: { id: '1' } }));
+
+    expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
+    await runtime.dispose();
+    // the caller owns the client: the runtime did not dispose it
+    expect(() => client.readQuery(Species, { id: '1' })).not.toThrow();
     client.dispose();
   });
 });

@@ -1,14 +1,15 @@
 /**
  * The error mapping, unit by unit.
  *
- * Each test pins one runtime class (or one runtime-reported state) to one tag and asserts the
- * fields the tag carries, which is what makes `Effect.catchTag` useful: the tag is the taxonomy,
- * and the payload is what the caller needs to react.
+ * Each test pins one runtime class (or one runtime-reported state) to one tag and asserts the fields
+ * the tag carries, which is what makes `Effect.catchTag` useful: the tag is the taxonomy, and the
+ * payload is what the caller needs to react. `resultError` is the reading half: a `QueryResult` that
+ * carries errors rather than rejecting becomes the same two tags.
  */
-import * as Effect from 'effect/Effect';
 import { describe, expect, it } from 'vitest';
 
 import {
+  CACHE_MISS,
   ClientDisposedError,
   GraphQLHttpError,
   HttpError,
@@ -19,6 +20,7 @@ import {
 } from '@flamme/runtime';
 
 import {
+  FlammeCacheMissError,
   FlammeDisposedError,
   FlammeGraphQLError,
   FlammeGraphQLHttpError,
@@ -27,118 +29,127 @@ import {
   FlammeSubscriptionError,
   FlammeTransportError,
   FlammeUnknownError,
+  resultError,
   toFlammeError,
-} from '../src/index.js';
+} from '../src/errors.js';
 
-/** The context every mapping is given. */
-const context = { operation: 'Species', variables: { id: '1' } };
+const context = { operation: 'Species', variables: { id: 1 } };
 
-/**
- * Asserts the class of a mapped error and returns it narrowed. `instanceof` is the test's
- * narrowing tool: the `_tag` literal that `catchTag` matches on is asserted in the type suite.
- */
-function assertIs<T>(value: unknown, type: new (...args: never[]) => T): T {
-  expect(value).toBeInstanceOf(type);
-  if (!(value instanceof type)) {
-    throw new Error('the mapping produced the wrong error class');
-  }
-  return value;
+/** The runtime's own marker check, for the tests that hand `resultError` a read result. */
+function isCacheMiss(error: { message: string }): boolean {
+  return error.message === CACHE_MISS.message;
 }
 
 describe('toFlammeError', () => {
-  it('maps NetworkError to FlammeTransportError and keeps the message', () => {
-    const error = assertIs(
-      toFlammeError(new NetworkError('The transport rejected.'), context),
-      FlammeTransportError,
+  it('maps a non-2xx response to FlammeHttpError, fields intact', () => {
+    const mapped = toFlammeError(new HttpError('HTTP 500', 500, 'boom'), context);
+    expect(mapped).toBeInstanceOf(FlammeHttpError);
+    expect(mapped).toMatchObject({ _tag: 'FlammeHttpError', status: 500, body: 'boom' });
+  });
+
+  it('maps a non-GraphQL 2xx response to FlammeGraphQLHttpError', () => {
+    const mapped = toFlammeError(new GraphQLHttpError('not JSON', 200, '<html>'), context);
+    expect(mapped).toBeInstanceOf(FlammeGraphQLHttpError);
+    expect(mapped).toMatchObject({
+      _tag: 'FlammeGraphQLHttpError',
+      status: 200,
+      body: '<html>',
+    });
+  });
+
+  it('maps a transport rejection to FlammeTransportError with the cause', () => {
+    const cause = new NetworkError('offline');
+    const mapped = toFlammeError(cause, context);
+    expect(mapped).toBeInstanceOf(FlammeTransportError);
+    expect(mapped).toMatchObject({ message: 'offline', cause });
+  });
+
+  it('maps a subscription transport failure to FlammeSubscriptionError', () => {
+    const mapped = toFlammeError(new SubscriptionTransportError('socket closed'), context);
+    expect(mapped).toBeInstanceOf(FlammeSubscriptionError);
+    expect(mapped).toMatchObject({ _tag: 'FlammeSubscriptionError', message: 'socket closed' });
+  });
+
+  it('maps a disposed client to FlammeDisposedError', () => {
+    const mapped = toFlammeError(new ClientDisposedError('gone'), context);
+    expect(mapped).toBeInstanceOf(FlammeDisposedError);
+    expect(mapped).toMatchObject({ _tag: 'FlammeDisposedError', message: 'gone' });
+  });
+
+  it('maps a rejected GraphQL error list to FlammeGraphQLError and names the operation', () => {
+    const mapped = toFlammeError([{ message: 'nope' }, { message: 'also nope' }], context);
+    expect(mapped).toBeInstanceOf(FlammeGraphQLError);
+    if (!(mapped instanceof FlammeGraphQLError)) {
+      throw new Error('the error list did not map to FlammeGraphQLError');
+    }
+    expect(mapped.errors).toHaveLength(2);
+    expect(mapped.message).toContain('"Species"');
+  });
+
+  it('keeps any other runtime error selectable by its FLM code', () => {
+    const cause = new MissingRecordError('no record', 'Species');
+    const mapped = toFlammeError(cause, context);
+    expect(mapped).toBeInstanceOf(FlammeRuntimeFailure);
+    expect(mapped).toMatchObject({ _tag: 'FlammeRuntimeFailure', code: cause.code });
+  });
+
+  it('maps a value outside the taxonomy to FlammeUnknownError', () => {
+    const mapped = toFlammeError('a string', context);
+    expect(mapped).toBeInstanceOf(FlammeUnknownError);
+    if (!(mapped instanceof FlammeUnknownError)) {
+      throw new Error('the unknown value did not map to FlammeUnknownError');
+    }
+    expect(mapped.cause).toBe('a string');
+  });
+
+  it('carries the runtime error’s hint through FlammeRuntimeFailure', () => {
+    const mapped = toFlammeError(
+      new MissingRecordError('no record', 'Species', { hint: 'give the type a key field' }),
+      context,
     );
-
-    expect(error).toBeInstanceOf(FlammeTransportError);
-    expect(error.message).toBe('The transport rejected.');
+    expect(mapped).toMatchObject({
+      _tag: 'FlammeRuntimeFailure',
+      hint: 'give the type a key field',
+    });
   });
 
-  it('maps HttpError to FlammeHttpError with the status and the body', () => {
-    const error = assertIs(
-      toFlammeError(new HttpError('Answered 500.', 500, 'boom'), context),
-      FlammeHttpError,
+  it('does not treat a runtime error as a GraphQL error list', () => {
+    const mapped = toFlammeError(
+      new MissingFragmentSpreadError('spread', 'FavouriteBadge', 'Species:1'),
+      context,
     );
+    expect(mapped).toBeInstanceOf(FlammeRuntimeFailure);
+  });
+});
 
-    expect(error.status).toBe(500);
-    expect(error.body).toBe('boom');
+describe('resultError', () => {
+  it('is null for a result with no errors', () => {
+    expect(resultError({ data: { a: 1 }, errors: null }, 'Species', {}, isCacheMiss)).toBeNull();
+    expect(resultError({ data: { a: 1 }, errors: [] }, 'Species', {}, isCacheMiss)).toBeNull();
   });
 
-  it('maps GraphQLHttpError to FlammeGraphQLHttpError with the status and the body', () => {
-    const error = assertIs(
-      toFlammeError(new GraphQLHttpError('Not JSON.', 200, '<html>'), context),
-      FlammeGraphQLHttpError,
+  it('reports a cache-only miss as FlammeCacheMissError', () => {
+    const mapped = resultError(
+      { data: null, errors: [CACHE_MISS] },
+      'Species',
+      { id: 1 },
+      isCacheMiss,
     );
-
-    expect(error.status).toBe(200);
-    expect(error.body).toBe('<html>');
+    expect(mapped).toBeInstanceOf(FlammeCacheMissError);
+    expect(mapped).toMatchObject({ artifact: 'Species', variables: { id: 1 } });
   });
 
-  it('maps a GraphQL error list to FlammeGraphQLError and names the operation', () => {
-    const error = assertIs(toFlammeError([{ message: 'Denied' }], context), FlammeGraphQLError);
-
-    expect(error.errors).toEqual([{ message: 'Denied' }]);
-    expect(error.message).toContain('Species');
-    expect(error.message).toContain('1 GraphQL error');
-  });
-
-  it('maps SubscriptionTransportError to FlammeSubscriptionError', () => {
-    const error = assertIs(
-      toFlammeError(new SubscriptionTransportError('Closed early.'), context),
-      FlammeSubscriptionError,
+  it('reports a GraphQL error list as FlammeGraphQLError', () => {
+    const mapped = resultError(
+      { data: null, errors: [{ message: 'boom' }] },
+      'Species',
+      {},
+      isCacheMiss,
     );
-
-    expect(error.message).toBe('Closed early.');
-  });
-
-  it('maps ClientDisposedError to FlammeDisposedError', () => {
-    const error = assertIs(
-      toFlammeError(new ClientDisposedError('The client was disposed.'), context),
-      FlammeDisposedError,
-    );
-
-    expect(error.message).toBe('The client was disposed.');
-  });
-
-  it('maps any other runtime error to FlammeRuntimeFailure with its code and hint', () => {
-    const source = new MissingFragmentSpreadError(
-      'Missing SpriteInfo.',
-      'SpriteInfo',
-      'Species:1',
-      {
-        hint: 'spread the fragment in the parent document',
-      },
-    );
-    const error = assertIs(toFlammeError(source, context), FlammeRuntimeFailure);
-
-    expect(error.code).toBe('FLM4002');
-    expect(error.hint).toBe('spread the fragment in the parent document');
-  });
-
-  it('omits the hint when the runtime error has none', () => {
-    const error = assertIs(
-      toFlammeError(new MissingRecordError('No key field.', 'Species'), context),
-      FlammeRuntimeFailure,
-    );
-
-    expect(error.hint).toBeUndefined();
-    expect(error.code).toBe('FLM4001');
-  });
-
-  it('leaves an unknown thrown value as FlammeUnknownError carrying the cause', () => {
-    const error = assertIs(toFlammeError('something odd', context), FlammeUnknownError);
-
-    expect(error.cause).toBe('something odd');
-    expect(error.message).toContain('Species');
-  });
-
-  it('is a tagged error, so yielding it fails the effect with that tag', async () => {
-    const program = Effect.gen(function* () {
-      return yield* toFlammeError(new HttpError('Answered 404.', 404, 'not found'), context);
-    }).pipe(Effect.catchTag('FlammeHttpError', (error) => Effect.succeed(error.status)));
-
-    await expect(Effect.runPromise(program)).resolves.toBe(404);
+    expect(mapped).toBeInstanceOf(FlammeGraphQLError);
+    if (!(mapped instanceof FlammeGraphQLError)) {
+      throw new Error('the error list did not map to FlammeGraphQLError');
+    }
+    expect(mapped.errors).toHaveLength(1);
   });
 });

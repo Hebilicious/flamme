@@ -50,6 +50,11 @@ function leaf(type: string, modifiers: string, keyRaw: string): FieldSpec {
   return { type, modifiers, keyRaw, visible: true, loading: { kind: 'value' } };
 }
 
+/** A leaf a spread contributes: stored by the parent's write, masked out of the parent's own read. */
+function spreadLeaf(type: string, modifiers: string, keyRaw: string): FieldSpec {
+  return { type, modifiers, keyRaw, visible: false, loading: { kind: 'value' } };
+}
+
 /** A visible composite that keeps its own selection. */
 function composite(
   type: string,
@@ -78,12 +83,20 @@ export const favouriteSelection: SubscriptionSelection = {
   },
 };
 
-/** The parent's own fields plus the spread it hands the fragment child. */
+/**
+ * The parent's own fields plus the spread it hands the fragment child.
+ *
+ * `favourite` is in `fields` with `visible: false` **and** in `fragments`, which is the shape the
+ * emitter writes: the inlined field is what the parent's write stores (so the child can read it from
+ * the very first response), and the mask keeps it out of the parent's own read. The child can read
+ * `favourite`; the parent cannot, and its type never named it.
+ */
 const speciesInfoSelection: SubscriptionSelection = {
   fields: {
     __typename: TYPENAME,
     id: leaf('Int', 'Int!', 'id'),
     name: leaf('String', 'String!', 'name'),
+    favourite: spreadLeaf('Boolean', 'Boolean!', 'favourite'),
   },
   fragments: { FavouriteBadge: { arguments: {} } },
 };
