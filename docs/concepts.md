@@ -5,8 +5,8 @@ title: "Core concepts"
 # Core concepts
 
 This page defines the vocabulary: what a document is, what a fragment is, how a page query differs
-from a route query, what the cache and a store do, what a loader does during navigation, and what a
-layout is. Every term is defined against the code that implements it.
+from a route query, what the cache and a store do, what local-first means, what a loader does during
+navigation, and what a layout is. Every term is defined against the code that implements it.
 
 If you want the map first, read [Architecture](/architecture). If you want the files of a minimal
 app, read [Getting started](/getting-started).
@@ -443,6 +443,52 @@ into `.flamme/runtime/index.ts` as `cacheKeys` and `defaultKeys`. Pass them to `
 them the runtime falls back to `['id']` and two records can collide or miss. See [Cache](/cache) for
 keys, layers and the four result flags.
 
+## Local-first
+
+Local-first is the mode in which **the cache is the state the app reads, and the app keeps working
+when the network does not**. It is one option on the app container, `createFlamme({ local })`, and
+it is off until you set it: `createFlamme` builds a store only when `local` is `true` or an options
+object, and `flamme.local` is `null` otherwise. Nothing about documents, fragments, the routing
+convention or the composables changes when it is on.
+
+The mode rests on one invariant: **the serialized cache is the confirmed state; the queue is the
+local intent.** Every other term follows from it.
+
+- **Confirmed state.** The records the server has answered for, and the only thing a snapshot
+  carries: `local.persist()` writes `client.serialize()`, which is the base layer by itself, plus
+  the queue. A local write is never in the cache half of a snapshot. The type is
+  `LocalSnapshot` in `packages/local/src/types.ts`.
+- **Local intent.** One call's worth of not-yet-confirmed change: the `optimistic` payload the
+  caller supplied, written into an optimistic cache layer (`CacheLayer`, the same machinery a plain
+  optimistic mutation uses) and held as one entry in the queue. A reader sees it immediately, with
+  no request and no refetch, because reads walk the layer stack top-down.
+- **The queue.** The ordered, durable list of local intents the server has not confirmed:
+  `StoredMutation` in `packages/local/src/types.ts`, holding the artifact, the variables, the
+  optimistic payload, the enqueue time and the attempt count. `LocalFirst.queue` is the list,
+  oldest first. The queue is per browser profile, and it replays strictly in order, one entry at a
+  time: nothing behind a parked entry is sent.
+- **Replay.** The delivery pass that sends the queue's head, confirms it, and moves to the next
+  entry. `restore()` is the other half: it loads the snapshot, rebuilds the base cache and
+  re-derives each queued entry's optimistic layer from the queue. Deriving the layers rather than
+  storing them is what stops a reload from losing a queued write or applying one twice.
+- **The verdict on a call.** What `mutate()` did with one call, as `MutationOutcome`:
+  `'confirmed'` (the server answered during the call and its payload is in the base cache),
+  `'queued'` (visible locally, waiting for a delivery pass), or `'parked'` (the server rejected it;
+  it stays queued until `retry()` or `discard(id)`). `useMutation`'s `outcome` ref carries it.
+
+The status a UI renders is `LocalStatus`: `online`, `pending` (the queue's count), `syncing` (a
+delivery pass is running), `lastSyncedAt` and `error` (the failure that stopped the queue).
+`useSyncStatus()` from `@flamme/vue` is that object as refs, plus the queue's `flush()`, `retry()`
+and `discard(id)` controls. Two counts are easy to confuse: the queue's `pending` is not one call's
+lifetime. A control that disables itself while its own write is on the wire takes `pending` from
+`useMutation`'s handle instead.
+
+Conflicts have one policy: last write wins per field. The local layer sits above the base while an
+entry is pending, the response's payload is written into the base layer when it arrives, and a field
+the response does not mention reverts to what the base holds. Two queued writes to one field replay
+in order, so the later response wins. [Local-first](/local-first) is the full statement, including
+the conflict table and the adapter rules.
+
 ## Loader
 
 A loader is what turns a route into a request. It is a vue-router basic data loader that the runtime
@@ -515,4 +561,5 @@ route, is a component-level read: see the third column of the table above.
   request counts.
 - [Router integration](/router) for the explicit API in full.
 - [Cache](/cache) for record keys, layers, policies and the result flags.
+- [Local-first](/local-first) for the durable store, the queue's rules and the conflict table.
 - [Getting started](/getting-started) for the five files of a minimal app.
