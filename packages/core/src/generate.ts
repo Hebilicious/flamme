@@ -134,6 +134,13 @@ interface RunResult {
   readonly documents: readonly IrDocument[];
   /** Names of the documents this run built, rather than reused from the cache. */
   readonly compiled: readonly string[];
+  /**
+   * The **artifact** names this run rebuilt: the names above after every
+   * `transformDocument` hook, which is what the emit bag is keyed by. A hook that
+   * renames a document would otherwise leave the artifact it renamed out of the
+   * incremental re-serialization set.
+   */
+  readonly compiledArtifacts: ReadonlySet<string>;
   readonly diagnostics: readonly Diagnostic[];
   /** The plugin host of this run; `emitProject` fills the bag through it. */
   readonly host: CompilerHost;
@@ -219,10 +226,13 @@ function canReuse(
 }
 
 /** Runs extraction, validation and IR building; never writes anything. */
-async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promise<RunResult> {
+async function run(
+  config: ResolvedConfig,
+  options: GenerateOptions = {},
+  diagnostics: Diagnostic[] = [],
+): Promise<RunResult> {
   const observe = options.onPhase;
   const cache = options.cache;
-  const diagnostics: Diagnostic[] = [];
   // One host per run. It composes `defaultPlugins({ persisted })` with the user's
   // plugins, and every stage below is a host call, so no built-in output is
   // produced by this file.
@@ -259,6 +269,7 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
       extracted: undefined,
       documents: [],
       compiled: [],
+      compiledArtifacts: new Set(),
       diagnostics,
       host,
     };
@@ -306,6 +317,7 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
 
   let documents: readonly IrDocument[] = [];
   const compiled: string[] = [];
+  const compiledArtifacts = new Set<string>();
   if (!hasErrors(diagnostics)) {
     const index = prepared.index;
     const currentFragments = new Map(
@@ -327,13 +339,19 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
         built.push(buildIr(document, index, schema, config));
       }
     }
+    const rebuilt = new Set(compiled);
     // `transformDocument` runs for every document, reused or rebuilt, so a plugin
     // always sees the whole set. The cache keeps the compiler's own IR: the
     // transform runs once per run, on the way into the tree.
     documents = await timed(observe, 'ir', async () => {
       for (const document of built) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- document order is the run's order
-        await host.transformDocument(document);
+        const transformed = await host.transformDocument(document);
+        // The bag is keyed by the transformed name, so the incremental re-serialize
+        // set has to be too; a rename hook would otherwise hide the artifact it renamed.
+        if (rebuilt.has(document.name)) {
+          compiledArtifacts.add(transformed.name);
+        }
       }
       return host.context.documents;
     });
@@ -346,7 +364,7 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
       cache.lists = listFingerprint(index);
     }
   }
-  return { config, schema, extracted, documents, compiled, diagnostics, host };
+  return { config, schema, extracted, documents, compiled, compiledArtifacts, diagnostics, host };
 }
 
 /**
@@ -407,10 +425,14 @@ export async function emitProject(
   }
   const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
+  // Every file that actually landed, in completion order: what a partial batch rolls back.
+  const landed: string[] = [];
   let counter = 0;
   try {
     await timed(options.onPhase, 'write', async () => {
-      const outcomes = await Promise.all(
+      // `allSettled`, not `all`: every writer has to be done before a rollback runs,
+      // or a write still in flight lands after the files it is racing were removed.
+      const outcomes = await Promise.allSettled(
         entries.map(async ([file, content]): Promise<string | undefined> => {
           const absolute = join(result.config.runtimeDir, file);
           await mkdir(dirname(absolute), { recursive: true });
@@ -429,34 +451,78 @@ export async function emitProject(
             await rm(temporary, { force: true }).catch(() => undefined);
             throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
           }
+          // Recorded as it happens: a batch that fails on a later file must roll back
+          // exactly the files this run already replaced.
+          landed.push(file);
           return file;
         }),
       );
-      written.push(...outcomes.filter((entry): entry is string => entry !== undefined));
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') {
+          throw outcome.reason;
+        }
+      }
+      // `written` stays in sorted path order, whatever order the writes completed in.
+      for (const outcome of outcomes) {
+        if (outcome.status === 'fulfilled' && outcome.value !== undefined) {
+          written.push(outcome.value);
+        }
+      }
     });
   } catch (error) {
-    // No partial tree: a failure removes everything this run already wrote, so a
-    // read-only or full disk leaves the previous generation intact (A23).
+    // No partial tree: a failure removes every file this run already wrote, so the batch either
+    // lands whole or not at all. A file this run had already replaced is removed, not restored to
+    // its previous bytes, so the next successful run is what repairs the tree (A23).
     await Promise.all(
-      written.map((file) => rm(join(result.config.runtimeDir, file), { force: true })),
+      landed.map((file) => rm(join(result.config.runtimeDir, file), { force: true })),
     );
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
-  await removeStaleArtifacts(result.config, new Set(result.documents.map((entry) => entry.name)));
+  // A `delete` is a tombstone, not a no-op: the file an earlier run wrote is removed
+  // once this run's tree is on disk.
+  await removeEmitted(result.config, host.emit.deleted());
+  await removeStaleArtifacts(result.config, staleKeepSet(result));
   await host.afterEmit(written);
   return written;
 }
 
 /**
- * The artifacts this run has to serialize: the ones it rebuilt, plus any whose
- * file is missing on disk. `undefined` means "every artifact", which is what a
+ * The `artifacts/` names the stale sweep must keep: every document, plus every path
+ * the bag itself carries, so a plugin's own module under `artifacts/` survives.
+ */
+function staleKeepSet(result: RunResult): ReadonlySet<string> {
+  const keep = new Set(result.documents.map((entry) => entry.name));
+  for (const file of result.host.emit.paths()) {
+    const artifact = file.startsWith('artifacts/') ? file.slice('artifacts/'.length) : undefined;
+    if (artifact !== undefined && !artifact.includes('/')) {
+      keep.add(baseNameOf(artifact));
+    }
+  }
+  return keep;
+}
+
+/** Removes the paths plugins tombstoned with `emit.delete`, relative to `runtimeDir`. */
+async function removeEmitted(config: ResolvedConfig, deleted: readonly string[]): Promise<void> {
+  for (const file of deleted) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a failure names its path
+      await rm(join(config.runtimeDir, file), { force: true });
+    } catch (error) {
+      throw new EmitError(`cannot delete ${file}: ${errorMessage(error)}`);
+    }
+  }
+}
+
+/**
+ * The artifacts this run has to serialize: the ones it rebuilt, under their
+ * post-transform names. `undefined` means "every artifact", which is what a
  * caller with no cache (the CLI, `flamme check`) gets.
  */
 function emitSet(result: RunResult): ReadonlySet<string> | undefined {
   if (result.extracted === undefined || result.compiled.length === result.documents.length) {
     return undefined;
   }
-  return new Set(result.compiled);
+  return result.compiledArtifacts;
 }
 
 /**
@@ -514,14 +580,17 @@ export async function generate(
   projectDirOrConfig: string | ResolvedConfig | FlammeConfig,
   options: GenerateOptions = {},
 ): Promise<CodegenResult> {
+  // A `config` hook failure is a diagnostic like any other, so the array exists before the config
+  // is loaded and the run fails through the ordinary error path rather than a thrown `ConfigError`.
+  const diagnostics: Diagnostic[] = [];
   const config =
     typeof projectDirOrConfig === 'string'
-      ? await loadConfig(projectDirOrConfig)
+      ? await loadConfig(projectDirOrConfig, { diagnostics })
       : isResolvedConfig(projectDirOrConfig)
         ? projectDirOrConfig
         : resolveConfig(projectDirOrConfig, projectDirOrConfig.projectDir ?? process.cwd());
 
-  const result = await run(config, options);
+  const result = await run(config, options, diagnostics);
   const check = options.check === true || options.update === false;
   if (hasErrors(result.diagnostics) || check) {
     // Check mode is read-only: `beforeEmit` still runs, because a plugin decides

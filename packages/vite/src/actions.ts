@@ -288,17 +288,35 @@ async function prepare(state: PluginState): Promise<void> {
   const run = await runCodegen({ config, cache: state.cache });
   reportWarnings(state, run.result.diagnostics);
   await writeRouteFiles(state, run, config);
-  reportRouteWarnings(state, run);
+  reportRouteWarnings(state, run, run.result.diagnostics);
   applyRun(state, run, config);
 }
 
-/** Prints the route generator's findings (`FLM3001`-`FLM3004`) through the plugin's logger. */
-function reportRouteWarnings(state: PluginState, run: { readonly routes: CodegenRun['routes'] }): void {
+/**
+ * Prints the route generator's findings (`FLM3001`-`FLM3008`) through the plugin's logger.
+ *
+ * A project that registers `flammeRoutesPlugin()` gets the same findings from the compiler pass as
+ * diagnostics (`diagnostics`), which the caller has already printed; the `${code}:${file}` pairs
+ * they cover are skipped here so one warning is not reported twice.
+ */
+function reportRouteWarnings(
+  state: PluginState,
+  run: { readonly routes: CodegenRun['routes'] },
+  diagnostics: readonly Diagnostic[] = [],
+): void {
   const warn = state.warn;
   if (warn === undefined) {
     return;
   }
+  const reported = new Set(
+    diagnostics
+      .filter((entry) => entry.code.startsWith('FLM3'))
+      .map((entry) => `${entry.code}:${entry.location.file}`),
+  );
   for (const warning of run.routes.warnings) {
+    if (reported.has(`${warning.code}:${warning.file}`)) {
+      continue;
+    }
     warn(`${warning.code} ${warning.file}: ${warning.message}`);
   }
 }
@@ -392,7 +410,7 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
   }
   reportWarnings(state, run.result.diagnostics);
   await writeRouteFiles(state, run, config);
-  reportRouteWarnings(state, run);
+  reportRouteWarnings(state, run, run.result.diagnostics);
   const changed: ChangedArtifact[] = [];
   for (const artifact of run.result.artifacts) {
     if (state.hashes.get(artifact.name) === artifact.hash) {

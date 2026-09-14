@@ -66,7 +66,11 @@ export { warnOnPluginOrder } from './options.js';
 /** The host seam: a plugin registered with `flamme()` may contribute a compiler plugin, a Vite plugin, or both. */
 export { compilerPluginsOf, vitePluginsOf, type FlammeVitePlugin } from './plugins.js';
 /** The CLI codegen path's route generation (`flamme.config.ts` -> `plugins: [flammeRoutesPlugin()]`). */
-export { flammeRoutesPlugin, type FlammeRoutesPluginOptions } from './plugin-config.js';
+export {
+  flammeRoutesPlugin,
+  type FlammeRoutesErrorMode,
+  type FlammeRoutesPluginOptions,
+} from './plugin-config.js';
 export {
   ROUTES_FILE,
   ROUTES_SHIM_FILE,

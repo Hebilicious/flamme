@@ -8,8 +8,8 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { CachePolicy } from './contract.js';
-import { ConfigError, errorMessage } from './diagnostics.js';
-import type { CompilerPlugin } from './plugins/host.js';
+import { ConfigError, errorMessage, formatDiagnostic, type Diagnostic } from './diagnostics.js';
+import { orderByEnforce, pluginFailureDiagnostic, type CompilerPlugin } from './plugins/host.js';
 import {
   DEFAULT_LAYOUT_DOCUMENT_FILE,
   DEFAULT_PAGE_DOCUMENT_FILE,
@@ -56,6 +56,8 @@ export interface TypeConfig {
  * `withRoutingDocuments`).
  * A project whose own `include` globs are narrow (for example only `.vue` files) therefore still
  * compiles the document that its page’s loader comes from, without listing it by hand.
+ * The retired named-document spelling is not among those surfaces; the route planner reports it as
+ * `FLM3007` from its own walk of the pages directory.
  */
 export interface RoutingConfig {
   /** Directory that holds the pages, relative to `projectDir`. Default `src/pages`. */
@@ -397,9 +399,11 @@ const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
  * A page's `+page.gql`/`+page.ts` and a layout's `+layout.gql`/`+layout.ts` are inputs because of
  * where they sit, not because a glob names them; a project that narrows `include` to `.vue` files
  * would otherwise get a page whose query silently never compiles (the generator would find no
- * artifact, and an import of the document would be `FLM1017`). A second document a page declares by
- * handle (`+page.<handle>.gql`) is the same kind of input, so each convention contributes a pattern
- * for it as well.
+ * artifact, and an import of the document would be `FLM1017`).
+ *
+ * The retired named-document spelling (`+page.<handle>.gql`) is deliberately **not** an input: this
+ * version no longer supports it. The route planner reads the pages directory itself and reports
+ * `FLM3007` for such a file, which does not need the compiler to have compiled it.
  *
  * A `pagesDir` that escapes the project, or a document name that is a path rather than a file name,
  * adds nothing: the convention only claims what it can name.
@@ -419,19 +423,10 @@ function withRoutingDocuments(
     PAGE_MODULE_FILE,
     LAYOUT_MODULE_FILE,
   ].filter((name): name is string => typeof name === 'string');
-  // The first two are document **files**, which a page may declare more than one of; the module
-  // surfaces (`+page.ts`, `+layout.ts`) have no named form.
-  const documentFiles = names.slice(0, 2).map(namedDocumentPattern);
-  const documents = [...names, ...documentFiles]
+  const documents = names
     .map((name) => fileName(name))
     .filter((name): name is string => name !== undefined);
   return [...new Set([...include, ...documents.map((name) => `${pagesDir}/**/${name}`)])];
-}
-
-/** `+page.gql` -> `+page.*.gql`; a name without an extension keeps the handle as a suffix. */
-function namedDocumentPattern(name: string): string {
-  const at = name.lastIndexOf('.');
-  return at <= 0 ? `${name}.*` : `${name.slice(0, at)}.*${name.slice(at)}`;
 }
 
 /** A project-relative directory glob prefix, or `undefined` for an empty or escaping path. */
@@ -495,6 +490,14 @@ export interface LoadConfigOptions {
    * plugin passes the compiler plugins its `plugins` option contributed.
    */
   readonly extraPlugins?: readonly CompilerPlugin[];
+  /**
+   * The array a `config` hook failure is reported into. With a sink, a throwing
+   * or rejecting hook becomes an `FLM2005` diagnostic there, the remaining hooks
+   * still run, and the caller fails the run the way it fails for any other error
+   * diagnostic. Without one the same failure is thrown as a `ConfigError` after
+   * every hook has had its turn.
+   */
+  readonly diagnostics?: Diagnostic[];
 }
 
 /**
@@ -541,11 +544,26 @@ export async function loadConfig(
   if (options.extraPlugins !== undefined && options.extraPlugins.length > 0) {
     config = { ...config, plugins: [...(config.plugins ?? []), ...options.extraPlugins] };
   }
-  for (const plugin of config.plugins ?? []) {
-    const next = plugin.config?.(config);
-    if (next !== undefined) {
-      config = next;
+  // The `config` hooks run through the same contract as every other plugin hook: awaited, ordered
+  // by `enforce`, and a throw (or a rejected promise) becomes one `FLM2005` diagnostic that names
+  // the plugin and the hook. A failed hook leaves the config as it found it and the rest still run.
+  const failures: Diagnostic[] = [];
+  for (const plugin of orderByEnforce(config.plugins ?? [])) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+      const next = await plugin.config?.(config);
+      if (next !== undefined) {
+        config = next;
+      }
+    } catch (error) {
+      failures.push(pluginFailureDiagnostic(plugin, 'config', error));
     }
+  }
+  if (failures.length > 0) {
+    if (options.diagnostics === undefined) {
+      throw new ConfigError('FLM2005', failures.map(formatDiagnostic).join('\n'));
+    }
+    options.diagnostics.push(...failures);
   }
   const directory = isAbsolute(projectDir) ? resolve(projectDir) : resolve(dirname(file ?? root));
   return resolveConfig(config, directory);

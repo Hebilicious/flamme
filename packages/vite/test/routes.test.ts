@@ -542,9 +542,6 @@ describe('the convention with a routing configuration of its own', () => {
       'app/routes/**/+shell.graphql',
       'app/routes/**/+page.ts',
       'app/routes/**/+layout.ts',
-      // the named-document globs, which let one page declare several queries
-      'app/routes/**/+query.*.graphql',
-      'app/routes/**/+shell.*.graphql',
     ]);
     const extraction = await extractProject(config, {});
     expect(extraction.documents.map((document) => document.name)).toContain('Home');

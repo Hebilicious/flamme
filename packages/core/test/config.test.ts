@@ -14,6 +14,7 @@ import {
   resolveConfig,
   runtimeDirRelative,
 } from '../src/config.js';
+import type { Diagnostic } from '../src/diagnostics.js';
 import { readFixtureSchema } from './fixtures.js';
 
 let root = '';
@@ -48,9 +49,6 @@ describe('config', () => {
       'src/pages/**/+layout.gql',
       'src/pages/**/+page.ts',
       'src/pages/**/+layout.ts',
-      // a page may declare more than one document; `+page.<handle>.gql` is the same kind of input
-      'src/pages/**/+page.*.gql',
-      'src/pages/**/+layout.*.gql',
     ]);
     expect(config.exclude).toEqual(
       DEFAULT_EXCLUDE.map((pattern) => pattern.replaceAll('<runtimeDir>', '.flamme')),
@@ -81,8 +79,6 @@ describe('config', () => {
       'src/pages/**/+layout.gql',
       'src/pages/**/+page.ts',
       'src/pages/**/+layout.ts',
-      'src/pages/**/+page.*.gql',
-      'src/pages/**/+layout.*.gql',
     ]);
     expect(config.runtimeDir).toBe(join(root, 'gen/out'));
     expect(runtimeDirRelative(config)).toBe('gen/out');
@@ -136,6 +132,60 @@ export default defineConfig({
     await expect(loadWith('export const notDefault = 1\n')).rejects.toThrow(ConfigError);
     await expect(loadWith('export default "not an object"\n')).rejects.toThrow(ConfigError);
     await expect(loadWith('export default { schemaPath: 1 }\n')).rejects.toThrow(ConfigError);
+  });
+
+  it('awaits an async config hook and orders the hooks by enforce', async () => {
+    const config = await loadWith(`import { defineConfig } from '@flamme/core'
+export default defineConfig({
+  schemaPath: './schema.graphql',
+  plugins: [
+    { name: 'post', enforce: 'post', config: (current) => ({ ...current, logLevel: 'error' }) },
+    {
+      name: 'pre',
+      enforce: 'pre',
+      async config(current) {
+        await Promise.resolve()
+        return { ...current, logLevel: 'debug', defaultPaginateMode: 'Infinite' }
+      },
+    },
+    { name: 'plain', config: (current) => ({ ...current, logLevel: 'warn' }) },
+  ],
+})
+`);
+    // pre ran first, then plain, then post: the last replacement wins, and the async
+    // hook's other option survives
+    expect(config.logLevel).toBe('error');
+    expect(config.defaultPaginateMode).toBe('Infinite');
+  });
+
+  it('reports a throwing config hook as FLM2005, and runs the rest', async () => {
+    const directory = await mkdtemp(join(root, 'plugins-'));
+    await writeFile(join(directory, 'schema.graphql'), 'type Query { a: Int! }', 'utf8');
+    await writeFile(
+      join(directory, 'flamme.config.ts'),
+      `export default {
+  schemaPath: './schema.graphql',
+  plugins: [
+    { name: 'broken', async config() { throw new Error('kaboom') } },
+    { name: 'later', config: (current) => { return { ...current, logLevel: 'warn' } } },
+  ],
+}
+`,
+      'utf8',
+    );
+    const diagnostics: Diagnostic[] = [];
+    const config = await loadConfig(directory, { diagnostics });
+    expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM2005']);
+    expect(diagnostics[0]?.severity).toBe('error');
+    expect(diagnostics[0]?.message).toContain('broken');
+    expect(diagnostics[0]?.message).toContain('config');
+    expect(diagnostics[0]?.message).toContain('kaboom');
+    // the later plugin still ran, on the config the failed hook left behind
+    expect(config.logLevel).toBe('warn');
+
+    // without a sink the same failure is thrown, as FLM2005 rather than a raw Error
+    await expect(loadConfig(directory)).rejects.toThrow(ConfigError);
+    await expect(loadConfig(directory)).rejects.toMatchObject({ code: 'FLM2005' });
   });
 
   it('finds config files by name and by explicit path', async () => {
