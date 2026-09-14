@@ -566,13 +566,24 @@ function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
 }
 
 /**
+ * The `docs/**` pages this app deliberately does not carry.
+ *
+ * `switch-demo` documents the retired site's own syntax switch: how a run of tagged fences becomes one
+ * control, the markup it emits and the storage key it writes. That is the site's machinery rather than
+ * Flamme's, so the page is dropped instead of migrated, nothing links to it, and the app serves no
+ * route for it. Every other `docs/**` page is read until its subject is authored under `content/`.
+ */
+export const DROPPED_SLUGS: ReadonlySet<string> = new Set(['switch-demo']);
+
+/**
  * Reads every source page: this app's own `content/**`, then `docs/**` from the site table.
  *
  * A page this app has authored **shadows** the migrated one: while both trees exist, the same slug
  * would otherwise produce two pages and a navigation entry for each. The app's page wins, the VitePress
  * copy is left in place (this module reads `docs/**` and never writes it), and the shadowed file is
- * reported so the cutover has a list of what is left to delete. After the cutover `docs/**` is gone and
- * the filter has nothing to do.
+ * reported so the cutover has a list of what is left to delete. A slug in {@link DROPPED_SLUGS} is
+ * skipped outright: it is neither read nor reported. After the cutover `docs/**` is gone and the filter
+ * has nothing to do.
  */
 async function readSourcePages(): Promise<{ pages: SourcePage[]; shadowed: string[] }> {
   const appFiles = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
@@ -599,6 +610,9 @@ async function readSourcePages(): Promise<{ pages: SourcePage[]; shadowed: strin
     await Promise.all(
       PAGES.map(async (entry) => {
         const slug = entry.file.replace(/\.md$/, '');
+        if (DROPPED_SLUGS.has(slug)) {
+          return null;
+        }
         if (owned.has(slug)) {
           shadowed.push(`docs/${entry.file}`);
           return null;
@@ -792,6 +806,11 @@ async function main(): Promise<void> {
   }
   if (shadowed.length > 0) {
     console.log(`content: ${shadowed.length} docs/ page(s) shadowed by apps/docs/content/`);
+  }
+  if (DROPPED_SLUGS.size > 0) {
+    console.log(
+      `content: ${DROPPED_SLUGS.size} docs/ page(s) dropped, not migrated: ${[...DROPPED_SLUGS].toSorted().join(', ')}`,
+    );
   }
 }
 

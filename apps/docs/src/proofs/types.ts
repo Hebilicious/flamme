@@ -10,6 +10,7 @@ import type { LocalAdapter, LocalFirst } from '@flamme/local';
 import type {
   Client,
   ClientPlugin,
+  PersistedQueryConfig,
   SerializedCache,
   SubscribeFn,
   TransportFn,
@@ -56,6 +57,11 @@ export interface ProofClientOptions {
   readonly hydrate?: SerializedCache;
   /** `false` builds a plain client with no durable store (the masked-read proof wants none). */
   readonly local?: boolean;
+  /**
+   * Persisted queries, applied through the client factory the way an app applies them. The
+   * persisted-query proof turns them on and supplies the server half with its own transport.
+   */
+  readonly persistedQueries?: PersistedQueryConfig;
 }
 
 /** Everything a check is allowed to touch. */

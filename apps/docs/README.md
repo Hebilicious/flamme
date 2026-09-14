@@ -15,7 +15,7 @@ The VitePress site still exists and still builds. This app owns its own pages in
 pnpm --filter @flamme/docs run dev          # vite dev (content regenerated on a markdown change)
 pnpm --filter @flamme/docs run build        # content + client + SSR + prerender + service worker
 pnpm --filter @flamme/docs run serve        # the built app on http://127.0.0.1:4179
-pnpm --filter @flamme/docs run test         # the whole check suite (57 tests)
+pnpm --filter @flamme/docs run test         # the whole check suite (85 tests)
 pnpm --filter @flamme/docs run checks       # the proofs alone (test/checks.test.ts)
 pnpm --filter @flamme/docs run typecheck    # vue-tsc
 pnpm --filter @flamme/docs run offline:check # the browser evidence (needs a build)
@@ -73,7 +73,8 @@ with a **Run check** button.
 
 `test/checks.test.ts` runs every proof the content declares against a CI host and fails when the claim
 does not hold, printing what the check observed. It also asserts that every proof names a registered
-check and that no registered check is unnamed, so neither side can drift.
+check and that no registered check is unnamed, so neither side can drift. 22 checks back 23 proof
+blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments.md`.
 
 | Proof | What it measures |
 | --- | --- |
@@ -87,9 +88,14 @@ check and that no registered check is unnamed, so neither side can drift.
 | `offline-write-replays-once` | Offline: the write is queued with its optimistic note and no request is sent. After a reload: 1 pending. On reconnect: exactly 1 server write. |
 | `optimistic-write-visible-first` | The optimistic note is readable from the cache while the transport is still holding the response, and the server's value replaces it. |
 | `subscription-receives-frame` | Two frames go through the client's own `subscribe` seam, the handle's data is the last one, and the record is in the cache. |
+| `subscription-runs-over-graphql-sse` | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache. |
+| `persisted-query-sends-id-first` | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document. |
+| `one-request-per-navigation` | A navigation to a page and its route group issues one request per document, and a return navigation issues none. |
 | `ssr-renders-a-route` | The render entry produces the route's markup, and a client hydrated from its payload reads the document with a transport that throws. |
+| `hydration-keeps-the-cache` | The payload the server serialized is the cache the second client starts from. |
 | `client-plugin-sees-request` | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit. |
 | `transport-failure-is-network-error` | A rejecting transport becomes a `NetworkError` with `FLM3001` and the original failure as its `cause`. |
+| `flamme-check-reports-error` | A broken document fails the check with its code, its file, its line and its column. |
 | `flamme-check-exit-code` | `flamme check` exits 1 on a project with a broken document and 0 on a clean one, run through the published binary. |
 | `flamme-check-json-diagnostic` | `flamme check --json` prints one record per diagnostic with a code, a severity, a file, a line and a column. |
 | `effect-program-runs-a-query` | A query as an Effect program answers with the data a direct read of the same document sees. |
@@ -135,11 +141,22 @@ PASS offline: the content is rendered after a reload: "yes"
 PASS offline: the sidebar is rendered: "yes"
 PASS offline: the proofs page renders its proof: "yes"
 PASS offline: a page that is not the entry gets its proof: "yes"
-PASS offline: the warm-cache proof passes in the browser: "yes"
-      observed: Passed cold read: 1 request(s), title "Proofs"; warm read from the serialized cache: 0 request(s), title "Proofs" 11 ms
+PASS offline: the warm-cache-paints proof is on the page: "yes"
+PASS offline: the warm-cache-paints proof passes in the browser: "yes"
+      observed: Passed cold read: 1 request(s), title "Proofs"; warm read from the serialized cache: 0 request(s), title "Proofs" 3 ms
+PASS offline: the persisted-query-sends-id-first proof is on the page: "yes"
+PASS offline: the persisted-query-sends-id-first proof passes in the browser: "yes"
+      observed: Passed 2 attempt(s); the first sent the id da3f11c811d073bc… alone (true); the retry sent the document (true); the id is the artifact's own hash and sha256(raw) is true; the read answered with title "Proofs" 36 ms
+PASS offline: the subscription-runs-over-graphql-sse proof is on the page: "yes"
+PASS offline: the subscription-runs-over-graphql-sse proof passes in the browser: "yes"
+      observed: Passed 1 request(s): POST accept="text/event-stream" carrying "ProofFrames"; the handle reported frame={"proofFrame":{"sequence":11,"title":"sse frame"}}; the cache holds {"sequence":11,"title":"sse frame"}; the transport is idle=true 3 ms
 PASS offline: another route is served from the precache: "yes"
 PASS offline: no console errors after hydration: "0"
 ```
+
+The three proof runs are the harness in a real browser, with the network off: the warm-cache check,
+the persisted-query check (WebCrypto on the page's own origin) and the graphql-sse check (a synthetic
+`text/event-stream` body read through the platform's `ReadableStream`).
 
 ## Search
 
@@ -147,7 +164,7 @@ The content pipeline writes `.content/search-index.json`: one entry per page wit
 its headings and its prose, and `scripts/prerender.ts` copies it into `dist/`. The header's search box
 fetches it on the first keystroke, so a reader who never searches never pays for it, and the service
 worker precaches it, so a reader who is offline can still search. Scoring is title over heading over
-body, and a whole word over a prefix. No service, no dependency: the index is 486 kB of JSON.
+body, and a whole word over a prefix. No service, no dependency: the index is 463 kB of JSON.
 
 ## The content pipeline
 
@@ -176,9 +193,11 @@ Six steps remain. None of them is blocked; each is a command.
 1. **Publish the build.** `pnpm --filter @flamme/docs run build`, then serve `apps/docs/dist` at the
    documentation URL. Every route the app has is a directory with an `index.html`, so any static host
    works, and the service worker needs the origin to be HTTPS (or `localhost`).
-2. **Check the old URLs need no redirect.** The retired site serves 22 routes and the app carries all
-   22 at the same paths, so a reader's bookmark already resolves. Compare the two lists before
-   publishing; a route that appears on one side only is the one to redirect:
+2. **Check the old URLs need no redirect.** The retired site serves 22 routes and the app carries 21 of
+   them at the same paths: the syntax-switch page is dropped rather than migrated, because it
+   documents the retired site's own control (`DROPPED_SLUGS` in `scripts/build-content.ts`), and the
+   app adds its own `/proofs` and `/offline`. A reader's bookmark therefore already resolves. Compare
+   the two lists before publishing; a route that appears on one side only is the one to redirect:
    `node -e "import('./docs/.vitepress/site.mjs').then((m) => console.log(m.PAGES.map((p) => p.file)))"`
    against `node --experimental-strip-types -e "import('./apps/docs/.content/content.ts').then((m) => console.log(m.pages.map((p) => p.slug)))"`.
 3. **Delete the retired site.** `rm -rf docs/.vitepress docs/site` and move the prose that is still

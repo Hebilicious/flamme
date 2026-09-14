@@ -15,7 +15,14 @@
  */
 
 import { browserAdapter, type LocalAdapter, type LocalFirst, type OnlineSource } from '@flamme/local';
-import type { ClientPlugin, SerializedCache, SubscribeFn, TransportFn } from '@flamme/runtime';
+import {
+  createClient,
+  type ClientPlugin,
+  type PersistedQueryConfig,
+  type SerializedCache,
+  type SubscribeFn,
+  type TransportFn,
+} from '@flamme/runtime';
 import { createFlamme, type FlammeApp } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
@@ -51,6 +58,11 @@ export interface DocsClientOptions {
   readonly online?: OnlineSource;
   /** `false` builds a plain client with no durable store (the SSR entry, and a stateless check). */
   readonly local?: boolean;
+  /**
+   * Persisted queries. `createFlamme` forwards a fixed set of client options and this is not one of
+   * them, so the option is applied through a `createClient` factory, which is the path an app takes.
+   */
+  readonly persistedQueries?: PersistedQueryConfig;
 }
 
 /** The app's container plus the store that makes it durable. */
@@ -62,6 +74,8 @@ export interface DocsClient extends FlammeApp {
 /** Builds the app's container. Await `flamme.ready` before the router and the first render. */
 export function createDocsClient(options: DocsClientOptions = {}): DocsClient {
   const useLocal = options.local ?? true;
+  // Held in a const so the factory below narrows it: a property read inside a closure would not.
+  const persistedQueries = options.persistedQueries;
   const flamme = createFlamme({
     fetch: options.transport ?? createLocalTransport(),
     keys: cacheKeys,
@@ -69,6 +83,12 @@ export function createDocsClient(options: DocsClientOptions = {}): DocsClient {
     ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
+    ...(persistedQueries === undefined
+      ? {}
+      : {
+          createClient: (config: Parameters<typeof createClient>[0]) =>
+            createClient({ ...config, persistedQueries }),
+        }),
     ...(useLocal
       ? {
           local: {

@@ -32,6 +32,9 @@ export function createProofHost(environment: 'browser' | 'ci'): ProofHost {
         ...(options.local === undefined ? {} : { local: options.local }),
         ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
         ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
+        ...(options.persistedQueries === undefined
+          ? {}
+          : { persistedQueries: options.persistedQueries }),
       });
       await flamme.ready;
       const logs = transportLogs(transport);

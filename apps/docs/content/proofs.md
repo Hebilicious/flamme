@@ -56,9 +56,14 @@ Three rules keep this honest:
 | `offline-write-replays-once` | A queued write survives a reload with its optimistic note, and the server records exactly one write when the queue drains. |
 | `optimistic-write-visible-first` | The optimistic note is readable while the response is still on the wire, and the server's value replaces it. |
 | `subscription-receives-frame` | Two frames are delivered through the client's own `subscribe` seam, the last one is the handle's data, and the record is in the cache. |
+| `subscription-runs-over-graphql-sse` | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache. |
+| `persisted-query-sends-id-first` | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document. |
+| `one-request-per-navigation` | A navigation to a page and its route group issues one request per document, and a return navigation issues none. |
 | `ssr-renders-a-route` | The built render entry produces the page's markup, and a client hydrated from its payload reads the document with no request. |
+| `hydration-keeps-the-cache` | The payload the server serializes is the cache the client starts from. |
 | `client-plugin-sees-request` | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit. |
 | `transport-failure-is-network-error` | A rejecting transport becomes a `NetworkError` with `FLM3001` and its cause kept. |
+| `flamme-check-reports-error` | A broken document fails the check with its code, its file, its line and its column. |
 | `flamme-check-exit-code` | `flamme check` exits 1 on a broken document and 0 on a clean one. |
 | `flamme-check-json-diagnostic` | `flamme check --json` prints records with a code, a severity, a file, a line and a column. |
 | `effect-program-runs-a-query` | A query as an Effect program answers with the data a direct read of the same document sees. |
@@ -66,9 +71,12 @@ Three rules keep this honest:
 
 ## A subscription's frames
 
-One check needs a transport the docs app does not ship, and the proof says so where it sits. The app has
-no subscription server, so the frame path is exercised with a `subscribe` function the check supplies;
-the client, the cache, the cache keys, the compiled document and `useSubscription` are the app's own.
+Two checks need a transport the docs app does not ship, and each proof says so where it sits. The app
+has no subscription server, so the frame path is exercised with a `subscribe` function one check
+supplies, and with `createSseTransport` over a fake `fetch` in the other. The client, the cache, the
+cache keys, the compiled document and `useSubscription` are the app's own in both. The first card is
+below; the second, `subscription-runs-over-graphql-sse`, sits next to the subscription row on
+[the comparison page](/parity#proof-subscription-runs-over-graphql-sse).
 
 ```proof
 id: subscription-receives-frame
