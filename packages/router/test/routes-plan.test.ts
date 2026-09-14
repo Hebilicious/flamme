@@ -112,18 +112,22 @@ const DOCUMENTS: readonly RawDocument[] = [
     'mutation',
   ),
   // nor may a fragment colocated in a layout
-  document(
-    'src/pages/+layout.vue',
-    'Bar',
-    'fragment Bar on Species { id }',
-    'script',
-    'fragment',
-  ),
+  document('src/pages/+layout.vue', 'Bar', 'fragment Bar on Species { id }', 'script', 'fragment'),
   // a component outside the pages tree contributes no route
   document('src/components/Card.vue', 'Card', 'query Card { species(id: 1) { id } }', 'tag'),
 ];
 
-const ARTIFACTS = ['Home', 'Favorites', 'Species', 'Optional', 'Team', 'Member', 'Rename', 'Bar', 'Card'];
+const ARTIFACTS = [
+  'Home',
+  'Favorites',
+  'Species',
+  'Optional',
+  'Team',
+  'Member',
+  'Rename',
+  'Bar',
+  'Card',
+];
 
 /** The fixture input every test plans from. */
 const INPUT: PlanRoutesInput = {
@@ -193,13 +197,14 @@ describe('the planned route table', () => {
       'index',
       'not-found',
       'plain',
+      'teams',
       'teams.+layout',
     ]);
 
     const teams = record(planned, 'teams.+layout');
     expect(teams.kind).toBe('layout');
     expect(teams.parent).toBe('+layout');
-    expect(teams.children).toEqual(['teams', 'teams.[teamId]']);
+    expect(teams.children).toEqual(['teams', 'teams.[teamId]', 'teams.members.[memberId]']);
     expect(record(planned, 'teams.members.[memberId]').parent).toBe('teams.+layout');
   });
 
@@ -225,7 +230,12 @@ describe('the planned route table', () => {
         '/app/src/pages/[id].vue': '<t/>',
       },
       documents: [
-        document('src/pages/[id].vue', 'Species', 'query Species($id: Int! = 1) { species(id: $id) { id } }', 'tag'),
+        document(
+          'src/pages/[id].vue',
+          'Species',
+          'query Species($id: Int! = 1) { species(id: $id) { id } }',
+          'tag',
+        ),
       ],
     });
 
@@ -311,7 +321,9 @@ describe('the planned route table', () => {
     const planned = plan();
 
     expect(record(planned, '[id]').loaders).toHaveLength(1);
-    expect(record(planned, '+layout').loaders.map((loader) => loader.document)).not.toContain('Bar');
+    expect(record(planned, '+layout').loaders.map((loader) => loader.document)).not.toContain(
+      'Bar',
+    );
   });
 
   it('carries the coerced param mapping, in variable order', () => {
@@ -386,37 +398,59 @@ describe('the planned route table', () => {
 });
 
 describe('a tree with no layout at all', () => {
-  it('plans every page as a top-level record with an absolute path', () => {
+  it('leaves every page a record of its own, with the absolute path as its segment', () => {
     const files = Object.fromEntries(
       Object.entries(FILES).filter(([path]) => !path.includes('+layout')),
     );
     const planned = plan({ files });
 
-    expect(planned.routes.every((route) => route.parent === undefined)).toBe(true);
+    // a page with no layout has no parent record: only the 404 nests, and only where an index page
+    // or a page owns the directory it catches
+    expect(record(planned, 'teams.[teamId]').parent).toBeUndefined();
     expect(record(planned, 'teams.[teamId]').segment).toBe('/teams/:teamId');
     expect(record(planned, 'teams.[teamId]').path).toBe('/teams/:teamId');
+    // the root catch-all nests under the root `index.vue`, which is the record that renders `/`
+    expect(record(planned, 'not-found').parent).toBe('index');
+    expect(record(planned, 'not-found').path).toBe('/');
   });
 });
 
 describe('the 404 file', () => {
-  it('is a top-level catch-all, because a nested catch-all never matches', () => {
+  it('is a child of the record that owns the path it catches', () => {
     const planned = plan();
     const notFound = record(planned, 'not-found');
 
+    // the root layout renders `/`, so the app-wide catch-all is its child, one URL below it
     expect(notFound.path).toBe('/');
-    expect(notFound.parent).toBeUndefined();
-    expect(notFound.segment).toBe('/');
+    expect(notFound.parent).toBe('+layout');
+    expect(notFound.segment).toBe(':pathMatch(.*)*');
     expect(notFound.params).toEqual([{ name: 'pathMatch', optional: false, catchAll: true }]);
   });
 
-  it('names a nested catch-all after its directory', () => {
+  it('names a nested catch-all after its directory and nests it there', () => {
     const planned = plan({
       files: { ...FILES, '/app/src/pages/shop/404.vue': '<template><p /></template>' },
+    });
+
+    // no record covers `/shop`, so the catch-all is reported instead of flattened to a top-level
+    // record that would match the whole app
+    expect(planned.warnings.map((warning) => warning.code)).toContain('FLM3010');
+    expect(planned.routes.some((route) => route.name === 'shop.not-found')).toBe(false);
+  });
+
+  it('nests a nested catch-all under the index page that owns its directory', () => {
+    const planned = plan({
+      files: {
+        ...FILES,
+        '/app/src/pages/shop/index.vue': '<template><p /></template>',
+        '/app/src/pages/shop/404.vue': '<template><p /></template>',
+      },
     });
     const nested = record(planned, 'shop.not-found');
 
     expect(nested.path).toBe('/shop');
-    expect(nested.parent).toBeUndefined();
+    expect(nested.parent).toBe('shop');
+    expect(nested.segment).toBe(':pathMatch(.*)*');
   });
 });
 
@@ -449,7 +483,12 @@ describe('the warnings the generator reports', () => {
     const planned = plan({
       documents: [
         document('src/pages/plain.vue', 'First', 'query First { species(id: 1) { id } }', 'script'),
-        document('src/pages/plain.vue', 'Second', 'query Second { species(id: 2) { id } }', 'script'),
+        document(
+          'src/pages/plain.vue',
+          'Second',
+          'query Second { species(id: 2) { id } }',
+          'script',
+        ),
       ],
     });
 

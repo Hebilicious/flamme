@@ -49,6 +49,18 @@ export interface FlammeRoute {
   /** Absolute path (`/:id`, `/teams/:teamId`), or `''` for a pathless child (a route group). */
   readonly path: string;
   /**
+   * The path **relative to `parent`**, for a nested record: `''` when the record renders the
+   * parent's own URL (a page on its layout's path, a route group, a catch-all that owns its
+   * directory's URL), and the tail otherwise (`settings`, `:pathMatch(.*)*`,
+   * `admin/:pathMatch(.*)*` for a catch-all whose directory has no record).
+   *
+   * vue-router always reads a child's `path` against its parent's, so this is the field
+   * {@link defineFlammeRoutes} nests by; {@link path} stays the absolute URL for every consumer
+   * that only wants to know where a record lives. Hand-written records may leave it out and declare
+   * the child spelling in `path` itself, as they always have.
+   */
+  readonly segment?: string | undefined;
+  /**
    * The component to render.
    *
    * A generated record always carries one. A hand-written **redirect** record carries none, because
@@ -314,7 +326,16 @@ function routeRecord(
   meta: NonNullable<RouteRecordRaw['meta']>,
   children: readonly RouteRecordRaw[],
 ): RouteRecordRaw {
-  const base = { name: route.name, path: route.path, meta };
+  // vue-router reads a child's `path` against its parent's, so a generated record nests by its
+  // `segment` (the path its planner computed relative to its parent); `path` stays the absolute URL.
+  // A hand-written record that declares no `segment` keeps its `path` as the child spelling. The
+  // test is `undefined` and not falsiness: `''` is the pathless child, and falling back to the
+  // absolute `path` there would install a second record on the parent's own URL.
+  const base = {
+    name: route.name,
+    path: route.segment === undefined ? route.path : route.segment,
+    meta,
+  };
   const nested = children.length === 0 ? {} : { children: [...children] };
   if (component === undefined) {
     return route.redirect === undefined

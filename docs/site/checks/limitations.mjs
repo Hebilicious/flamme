@@ -67,7 +67,11 @@ export function run({ decoded, tagFreeText, rowsOf, has, ok, section }) {
     'the Artifact.optimisticKeys row is still there',
   );
   has('the ListSpec.includeListID row is what remains', declarations, 'ListSpec.includeListID');
-  has('catch-all limitation added', declarations, 'Catch-alls are top-level');
+  ok(
+    'the catch-all-are-top-level limitation is gone',
+    !declarations.includes('Catch-alls are top-level'),
+    'the limitation page still claims a nested catch-all never matches',
+  );
   has('unmarked-value limitation added', declarations, 'No validator for an unmarked value');
   has('filesystem routing recorded as landed', declarations, 'Filesystem routing');
   has('runtime prop descriptors recorded as landed', declarations, 'Runtime prop descriptors');
