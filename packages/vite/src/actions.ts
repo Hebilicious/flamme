@@ -293,7 +293,7 @@ async function prepare(state: PluginState): Promise<void> {
 }
 
 /**
- * Prints the route generator's findings (`FLM3001`-`FLM3008`) through the plugin's logger.
+ * Prints the route generator's findings (`FLM3001`-`FLM3009`) through the plugin's logger.
  *
  * A project that registers `flammeRoutesPlugin()` gets the same findings from the compiler pass as
  * diagnostics (`diagnostics`), which the caller has already printed; the `${code}:${file}` pairs
