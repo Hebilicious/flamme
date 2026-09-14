@@ -408,6 +408,18 @@ export async function loadSchema(
   return buildSchemaIndex(sdl, options, file);
 }
 
+/**
+ * The schema source the native compiler receives: the SDL text and the file it came
+ * from. The reading, the introspection request and the graphql-js `printSchema` for
+ * an introspection payload stay here (`packages/core/src/rust-backend.ts` is the
+ * caller); the native side builds the index from the SDL.
+ */
+export async function readSchemaSourceForCompiler(
+  source: SchemaSource,
+): Promise<{ readonly sdl: string; readonly file: string }> {
+  return readSchemaSource(source);
+}
+
 async function readSchemaSource(
   source: SchemaSource,
 ): Promise<{ readonly sdl: string; readonly file: string }> {

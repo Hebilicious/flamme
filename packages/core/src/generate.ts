@@ -15,6 +15,13 @@ import { dirname, join, relative } from 'node:path';
 import { Kind } from 'graphql';
 
 import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from './config.js';
+import { effectiveBackend, reportFallback } from './native.js';
+import {
+  needsTypeScriptPipeline,
+  prepareNativeTree,
+  runNative,
+  type NativeArtifact,
+} from './rust-backend.js';
 import {
   CompileError,
   EmitError,
@@ -54,6 +61,8 @@ export interface CompiledArtifact {
 
 /** What `compileProject` and `generate` return. */
 export interface CodegenResult {
+  /** Which backend compiled this run; `rust` unless the native module is missing. */
+  readonly backend: 'rust' | 'ts';
   readonly artifacts: readonly CompiledArtifact[];
   readonly diagnostics: readonly Diagnostic[];
   /** Files written by this run, relative to `runtimeDir`; empty in check mode. */
@@ -435,16 +444,172 @@ export async function compileProject(
   config: ResolvedConfig,
   options: GenerateOptions = {},
 ): Promise<CodegenResult> {
+  if (useRustBackend(config)) {
+    return compileProjectWithRust(config, options);
+  }
   const result = await run(config, options);
   if (hasErrors(result.diagnostics)) {
     throw new CompileError(result.diagnostics);
   }
   return {
+    backend: 'ts',
     artifacts: result.documents.map(toArtifact),
     diagnostics: result.diagnostics,
     written: [],
     compiled: result.compiled,
     extraction: result.extracted,
+  };
+}
+
+/**
+ * True when this run goes to the native compiler: the config asked for it, the
+ * native module is built, and no plugin needs the TypeScript pipeline's IR hooks.
+ * A project that asked for `rust` but cannot have it prints the reason once and
+ * runs the TypeScript compiler, which is the parity oracle and always available.
+ */
+function useRustBackend(config: ResolvedConfig): boolean {
+  if (config.compiler !== 'rust') {
+    return false;
+  }
+  const unsupported = needsTypeScriptPipeline(config.plugins);
+  if (unsupported !== undefined) {
+    reportOnce(
+      `flamme: the Rust compiler cannot run ${unsupported} yet; using the TypeScript compiler for this project.`,
+    );
+    return false;
+  }
+  if (effectiveBackend('rust') !== 'rust') {
+    reportFallback('rust');
+    return false;
+  }
+  return true;
+}
+
+const reported = new Set<string>();
+
+/** Reports a fallback reason once per process, so a watch loop is not noisy. */
+function reportOnce(message: string): void {
+  if (reported.has(message)) {
+    return;
+  }
+  reported.add(message);
+  console.warn(message);
+}
+
+/** The native compile without a write, for `compileProject`. */
+async function compileProjectWithRust(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+): Promise<CodegenResult> {
+  const diagnostics: Diagnostic[] = [];
+  const nativeRun = await runNative(config, options, diagnostics, config.plugins);
+  const { host } = await prepareNativeTree(nativeRun, config.plugins);
+  await host.beforeEmit();
+  if (hasErrors(diagnostics)) {
+    throw new CompileError(diagnostics);
+  }
+  return {
+    backend: 'rust',
+    artifacts: nativeRun.response.artifacts.map(toCompiledArtifact),
+    diagnostics,
+    written: [],
+    compiled: nativeRun.response.artifacts.map((artifact) => artifact.name),
+    extraction: nativeRun.extraction,
+  };
+}
+
+/** One native artifact, as `CodegenResult.artifacts` reports it. */
+function toCompiledArtifact(artifact: NativeArtifact): CompiledArtifact {
+  return {
+    name: artifact.name,
+    kind: artifact.kind,
+    hash: artifact.hash,
+    raw: artifact.raw,
+    file: artifact.file,
+    source: artifact.source,
+    artifactFile: artifact.artifactFile,
+    paginated: artifact.paginated,
+    lists: artifact.lists,
+  };
+}
+
+/**
+ * The native generate: one compile, the plugin host over the tree it returned, and
+ * the ordinary atomic write. Check mode and a failed compile write nothing, exactly
+ * like the TypeScript path.
+ */
+async function generateWithRust(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+  diagnostics: Diagnostic[],
+): Promise<CodegenResult> {
+  const nativeRun = await runNative(config, options, diagnostics, config.plugins);
+  const { host, documentNames } = await prepareNativeTree(nativeRun, config.plugins);
+  const artifacts = nativeRun.response.artifacts.map(toCompiledArtifact);
+  const compiled = nativeRun.response.artifacts.map((artifact) => artifact.name);
+  const check = options.check === true || options.update === false;
+  if (hasErrors(diagnostics) || check) {
+    // Check mode is read-only: `beforeEmit` still runs, because a plugin decides
+    // what check mode reports, and the bag it fills is discarded.
+    await host.beforeEmit();
+    return {
+      backend: 'rust',
+      artifacts,
+      diagnostics,
+      written: [],
+      compiled,
+      extraction: nativeRun.extraction,
+    };
+  }
+  // The bag already holds the native tree; `beforeEmit` is what lets a user plugin
+  // add, replace or tombstone a file before anything is written.
+  await host.beforeEmit();
+  if (hasErrors(diagnostics)) {
+    // A plugin reported an error while it built the tree: leave the previous
+    // generation alone rather than write a half-described one.
+    return {
+      backend: 'rust',
+      artifacts,
+      diagnostics,
+      written: [],
+      compiled,
+      extraction: nativeRun.extraction,
+    };
+  }
+  let written: readonly string[];
+  try {
+    written = await landTree({
+      config,
+      host,
+      documentNames,
+      ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
+    });
+  } catch (error) {
+    const code = error instanceof EmitError ? error.code : 'FLM2003';
+    return {
+      backend: 'rust',
+      artifacts,
+      diagnostics: [
+        ...diagnostics,
+        createDiagnostic({
+          code,
+          severity: 'error',
+          message: errorMessage(error),
+          location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+        }),
+      ],
+      written: [],
+      compiled,
+      extraction: nativeRun.extraction,
+    };
+  }
+  return {
+    backend: 'rust',
+    artifacts,
+    diagnostics,
+    written,
+    compiled,
+    extraction: nativeRun.extraction,
   };
 }
 
@@ -484,6 +649,36 @@ export async function emitProject(
     // generation alone rather than write a half-described one.
     return [];
   }
+  const written = await landTree({
+    config: result.config,
+    host,
+    documentNames: result.documents.map((document) => document.name),
+    ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
+  });
+  // The tree is on disk, so the state that describes it may be handed to the next run.
+  // Every path above that returns before the write leaves the cache alone, and so does
+  // a thrown write failure: the next run rebuilds what this one did not land.
+  commitCache(options.cache, result.cacheState);
+  return written;
+}
+
+/** What {@link landTree} writes and sweeps. */
+export interface LandTreeInput {
+  readonly config: ResolvedConfig;
+  readonly host: CompilerHost;
+  /** Every artifact name the stale sweep must keep. */
+  readonly documentNames: readonly string[];
+  readonly onPhase?: PhaseObserver;
+}
+
+/**
+ * Writes the host's emit bag atomically, removes tombstoned files and stale
+ * artifacts and runs `afterEmit`. Shared by the TypeScript pipeline and the native
+ * one, so the writer, the rollback and the tombstone semantics are the same code.
+ */
+export async function landTree(input: LandTreeInput): Promise<readonly string[]> {
+  const { config, host, documentNames } = input;
+  const options = input.onPhase === undefined ? {} : { onPhase: input.onPhase };
   const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
   // Every file that actually landed, in completion order: what a partial batch rolls back.
@@ -495,7 +690,7 @@ export async function emitProject(
       // or a write still in flight lands after the files it is racing were removed.
       const outcomes = await Promise.allSettled(
         entries.map(async ([file, content]): Promise<string | undefined> => {
-          const absolute = join(result.config.runtimeDir, file);
+          const absolute = join(config.runtimeDir, file);
           await mkdir(dirname(absolute), { recursive: true });
           const existing = await readFile(absolute, 'utf8').catch(() => undefined);
           if (existing === content) {
@@ -534,20 +729,14 @@ export async function emitProject(
     // No partial tree: a failure removes every file this run already wrote, so the batch either
     // lands whole or not at all. A file this run had already replaced is removed, not restored to
     // its previous bytes, so the next successful run is what repairs the tree (A23).
-    await Promise.all(
-      landed.map((file) => rm(join(result.config.runtimeDir, file), { force: true })),
-    );
+    await Promise.all(landed.map((file) => rm(join(config.runtimeDir, file), { force: true })));
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
   // A `delete` is a tombstone, not a no-op: the file an earlier run wrote is removed
   // once this run's tree is on disk.
-  await removeEmitted(result.config, host.emit.deleted());
-  await removeStaleArtifacts(result.config, staleKeepSet(result));
+  await removeEmitted(config, host.emit.deleted());
+  await removeStaleArtifacts(config, staleKeepSet(documentNames, host));
   await host.afterEmit(written);
-  // The tree is on disk, so the state that describes it may be handed to the next run.
-  // Every path above that returns before the write leaves the cache alone, and so does
-  // a thrown write failure: the next run rebuilds what this one did not land.
-  commitCache(options.cache, result.cacheState);
   return written;
 }
 
@@ -555,9 +744,12 @@ export async function emitProject(
  * The `artifacts/` names the stale sweep must keep: every document, plus every path
  * the bag itself carries, so a plugin's own module under `artifacts/` survives.
  */
-function staleKeepSet(result: RunResult): ReadonlySet<string> {
-  const keep = new Set(result.documents.map((entry) => entry.name));
-  for (const file of result.host.emit.paths()) {
+function staleKeepSet(
+  documentNames: readonly string[],
+  host: CompilerHost,
+): ReadonlySet<string> {
+  const keep = new Set(documentNames);
+  for (const file of host.emit.paths()) {
     const artifact = file.startsWith('artifacts/') ? file.slice('artifacts/'.length) : undefined;
     if (artifact !== undefined && !artifact.includes('/')) {
       keep.add(baseNameOf(artifact));
@@ -675,6 +867,9 @@ export async function generate(
         ? projectDirOrConfig
         : resolveConfig(projectDirOrConfig, projectDirOrConfig.projectDir ?? process.cwd());
 
+  if (useRustBackend(config)) {
+    return generateWithRust(config, options, diagnostics);
+  }
   const result = await run(config, options, diagnostics);
   const check = options.check === true || options.update === false;
   if (hasErrors(result.diagnostics) || check) {
@@ -686,6 +881,7 @@ export async function generate(
     // is left alone either way.
     await result.host.beforeEmit();
     return {
+      backend: 'ts',
       artifacts: result.documents.map(toArtifact),
       diagnostics: result.diagnostics,
       written: [],
@@ -705,6 +901,7 @@ export async function generate(
     // documents this one did not.
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
+      backend: 'ts',
       artifacts: result.documents.map(toArtifact),
       diagnostics: [
         ...result.diagnostics,
@@ -723,6 +920,7 @@ export async function generate(
   // The tree is on disk (an `afterEmit` failure reports after the write and does
   // not undo it), so `emitProject` has already handed the new state to the cache.
   return {
+    backend: 'ts',
     artifacts: result.documents.map(toArtifact),
     diagnostics: result.diagnostics,
     written,

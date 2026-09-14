@@ -1,0 +1,12 @@
+query PaginateTwoFields($first: String) {
+  speciesList(first: 1) @paginate {
+    edges {
+      node {
+        id
+      }
+    }
+  }
+  searched(term: "a") @paginate {
+    id
+  }
+}

@@ -227,3 +227,13 @@ export type {
   SubscriptionSelection,
 } from './contract.js';
 export { COMPILER_VERSION as version } from './emit.js';
+export {
+  COMPILER_ENV,
+  effectiveBackend,
+  loadNativeModule,
+  nativeLoadFailure,
+  nativeModuleBuilt,
+  nativeModulePath,
+  type CompilerBackend,
+  type NativeModule,
+} from './native.js';

@@ -37,6 +37,14 @@ tasks:
       - '/tsconfig.base.json'
   test:
     command: 'vitest'
+    # The existing suites are the TypeScript compiler's own tests, and the
+    # TypeScript compiler is the parity oracle: they must not depend on whether
+    # the native module happens to be built. `FLAMME_COMPILER=ts` pins them to the
+    # oracle for every project, while the product default stays `rust`
+    # (`packages/core/src/config.ts`) and the Rust backend is covered by
+    # `packages/core/test/native-parity.test.ts` and `cargo test`.
+    env:
+      FLAMME_COMPILER: 'ts'
     # The coverage gate (90 lines / 90 functions / 85 branches / 90 statements)
     # is repeated here as CLI arguments on purpose. `coverage` is a root-only
     # option in vitest, so a project that supplies its own config file replaces

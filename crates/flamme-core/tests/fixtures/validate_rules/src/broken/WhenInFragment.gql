@@ -1,0 +1,3 @@
+fragment WhenInFragment on User {
+  ...UserName @when(argument: "flag")
+}

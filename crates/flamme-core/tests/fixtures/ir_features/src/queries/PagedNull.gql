@@ -1,0 +1,9 @@
+query PagedNull {
+	fwd(first: 1, after: null) @paginate(mode: SinglePage) {
+		edges {
+			node {
+				id
+			}
+		}
+	}
+}

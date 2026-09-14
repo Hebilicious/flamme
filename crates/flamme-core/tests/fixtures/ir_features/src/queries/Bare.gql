@@ -1,0 +1,9 @@
+query Bare {
+	bare @paginate(mode: Infinite) {
+		edges {
+			node {
+				id
+			}
+		}
+	}
+}
