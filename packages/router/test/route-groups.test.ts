@@ -77,7 +77,7 @@ function flatOf(planned: RoutePlan): FlammeRoute[] {
   return planned.routes.map((route) => ({
     name: route.name,
     path: route.path,
-    ...(route.parent === undefined ? {} : { parent: route.parent }),
+    ...(route.parent === undefined ? {} : { parent: route.parent, segment: route.segment }),
     component: { render: () => null },
     meta: { flamme: route.kind },
     params: route.params.map((param) => param.name),

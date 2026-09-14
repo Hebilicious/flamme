@@ -16,7 +16,25 @@ export function run({ decoded, count, has, section }) {
   has('the page leads with the convention', routing, 'is the route table');
   has('conventions table: index.vue', routing, '<code>index.vue</code>');
   has('conventions table: [[id]].vue', routing, '<code>[[id]].vue</code>');
-  has('conventions table: catch-all is top level', routing, '<code>[...rest].vue</code>');
+  has('conventions table: catch-all is a child of its directory record', routing, '<code>[...rest].vue</code>');
+  has(
+    'conventions table: the catch-all nests under its directory record',
+    routing,
+    'a child of the record that owns its directory',
+  );
+  has('catch-all section: the host rule', routing, 'the deepest record whose URL is a prefix');
+  has(
+    'catch-all section: the conventions-table pointer resolves',
+    routing,
+    'href="#_404-vue-and-notfound-vue"',
+  );
+  has('catch-all section: precedence is NOT_FOUND_FILES', routing, '<code>404.vue</code> wins');
+  has('catch-all section: FLM3010 documented', routing, 'FLM3010');
+  has(
+    'catch-all section: the vue-router claim is corrected',
+    routing,
+    'vue-router matches a nested <code>:pathMatch(.*)*</code> child fine',
+  );
   has('conventions table: +layout.vue', routing, '<code>+layout.vue</code>');
   has('conventions table: +page.gql', routing, '<code>+page.gql</code>');
   has('conventions table: 404.vue', routing, '<code>404.vue</code>');

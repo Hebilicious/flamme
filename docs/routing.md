@@ -54,7 +54,7 @@ steps per page, all of them naming things the compiler already knows.
 | `index.vue` | `/` | from its own query document |
 | `[[id]].vue` | `/:id?` | `$id` from `params.id`, coerced by the variable's type |
 | `[id].vue` | `/:id` | `$id` from `params.id` |
-| `[...rest].vue` | `/:rest(.*)*` (top level) | `$rest` from `params.rest` |
+| `[...rest].vue` | `/:rest(.*)*`, a child of the record that owns its directory | `$rest` from `params.rest` |
 | `about.vue` | `/about` | – |
 | `teams/index.vue` | `/teams` | – |
 | `teams/[teamId].vue` | `/teams/:teamId` | `$teamId` from `params.teamId` |
@@ -65,11 +65,12 @@ steps per page, all of them naming things the compiler already knows.
 | `(name)/+page.vue` | a **route group**: no URL segment of its own, a nested record rendered where the parent puts `<RouterView />` | from its own `(name)/+page.gql` |
 | `(name)/+page.gql` / `(name)/+page.ts` | the group's own document, compiled like any page document | it is the group's loader |
 | `(name)/+layout.vue` | composed around the group's page component | – |
-| `404.vue` | `/:pathMatch(.*)*` (top level) | – |
+| `404.vue` | `/:pathMatch(.*)*`, a child of the record that owns its directory | – |
 
 `[param]` is the canonical spelling and `:param` is an accepted alias. A directory whose name is
-dynamic nests like any other, so `[region]/[id].vue` is `/:region/:id`. The catch-all is always a
-top-level record, because vue-router only matches a `*` parameter at the end of a path.
+dynamic nests like any other, so `[region]/[id].vue` is `/:region/:id`. The catch-all is a child of
+the record that owns its directory, never a top-level record:
+[the catch-all section](#_404-vue-and-notfound-vue) has the placement rules.
 
 **What the compiler knows, so you do not write it.** `src/pages/**` is the route table; a page's
 query is the `+page.gql` or `+page.ts` its directory declares; a second query is a `(name)`
@@ -275,6 +276,7 @@ A group is a diagnostic, not a silent partial route, when a file is missing:
 | a file in `(name)/` that the convention does not use (`helper.vue`, a second document, a layout document) | `FLM3008`, naming the file: a group declares only `+page.vue`, its document and an optional `+layout.vue` |
 | `+page.<handle>.gql` / `+layout.<handle>.gql` | `FLM3007`, naming the group the document belongs in; it never becomes a loader. A retired **layout** document gets its own message: a layout declares one document, and a group declares a page document, not a second layout one |
 | a group whose enclosing directory has no record (a top-level group with no root `index.vue`, or a group in a directory no page, index page or layout declares) | `FLM3009`, naming the directory and the file to add; the group plans no record, so it is never re-parented to the URL root |
+| a catch-all in a directory no record covers (`vault/key/404.vue` with no page, index page or layout for `vault/key`) | `FLM3010`, naming the `index.vue` or `+layout.vue` to add; the catch-all plans no record, so no flat record matches the whole app |
 | the group's document uses a variable no enclosing route param provides | `FLM3003`, against the enclosing route's path |
 
 The type argument on a group's read is optional and only there to name the data when the app has
@@ -282,6 +284,49 @@ more than one record: `usePageQuery<SpeciesTypes$result>()`. It is constrained t
 registry's union, so it names one of the app's own records and an invented type is a compile error.
 The generated registry (`FlammeGeneratedRoutes`) holds every record's data, so its default is the
 union of all of them; the runtime always picks the caller's own loader.
+
+### `404.vue` and `[...notFound].vue`
+
+A catch-all file is the not-found page of its **directory**, and it plans a child record of the record
+that already renders that directory's URL. `src/pages/admin/404.vue` matches `/admin/**` and renders
+inside `admin/+layout.vue`; the root `src/pages/404.vue` stays the app-wide catch-all.
+
+| File under `src/pages/` | Record | Catches |
+| --- | --- | --- |
+| `404.vue` | `not-found`, a child of the root record | every path no other record matches |
+| `admin/404.vue` beside `admin/+layout.vue` | `admin.not-found`, a child of `admin.+layout` | `/admin/**` |
+| `admin/404.vue` beside `admin/index.vue` (no layout) | `admin.not-found`, a child of the index page | `/admin/**` |
+| `admin/nested/404.vue` with no record for `admin/nested` | `admin.nested.not-found`, a child of the record above with the directory spelled out | `/admin/nested/**` |
+| `[id]/404.vue` beside `[id].vue` | `[id].not-found`, a child of `[id]` | `/:id/**` |
+| `vault/key/404.vue` with no page, index page or layout for `vault/key` | none | `FLM3010` |
+
+Three rules decide where it goes:
+
+- **The host is the deepest record whose URL is a prefix of the directory's.** `admin/+layout.vue`
+  (at `/admin`), or the `index.vue` the layout above it renders, or the page that owns the directory
+  (`[id].vue` is `/:id`). The catch-all hangs off that record, so the layout chain renders it.
+- **The child path is what the host does not cover.** A host that renders the directory's own URL gets
+  the plain `:pathMatch(.*)*`; a host one or more directories above gets the directories in between in
+  front of it (`nested/:pathMatch(.*)*`). A pathless catch-all (`path: ''`) matches only its parent's
+  own URL, which is the one URL a not-found page must not answer, so no catch-all is ever pathless.
+- **The parameters survive.** The record keeps its `kind: 'page'` and its `pathMatch` param, and a
+  directory param rides along: `[id]/404.vue` is a record with `params: ['id', 'pathMatch']`, so
+  `$id` in its document is the id the URL was on.
+
+**Precedence.** A directory that declares both names uses `404.vue`: `NOT_FOUND_FILES` is
+`['404.vue', '[...notFound].vue']` and the first file wins, with `FLM3001` naming the second one. The
+losing file plans no record, so nothing is silently shadowed.
+
+**A directory no record covers** is `FLM3010`: the catch-all plans **no** record rather than a
+top-level one at the directory's absolute path, because a flat record matches every path in the app
+(that is the bug this convention exists to prevent). Add the directory's `index.vue` or `+layout.vue`
+to give the catch-all a record to nest under.
+
+::: warning A design decision, not a vue-router limitation
+vue-router matches a nested `:pathMatch(.*)*` child fine, in any position, and its ranker keeps a more
+specific sibling (`admin/settings`) ahead of it. The record is a child because that is where its
+subtree is, and nothing about the matcher forces a flat table.
+:::
 
 ### Components are loaded lazily
 
@@ -357,7 +402,7 @@ export const records: readonly FlammeRoute[] = [
     name: '+layout',
     path: '/',
     meta: { flamme: 'layout' },
-    component: Page1,
+    component: () => import('../src/pages/+layout.vue'),
     params: [],
     redirect: '/1',
     loaders: [],
@@ -366,8 +411,11 @@ export const records: readonly FlammeRoute[] = [
     name: '[[id]]',
     path: '/:id?',
     parent: '+layout',
+    // the path relative to the parent, which is the field `defineFlammeRoutes` nests by:
+    // vue-router reads a child's path against its parent's, so `path` stays the absolute URL
+    segment: ':id?',
     meta: { flamme: 'page' },
-    component: Page2,
+    component: () => import('../src/pages/[[id]].vue'),
     params: ['id'],
     loaders: [
       {
@@ -380,8 +428,9 @@ export const records: readonly FlammeRoute[] = [
     name: '[[id]]/(types)',
     path: '',
     parent: '[[id]]',
+    segment: '',
     meta: { flamme: 'page' },
-    component: Page3,
+    component: () => import('../src/pages/[[id]]/(types)/+page.vue'),
     params: ['id'],
     loaders: [
       {
@@ -397,7 +446,7 @@ export const records: readonly FlammeRoute[] = [
 
 | Export | Read by | Why |
 | --- | --- | --- |
-| `records` | tests, tools | the flat table (one record per page, layout and route group) with its loader factories; `defineFlammeRoutes` nests it |
+| `records` | tests, tools | the flat table (one record per page, layout, route group and catch-all) with its loader factories; each nested record carries the `segment` it is nested by, and `defineFlammeRoutes` puts the tree together |
 | `routes` (default) | `createFlammeRouter()` | the nested vue-router table, loaders materialised against the app's client |
 | `pages` | app code (typed links), tests | file, path, params and document names per record |
 | `pageQueries` | types only | the type carrier for the registry (its values are `null` at runtime) |
@@ -500,6 +549,9 @@ export function useSpeciesPrefetch(): (id: number) => void {
 | A route group with a missing file | `FLM3005` for a missing `(name)/+page.vue`, `FLM3006` for a missing `(name)/+page.gql` (or `+page.ts`); either way the group plans no record, so the route it belonged to stays exactly as it was. |
 | A top-level route group with no root `index.vue` | `FLM3009` naming `src/pages/index.vue`: the root `+layout.vue` cannot host the group, because the pathless record would take `/` and drop the layout's redirect. Nothing is re-parented. |
 | A route group in a directory no page, index page or layout declares | `FLM3009` naming the directory and the `index.vue` or `+layout.vue` to add; the group's path is not silently dropped to the URL root. |
+| A catch-all in a directory no page, index page or layout declares | `FLM3010` naming the directory and the `index.vue` or `+layout.vue` to add; the catch-all plans no record rather than a top-level one that would match the whole app. |
+| `404.vue` and `[...notFound].vue` in one directory | `404.vue` wins (`NOT_FOUND_FILES` order) and `FLM3001` names the file that lost. |
+| A dynamic directory's catch-all (`[id]/404.vue`) | The child of `[id]`: `/:id/:pathMatch(.*)*`, with `id` and `pathMatch` both on the record, so `$id` resolves for the catch-all's own document. |
 | A file in a group's directory that the convention does not use | `FLM3008`, naming the file. A group declares `+page.vue`, its own document and an optional `+layout.vue`; nested directories inside a group are not routes. |
 | The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling | `FLM3007`, naming the `(handle)` group the document belongs in. It produces no loader, and `usePageQuery({ document })` throws `FLM4015` rather than reading nothing. |
 | A mutation in the same file as the page query | Never a loader. Only the first `query` operation of a document that belongs to the page becomes one. |

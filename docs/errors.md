@@ -101,7 +101,7 @@ The full trigger list for `FLM1011` lives in `packages/core/src/extract.ts` and
 `packages/core/src` and `packages/vite/src` can raise; `FLM1018` (the retired SFC custom-block document
 surface) is reserved and raised nowhere.
 
-## Route-table findings (`FLM3001`-`FLM3009`)
+## Route-table findings (`FLM3001`-`FLM3010`)
 
 `@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree through
 `flammeRoutesPlugin({ onError })`, the compiler plugin `flamme generate`, `flamme check` and the Vite
@@ -125,6 +125,7 @@ plugin still sees them as warnings. The three modes are tabulated in
 | `FLM3007` | `"<file>" is a named document, which this version no longer supports; a page declares one document, and a second is a route group. Move it to "<dir>/(<handle>)/+page.gql", read it with usePageQuery() from "<dir>/(<handle>)/+page.vue", and render <RouterView /> where its section goes.` For a retired **layout** document: `"<file>" is a named layout document, … a layout declares one document. Move the query into "<dir>/+layout.gql" if the layout needs it, or into a route group's "+page.gql" if it belongs to a page's section; a group declares a page document, not a second layout one.` | The retired `+page.<handle>.gql` / `+layout.<handle>.gql` spelling. It never becomes a loader. A page document's replacement is a route group; a layout's second document has no group equivalent (a group's `+layout.vue` carries no document of its own), so its message says so instead of naming a file the planner rejects. |
 | `FLM3008` | `"<file>" is inside the route group "<dir>", which declares only "+page.vue", "+page.gql" (or "+page.ts" exporting "Page") and an optional "+layout.vue"; move the file out of the group.` | A file in a group's directory that the convention does not use, including a file below a group's directory. |
 | `FLM3009` | `"<group dir>" is a route group at the pages root, but no "index.vue" page renders there; add "<pagesDir>/index.vue" and put "<RouterView />" where the group's section goes, or move the group into the directory of the route it belongs to. The group plans no record.` Or, in a directory no record covers: `"<group dir>" is a route group in "<dir>", which declares no page, index page or layout record; add "<dir>/index.vue" or "<dir>/+layout.vue", …`. Or, inside a group that plans no record: `"<group dir>" is a route group inside "<group>", which plans no record of its own; …` | A group whose enclosing directory has no route record to nest under: a top-level group with no root `index.vue` (the root `+layout.vue` is not a candidate, because the group's pathless record would take `/` and drop the layout's redirect), or a group in a directory no page, index page or layout declares. The group plans no record rather than being re-parented to `path: ''` at the URL root. |
+| `FLM3010` | `"<dir>/404.vue" (or "<dir>/[...notFound].vue") sits in a directory no route record covers; add "<dir>/index.vue" or "<dir>/+layout.vue" so the catch-all has a record to nest under, or move it into the directory of the route it belongs to. The catch-all plans no record, because a top-level one would match the whole app rather than this subtree.` | A catch-all file whose directory declares no page, index page or layout, so no record covers the URL it catches. It plans no record rather than a flat record at the directory's absolute path, which would match every path in the app. |
 
 ## Runtime error classes (`FLM3xxx`, `FLM4xxx`)
 
@@ -138,7 +139,7 @@ is none, and `cause` is passed to `Error`.
 | `FLM3001` | `NetworkError` | `cause?: unknown` | The transport rejected before a response existed. Rejects the send. |
 | `FLM3002` | `HttpError` | `status: number`, `body: string` | A non-2xx HTTP response. |
 | `FLM3003` | `GraphQLHttpError` | `status: number`, `body: string` | A 2xx response whose body is not JSON, or an `errors`-only body with no `data` key. Raised by the transport and by every multipart path. |
-| `FLM3004` | `SubscriptionTransportError` | none | The subscription transport errored or closed before `complete`. The same code is also a Vue development warning when a client has no subscribe transport. |
+| `FLM3004` | `SubscriptionTransportError` | none | The subscription transport errored or closed before `complete`. Both shipped transports report the failure this code wraps: `createWebSocketTransport` and `createSseTransport`. The same code is also a Vue development warning when a client has no subscribe transport. |
 | `FLM4001` | `MissingRecordError` | `type: string` | A payload had no value for any configured key field. Development only; the cache falls back to an inline and key-less storage path. |
 | `FLM4002` | `MissingFragmentSpreadError` | `fragment: string`, `parent: RecordId` | `useFragment` was handed a parent whose ` $fragments` marker lacks the fragment. Warned once per fragment name, data is `null`. |
 | `FLM4003` | `UnknownListError` | `list: string` | `cache.list("<name>")` for a name no `@list(name:)` registered. A list operation on an unknown name warns instead. |

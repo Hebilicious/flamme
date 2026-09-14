@@ -12,23 +12,35 @@
  * import { createPageLoader, defineFlammeRoutes, type FlammeRoute } from '@flamme/router/auto'
  * import Info from '$flamme/artifacts/Info'
  *
- * const routes: readonly FlammeRoute[] = [
+ * export const records: readonly FlammeRoute[] = [
  *   {
  *     name: '[id]',
  *     path: '/:id',
  *     meta: { flamme: 'page' },
  *     component: () => import('../src/pages/[id].vue'),
- *     params: 'id',
+ *     params: ['id'],
  *     loaders: [
  *       {
  *         load: (client) => createPageLoader(client, Info, [...]),
  *       },
  *     ],
  *   },
+ *   {
+ *     name: '[id]/404',
+ *     path: '/:id',
+ *     parent: '[id]',
+ *     // the path relative to the parent: vue-router reads a child's `path` against its parent's,
+ *     // and a catch-all is a child of the record that owns its directory
+ *     segment: ':pathMatch(.*)*',
+ *     meta: { flamme: 'page' },
+ *     component: () => import('../src/pages/[id]/404.vue'),
+ *     params: ['id', 'pathMatch'],
+ *     loaders: [],
+ *   },
  * ]
  *
  * export const pages = { '[id]': { file: 'src/pages/[id].vue', path: '/:id', params: ['id'], documents: ['Info'] } }
- * export default defineFlammeRoutes(routes)
+ * export default defineFlammeRoutes(records)
  * ```
  *
  * ## Lazy components
@@ -304,6 +316,10 @@ function recordSource(
   lines.push(`    path: ${quote(route.path)},`);
   if (route.parent !== undefined) {
     lines.push(`    parent: ${quote(route.parent)},`);
+    // A nested record also carries the path **relative to its parent**, which is the field
+    // `defineFlammeRoutes` nests by: vue-router reads a child's path against its parent's, so the
+    // absolute `path` above would double the parent's segments (`admin/admin/settings`).
+    lines.push(`    segment: ${quote(route.segment)},`);
   }
   lines.push(`    meta: { flamme: ${quote(route.kind)} },`);
   lines.push(`    component: () => import(${quote(componentOf(route.component))}),`);

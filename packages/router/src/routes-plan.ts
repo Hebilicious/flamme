@@ -67,6 +67,7 @@ import {
 import { Kind } from 'graphql';
 
 import {
+  CATCH_ALL_PARAM,
   DEFAULT_PAGES_DIR,
   GROUP_PAGE_FILE,
   LAYOUT_DOCUMENT_FILE,
@@ -82,6 +83,7 @@ import {
   parseSegment,
   pathOfPage,
   retiredDocumentHandle,
+  segmentPattern,
   splitPath,
   type RouteSegment,
 } from './conventions.js';
@@ -177,7 +179,8 @@ export interface RouteWarning {
     | 'FLM3006'
     | 'FLM3007'
     | 'FLM3008'
-    | 'FLM3009';
+    | 'FLM3009'
+    | 'FLM3010';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
@@ -243,6 +246,12 @@ interface Candidate {
 /** The last segment of a pages-relative directory (`''` for the pages root). */
 function lastSegmentOf(dir: string): string {
   return dir === '' ? '' : dir.slice(dir.lastIndexOf('/') + 1);
+}
+
+/** One pages-relative directory name in URL spelling (`[id]` and `:id` are both `:id`). */
+function urlSegment(segment: string): string {
+  const parsed = parseSegment(segment);
+  return parsed === undefined ? segment : segmentPattern(parsed);
 }
 
 /** The parent of a pages-relative directory (`''` for a top-level directory). */
@@ -412,6 +421,8 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const layoutDocuments = new Map<string, string>();
   const pageModules = new Map<string, string>();
   const layoutModules = new Map<string, string>();
+  /** The `index.vue` files the tree declares, by pages-relative directory. */
+  const indexPageFiles = new Set<string>();
   /** Route-group directories, and the four files each of them may declare. */
   const groupDirectories = new Set<string>();
   const groupComponents = new Map<string, string>();
@@ -505,6 +516,9 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       layoutModules.set(dir, absolute);
     } else if (isPageFile(file)) {
       pageFiles.set(inside, absolute);
+      if (splitPath(inside).file === 'index.vue') {
+        indexPageFiles.add(inside);
+      }
     }
   }
 
@@ -587,7 +601,10 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     params: readonly string[],
     report: boolean,
   ): PlannedLoader | undefined => {
-    if (candidate.document.kind !== 'query' || queryOperationName(candidate.document) === undefined) {
+    if (
+      candidate.document.kind !== 'query' ||
+      queryOperationName(candidate.document) === undefined
+    ) {
       return undefined;
     }
     const document = candidate.document;
@@ -638,7 +655,8 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     report = true,
   ): readonly PlannedLoader[] => {
     const queries = candidates.filter(
-      (candidate) => candidate.document.kind === 'query' && queryOperationName(candidate.document) !== undefined,
+      (candidate) =>
+        candidate.document.kind === 'query' && queryOperationName(candidate.document) !== undefined,
     );
     if (queries.length === 0) {
       return [];
@@ -702,7 +720,10 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     const document = moduleDocument(module);
     return document === undefined
       ? inline
-      : [...inline, { document, surface: 'page-module', module: relativeTo(input.projectDir, module) }];
+      : [
+          ...inline,
+          { document, surface: 'page-module', module: relativeTo(input.projectDir, module) },
+        ];
   };
 
   /** The document a page module's `Page` export resolves to, or `undefined` (the compiler reports why). */
@@ -766,24 +787,41 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
    * no parent, which the group pass reports (`FLM3009`). The pages root is decided there too: a
    * top-level group nests under the root `index` record or not at all.
    */
-  const recordOfDirectory = (dir: string): string | undefined => {
+  const recordOfDirectory = (dir: string): string | undefined => recordAt(dir)?.record;
+
+  /**
+   * The same lookup with the directory the record's URL is anchored at: `dir` itself for a page, an
+   * index page or a group, and the **parent** of `dir` for a layout, whose own `/admin` URL belongs
+   * to its parent record's path.
+   *
+   * The catch-all walk needs it: a catch-all's child path starts where its host record's URL ends,
+   * so `admin/+layout.vue` (anchored at `''`) still holds `:pathMatch(.*)*` under `/admin`.
+   */
+  const recordAt = (
+    dir: string,
+  ): { readonly record: string; readonly directory: string } | undefined => {
     if (groupNameOf(lastSegmentOf(dir)) !== undefined) {
       const name = groupNames.get(dir);
-      return name !== undefined && byName.has(name) ? name : undefined;
+      return name !== undefined && byName.has(name) ? { record: name, directory: dir } : undefined;
     }
     const segments = segmentsOf(dir);
-    if (dir !== '') {
-      const page = nameOfPage(segmentsOf(parentDirectoryOf(dir)), `${lastSegmentOf(dir)}.vue`);
-      if (byName.has(page)) {
-        return page;
-      }
+    // `admin/index.vue` and `admin.vue` plan the same route name, so the files are what tell the two
+    // records apart: the page named after the directory owns the directory's URL, the index page is
+    // a pathless child of the record that owns it, and a layout owns its own URL at its parent.
+    const page = nameOfPage(segmentsOf(parentDirectoryOf(dir)), `${lastSegmentOf(dir)}.vue`);
+    if (
+      pageFiles.has(joinPath(dir, `${lastSegmentOf(dir)}.vue`)) ||
+      // a directory whose page declares no file of that name but plans the record anyway: its
+      // document lives in the directory (`[id]/+page.gql` is `[id]` beside `[id].vue`)
+      (!page.includes('.') && byName.has(page))
+    ) {
+      return { record: page, directory: dir };
     }
-    const index = nameOfPage(segments, 'index.vue');
-    if (byName.has(index)) {
-      return index;
+    if (indexPageFiles.has(joinPath(dir, 'index.vue'))) {
+      return { record: nameOfPage(segments, 'index.vue'), directory: dir };
     }
     const layout = nameOfLayout(segments);
-    return byName.has(layout) ? layout : undefined;
+    return byName.has(layout) ? { record: layout, directory: parentDirectoryOf(dir) } : undefined;
   };
 
   /** The root `index.vue` record, or `undefined` when the pages root has no index page. */
@@ -823,6 +861,109 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       `or layout record; add "${joinPath(enclosingPath, 'index.vue')}" or ` +
       `"${joinPath(enclosingPath, LAYOUT_FILE)}", or move the group into the directory of the route ` +
       'it belongs to. The group plans no record.'
+    );
+  };
+
+  /**
+   * The record a catch-all in `dir` nests under, the path it keeps and the segment that places it.
+   *
+   * A catch-all matches every path below its directory, so it hangs off the deepest record whose URL
+   * is a prefix of the directory's: the record that renders the directory's own URL
+   * (`admin/+layout.vue` at `/admin`), and the record above it otherwise (`admin/nested/404.vue`
+   * with no record for `admin/nested` spells the directory out under the record that owns `/admin`).
+   * The child path is never empty - a pathless catch-all matches only its parent's own URL, which is
+   * the one URL a not-found page must not answer - and it never repeats the host's segments.
+   *
+   * `undefined` means no record covers the directory's URL at all: nothing there declares a page, an
+   * index page or a layout. The catch-all then has nowhere to live, because the only alternatives are
+   * a record at the directory's absolute path (which matches every path in the app) or a silent drop,
+   * so the caller reports `FLM3010` instead of planning one.
+   */
+  const catchAllAnchor = (
+    dir: string,
+  ):
+    | { readonly parent: string | undefined; readonly path: string; readonly segment: string }
+    | undefined => {
+    // The directory chain in URL spelling (`[id]` -> `:id`), which is the absolute path a record
+    // anchored at the directory renders, and what its own catch-all has to cover.
+    const url = pathOfPage(segmentsOf(dir).map(urlSegment), 'index.vue').path;
+    // Every record whose URL could host this catch-all, deepest first: the directory's layout, its
+    // `index.vue` (a pathless child of the record above it, so it renders the URL without owning a
+    // path of its own), the page whose file or document owns the directory (`[id].vue` and
+    // `[id]/+page.gql` both plan `[id]`), then the same three for each directory above. A record
+    // whose path *is* the URL hosts the plain `:pathMatch(.*)*`; one that renders a prefix of it
+    // hosts the directories in between in front of the same tail.
+    const hosts: { readonly record: string; readonly path: string }[] = [];
+    let current = dir;
+    for (;;) {
+      const candidates = [
+        ...(layoutFiles.has(current) ? [nameOfLayout(segmentsOf(current))] : []),
+        ...(pageFiles.has(joinPath(current, 'index.vue'))
+          ? [nameOfPage(segmentsOf(current), 'index.vue')]
+          : []),
+        // The page that owns the directory: `[id].vue` beside it, or the document directory that
+        // plans the same record (`[id]/+page.gql` is `[id]` with no file of that name). The
+        // spelling is the same either way, and a candidate no record declares is dropped below.
+        // `recordOfDirectory` also answers with it, which is why the catch-all walk asks here.
+        nameOfPage(segmentsOf(dir).slice(0, depthOf(current)), `index.vue`),
+        nameOfPage(segmentsOf(parentDirectoryOf(current)), `${lastSegmentOf(current)}.vue`),
+      ];
+      for (const candidate of candidates) {
+        const path = byName.get(candidate)?.path;
+        if (path !== undefined && path !== '') {
+          hosts.push({ record: candidate, path });
+        }
+      }
+      if (current === '') {
+        break;
+      }
+      current = parentDirectoryOf(current);
+    }
+    const isPrefixOf = (host: { readonly path: string }): boolean =>
+      host.path !== '/' && url.startsWith(`${host.path}/`);
+    // A proper prefix keeps the catch-all inside its own subtree; a host that renders the URL itself
+    // is the next best thing (its own path is the host of the child). A record at `/` hosts nothing
+    // below the pages root: it is a different URL, and nesting there would catch the whole app.
+    const owner = hosts.find(isPrefixOf) ?? hosts.find((host) => host.path === url);
+    if (owner === undefined) {
+      return undefined;
+    }
+    // `between` is what the host does not already cover: nothing when the host renders the URL
+    // itself, and the directories below it otherwise.
+    const between =
+      owner.path === url
+        ? ''
+        : owner.path === '/'
+          ? url.slice(1)
+          : url.slice(owner.path.length + 1);
+    return {
+      parent: owner.record,
+      // the URL of the directory the catch-all catches, in param spelling (`[id]/404.vue` is
+      // `/:id`, the URL its directory renders, not the literal `/[id]` the file name would give)
+      path: url,
+      segment: [
+        ...(between === '' ? [] : between.split('/')).map(urlSegment),
+        `:${CATCH_ALL_PARAM}(.*)*`,
+      ].join('/'),
+    };
+  };
+
+  /**
+   * The `FLM3010` message for a catch-all whose directory no record covers.
+   *
+   * The file is not planned at all: a catch-all has to nest under the record that renders its
+   * subtree, and without one the only alternatives are a record at the directory's absolute path
+   * (which matches every path in the app) or a silent drop. The message names both files that would
+   * give the directory a record, so the fix is one file away.
+   */
+  const catchAllOrphanMessage = (dir: string): string => {
+    const dirPath = joinPath(pagesPrefix, dir);
+    return (
+      `"${joinPath(dirPath, '404.vue')}" (or "${joinPath(dirPath, '[...notFound].vue')}") sits in a ` +
+      `directory no route record covers; add "${joinPath(dirPath, 'index.vue')}" or ` +
+      `"${joinPath(dirPath, LAYOUT_FILE)}" so the catch-all has a record to nest under, or move it ` +
+      'into the directory of the route it belongs to. The catch-all plans no record, because a ' +
+      'top-level one would match the whole app rather than this subtree.'
     );
   };
 
@@ -997,61 +1138,94 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     );
   }
 
-  // Pass 2: a record per page.
-  for (const [inside, absolute] of [...pageFiles.entries()].toSorted(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  )) {
-    const { dir, file } = splitPath(inside);
-    const segments = segmentsOf(dir);
-    const { path, params } = pathOfPage(segments, file);
-    const name = nameOfPage(segments, file);
-    if (byName.has(name)) {
-      warnings.push({
-        code: 'FLM3001',
-        file: relativeTo(input.projectDir, absolute),
-        message: `"${relativeTo(input.projectDir, absolute)}" plans the same route name "${name}" as another file; the first one wins.`,
-      });
-      continue;
-    }
-    const catchAll = isNotFoundFile(file);
-    // A catch-all only ever matches at the end of a path, so it is a top-level record with the
-    // route's own absolute path; nesting it under a layout would make it unmatchable.
-    const parent = catchAll ? undefined : layoutForPage(dir, file);
+  // Pass 2: a record per page. The catch-all files are planned last, after every page and index page
+  // has a record: a catch-all nests under the record that renders its directory's URL, and that
+  // record is what the rest of this pass adds.
+  const pageEntries = [...pageFiles.entries()].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const catchAllPass of [false, true]) {
+    for (const [inside, absolute] of pageEntries) {
+      const { dir, file } = splitPath(inside);
+      if (isNotFoundFile(file) !== catchAllPass) {
+        continue;
+      }
+      const segments = segmentsOf(dir);
+      const { path, params } = pathOfPage(segments, file);
+      const name = nameOfPage(segments, file);
+      if (byName.has(name)) {
+        warnings.push({
+          code: 'FLM3001',
+          file: relativeTo(input.projectDir, absolute),
+          message: `"${relativeTo(input.projectDir, absolute)}" plans the same route name "${name}" as another file; the first one wins.`,
+        });
+        continue;
+      }
+      const catchAll = isNotFoundFile(file);
+      // A catch-all is the 404 of its own subtree: vue-router matches a `:pathMatch(.*)*` child, so
+      // the record nests under the record that renders its directory's URL, or under the nearest
+      // record above it with the directories in between spelled out. Nothing is flattened to the top
+      // level, which would make every `404.vue` in the tree match the whole app. The pages root is
+      // the one directory with no record above it, so the root catch-all stays top-level when no
+      // root layout hosts it.
+      const anchored = catchAll ? catchAllAnchor(dir) : undefined;
+      if (catchAll && anchored === undefined && dir !== '') {
+        warnings.push({
+          code: 'FLM3010',
+          file: relativeTo(input.projectDir, absolute),
+          message: catchAllOrphanMessage(dir),
+        });
+        continue;
+      }
+      // The pages root has no record above it, so a root catch-all that no layout hosts is the
+      // top-level record it always was: `/:pathMatch(.*)*`, whose absolute path is the route itself.
+      const anchoredSegment = catchAll
+        ? (anchored?.segment ?? `:${CATCH_ALL_PARAM}(.*)*`)
+        : undefined;
+      const parent = catchAll ? anchored?.parent : layoutForPage(dir, file);
 
-    const directoryParams = segments.flatMap((segment) => {
-      const parsed = parseSegment(segment);
-      return parsed === undefined ? [] : [parsed.name];
-    });
-    // A page whose nearest layout has no record of its own (a pathless layout that owns no page)
-    // renders that layout itself: `meta.layout` is what `defineFlammeRoutes` reads for it, so the
-    // page keeps its single source of truth (its own loader) and the shell still wraps it.
-    const ownLayout = parent === undefined || byName.has(parent) ? undefined : layoutFiles.get(dir);
-    // A page that renders its own layout is a top-level record: its would-be parent has no record.
-    const attached = ownLayout === undefined ? parent : undefined;
-    push(
-      withParent(
-        {
-          name,
-          path,
-          segment:
-            catchAll || ownLayout !== undefined ? path : segmentOf(path, parent),
-          kind: 'page',
-          component: absolute,
-          params,
-          loaders: loadersOf(
-            relativeTo(input.projectDir, absolute),
-            candidatesOf(absolute, 'page'),
-            path,
-            [...new Set([...directoryParams, ...params.map((param) => param.name)])],
-          ),
-          children: [],
-          indexRedirect: undefined,
-          group: undefined,
-          ...(ownLayout === undefined ? {} : { layout: ownLayout }),
-        },
-        attached,
-      ),
-    );
+      const directoryParams = segments.flatMap((segment) => {
+        const parsed = parseSegment(segment);
+        return parsed === undefined ? [] : [parsed.name];
+      });
+      // A page whose nearest layout has no record of its own (a pathless layout that owns no page)
+      // renders that layout itself: `meta.layout` is what `defineFlammeRoutes` reads for it, so the
+      // page keeps its single source of truth (its own loader) and the shell still wraps it.
+      const ownLayout =
+        parent === undefined || byName.has(parent) ? undefined : layoutFiles.get(dir);
+      // A page that renders its own layout is a top-level record: its would-be parent has no record.
+      const attached = ownLayout === undefined ? parent : undefined;
+      push(
+        withParent(
+          {
+            name,
+            // a catch-all's URL is its directory's, which the anchor spelled in param form
+            path: catchAll ? (anchored?.path ?? path) : path,
+            segment:
+              ownLayout !== undefined
+                ? path
+                : catchAll
+                  ? (anchoredSegment ?? path)
+                  : segmentOf(path, parent),
+            kind: 'page',
+            component: absolute,
+            params,
+            loaders: loadersOf(
+              relativeTo(input.projectDir, absolute),
+              candidatesOf(absolute, 'page'),
+              path,
+              // The catch-all param is added even though no variable is named after it: it is what
+              // the record's `params` list reports, and a directory param stays available on the
+              // catch-all record so `[id]/404.vue` can read `$id` from the URL it caught.
+              [...new Set([...directoryParams, ...params.map((param) => param.name)])],
+            ),
+            children: [],
+            indexRedirect: undefined,
+            group: undefined,
+            ...(ownLayout === undefined ? {} : { layout: ownLayout }),
+          },
+          attached,
+        ),
+      );
+    }
   }
 
   // Pass 3: a record per route group, shallowest first, so a nested group can nest under the group
@@ -1178,10 +1352,12 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     (route as { children: readonly string[] }).children = [...new Set(childNames)].toSorted();
   }
 
-  // A group is a child of the record it nests under: that is the record whose component renders
-  // `<RouterView />` where the group's section goes, and the plan says so.
+  // A nested record is a child of the record it nests under: that is the record whose component
+  // renders `<RouterView />` where the section goes, and the plan says so. Two kinds of record nest
+  // this way: a route group, under the route it sits in, and a catch-all, under the record that owns
+  // its directory's URL (`admin`) or the nearest record above it (`admin.nested`).
   for (const route of routes) {
-    if (route.group === undefined || route.parent === undefined) {
+    if (route.parent === undefined) {
       continue;
     }
     const host = byName.get(route.parent);
@@ -1211,9 +1387,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const sorted = routes.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return {
     routes: sorted,
-    roots: sorted
-      .filter((route) => route.parent === undefined)
-      .map((route) => route.name),
+    roots: sorted.filter((route) => route.parent === undefined).map((route) => route.name),
     pagesDir: routing.pagesDir,
     projectDir: input.projectDir,
     runtimeDir: input.runtimeDir,
