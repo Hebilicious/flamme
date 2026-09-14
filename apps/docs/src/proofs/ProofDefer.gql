@@ -1,0 +1,12 @@
+# The deferred read the `defer-renders-fallback-first` proof makes.
+#
+# `@defer` sits on the spread, which is the only place it compiles: a fragment has no request of its
+# own, so the directive belongs on the spread in the operation that asks for the data. The spread's
+# fields are the article body, which the parent cannot read while the label is pending.
+query ProofDefer($slug: String!) {
+	page(slug: $slug) {
+		slug
+		title
+		...ArticleBody @defer(label: "body")
+	}
+}

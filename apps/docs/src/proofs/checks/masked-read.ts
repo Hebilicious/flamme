@@ -59,7 +59,13 @@ async function readMaskedKeys(
 }
 
 export const maskedReadHidesParentFields: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const client = await host.createClient({ local: false });
+  // A memory adapter and no durable store: the parent object has to be the one this document read, not
+  // one a reader's earlier browsing left in their cache with a different set of spreads.
+  const client = await host.createClient({
+    key: 'proof.masked-read',
+    adapter: host.memoryAdapter(),
+    local: false,
+  });
   try {
     const parent = await client.client.query(MaskParent, { variables: { slug: 'proofs' } });
     const page = parent.data?.page ?? null;

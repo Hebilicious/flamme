@@ -33,7 +33,7 @@ const ORIGIN = `http://127.0.0.1:${String(PORT)}`;
 const PAGE = '/proofs';
 
 /** The line the page must contain: the first sentence of `content/proofs.md`. */
-const CONTENT = 'Every claim on this site that a reader can act on';
+const CONTENT = 'Every claim in this documentation that you can act on';
 
 /** Runs one `playwright-cli` command in this script's session and returns its trimmed output. */
 async function cli(args: readonly string[]): Promise<string> {
@@ -146,12 +146,15 @@ async function main(): Promise<void> {
     check('offline: the content is rendered after a reload', await pageContains(CONTENT), 'yes');
     check('offline: the sidebar is rendered', await pageContains('Proofs'), 'yes');
     check(
-      'offline: all three proofs are on the page',
-      await cli(['eval', "String(document.querySelectorAll('[data-testid=proof-claim]').length)"]),
-      '3',
+      'offline: the proofs page renders its proof',
+      await cli(['eval', "document.querySelectorAll('[data-testid=proof-claim]').length > 0 ? 'yes' : 'no'"]),
+      'yes',
     );
 
-    // The harness itself, offline: the button runs the check in the browser with no network.
+    // The harness itself, offline. The proof lives on the page that makes its claim, so the browser
+    // navigates there (a route the precache answers) and presses the button with the network off.
+    await cli(['goto', `${ORIGIN}/cache`]);
+    check('offline: a page that is not the entry gets its proof', await cli(['eval', "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'"]), 'yes');
     await cli(['click', '[data-check="warm-cache-paints"]']);
     const result = await cli([
       'eval',

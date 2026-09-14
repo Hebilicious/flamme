@@ -41,6 +41,7 @@ export default defineConfig({
     Heading: { keys: ['id'] },
     Proof: { keys: ['id'] },
     ProofWrite: { keys: ['id'] },
+    Frame: { keys: ['sequence'] },
   },
   plugins: [flammeRoutesPlugin()],
 });

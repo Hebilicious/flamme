@@ -11,7 +11,13 @@ import { resolve } from 'node:path';
 
 import type { Plugin } from 'vite';
 
-import { appDir, buildContent, writeContentModule } from './build-content.ts';
+import {
+  appDir,
+  buildContent,
+  buildSearchIndex,
+  writeContentModule,
+  writeSearchIndex,
+} from './build-content.ts';
 
 /** `apps/docs/docs` and `apps/docs/content`; the two markdown directories the pipeline reads. */
 const WATCHED = [resolve(appDir, '../../docs'), resolve(appDir, 'content')];
@@ -28,6 +34,7 @@ export function docsContent(): Plugin {
     pending ??= buildContent()
       .then(async ({ content, warnings }) => {
         await writeContentModule(content);
+        await writeSearchIndex(buildSearchIndex(content));
         for (const warning of warnings) {
           console.warn(`[docs-content] ${warning}`);
         }

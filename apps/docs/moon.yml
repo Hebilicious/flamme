@@ -42,6 +42,7 @@ tasks:
       - '/docs/site/figures.mjs'
     outputs:
       - '.content/**'
+      - 'public/search-index.json'
   codegen:
     # `flamme generate` writes `.flamme/**`: the artifacts, the filesystem route table and the cache
     # key map. `flamme.config.ts` imports `flammeRoutesPlugin()` from `@flamme/vite`, so the package

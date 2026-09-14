@@ -72,10 +72,11 @@ async function run(): Promise<void> {
       v-if="result"
       class="result"
       :data-ok="result.ok"
+      :data-skipped="result.skipped"
       data-testid="proof-result"
       role="status"
     >
-      <strong>{{ result.ok ? 'Passed' : 'Failed' }}</strong>
+      <strong>{{ result.skipped ? 'Not run here' : result.ok ? 'Passed' : 'Failed' }}</strong>
       <span class="observed">{{ result.observed }}</span>
       <span class="duration">{{ result.durationMs }} ms</span>
     </p>
@@ -136,6 +137,9 @@ async function run(): Promise<void> {
 }
 .result[data-ok='false'] strong {
   color: var(--danger);
+}
+.result[data-skipped='true'] strong {
+  color: var(--text-soft);
 }
 .observed {
   font-family: var(--mono);

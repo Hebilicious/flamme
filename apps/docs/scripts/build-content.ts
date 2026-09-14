@@ -19,9 +19,8 @@
  *   - rewrites relative `*.md` links to the app's routes, so a migrated page links to a route
  *     instead of to a file the browser cannot open.
  *
- * An unknown fence language, an unknown figure or a malformed `proof` block fails the build. That is
- * the same contract `pnpm docs:site` has today, and it is what keeps a typo from shipping as a
- * silently plain code block.
+ * An unknown fence language, an unknown figure or a malformed `proof` block fails the build, which is
+ * what keeps a typo from shipping as a silently plain code block.
  *
  * The page table (`PAGES`) and the site facts come from `docs/.vitepress/site.mjs` by import, not by
  * copy: while both sites exist they must agree about what a page is and what order it is read in.
@@ -64,6 +63,10 @@ const docsDir = resolve(repoRoot, 'docs');
 const appContentDir = resolve(appDir, 'content');
 /** Where the generated module is written; gitignored, and the `content` moon task's output. */
 export const contentModulePath = resolve(appDir, '.content/content.ts');
+/** Where the search index is written. `scripts/prerender.ts` copies it into `dist/`. */
+export const searchIndexPath = resolve(appDir, '.content/search-index.json');
+/** Vite's `public/`, so `vite dev` serves the index at `/search-index.json` too. Gitignored. */
+export const searchIndexPublicPath = resolve(appDir, 'public/search-index.json');
 
 /** Shiki grammars to load, once per build. The alias table below maps the fences' names onto them. */
 const SHIKI_LANGS = [
@@ -562,25 +565,16 @@ function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
   }));
 }
 
-/** Reads every source page: `docs/**` from the site table, then this app's own `content/**`. */
-async function readSourcePages(): Promise<SourcePage[]> {
-  const pages: SourcePage[] = [];
-  const sitePages = await Promise.all(
-    PAGES.map(async (entry) => {
-      const markdown = await readFile(resolve(docsDir, entry.file), 'utf8');
-      const slug = entry.file.replace(/\.md$/, '');
-      return {
-        slug,
-        title: entry.nav,
-        group: entry.group,
-        order: entry.order,
-        file: `docs/${entry.file}`,
-        markdown,
-      };
-    }),
-  );
-  pages.push(...sitePages);
-
+/**
+ * Reads every source page: this app's own `content/**`, then `docs/**` from the site table.
+ *
+ * A page this app has authored **shadows** the migrated one: while both trees exist, the same slug
+ * would otherwise produce two pages and a navigation entry for each. The app's page wins, the VitePress
+ * copy is left in place (this module reads `docs/**` and never writes it), and the shadowed file is
+ * reported so the cutover has a list of what is left to delete. After the cutover `docs/**` is gone and
+ * the filter has nothing to do.
+ */
+async function readSourcePages(): Promise<{ pages: SourcePage[]; shadowed: string[] }> {
   const appFiles = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
     left.localeCompare(right),
   );
@@ -598,8 +592,33 @@ async function readSourcePages(): Promise<SourcePage[]> {
       };
     }),
   );
-  pages.push(...appPages);
-  return pages;
+  const owned = new Set(appPages.map((page) => page.slug));
+  const shadowed: string[] = [];
+
+  const migrated = (
+    await Promise.all(
+      PAGES.map(async (entry) => {
+        const slug = entry.file.replace(/\.md$/, '');
+        if (owned.has(slug)) {
+          shadowed.push(`docs/${entry.file}`);
+          return null;
+        }
+        const markdown = await readFile(resolve(docsDir, entry.file), 'utf8');
+        return {
+          slug,
+          title: entry.nav,
+          group: entry.group,
+          order: entry.order,
+          file: `docs/${entry.file}`,
+          markdown,
+        } satisfies SourcePage;
+      }),
+    )
+  ).filter((page): page is SourcePage => page !== null);
+
+  // Reading order: the pages this app owns first, then the ones still living in `docs/**`, so the
+  // sidebar and the pager walk the site the reader gets rather than the site that was.
+  return { pages: [...appPages, ...migrated], shadowed: shadowed.toSorted() };
 }
 
 async function readDirMarkdown(dir: string): Promise<string[]> {
@@ -616,8 +635,13 @@ async function readDirMarkdown(dir: string): Promise<string[]> {
  * Builds the content module. Pure with respect to the repository: it reads the markdown and returns
  * the value, so `test/content.test.ts` can assert over the same thing the build ships.
  */
-export async function buildContent(): Promise<{ content: ContentModule; warnings: readonly string[] }> {
-  const sourcePages = await readSourcePages();
+export async function buildContent(): Promise<{
+  content: ContentModule;
+  warnings: readonly string[];
+  /** The `docs/**` files this app has authored its own page for. Empty after the cutover. */
+  shadowed: readonly string[];
+}> {
+  const { pages: sourcePages, shadowed } = await readSourcePages();
   const slugs = new Set(sourcePages.map((page) => page.slug));
   const highlighter = await createHighlighter({
     themes: ['github-light', 'github-dark'],
@@ -649,8 +673,8 @@ export async function buildContent(): Promise<{ content: ContentModule; warnings
     }),
   );
 
-  // The reading order is the site table's own (which is not the sidebar order), with this app's
-  // pages after it, so the pager walks a reader out of the migrated docs and into the harness pages.
+  // The reading order is this app's pages first (the ones it owns), then the migrated `docs/**` ones,
+  // so the sidebar and the pager walk the site the reader gets rather than the site that was.
   const items = rendered.map((page) => navItemOf(page));
   for (const [index, page] of rendered.entries()) {
     const prev = items[index - 1] ?? null;
@@ -668,7 +692,71 @@ export async function buildContent(): Promise<{ content: ContentModule; warnings
   };
 
   highlighter.dispose();
-  return { content: { site, pages: rendered }, warnings };
+  return { content: { site, pages: rendered }, warnings, shadowed };
+}
+
+/**
+ * One entry of the search index: a page's title, its headings, and its prose.
+ *
+ * The index is built here rather than in the browser because the markdown is already parsed here: the
+ * body is the page's rendered HTML with the tags taken out, so a search runs over the words a reader
+ * sees and nothing has to ship a markdown parser or a tokenizer.
+ */
+export interface SearchEntry {
+  readonly slug: string;
+  readonly path: string;
+  readonly title: string;
+  readonly group: string;
+  /** Every heading's text, in document order, for a heading-weight match. */
+  readonly headings: readonly string[];
+  /** The page's text, one space between words, with the headings' own text repeated in place. */
+  readonly text: string;
+}
+
+/** The search index: one entry per page, in reading order. */
+export interface SearchIndex {
+  /** The index format, so a stale cached asset can be told apart from a current one. */
+  readonly version: 1;
+  readonly entries: readonly SearchEntry[];
+}
+
+/** The text a search matches: the page's HTML with tags and entities resolved, whitespace collapsed. */
+export function searchTextOf(html: string): string {
+  return plainText(html.replaceAll(/<[^>]*>/g, ' ')).replaceAll(/\s+/g, ' ').trim();
+}
+
+/** Builds the index from the rendered pages. */
+export function buildSearchIndex(content: ContentModule): SearchIndex {
+  return {
+    version: 1,
+    entries: content.pages.map((page) => ({
+      slug: page.slug,
+      path: page.slug === 'index' ? '/' : `/${page.slug}`,
+      title: page.title,
+      group: page.group,
+      headings: page.headings.map((heading) => heading.text),
+      text: searchTextOf(page.html),
+    })),
+  };
+}
+
+/**
+ * Writes `.content/search-index.json`, the asset the app fetches and the service worker precaches.
+ *
+ * It is written twice, to the module directory and to `public/`, because `vite dev` has no prerender
+ * pass: `public/` is what the dev server serves at `/search-index.json`, and the build's own copy is
+ * the one the prerender writes into `dist/`.
+ */
+export async function writeSearchIndex(index: SearchIndex): Promise<void> {
+  const body = `${JSON.stringify(index)}\n`;
+  await Promise.all([
+    mkdir(dirname(searchIndexPath), { recursive: true }),
+    mkdir(dirname(searchIndexPublicPath), { recursive: true }),
+  ]);
+  await Promise.all([
+    writeFile(searchIndexPath, body, 'utf8'),
+    writeFile(searchIndexPublicPath, body, 'utf8'),
+  ]);
 }
 
 /** Writes `.content/content.ts`, formatted with the repository's Prettier config. */
@@ -688,16 +776,22 @@ export const pages = content.pages;
 
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
-  const { content, warnings } = await buildContent();
+  const { content, warnings, shadowed } = await buildContent();
   await writeContentModule(content);
+  const index = buildSearchIndex(content);
+  await writeSearchIndex(index);
   const pages = content.pages.length;
   const proofs = content.pages.reduce((total, page) => total + page.proofs.length, 0);
   const headings = content.pages.reduce((total, page) => total + page.headings.length, 0);
   console.log(
-    `content: ${pages} pages, ${headings} headings, ${proofs} proofs → ${relative(repoRoot, contentModulePath)}`,
+    `content: ${pages} pages, ${headings} headings, ${proofs} proofs, ` +
+      `${index.entries.length} search entries → ${relative(repoRoot, contentModulePath)}`,
   );
   for (const warning of warnings) {
     console.warn(`content: warning: ${warning}`);
+  }
+  if (shadowed.length > 0) {
+    console.log(`content: ${shadowed.length} docs/ page(s) shadowed by apps/docs/content/`);
   }
 }
 

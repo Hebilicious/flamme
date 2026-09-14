@@ -2,21 +2,66 @@
  * The registry: `check:` name → the function that decides the claim.
  *
  * The content's `proof` blocks name a check by string, so this map is the contract between the prose
- * and the code. `test/content.test.ts` asserts that every proof in the content names a registered
- * check and that every registered check is named by at least one proof, which is what keeps a rename
- * from shipping as a button that reports "unknown check".
+ * and the code. `test/checks.test.ts` asserts that every proof in the content names a registered check
+ * and that every registered check is named by at least one proof, which is what keeps a rename from
+ * shipping as a button that reports "unknown check".
+ *
+ * Every entry is one function, run twice from the same source line: in the reader's browser by the
+ * proof panel, and in CI by the check suite. Nothing here mocks the thing it claims: a check builds the
+ * app's own container, reads the app's own compiled documents and counts the app's own transport.
  */
 
+import { everyRegisteredCheckPasses } from './checks/all-checks.js';
+import { flammeCheckExitCode } from './checks/check-exit-code.js';
+import { flammeCheckJsonDiagnostic } from './checks/check-json.js';
+import { clientPluginSeesRequests } from './checks/client-plugin.js';
+import { deferRendersFallbackFirst } from './checks/defer.js';
+import { directSelectionDropsOptionalField } from './checks/direct-selection.js';
+import { effectProgramRunsQuery } from './checks/effect-program.js';
+import { fragmentSeesCacheWrite } from './checks/fragment-cache-write.js';
 import { maskedReadHidesParentFields } from './checks/masked-read.js';
+import { maskedReadIsCompileError } from './checks/masked-read-type.js';
 import { offlineWriteReplaysOnce } from './checks/offline-write.js';
+import { oneRequestPerNavigation } from './checks/one-navigation.js';
+import { optimisticWriteVisibleFirst } from './checks/optimistic-write.js';
+import { partialReadReportsPartial } from './checks/partial-read.js';
+import { ssrRendersARoute } from './checks/ssr-render.js';
+import { subscriptionReceivesFrame } from './checks/subscription.js';
+import { transportFailureIsNetworkError } from './checks/transport-error.js';
 import { warmCachePaints } from './checks/warm-cache.js';
 import type { ProofCheck } from './types.js';
 
 /** Every check the content may name, by name. */
 export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofCheck>([
+  // The cache and the records it holds.
   ['warm-cache-paints', warmCachePaints],
-  ['offline-write-replays-once', offlineWriteReplaysOnce],
+  ['fragment-sees-cache-write', fragmentSeesCacheWrite],
+  ['partial-read-reports-partial', partialReadReportsPartial],
+  // Fragments and what a component may read.
   ['masked-read-hides-parent-fields', maskedReadHidesParentFields],
+  ['masked-read-is-compile-error', maskedReadIsCompileError],
+  // Directives.
+  ['direct-selection-drops-optional-field', directSelectionDropsOptionalField],
+  ['defer-renders-fallback-first', deferRendersFallbackFirst],
+  // Local-first writes.
+  ['offline-write-replays-once', offlineWriteReplaysOnce],
+  ['optimistic-write-visible-first', optimisticWriteVisibleFirst],
+  // Subscriptions, server rendering and the plugin seam.
+  ['subscription-receives-frame', subscriptionReceivesFrame],
+  ['ssr-renders-a-route', ssrRendersARoute],
+  ['hydration-keeps-the-cache', ssrRendersARoute],
+  ['client-plugin-sees-request', clientPluginSeesRequests],
+  // Errors and the command line.
+  ['transport-failure-is-network-error', transportFailureIsNetworkError],
+  ['flamme-check-reports-error', flammeCheckJsonDiagnostic],
+  ['flamme-check-exit-code', flammeCheckExitCode],
+  ['flamme-check-json-diagnostic', flammeCheckJsonDiagnostic],
+  // Effect.
+  ['effect-program-runs-a-query', effectProgramRunsQuery],
+  // The route chain a navigation resolves, and what a second navigation costs.
+  ['one-request-per-navigation', oneRequestPerNavigation],
+  // The whole registry, as one verdict a reader can press. Last, and it skips itself.
+  ['every-registered-check-passes', everyRegisteredCheckPasses],
 ]);
 
 /** The check a `proof` block names, or `null` when the content is ahead of the code. */

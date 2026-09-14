@@ -15,7 +15,7 @@
  */
 
 import { browserAdapter, type LocalAdapter, type LocalFirst, type OnlineSource } from '@flamme/local';
-import type { SerializedCache, TransportFn } from '@flamme/runtime';
+import type { ClientPlugin, SerializedCache, SubscribeFn, TransportFn } from '@flamme/runtime';
 import { createFlamme, type FlammeApp } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
@@ -31,6 +31,16 @@ export const LOCAL_SNAPSHOT_KEY = 'flamme.docs.v1';
 export interface DocsClientOptions {
   /** Transport override. Default {@link createLocalTransport}. */
   readonly transport?: TransportFn;
+  /**
+   * Subscription transport. The app itself has none, because the docs app has no server to stream
+   * from; the subscription proof passes one so the frame path is exercised against the real client.
+   */
+  readonly subscribe?: SubscribeFn;
+  /**
+   * Client plugins, appended to the default pipeline. An app adds them the same way through
+   * `createFlamme`; the client-plugin proof passes a recorder and reads what it saw.
+   */
+  readonly plugins?: readonly ClientPlugin[];
   /** A cache payload to hydrate synchronously before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /** Where the durable snapshot lives. Default `browserAdapter()`. */
@@ -56,6 +66,8 @@ export function createDocsClient(options: DocsClientOptions = {}): DocsClient {
     fetch: options.transport ?? createLocalTransport(),
     keys: cacheKeys,
     defaultKeys,
+    ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
+    ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
     ...(useLocal
       ? {

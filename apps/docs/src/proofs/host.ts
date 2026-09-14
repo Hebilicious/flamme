@@ -19,6 +19,7 @@ export function createProofHost(environment: 'browser' | 'ci'): ProofHost {
   return {
     environment,
     adapter: adapterOf,
+    memoryAdapter,
     async createClient(options: ProofClientOptions = {}): Promise<ProofClient> {
       clients += 1;
       const transport = options.transport ?? createLocalTransport();
@@ -29,6 +30,8 @@ export function createProofHost(environment: 'browser' | 'ci'): ProofHost {
         ...(options.online === undefined ? {} : { online: options.online }),
         ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
         ...(options.local === undefined ? {} : { local: options.local }),
+        ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
+        ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       });
       await flamme.ready;
       const logs = transportLogs(transport);

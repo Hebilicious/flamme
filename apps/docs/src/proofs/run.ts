@@ -16,6 +16,8 @@ export interface ProofRunResult {
   /** The observation, or the reason there is none: an unknown check, or a thrown error. */
   readonly observed: string;
   readonly durationMs: number;
+  /** The check could not run here and says why: not a pass, and not a failure of the claim. */
+  readonly skipped: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       ok: false,
       observed: `no check is registered under the name ${JSON.stringify(name)}`,
       durationMs: 0,
+      skipped: false,
     };
   }
   const target = host ?? createProofHost(typeof window === 'undefined' ? 'ci' : 'browser');
@@ -40,12 +43,14 @@ export async function runProof(name: string, host?: ProofHost): Promise<ProofRun
       ok: outcome.ok,
       observed: outcome.observed,
       durationMs: Math.round(performance.now() - started),
+      skipped: outcome.skipped === true,
     };
   } catch (error) {
     return {
       ok: false,
       observed: `the check threw: ${error instanceof Error ? error.message : String(error)}`,
       durationMs: Math.round(performance.now() - started),
+      skipped: false,
     };
   }
 }

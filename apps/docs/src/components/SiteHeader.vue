@@ -11,6 +11,8 @@ import { graphql } from '$flamme';
 import type { SiteBrand$key } from '$flamme';
 import { computed, onMounted, ref } from 'vue';
 
+import SiteSearch from './SiteSearch.vue';
+
 const props = defineProps<{
   readonly site: SiteBrand$key;
 }>();
@@ -19,10 +21,20 @@ const siteBrand = graphql(`
 	fragment SiteBrand on Site {
 		name
 		tagline
+		repo
 	}
 `);
 
 const { data } = useFragment(() => props.site, siteBrand);
+
+/**
+ * The repository link. The header carries only what the sidebar cannot: the pages are the sidebar's,
+ * and the one place to go from here is the source.
+ */
+const repository = computed(() => {
+  const value = data.value;
+  return value === null || isPending(value.repo) ? 'https://github.com/flamme-graphql/flamme' : value.repo;
+});
 
 const brand = computed(() => {
   const value = data.value;
@@ -61,9 +73,9 @@ function toggleTheme(): void {
       <span class="brand-name">{{ brand?.name ?? 'Flamme' }}</span>
       <span class="brand-tagline">{{ brand?.tagline ?? 'GraphQL for Vue' }}</span>
     </a>
+    <SiteSearch />
     <nav class="header-links" aria-label="Site">
-      <a class="header-link" href="/proofs">Proofs</a>
-      <a class="header-link" href="/offline">Offline</a>
+      <a class="header-link" :href="repository" target="_blank" rel="noreferrer">Repository</a>
       <button class="theme-toggle" type="button" :aria-pressed="dark" @click="toggleTheme">
         {{ dark ? 'Light' : 'Dark' }}
       </button>
