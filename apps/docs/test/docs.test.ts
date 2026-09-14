@@ -35,6 +35,7 @@ import {
   appDir,
   buildSearchIndex,
   contentModulePath,
+  DROPPED_SLUGS,
   searchIndexPath,
   type SearchEntry,
   type SearchIndex,
@@ -341,20 +342,36 @@ describe('the pages the content ships', () => {
     expect(new Set(slugs).size).toBe(slugs.length);
 
     // The sources are the app's own `content/**` plus the `docs/**` pages it has not shadowed with a
-    // page of its own, which is the rule `readSourcePages` applies. A page here with no source, or a
-    // source with no page, is a page a reader cannot reach or prose the build silently dropped. A
-    // failure right after a markdown edit means `.content` is stale: run the app's `content` task.
+    // page of its own, which is the rule `readSourcePages` applies. A dropped page is neither: it is
+    // the retired site's own machinery, so the app serves no route and no source for it. A page here
+    // with no source, or a source with no page, is a page a reader cannot reach or prose the build
+    // silently dropped. A failure right after a markdown edit means `.content` is stale: run the
+    // app's `content` task.
     const appFiles = readdirSync(resolve(appDir, 'content'))
       .filter((file) => file.endsWith('.md'))
       .toSorted();
     const appSources = appFiles.map((file) => `apps/docs/content/${file}`);
     const owned = new Set(appFiles.map((file) => basename(file, '.md')));
-    const migrated = PAGES.filter((page) => !owned.has(page.file.replace(/\.md$/, ''))).map(
-      (page) => `docs/${page.file}`,
-    );
+    const migrated = PAGES.filter((page) => {
+      const slug = page.file.replace(/\.md$/, '');
+      return !owned.has(slug) && !DROPPED_SLUGS.has(slug);
+    }).map((page) => `docs/${page.file}`);
     expect(docs.pages.map((page) => page.source).toSorted()).toEqual(
       [...appSources, ...migrated].toSorted(),
     );
+  });
+
+  it('drops a retired page whose subject is the old site rather than Flamme', () => {
+    // The syntax-switch page documents the retired site's own control, its markup and its storage
+    // key. It is not migrated, nothing links to it, and no page of this app may name it.
+    expect([...DROPPED_SLUGS].length).toBeGreaterThan(0);
+    for (const slug of DROPPED_SLUGS) {
+      labeled(slug, () => {
+        expect(docs.pages.some((page) => page.slug === slug)).toBe(false);
+      });
+    }
+    const named = prosePages.filter(({ prose }) => prose.includes('syntax switch'));
+    expect(named.map(({ slug }) => slug)).toEqual([]);
   });
 
   it('gives every page a title, a group, an order and rendered HTML', () => {
@@ -394,6 +411,8 @@ describe('the pages the content ships', () => {
       'routing',
       'router',
       'architecture',
+      'parity',
+      'persisted-queries',
       'api-reference',
     ];
     const slugs = new Set(docs.pages.map((page) => page.slug));

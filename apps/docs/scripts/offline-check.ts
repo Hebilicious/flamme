@@ -96,9 +96,70 @@ function check(label: string, observed: string, expected: string): void {
   }
 }
 
-/** `yes` when the page's text contains `needle`, evaluated in the page. */
-function pageContains(needle: string): Promise<string> {
-  return cli(['eval', `document.body.innerText.includes(${JSON.stringify(needle)}) ? 'yes' : 'no'`]);
+/**
+ * `yes` when the page's text contains `needle`, evaluated in the page.
+ *
+ * The first read after `open` can land while the page is reloading itself: a first service-worker
+ * install claims the page, the `controllerchange` handler calls `location.reload()`, and an eval that
+ * was in flight is answered with "Execution context was destroyed" or a page that has no body yet.
+ * That is a race between two loads of the same page, not a failed claim, so the read is retried a few
+ * times; a real failure fails every attempt and is thrown unchanged.
+ */
+async function pageContains(needle: string, attempt = 0): Promise<string> {
+  try {
+    return await cli([
+      'eval',
+      `document.body.innerText.includes(${JSON.stringify(needle)}) ? 'yes' : 'no'`,
+    ]);
+  } catch (error) {
+    if (attempt >= 4) {
+      throw error;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+    return pageContains(needle, attempt + 1);
+  }
+}
+
+/**
+ * Runs one proof on the page the browser is standing on and waits for its verdict.
+ *
+ * The button is read first, so "the proof is on this page" and "the check passed" are two separate
+ * observations. A check that reports asynchronously (a streamed frame, a WebCrypto digest) is what the
+ * poll is for: it reads the card's own result element until it appears.
+ */
+async function runProofInBrowser(checkName: string): Promise<string> {
+  check(
+    `offline: the ${checkName} proof is on the page`,
+    await cli(['eval', `document.querySelector('[data-check="${checkName}"]') ? 'yes' : 'no'`]),
+    'yes',
+  );
+  await cli(['click', `[data-check="${checkName}"]`]);
+  return cli([
+    'eval',
+    [
+      'new Promise((resolve) => {',
+      '  const started = Date.now();',
+      '  const tick = () => {',
+      `    const text = document.querySelector('[data-check="${checkName}"]')`,
+      "      ?.closest('.proof')?.querySelector('[data-testid=proof-result]')?.innerText;",
+      "    if (text) resolve(text);",
+      "    else if (Date.now() - started > 10000) resolve('(no result)');",
+      '    else setTimeout(tick, 50);',
+      '  };',
+      '  tick();',
+      '})',
+    ].join('\n'),
+  ]);
+}
+
+/** Reports one browser run of a proof, as PASS or FAIL plus what it observed. */
+function checkProofInBrowser(checkName: string, result: string): void {
+  check(
+    `offline: the ${checkName} proof passes in the browser`,
+    result.startsWith('Passed') ? 'yes' : 'no',
+    'yes',
+  );
+  console.log(`      observed: ${result.replaceAll('\n', ' ')}`);
 }
 
 async function main(): Promise<void> {
@@ -155,17 +216,20 @@ async function main(): Promise<void> {
     // navigates there (a route the precache answers) and presses the button with the network off.
     await cli(['goto', `${ORIGIN}/cache`]);
     check('offline: a page that is not the entry gets its proof', await cli(['eval', "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'"]), 'yes');
-    await cli(['click', '[data-check="warm-cache-paints"]']);
-    const result = await cli([
-      'eval',
-      "document.querySelector('[data-testid=proof-result]')?.innerText ?? '(no result)'",
-    ]);
-    check(
-      'offline: the warm-cache proof passes in the browser',
-      result.startsWith('Passed') ? 'yes' : 'no',
-      'yes',
+    checkProofInBrowser('warm-cache-paints', await runProofInBrowser('warm-cache-paints'));
+
+    // Two proofs that exercise something CI cannot: WebCrypto on the page's own origin, and a
+    // synthetic `text/event-stream` body read through the platform's `ReadableStream`.
+    await cli(['goto', `${ORIGIN}/persisted-queries`]);
+    checkProofInBrowser(
+      'persisted-query-sends-id-first',
+      await runProofInBrowser('persisted-query-sends-id-first'),
     );
-    console.log(`      observed: ${result.replaceAll('\n', ' ')}`);
+    await cli(['goto', `${ORIGIN}/parity`]);
+    checkProofInBrowser(
+      'subscription-runs-over-graphql-sse',
+      await runProofInBrowser('subscription-runs-over-graphql-sse'),
+    );
 
     // A full navigation while still offline: the worker answers this route from the precache.
     await cli(['goto', `${ORIGIN}/offline`]);

@@ -25,7 +25,9 @@ import { offlineWriteReplaysOnce } from './checks/offline-write.js';
 import { oneRequestPerNavigation } from './checks/one-navigation.js';
 import { optimisticWriteVisibleFirst } from './checks/optimistic-write.js';
 import { partialReadReportsPartial } from './checks/partial-read.js';
+import { persistedQuerySendsIdFirst } from './checks/persisted-query.js';
 import { ssrRendersARoute } from './checks/ssr-render.js';
+import { subscriptionRunsOverSse } from './checks/sse-subscription.js';
 import { subscriptionReceivesFrame } from './checks/subscription.js';
 import { transportFailureIsNetworkError } from './checks/transport-error.js';
 import { warmCachePaints } from './checks/warm-cache.js';
@@ -48,6 +50,7 @@ export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofChec
   ['optimistic-write-visible-first', optimisticWriteVisibleFirst],
   // Subscriptions, server rendering and the plugin seam.
   ['subscription-receives-frame', subscriptionReceivesFrame],
+  ['subscription-runs-over-graphql-sse', subscriptionRunsOverSse],
   ['ssr-renders-a-route', ssrRendersARoute],
   ['hydration-keeps-the-cache', ssrRendersARoute],
   ['client-plugin-sees-request', clientPluginSeesRequests],
@@ -60,6 +63,8 @@ export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofChec
   ['effect-program-runs-a-query', effectProgramRunsQuery],
   // The route chain a navigation resolves, and what a second navigation costs.
   ['one-request-per-navigation', oneRequestPerNavigation],
+  // Persisted queries: the id on the wire, and the retry that carries the document.
+  ['persisted-query-sends-id-first', persistedQuerySendsIdFirst],
   // The whole registry, as one verdict a reader can press. Last, and it skips itself.
   ['every-registered-check-passes', everyRegisteredCheckPasses],
 ]);
