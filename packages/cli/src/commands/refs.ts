@@ -6,13 +6,14 @@
  * and position that spreads the fragment, plus where the fragment is defined.
  */
 
-import { findReferences } from '@flamme/core';
+import { findReferences, type ReferencesResult } from '@flamme/core';
 
 import { formatCliDiagnostics } from '../diagnostics-output.js';
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import { formatReferences } from '../inspect-output.js';
 import type { ResolvedIo } from '../io.js';
 import { loadProjectConfig } from './project.js';
+import { jsonReferences } from './report.js';
 
 /** Everything `refs` needs from the parsed command line. */
 export interface RefsContext {
@@ -22,12 +23,35 @@ export interface RefsContext {
   readonly configFile: string | undefined;
   /** The fragment name to find spreaders of. */
   readonly fragment: string;
+  /** `--json`: one machine-readable report on stdout instead of the human text. */
+  readonly json: boolean;
+}
+
+/**
+ * The exit code both output modes share: an error diagnostic is `1`, a project that compiled but
+ * defines no such fragment is `2`, and a resolved fragment is `0`.
+ */
+function refsExitCode(result: ReferencesResult): ExitCode {
+  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
+    return EXIT_CODES.compileError;
+  }
+  if (result.definition === undefined) {
+    return EXIT_CODES.configError;
+  }
+  return EXIT_CODES.success;
 }
 
 /** Runs `flamme refs` and returns its exit code. */
 export async function runRefs(context: RefsContext): Promise<ExitCode> {
   const config = await loadProjectConfig(context.io, context.configFile);
   const result = await findReferences(config, context.fragment);
+
+  // `--json` prints one JSON object on stdout and nothing else; `definition: null` is how a caller
+  // tells "no such fragment" from a parse failure, which is what the exit code `2` means.
+  if (context.json) {
+    context.io.stdout(JSON.stringify(jsonReferences(result), null, 2));
+    return refsExitCode(result);
+  }
 
   for (const diagnostic of formatCliDiagnostics(result.diagnostics)) {
     context.io.stdout(diagnostic);

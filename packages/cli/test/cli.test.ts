@@ -230,7 +230,7 @@ describe('exit codes', () => {
     expect(project.out.filter((line) => /FLM2002/.test(line))).toHaveLength(1);
   });
 
-  it('exits 4 for an internal error, where a stack is allowed', async () => {
+  it('reports a plugin that throws as an FLM2005 diagnostic and exits 1', async () => {
     const project = await fixture({
       'flamme.config.ts': `export default {
   schemaPath: './server/schema.graphql',
@@ -238,10 +238,35 @@ describe('exit codes', () => {
 };
 `,
     });
-    expect(await run(['generate'], project.io)).toBe(4);
+    // A plugin hook that throws is a compiler diagnostic, not a CLI bug: the plugin host catches it,
+    // reports `FLM2005` with the plugin and hook in the message, and skips the write
+    // (`packages/core/src/plugins/host.ts`). That is why this exits 1 and prints no stack.
+    expect(await run(['generate'], project.io)).toBe(1);
+    const text = project.err.join('\n');
+    expect(text).toContain('FLM2005');
+    expect(text).toContain('plugin exploded');
+    expect(text).toContain('"boom"');
+    expect(hasStack(project.err)).toBe(false);
+    expect(await project.exists('.flamme')).toBe(false);
+  });
+
+  it('exits 4 for an internal error, where a stack is allowed', async () => {
+    const project = await fixture();
+    // An output sink that throws is not one of the expected failure classes (a compile error, a
+    // config error, a schema failure), so it reaches the internal-error branch: one line, then the
+    // stack. Code `4` is the only one that prints a stack.
+    expect(
+      await run(['generate'], {
+        cwd: project.root,
+        stdout: () => {
+          throw new Error('sink exploded');
+        },
+        stderr: (line) => project.err.push(line),
+      }),
+    ).toBe(4);
     const text = project.err.join('\n');
     expect(text).toContain('flamme: internal error');
-    expect(text).toContain('plugin exploded');
+    expect(text).toContain('sink exploded');
     expect(text).toMatch(/^\s+at /m);
   });
 });

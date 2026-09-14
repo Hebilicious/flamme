@@ -604,13 +604,16 @@ function emitDeferredHelpers(document: IrDocument, name: string, isFragment: boo
       continue;
     }
     const present = target.keys
-      .map(
-        (key) =>
-          `\treadonly ${quoteIfNeeded(key)}: NonNullable<${pathType}[${JSON.stringify(key)}]>;`,
-      )
+      .map((key) => `\treadonly ${quoteIfNeeded(key)}: ${deferredKeyType(pathType, key)};`)
       .join('\n');
+    // A union path (`@defer` inside a union or interface branch) needs the `in` check: the key is
+    // not a member of every branch, so a bare indexed read is not valid TypeScript.
     const checks = target.keys
-      .map((key) => `value[${JSON.stringify(key)}] !== undefined`)
+      .map((key) =>
+        pathType.union
+          ? `${JSON.stringify(key)} in value && value[${JSON.stringify(key)}] !== undefined`
+          : `value[${JSON.stringify(key)}] !== undefined`,
+      )
       .join(' && ');
     blocks.push(
       [
@@ -622,7 +625,7 @@ function emitDeferredHelpers(document: IrDocument, name: string, isFragment: boo
         ' * predicate there.',
         ' */',
         `export function has${helper}(`,
-        `\tvalue: Incremental<${pathType}>,\n): value is ${pathType} & {\n${present}\n} {`,
+        `\tvalue: Incremental<${pathType.expression}>,\n): value is ${pathType.expression} & {\n${present}\n} {`,
         `\treturn ${checks};`,
         '}',
       ].join('\n'),
@@ -670,23 +673,51 @@ function selectionAtPath(
  * The TypeScript type of the object at `path` inside `baseType`, stepping through
  * `NonNullable<…['key']>` and `[number]` for list levels so the expression is valid for a target
  * nested under a list (a deferred fragment inside `evolution_chain`, say).
+ *
+ * `union` is `true` when that object is a union of concrete branches (§9.2): a `@defer` target
+ * inside a union or interface selection. Reading a key off a union where only some branches have it
+ * is not valid TypeScript, so a step whose selection is abstract goes through
+ * `Extract<…, { readonly key?: unknown }>` (which drops the branches that lack the field) and the
+ * key access itself is rendered by {@link deferredKeyType}. A concrete path renders exactly as it
+ * always has, which is what keeps the artifact bytes of a document without an abstract defer
+ * unchanged.
  */
 function pathObjectType(
   baseType: string,
   selection: SubscriptionSelection,
   path: readonly string[],
-): string {
+): { readonly expression: string; readonly union: boolean } {
   let expression = baseType;
   let current: SubscriptionSelection | undefined = selection;
   for (const part of path) {
     const field: FieldSpec | undefined = current?.fields?.[part];
-    expression = `NonNullable<${expression}[${JSON.stringify(part)}]>`;
+    const key = JSON.stringify(part);
+    const access = isAbstractSelection(current)
+      ? `Extract<${expression}, { readonly ${quoteIfNeeded(part)}?: unknown }>[${key}]`
+      : `${expression}[${key}]`;
+    expression = `NonNullable<${access}>`;
     if (field !== undefined && field.modifiers.includes(']')) {
       expression = `${expression}[number]`;
     }
     current = field?.selection;
   }
-  return expression;
+  return { expression, union: isAbstractSelection(current) };
+}
+
+/** True when a selection renders as a union of concrete branches rather than one object type. */
+function isAbstractSelection(selection: SubscriptionSelection | undefined): boolean {
+  return Object.keys(selection?.abstractFields ?? {}).length > 0;
+}
+
+/** The type one deferred key has on the object at `pathType`, `never` on a branch that lacks it. */
+function deferredKeyType(
+  pathType: { readonly expression: string; readonly union: boolean },
+  key: string,
+): string {
+  const name = quoteIfNeeded(key);
+  return pathType.union
+    ? `NonNullable<Extract<${pathType.expression}, { readonly ${name}?: unknown }>[${JSON.stringify(key)}]>`
+    : `NonNullable<${pathType.expression}[${JSON.stringify(key)}]>`;
 }
 
 /** `evolutionChain` → `EvolutionChain`, `stream_moves` → `StreamMoves`, `0x` → `Defer0x`. */

@@ -47,7 +47,7 @@ flamme check
 Real output from `apps/pokedex` on this branch:
 
 ```text
-src/pages/SpeciesPage.vue:26:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
+src/pages/[[id]]/+page.gql:27:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
 ```
 
 That single line is a complete review: the file, the position, the code, and the consequence in the
@@ -63,22 +63,59 @@ Two spaces separate the fields, which makes `awk` and a regex both work. The cod
 [errors.md](/errors); the `FLM1xxx` range is compile time, `FLM2xxx` is configuration and schema,
 `FLM4xxx` is runtime.
 
-## What is planned on this surface
+## The non-interactive surface
 
-Everything else the non-interactive story needs is now wired: `flamme check --json`,
-`flamme explain` and `flamme refs` all run, and the persisted-query manifest is behind
-`--persisted`. The remaining gaps are recorded in [limitations.md](/limitations).
+Every check the Vite plugin runs in development has a command here, and each one exits with a code
+and prints something a program can parse.
 
 | Surface | Shape | State |
 | --- | --- | --- |
-| `flamme check --json` | Machine-readable diagnostics instead of the human lines. | Shipped. See below. |
-| `flamme explain <Document>` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment <Name>` does the same for a fragment. | Shipped. |
-| `flamme refs <Fragment>` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
-| `flamme generate --persisted` | Writes `.flamme/persisted.json`; `flamme check --persisted` fails when the committed manifest is missing or stale. | Shipped compiler and CLI side; the runtime's APQ mode is `persistedQueries` on the client. |
+| `flamme check [--json] [--persisted]` | The whole generate pipeline in check mode, writing nothing. `--json` prints the diagnostics as records. | Shipped. |
+| `flamme explain <Document> [--json]` | One document's compiled knowledge: root type, variables, the selection tree with its masking marks, the diagnostics, and the `$result`/`$input` type names. `--fragment <Name>` does the same for a fragment. | Shipped. |
+| `flamme refs <Fragment> [--json]` | Every document that spreads the fragment, from the `fragments` map the compiler already writes. | Shipped. |
+| `flamme generate [--persisted]` | Writes the generated tree; `--persisted` adds `.flamme/persisted.json`. | Shipped. |
+| `flamme check --persisted` | Fails when the committed manifest is missing or stale. | Shipped; the runtime's APQ mode is `persistedQueries` on the client. |
 
-## `flamme check --json`
+## The JSON contract
 
-The same diagnostics as records, for a script:
+`--json` is the machine-readable form of `check`, `explain` and `refs`. One invocation prints exactly
+one JSON value on stdout and nothing else, whichever way the run ends: stdout is parseable even when
+the command exits non-zero. The exit code is the gate; the JSON is the triage.
+
+### The diagnostic record
+
+Every diagnostic in every `--json` report is the same seven-key record.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `code` | string | The stable code: `FLM` and four digits. [errors.md](/errors) is the table. |
+| `severity` | string | `error`, `warning` or `info`. |
+| `message` | string | The full user-facing message. |
+| `file` | string | Posix path relative to the project root. |
+| `line` | number | 1-based line. |
+| `column` | number | 1-based column. |
+| `hint` | string or null | The key is always present. `null` means the compiler has no actionable suggestion. |
+
+What a caller can conclude:
+
+- `severity: "error"` is the only thing that fails the run. `check` exits `1` when at least one
+  record is an error, and `0` when the records are warnings or the array is empty.
+- `code` is stable across releases, so a filter is safe: `jq '.[] | select(.code == "FLM1031")'`.
+- `file`, `line` and `column` always locate a position in a real file.
+- Exit `3` is the schema failure (`FLM2002`), and its record points at `flamme.config.ts`.
+
+What it cannot conclude:
+
+- Exit `0` does not mean "no diagnostics". A deprecation is a warning: it is reported and the exit
+  code stays `0`.
+- A record is not the compiler's full internal object: `related` locations and the source `length`
+  are not in it. `message` is prose and is not an identifier, so a script keys on `code`.
+- A clean `check` says nothing about how the application uses the generated types. That is the type
+  loop below.
+
+### `check --json`
+
+The diagnostics of the whole project as one array:
 
 ```bash
 flamme check --json
@@ -89,18 +126,135 @@ flamme check --json
   {
     "code": "FLM1023",
     "severity": "warning",
-    "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; ...",
-    "file": "src/pages/SpeciesPage.vue",
-    "line": 26,
+    "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it.",
+    "file": "src/pages/[[id]]/+page.gql",
+    "line": 27,
     "column": 7,
-    "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [\"id\"] } }) ..."
+    "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
   }
 ]
 ```
 
-`severity` is `error` or `warning`; `hint` is present only when the compiler has an actionable
-suggestion. Exit code `1` means at least one record has `severity: "error"`, so a script can use the
-exit code for gating and the JSON for triage.
+A clean project prints `[]` and exits `0`. Exit code `1` means at least one record has
+`severity: "error"`, so a script gates on the exit code and triages with the JSON.
+
+### `explain --json`
+
+One object, with the document or `null`, the candidate names, and the diagnostics:
+
+```bash
+flamme explain Info --json
+flamme explain --fragment SpriteInfo --json
+```
+
+```json
+{
+  "document": {
+    "name": "Info",
+    "kind": "query",
+    "rootType": "Query",
+    "hash": "97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2",
+    "source": "src/pages/[[id]]/+page.gql",
+    "types": ["Info$result", "Info$input", "Info$unmasked", "Info$artifact"],
+    "loading": "global",
+    "policy": "CacheOrNetwork",
+    "partial": false,
+    "lists": [],
+    "paginated": [["species", "moves"]],
+    "variables": [
+      { "name": "after", "type": "String", "hasDefault": false },
+      { "name": "first", "type": "Int", "hasDefault": true },
+      { "name": "id", "type": "Int!", "hasDefault": true }
+    ],
+    "keys": [{ "path": ["species"], "type": "Species", "fields": ["id"], "injected": false }],
+    "selection": [
+      {
+        "key": "species",
+        "kind": "field",
+        "type": "Species",
+        "modifiers": "Species",
+        "visible": true,
+        "nullable": true,
+        "loading": { "kind": "continue" },
+        "fields": [{ "key": "__typename", "kind": "field", "type": "String", "modifiers": "String!", "visible": true, "nullable": false }]
+      }
+    ]
+  },
+  "names": ["FavoritePreview", "Favorites", "Info", "MoveDisplay", "SpeciesPreview", "SpeciesTypes", "SpriteInfo", "ToggleFavorite"],
+  "diagnostics": [
+    {
+      "code": "FLM1023",
+      "severity": "warning",
+      "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; ...",
+      "file": "src/pages/[[id]]/+page.gql",
+      "line": 27,
+      "column": 7,
+      "hint": "give \"SpeciesMove\" a key field ..."
+    }
+  ]
+}
+```
+
+The capture is trimmed for length: `raw` carries the whole printed document, `selection` one entry per
+selected row (each with its own `fields`), and `keys` one entry per record the cache will create. The
+diagnostic record is the same seven-key shape `check --json` prints, and every `--json` report of a
+run carries the same diagnostics, so an agent reads them once and not per command.
+
+`document` is `null` when the project has no such document, or when it does not compile; the
+`names` array is the same "did you mean" list the human output prints. Every key is present in every
+outcome. The exit code is `0` for a reported document, `1` for an error diagnostic, and `2` for a
+name the project does not have.
+
+### `refs --json`
+
+One object, with the definition site or `null`, every spread site, and the diagnostics:
+
+```bash
+flamme refs SpriteInfo --json
+```
+
+```json
+{
+  "fragment": "SpriteInfo",
+  "definition": {
+    "file": "src/components/Sprite.vue",
+    "line": 25,
+    "column": 2,
+    "onType": "Species"
+  },
+  "references": [
+    {
+      "document": "SpeciesPreview",
+      "kind": "fragment",
+      "file": "src/components/SpeciesPreview.vue",
+      "line": 30,
+      "column": 3
+    },
+    {
+      "document": "Info",
+      "kind": "query",
+      "file": "src/pages/[[id]]/+page.gql",
+      "line": 8,
+      "column": 4
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "FLM1023",
+      "severity": "warning",
+      "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; ...",
+      "file": "src/pages/[[id]]/+page.gql",
+      "line": 27,
+      "column": 7,
+      "hint": "give \"SpeciesMove\" a key field ..."
+    }
+  ]
+}
+```
+
+`kind` is `query`, `mutation`, `subscription` or `fragment`, which is what tells an agent whether a
+spreader is another fragment or a document that will be fetched. The exit codes match `explain`:
+`0`, `1` and `2`.
 
 ## `flamme explain`
 
@@ -115,10 +269,10 @@ flamme explain --fragment SpriteInfo
 ```text
 Info — query
 rootType    Query
-hash        012e16f53c7ee16f4037e9d673aebb8cf5df3f0d8b7c1c1a65a4f9eeb4527205
-source      src/pages/SpeciesPage.vue
+hash        97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2
+source      src/pages/[[id]]/+page.gql
 types       Info$result, Info$input, Info$unmasked, Info$artifact
-variables   after: String, before: String, first: Int = 1, id: Int! = 1, last: Int
+variables   after: String, before: String, first: Int = <default>, id: Int! = <default>, last: Int
 loading     global
 policy      CacheOrNetwork
 partial     false
@@ -126,14 +280,22 @@ lists       (none)
 pagination  species.moves (cursor, SinglePage, pageSize 1)
 keys        species  Species  id
             species.evolution_chain[]  Species  id
+            species.evolution_chain[].sprites  SpeciesSprites  (none)
+            species.moves  SpeciesMoveConnection  (none)
+            species.moves.edges[]  SpeciesMoveEdge  (none)
             species.moves.edges[].node  SpeciesMove  (none)
+            species.moves.edges[].node.move  Move  (none)
+            species.moves.pageInfo  PageInfo  (none)
+            species.sprites  SpeciesSprites  (none)
 raw:
-  query Info($id: Int! = 1, ...) { ... }
+  query Info($id: Int! = 1, $first: Int = 1, $after: String, $last: Int, $before: String) {
+  …one species block, with the four fragments printed in…
 ```
 
-The two lines that answer the questions a reviewer actually has: `keys` shows which records the
-cache will create and from which fields, and `raw` is the exact document the transport will send,
-with the fragment spreads already printed in.
+The capture is trimmed at the `raw` line: the block that follows is around seventy lines of the
+printed document. The two parts that answer the questions a reviewer actually has are `keys`, which
+shows every record the cache will create and the fields it will key it on, and `raw`, which is the
+exact document the transport sends with the fragment spreads already printed in.
 
 ## `flamme refs`
 
@@ -147,12 +309,89 @@ flamme refs SpriteInfo
 SpriteInfo — fragment on Species
 definition  src/components/Sprite.vue:25:2
 spreads     2
-  SpeciesPreview            src/components/SpeciesPreview.vue:29:3  fragment
-  Info                      src/pages/SpeciesPage.vue:9:4  query
+  SpeciesPreview            src/components/SpeciesPreview.vue:30:3  fragment
+  Info                      src/pages/[[id]]/+page.gql:8:4  query
 ```
 
 The `kind` column is what tells an agent whether a spreader is another fragment or a document that
 will be fetched.
+
+## The type loop, with no editor
+
+Two commands, in this order, are the whole type story for an agent:
+
+```bash
+flamme check --json
+vue-tsc --noEmit --pretty false
+```
+
+`flamme check --json` answers "are the documents valid against the schema, and what did the compiler
+build". `vue-tsc --noEmit --pretty false` answers "does the application use the generated types
+correctly". Neither substitutes for the other, and the second one carries the weight a checker
+carries in any TypeScript project: Flamme's generated types are ordinary TypeScript modules, so
+`vue-tsc` is the type authority for every read site.
+
+The reference tooling cannot make that claim. `gql.tada`'s numbered diagnostics run inside its
+language-service plugin, and the CLI reference states that `tsc` and other compiler processes do not
+run them. Measured on an installed `gql.tada@1.11.3` project, `tsc --noEmit` exited `0` for an
+unknown field, a missing required argument and a wrong argument type, because the invalid document
+degrades to a widened type instead of failing. Only `gql-tada check` reports those. In a Flamme
+project the compiler produces the document error before any checker runs, and the checker then has
+real types to check at the use site.
+
+### A worked round
+
+The component reads a field its fragment does not select:
+
+```vue:src/components/Sprite.vue
+<script setup lang="ts">
+import type { SpriteInfo$key } from '$flamme';
+
+const props = defineProps<{ readonly species: SpriteInfo$key }>();
+// The fragment selects `name` and `sprites.front`; `pokedexNumber` is the page's field.
+export const label = props.species.pokedexNumber;
+</script>
+```
+
+**1. The document check is clean.** Nothing is wrong with the document itself; the read is a usage
+error, and the compiler has no opinion about it.
+
+```console
+$ flamme check --json
+[]
+$ echo $?
+0
+```
+
+**2. The type check is not.**
+
+```console
+$ vue-tsc --noEmit --pretty false
+src/components/Sprite.vue(6,36): error TS2339: Property 'pokedexNumber' does not exist on type 'SpriteInfo$key'.
+$ echo $?
+2
+```
+
+**3. Fix the read, then run both again.** Selecting `pokedexNumber` in `SpriteInfo`, or reading it
+from the page's own `Info$result`, turns the second command silent. The first command stays silent
+unless the edit also changed a document.
+
+### Parsing `vue-tsc` output
+
+`--pretty false` prints one line per error, in the same shape `tsc` uses:
+
+```text
+<file>(<line>,<column>): error TS<code>: <message>
+```
+
+That is a fixed grammar, so a regex is enough and no JSON form is needed:
+`^(?<file>[^(]+)\((?<line>\d+),(?<column>\d+)\): error TS(?<code>\d+): (?<message>.*)$`. With
+`--pretty` on (the default outside CI), an error spans several lines and carries colour, which is
+why the loop passes `--pretty false`. The exit code is `0` when there is no error and non-zero when
+there is, so `vue-tsc` gates the same way `flamme check` does.
+
+Order matters in one direction only: run `flamme check --json` first. A document error means the
+generated tree was not rewritten, so `vue-tsc` would report on stale types.
 
 ## Persisted queries from CI
 
@@ -165,8 +404,9 @@ flamme check --persisted        # fails when it is missing or does not match the
 equivalent manifest passes, and reports `FLM1025` (error, exit 1) when the file is missing or stale.
 `flamme check` without the flag is unchanged.
 
-Real output for the Pokedex documents (three operations for seven compiled documents; a fragment is
-never an operation, so fragments have no entry):
+Real output for the Pokedex documents (four operations over eight compiled documents; a fragment is
+never an operation, so fragments have no entry). The `body` values are trimmed here; the file
+carries the printed document):
 
 ```json
 {
@@ -181,8 +421,24 @@ never an operation, so fragments have no entry):
       "type": "query",
       "body": "query Favorites {\n    favorites {\n        __typename\n        id\n        ...FavoritePreview\n    }\n}\n\nfragment FavoritePreview on Species { … }\n"
     },
-    { "id": "012e16f53c7e…", "name": "Info", "type": "query", "body": "…" },
-    { "id": "d11777e5f740…", "name": "ToggleFavorite", "type": "mutation", "body": "…" }
+    {
+      "id": "97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2",
+      "name": "Info",
+      "type": "query",
+      "body": "query Info($id: Int! = 1, $first: Int = 1, $after: String, $last: Int, $before: String) { … }\n"
+    },
+    {
+      "id": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6",
+      "name": "SpeciesTypes",
+      "type": "query",
+      "body": "query SpeciesTypes($id: Int! = 1) { … }\n"
+    },
+    {
+      "id": "d11777e5f740f2c1a4566ca389b544b86d22d32e3be5d332d5cd30662bbf1272",
+      "name": "ToggleFavorite",
+      "type": "mutation",
+      "body": "mutation ToggleFavorite($id: Int!) { … }\n"
+    }
   ]
 }
 ```
@@ -293,5 +549,6 @@ shelling out.
 ## Related pages
 
 - [errors.md](/errors) for the `FLMxxxx` table and the runtime error classes.
+- [types.md](/types) for the type surface `vue-tsc` checks and the diagnostics table.
 - [limitations.md](/limitations) for what is declared but not wired, including the LSP decision.
 - [getting-started.md](/getting-started) for the generated tree a script would read.

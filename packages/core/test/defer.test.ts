@@ -168,10 +168,15 @@ describe('@defer on an inline fragment', () => {
     const module = emitArtifact(artifact, result.schema, result.config);
     expect(module).toContain('readonly flavor_text?: string;');
     // The value predicate proves the fields on the object at the defer's path, and narrows the
-    // optional view to a present one.
+    // optional view to a present one. This inline fragment carries a type condition, so the object
+    // is the `Species | %other` union and the key is read off the branch that has it: `Extract`
+    // drops `%other` (which holds only the fields written outside a type condition), and the body
+    // checks membership with `in`. Indexing the whole union is not valid TypeScript.
     expect(module).toContain('export function hasFlavor(');
-    expect(module).toContain("value[\"flavor_text\"] !== undefined");
-    expect(module).toContain('readonly flavor_text: NonNullable<NonNullable<Page$unmasked["species"]>["flavor_text"]>;');
+    expect(module).toContain('"flavor_text" in value && value["flavor_text"] !== undefined');
+    expect(module).toContain(
+      'readonly flavor_text: NonNullable<Extract<NonNullable<Page$unmasked["species"]>, { readonly flavor_text?: unknown }>["flavor_text"]>;',
+    );
     await result.dispose();
   });
 

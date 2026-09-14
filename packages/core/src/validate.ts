@@ -10,6 +10,7 @@ import {
   type GraphQLError,
   NoUnusedFragmentsRule,
   KnownFragmentNamesRule,
+  NoDeprecatedCustomRule,
   getNamedType,
   isEnumType,
   isInputObjectType,
@@ -583,6 +584,52 @@ export function validateProject(options: ValidateOptions): readonly Diagnostic[]
   return diagnostics;
 }
 
+/**
+ * FLM1031: reports the deprecations `NoDeprecatedCustomRule` found in **this** file, as warnings
+ * (`research/gql-tada-type-parity.md` §2a, §7.1). The reference language services report the same
+ * condition as a warning (code `52004`), and a schema that merely declares a deprecated member must
+ * never fail `flamme check`.
+ *
+ * `validationDocument` also carries the transitively spread fragments, whose nodes come from their
+ * own source files. Each of those files is validated on its own pass, so an error whose node belongs
+ * to another file is skipped here: reporting it would duplicate it, and the location mapping below
+ * (the one `FLM1007` uses) is only valid for this document's own text.
+ *
+ * The message is `NoDeprecatedCustomRule`'s own, verbatim; it already ends with the deprecation
+ * reason. No hint is added: there is nothing to fix beyond migrating off the member, and accepting
+ * the warning is a legitimate choice.
+ */
+function reportDeprecations(
+  document: RawDocument,
+  definition: ASTNode,
+  errors: readonly GraphQLError[],
+  diagnostics: Diagnostic[],
+): void {
+  const ownSource = definition.loc?.source;
+  for (const error of errors) {
+    const node = error.nodes?.[0];
+    if (ownSource !== undefined && node?.loc !== undefined && node.loc.source !== ownSource) {
+      continue; // declared in another document, which reports it at its own location
+    }
+    const position = error.locations?.[0];
+    diagnostics.push(
+      createDiagnostic({
+        code: 'FLM1031',
+        severity: 'warning',
+        message: error.message,
+        location:
+          position === undefined
+            ? documentLocation(document, definition)
+            : locationAt(
+                document.source,
+                document.relativePath,
+                localOffset(document, position.line, position.column),
+              ),
+      }),
+    );
+  }
+}
+
 function validateDocument(
   document: RawDocument,
   index: DocumentIndex,
@@ -641,8 +688,14 @@ function validateDocument(
   // (`@include(if: $x)` / `@skip(if: $x)`), so those specific errors are dropped below.
   const conditionalVariables = collectConditionalVariables(validationDocument);
   let errors: readonly GraphQLError[];
+  let deprecated: readonly GraphQLError[];
   try {
     errors = validate(schema.schema, validationDocument, rules);
+    // FLM1031: deprecations are a second pass with graphql-js's own `NoDeprecatedCustomRule`,
+    // which `specifiedRules` does not include (it is not part of the spec's validation
+    // section). The same call reports a deprecated field, argument, input field and enum
+    // value, so the whole class is one warning code.
+    deprecated = validate(schema.schema, validationDocument, [NoDeprecatedCustomRule]);
   } catch (error) {
     // `validate` asserts the schema is valid and throws otherwise; report it once
     // per document rather than crashing the pipeline.
@@ -679,6 +732,7 @@ function validateDocument(
       }),
     );
   }
+  reportDeprecations(document, definition, deprecated, diagnostics);
 
   const rootType = rootTypeOf(definition, schema);
   const documentName = document.name;
