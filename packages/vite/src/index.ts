@@ -9,12 +9,7 @@ export { flamme, type FlammePluginOptions } from './plugin.js';
 export { ARTIFACT_UPDATE_EVENT, CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
 export { VizeSeamError } from './errors.js';
 export { FLAMME_ALIAS, flammeAliases, injectAliases } from './aliases.js';
-export {
-  MANIFEST_RESOLVED_ID,
-  MANIFEST_VIRTUAL_ID,
-  splitId,
-  vizeCompiledFile,
-} from './virtual.js';
+export { MANIFEST_RESOLVED_ID, MANIFEST_VIRTUAL_ID, splitId, vizeCompiledFile } from './virtual.js';
 export {
   VIZE_NATIVE_SPECIFIER,
   createVizeAnalyzer,
@@ -59,15 +54,24 @@ export {
   type HmrRunner,
   type Ownership,
 } from './hmr.js';
-export {
-  rewriteFile,
-  type RewriteDocument,
-  type RewriteResult,
-} from './rewrite.js';
+export { rewriteFile, type RewriteDocument, type RewriteResult } from './rewrite.js';
 export { scanBlock, type BlockScan, type DocumentRange } from './scan.js';
-export { formatCompileError, formatDiagnosticList, runCodegen, type CodegenRun } from './codegen.js';
+export {
+  formatCompileError,
+  formatDiagnosticList,
+  runCodegen,
+  type CodegenRun,
+} from './codegen.js';
 export { warnOnPluginOrder } from './options.js';
+/** The host seam: a plugin registered with `flamme()` may contribute a compiler plugin, a Vite plugin, or both. */
+export { compilerPluginsOf, vitePluginsOf, type FlammeVitePlugin } from './plugins.js';
 /** The CLI codegen path's route generation (`flamme.config.ts` -> `plugins: [flammeRoutesPlugin()]`). */
-export { flammeRoutesPlugin } from './plugin-config.js';
-export { ROUTES_FILE, ROUTES_SHIM_FILE, generateRoutes, routesAreCurrent, writeRoutes } from './routes.js';
+export { flammeRoutesPlugin, type FlammeRoutesPluginOptions } from './plugin-config.js';
+export {
+  ROUTES_FILE,
+  ROUTES_SHIM_FILE,
+  generateRoutes,
+  routesAreCurrent,
+  writeRoutes,
+} from './routes.js';
 export type { GenerateRoutesOptions, RoutesDocument, RoutesRun } from './routes.js';

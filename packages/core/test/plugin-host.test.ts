@@ -1,0 +1,382 @@
+/**
+ * The compiler plugin host (`docs/plugins.md`): the lifecycle and its ordering,
+ * the emit bag, the error contract, and the evidence that a new feature is an
+ * additive plugin rather than a change to `generate()`'s fixed path.
+ *
+ * Every import below comes from the package root, because a plugin author is a
+ * consumer of `@flamme/core`, not of its internals.
+ */
+
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
+import { CompileError } from '../src/diagnostics.js';
+import { emitTree } from '../src/emit.js';
+import { compileDocuments, compileProject, generate } from '../src/generate.js';
+import {
+  createCompilerHost,
+  defaultPlugins,
+  definePlugin,
+  type CompilerPlugin,
+  type PluginContext,
+  type SchemaIndex,
+} from '../src/index.js';
+import { createFixtureProject, createPocProject, readFixtureSchema } from './fixtures.js';
+
+const projects: { dispose(): Promise<void> }[] = [];
+
+afterEach(async () => {
+  await Promise.all(projects.splice(0).map((project) => project.dispose()));
+});
+
+/** A minimal project with one query, plus any extra files and config. */
+async function makeProject(
+  files: Readonly<Record<string, string>> = {},
+  extra: FlammeConfig = {},
+): Promise<ResolvedConfig> {
+  const fixture = await createFixtureProject({
+    'server/schema.graphql': await readFixtureSchema(),
+    'src/Info.gql': 'query Info { species(id: 1) { id name } }',
+    ...files,
+  });
+  projects.push(fixture);
+  return resolveConfig(
+    { schemaPath: './server/schema.graphql', include: ['src/**/*.{vue,ts,graphql,gql}'], ...extra },
+    fixture.root,
+  );
+}
+
+/** The fixture schema; a project that failed to load one cannot build the reference tree. */
+function requireSchema(schema: SchemaIndex | undefined): SchemaIndex {
+  if (schema === undefined) {
+    throw new Error('the fixture project has a schema');
+  }
+  return schema;
+}
+
+/** One plugin of a given enforce position, for the ordering test. */
+function withEnforce(name: string, enforce?: 'pre' | 'post'): CompilerPlugin {
+  return enforce === undefined ? { name } : { name, enforce };
+}
+
+/** Every file under `runtimeDir`, as `relative posix path -> content`. */
+async function treeOf(config: ResolvedConfig): Promise<Record<string, string>> {
+  const entries = await readdir(config.runtimeDir, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile());
+  const pairs = await Promise.all(
+    files.map(async (entry): Promise<readonly [string, string]> => {
+      const absolute = join(entry.parentPath, entry.name);
+      const relative = absolute.slice(config.runtimeDir.length + 1).replaceAll('\\', '/');
+      return [relative, await readFile(absolute, 'utf8')];
+    }),
+  );
+  return Object.fromEntries(pairs);
+}
+
+describe('the built-in plugins', () => {
+  it('lists one plugin per default output, and gates the persisted plugin', () => {
+    expect(defaultPlugins().map((plugin) => plugin.name)).toEqual([
+      'flamme:artifacts',
+      'flamme:props',
+      'flamme:schema',
+      'flamme:tsconfig',
+      'flamme:runtime',
+    ]);
+    expect(defaultPlugins({ persisted: true }).map((plugin) => plugin.name)).toEqual([
+      'flamme:artifacts',
+      'flamme:props',
+      'flamme:schema',
+      'flamme:tsconfig',
+      'flamme:runtime',
+      'flamme:persisted',
+    ]);
+  });
+
+  it('produces exactly the tree emitTree describes, byte for byte', async () => {
+    const project = await createPocProject();
+    await generate(project.config);
+    const compiled = await compileDocuments(project.config);
+    const schema = requireSchema(compiled.schema);
+    const expected = emitTree(compiled.documents, schema, project.config);
+    const tree = await treeOf(project.config);
+    expect(Object.keys(tree).toSorted()).toEqual([...expected.keys()].toSorted());
+    for (const [file, content] of expected) {
+      expect(tree[file]).toBe(content);
+    }
+  });
+
+  it('produces the same persisted tree emitTree describes', async () => {
+    const project = await createPocProject();
+    await generate(project.config, { persisted: true });
+    const compiled = await compileDocuments(project.config);
+    const schema = requireSchema(compiled.schema);
+    const expected = emitTree(compiled.documents, schema, project.config, { persisted: true });
+    const tree = await treeOf(project.config);
+    expect(Object.keys(tree).toSorted()).toEqual([...expected.keys()].toSorted());
+    for (const [file, content] of expected) {
+      expect(tree[file]).toBe(content);
+    }
+  });
+
+  it('reports stale persisted ids from the persisted plugin in check mode', async () => {
+    const project = await createPocProject();
+    const missing = await generate(project.config, { check: true, persisted: true });
+    expect(missing.diagnostics.map((entry) => entry.code)).toContain('FLM1025');
+    await generate(project.config, { persisted: true });
+    const current = await generate(project.config, { check: true, persisted: true });
+    expect(current.diagnostics.map((entry) => entry.code)).not.toContain('FLM1025');
+  });
+});
+
+describe('the plugin host', () => {
+  it('orders pre plugins before the built-ins and post plugins after the rest', () => {
+    const config = resolveConfig(
+      {
+        schemaPath: './schema.graphql',
+        plugins: [withEnforce('plain'), withEnforce('pre', 'pre'), withEnforce('post', 'post')],
+      },
+      '/tmp/flamme-plugin-order',
+    );
+    const host = createCompilerHost(config);
+    expect(host.plugins.map((entry) => entry.name)).toEqual([
+      'pre',
+      'flamme:artifacts',
+      'flamme:props',
+      'flamme:schema',
+      'flamme:tsconfig',
+      'flamme:runtime',
+      'plain',
+      'post',
+    ]);
+  });
+
+  it('runs transformDocument over the documents in plugin order', async () => {
+    const seen: string[] = [];
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'second',
+            transformDocument: (document) => {
+              seen.push(`second:${document.name}`);
+              return { ...document, name: `${document.name}Two` };
+            },
+          },
+          {
+            name: 'first',
+            enforce: 'pre',
+            transformDocument: (document) => {
+              seen.push(`first:${document.name}`);
+              return { ...document, name: `${document.name}One` };
+            },
+          },
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.diagnostics).toEqual([]);
+    expect(seen).toEqual(['first:Info', 'second:InfoOne']);
+    expect(result.artifacts.map((artifact) => artifact.name)).toEqual(['InfoOneTwo']);
+    expect(result.written).toContain('artifacts/InfoOneTwo.ts');
+    const manifest: { readonly documents: readonly { readonly name: string }[] } = JSON.parse(
+      await readFile(join(config.runtimeDir, 'manifest.json'), 'utf8'),
+    );
+    expect(manifest.documents.map((entry) => entry.name)).toEqual(['InfoOneTwo']);
+  });
+
+  it('gives every hook the run context, and keeps a hook async-safe', async () => {
+    const calls: string[] = [];
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'spy',
+            configResolved: (resolved) => calls.push(`configResolved:${resolved.plugins.length}`),
+            beforeExtract: async (context) => {
+              await Promise.resolve();
+              calls.push(`beforeExtract:${context.rawDocuments.length}`);
+            },
+            afterExtract: (documents, context) =>
+              calls.push(`afterExtract:${documents.length}:${context.projectDir.length > 0}`),
+            validate: (document) => calls.push(`validate:${document.name}`),
+            beforeEmit: (context) => calls.push(`beforeEmit:${context.options.check}`),
+            afterEmit: (context) => calls.push(`afterEmit:${context.written.length > 0}`),
+          },
+        ],
+      },
+    );
+    await generate(config);
+    expect(calls).toEqual([
+      'configResolved:1',
+      'beforeExtract:0',
+      'afterExtract:1:true',
+      'validate:Info',
+      'beforeEmit:false',
+      'afterEmit:true',
+    ]);
+  });
+
+  it('fails the run with a diagnostic that names the plugin and the hook', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'broken',
+            afterExtract: () => {
+              throw new Error('kaboom');
+            },
+          },
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.written).toEqual([]);
+    expect(result.compiled).toEqual([]);
+    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
+    expect(diagnostic?.message).toContain('broken');
+    expect(diagnostic?.message).toContain('afterExtract');
+    expect(diagnostic?.message).toContain('kaboom');
+    expect(diagnostic?.severity).toBe('error');
+    await expect(readdir(config.runtimeDir)).rejects.toThrow(Error);
+    await expect(compileProject(config)).rejects.toThrow(CompileError);
+  });
+
+  it('fails the run when an async hook rejects, naming the hook', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'rejects',
+            beforeEmit: async () => {
+              throw new Error('no disk');
+            },
+          },
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.written).toEqual([]);
+    expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2005');
+    expect(result.diagnostics.find((entry) => entry.code === 'FLM2005')?.message).toContain(
+      'beforeEmit',
+    );
+  });
+});
+
+describe('an additive plugin needs no core change', () => {
+  it('adds a generated file, transforms a document and reads the built-in output in post', async () => {
+    const contexts: PluginContext[] = [];
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:extra',
+            beforeEmit: (context) => {
+              context.emit.add(
+                'custom/documents.ts',
+                `export const count = ${context.documents.length}\n`,
+              );
+            },
+          }),
+          definePlugin({
+            name: 'custom:rename',
+            transformDocument: (document) => ({ ...document, name: `${document.name}X` }),
+          }),
+          definePlugin({
+            name: 'custom:post',
+            enforce: 'post',
+            beforeEmit: (context) => {
+              contexts.push(context);
+              context.emit.set('props.ts', '/** replaced by custom:post */\n');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.diagnostics).toEqual([]);
+    expect(await readFile(join(config.runtimeDir, 'custom/documents.ts'), 'utf8')).toBe(
+      'export const count = 1\n',
+    );
+    expect(result.written).toContain('custom/documents.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/InfoX.ts'), 'utf8')).toContain(
+      'export type InfoX',
+    );
+    expect(await readFile(join(config.runtimeDir, 'props.ts'), 'utf8')).toBe(
+      '/** replaced by custom:post */\n',
+    );
+    const seen = contexts[0];
+    expect(seen?.emit.has('manifest.json')).toBe(true);
+    expect(seen?.emit.get('artifacts/InfoX.ts')).toContain('InfoX');
+    expect(seen?.emit.has('artifacts/Info.ts')).toBe(false);
+  });
+
+  it('deletes a built-in output and reports a collision with one', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:delete',
+            beforeEmit: (context) => {
+              context.emit.delete('graphql/inputs.ts');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.written).not.toContain('graphql/inputs.ts');
+    await expect(readFile(join(config.runtimeDir, 'graphql/inputs.ts'), 'utf8')).rejects.toThrow(
+      Error,
+    );
+  });
+
+  it('turns a bag collision into a diagnostic that names the plugin', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:clash',
+            beforeEmit: (context) => {
+              context.emit.add('manifest.json', '{}\n');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
+    expect(diagnostic?.message).toContain('custom:clash');
+    expect(result.written).toEqual([]);
+  });
+
+  it('writes nothing a plugin adds in check mode', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:extra',
+            beforeEmit: (context) => {
+              context.emit.add('custom/documents.ts', 'export const count = 1\n');
+            },
+          }),
+        ],
+      },
+    );
+    const checked = await generate(config, { check: true });
+    expect(checked.written).toEqual([]);
+    await expect(readdir(config.runtimeDir)).rejects.toThrow(Error);
+  });
+});

@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 
-import type { FlammeConfig } from '@flamme/core';
+import type { CompilerPlugin, FlammeConfig } from '@flamme/core';
 import type { Plugin } from 'vite';
 
 import type { RawSourceMapLike, TransformOutput } from '../src/context.js';
@@ -8,6 +8,7 @@ import {
   flamme,
   type ArtifactIndex,
   type FlammePluginOptions,
+  type FlammeVitePlugin,
   type VizeSeamError,
 } from '../src/index.js';
 import type { RewriteOptions } from '../src/rewrite.js';
@@ -24,6 +25,17 @@ test('FlammePluginOptions is readonly and exactly typed', () => {
     'auto' | 'vize' | 'vue-compiler' | undefined
   >();
   expectTypeOf<FlammePluginOptions['skipCodegen']>().toEqualTypeOf<boolean | undefined>();
+  expectTypeOf<FlammePluginOptions['plugins']>().toEqualTypeOf<
+    readonly FlammeVitePlugin[] | undefined
+  >();
+});
+
+test('a flamme() host plugin contributes a compiler plugin, a Vite plugin, or both', () => {
+  expectTypeOf<FlammeVitePlugin['name']>().toEqualTypeOf<string>();
+  expectTypeOf<FlammeVitePlugin['compiler']>().toEqualTypeOf<
+    CompilerPlugin | readonly CompilerPlugin[] | undefined
+  >();
+  expectTypeOf<FlammeVitePlugin['vite']>().toEqualTypeOf<Plugin | readonly Plugin[] | undefined>();
 });
 
 test('the hook bodies take narrow contexts and return mapped results', () => {

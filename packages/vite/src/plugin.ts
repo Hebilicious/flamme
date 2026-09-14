@@ -1,5 +1,6 @@
 /**
- * `flamme()` — one factory, two plugins (`spec/spec.md` §10.1):
+ * `flamme()` — a host for two built-in plugins and any the caller registers
+ * (`spec/spec.md` §10.1):
  *
  * 1. `vite:flamme:transform`, `enforce: 'pre'`: rewrites `graphql()` tags and
  *    `.gql` import specifiers in `.vue`/`.ts`/`.tsx` sources and splices the
@@ -8,6 +9,9 @@
  *    (codegen in build), `configureServer` (codegen in dev), `hotUpdate`
  *    (incremental rebuild + invalidation + `ws` push) and `resolveId`/`load`
  *    (virtual modules).
+ *
+ * `options.plugins` contributes more: a compiler plugin joins every codegen pass
+ * through the config's `plugins`, and a Vite plugin is appended to this array.
  */
 
 import type { Plugin } from 'vite';
@@ -25,12 +29,14 @@ import {
 } from './actions.js';
 import { CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
 import type { FlammePluginOptions } from './options.js';
+import { vitePluginsOf } from './plugins.js';
 
 export type { FlammePluginOptions } from './options.js';
+export type { FlammeVitePlugin } from './plugins.js';
 
 /**
- * Creates the two Flamme Vite plugins. List them once, before the Vue
- * compiler plugin: `plugins: [flamme(), vue()]`.
+ * Creates the Flamme Vite plugins, plus any the options registered. List them
+ * once, before the Vue compiler plugin: `plugins: [flamme(), vue()]`.
  */
 export function flamme(options: FlammePluginOptions = {}): Plugin[] {
   const state = createPluginState(options);
@@ -68,5 +74,5 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
     },
   };
 
-  return [transform, codegen];
+  return [transform, codegen, ...vitePluginsOf(options.plugins)];
 }

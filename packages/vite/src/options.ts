@@ -15,6 +15,7 @@ import {
 } from '@flamme/core';
 
 import { CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
+import { compilerPluginsOf, type FlammeVitePlugin } from './plugins.js';
 
 /** Options accepted by `flamme()` (`spec/spec.md` §10.1). */
 export interface FlammePluginOptions {
@@ -26,6 +27,11 @@ export interface FlammePluginOptions {
   readonly sfc?: 'auto' | 'vize' | 'vue-compiler';
   /** Skip codegen entirely (CI already ran the CLI). */
   readonly skipCodegen?: boolean;
+  /**
+   * Plugins of the host itself: each may contribute a compiler plugin, a Vite
+   * plugin, or both. See `./plugins.ts`.
+   */
+  readonly plugins?: readonly FlammeVitePlugin[];
 }
 
 /** The runtime directory a project root implies before the config file is read. */
@@ -51,13 +57,13 @@ export async function loadProjectConfig(
 ): Promise<ResolvedConfig> {
   const projectDir = projectDirOf(root, options);
   const fallback = options.config;
+  const extraPlugins = compilerPluginsOf(options.plugins);
   const resolved = await loadConfig(projectDir, {
     ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
     ...(fallback === undefined ? {} : { fallback, overrides: fallback }),
+    ...(extraPlugins.length === 0 ? {} : { extraPlugins }),
   });
-  return resolved.projectDir === projectDir
-    ? resolved
-    : resolveConfig(resolved, projectDir);
+  return resolved.projectDir === projectDir ? resolved : resolveConfig(resolved, projectDir);
 }
 
 /**
@@ -66,8 +72,15 @@ export async function loadProjectConfig(
  * read, because this config only supplies paths for the alias and the manifest.
  */
 export function fallbackConfig(root: string, options: FlammePluginOptions): ResolvedConfig {
+  const extraPlugins = compilerPluginsOf(options.plugins);
   return resolveConfig(
-    { schemaPath: './schema.graphql', ...options.config },
+    {
+      schemaPath: './schema.graphql',
+      ...options.config,
+      ...(extraPlugins.length === 0
+        ? {}
+        : { plugins: [...(options.config?.plugins ?? []), ...extraPlugins] }),
+    },
     projectDirOf(root, options),
   );
 }
