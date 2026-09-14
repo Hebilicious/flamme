@@ -1,0 +1,196 @@
+/**
+ * The browser evidence: a reload with the network off, driven with `playwright-cli`.
+ *
+ * The claim this script checks is the one no unit test can: the built app, served over HTTP, still
+ * renders after the browser has been taken offline, because the service worker answers the navigation
+ * and every asset from `flamme-docs-<version>`. The steps are the ones a reader would type:
+ *
+ *   open the built app → wait for the worker → reload (so the page is controlled)
+ *   → take the browser offline → reload → assert the content → run a proof offline → back online
+ *
+ * `playwright-cli` is driven with `execFile` rather than `execFileSync`: the static server runs in
+ * *this* process, and a synchronous child would block the event loop that serves the browser's
+ * requests, which reads as a navigation timeout rather than as the deadlock it is.
+ *
+ * `--raw` makes `eval` print the value alone, so every assertion is a string comparison. The script
+ * exits non-zero on the first failed assertion and prints what it observed on every one.
+ */
+
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+import { appDir } from './build-content.ts';
+import { createStaticServer } from './serve.ts';
+
+const run = promisify(execFile);
+
+/** The session name, so a run never disturbs another browser the reader has open. */
+const SESSION = 'docs-offline';
+const PORT = 4179;
+const ORIGIN = `http://127.0.0.1:${String(PORT)}`;
+const PAGE = '/proofs';
+
+/** The line the page must contain: the first sentence of `content/proofs.md`. */
+const CONTENT = 'Every claim on this site that a reader can act on';
+
+/** Runs one `playwright-cli` command in this script's session and returns its trimmed output. */
+async function cli(args: readonly string[]): Promise<string> {
+  try {
+    const result = await run('playwright-cli', [`-s=${SESSION}`, '--raw', ...args], {
+      env: process.env,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    return decode(result.stdout.trim());
+  } catch (error) {
+    throw new Error(
+      `playwright-cli ${args.join(' ')} failed (${exitCodeOf(error)}): ${failureOutput(error)}`,
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * `--raw` prints a value as JSON, so a string result arrives quoted (`"yes"`) and a number arrives
+ * bare (`3`). Decoding the quoted form is what lets every assertion below be a plain comparison.
+ */
+function decode(value: string): string {
+  if (!value.startsWith('"') || !value.endsWith('"')) {
+    return value;
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+/** The exit code a failed `execFile` carries, or `?` when it carries none. */
+function exitCodeOf(error: unknown): string {
+  const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
+  return typeof code === 'number' ? String(code) : '?';
+}
+
+/** What a failed `playwright-cli` printed: stderr when it has any, stdout otherwise. */
+function failureOutput(error: unknown): string {
+  if (typeof error !== 'object' || error === null) {
+    return String(error);
+  }
+  const stderr: unknown = Reflect.get(error, 'stderr');
+  const stdout: unknown = Reflect.get(error, 'stdout');
+  const err = typeof stderr === 'string' ? stderr.trim() : '';
+  const out = typeof stdout === 'string' ? stdout.trim() : '';
+  return err === '' ? out : err;
+}
+
+/** One assertion, printed with what was observed whether it held or not. */
+function check(label: string, observed: string, expected: string): void {
+  const ok = observed === expected;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${label}: ${JSON.stringify(observed)}`);
+  if (!ok) {
+    throw new Error(
+      `${label}: expected ${JSON.stringify(expected)}, observed ${JSON.stringify(observed)}`,
+    );
+  }
+}
+
+/** `yes` when the page's text contains `needle`, evaluated in the page. */
+function pageContains(needle: string): Promise<string> {
+  return cli(['eval', `document.body.innerText.includes(${JSON.stringify(needle)}) ? 'yes' : 'no'`]);
+}
+
+async function main(): Promise<void> {
+  if (!existsSync(resolve(appDir, 'dist/sw.js'))) {
+    throw new Error('no build: run `pnpm --filter @flamme/docs run build` first');
+  }
+  const server = createStaticServer();
+  await new Promise<void>((ready, failed) => {
+    server.once('error', failed);
+    server.listen(PORT, '127.0.0.1', ready);
+  });
+  try {
+    // A fresh session every run: a service worker from an earlier build would otherwise answer the
+    // first navigation from a cache whose asset names no longer exist, and the run would test that
+    // stale worker instead of the one this build wrote.
+    try {
+      await cli(['close']);
+    } catch {
+      // No session open; nothing to close.
+    }
+    await cli(['open', `${ORIGIN}${PAGE}`]);
+    check('online: the content is rendered', await pageContains(CONTENT), 'yes');
+
+    check(
+      'service worker: active',
+      await cli([
+        'eval',
+        "navigator.serviceWorker.ready.then((registration) => registration.active ? registration.active.state : 'none')",
+      ]),
+      'activated',
+    );
+
+    // The first load is uncontrolled until the worker claims it; one reload makes the page a client
+    // of the worker, which is the state the offline reload is about.
+    await cli(['reload']);
+    check(
+      'service worker: controls the page',
+      await cli(['eval', "navigator.serviceWorker.controller ? 'yes' : 'no'"]),
+      'yes',
+    );
+    check('online: the content is still rendered', await pageContains(CONTENT), 'yes');
+
+    await cli(['network-state-set', 'offline']);
+    await cli(['reload']);
+    check('offline: the content is rendered after a reload', await pageContains(CONTENT), 'yes');
+    check('offline: the sidebar is rendered', await pageContains('Proofs'), 'yes');
+    check(
+      'offline: all three proofs are on the page',
+      await cli(['eval', "String(document.querySelectorAll('[data-testid=proof-claim]').length)"]),
+      '3',
+    );
+
+    // The harness itself, offline: the button runs the check in the browser with no network.
+    await cli(['click', '[data-check="warm-cache-paints"]']);
+    const result = await cli([
+      'eval',
+      "document.querySelector('[data-testid=proof-result]')?.innerText ?? '(no result)'",
+    ]);
+    check(
+      'offline: the warm-cache proof passes in the browser',
+      result.startsWith('Passed') ? 'yes' : 'no',
+      'yes',
+    );
+    console.log(`      observed: ${result.replaceAll('\n', ' ')}`);
+
+    // A full navigation while still offline: the worker answers this route from the precache.
+    await cli(['goto', `${ORIGIN}/offline`]);
+    check(
+      'offline: another route is served from the precache',
+      await pageContains('service worker'),
+      'yes',
+    );
+
+    // The offline reload is also the hydration path: a mismatch would be a console error.
+    check(
+      'offline: no console errors after hydration',
+      /Errors: (\d+)/.exec(await cli(['console']))?.[1] ?? 'unknown',
+      '0',
+    );
+
+    await cli(['network-state-set', 'online']);
+    console.log(
+      'offline-check: the built app reloads and navigates from the service worker with the network off',
+    );
+  } finally {
+    server.close();
+    try {
+      await cli(['close']);
+    } catch {
+      // A closed session is not a failure of the check.
+    }
+  }
+}
+
+await main();

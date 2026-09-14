@@ -1,0 +1,443 @@
+/**
+ * The documentation app's stylesheet.
+ *
+ * It is mine, not the VitePress theme's: the old site's palette lives on `--vp-*` custom properties
+ * and is deleted with it, so the app carries its own tokens. What it *does* keep from the old site is
+ * the contract the content depends on:
+ *
+ *   - Shiki's dual-theme output: every token carries `--shiki-light` and `--shiki-dark`, and the
+ *     stylesheet picks one per theme, so a code block ships no highlighting runtime;
+ *   - the figure classes (`figure-svg`, `fig-ink`, `fig-box--accent`, ...), which the inline SVGs from
+ *     `docs/site/figures.mjs` are drawn against: the SVG has no literal colour, so a figure follows
+ *     the theme exactly as a code block does;
+ *   - the syntax switch's markup (`.style-switch`, `.style-switch-tab`, `.style-switch-panel`), which
+ *     is a run of `{style=...}` fences rendered as one control.
+ */
+
+:root {
+  --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, sans-serif;
+  --mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, monospace;
+
+  --bg: #ffffff;
+  --bg-raised: #f7f8fa;
+  --bg-sunken: #eef0f4;
+  --border: #dfe2e8;
+  --border-strong: #c3c8d2;
+
+  --text: #1d2129;
+  --text-strong: #0b0d12;
+  --text-soft: #565e6d;
+  --text-faint: #7b8494;
+
+  --accent: #b4267a;
+  --accent-soft: #fdeef6;
+  --accent-2: #2f6feb;
+  --accent-2-soft: #eaf1fe;
+  --danger: #c31f3b;
+  --danger-soft: #fdecef;
+  --warning: #9a6200;
+  --warning-soft: #fdf3e2;
+  --tip: #197a4b;
+  --tip-soft: #e9f7f0;
+
+  --code-bg: var(--bg-sunken);
+  --switch-bg: var(--bg-raised);
+}
+
+html[data-theme='dark'] {
+  --bg: #14161a;
+  --bg-raised: #1a1d23;
+  --bg-sunken: #101216;
+  --border: #2b3038;
+  --border-strong: #3d444f;
+
+  --text: #dfe3ea;
+  --text-strong: #f5f7fa;
+  --text-soft: #a7b0bd;
+  --text-faint: #7d8794;
+
+  --accent: #f06bb0;
+  --accent-soft: #2a1522;
+  --accent-2: #78aaff;
+  --accent-2-soft: #131f33;
+  --danger: #ff7b8f;
+  --danger-soft: #2c1218;
+  --warning: #e0a44a;
+  --warning-soft: #2a2011;
+  --tip: #5fd39a;
+  --tip-soft: #10251c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.65;
+  -webkit-text-size-adjust: 100%;
+}
+
+a {
+  color: var(--accent-2);
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+:not(pre) > code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-sunken);
+}
+
+.doc h1 {
+  font-size: 2rem;
+  line-height: 1.2;
+  margin: 0 0 1rem;
+}
+.doc h2 {
+  margin: 2.2rem 0 0.8rem;
+  padding-top: 0.4rem;
+  font-size: 1.4rem;
+}
+.doc h3 {
+  margin: 1.7rem 0 0.6rem;
+  font-size: 1.12rem;
+}
+.doc p,
+.doc li {
+  max-width: 46rem;
+}
+.doc ul,
+.doc ol {
+  padding-left: 1.3rem;
+}
+.doc table {
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.92rem;
+}
+.doc th,
+.doc td {
+  border: 1px solid var(--border);
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+}
+.doc th {
+  background: var(--bg-sunken);
+}
+.doc blockquote {
+  margin: 1rem 0;
+  padding: 0.2rem 1rem;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-soft);
+}
+.doc hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 2rem 0;
+}
+.doc-anchor {
+  margin-left: 0.4rem;
+  color: var(--text-faint);
+  text-decoration: none;
+  opacity: 0;
+}
+.doc h1:hover .doc-anchor,
+.doc h2:hover .doc-anchor,
+.doc h3:hover .doc-anchor {
+  opacity: 1;
+}
+
+/* ---------------------------------------------------------------- code blocks */
+
+.code-block {
+  position: relative;
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.code-lang,
+.code-caption {
+  display: inline-block;
+  padding: 0.3rem 0.7rem;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.code-caption {
+  border-right: none;
+  color: var(--text-soft);
+}
+.code-block pre {
+  margin: 0;
+  padding: 0.8rem 0.9rem;
+  overflow-x: auto;
+}
+.code-block pre code {
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+.code-plain {
+  background: var(--code-bg);
+}
+
+/* Shiki writes both themes onto every token; the stylesheet picks one. */
+.shiki {
+  background: transparent;
+}
+.shiki span {
+  color: var(--shiki-light);
+}
+html[data-theme='dark'] .shiki span {
+  color: var(--shiki-dark);
+}
+
+/* ------------------------------------------------------------------- callouts */
+
+.callout {
+  margin: 1.1rem 0;
+  padding: 0.7rem 1rem;
+  border-left: 3px solid var(--border-strong);
+  background: var(--bg-raised);
+}
+.callout-title {
+  margin: 0 0 0.3rem;
+  font-weight: 650;
+}
+.callout-note {
+  border-left-color: var(--accent-2);
+  background: var(--accent-2-soft);
+}
+.callout-tip {
+  border-left-color: var(--tip);
+  background: var(--tip-soft);
+}
+.callout-warning {
+  border-left-color: var(--warning);
+  background: var(--warning-soft);
+}
+.callout-danger {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+.callout > :last-child {
+  margin-bottom: 0;
+}
+
+/* -------------------------------------------------------------------- figures */
+
+.diagram {
+  margin: 1.5rem 0;
+}
+.diagram-body {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  overflow-x: auto;
+}
+.diagram figcaption {
+  margin-top: 0.4rem;
+  font-size: 0.82rem;
+  color: var(--text-faint);
+}
+
+.figure-svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+.figure-svg .fig-box,
+.figure-svg .fig-link {
+  vector-effect: non-scaling-stroke;
+}
+.figure-svg .fig-t {
+  font-family: var(--sans);
+  fill: var(--text);
+}
+.figure-svg .fig-t.fig-mono {
+  font-family: var(--mono);
+  white-space: pre;
+}
+.figure-svg .fig-header {
+  font-family: var(--sans);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.figure-svg .fig-ink {
+  fill: var(--text);
+}
+.figure-svg .fig-strong {
+  fill: var(--text-strong);
+}
+.figure-svg .fig-soft {
+  fill: var(--text-soft);
+}
+.figure-svg .fig-faint {
+  fill: var(--text-faint);
+}
+.figure-svg .fig-accent {
+  fill: var(--accent);
+}
+.figure-svg .fig-accent-2 {
+  fill: var(--accent-2);
+}
+.figure-svg .fig-danger {
+  fill: var(--danger);
+}
+.figure-svg .fig-ok {
+  fill: var(--tip);
+}
+.figure-svg .fig-box {
+  fill: var(--bg-raised);
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
+}
+.figure-svg .fig-box--plain {
+  fill: var(--bg-raised);
+  stroke: var(--border-strong);
+}
+.figure-svg .fig-box--sunken {
+  fill: var(--bg-sunken);
+  stroke: var(--border);
+}
+.figure-svg .fig-box--soft {
+  fill: var(--bg-sunken);
+  stroke: var(--border-strong);
+}
+.figure-svg .fig-box--accent {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.figure-svg .fig-box--accent-2 {
+  fill: var(--accent-2-soft);
+  stroke: var(--accent-2);
+}
+.figure-svg .fig-box--danger {
+  fill: var(--danger-soft);
+  stroke: var(--danger);
+}
+.figure-svg .fig-dash {
+  stroke-dasharray: 7 5;
+}
+.figure-svg .fig-link {
+  fill: none;
+  stroke: var(--text-soft);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.figure-svg .fig-link--ink {
+  stroke: var(--text);
+}
+.figure-svg .fig-link--strong {
+  stroke: var(--text-strong);
+}
+.figure-svg .fig-link--soft {
+  stroke: var(--text-soft);
+}
+.figure-svg .fig-link--faint {
+  stroke: var(--text-faint);
+}
+.figure-svg .fig-link--accent {
+  stroke: var(--accent);
+}
+.figure-svg .fig-link--accent-2 {
+  stroke: var(--accent-2);
+}
+.figure-svg .fig-link--danger {
+  stroke: var(--danger);
+}
+.figure-svg .fig-link--ok {
+  stroke: var(--tip);
+}
+.figure-svg .fig-head {
+  stroke: none;
+}
+.figure-svg .fig-head--ink {
+  fill: var(--text);
+}
+.figure-svg .fig-head--strong {
+  fill: var(--text-strong);
+}
+.figure-svg .fig-head--soft {
+  fill: var(--text-soft);
+}
+.figure-svg .fig-head--faint {
+  fill: var(--text-faint);
+}
+.figure-svg .fig-head--accent {
+  fill: var(--accent);
+}
+.figure-svg .fig-head--accent-2 {
+  fill: var(--accent-2);
+}
+
+/* ------------------------------------------------------------- syntax switch */
+
+.style-switch {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--switch-bg);
+}
+.style-switch-tabs {
+  display: flex;
+  gap: 0.3rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.style-switch-tab {
+  font: inherit;
+  font-size: 0.8rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.style-switch-tab[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--bg);
+  color: var(--text-strong);
+}
+.style-switch-panel {
+  padding: 0.6rem 0.65rem;
+}
+.style-switch-panel .code-block {
+  margin: 0;
+  border: none;
+  background: transparent;
+}
+/* No JavaScript: the first panel is the page. With it, the attribute picks one per style. */
+html[data-flamme-style='ts'] .style-switch-panel[data-style='gql'],
+html[data-flamme-style='gql'] .style-switch-panel[data-style='ts'] {
+  display: none;
+}
+
+/* --------------------------------------------------------------------- proofs */
+
+.proof-anchor {
+  display: block;
+  height: 0;
+}

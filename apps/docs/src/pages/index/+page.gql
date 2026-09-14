@@ -1,0 +1,8 @@
+query Home {
+	page(slug: "index") {
+		slug
+		title
+		group
+		...ArticleBody
+	}
+}

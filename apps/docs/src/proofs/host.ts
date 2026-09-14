@@ -1,0 +1,47 @@
+/**
+ * The host a check runs against: the app's client factory, with the environment's own storage.
+ *
+ * The two environments differ in exactly one thing, the adapter: a reader's browser gets
+ * `browserAdapter()` (IndexedDB, then `localStorage`, then memory), and the CI suite gets a memory
+ * map, because a check must not inherit a snapshot from the machine that ran the previous one. The
+ * client, the transport, the documents and the schema are the app's own in both.
+ */
+
+import { browserAdapter, memoryAdapter, type LocalAdapter } from '@flamme/local';
+import { createDocsClient, LOCAL_SNAPSHOT_KEY } from '../client.js';
+import { createLocalTransport, transportLogs } from '../transport.js';
+import type { ProofClient, ProofClientOptions, ProofHost } from './types.js';
+
+/** Builds a host for one environment. `createProofHost('browser')` is what the page's button uses. */
+export function createProofHost(environment: 'browser' | 'ci'): ProofHost {
+  const adapterOf = (): LocalAdapter => (environment === 'browser' ? browserAdapter() : memoryAdapter());
+  let clients = 0;
+  return {
+    environment,
+    adapter: adapterOf,
+    async createClient(options: ProofClientOptions = {}): Promise<ProofClient> {
+      clients += 1;
+      const transport = options.transport ?? createLocalTransport();
+      const flamme = createDocsClient({
+        transport,
+        adapter: options.adapter ?? adapterOf(),
+        key: options.key ?? `${LOCAL_SNAPSHOT_KEY}.proof.${environment}.${clients}`,
+        ...(options.online === undefined ? {} : { online: options.online }),
+        ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
+        ...(options.local === undefined ? {} : { local: options.local }),
+      });
+      await flamme.ready;
+      const logs = transportLogs(transport);
+      return {
+        client: flamme.client,
+        local: flamme.local,
+        transport,
+        requests: () => logs?.requests ?? [],
+        writes: () => logs?.writes ?? [],
+        dispose: () => {
+          flamme.dispose();
+        },
+      };
+    },
+  };
+}

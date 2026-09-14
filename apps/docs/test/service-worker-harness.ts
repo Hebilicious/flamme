@@ -1,0 +1,170 @@
+/**
+ * A service worker environment small enough to drive the generated `sw.js` in a test.
+ *
+ * The point is to test the offline mechanism's *logic*, not the browser's implementation of it: the
+ * install handler must precache every file the manifest names, a navigation must be answered from the
+ * cache when the network is gone, a second install must not delete the cache it is using, an activate
+ * must delete the earlier versions, and a cross-origin request must be left alone. All of that is
+ * ordinary code in `scripts/service-worker.ts`, so it can be run here with `self`, `caches` and
+ * `fetch` stubbed.
+ */
+
+/** One cached response: enough for a navigation assertion. */
+export class FakeResponse {
+  readonly ok: boolean;
+  readonly type: string;
+  constructor(
+    readonly body: string,
+    options: { readonly ok?: boolean; readonly type?: string } = {},
+  ) {
+    this.ok = options.ok ?? true;
+    this.type = options.type ?? 'basic';
+  }
+
+  static error(): FakeResponse {
+    return new FakeResponse('', { ok: false, type: 'error' });
+  }
+
+  clone(): FakeResponse {
+    return new FakeResponse(this.body, { ok: this.ok, type: this.type });
+  }
+
+  /** The manifest is the only JSON the worker reads. */
+  async json(): Promise<unknown> {
+    return JSON.parse(this.body);
+  }
+}
+
+/** A cache: `addAll` reads through the network map, `match`/`put` key by URL path. */
+export class FakeCache {
+  readonly entries = new Map<string, FakeResponse>();
+  constructor(private readonly network: Map<string, FakeResponse>) {}
+
+  async addAll(urls: readonly string[]): Promise<void> {
+    for (const url of urls) {
+      const response = this.network.get(url);
+      if (response === undefined) {
+        throw new Error(`the precache could not fetch ${url}`);
+      }
+      this.entries.set(url, response);
+    }
+  }
+
+  async match(request: string | { url: string }, _options?: unknown): Promise<FakeResponse | null> {
+    return this.entries.get(keyOf(request)) ?? null;
+  }
+
+  async put(request: string | { url: string }, response: FakeResponse): Promise<void> {
+    this.entries.set(keyOf(request), response);
+  }
+}
+
+/** A request as the worker sees it: method, url and mode are the only members it reads. */
+export interface FakeRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly mode: string;
+}
+
+function keyOf(request: string | { url: string }): string {
+  const raw = typeof request === 'string' ? request : request.url;
+  return raw.startsWith('http') ? new URL(raw).pathname : raw;
+}
+
+/** The worker under test: its listeners, its caches, and the requests it fetched. */
+export class WorkerHarness {
+  readonly listeners = new Map<string, ((event: unknown) => void)[]>();
+  readonly caches = new Map<string, FakeCache>();
+  readonly fetched: string[] = [];
+  readonly skipped: boolean[] = [];
+  /** When false, every `fetch` rejects: the browser is offline. */
+  online = true;
+
+  constructor(readonly network: Map<string, FakeResponse>) {}
+
+  /** Evaluates the generated worker script against this harness. */
+  run(script: string): void {
+    const caches = {
+      open: async (name: string): Promise<FakeCache> => {
+        const existing = this.caches.get(name);
+        if (existing !== undefined) return existing;
+        const created = new FakeCache(this.network);
+        this.caches.set(name, created);
+        return created;
+      },
+      keys: async (): Promise<string[]> => [...this.caches.keys()],
+      delete: async (name: string): Promise<boolean> => this.caches.delete(name),
+    };
+    const self = {
+      location: { origin: 'http://localhost' },
+      clients: { claim: async (): Promise<void> => {} },
+      skipWaiting: (): void => {
+        this.skipped.push(true);
+      },
+      addEventListener: (type: string, listener: (event: unknown) => void): void => {
+        const list = this.listeners.get(type) ?? [];
+        list.push(listener);
+        this.listeners.set(type, list);
+      },
+    };
+    const fetchImpl = async (request: string | { url: string }): Promise<FakeResponse> => {
+      const key = keyOf(request);
+      this.fetched.push(key);
+      if (!this.online) throw new Error('offline');
+      const response = this.network.get(key);
+      if (response === undefined) throw new Error(`no network response for ${key}`);
+      return response;
+    };
+    // The worker script is a string by design; running it against stubs is the whole harness.
+    // oxlint-disable-next-line no-implied-eval
+    const factory = new Function('self', 'caches', 'fetch', 'Response', 'URL', script);
+    factory(self, caches, fetchImpl, FakeResponse, URL);
+  }
+
+  /** Dispatches one event and awaits every `waitUntil` promise it collected. */
+  async dispatch(type: string, event: Record<string, unknown>): Promise<void> {
+    const waiting: Promise<unknown>[] = [];
+    const wrapped = {
+      ...event,
+      waitUntil: (promise: Promise<unknown>): void => {
+        waiting.push(promise);
+      },
+      respondWith: (promise: Promise<unknown>): void => {
+        waiting.push(promise);
+      },
+    };
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(wrapped);
+    }
+    await Promise.all(waiting);
+  }
+
+  /** Dispatches a fetch and returns the response its `respondWith` produced. */
+  async fetchEvent(request: FakeRequest): Promise<FakeResponse> {
+    let responded: Promise<FakeResponse> | null = null;
+    const event = {
+      request,
+      waitUntil: (): void => {},
+      respondWith: (promise: Promise<FakeResponse>): void => {
+        responded = promise;
+      },
+    };
+    for (const listener of this.listeners.get('fetch') ?? []) {
+      listener(event);
+    }
+    if (responded === null) {
+      throw new Error('the worker did not answer the request');
+    }
+    return (responded as Promise<FakeResponse>).then((response) => response);
+  }
+}
+
+/** A navigation request for one path. */
+export function navigation(path: string): FakeRequest {
+  return { method: 'GET', url: `http://localhost${path}`, mode: 'navigate' };
+}
+
+/** An asset request for one path. */
+export function asset(path: string): FakeRequest {
+  return { method: 'GET', url: `http://localhost${path}`, mode: 'cors' };
+}

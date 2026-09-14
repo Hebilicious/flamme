@@ -1,0 +1,39 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    // `scripts/*.ts` run under `node --experimental-strip-types`, which loads a `.ts` file only when
+    // the import specifier names it (`./service-worker.ts`). Nothing emits, so this is safe.
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "$flamme": ["./.flamme/index.ts"],
+      "$flamme/*": ["./.flamme/*"],
+      "@flamme/core": ["../../packages/core/dist/index.d.ts"],
+      "@flamme/runtime": ["../../packages/runtime/dist/index.d.ts"],
+      "@flamme/vue": ["../../packages/vue/dist/index.d.ts"],
+      "@flamme/vite": ["../../packages/vite/dist/index.d.ts"],
+      "@flamme/cli": ["../../packages/cli/dist/index.d.ts"],
+      "@flamme/local/vue": ["../../packages/local/dist/vue.d.ts"],
+      "@flamme/local": ["../../packages/local/dist/index.d.ts"],
+      "@flamme/router/auto": ["../../packages/router/dist/auto.d.ts"],
+      "@flamme/router": ["../../packages/router/dist/index.d.ts"]
+    }
+  },
+  "include": [
+    ".flamme/ambient.d.ts",
+    ".flamme/index.ts",
+    ".flamme/runtime/index.ts",
+    ".flamme/artifacts/**/*.ts",
+    ".flamme/routes.ts",
+    ".flamme/graphql/**/*.ts",
+    ".content/**/*.ts",
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "scripts/**/*.ts",
+    "test/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "flamme.config.ts"
+  ]
+}
