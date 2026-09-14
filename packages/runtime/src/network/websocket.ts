@@ -20,9 +20,10 @@
  * factory reads `globalThis.WebSocket`, so the package still has no runtime dependency and no DOM
  * import. A test (or a Node app) passes `createSocket`.
  */
-import type { GraphQLResponseError, SubscribeFn, TransportRequest, TransportResponse } from '../client.js';
+import type { SubscribeFn, TransportRequest } from '../client.js';
 import { NetworkError } from '../errors.js';
 import { devWarn } from '../dev.js';
+import { asObject, asResponse, errorPayload } from './payload.js';
 
 /** The subset of the platform `WebSocket` event this transport reads. */
 export interface WebSocketEventLike {
@@ -389,39 +390,6 @@ export function createWebSocketTransport(
   return transport;
 }
 
-/** A frame's payload as the `TransportResponse` `next` takes. */
-function asResponse(payload: unknown): TransportResponse {
-  const record = asObject(payload);
-  if (record === null) {
-    return {};
-  }
-  const data = asObject(record['data']);
-  const errors = Array.isArray(record['errors']) ? errorPayload(record['errors']) : null;
-  const extensions = asObject(record['extensions']);
-  return {
-    ...(data === null ? {} : { data }),
-    ...(errors === null ? {} : { errors }),
-    ...(extensions === null ? {} : { extensions }),
-    hasNext: record['hasNext'] === true,
-  };
-}
-
-/** An `error` frame's payload (a GraphQL error array) as the result's `errors`. */
-function errorPayload(payload: unknown): readonly GraphQLResponseError[] {
-  const entries = Array.isArray(payload) ? payload : [payload];
-  const errors: GraphQLResponseError[] = [];
-  for (const entry of entries) {
-    const record = asObject(entry);
-    const message = record?.['message'];
-    const extensions = asObject(record?.['extensions']);
-    errors.push({
-      message: typeof message === 'string' ? message : 'The subscription failed.',
-      ...(extensions === null ? {} : { extensions }),
-    });
-  }
-  return errors;
-}
-
 /** `globalThis.WebSocket` behind a structural carrier (this package never imports the DOM). */
 function defaultSocketFactory(url: string, protocols: readonly string[]): WebSocketLike {
   const carrier: WebSocketCarrier = globalThis;
@@ -433,13 +401,4 @@ function defaultSocketFactory(url: string, protocols: readonly string[]): WebSoc
     );
   }
   return new ctor(url, [...protocols]);
-}
-
-/** The object view of a parsed frame, or `null`; the one place this module narrows `unknown`. */
-function asObject(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a parsed JSON object is a plain record
-  return value as Record<string, unknown>;
 }
