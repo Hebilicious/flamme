@@ -100,15 +100,23 @@ directory.
 | `paths()` / `entries()` | Every path, or every `[path, content]` pair, in insertion order. |
 | `size` | How many files the bag holds. |
 
-A key is a path relative to the generated directory. `add`, `set` and `delete` reject an absolute
-path, or one that normalizes out of the directory (`../escaped.ts`): the call throws, and the host
-reports it as the `FLM2005` failure of the hook that made it.
+A key is a path relative to the generated directory. Every member normalizes it, so
+`artifacts/./A.ts` is `artifacts/A.ts` in `paths()`, in `entries()` and in the `written` list. `add`,
+`set` and `delete` reject an absolute path, or one that normalizes out of the directory
+(`../escaped.ts`): the call throws, and the host reports it as the `FLM2005` failure of the hook that
+made it. `get` and `has` treat a key outside the directory as absent instead of throwing.
+
+The check is lexical: it compares path text, so a **symlink** inside the generated directory that
+points elsewhere is not caught. A plugin that writes through one writes outside the directory, and
+the compiler does not stop it.
 
 `delete` is a tombstone, not just a removal from this run's writes: after a successful write the
 compiler deletes that path from the generated directory, so a built-in output an earlier run left
-there is really gone. Two limits follow. A later plugin that `set`s the same path clears the
-tombstone and wins. In check mode nothing is written **or deleted**, so a delete only takes effect
-on a real run.
+there is really gone. A delete applies to the run that made it, and a damaged tree is repaired: a
+built-in artifact whose module file is missing on disk is re-serialized by the next run even when
+its document came from the incremental cache. Two limits follow. A later plugin that `set`s the same
+path clears the tombstone and wins. In check mode nothing is written **or deleted**, so a delete
+only takes effect on a real run.
 
 Check mode writes nothing, so the bag is discarded there; `beforeEmit` still runs, because a plugin
 is what decides what check mode reports.
@@ -136,7 +144,13 @@ A plugin that wants to report a problem without failing the run calls `context.r
 
 A failed `config` hook is reported the same way, `FLM2005` naming the plugin and the `config` hook;
 the config it returned is discarded, the remaining hooks still run, and the run fails before
-anything is written.
+anything is written. Both drivers keep that diagnostic rather than recoding it as a config-file
+error, because the file itself loaded:
+
+- `flamme generate` and `flamme check` print the `FLM2005` line and exit `1`, the code every other
+  compile failure uses, not the `FLM2001`/exit `2` of an unreadable or missing config.
+- `flamme()` throws the same diagnostic while resolving the config, so a build fails with
+  `FLM2005` naming the plugin instead of an `FLM2004` "no flamme.config.ts could be loaded".
 
 The one built-in exception is the route plugin. The route planner's findings (`FLM3001`-`FLM3009`)
 are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:

@@ -46,6 +46,38 @@ export interface JsonDiagnostic {
   readonly hint: string | null;
 }
 
+/**
+ * The one JSON value a `--json` run prints when it stops before it can report: the command line was
+ * unusable, or the config or schema could not be loaded. It is deliberately not a diagnostic record:
+ * a usage error has no file or position, and inventing one would break the location contract.
+ */
+export interface JsonFailure {
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+  };
+}
+
+/** One line of JSON carrying {@link JsonFailure}, ready for stdout. */
+export function jsonFailure(code: string, message: string): string {
+  const failure: JsonFailure = { error: { code, message } };
+  return JSON.stringify(failure, null, 2);
+}
+
+/**
+ * True when the diagnostics carry the schema load failure `FLM2002`, which is exit code `3`
+ * whichever command reported it.
+ */
+export function hasSchemaFailure(diagnostics: readonly Diagnostic[]): boolean {
+  return diagnostics.some((diagnostic) => diagnostic.code === 'FLM2002');
+}
+
+/** The one stderr line every human path prints for a schema failure, then returns `3`. */
+export function reportSchemaFailure(io: ResolvedIo): ExitCode {
+  io.stderr('flamme: the GraphQL schema could not be loaded (FLM2002).');
+  return EXIT_CODES.schemaError;
+}
+
 /** Maps the diagnostics of one run to the machine-readable `--json` shape. */
 export function jsonDiagnostics(diagnostics: readonly Diagnostic[]): readonly JsonDiagnostic[] {
   return sortDiagnostics(diagnostics).map((diagnostic) => ({
@@ -65,7 +97,7 @@ export function jsonDiagnostics(diagnostics: readonly Diagnostic[]): readonly Js
  */
 export function reportJson(result: CodegenResult, io: ResolvedIo): ExitCode {
   io.stdout(JSON.stringify(jsonDiagnostics(result.diagnostics), null, 2));
-  if (result.diagnostics.some((diagnostic) => diagnostic.code === 'FLM2002')) {
+  if (hasSchemaFailure(result.diagnostics)) {
     return EXIT_CODES.schemaError;
   }
   if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
@@ -130,9 +162,8 @@ export function reportResult(
     sink(line);
   }
 
-  if (diagnostics.some((diagnostic) => diagnostic.code === 'FLM2002')) {
-    io.stderr('flamme: the GraphQL schema could not be loaded (FLM2002).');
-    return EXIT_CODES.schemaError;
+  if (hasSchemaFailure(diagnostics)) {
+    return reportSchemaFailure(io);
   }
 
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;

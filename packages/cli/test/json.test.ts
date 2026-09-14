@@ -90,6 +90,11 @@ function keysOf(value: object): readonly string[] {
 
 const RECORD_KEYS = ['code', 'column', 'file', 'hint', 'line', 'message', 'severity'];
 
+/** The one JSON error value of a `--json` run that stops before it can report. */
+function errorOf(project: CliFixture): Record<string, unknown> {
+  return memberOf(objectOf(project), 'error');
+}
+
 /** A schema whose one extra field is deprecated, so a document can produce a warning and nothing else. */
 const DEPRECATED_SCHEMA = `type Query {
   species(id: Int!): Species
@@ -194,6 +199,80 @@ describe('check --json', () => {
   });
 });
 
+describe('the JSON error value of an exit-2 run', () => {
+  it('reports a config-load failure as one JSON value on stdout', async () => {
+    const project = await fixture();
+    expect(await run(['check', '--json', '--config', './nope.ts'], project.io)).toBe(2);
+    expect(errorOf(project)).toEqual({
+      code: 'FLM2001',
+      message: 'config file not found: ./nope.ts',
+    });
+    // stderr keeps the one human line, so a person sees the same failure.
+    expect(project.err).toEqual(['flamme: FLM2001: config file not found: ./nope.ts']);
+  });
+
+  it('reports an unknown option after --json, and leaves the usage on stderr', async () => {
+    const project = await fixture();
+    expect(await run(['check', '--json', '--bogus'], project.io)).toBe(2);
+    expect(errorOf(project)).toEqual({
+      code: 'FLM2001',
+      message: 'unknown option "--bogus" for "flamme check".',
+    });
+    expect(project.err.join('\n')).toContain('unknown option "--bogus"');
+    expect(project.err.join('\n')).toContain('Usage:');
+  });
+
+  it('reports a missing explain target as one JSON value on stdout', async () => {
+    const project = await fixture();
+    expect(await run(['explain', '--json'], project.io)).toBe(2);
+    expect(errorOf(project)).toEqual({
+      code: 'FLM2001',
+      message: 'explain needs a document name or --fragment <Name>.',
+    });
+    expect(project.err.join('\n')).toContain('Usage:');
+  });
+
+  it('reports an extra refs positional as one JSON value on stdout', async () => {
+    const project = await fixture();
+    expect(await run(['refs', 'Info', '--json', 'extra'], project.io)).toBe(2);
+    expect(errorOf(project)).toEqual({
+      code: 'FLM2001',
+      message: 'refs takes one fragment name, not "extra".',
+    });
+    expect(project.err.join('\n')).toContain('Usage:');
+  });
+
+  it('leaves stdout empty when the line is malformed before --json is recognised', async () => {
+    const project = await fixture();
+    // The parser stops at the first malformed token, so a `--json` that follows it is never seen;
+    // that is the one exit-2 shape `docs/agents-and-ci.md` excludes from the JSON promise.
+    expect(await run(['check', '--bogus', '--json'], project.io)).toBe(2);
+    expect(project.out).toEqual([]);
+    expect(project.err.join('\n')).toContain('Usage:');
+  });
+
+  it('prints one JSON error value for a config-load failure in explain and refs too', async () => {
+    const cases: readonly (readonly string[])[] = [
+      ['explain', 'Info', '--json', '--config', './nope.ts'],
+      ['refs', 'Info', '--json', '--config', './nope.ts'],
+    ];
+    const outcomes = await Promise.all(
+      cases.map(async (argv) => {
+        const project = await fixture();
+        const code = await run(argv, project.io);
+        return { argv, code, error: errorOf(project) };
+      }),
+    );
+    for (const outcome of outcomes) {
+      expect(`${outcome.argv.join(' ')} => ${outcome.code}`).toBe(`${outcome.argv.join(' ')} => 2`);
+      expect(outcome.error).toEqual({
+        code: 'FLM2001',
+        message: 'config file not found: ./nope.ts',
+      });
+    }
+  });
+});
+
 describe('explain --json', () => {
   it('prints the explanation, the candidate names and the diagnostics in one object', async () => {
     const project = await fixture();
@@ -254,6 +333,16 @@ describe('explain --json', () => {
     expect(keysOf(diagnostics[0] ?? {})).toEqual(RECORD_KEYS);
     expect(diagnostics[0]?.['file']).toBe('src/Info.gql');
   });
+
+  it('exits 3 for a schema failure, the same code check uses', async () => {
+    const project = await fixture({
+      'flamme.config.ts': `export default { schemaPath: './server/missing.graphql' };\n`,
+    });
+    expect(await run(['explain', 'Info', '--json'], project.io)).toBe(3);
+    const report = objectOf(project);
+    expect(report['document']).toBeNull();
+    expect(membersOf(report, 'diagnostics').map((record) => record['code'])).toEqual(['FLM2002']);
+  });
 });
 
 describe('refs --json', () => {
@@ -293,5 +382,15 @@ describe('refs --json', () => {
     expect(report['definition']).toBeNull();
     expect(report['references']).toEqual([]);
     expect(keysOf(report)).toEqual(['definition', 'diagnostics', 'fragment', 'references']);
+  });
+
+  it('exits 3 for a schema failure, the same code check uses', async () => {
+    const project = await fixture({
+      'flamme.config.ts': `export default { schemaPath: './server/missing.graphql' };\n`,
+    });
+    expect(await run(['refs', 'Info', '--json'], project.io)).toBe(3);
+    const report = objectOf(project);
+    expect(report['definition']).toBeNull();
+    expect(membersOf(report, 'diagnostics').map((record) => record['code'])).toEqual(['FLM2002']);
   });
 });

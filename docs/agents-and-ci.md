@@ -26,13 +26,17 @@ The exit codes are the primary contract and are stable.
 | Code | Meaning | What to do |
 | --- | --- | --- |
 | `0` | Everything compiled. Warnings are allowed. | Continue. |
-| `1` | At least one `FLM1xxx` error diagnostic. | Read the diagnostics; nothing was written. |
+| `1` | At least one `FLM1xxx` error diagnostic. | Read the diagnostics; `generate` wrote nothing. |
 | `2` | A missing or invalid config file, or an unusable command line. | Fix the invocation or the config. |
 | `3` | The GraphQL schema could not be loaded (`FLM2002`). | Check `schemaPath`, `schema` or `url`. |
 | `4` | A bug in the CLI. The only code that prints a stack trace. | Report it with the stack. |
 
-Only exit code `4` prints a stack. Everything else is one line on stderr, which is what makes the
-output safe to paste into a log or a review comment.
+The three reporting commands agree on the code: `check`, `explain` and `refs` all return `3` for
+`FLM2002`, in both the human and the `--json` output.
+
+Only exit code `4` prints a stack. Every other failure is one line on stderr, plus the usage block
+when the command line itself is wrong, which is what makes the output safe to paste into a log or a
+review comment.
 
 ## `flamme check`
 
@@ -44,14 +48,15 @@ extraction, validation and emit, with **no writes**. It exits `1` if any diagnos
 flamme check
 ```
 
-Real output from `apps/pokedex` on this branch:
+Real output from `apps/pokedex` on this branch (two warnings, so the exit code is `0`):
 
 ```text
+src/pages/+layout.vue:1:1  FLM3001  "src/pages/+layout.vue" has no index page, so it is not a route record of its own; every root-level page renders it through `meta.layout`. Add an `index.vue` to make it the record for `/`, or move the layout to the directory it wraps.
 src/pages/[[id]]/+page.gql:27:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
 ```
 
-That single line is a complete review: the file, the position, the code, and the consequence in the
-message. Diagnostics go to stdout in `check` mode and to stderr in `generate` mode.
+Each line is a complete review: the file, the position, the code, and the consequence in the message.
+Diagnostics go to stdout in `check` mode and to stderr in `generate` mode.
 
 ### The diagnostic format
 
@@ -80,7 +85,40 @@ and prints something a program can parse.
 
 `--json` is the machine-readable form of `check`, `explain` and `refs`. One invocation prints exactly
 one JSON value on stdout and nothing else, whichever way the run ends: stdout is parseable even when
-the command exits non-zero. The exit code is the gate; the JSON is the triage.
+the command exits non-zero. The exit code is the gate; the JSON is the triage. The cases that print
+no JSON are named below.
+
+The value is one of three shapes:
+
+- `check --json` prints one array of diagnostic records.
+- `explain --json` and `refs --json` print one report object; each carries its diagnostics in a
+  `diagnostics` member, so the record shape is the same everywhere.
+- A run that stops before it can report the project prints one error object instead:
+
+  ```json
+  { "error": { "code": "FLM2001", "message": "config file not found: ./nope.ts" } }
+  ```
+
+  That covers a config-load failure (also when `--config` names a missing file) and a command line
+  the parser rejects, for example an extra positional. `code` is the `FLMxxxx` code the same failure
+  carries in the human line, and `message` is that line's text. A schema that cannot be loaded is
+  not this object: the run still reaches the report, so `FLM2002` arrives as a diagnostic record and
+  the exit code is `3`.
+
+A usage error or a config-load failure also writes its human message to stderr. The executable adds
+one `flamme: <meaning>` line to stderr whenever it exits non-zero (`flamme: compile error`,
+`flamme: config or usage error`, and so on), and a usage error adds the usage block. None of that
+text goes to stdout, so the JSON value is never interleaved. Two cases do not produce JSON, and both
+are deliberate:
+
+- A command line that is malformed before `--json` is reached. The parser stops at the first bad
+  token, so `flamme check --bogus --json` leaves stdout empty and prints the usage text on stderr;
+  the flag has to come before the mistake to be recognised. An unknown command does the same.
+- `--help` and `--version` are answered before the command runs, so they print their own text even
+  when `--json` is also on the line.
+
+Exit code `4` is a bug in the CLI and prints its stack; the JSON promise covers the outcomes the CLI
+is expected to produce, not that one.
 
 ### The diagnostic record
 
@@ -101,8 +139,11 @@ What a caller can conclude:
 - `severity: "error"` is the only thing that fails the run. `check` exits `1` when at least one
   record is an error, and `0` when the records are warnings or the array is empty.
 - `code` is stable across releases, so a filter is safe: `jq '.[] | select(.code == "FLM1031")'`.
-- `file`, `line` and `column` always locate a position in a real file.
-- Exit `3` is the schema failure (`FLM2002`), and its record points at `flamme.config.ts`.
+- `file`, `line` and `column` locate a position in the file the diagnostic is about, not always a
+  file that exists yet: `FLM1025` points at the persisted-query manifest path, which the check is
+  asking for.
+- Exit `3` is the schema failure (`FLM2002`), its record points at `flamme.config.ts`, and all three
+  commands return it.
 
 What it cannot conclude:
 
@@ -124,6 +165,15 @@ flamme check --json
 ```json
 [
   {
+    "code": "FLM3001",
+    "severity": "warning",
+    "message": "\"src/pages/+layout.vue\" has no index page, so it is not a route record of its own; every root-level page renders it through `meta.layout`. Add an `index.vue` to make it the record for `/`, or move the layout to the directory it wraps.",
+    "file": "src/pages/+layout.vue",
+    "line": 1,
+    "column": 1,
+    "hint": null
+  },
+  {
     "code": "FLM1023",
     "severity": "warning",
     "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it.",
@@ -136,7 +186,9 @@ flamme check --json
 ```
 
 A clean project prints `[]` and exits `0`. Exit code `1` means at least one record has
-`severity: "error"`, so a script gates on the exit code and triages with the JSON.
+`severity: "error"`, so a script gates on the exit code and triages with the JSON. A run that cannot
+load the config prints the error object above instead of an array; a schema that cannot be loaded is
+still an `FLM2002` record in the array.
 
 ### `explain --json`
 
@@ -155,18 +207,7 @@ flamme explain --fragment SpriteInfo --json
     "rootType": "Query",
     "hash": "97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2",
     "source": "src/pages/[[id]]/+page.gql",
-    "types": ["Info$result", "Info$input", "Info$unmasked", "Info$artifact"],
-    "loading": "global",
-    "policy": "CacheOrNetwork",
-    "partial": false,
-    "lists": [],
-    "paginated": [["species", "moves"]],
-    "variables": [
-      { "name": "after", "type": "String", "hasDefault": false },
-      { "name": "first", "type": "Int", "hasDefault": true },
-      { "name": "id", "type": "Int!", "hasDefault": true }
-    ],
-    "keys": [{ "path": ["species"], "type": "Species", "fields": ["id"], "injected": false }],
+    "raw": "query Info($id: Int! = 1, $first: Int = 1, $after: String, $last: Int, $before: String) { … }",
     "selection": [
       {
         "key": "species",
@@ -176,34 +217,66 @@ flamme explain --fragment SpriteInfo --json
         "visible": true,
         "nullable": true,
         "loading": { "kind": "continue" },
-        "fields": [{ "key": "__typename", "kind": "field", "type": "String", "modifiers": "String!", "visible": true, "nullable": false }]
+        "fields": [
+          { "key": "__typename", "kind": "field", "type": "String", "modifiers": "String!", "visible": true, "nullable": false },
+          { "key": "id", "kind": "field", "type": "Int", "modifiers": "Int!", "visible": true, "nullable": false, "isKey": true, "loading": { "kind": "value" } }
+        ]
       }
-    ]
+    ],
+    "keys": [
+      { "path": ["species"], "type": "Species", "fields": ["id"], "injected": false },
+      { "path": ["species", "evolution_chain[]"], "type": "Species", "fields": ["id"], "injected": false }
+    ],
+    "loading": "global",
+    "policy": "CacheOrNetwork",
+    "partial": false,
+    "lists": [],
+    "paginated": [["species", "moves"]],
+    "refetch": {
+      "path": ["species", "moves"],
+      "method": "cursor",
+      "mode": "SinglePage",
+      "pageSize": 1,
+      "embedded": false,
+      "targetType": "Species",
+      "paginated": true,
+      "direction": "both"
+    },
+    "variables": [
+      { "name": "after", "type": "String", "hasDefault": false },
+      { "name": "before", "type": "String", "hasDefault": false },
+      { "name": "first", "type": "Int", "hasDefault": true },
+      { "name": "id", "type": "Int!", "hasDefault": true },
+      { "name": "last", "type": "Int", "hasDefault": false }
+    ],
+    "types": ["Info$result", "Info$input", "Info$unmasked", "Info$artifact"]
   },
   "names": ["FavoritePreview", "Favorites", "Info", "MoveDisplay", "SpeciesPreview", "SpeciesTypes", "SpriteInfo", "ToggleFavorite"],
   "diagnostics": [
     {
       "code": "FLM1023",
       "severity": "warning",
-      "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; ...",
+      "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it.",
       "file": "src/pages/[[id]]/+page.gql",
       "line": 27,
       "column": 7,
-      "hint": "give \"SpeciesMove\" a key field ..."
+      "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
     }
   ]
 }
 ```
 
-The capture is trimmed for length: `raw` carries the whole printed document, `selection` one entry per
-selected row (each with its own `fields`), and `keys` one entry per record the cache will create. The
-diagnostic record is the same seven-key shape `check --json` prints, and every `--json` report of a
-run carries the same diagnostics, so an agent reads them once and not per command.
+The capture is trimmed for length: `raw` is one line with the rest of the printed document elided,
+`selection` one entry per selected row (each with its own `fields`, and the real `species` entry
+carries ten), and `keys` one entry per record the cache will create (the real report carries nine).
+Everything shown is verbatim. The diagnostic record is the same seven-key shape `check --json`
+prints, and every `--json` report of a run carries the same diagnostics, so an agent reads them once
+and not per command.
 
 `document` is `null` when the project has no such document, or when it does not compile; the
 `names` array is the same "did you mean" list the human output prints. Every key is present in every
-outcome. The exit code is `0` for a reported document, `1` for an error diagnostic, and `2` for a
-name the project does not have.
+outcome. The exit code is `0` for a reported document, `1` for an error diagnostic, `2` for a name
+the project does not have, and `3` when the schema could not be loaded.
 
 ### `refs --json`
 
@@ -242,11 +315,11 @@ flamme refs SpriteInfo --json
     {
       "code": "FLM1023",
       "severity": "warning",
-      "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; ...",
+      "message": "Fragment \"MoveDisplay\" is spread on \"SpeciesMove\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it.",
       "file": "src/pages/[[id]]/+page.gql",
       "line": 27,
       "column": 7,
-      "hint": "give \"SpeciesMove\" a key field ..."
+      "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
     }
   ]
 }
@@ -254,7 +327,7 @@ flamme refs SpriteInfo --json
 
 `kind` is `query`, `mutation`, `subscription` or `fragment`, which is what tells an agent whether a
 spreader is another fragment or a document that will be fetched. The exit codes match `explain`:
-`0`, `1` and `2`.
+`0`, `1`, `2` for a name the project does not have, and `3` for a schema failure.
 
 ## `flamme explain`
 
@@ -267,6 +340,7 @@ flamme explain --fragment SpriteInfo
 ```
 
 ```text
+src/pages/[[id]]/+page.gql:27:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
 Info — query
 rootType    Query
 hash        97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2
@@ -292,10 +366,12 @@ raw:
   …one species block, with the four fragments printed in…
 ```
 
-The capture is trimmed at the `raw` line: the block that follows is around seventy lines of the
-printed document. The two parts that answer the questions a reader actually has are `keys`, which
-shows every record the cache will create and the fields it will key it on, and `raw`, which is the
-exact document the transport sends with the fragment spreads already printed in.
+The command prints the diagnostics it found first, then the explanation. The capture is trimmed at
+the `raw` line: the block that follows is around forty lines of the printed document, and then a
+`selection:` list with one line per selected row. The two parts that answer the questions a reader
+actually has are `keys`, which shows every record the cache will create and the fields it will key it
+on, and `raw`, which is the exact document the transport sends with the fragment spreads already
+printed in.
 
 ## `flamme refs`
 
@@ -306,6 +382,7 @@ flamme refs SpriteInfo
 ```
 
 ```text
+src/pages/[[id]]/+page.gql:27:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
 SpriteInfo — fragment on Species
 definition  src/components/Sprite.vue:25:2
 spreads     2
@@ -353,12 +430,13 @@ export const label = props.species.pokedexNumber;
 </script>
 ```
 
-**1. The document check is clean.** Nothing is wrong with the document itself; the read is a usage
-error, and the compiler has no opinion about it.
+**1. The document check passes.** Nothing is wrong with the document itself; the read is a usage
+error, and the compiler has no opinion about it. The Pokedex tree carries the two warnings printed
+above and no error record, so the exit code is `0`:
 
 ```console
 $ flamme check --json
-[]
+# the two warning records shown under "check --json"; no record has severity "error"
 $ echo $?
 0
 ```
@@ -373,8 +451,8 @@ $ echo $?
 ```
 
 **3. Fix the read, then run both again.** Selecting `pokedexNumber` in `SpriteInfo`, or reading it
-from the page's own `Info$result`, turns the second command silent. The first command stays silent
-unless the edit also changed a document.
+from the page's own `Info$result`, turns the second command silent. The first command's records only
+change when the edit also changed a document.
 
 ### Parsing `vue-tsc` output
 

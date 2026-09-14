@@ -6,10 +6,13 @@
 import { resolve } from 'node:path';
 
 import {
+  CompileError,
   ConfigError,
   DEFAULT_RUNTIME_DIR,
+  hasErrors,
   loadConfig,
   resolveConfig,
+  type Diagnostic,
   type FlammeConfig,
   type ResolvedConfig,
 } from '@flamme/core';
@@ -50,6 +53,10 @@ export function projectDirOf(root: string, options: FlammePluginOptions): string
  * Loads `flamme.config.ts` for a project, merging `options.config` the way
  * `FlammePluginOptions` documents. Throws `ConfigError` (FLM2004) with a
  * clear message when neither a config file nor `options.config` exists.
+ *
+ * A `config` plugin hook that throws is the one other failure: the file loaded, so this throws a
+ * `CompileError` carrying the `FLM2005` diagnostic that names the plugin and the hook, which is
+ * what the caller reports.
  */
 export async function loadProjectConfig(
   root: string,
@@ -58,11 +65,16 @@ export async function loadProjectConfig(
   const projectDir = projectDirOf(root, options);
   const fallback = options.config;
   const extraPlugins = compilerPluginsOf(options.plugins);
+  const diagnostics: Diagnostic[] = [];
   const resolved = await loadConfig(projectDir, {
     ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
     ...(fallback === undefined ? {} : { fallback, overrides: fallback }),
     ...(extraPlugins.length === 0 ? {} : { extraPlugins }),
+    diagnostics,
   });
+  if (hasErrors(diagnostics)) {
+    throw new CompileError(diagnostics);
+  }
   return resolved.projectDir === projectDir ? resolved : resolveConfig(resolved, projectDir);
 }
 

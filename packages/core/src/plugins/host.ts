@@ -78,7 +78,14 @@ export interface CompilerRunOptions {
   readonly artifacts?: ReadonlySet<string>;
 }
 
-/** The files one run will write, keyed by their path relative to `runtimeDir`. */
+/**
+ * The files one run will write, keyed by their path relative to `runtimeDir`.
+ *
+ * Every member normalizes the key (`artifacts/./A.ts` is `artifacts/A.ts`), so the
+ * stored key, `paths()`/`entries()` and what `written` reports are one spelling. A
+ * key outside the generated directory is rejected by `add`, `set` and `delete`; a
+ * lookup that names one is simply absent.
+ */
 export interface EmitBag {
   /** How many files the bag holds. */
   readonly size: number;
@@ -274,12 +281,15 @@ function orderPlugins(
 }
 
 /**
- * Rejects a bag key that does not name a file inside `runtimeDir`: an absolute
- * path, or one that normalizes out of the directory. The throw becomes the
- * `FLM2005` diagnostic of the hook that made the call, which is what names the
- * plugin; the message carries the key.
+ * The normalized key of a bag path, or a throw for one that does not name a file
+ * inside `runtimeDir`: an absolute path, or one that normalizes out of the
+ * directory. The throw becomes the `FLM2005` diagnostic of the hook that made the
+ * call, which is what names the plugin; the message carries the key as written.
+ *
+ * The check is lexical, and normalizing here is what keeps the stored key, what
+ * `written` reports and what the stale sweep compares the same string.
  */
-function assertEmitPath(path: string): void {
+function assertEmitPath(path: string): string {
   const normalized = posix.normalize(path.replaceAll('\\', '/'));
   if (path.length === 0 || isAbsolute(path) || posix.isAbsolute(normalized)) {
     throw new Error(
@@ -290,6 +300,16 @@ function assertEmitPath(path: string): void {
     throw new Error(
       `emit path "${path}" escapes the generated directory; keys are relative to it.`,
     );
+  }
+  return normalized;
+}
+
+/** The stored key a lookup reads, or `undefined` for a path the bag cannot hold. */
+function lookupEmitPath(path: string): string | undefined {
+  try {
+    return assertEmitPath(path);
+  } catch {
+    return undefined;
   }
 }
 
@@ -303,30 +323,30 @@ function createEmitBag(): EmitBag {
       return files.size;
     },
     add(path, content) {
-      assertEmitPath(path);
-      if (files.has(path)) {
-        throw new Error(
-          `"${path}" is already emitted by another plugin; call set() to replace it.`,
-        );
+      const key = assertEmitPath(path);
+      if (files.has(key)) {
+        throw new Error(`"${key}" is already emitted by another plugin; call set() to replace it.`);
       }
-      removed.delete(path);
-      files.set(path, content);
+      removed.delete(key);
+      files.set(key, content);
     },
     set(path, content) {
-      assertEmitPath(path);
-      removed.delete(path);
-      files.set(path, content);
+      const key = assertEmitPath(path);
+      removed.delete(key);
+      files.set(key, content);
     },
     get(path) {
-      return files.get(path);
+      const key = lookupEmitPath(path);
+      return key === undefined ? undefined : files.get(key);
     },
     has(path) {
-      return files.has(path);
+      const key = lookupEmitPath(path);
+      return key === undefined ? false : files.has(key);
     },
     delete(path) {
-      assertEmitPath(path);
-      const held = files.delete(path);
-      removed.set(path, true);
+      const key = assertEmitPath(path);
+      const held = files.delete(key);
+      removed.set(key, true);
       return held;
     },
     paths() {

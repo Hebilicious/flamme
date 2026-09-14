@@ -12,6 +12,7 @@ import { runExplain } from './commands/explain.js';
 import { runGenerate } from './commands/generate.js';
 import { runInit } from './commands/init.js';
 import { runRefs } from './commands/refs.js';
+import { jsonDiagnostics, jsonFailure } from './commands/report.js';
 import { formatCliDiagnostics } from './diagnostics-output.js';
 import { errorText } from './errors.js';
 import { EXIT_CODES, type ExitCode } from './exit-codes.js';
@@ -34,9 +35,18 @@ function printUsage(write: (line: string) => void, command: CommandName | undefi
 /**
  * Maps a thrown error to its exit code. `CompileError` and the config errors
  * print one clear line; anything else is an internal error and prints its stack.
+ *
+ * With `json` (the invocation asked for `--json`), a failure that stops the run
+ * before it can report also prints exactly one JSON value on stdout: the
+ * diagnostics array for a compile error, and {@link jsonFailure} for a config or
+ * schema error. The human line stays on stderr, so the two channels keep their
+ * jobs and stdout stays parseable whichever way the run ends.
  */
-export function reportFailure(error: unknown, io: ResolvedIo): ExitCode {
+export function reportFailure(error: unknown, io: ResolvedIo, json = false): ExitCode {
   if (error instanceof CompileError) {
+    if (json) {
+      io.stdout(JSON.stringify(jsonDiagnostics(error.diagnostics), null, 2));
+    }
     for (const line of formatCliDiagnostics(error.diagnostics)) {
       io.stderr(line);
     }
@@ -45,16 +55,30 @@ export function reportFailure(error: unknown, io: ResolvedIo): ExitCode {
     return EXIT_CODES.compileError;
   }
   if (error instanceof ConfigError) {
+    if (json) {
+      io.stdout(jsonFailure(error.code, error.message));
+    }
     io.stderr(`flamme: ${error.code}: ${error.message}`);
     return error.code === 'FLM2002' ? EXIT_CODES.schemaError : EXIT_CODES.configError;
   }
   if (error instanceof SchemaError) {
+    if (json) {
+      io.stdout(jsonFailure('FLM2002', error.message));
+    }
     io.stderr(`flamme: FLM2002: ${error.message}`);
     return EXIT_CODES.schemaError;
   }
   io.stderr(`flamme: internal error: ${errorText(error)}`);
   io.stderr(error instanceof Error && error.stack !== undefined ? error.stack : String(error));
   return EXIT_CODES.internalError;
+}
+
+/** True when a parsed command carries the `--json` flag (only check/explain/refs accept it). */
+function wantsJson(args: ParsedArgs): boolean {
+  if (args.command === 'check' || args.command === 'explain' || args.command === 'refs') {
+    return args.json;
+  }
+  return false;
 }
 
 /** Runs one parsed command, mapping expected failures to exit codes. */
@@ -98,7 +122,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
     }
     return await runInit({ io, dryRun: args.dryRun });
   } catch (error) {
-    return reportFailure(error, io);
+    return reportFailure(error, io, wantsJson(args));
   }
 }
 
@@ -120,6 +144,12 @@ export async function main(
       return EXIT_CODES.success;
     }
     if (parsed.kind === 'usage-error') {
+      // A caller that asked for `--json` gets one JSON error value on stdout even for a usage
+      // error; the usage text stays on stderr, and a line that was malformed before the flag was
+      // reached (the parser stops at the first bad token) keeps stdout empty.
+      if (parsed.json) {
+        resolved.stdout(jsonFailure('FLM2001', parsed.message));
+      }
       resolved.stderr(parsed.message);
       printUsage(resolved.stderr, parsed.command);
       return EXIT_CODES.configError;

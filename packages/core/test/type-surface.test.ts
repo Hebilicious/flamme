@@ -7,9 +7,12 @@
  * The generated types are asserted two ways. The emitted declarations are read as text, so a shape
  * that changes is a failure that names the declaration; and one hand-written TypeScript file is
  * compiled over the generated tree with a single `tsc --noEmit` invocation, so the shapes are also
- * checked where a reader would use them. The file carries `@ts-expect-error` on the two reads the
- * types must reject: a field contributed only by a masked spread, and a variable of the wrong type
- * (an unused suppression is itself a compile error, so both directions are pinned).
+ * checked where a reader would use them. The file carries `@ts-expect-error` on each read the types
+ * must reject: a field contributed only by a masked spread, a deferred field before its patch, a
+ * variable of the wrong type, an enum member that does not exist, and a key whose `$fragments`
+ * marker is optional where the type requires it (an unused suppression is itself a compile error, so
+ * both directions are pinned). The `$key` case is deliberately not a fresh object literal: excess
+ * property checking would satisfy the suppression even if the marker were optional.
  */
 import { execFile } from 'node:child_process';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
@@ -119,7 +122,7 @@ const HUMAN_EXTRA = 'fragment HumanExtra on Human { createdAt }\n';
  * the way an application would: a child's `$key` from a parent value, a fragment's own `$data`, the
  * unmasked view, the readiness predicates, and the variables object.
  */
-const CHECK_FILE = `import type { QueryResult } from '@flamme/runtime'
+const CHECK_FILE = `import type { FragmentRef, QueryResult } from '@flamme/runtime'
 import type { HumanFriends$key, HumanFriends$data } from './artifacts/HumanFriends'
 import type { Search$result, Search$input, Search$unmasked } from './artifacts/Search'
 import { hasHeroExtra, hasHumanExtra, isHeroExtraReady, isHumanExtraReady } from './artifacts/Search'
@@ -165,7 +168,23 @@ export const optionalVariables: Search$input = {
 export const timestamp: Date = unmasked.timestamp
 export const episode: Search$input['episode'] = 'EMPIRE'
 
-/* --- the two directions the generated types must reject --- */
+/**
+ * The abstract selection is total: a schema type the document does not name lands in the "%other"
+ * branch. This switch has no default case, so renaming or dropping that branch leaves a case that no
+ * longer overlaps the union (TS2678) and a path that returns nothing (TS7030).
+ */
+export function searchKind(value: Search$result['search'][number]): string {
+	switch (value.__typename) {
+		case 'Human':
+			return value.callsign
+		case 'Droid':
+			return value.primaryFunction ?? ''
+		case '%other':
+			return 'other'
+	}
+}
+
+/* --- the reads the generated types must reject --- */
 // @ts-expect-error a field contributed only by a masked spread is not on the parent's $result
 export const maskedRead: Date = hit.createdAt
 // @ts-expect-error a deferred field is optional until its patch lands
@@ -174,8 +193,16 @@ export const unreadyRead: string = hero.createdAt.toISOString()
 export const wrongVariables: Search$input = { text: 1, id: '1', skipName: false }
 // @ts-expect-error the enum union has no such member
 export const wrongEpisode: Search$input = { text: 'r2', id: '1', skipName: false, episode: 'EMPIRE ' }
-// @ts-expect-error a plain object carries no " $fragments" marker, so it is not a fragment $key
-export const rawKey: HumanFriends$key = { friends: [] }
+/**
+ * A key whose marker entry is optional. It shares the property name with the real marker, so
+ * weak-type detection cannot decide the assignment: only the marker's requiredness can.
+ */
+declare const optionalMarker: {
+	readonly " $fragments"?: { readonly HumanFriends: FragmentRef }
+	readonly friends: readonly { readonly id: string }[]
+}
+// @ts-expect-error the " $fragments" marker is required, so an optional one is not a fragment $key
+export const rawKey: HumanFriends$key = optionalMarker
 `;
 
 interface Corpus {

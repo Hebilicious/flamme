@@ -126,6 +126,11 @@ async function resolveConfigForRoot(state: PluginState, root: string): Promise<v
     state.configError = undefined;
   } catch (error) {
     state.configError = error;
+    if (error instanceof CompileError) {
+      // A `config` plugin hook failed: the file loaded, so "no flamme.config.ts could be loaded"
+      // would send the reader to the wrong place. Report the plugin failure as itself.
+      throw error;
+    }
     if (!state.options.skipCodegen) {
       throw missingConfigError(state.root, error);
     }

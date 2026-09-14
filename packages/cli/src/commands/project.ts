@@ -6,7 +6,14 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 
-import { ConfigError, loadConfig, type ResolvedConfig } from '@flamme/core';
+import {
+  CompileError,
+  ConfigError,
+  hasErrors,
+  loadConfig,
+  type Diagnostic,
+  type ResolvedConfig,
+} from '@flamme/core';
 
 import type { ResolvedIo } from '../io.js';
 
@@ -24,6 +31,11 @@ import type { ResolvedIo } from '../io.js';
  * exit code 2 a config/usage error and names `FLM2001` for it, while core's
  * internal `FLM2004` covers the Vize seam (§10.3). A schema failure (`FLM2002`,
  * exit 3) passes through untouched.
+ *
+ * A `config` plugin hook that throws is not a config-file failure: the file
+ * loaded, the plugin did not. It reaches the caller as a `CompileError` whose
+ * `FLM2005` diagnostic names the plugin and the hook, the same channel (and exit
+ * code) every other plugin failure uses.
  */
 export async function loadProjectConfig(
   io: ResolvedIo,
@@ -44,12 +56,21 @@ async function loadConfigFor(
   io: ResolvedIo,
   configFile: string | undefined,
 ): Promise<ResolvedConfig> {
+  // The sink is how a `config` hook failure arrives as a diagnostic instead of a thrown
+  // `ConfigError`: it names the plugin, and the run fails like any other compile failure.
+  const diagnostics: Diagnostic[] = [];
+  let config: ResolvedConfig;
   if (configFile === undefined) {
-    return loadConfig(io.cwd);
+    config = await loadConfig(io.cwd, { diagnostics });
+  } else {
+    const absolute = isAbsolute(configFile) ? configFile : resolve(io.cwd, configFile);
+    if (!existsSync(absolute)) {
+      throw new ConfigError('FLM2001', `config file not found: ${configFile}`);
+    }
+    config = await loadConfig(dirname(absolute), { configFile: absolute, diagnostics });
   }
-  const absolute = isAbsolute(configFile) ? configFile : resolve(io.cwd, configFile);
-  if (!existsSync(absolute)) {
-    throw new ConfigError('FLM2001', `config file not found: ${configFile}`);
+  if (hasErrors(diagnostics)) {
+    throw new CompileError(diagnostics);
   }
-  return loadConfig(dirname(absolute), { configFile: absolute });
+  return config;
 }
