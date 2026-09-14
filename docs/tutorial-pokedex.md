@@ -5,8 +5,9 @@ title: "Pokedex tutorial"
 # Tutorial: build the Pokedex
 
 This is the worked example. It is the app in `apps/pokedex`, which is a Vue port of Houdini's
-official Pokedex: one route, three documents, five fragments, a paginated move browser, a favourite
-toggle and an error view. Every snippet below is the code that runs.
+official Pokedex: one route, four documents, four fragments, a paginated move browser, a favourite
+toggle and an error view. Every snippet below is the shape of the code that runs; the files under
+`apps/pokedex/src` are the source of truth.
 
 **The app is local-first, and that is part of the story rather than a step at the end.** Its data
 lives in a durable store on the device: a reload paints from it, the app answers with the network
@@ -28,49 +29,55 @@ A Vue app with `@flamme/vue`, `@flamme/runtime`, `@flamme/router`, `@flamme/vite
 GraphQL API. The setup is [getting started](/getting-started); the app's own client is one file, and
 local-first is one option on the container:
 
-```ts:src/client.ts
-import { browserAdapter, type LocalFirst } from '@flamme/local';
-import { HttpError, type TransportFn } from '@flamme/runtime';
+```ts:src/client.ts (excerpt)
+import { browserAdapter, type LocalAdapter, type LocalFirst, type OnlineSource } from '@flamme/local';
+import type { SerializedCache, TransportFn } from '@flamme/runtime';
 import { createFlamme, type FlammeApp } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
 export const ENDPOINT = '/graphql';
 export const LOCAL_SNAPSHOT_KEY = 'pokedex.local.v1';
 
-/** The app's transport: a POST of `{ query, variables, operationName }` to the fixture API. */
-export const transport: TransportFn = async (request, signal) => {
-  const response = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      query: request.query,
-      variables: request.variables,
-      operationName: request.operationName,
-    }),
-    signal,
-  });
-  if (!response.ok) {
-    throw new HttpError(`the fixture API answered ${response.status}`, response.status, await response.text());
-  }
-  return await response.json();
-};
+// Above this block the same file declares `createTransport(endpoint)` and
+// `transport = createTransport(ENDPOINT)`: a POST of `{ query, variables, operationName }` that asks
+// for `multipart/mixed` when the document declares `@defer`.
+
+export interface AppClientOptions {
+  /** Transport override; defaults to the app's POST to `/graphql`. */
+  readonly fetch?: TransportFn;
+  /** A cache payload to hydrate synchronously before the app mounts. */
+  readonly hydrate?: SerializedCache;
+  /** Where the durable snapshot lives. Default IndexedDB, then `localStorage`, then memory. */
+  readonly adapter?: LocalAdapter;
+  /** The adapter key of the snapshot. Default `LOCAL_SNAPSHOT_KEY`. */
+  readonly key?: string;
+  /** Connectivity source. Default the platform's (`navigator.onLine`). */
+  readonly online?: OnlineSource;
+}
 
 /** The app's Flamme container, plus the store that makes it durable and offline-capable. */
 export interface AppClient extends FlammeApp {
   readonly local: LocalFirst;
 }
 
-export function createAppClient(options: { fetch?: TransportFn } = {}): AppClient {
+export function createAppClient(options: AppClientOptions = {}): AppClient {
   // `local` is a mode of the container: it builds the store, puts the store's plugin in the client
   // it is building, and installs the store with `flamme.plugin`. `flamme.ready` is the restore.
   const flamme = createFlamme({
     fetch: options.fetch ?? transport,
     keys: cacheKeys,
     defaultKeys,
-    local: { adapter: browserAdapter(), key: LOCAL_SNAPSHOT_KEY },
+    local: {
+      adapter: options.adapter ?? browserAdapter(),
+      key: options.key ?? LOCAL_SNAPSHOT_KEY,
+      ...(options.online === undefined ? {} : { online: options.online }),
+    },
+    ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
   });
   const local = flamme.local;
-  if (local === null) throw new Error('createFlamme() built no local store');
+  if (local === null) {
+    throw new Error('createFlamme() built no local store although the app asked for one');
+  }
   return { ...flamme, local };
 }
 ```
@@ -95,7 +102,14 @@ One route, `/:id?`, and the app does not write it. `src/pages/**` is the route t
 router is built, `createFlammeRouter` reads the generated table and binds every page's loader to that
 client, and `DataLoaderPlugin` goes in before the router:
 
-```ts:src/main.ts
+```ts:src/main.ts (excerpt)
+import { DataLoaderPlugin } from '@flamme/router';
+import { createApp, h } from 'vue';
+import { RouterView, createWebHistory } from 'vue-router';
+
+import { createAppClient } from './client.js';
+import { createAppRouter } from './routes.js';
+
 async function start(): Promise<void> {
   const flamme = createAppClient();
   // before the router and before the first render: the loaders read the restored cache, and this is
@@ -105,7 +119,9 @@ async function start(): Promise<void> {
     client: flamme.client,
     history: createWebHistory(),
   });
-  const app = createApp(App);
+  // A bare `RouterView` root: the generated table already nests every page under the root layout
+  // record, so mounting `+layout.vue` here as well would render the shell twice.
+  const app = createApp({ render: () => h(RouterView) });
 
   app.use(flamme.plugin); // the client and, with `local`, the durable store
   app.use(DataLoaderPlugin, dataLoader()); // before the router
@@ -114,18 +130,40 @@ async function start(): Promise<void> {
 }
 ```
 
-`src/routes.ts` is a four-line convenience over the generated factory, because the app's tests need to
-swap one page component while keeping the generated loaders:
+`src/routes.ts` is a thin wrapper over the generated factory, so `src/main.ts` and the test helpers
+mount the same wiring. It takes `{ client, history?, loaders? }`, re-exports `createFlammeRouter`,
+and returns the router together with the route table it built:
 
-```ts:src/routes.ts
-import { createFlammeRouter, type FlammeRoute } from '@flamme/router/auto';
+```ts:src/routes.ts (excerpt)
+import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme/router/auto';
 import type { Client } from '@flamme/runtime';
+import type { RouterHistory } from 'vue-router';
+
 import { records } from '$flamme/routes';
 
-export async function createAppRouter(options: { readonly client: Client }): Promise<FlammeRouter> {
-  return await createFlammeRouter({ client: options.client, routes: records });
+export interface AppRouterOptions {
+  readonly client: Client;
+  /** Defaults to `createWebHistory()`; tests pass a memory history. */
+  readonly history?: RouterHistory;
+  /** `false` runs none of the generated loaders: the test-only pending-paint variant. */
+  readonly loaders?: boolean;
+}
+
+export async function createAppRouter(
+  options: AppRouterOptions,
+): Promise<FlammeRouter & { readonly routes: readonly FlammeRoute[] }> {
+  const routes = options.loaders === false ? stripLoaders(records) : records;
+  const created = await createFlammeRouter({
+    client: options.client,
+    ...(options.history === undefined ? {} : { history: options.history }),
+    routes,
+  });
+  return { ...created, routes };
 }
 ```
+
+`stripLoaders(generated)` moves a record's loaders out of the navigation guard's list, which is how a
+test reproduces the pending first paint; the app never calls it.
 
 There is no hand-written route record, no `meta.loaders`, no loader factory module and no variables
 getter. The generated `records` entry for the page carries
@@ -155,8 +193,8 @@ coerced is dropped so the document's default applies. The narrative, with the re
 Four documents, deliberately written in the surfaces the convention gives each one, because the
 surface follows ownership. The page query is a route contract, so it is a file the router can find.
 The layout query is the same. The mutation is an operation no route owns, so it may be declared
-inline in the page component that sends it, which is what this app does. The page's second query is a
-named document beside the first, which is how one route reads two independent documents.
+inline in the page component that sends it, which is what this app does. The page's second query sits
+in a route group beside it, which is how one route reads two independent documents.
 
 **`Info`, the page query, as `src/pages/[[id]]/+page.gql`:**
 
@@ -169,13 +207,24 @@ query Info($id: Int! = 1) @loading {
     flavor_text
     favorite
     ...SpriteInfo
-    evolution_chain @loading(count: 3) {
-      id
-      ...SpeciesPreview
+    ... @defer(label: "evolutionChain") {
+      evolution_chain @loading(count: 3) {
+        id
+        ...SpeciesPreview
+      }
     }
     moves(first: 1) @paginate(mode: SinglePage) {
       edges @loading(count: 1) {
         node {
+          learned_at
+          method
+          move {
+            name
+            accuracy
+            power
+            pp
+            type
+          }
           ...MoveDisplay
         }
       }
@@ -196,9 +245,15 @@ Each line is doing something:
   while the request is in flight, which is what the shimmers render.
 - `delay: 500` is the fixture's sleep, kept so the loading state is visible; without it the local API
   answers inside one frame.
+- `... @defer(label: "evolutionChain")` makes the evolution chain its own delivery target: the first
+  payload carries the species without it, and the chain arrives in a patch whose label the page's
+  `<Deferred>` boundary reads.
 - `@paginate(mode: SinglePage)` gives the handle `pageInfo`, `hasNextPage`, `hasPreviousPage`,
   `loadNextPage()` and `loadPreviousPage()`, and makes the compiler inject the connection's `id`,
   `__typename` and `cursor` fields.
+- The move fields are selected directly, `learned_at` and `method` beside the move's own fields,
+  because `SpeciesMove` is an embedded type: `...MoveDisplay` is inlined into this read (`FLM1023`
+  below) rather than read through a fragment reference.
 - The three spreads are the fragments the components declare for themselves.
 
 **`Favorites`, the layout query, as a `.gql` file** so the favourites bar outlives navigation:
@@ -234,11 +289,12 @@ const toggleFavoriteDocument = graphql(`
 `);
 ```
 
-**`SpeciesTypes`, the page's second query, as `src/pages/[[id]]/+page.types.gql`**, because one
-route can own more than one document. The `+page.gql` beside it stays the page's primary handle; a
-file named `+page.<handle>.gql` gets its own generated loader and is read by that handle:
+**`SpeciesTypes`, the page's second query, as `src/pages/[[id]]/(types)/+page.gql`**, because one
+route can own more than one document. A route group is a directory named in parentheses: it adds no
+URL segment, and it declares a nested record of its own, with its own loader, its own component and
+its own read:
 
-```graphql:src/pages/[[id]]/+page.types.gql
+```graphql:src/pages/[[id]]/(types)/+page.gql
 query SpeciesTypes($id: Int! = 1) @loading {
   species(id: $id, delay: 500) {
     id
@@ -247,14 +303,31 @@ query SpeciesTypes($id: Int! = 1) @loading {
 }
 ```
 
-```ts:src/pages/[[id]].vue
-const query = usePageQuery(); // the primary document, +page.gql
-const typesQuery = usePageQuery({ document: 'types' }); // the named one
+```vue:src/pages/[[id]]/(types)/+page.vue
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+import type { SpeciesTypes$result } from '$flamme';
+
+// No argument: this component is rendered by the group's own record, so it reads the group's own
+// document. The page cannot read this one, and this component cannot read the page's.
+const { data } = usePageQuery<SpeciesTypes$result>();
+</script>
 ```
 
-Both requests are issued during navigation, one per document, and neither comes from the component.
-Two **primary** documents in one directory would be a `FLM3004` warning; the named spelling is what
-a second query uses. See [routing.md](/routing#a-second-document-beside-the-pages-own).
+The page renders the group where the section goes, through a `<RouterView />` in `SpeciesPanel`'s
+`types` slot:
+
+```vue:src/pages/[[id]].vue (excerpt)
+<SpeciesPanel :species="species" :loading="loading">
+  <template #types><RouterView /></template>
+</SpeciesPanel>
+```
+
+Both requests are issued during navigation, one per record, and neither comes from the component.
+Two primary query documents on the page's own surface would be a `FLM3004` warning; a second query is
+a route group instead. The retired spellings fail loudly rather than fetching nothing:
+`usePageQuery({ document })` is `FLM4015`, and `+page.<handle>.gql` is `FLM3007` and never becomes a
+loader. See [routing.md](/routing#a-second-document-a-route-group).
 
 ## The fragments
 
@@ -312,20 +385,48 @@ is where that narrowing happens once instead of in the template.
 Where the masking bites: `SpeciesPanel.vue` receives the `Info` read and can only reach the fields
 `Info` selected. It passes the same masked object down to `Sprite` and to each `SpeciesPreview`:
 
-```vue:src/components/SpeciesPanel.vue
+```vue:src/components/SpeciesPanel.vue (excerpt)
 <script setup lang="ts">
-import type { InfoSpecies } from '../species-types.js';
+import { computed } from 'vue';
+import { Deferred, type DeferredSource } from '@flamme/vue';
+import { EVOLUTION_SLOTS, type InfoSpecies } from '../species-types.js';
 import Sprite from './Sprite.vue';
 import SpeciesPreview from './SpeciesPreview.vue';
+import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
 
-const props = defineProps<{ readonly species: InfoSpecies | null; readonly loading: boolean }>();
+const props = defineProps<{
+  readonly species: InfoSpecies | null;
+  readonly loading: boolean;
+  readonly favoritePending: boolean;
+  /** The page's query handle: the boundary reads its `@defer(label: "evolutionChain")` state. */
+  readonly result: DeferredSource;
+}>();
+
+const emit = defineEmits<{ readonly toggle: [] }>();
 
 // props.species.sprites.front   <-- not selected by Info directly, so not readable here
+
+// The chain padded to EVOLUTION_SLOTS; a missing form renders as a placeholder.
+const forms = computed(() =>
+  Array.from({ length: EVOLUTION_SLOTS }, (_, index) => props.species?.evolution_chain?.[index] ?? null),
+);
 </script>
 
 <template>
   <Sprite :species="props.species" class="species-sprite" />
-  <SpeciesPreview v-for="form in props.species?.evolution_chain ?? []" :key="form.id" :species="form" />
+  <!-- The page's `<RouterView />` goes here: the types are a route group, not a prop. -->
+  <slot name="types" />
+  <Deferred :result="props.result" label="evolutionChain">
+    <template #default>
+      <template v-for="(form, index) in forms" :key="index">
+        <SpeciesPreview v-if="form" :species="form" :number="index + 1" />
+        <SpeciesPreviewPlaceholder v-else :number="index + 1" />
+      </template>
+    </template>
+    <template #fallback>
+      <SpeciesPreviewPlaceholder v-for="index in EVOLUTION_SLOTS" :key="index" :number="index" />
+    </template>
+  </Deferred>
 </template>
 ```
 
@@ -352,7 +453,7 @@ a bug in the app.
 `moves(first: 1) @paginate(mode: SinglePage)` keeps one cached page per cursor window, so the arrow
 buttons move through a single-move window. The page does not track a cursor:
 
-```vue:src/components/MoveBrowser.vue
+```vue:src/components/MoveBrowser.vue (excerpt)
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { InfoSpecies, MoveEntry } from '../species-types.js';
@@ -360,6 +461,7 @@ import type { InfoSpecies, MoveEntry } from '../species-types.js';
 const props = defineProps<{
   readonly species: InfoSpecies | null;
   readonly loading: boolean;
+  readonly id: number;
   readonly hasNextPage: boolean;
   readonly hasPreviousPage: boolean;
   readonly loadingNextPage: boolean;

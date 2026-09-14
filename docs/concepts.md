@@ -307,9 +307,11 @@ line is derived output: read it, and never edit it. [Getting started](/getting-s
 has the full inventory of generated files, the JSON and SDL files that carry no banner, and the list
 of files that are yours.
 
-One query per page is the convention's limit: the generator makes the page's **first** `query`
-operation its loader, and `FLM3004` names both documents when a page directory holds several. A
-second, separate query on the same route is the explicit API below.
+One query per surface is the convention's limit: the generator makes the page's **first** `query`
+operation its loader, and `FLM3004` names both documents when one surface yields several. A second
+document on the same URL is a **route group**: a `(name)` directory with its own `+page.gql` and
+`+page.vue`, which gets a record of its own and loads in the same navigation. A query that is not a
+page's own is the explicit API below.
 
 ## Route query
 
@@ -374,7 +376,8 @@ Reach for the explicit API when the query is **not a page's own**:
 
 - a sidebar, a favourites bar, a modal or a wizard step whose data a second route-level document
   should fetch before the route renders;
-- a page that owns two independent queries, since the convention generates one loader per page;
+- a page that owns two queries whose data one component needs together, since a route group gives
+  each document a component of its own and the parent cannot read the group's document;
 - a route table you generate or write yourself, where there is no `src/pages/` tree to read;
 - tests, where passing the route table explicitly (`createFlammeRouter({ routes })`) and the loaders
   by value is what makes the wiring assertable.
@@ -397,7 +400,7 @@ The four pieces of that API, and when each one is right:
 | **Request starts** | in the navigation guard, before the page mounts | in the guard; a route that omits the loader falls back to the composable's read | on mount, from the component's store |
 | **On navigation** | the guard re-runs the page's loader | the guard re-runs each listed loader | nothing automatic |
 | **Reach for it** | a page with one query of its own | a query that is not a page's own; a hand-written table; a test | a bar, a dialog, a search box, a hover prefetch |
-| **Give up** | one **primary** query per page; a second document is a named `+page.<handle>.gql` beside it | you maintain the route table and the loader list | no fetch before render |
+| **Give up** | one **primary** query per page surface; a second document on the same URL is a route group, a `(name)` directory with its own `+page.gql` and `+page.vue` | you maintain the route table and the loader list | no fetch before render |
 
 Three details the table compresses. A param change re-runs the page's loader, and a variable that did
 not change issues nothing, so `/species/1` to `/species/2` is exactly one request while the layout's

@@ -131,7 +131,7 @@ Composite links live in the `links` table under the same key, holding `RecordId`
 Every read and every request produces a frozen `QueryResult`:
 
 ```ts
-import type { DataSource, GraphQLResponseError, Variables } from '@flamme/runtime';
+import type { DataSource, DeferredState, GraphQLResponseError, Variables } from '@flamme/runtime';
 
 interface QueryResult<TData = unknown> {
   readonly data: TData | null;
@@ -142,6 +142,8 @@ interface QueryResult<TData = unknown> {
   readonly source: DataSource | null;
   readonly variables: Variables | null;
   readonly extensions: Readonly<Record<string, unknown>> | null;
+  readonly hasNext: boolean;
+  readonly deferred: DeferredState;
 }
 ```
 
@@ -157,9 +159,11 @@ interface QueryResult<TData = unknown> {
 | `source` | Where the current data came from. | `null` before any read or for an empty fragment result. |
 | `variables` | The variables this result belongs to. | `null` when the store has none. |
 | `extensions` | Response `extensions`, committed only by the cache plugin's network path. | `null` before a response. |
+| `hasNext` | The transport still has patches to deliver for this result. | Not a failure or a staleness signal. It is `false` for every non-incremental response, including one from a server that ignored `@defer`/`@stream` and answered the whole document at once. |
+| `deferred` | Per-label delivery state of every `@defer`/`@stream` target the document declares: `'pending'` until its patch has been merged, then `'ready'`. | Not a network flag. A label is `'pending'` while `fetching` is false, and one whose `if:` argument is false is never pending. Empty for a document with no incremental directives. |
 
 The four flags are independent and the store never collapses them. `mergeResult` compares only these
-eight keys with `Object.is` and returns the previous object when nothing observable changed, so a
+ten keys with `Object.is` and returns the previous object when nothing observable changed, so a
 subscription that produces an identical read does not notify.
 
 ## Cache policies
@@ -179,7 +183,7 @@ policy is `explicit ?? artifact.policy ?? client.config.cachePolicy`; the client
 It is the one entry in `errors` that is not a real failure.
 
 The policy can be set per document with `@cache(policy: ...)`, and defaults with `defaultCachePolicy` in
-the config. `@cache` on a fragment is `FLM1008`; on a mutation or subscription it is `FLM1015` as a
+the config. `@cache` on a fragment is `FLM1008`; on a mutation or subscription it is `FLM1011` as a
 warning and has no effect.
 
 ## Layers and optimistic updates

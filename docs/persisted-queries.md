@@ -14,7 +14,7 @@ below.
 
 | Benefit | Detail |
 | --- | --- |
-| Smaller requests | The document is replaced by a 64-character id. In this repository's Pokedex, `Info`'s printed body is 1535 bytes; the id-only request carries none of it. |
+| Smaller requests | The document is replaced by a 64-character id. In this repository's Pokedex, `Info`'s printed body is 1634 bytes; the id-only request carries none of it. |
 | A server-side allowlist | The set of documents the server will execute is the set in the manifest, fixed when the server is deployed, not when a client asks. |
 | No arbitrary documents accepted | A request that carries an unknown id, or a document body whose `sha256` is not in the manifest, is refused. This is the difference between APQ and an allowlist, and it is a server-side decision: see [the server contract](#the-server-contract). |
 | One id, everywhere | The manifest id is the artifact's own `hash`, so the dedupe key, the HMR key, the request's `TransportRequest.hash` and the advertised id are the same value. |
@@ -37,15 +37,16 @@ starts like this (ids and bodies are the real output for `apps/pokedex`):
       "type": "query",
       "body": "query Favorites {\n    favorites {\n        __typename\n        id\n        ...FavoritePreview\n    }\n}\n\nfragment FavoritePreview on Species {\n    __typename\n    id\n    name\n    pokedexNumber\n    sprites {\n        __typename\n        front\n    }\n}\n"
     },
-    { "id": "012e16f53c7ee16f4037e9d673aebb8cf5df3f0d8b7c1c1a65a4f9eeb4527205", "name": "Info", "type": "query", "body": "… 1535 bytes …" },
+    { "id": "97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2", "name": "Info", "type": "query", "body": "… 1634 bytes …" },
+    { "id": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6", "name": "SpeciesTypes", "type": "query", "body": "… 123 bytes …" },
     { "id": "d11777e5f740f2c1a4566ca389b544b86d22d32e3be5d332d5cd30662bbf1272", "name": "ToggleFavorite", "type": "mutation", "body": "… 181 bytes …" }
   ]
 }
 ```
 
 - **One entry per operation, never per fragment.** A fragment has no request of its own, so it has no
-  id. The Pokedex compiles seven documents and the manifest has three operations; each operation's
-  `body` carries the fragments it spreads, printed in name order.
+  id. The Pokedex compiles eight documents (four operations and four fragments) and the manifest has
+  four operations; each operation's `body` carries the fragments it spreads, printed in name order.
 - **The member layout is Apollo's** (`format`, `version`, `operations[].{id, name, type, body}`), so
   an Apollo-shaped manifest loader can read the file. `idRule` states which bytes were hashed,
   because the ids themselves are not Apollo's.
@@ -158,7 +159,7 @@ the `query` member omitted.
 
 ```json
 { "variables": { "id": 1 }, "operationName": "Species",
-  "extensions": { "persistedQuery": { "version": 1, "sha256Hash": "012e16f53c7ee16f4037e9d673aebb8cf5df3f0d8b7c1c1a65a4f9eeb4527205" } } }
+  "extensions": { "persistedQuery": { "version": 1, "sha256Hash": "5b6865983c3c2933d7bb7ec0f985bbf90ea9f98ac756ffb409c13c057812b37e" } } }
 ```
 
 A server that does not know the id answers with an `errors`-only body:
@@ -172,7 +173,7 @@ The client then retries **exactly once**, with the document and the same extensi
 ```json
 { "query": "query Species($id: Int!) {\n    species(id: $id) {\n        __typename\n        id\n        name\n    }\n}\n",
   "variables": { "id": 1 }, "operationName": "Species",
-  "extensions": { "persistedQuery": { "version": 1, "sha256Hash": "012e16f53c7ee16f4037e9d673aebb8cf5df3f0d8b7c1c1a65a4f9eeb4527205" } } }
+  "extensions": { "persistedQuery": { "version": 1, "sha256Hash": "5b6865983c3c2933d7bb7ec0f985bbf90ea9f98ac756ffb409c13c057812b37e" } } }
 ```
 
 Missing is recognised by the message `PersistedQueryNotFound` or `PersistedQueryNotSupported`, or by

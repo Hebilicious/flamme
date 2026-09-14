@@ -9,7 +9,8 @@ The compiler recognises three groups of directives:
 - **Compiler directives**, which it consumes and strips from the artifact's `raw`:
   `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`,
   `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`.
-- **Pass-through directives**, which stay in `raw` and are evaluated at read time: `@include`, `@skip`.
+- **Pass-through directives**, which stay in `raw` and are evaluated at read time (or by the server):
+  `@include`, `@skip`, `@defer`, `@stream`.
 - **Reserved directives**, which are always rejected with `FLM1008`. Silently ignoring one would change
   what data is fetched or written.
 
@@ -39,6 +40,8 @@ directive @optimisticKey on FIELD
 directive @required on FIELD | FRAGMENT_SPREAD
 directive @when(argument: String!) on FRAGMENT_SPREAD
 directive @when_not(argument: String!) on FRAGMENT_SPREAD
+directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
+directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD
 enum PaginateMode { SinglePage Infinite }
 enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }
 enum DedupeMatchMode { variables all }
@@ -53,7 +56,7 @@ enum DedupeMatchMode { variables all }
 | `@list` | `name: String!`, `connection: Boolean` | field | Registers a named ordered list and writes a `ListSpec` on the field. Generates the `<name>_insert`, `<name>_remove` and `<name>_toggle` pseudo-fragments. | `FLM1007`, `FLM1012`, `FLM1016` |
 | `@mask_enable` | none | fragment spread | Forces a masked spread when the project default is `disable`. | `FLM1014` |
 | `@mask_disable` | none | fragment spread | Inlines the spread's fields as the parent's own and writes no ` $fragments` entry. | `FLM1014` |
-| `@cache` | `policy: CachePolicy`, `partial: Boolean` | query, mutation, subscription | Bakes the cache policy and the `partial` flag into the query artifact. Has no effect on a mutation or subscription. Rejected on a fragment. | `FLM1015` (warning), `FLM1008` |
+| `@cache` | `policy: CachePolicy`, `partial: Boolean` | query, mutation, subscription | Bakes the cache policy and the `partial` flag into the query artifact. Has no effect on a mutation or subscription. Rejected on a fragment. | `FLM1011` (warning), `FLM1008` |
 | `@dedupe` | `cancelFirst: Boolean`, `match: DedupeMatchMode` | query, mutation | Writes `pluginData.dedupe`. `match: 'variables'` (the default) keys requests by hash plus stable variables; `match: 'all'` keys by hash alone. `cancelFirst: true` aborts an in-flight request instead of joining it. | `FLM1007` |
 | `@prepend` | none | fragment spread | Sets the generated list operation's position to `'first'`, whatever `defaultListPosition` says. | none |
 | `@append` | none | fragment spread | Sets the generated list operation's position to `'last'`, whatever `defaultListPosition` says. | none |
@@ -64,6 +67,8 @@ enum DedupeMatchMode { variables all }
 | `@when_not` | `argument: String!` | fragment spread (operations only) | The inverse of `@when`: the fields are in the selection when the variable is not `true` (an omitted variable counts as false). `raw` prints `@skip(if: $<variable>)`. | `FLM1011`, `FLM1008`, `FLM1007` |
 | `@include` | `if: Boolean!` | field, fragment spread, inline fragment | Pass-through. Evaluated at read time against the read's variables; a field whose `if` is false is skipped. Recorded in `FieldSpec.directives`. | `FLM1007` |
 | `@skip` | `if: Boolean!` | field, fragment spread, inline fragment | Pass-through. The inverse of `@include`: a field whose `if` is true is skipped. | `FLM1007` |
+| `@defer` | `if: Boolean = true`, `label: String` | fragment spread, inline fragment | Pass-through. The target's fields are not part of the initial payload; they arrive in an incremental patch. The compiler records a `DeferredSpec` (label, response-key path, kind `fragment`, `if`) so the runtime can attribute a patch without re-parsing the document. | `FLM1008`, `FLM1007`, `FLM1026` |
+| `@stream` | `if: Boolean = true`, `label: String`, `initialCount: Int = 0` | field | Pass-through. The field's list arrives incrementally: the first `initialCount` items in the initial payload, the rest in patches. The field must be a list and `initialCount` a non-negative integer literal. | `FLM1008`, `FLM1007`, `FLM1026` |
 | `@key` | `fields: [String!]!` | object, interface (schema) | Declares a type's cache key fields. On a document or definition it is rejected. | `FLM1015`, `FLM1008` |
 
 ## Details
@@ -169,7 +174,7 @@ query Info($id: Int!) @cache(policy: NetworkOnly) {
 
 - `policy` sets `artifact.policy`; `partial: true` sets `artifact.partial` and declares that missing
   selected fields are acceptable rather than making the result `partial`.
-- Both are written only for queries. `@cache` on a mutation or subscription is `FLM1015` with warning
+- Both are written only for queries. `@cache` on a mutation or subscription is `FLM1011` with warning
   severity and does nothing. `@cache` on a fragment is an error.
 
 ### `@dedupe`
@@ -503,6 +508,49 @@ query Info($id: Int!, $withSprites: Boolean!) {
 - They stay in `raw` and are recorded in the field's `directives`, and the read walk evaluates them
   against the read's variables. They are not stripped from the request, so the server also honours them.
 - A field carrying either directive is emitted optional (`?`) in the generated types.
+
+### `@defer` and `@stream`
+
+```graphql
+query Info($id: Int!) @loading {
+  species(id: $id) {
+    name
+    ... @defer(label: "evolutionChain") {
+      evolution_chain @loading(count: 3) {
+        id
+        ...SpeciesPreview
+      }
+    }
+    moves(first: 10) {
+      edges @stream(initialCount: 1) {
+        node {
+          ...MoveDisplay
+        }
+      }
+    }
+  }
+}
+```
+
+- Both are real GraphQL directives, so they stay in `raw` and the server applies them. The response
+  arrives as `multipart/mixed`: an initial payload plus patches, one per target.
+- The compiler records a `DeferredSpec` per target: the label, the response-key path (`[]` is the
+  document root), the kind (`fragment` for `@defer`, `list` for `@stream`) and the `if` argument.
+  The runtime attributes a patch by label, then by path, without re-parsing the document.
+- `label:` is optional. An unlabelled target gets a deterministic label derived from the fragment
+  name or the path, with a numeric suffix when two derived labels would collide. Two targets with
+  the same explicit label in one document is `FLM1026`.
+- `@defer` goes on a fragment spread or an inline fragment; `@stream` goes on a list field, where
+  `initialCount` (default `0`) says how many items the initial payload carries. `initialCount` must
+  be a non-negative integer literal, and `@stream` on a non-list field is `FLM1026`.
+- Both are rejected inside a fragment definition (`FLM1008`): a fragment has no request of its own,
+  so the compiler cannot know which response would carry the patch. Put the directive on the spread
+  in the operation.
+- The result's `hasNext` is `true` while patches are still on the way, and `deferred` maps each
+  label to `'pending'` or `'ready'`. A child reading a deferred fragment before its patch arrives
+  reports `partial: true`, because the spread's ` $fragments` entry is written by the initial read
+  while its fields are still absent. See [ssr.md](/ssr) for what the store and a route loader each
+  wait for.
 
 ### `@key`
 
