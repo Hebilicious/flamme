@@ -6,7 +6,7 @@
  * take a served page apart (`read`, `contentOf`, `codeBlocks`, `decode`, `decoded`, `articleText`,
  * `tagFreeText`), the assertion helpers that count failures (`has`, `ok`, `fail`, `failures`), the
  * section heading (`section`), and the site facts the checks compare against (`PAGES`, `SITE`,
- * `docsDir`, `distDir`, `assetDir`, `cssFiles`).
+ * `docsDir`, `distDir`, `assetDir`, `cssFiles`, `OWNED_PAGES`).
  *
  * Two environment variables keep concurrent work out of each other's way:
  *
@@ -23,6 +23,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PAGES, SITE, docsDir } from '../../.vitepress/site.mjs';
+
+/**
+ * The pages whose per-page assertions have a module of their own (`index.mjs`, `concepts.mjs`).
+ *
+ * Their lines would otherwise be scattered through several concern sections, so those sections skip
+ * these pages and the page module prints them under its own heading. Every concern that aggregates
+ * over `PAGES` still reads these pages: the set decides who prints a page's line, not what is
+ * checked.
+ */
+export const OWNED_PAGES = new Set(['index.html', 'concepts.html']);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const configuredDist = process.env.FLAMME_DOCS_DIST;

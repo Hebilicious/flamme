@@ -19,6 +19,11 @@
  * and the failure counting they share. The modules run in the fixed order below, which is the order
  * their sections appear in the report.
  *
+ * `index.mjs` and `concepts.mjs` come first because their assertions would otherwise be scattered
+ * through the concern sections, which run over every page: those sections skip the two pages and the
+ * page module prints their lines in one block. A page whose assertions live in one section keeps its
+ * own module in that section's place: `directives.mjs`, `routing.mjs`, `parity.mjs` and the rest.
+ *
  * Three details of the port are worth knowing when reading the assertions:
  *
  *   - VitePress slugifies a heading differently from the old generator: `_` becomes `-` and a
@@ -33,20 +38,25 @@
  *
  * Usage:  node docs/site/checks.mjs
  *         node docs/site/checks.mjs --only routing
+ *         node docs/site/checks.mjs --only index --only concepts
  *         node docs/site/checks.mjs --only routing,parity --only site
  */
 
 import * as harness from './checks/harness.mjs';
+import { run as index } from './checks/index.mjs';
+import { run as concepts } from './checks/concepts.mjs';
 import { run as directives } from './checks/directives.mjs';
 import { run as limitations } from './checks/limitations.mjs';
 import { run as routing } from './checks/routing.mjs';
 import { run as fragments } from './checks/fragments.mjs';
 import { run as gettingStarted } from './checks/getting-started.mjs';
 import { run as agentsAndCi } from './checks/agents-and-ci.mjs';
+import { run as types } from './checks/types.mjs';
 import { run as figures } from './checks/figures.mjs';
 import { run as syntaxSwitch } from './checks/syntax-switch.mjs';
 import { run as parity } from './checks/parity.mjs';
 import { run as site } from './checks/site.mjs';
+import { run as coverage } from './checks/coverage.mjs';
 import { run as composition } from './checks/composition.mjs';
 import { run as effect } from './checks/effect.mjs';
 import { run as localFirst } from './checks/local-first.mjs';
@@ -56,16 +66,21 @@ import { run as tutorial } from './checks/tutorial.mjs';
 
 /** Every check module, in the order its section is printed. */
 const CHECKS = [
+  // The two pages whose assertions are not confined to one section: they print first, as one block.
+  ['index', index],
+  ['concepts', concepts],
   ['directives', directives],
   ['limitations', limitations],
   ['routing', routing],
   ['fragments', fragments],
   ['getting-started', gettingStarted],
   ['agents-and-ci', agentsAndCi],
+  ['types', types],
   ['figures', figures],
   ['syntax-switch', syntaxSwitch],
   ['parity', parity],
   ['site', site],
+  ['coverage', coverage],
   ['composition', composition],
   ['effect', effect],
   ['local-first', localFirst],

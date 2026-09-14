@@ -17,4 +17,14 @@ export function run({ decoded, has, section }) {
   has('a plain object is rejected on purpose', fr, 'no marker, so <code>useFragment</code> would have no parent record');
   has('@when accepted, @mask_disable rejected', fr, 'writes <strong>no</strong> marker');
   has('the no-validator warning is present', fr, 'no validator can accept');
+  // A fragment module exports `$artifact`, `$key`, `$data`, the artifact type and the default
+  // document; `$result`, `$input` and `$unmasked` are operation-only.
+  has('the fragment artifact type is shown', fr, 'SpriteInfo$artifact');
+  has('the default document export is shown', fr, 'export default document;');
+  has(
+    'the operation-only exports are named as such',
+    fr,
+    '<code>$result</code>, <code>$input</code> and <code>$unmasked</code> exist on operations only',
+  );
+  has('the fragment handle documents partial', fr, 'A <code>@defer</code>ed fragment reports this before its patch lands');
 }
