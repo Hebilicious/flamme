@@ -99,6 +99,15 @@ A hand-written record may reuse the path of the record it replaces (same `name`,
 definition), and a page you add at a path a generated **layout** owns is a pathless child
 (`path: ''`, `parent: '<the layout record>'`) or a takeover of that layout by name.
 
+A route group is the generator's own pathless child, and the planner places it with one rule a
+hand-written record does not have to follow: the group nests under the record that renders the URL
+it sits in. A top-level group therefore nests under the root `index.vue`, never under the root
+`+layout.vue`, whose `/` a pathless child would take (vue-router reads a redirect from the last
+matched record, so the layout's `/` redirect would die with it). A group whose enclosing directory
+has no record at all is `FLM3009`, naming the directory and the file to add, rather than a root
+record at `path: ''`; the group's path is never silently dropped. The rule and its diagnostics are
+on [routing.md](/routing#a-second-document-a-route-group).
+
 ```text:the path-collision diagnostic
 The hand-written route "legacy" declares the path "/:id?", which the generated route "[[id]]" already
 owns (FLM4017). Two records with one path make the later one unreachable: give the hand-written

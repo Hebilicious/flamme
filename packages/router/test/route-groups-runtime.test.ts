@@ -46,11 +46,17 @@ const ID_PARAM: readonly RouteParamSource[] = [
 ];
 
 /**
- * A transport that answers only once **every** expected request has arrived.
+ * A transport that answers only once **every** expected request has arrived, and that records how
+ * many requests were in flight together.
  *
- * A waterfall (one loader awaited before the next was issued) deadlocks here: the first request
- * waits out the budget and rejects, and the navigation fails with the message below. That is what
- * makes this test fail under sequential awaiting instead of merely timing out.
+ * Two independent things are measured. The barrier gives a waterfall teeth: a request answered
+ * before its siblings were requested rejects, and the rejection is what the navigation sees. The
+ * peak in-flight count is what makes a serialization regression *observable*: `DataLoaderPlugin` is
+ * installed with `errors: [QueryLoaderError]`, so a guard that awaited its loaders one at a time
+ * turns the barrier's rejection into an expected error and the navigation still completes - the
+ * names alone cannot tell the two apart. A concurrent guard issues every one of these requests
+ * before any answer arrives, so the peak equals the number of documents; a serialized guard never
+ * has two requests on the wire at once.
  */
 function barrierTransport(
   expected: readonly string[],
@@ -58,31 +64,40 @@ function barrierTransport(
 ): {
   readonly fetch: TransportFn;
   readonly names: string[];
+  readonly maxInFlight: () => number;
 } {
   const names: string[] = [];
+  let inFlight = 0;
+  let peak = 0;
   const fetch: TransportFn = async (request) => {
     names.push(request.operationName);
-    if (!expected.every((name) => names.includes(name))) {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, budgetMs);
-      });
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+    try {
+      if (!expected.every((name) => names.includes(name))) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, budgetMs);
+        });
+      }
+      const missing = expected.filter((name) => !names.includes(name));
+      if (missing.length > 0) {
+        throw new Error(
+          `waterfall: "${request.operationName}" was answered before ${missing.join(', ')} was requested`,
+        );
+      }
+      const id = typeof request.variables['id'] === 'number' ? request.variables['id'] : 1;
+      if (request.operationName === 'SpeciesInfo') {
+        return { data: speciesPayload(id, 'Bulbasaur') };
+      }
+      if (request.operationName === 'SpeciesTypes') {
+        return { data: { notice: `types of ${String(id)}` } };
+      }
+      return { data: { message: 'hello from the layout' } };
+    } finally {
+      inFlight -= 1;
     }
-    const missing = expected.filter((name) => !names.includes(name));
-    if (missing.length > 0) {
-      throw new Error(
-        `waterfall: "${request.operationName}" was answered before ${missing.join(', ')} was requested`,
-      );
-    }
-    const id = typeof request.variables['id'] === 'number' ? request.variables['id'] : 1;
-    if (request.operationName === 'SpeciesInfo') {
-      return { data: speciesPayload(id, 'Bulbasaur') };
-    }
-    if (request.operationName === 'SpeciesTypes') {
-      return { data: { notice: `types of ${String(id)}` } };
-    }
-    return { data: { message: 'hello from the layout' } };
   };
-  return { fetch, names };
+  return { fetch, names, maxInFlight: () => peak };
 }
 
 /** The one text field of a read: the species name, the layout's message or the group's notice. */
@@ -126,6 +141,12 @@ const Group = defineComponent({
     const { data } = usePageQuery();
     return () => h('span', { 'data-testid': 'group' }, textOf(data.value));
   },
+});
+
+/** The group component of the unread case: it renders, and never calls `usePageQuery()`. */
+const SilentGroup = defineComponent({
+  name: 'SilentGroupSection',
+  render: () => h('span', { 'data-testid': 'silent-group' }, 'types'),
 });
 
 /** The layout: its own loader, then the routed page. */
@@ -177,12 +198,16 @@ interface Mounted {
 }
 
 /** Mounts the fixture app and navigates to `/1`. */
-async function mountGroup(transport: TransportFn, page: Component = Page): Promise<Mounted> {
+async function mountGroup(
+  transport: TransportFn,
+  page: Component = Page,
+  group: Component = Group,
+): Promise<Mounted> {
   const flamme = createFlamme({ fetch: transport });
   const created = await createFlammeRouter({
     client: flamme.client,
     history: createMemoryHistory(),
-    routes: routes(page, Group),
+    routes: routes(page, group),
   });
   const app = createApp({ render: () => h(RouterView) });
   app.use(flamme.plugin);
@@ -221,9 +246,25 @@ describe('a group’s loader belongs to the group’s record', () => {
     const mounted = await mountGroup(transport.fetch);
 
     expect(transport.names.toSorted()).toEqual([...DOCUMENTS].toSorted());
+    // every request was on the wire before any answer arrived: a guard that awaited its loaders one
+    // at a time can never reach two, and its barrier rejections are swallowed as expected errors
+    expect(transport.maxInFlight()).toBe(DOCUMENTS.length);
     // the navigation completed: no loader was left waiting on another
     expect(mounted.router.currentRoute.value.path).toBe('/1');
     expect(mounted.text('[data-testid="group"]')).toBe('types of 1');
+
+    mounted.dispose();
+  });
+
+  it('loads a declared document no component reads', async () => {
+    // the group's component renders without calling `usePageQuery()`: the declaration is what the
+    // navigation's loader list is built from, so the request goes out anyway
+    const transport = barrierTransport(DOCUMENTS);
+    const mounted = await mountGroup(transport.fetch, Page, SilentGroup);
+
+    expect(transport.names.toSorted()).toEqual([...DOCUMENTS].toSorted());
+    expect(mounted.text('[data-testid="silent-group"]')).toBe('types');
+    expect(mounted.text('[data-testid="page"]')).toBe('Bulbasaur');
 
     mounted.dispose();
   });
@@ -242,6 +283,7 @@ describe('a group’s loader belongs to the group’s record', () => {
     );
     const cause = rejection instanceof Error ? rejection.cause : rejection;
     expect(String(cause)).toMatch(/waterfall/u);
+    expect(transport.maxInFlight()).toBe(1);
 
     flamme.dispose();
   });

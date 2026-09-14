@@ -72,4 +72,19 @@ export function run({ read, articleText, codeBlocks, decode, has, ok, section })
       !tutorialCode.includes('+page.types.gql'),
     'the tour still shows the retired second-document spelling',
   );
+  // The app has exactly one hand-written route: the legacy `/pokemon/:id` URL, composed through
+  // `createFlammeRouter({ handwritten })` as a redirect onto the generated `[[id]]` page. The tour is
+  // the app's own code, so the record is shown and the prose says there is one.
+  has('tutorial: the hand-written legacy route is shown', tutorialCode, "path: '/pokemon/:id'");
+  has(
+    'tutorial: the hand-written route redirects onto the generated page',
+    tutorialCode,
+    "name: '[[id]]'",
+  );
+  has(
+    'tutorial: the hand-written route composes through the handwritten option',
+    tutorialCode,
+    'handwritten: handwrittenRoutes',
+  );
+  has('tutorial: the one hand-written route is described', tutorialText, 'exactly one hand-written route');
 }

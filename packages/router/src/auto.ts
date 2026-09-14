@@ -86,6 +86,9 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
  * const { data } = usePageQuery<SpeciesTypes$result>() // this record's document
  * ```
  *
+ * The type argument is constrained to that union, so it names one of the app's own records and an
+ * invented type is a compile error rather than a `data.value` no loader can produce.
+ *
  * The runtime is unchanged by the type argument: the loader is still the one the record that renders
  * the component carries.
  */
@@ -126,11 +129,15 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
  * which one it means. A page whose query the generator never saw throws a message that says so,
  * because there is nothing sensible to return.
  *
+ * `TData` is constrained to `FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes]`: the type argument
+ * names **one of the app's own generated records**, and an invented type is a compile error rather
+ * than a `data.value` that no loader can produce.
+ *
  * A route that needs a second document nests a **route group** instead: `(types)/+page.gql` with
  * `(types)/+page.vue`, whose component calls `usePageQuery()` itself and renders where the parent
  * puts `<RouterView />`. This call takes no argument and never names a document.
  */
-export function usePageQuery<TData = GeneratedData>(
+export function usePageQuery<TData extends GeneratedData = GeneratedData>(
   options?: UseRouteQueryOptions,
 ): RouteQueryHandle<TData>;
 export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<unknown> {
