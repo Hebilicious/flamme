@@ -11,6 +11,11 @@ import {
   toPosix,
   type CodegenResult,
   type Diagnostic,
+  type DocumentExplanation,
+  type ExplainResult,
+  type FragmentDefinitionSite,
+  type FragmentSpreadSite,
+  type ReferencesResult,
   type ResolvedConfig,
 } from '@flamme/core';
 
@@ -67,6 +72,44 @@ export function reportJson(result: CodegenResult, io: ResolvedIo): ExitCode {
     return EXIT_CODES.compileError;
   }
   return EXIT_CODES.success;
+}
+
+/**
+ * One `explain --json` report. `document` is `null` when the project has no such document (or when
+ * it does not compile), which keeps every key present whichever way the run ends; `names` is the
+ * same "did you mean" list the human output prints.
+ */
+export interface JsonExplanation {
+  readonly document: DocumentExplanation | null;
+  readonly names: readonly string[];
+  readonly diagnostics: readonly JsonDiagnostic[];
+}
+
+/** Maps one `flamme explain` result to its `--json` report. */
+export function jsonExplanation(result: ExplainResult): JsonExplanation {
+  return {
+    document: result.explanation ?? null,
+    names: result.names,
+    diagnostics: jsonDiagnostics(result.diagnostics),
+  };
+}
+
+/** One `refs --json` report; `definition` is `null` when no document defines the fragment. */
+export interface JsonReferences {
+  readonly fragment: string;
+  readonly definition: FragmentDefinitionSite | null;
+  readonly references: readonly FragmentSpreadSite[];
+  readonly diagnostics: readonly JsonDiagnostic[];
+}
+
+/** Maps one `flamme refs` result to its `--json` report. */
+export function jsonReferences(result: ReferencesResult): JsonReferences {
+  return {
+    fragment: result.fragment,
+    definition: result.definition ?? null,
+    references: result.references,
+    diagnostics: jsonDiagnostics(result.diagnostics),
+  };
 }
 
 /**

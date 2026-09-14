@@ -71,15 +71,41 @@ describe('parseArgs', () => {
     });
     expect(parseArgs(['explain', 'Favorites'])).toEqual({
       kind: 'command',
-      args: { command: 'explain', configFile: undefined, document: 'Favorites', fragment: undefined },
+      args: {
+        command: 'explain',
+        configFile: undefined,
+        document: 'Favorites',
+        fragment: undefined,
+        json: false,
+      },
     });
     expect(parseArgs(['explain', '--fragment=Preview'])).toEqual({
       kind: 'command',
-      args: { command: 'explain', configFile: undefined, document: undefined, fragment: 'Preview' },
+      args: {
+        command: 'explain',
+        configFile: undefined,
+        document: undefined,
+        fragment: 'Preview',
+        json: false,
+      },
+    });
+    expect(parseArgs(['explain', '--json', 'Favorites'])).toEqual({
+      kind: 'command',
+      args: {
+        command: 'explain',
+        configFile: undefined,
+        document: 'Favorites',
+        fragment: undefined,
+        json: true,
+      },
     });
     expect(parseArgs(['refs', 'Preview', '--config', 'x.ts'])).toEqual({
       kind: 'command',
-      args: { command: 'refs', configFile: 'x.ts', fragment: 'Preview' },
+      args: { command: 'refs', configFile: 'x.ts', fragment: 'Preview', json: false },
+    });
+    expect(parseArgs(['refs', '--json', 'Preview'])).toEqual({
+      kind: 'command',
+      args: { command: 'refs', configFile: undefined, fragment: 'Preview', json: true },
     });
     expect(usageError(parseArgs(['explain'])).message).toContain('--fragment');
     expect(usageError(parseArgs(['refs'])).message).toContain('fragment name');
@@ -104,6 +130,9 @@ describe('parseArgs', () => {
     const result = usageError(parseArgs(['check', '--watch']));
     expect(result.command).toBe('check');
     expect(result.message).toContain('--watch');
+    // `--json` is a diagnostics/report flag: `generate` writes a tree and has no report to shape.
+    expect(usageError(parseArgs(['generate', '--json'])).message).toContain('--json');
+    expect(usageError(parseArgs(['init', '--json'])).message).toContain('--json');
   });
 
   it('rejects --config for init, which has no config to point at', () => {

@@ -7,13 +7,14 @@
  * line naming what does exist.
  */
 
-import { explainDocumentOf } from '@flamme/core';
+import { explainDocumentOf, type ExplainResult } from '@flamme/core';
 
 import { formatCliDiagnostics } from '../diagnostics-output.js';
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import { formatExplanation } from '../inspect-output.js';
 import type { ResolvedIo } from '../io.js';
 import { loadProjectConfig } from './project.js';
+import { jsonExplanation } from './report.js';
 
 /** Everything `explain` needs from the parsed command line. */
 export interface ExplainContext {
@@ -25,6 +26,22 @@ export interface ExplainContext {
   readonly document: string | undefined;
   /** Fragment name given through `--fragment`, or `undefined`. */
   readonly fragment: string | undefined;
+  /** `--json`: one machine-readable report on stdout instead of the human text. */
+  readonly json: boolean;
+}
+
+/**
+ * The exit code both output modes share: an error diagnostic is `1`, a project that compiled but
+ * has no such document is `2`, and a reported document is `0`.
+ */
+function explainExitCode(result: ExplainResult): ExitCode {
+  if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
+    return EXIT_CODES.compileError;
+  }
+  if (result.explanation === undefined) {
+    return EXIT_CODES.configError;
+  }
+  return EXIT_CODES.success;
 }
 
 /** Runs `flamme explain` and returns its exit code. */
@@ -34,6 +51,13 @@ export async function runExplain(context: ExplainContext): Promise<ExitCode> {
   const result = await explainDocumentOf(config, name, {
     fragment: context.fragment !== undefined,
   });
+
+  // `--json` prints one JSON object on stdout and nothing else, so a caller parses one value
+  // whichever way the run ends. The exit code carries the same meaning as the human path.
+  if (context.json) {
+    context.io.stdout(JSON.stringify(jsonExplanation(result), null, 2));
+    return explainExitCode(result);
+  }
 
   for (const diagnostic of formatCliDiagnostics(result.diagnostics)) {
     context.io.stdout(diagnostic);

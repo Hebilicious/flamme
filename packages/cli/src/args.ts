@@ -45,6 +45,8 @@ export interface ExplainArgs {
   readonly document: string | undefined;
   /** The fragment name given through `--fragment`, or `undefined`. */
   readonly fragment: string | undefined;
+  /** `--json`: one machine-readable report instead of the human text. */
+  readonly json: boolean;
 }
 
 /** Parsed `flamme refs` invocation. */
@@ -55,6 +57,8 @@ export interface RefsArgs {
   readonly configFile: string | undefined;
   /** The fragment name to find spreaders of. */
   readonly fragment: string;
+  /** `--json`: one machine-readable report instead of the human text. */
+  readonly json: boolean;
 }
 
 /** Parsed `flamme init` invocation. */
@@ -87,8 +91,8 @@ const FRAGMENT_PREFIX = '--fragment=';
 const COMMAND_FLAGS: Readonly<Record<CommandName, readonly string[]>> = {
   generate: ['--watch', '--force', '--silent', '--persisted'],
   check: ['--json', '--persisted'],
-  explain: [],
-  refs: [],
+  explain: ['--json'],
+  refs: ['--json'],
   init: ['--dry-run'],
 };
 
@@ -101,9 +105,9 @@ const COMMAND_USAGE: readonly { readonly command: CommandName; readonly usage: s
   { command: 'check', usage: 'check [--config <path>] [--json] [--persisted]' },
   {
     command: 'explain',
-    usage: 'explain <Document> [--config <path>] | explain --fragment <Name>',
+    usage: 'explain <Document> [--config <path>] [--json] | explain --fragment <Name> [--json]',
   },
-  { command: 'refs', usage: 'refs <Fragment> [--config <path>]' },
+  { command: 'refs', usage: 'refs <Fragment> [--config <path>] [--json]' },
   { command: 'init', usage: 'init [--dry-run]' },
 ];
 
@@ -135,7 +139,7 @@ const OPTION_LINES: readonly OptionLine[] = [
   {
     flag: '--json',
     description: 'print machine-readable diagnostics',
-    commands: ['check'],
+    commands: ['check', 'explain', 'refs'],
   },
   {
     flag: '--fragment <name>',
@@ -227,7 +231,7 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
     }
     return {
       kind: 'command',
-      args: { command, configFile, document, fragment: fragmentFlag },
+      args: { command, configFile, document, fragment: fragmentFlag, json: seen.has('--json') },
     };
   }
   if (command === 'refs') {
@@ -240,7 +244,15 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
         `refs takes one fragment name, not "${positionals[1] ?? ''}".`,
       );
     }
-    return { kind: 'command', args: { command, configFile, fragment: positionals[0] ?? '' } };
+    return {
+      kind: 'command',
+      args: {
+        command,
+        configFile,
+        fragment: positionals[0] ?? '',
+        json: seen.has('--json'),
+      },
+    };
   }
   if (positionals.length > 0) {
     return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme init".`);

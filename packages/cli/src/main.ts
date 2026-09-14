@@ -85,10 +85,16 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         configFile: args.configFile,
         document: args.document,
         fragment: args.fragment,
+        json: args.json,
       });
     }
     if (args.command === 'refs') {
-      return await runRefs({ io, configFile: args.configFile, fragment: args.fragment });
+      return await runRefs({
+        io,
+        configFile: args.configFile,
+        fragment: args.fragment,
+        json: args.json,
+      });
     }
     return await runInit({ io, dryRun: args.dryRun });
   } catch (error) {
