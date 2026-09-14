@@ -76,8 +76,9 @@ export default defineConfig({
   // `base` stays `/` so every existing link and the preview URL work unchanged.
   cleanUrls: true,
   // `plan.md` is the internal execution plan, not user documentation; the landing page is
-  // `index.md`. Nothing else in `docs/` is excluded: `checks.mjs` reports a markdown file that is
-  // neither a page nor in `UNRENDERED`.
+  // `index.md`. Nothing else in `docs/` is excluded: `docs/site/checks/coverage.mjs` fails the check
+  // run when a markdown file under `docs/` (outside `docs/site/`) is neither a page nor in
+  // `SRC_EXCLUDE`.
   srcExclude: SRC_EXCLUDE,
   // The built site lives where the hand-written generator put it, so `serve.mjs`, the checks and
   // anything that reads the built HTML keep one path. VitePress resolves `outDir` against the

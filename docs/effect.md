@@ -27,7 +27,8 @@ the package adds a dependency to `@flamme/runtime`.
 
 `@effect/atom-vue`, `vue` and `vue-router` are **optional** peers: only the `/vue` entry point needs
 them, and the server entry imports none of them. Pin the `rc` line for `@effect/atom-vue` too
-(`4.0.0-rc.115`): its `latest` dist-tag is an Effect 3 beta (`4.0.0-beta.107`).
+(`4.0.0-rc.115`): its `latest` dist-tag is an older Effect 4 beta (`4.0.0-beta.107`, whose peer is
+`effect@^4.0.0-beta.107`).
 
 ::: warning The packages are not published yet
 Like every package in this repository, `@flamme/effect` is `"private": true` at version `0.0.0` on
@@ -196,11 +197,9 @@ const bounded = query(Species, { variables: { id: '1' } }).pipe(Effect.retry(Sch
 ```
 
 Interrupting a fiber aborts the request in flight through the `AbortSignal` Effect hands the
-`Effect.tryPromise` thunk, and a stream's scope closes its subscription. A mutation is the one gap:
-the mutation effect does not pass a signal, so interrupting it stops the fiber while the HTTP request
-completes and its payload still lands in the cache. The runtime's `MutationOptions` carries an
-optional `signal`, so the fix is to thread the thunk's signal into `client.mutate`; it has not landed
-in this package.
+`Effect.tryPromise` thunk, and a stream's scope closes its subscription. A mutation is aborted
+through the same signal: the thunk's signal is threaded into `client.mutate`, so interrupting the
+fiber cancels the request and rolls the optimistic layer back.
 
 ## Schema
 
@@ -483,7 +482,8 @@ Everything else is reachable through the service's `client`:
   page cache live in the runtime.
 - **`serialize()` and `hydrate()`**: `hydrate` is a config option of `flammeLayer`
   (`hydrate: snapshot`), and `serialize()` is a `client` call.
-- **Mutations and interruption**: see above; there is no signal to thread.
+- **Mutations outside the shape `mutate` covers**: `client.mutate` directly, with the runtime's own
+  `MutationOptions`. The wrapped call threads the fiber's signal, so interruption already works there.
 - **Vue reactivity**: the composables of `@flamme/vue`, or the atoms of `@flamme/effect/vue` above,
   which are the same client with `useAtom` on top.
 

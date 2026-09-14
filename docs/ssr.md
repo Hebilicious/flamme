@@ -25,28 +25,57 @@ that section is the general shape, with the app's own code where it already matc
 snapshot synchronously when one is passed, and disposes client and scope together.
 
 ```ts:src/client.ts — the Pokedex's container, one per page load and one per request on a server
-import { createFlamme, type FlammeApp } from '@flamme/vue';
+import { browserAdapter, type LocalAdapter, type LocalFirst, type OnlineSource } from '@flamme/local';
 import type { SerializedCache, TransportFn } from '@flamme/runtime';
+import { createFlamme, type FlammeApp } from '@flamme/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
 
-import { transport } from './transport.js';
+export const LOCAL_SNAPSHOT_KEY = 'pokedex.local.v1';
+
+// Above this block the same file declares `ENDPOINT`, `createTransport(endpoint)` and
+// `transport = createTransport(ENDPOINT)`, which the factory below defaults to.
 
 export interface AppClientOptions {
   /** Transport override; defaults to the app's POST to `/graphql`. */
   readonly fetch?: TransportFn;
   /** A cache payload to hydrate synchronously before the app mounts. */
   readonly hydrate?: SerializedCache;
+  /** Where the durable snapshot lives. Default IndexedDB, then `localStorage`, then memory. */
+  readonly adapter?: LocalAdapter;
+  /** The adapter key of the snapshot. Default `LOCAL_SNAPSHOT_KEY`. */
+  readonly key?: string;
+  /** Connectivity source. Default the platform's (`navigator.onLine`). */
+  readonly online?: OnlineSource;
 }
 
-export function createAppClient(options: AppClientOptions = {}): FlammeApp {
-  return createFlamme({
+export interface AppClient extends FlammeApp {
+  readonly local: LocalFirst;
+}
+
+export function createAppClient(options: AppClientOptions = {}): AppClient {
+  const flamme = createFlamme({
     fetch: options.fetch ?? transport,
     keys: cacheKeys,
     defaultKeys,
+    local: {
+      adapter: options.adapter ?? browserAdapter(),
+      key: options.key ?? LOCAL_SNAPSHOT_KEY,
+      ...(options.online === undefined ? {} : { online: options.online }),
+    },
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
   });
+  const local = flamme.local;
+  if (local === null) {
+    throw new Error('createFlamme() built no local store although the app asked for one');
+  }
+  return { ...flamme, local };
 }
 ```
+
+The same file exports `createTransport(endpoint)`, which asks for `multipart/mixed` when the document
+declares `@defer`, and `transport`, the POST to `/graphql` the factory defaults to. `local` is the
+Pokedex's own mode: a server entry builds the same container without it, as the complete entry below
+does.
 
 The server calls that factory inside the request handler and disposes the result in a `finally`:
 
@@ -79,7 +108,7 @@ once, in development, with the storage consequence spelled out:
 ```text
 The same flamme client was installed into a second app on the server. Create one client per SSR
 request (createFlamme({ fetch, … }) inside the request), or the previous request's records leak
-into this request's serialize() payload (FLM4008, §8.11).
+into this request's serialize() payload (FLM4008, …).
 ```
 
 Safe at module level: generated artifacts and documents (immutable data), the config, and pure
@@ -207,7 +236,7 @@ one, shortened here):
       }
     }
   },
-  "links": { "_ROOT_": { "favorites": ["Species:1"], "species": "Species:1" } },
+  "links": { "_ROOT_": { "favorites": ["Species:1"], "species(id: 1, delay: 500)": "Species:1" } },
   "lists": {},
   "pages": {},
   "fetchedAt": 1789257282002
@@ -439,9 +468,9 @@ deliberate and worth knowing before copying its order into a server entry:
   component-level read, and the comment there says why: waiting for the page's loader first would
   leave that query reading a cache the loader had just written, so it would never send a request of
   its own. On the server there is no second pass, so a server entry awaits `isReady()` instead.
-- It never hydrates, because there is nothing to hydrate from. `createAppClient` already takes the
-  payload on a server and ignores it in the browser, which is the whole difference between the two
-  entries above.
+- It never hydrates, because there is nothing to hydrate from. The browser entry passes no
+  `hydrate`, so the one option a server would use stays unused in the Pokedex; a server entry passes
+  the payload as the entry below does.
 
 ## Related pages
 

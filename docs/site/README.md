@@ -10,14 +10,16 @@ and this directory holds the page list, the figures, the API-reference generator
 pnpm docs:site     # node docs/site/api-rows.mjs --check && vitepress build docs && node docs/site/checks.mjs
 pnpm docs:checks   # node docs/site/checks.mjs            (the checks alone, against docs/site/dist)
 pnpm docs:dev      # vitepress dev docs        (http://localhost:5173/)
-pnpm docs:serve    # vitepress preview docs --port 4178
+pnpm docs:serve    # node docs/site/serve.mjs docs/site/dist 4178
 pnpm docs:api      # node docs/site/api-rows.mjs --write
 ```
 
 `docs:site` is the gate: it fails when `docs/api-reference.md` and the packages disagree, when
 VitePress cannot render a page, or when a check below fails. The built site is written to
 `docs/site/dist/` (VitePress's `outDir` in `docs/.vitepress/config.ts`), which is gitignored, and
-`docs:serve` serves exactly that directory.
+`docs:serve` serves exactly that directory. It is `serve.mjs` rather than `vitepress preview` because
+`vitepress preview` caches its directory listing: after a rebuild the new chunks are not in the
+cached listing and every one of them 404s.
 
 ## Layout
 
@@ -33,12 +35,12 @@ VitePress cannot render a page, or when a check below fails. The built site is w
 | `docs/site/figures.mjs` | The hand-written figures, rendered to inline SVG at build time. |
 | `docs/site/api-rows.mjs` | The `docs/api-reference.md` generator and its `--check`. |
 | `docs/site/checks.mjs` | The check runner: imports the modules in a fixed order, prints their sections and the total line, and takes `--only`. |
-| `docs/site/checks/` | One module per page or concern (`directives.mjs`, `routing.mjs`, `parity.mjs`, `site.mjs`, ...), each exporting `run(harness)`, plus `harness.mjs` with the readers and the failure counting they share. |
+| `docs/site/checks/` | One module per page or concern (`index.mjs`, `concepts.mjs`, `directives.mjs`, `routing.mjs`, `parity.mjs`, `site.mjs`, ...), each exporting `run(harness)`, plus `harness.mjs` with the readers and the failure counting they share. |
 
-`build.mjs`, `verify.mjs`, `serve.mjs`, `port-content.mjs`, `port-style.mjs` and `assets/` are the
-retired hand-written generator and its one-off port scripts. Nothing loads them; `docs:site`,
-`docs:dev` and `docs:serve` are VitePress. They are kept because the reports in `research/` and the
-repository README refer to them.
+`serve.mjs` is the static server `docs:serve` runs. The hand-written generator that once lived in
+this directory (`build.mjs`, `verify.mjs`, its port scripts and `assets/`) is gone: `docs:site`,
+`docs:dev` and `docs:serve` are VitePress, and the checks are the assertions that used to live in
+those scripts.
 
 ## Authoring
 
@@ -127,15 +129,24 @@ page is the repository link in the nav.
   character in a code block, and both Shiki themes on every highlighted block;
 - that no page or stylesheet references a remote resource, that every local link and asset resolves
   under `dist/`, that the local search index exists, and that no page names this repository's task
-  runner outside the paragraph in `agents-and-ci.md` that says plainly it is internal.
+  runner outside the paragraph in `agents-and-ci.md` that says plainly it is internal;
+- that every markdown file under `docs/` (outside `docs/site/`) is either in `PAGES` or in
+  `SRC_EXCLUDE`, so a stray page cannot be built as an orphan or dropped silently.
 
 The assertions live in `docs/site/checks/`, one module per page or concern. `checks.mjs` imports them
 in a fixed order and prints their sections in that order; `--only` runs a subset.
 
+Most modules are one page's assertions or one site-wide concern. `index.mjs` and `concepts.mjs` are
+the two pages whose lines would otherwise be scattered: the concern modules run over every page, so
+they skip `index.html` and `concepts.html` (`OWNED_PAGES` in `harness.mjs`) and those two modules
+print the pages' lines instead, first, each as one block. The checks that aggregate over every page
+(the doubled-word sweep, the mustache sweep, the remote-asset and missing-link sweeps, the search
+index) stay in `site.mjs`, and so do the site chrome checks: `--only site` still covers them.
+
 ### Running one page's checks against an isolated build
 
-The build writes into `docs/site/dist` and the checks read it, so two agents running either at the
-same time would overwrite each other. Both paths take an environment variable: `FLAMME_DOCS_OUT`
+The build writes into `docs/site/dist` and the checks read it, so two concurrent builds would
+overwrite each other. Both paths take an environment variable: `FLAMME_DOCS_OUT`
 moves where `vitepress build docs` writes (`outDir` in `docs/.vitepress/config.ts`), and
 `FLAMME_DOCS_DIST` moves where the checks read.
 
@@ -144,8 +155,9 @@ FLAMME_DOCS_OUT=/tmp/flamme-docs-x pnpm exec vitepress build docs && FLAMME_DOCS
 ```
 
 `--only` takes one name, a comma-separated list (`--only routing,parity`), or repeated flags
-(`--only routing --only site`). The names are the module files in `docs/site/checks/`: `directives`,
-`limitations`, `routing`, `fragments`, `getting-started`, `agents-and-ci`, `figures`,
-`syntax-switch`, `parity`, `site`, `composition`, `effect`, `local-first`, `restore`, `performance`
-and `tutorial`. An unknown name is reported and exits 1. Unset, both variables leave the build and
-the checks exactly where they were, so `pnpm docs:site` and `pnpm docs:checks` are unchanged.
+(`--only routing --only site`). The names are the module files in `docs/site/checks/`: `index`,
+`concepts`, `directives`, `limitations`, `routing`, `fragments`, `getting-started`, `agents-and-ci`,
+`figures`, `syntax-switch`, `parity`, `site`, `coverage`, `composition`, `effect`, `local-first`,
+`restore`, `performance` and `tutorial`. An unknown name is reported and exits 1. Unset, both
+variables leave the build and the checks exactly where they were, so `pnpm docs:site` and
+`pnpm docs:checks` are unchanged.

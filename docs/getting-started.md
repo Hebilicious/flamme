@@ -65,7 +65,8 @@ export default defineConfig({
 ```
 
 The file is imported directly by the compiler. Node 22.18 and newer strip the types, so no build step
-is needed. `flamme.config.ts` and `graphql.config.ts` are searched in that order; pass `--config <path>`
+is needed (on 22.12-22.17, run the CLI or the compiler with `--experimental-strip-types`).
+`flamme.config.ts` and `graphql.config.ts` are searched in that order; pass `--config <path>`
 to the CLI or `configFile` to the Vite plugin to override.
 
 ### Every option
@@ -87,9 +88,9 @@ to the CLI or `configFile` to the Vite plugin to override.
 | `defaultPartial` | `boolean` | `false` | The `partial` flag baked into every query artifact. |
 | `defaultPaginateMode` | `'SinglePage' \| 'Infinite'` | `'SinglePage'` | `mode` for a bare `@paginate`. |
 | `defaultListPosition` | `'first' \| 'last'` | `'last'` | Position of a generated list insert without `@prepend`. |
-| `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation. `@listTarget` is reserved, so this is currently always the value used. |
+| `defaultListTarget` | `'all' \| 'single'` | `'single'` | Target of a generated list operation without `@listTarget`. `@listTarget` overrides it and forces `'single'`. |
 | `defaultFragmentMasking` | `'enable' \| 'disable'` | `'enable'` | Project-wide fragment-masking default. |
-| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto'`, which prefers the document file over `+page.ts`) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](/routing). |
+| `routing` | `RoutingConfig` | `undefined` (the documented defaults) | Filesystem routing conventions: `pagesDir` (`'src/pages'`), `documentFile` (`'+page.gql'`), `layoutDocumentFile` (`'+layout.gql'`), `document` (`'auto' \| 'colocated' \| 'page-module'`: which surface a page's query comes from when it declares more than one; `'auto'` prefers the colocated document file) and `params` (per-route param renames). The convention also adds the colocated documents to `include`. See [routing.md](/routing). |
 | `logLevel` | `'error' \| 'warn' \| 'info' \| 'debug'` | `'info'` | Verbosity of the compiler's own reporting. |
 | `plugins` | `readonly CompilerPlugin[]` | `[]` | Compiler plugin hooks. Node only. `flammeRoutesPlugin()` from `@flamme/vite` makes the CLI write the same route table the Vite plugin writes. |
 
@@ -111,7 +112,8 @@ to the CLI or `configFile` to the Vite plugin to override.
 
 - `runtimeDir` must not be inside `include`. The default `exclude` hides the generated directory from
   discovery, so allowing the overlap would make every document under it invisible while the emitter
-  overwrote your barrel. The config throws `FLM2001` instead.
+  overwrote your barrel. A relative `runtimeDir` that overlaps `include` throws `FLM2001`; an
+  absolute path is not checked against the globs.
 - An async config (a default export that is a Promise) is rejected with `FLM2004` rather than silently
   falling back to defaults.
 - Every enum-like option is checked against its literal set at load time.
@@ -220,7 +222,7 @@ install order matters: the client first, then `DataLoaderPlugin`, then the route
 
 | Path | What it is for |
 | --- | --- |
-| `artifacts/<Name>.ts` | One module per document: the artifact literal and the document's `$result`, `$input`, `$unmasked` and, for a fragment, `$data` and `$key` types. |
+| `artifacts/<Name>.ts` | One module per document: the artifact literal and, for an operation, the document's `$result`, `$input`, `$unmasked` and `$artifact` types; for a fragment, `$data`, `$key` and `$artifact`. |
 | `index.ts` | The barrel you import documents from, plus the typed `graphql()` overloads. |
 | `routes.ts` | The route table generated from `src/pages/**`, each record carrying its page's loader. |
 | `auto-routes.ts` | The shim `createFlammeRouter()` reads when nothing has installed the table. |
@@ -266,7 +268,7 @@ export default defineConfig({
 1. `vite:flamme:transform`, with `enforce: 'pre'`, which rewrites documents in `.vue` and script
    files before the Vue compiler sees them.
 2. `vite:flamme`, which owns the `config`, `configResolved`, `buildStart`, `configureServer`,
-   `resolveId`, `load`, `hotUpdate` and `buildEnd` hooks.
+   `resolveId`, `load` and `hotUpdate` hooks.
 
 `flamme()` must come first. If a Vue compiler plugin is listed before it, the rewrite would see
 compiled JavaScript instead of SFC source, so the plugin warns once via `configResolved`. A document
@@ -281,6 +283,7 @@ shipping a document that was dropped on the way.
 | `configFile` | `string` | `<root>/flamme.config.ts` | Explicit config file path. |
 | `sfc` | `'auto' \| 'vize' \| 'vue-compiler'` | `'auto'` | SFC analyzer. `'auto'` picks Vize when `@vizejs/native` is installed and a `vize()` plugin is present, otherwise `@vue/compiler-sfc`. |
 | `skipCodegen` | `boolean` | falsy | Skip codegen entirely, for example when CI already ran the CLI. The plugin then reads `.flamme/manifest.json` instead. |
+| `plugins` | `readonly FlammeVitePlugin[]` | `[]` | Plugins of the host itself. Each contributes a compiler plugin, a Vite plugin, or both. |
 
 ### Environment escape hatch
 
@@ -332,15 +335,19 @@ flamme generate` is the whole command.)
 ### CLI commands
 
 ```text
-flamme generate [--config <path>] [--watch] [--force] [--silent]
-flamme check    [--config <path>]
+flamme generate [--config <path>] [--watch] [--force] [--silent] [--persisted]
+flamme check    [--config <path>] [--json] [--persisted]
+flamme explain  <Document> [--config <path>] | explain --fragment <Name>
+flamme refs     <Fragment> [--config <path>]
 flamme init     [--dry-run]
 ```
 
 | Command | What it does |
 | --- | --- |
-| `generate` | Compiles and writes the tree. `--watch` rebuilds on change. `--force` clears the runtime directory first. `--silent` prints nothing on success. |
-| `check` | Compiles without writing. Warnings are allowed; any error diagnostic exits 1. |
+| `generate` | Compiles and writes the tree. `--watch` rebuilds on change. `--force` rewrites unchanged files too. `--silent` prints nothing on success. `--persisted` also writes `.flamme/persisted.json` (see [persisted queries](/persisted-queries)). |
+| `check` | Compiles without writing. Warnings are allowed; any error diagnostic exits 1. `--json` prints machine-readable diagnostics instead. `--persisted` fails when the committed manifest is missing or stale. |
+| `explain` | Prints one document's artifact: source, hash, variables, keys, loading and pagination specs, and the printed `raw`. `--fragment <Name>` explains a fragment instead of an operation. |
+| `refs` | Prints a fragment's definition and every spread of it, with file, line and column. |
 | `init` | Creates `flamme.config.ts` when absent, adds `./.flamme/tsconfig.json` to the project `tsconfig.json` `extends`, and appends `.flamme/` to `.gitignore`. `--dry-run` prints the diff and writes nothing. |
 
 Exit codes: `0` success, `1` compile errors, `2` config or usage error, `3` schema load failure,
@@ -355,7 +362,7 @@ Everything lands in `.flamme/` (`runtimeDir`). With documents `Info`, `SpriteInf
 
 | Path | Contents |
 | --- | --- |
-| `artifacts/<Name>.ts` | One module per document: the artifact literal, `<Name>$result`, `<Name>$input`, `<Name>$unmasked`, `<Name>$artifact`, and for fragments `<Name>$data`, `<Name>$key` and the default document. |
+| `artifacts/<Name>.ts` | One module per document: the artifact literal, `<Name>$artifact` and, for an operation, `<Name>$result`, `<Name>$input` and `<Name>$unmasked` (`<Name>$optimistic` as well for a mutation); for a fragment, `<Name>$data`, `<Name>$key` and the default document. |
 | `index.ts` | The barrel you import documents from, plus the `DocumentMap` type and the `graphql()` overloads. |
 | `runtime/index.ts` | `export * from '@flamme/runtime'`, the compiler and runtime versions, `cacheKeys` and `defaultKeys`. |
 | `graphql/enums.ts` | `<Enum>$options` unions for every schema enum. |
@@ -397,7 +404,7 @@ The full inventory, by who writes it and whether an edit survives:
 | `artifacts/<Name>.ts` | `flamme generate` (`@flamme/core`) | Never. One module per document, rewritten whenever the document changes. |
 | `index.ts` | `flamme generate` | Never. The barrel and the typed `graphql()` overloads. |
 | `runtime/index.ts` | `flamme generate` | Never. The runtime re-exports plus `cacheKeys` and `defaultKeys`. |
-| `routes.ts` | the Vite plugin (`@flamme/vite`), from `src/pages/**` | Never. The route table and its loaders. |
+| `routes.ts` | the Vite plugin (`@flamme/vite`), or the CLI when `flammeRoutesPlugin()` is configured, from `src/pages/**` | Never. The route table and its loaders. |
 | `auto-routes.ts` | the Vite plugin | Never. The shim `createFlammeRouter()` reads. |
 | `props.ts` | `flamme generate` | Never. One runtime prop descriptor per fragment. |
 | `graphql/enums.ts` | `flamme generate` | Never. One `<Enum>$options` union per schema enum. |
@@ -405,7 +412,7 @@ The full inventory, by who writes it and whether an edit survives:
 | `ambient.d.ts` | `flamme generate` | Never. The `*.gql` module declarations. |
 | `manifest.json` | `flamme generate` | Never. The machine-readable index, including the `compiler` and `runtime` versions that wrote it. No banner: it is JSON. |
 | `persisted.json` | `flamme generate --persisted` | Never, and commit it: it is the one generated file that belongs in version control (see [Persisted queries](/persisted-queries)). No banner: it is JSON, and its `format` field identifies it. |
-| `tsconfig.json` | the Vite plugin, when absent or stale | Never. The generated project `vue-tsc` extends. No banner: it is JSON. |
+| `tsconfig.json` | `flamme generate`, and the Vite plugin's `config` hook when it is absent or stale | Never. The generated project `vue-tsc` extends. No banner: it is JSON. |
 | `schema.graphql` | `flamme generate` | Never. Your SDL plus the compiler's own directive and enum definitions, passed through rather than printed. No banner. |
 
 What stays yours, and is never rewritten:
@@ -455,8 +462,8 @@ const { data, fetching, errors } = useQuery(Species, () => ({ id: props.id }));
 
 `useQuery` watches the variables getter, so changing `id` re-points the handle rather than
 re-fetching through a new copy of the component. Its refs are `data`, `errors`, `fetching`,
-`partial`, `stale`, `source`, `variables`, and the pagination surface when the document is
-paginated.
+`partial`, `stale`, `hasNext`, `deferred`, `source` and `variables`, plus the pagination surface
+when the document is paginated. `refetch()` re-sends with `NetworkOnly` and replaces the data.
 
 The same document can live in a `graphql()` template in a normal `.ts` file:
 
@@ -605,9 +612,12 @@ as the repository base config, and a trailing newline.
 
 ```json:tsconfig.json
 {
-  "extends": "./.flamme/tsconfig.json"
+  "extends": ["./.flamme/tsconfig.json"]
 }
 ```
+
+If your `tsconfig.json` already extends something, `init` adds the generated config to the array and
+keeps every existing entry.
 
 Because the `paths` are declared in the generated config, `$flamme` resolves to
 `.flamme/index.ts` for both `tsc` and `vue-tsc`. This is the whole type-checking story: there is no
