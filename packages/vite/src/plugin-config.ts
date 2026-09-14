@@ -20,8 +20,12 @@
  * `afterEmit` is synchronous in the compiler's contract, so this hook is synchronous too: it plans
  * from the **IR documents the pass just emitted** (each carries its `RawDocument`, so no second scan
  * can drift from the compiler) and writes the two modules with `node:fs`'s synchronous API, which
- * completes before `generate()` returns. A pass that cannot be planned writes nothing rather than
- * throwing, because a plugin that throws is fatal to the whole `generate()`.
+ * completes before `generate()` returns.
+ *
+ * A planning failure is a plugin failure, and the compiler's error contract is that a plugin that
+ * throws fails the run: the host reports `FLM2005` naming `flamme:routes`, and nothing is written.
+ * Pass `onError: 'ignore'` to keep the earlier behaviour, where an unplannable page tree leaves the
+ * previous generated table in place and the pass still succeeds.
  */
 
 import {
@@ -39,8 +43,19 @@ import { emitRoutesModule, emitRoutesShim, planRoutes } from '@flamme/router/cod
 
 import { ROUTES_FILE, ROUTES_SHIM_FILE, withGeneratedBanner } from './routes.js';
 
+/** Options of {@link flammeRoutesPlugin}. */
+export interface FlammeRoutesPluginOptions {
+  /**
+   * What a planning failure does. `fail` (the default) lets the error reach the compiler's plugin
+   * host, which fails the run with an `FLM2005` diagnostic naming `flamme:routes`; `ignore` writes
+   * nothing and leaves the previous generated table in place.
+   */
+  readonly onError?: 'fail' | 'ignore';
+}
+
 /** A compiler plugin that writes the generated route table next to the artifacts. */
-export function flammeRoutesPlugin(): CompilerPlugin {
+export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): CompilerPlugin {
+  const onError = options.onError ?? 'fail';
   return {
     name: 'flamme:routes',
     afterEmit: (context: EmitContext) => {
@@ -54,11 +69,18 @@ export function flammeRoutesPlugin(): CompilerPlugin {
           documents,
           artifacts: documents.map((document) => document.name),
         });
-        write(join(context.runtimeDir, ROUTES_FILE), withGeneratedBanner(emitRoutesModule(plan).code));
+        write(
+          join(context.runtimeDir, ROUTES_FILE),
+          withGeneratedBanner(emitRoutesModule(plan).code),
+        );
         write(join(context.runtimeDir, ROUTES_SHIM_FILE), withGeneratedBanner(emitRoutesShim()));
-      } catch {
-        // The Vite plugin's own pass reports the same diagnostics with positions; a CLI run whose
-        // page tree cannot be read simply leaves the previous generated table in place.
+      } catch (error) {
+        // `ignore` is the documented opt-out: a CLI pass whose page tree cannot be read leaves the
+        // previous generated table in place. The Vite plugin's own pass reports the same
+        // diagnostics with positions.
+        if (onError === 'fail') {
+          throw error;
+        }
       }
     },
   };

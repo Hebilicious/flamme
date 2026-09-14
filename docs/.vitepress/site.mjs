@@ -67,10 +67,11 @@ export const PAGES = [
   { file: 'effect.md', nav: 'Effect', group: 'Guides', order: 5 },
   { file: 'errors.md', nav: 'Errors', group: 'Operating', order: 1 },
   { file: 'agents-and-ci.md', nav: 'For agents and CI', group: 'Operating', order: 2 },
-  { file: 'persisted-queries.md', nav: 'Persisted queries', group: 'Operating', order: 3 },
-  { file: 'api-reference.md', nav: 'API reference', group: 'Operating', order: 4 },
-  { file: 'limitations.md', nav: 'Limitations', group: 'Operating', order: 5 },
-  { file: 'switch-demo.md', nav: 'Syntax switch', group: 'Operating', order: 6 },
+  { file: 'plugins.md', nav: 'Plugins', group: 'Operating', order: 3 },
+  { file: 'persisted-queries.md', nav: 'Persisted queries', group: 'Operating', order: 4 },
+  { file: 'api-reference.md', nav: 'API reference', group: 'Operating', order: 5 },
+  { file: 'limitations.md', nav: 'Limitations', group: 'Operating', order: 6 },
+  { file: 'switch-demo.md', nav: 'Syntax switch', group: 'Operating', order: 7 },
 ];
 
 /** Pages in `docs/` that are deliberately not part of the site. */

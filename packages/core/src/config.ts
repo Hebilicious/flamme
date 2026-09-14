@@ -9,17 +9,21 @@ import { pathToFileURL } from 'node:url';
 
 import type { CachePolicy } from './contract.js';
 import { ConfigError, errorMessage } from './diagnostics.js';
+import type { CompilerPlugin } from './plugins/host.js';
 import {
   DEFAULT_LAYOUT_DOCUMENT_FILE,
   DEFAULT_PAGE_DOCUMENT_FILE,
   LAYOUT_MODULE_FILE,
   PAGE_MODULE_FILE,
 } from './page-module.js';
-import type { Diagnostic } from './diagnostics.js';
 
 export { ConfigError };
+/**
+ * The plugin contract lives in the host (`./plugins/host.ts`); it is re-exported
+ * here because `FlammeConfig.plugins` is where a config file meets it.
+ */
+export type { CompilerPlugin, DiagnosticSink, EmitContext } from './plugins/host.js';
 import { matchesAny } from './glob.js';
-import type { SchemaIndex } from './schema.js';
 import { toPosix } from './offsets.js';
 
 /** Custom scalar mapping. `type` is the TS type; `module` emits an import. */
@@ -36,12 +40,6 @@ export interface ScalarConfig {
 export interface TypeConfig {
   /** Fields that make up the record id, in order. */
   readonly keys?: readonly string[];
-}
-
-/** Where a plugin reports a diagnostic. Implemented by the pipeline; a plugin never throws one. */
-export interface DiagnosticSink {
-  /** Records one diagnostic. */
-  report(diagnostic: Diagnostic): void;
 }
 
 /**
@@ -78,32 +76,6 @@ export interface RoutingConfig {
    * covers everything else.
    */
   readonly params?: Readonly<Record<string, Readonly<Record<string, string>>>>;
-}
-
-/** What `beforeEmit`/`afterEmit` receive: the resolved config, the documents and the output tree. */
-export interface EmitContext {
-  readonly config: ResolvedConfig;
-  readonly documents: readonly unknown[];
-  readonly runtimeDir: string;
-  readonly written: readonly string[];
-}
-
-/** Compiler plugin hooks. Node-only; every hook is optional (§4.1.2). */
-export interface CompilerPlugin {
-  /** Plugin name, used in diagnostics and debug output. */
-  readonly name: string;
-  /** May return a modified config; `undefined` keeps the current one. */
-  config?(config: FlammeConfig): FlammeConfig | undefined;
-  /** Observes or replaces the schema index before compilation. */
-  schema?(schema: SchemaIndex, projectDir: string): void;
-  /** May add documents; called once after extraction. */
-  afterExtract?(documents: readonly unknown[], projectDir: string): void;
-  /** Per-document validation; reports diagnostics through the sink. */
-  validate?(document: unknown, diagnostics: DiagnosticSink): void;
-  /** Runs before the generated tree is written. */
-  beforeEmit?(context: EmitContext): void;
-  /** Runs after the generated tree is written. */
-  afterEmit?(context: EmitContext): void;
 }
 
 /** The user-facing config, exactly the shape `defineConfig` accepts (§4.1). */
@@ -149,7 +121,7 @@ export interface FlammeConfig {
   readonly routing?: RoutingConfig;
   /** Verbosity of the compiler's own reporting. */
   readonly logLevel?: 'error' | 'warn' | 'info' | 'debug';
-  /** Compiler plugin hooks. Node-only; see §4.1.2. */
+  /** Compiler plugin hooks. Node-only; see `./plugins/host.ts` and §4.1.2. */
   readonly plugins?: readonly CompilerPlugin[];
 }
 
@@ -268,7 +240,10 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.scalars !== undefined) {
     for (const [name, scalar] of Object.entries(config.scalars)) {
       if (typeof scalar !== 'object' || scalar === null || typeof scalar.type !== 'string') {
-        throw new ConfigError('FLM2001', `"scalars.${name}" must be an object with a "type" string.`);
+        throw new ConfigError(
+          'FLM2001',
+          `"scalars.${name}" must be an object with a "type" string.`,
+        );
       }
       if (scalar.module !== undefined && typeof scalar.module !== 'string') {
         throw new ConfigError('FLM2001', `"scalars.${name}.module" must be a string.`);
@@ -325,7 +300,10 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   // A `runtimeDir` inside `include` is self-defeating: `DEFAULT_EXCLUDE` hides it
   // from discovery, so every document under it is invisible, while the emitter
   // still writes the barrel over the user's own file (A21). Reject it loudly.
-  if (!isAbsolute(runtimeDirOption) && overlapsInclude(config.include ?? DEFAULT_INCLUDE, runtimeDirName)) {
+  if (
+    !isAbsolute(runtimeDirOption) &&
+    overlapsInclude(config.include ?? DEFAULT_INCLUDE, runtimeDirName)
+  ) {
     throw new ConfigError(
       'FLM2001',
       `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
@@ -458,9 +436,7 @@ function namedDocumentPattern(name: string): string {
 
 /** A project-relative directory glob prefix, or `undefined` for an empty or escaping path. */
 function relativeDirectory(value: string): string | undefined {
-  const normalized = toPosix(value.trim())
-    .replace(/^\.\//u, '')
-    .replace(/\/+$/u, '');
+  const normalized = toPosix(value.trim()).replace(/^\.\//u, '').replace(/\/+$/u, '');
   if (normalized.length === 0 || normalized.startsWith('/') || normalized.startsWith('..')) {
     return undefined;
   }
@@ -513,6 +489,12 @@ export interface LoadConfigOptions {
   readonly overrides?: FlammeConfig;
   /** Directory used when there is no config file at all. Defaults to `projectDir`. */
   readonly fallback?: FlammeConfig;
+  /**
+   * Plugins appended to the config file's own `plugins` before the `config`
+   * hooks run. This is the seam a host that owns a plugin list uses: the Vite
+   * plugin passes the compiler plugins its `plugins` option contributed.
+   */
+  readonly extraPlugins?: readonly CompilerPlugin[];
 }
 
 /**
@@ -555,6 +537,9 @@ export async function loadConfig(
   }
   if (options.overrides !== undefined) {
     config = { ...config, ...options.overrides };
+  }
+  if (options.extraPlugins !== undefined && options.extraPlugins.length > 0) {
+    config = { ...config, plugins: [...(config.plugins ?? []), ...options.extraPlugins] };
   }
   for (const plugin of config.plugins ?? []) {
     const next = plugin.config?.(config);

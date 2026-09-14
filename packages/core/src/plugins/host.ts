@@ -1,0 +1,444 @@
+/**
+ * The compiler plugin host (`docs/plugins.md`).
+ *
+ * One host function, `createCompilerHost`, owns the lifecycle. `generate()` creates it once per run
+ * and calls its stage methods in order; every hook runs through one executor, so the error contract
+ * holds for all of them: a plugin that throws (or whose hook rejects) fails the run with an
+ * `FLM2005` diagnostic that names the plugin and the hook, and the generated tree is left as it was.
+ *
+ * A plugin declares `enforce: 'pre'` to run before the built-ins and `enforce: 'post'` to run after
+ * every plugin that declares neither; everything else keeps the order the config file gives. Inside
+ * a stage the plugins run in that order, one at a time, and the host awaits a hook that returns a
+ * promise before it starts the next one.
+ *
+ * | Hook | When | What it may do |
+ * | --- | --- | --- |
+ * | `config` | in `loadConfig`, before resolution | return a replacement config |
+ * | `configResolved` | once per run, before the schema loads | observe the resolved config |
+ * | `schema` | after the schema index is built, before extraction | observe the index |
+ * | `beforeExtract` | after the schema, before discovery | observe; read the config |
+ * | `afterExtract` | once, after discovery and parsing | add a raw document |
+ * | `transformDocument` | per compiled document, after the IR exists | return a replacement document |
+ * | `validate` | per document, after every transform | report diagnostics |
+ * | `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
+ * | `afterEmit` | once, after the tree is on disk | observe `ctx.written` |
+ */
+
+import type { FlammeConfig, ResolvedConfig } from '../config.js';
+import {
+  createDiagnostic,
+  errorMessage,
+  hasErrors,
+  type Diagnostic,
+  type SourceLocation,
+} from '../diagnostics.js';
+import type { RawDocument } from '../extract.js';
+import type { IrDocument } from '../ir.js';
+import type { SchemaIndex } from '../schema.js';
+import { defaultPlugins } from './defaults.js';
+
+/** The diagnostic code a plugin failure reports (`docs/errors.md`). */
+export const PLUGIN_ERROR_CODE = 'FLM2005' as const;
+
+/** Where a plugin reports a diagnostic. Implemented by the pipeline; a plugin never throws one. */
+export interface DiagnosticSink {
+  /** Records one diagnostic. */
+  report(diagnostic: Diagnostic): void;
+}
+
+/**
+ * What `beforeEmit`/`afterEmit` receive: the resolved config, the documents and the output tree.
+ *
+ * Kept as a base type for plugins written against the earlier contract; `PluginContext` is what the
+ * host passes and it narrows `documents` to `IrDocument`.
+ */
+export interface EmitContext {
+  readonly config: ResolvedConfig;
+  readonly documents: readonly unknown[];
+  readonly runtimeDir: string;
+  readonly written: readonly string[];
+}
+
+/** The run state a plugin may read. Every field is fixed before the first hook runs. */
+export interface CompilerRunOptions {
+  /** `true` in check mode: nothing is written or deleted. */
+  readonly check: boolean;
+  /** `true` when the run carries persisted queries (`generate({ persisted: true })`). */
+  readonly persisted: boolean;
+  /** The project-relative sources this run was triggered by, when the caller had a change set. */
+  readonly files?: readonly string[];
+  /**
+   * The artifact modules this run re-serializes; `undefined` is every artifact. An incremental run
+   * narrows it, and the rest of the tree is still produced for the whole project.
+   */
+  readonly artifacts?: ReadonlySet<string>;
+}
+
+/** The files one run will write, keyed by their path relative to `runtimeDir`. */
+export interface EmitBag {
+  /** How many files the bag holds. */
+  readonly size: number;
+  /** Adds a file; throws when another plugin already claimed the path. */
+  add(path: string, content: string): void;
+  /** Adds a file, replacing one another plugin claimed. */
+  set(path: string, content: string): void;
+  /** The content of one file, or `undefined`. */
+  get(path: string): string | undefined;
+  /** `true` when the bag holds the path. */
+  has(path: string): boolean;
+  /** Removes a file; `true` when it was there. */
+  delete(path: string): boolean;
+  /** Every path in insertion order. */
+  paths(): readonly string[];
+  /** Every `[path, content]` pair in insertion order. */
+  entries(): readonly (readonly [string, string])[];
+}
+
+/** The context every run-level hook receives. */
+export interface PluginContext extends EmitContext {
+  /** The compiled documents; grows while `transformDocument` runs, complete afterwards. */
+  readonly documents: readonly IrDocument[];
+  /** Every extracted document. Set by the host before `afterExtract` runs. */
+  readonly rawDocuments: readonly RawDocument[];
+  /** The schema index, or `undefined` when the schema failed to load. */
+  readonly schema: SchemaIndex | undefined;
+  /** The project root. */
+  readonly projectDir: string;
+  /** The run's options. */
+  readonly options: CompilerRunOptions;
+  /** Every diagnostic collected so far, live. */
+  readonly diagnostics: readonly Diagnostic[];
+  /** `true` when `diagnostics` holds an error. */
+  readonly hasErrors: boolean;
+  /** The files this run will write. */
+  readonly emit: EmitBag;
+  /** Records one diagnostic. */
+  report(diagnostic: Diagnostic): void;
+}
+
+/**
+ * Compiler plugin hooks. Node-only; every hook is optional. `generate()` runs them through
+ * {@link createCompilerHost}.
+ */
+export interface CompilerPlugin {
+  /** Plugin name, used in diagnostics and debug output. */
+  readonly name: string;
+  /** `pre` runs before the built-ins, `post` after every plugin that declares neither. */
+  readonly enforce?: 'pre' | 'post';
+  /** Runs in `loadConfig`, before the config is resolved. May return a replacement config. */
+  config?(config: FlammeConfig): FlammeConfig | undefined;
+  /** Runs once per run on the resolved config. Observe only: use `config` to change it. */
+  configResolved?(config: ResolvedConfig): unknown;
+  /** Observes the schema index before compilation. */
+  schema?(schema: SchemaIndex, projectDir: string): void;
+  /** Runs before extraction discovers anything. A returned promise is awaited. */
+  beforeExtract?(context: PluginContext): unknown;
+  /** Observes or replaces one compiled document; `undefined` keeps it. */
+  transformDocument?(
+    document: IrDocument,
+    context: PluginContext,
+  ): IrDocument | undefined | Promise<IrDocument | undefined>;
+  /** Runs once after extraction, before validation. May add a raw document to the array. */
+  afterExtract?(documents: RawDocument[], context: PluginContext): unknown;
+  /** Per-document validation; reports diagnostics through the sink. */
+  validate?(document: IrDocument, diagnostics: DiagnosticSink): void;
+  /** Runs before the generated tree is written; contributes files through `context.emit`. */
+  beforeEmit?(context: PluginContext): unknown;
+  /** Runs after the generated tree is written. */
+  afterEmit?(context: PluginContext): unknown;
+}
+
+/** The hook names, for diagnostics. */
+export type CompilerHook =
+  | 'configResolved'
+  | 'schema'
+  | 'beforeExtract'
+  | 'transformDocument'
+  | 'afterExtract'
+  | 'validate'
+  | 'beforeEmit'
+  | 'afterEmit';
+
+/** Identity helper that gives a compiler plugin full type checking and completion. */
+export function definePlugin(plugin: CompilerPlugin): CompilerPlugin {
+  return plugin;
+}
+
+/** Options of {@link createCompilerHost}. */
+export interface CompilerHostOptions {
+  /** The user's plugins. Default `config.plugins`. */
+  readonly plugins?: readonly CompilerPlugin[];
+  /** The built-ins to compose with them. Default `defaultPlugins({ persisted })`. */
+  readonly defaults?: readonly CompilerPlugin[];
+  /** The run options the context exposes. Missing fields default to a full, non-persisted run. */
+  readonly run?: Partial<CompilerRunOptions>;
+  /** The array plugin failures and plugin-reported diagnostics are pushed onto. */
+  readonly diagnostics?: Diagnostic[];
+}
+
+/** The lifecycle of one `generate()` run, as `generate()` calls it. */
+export interface CompilerHost {
+  /** Every plugin, in execution order. */
+  readonly plugins: readonly CompilerPlugin[];
+  /** The context the run-level hooks receive. */
+  readonly context: PluginContext;
+  /** The files this run will write. */
+  readonly emit: EmitBag;
+  /** Runs `configResolved` over every plugin. */
+  resolveConfig(): Promise<void>;
+  /** Records the schema index and runs the `schema` hook. */
+  schemaReady(schema: SchemaIndex): Promise<void>;
+  /** Runs `beforeExtract`. */
+  beforeExtract(): Promise<void>;
+  /** Records the raw documents and runs `afterExtract`. */
+  afterExtract(documents: RawDocument[]): Promise<void>;
+  /** Runs `transformDocument` over one document and appends the result to the context. */
+  transformDocument(document: IrDocument): Promise<IrDocument>;
+  /** Runs the per-document `validate` hook over every document. */
+  validate(documents: readonly IrDocument[]): Promise<void>;
+  /** Runs `beforeEmit`; `artifacts` narrows the artifact modules the built-ins re-serialize. */
+  beforeEmit(artifacts?: ReadonlySet<string>): Promise<void>;
+  /** Records the written files and runs `afterEmit`. */
+  afterEmit(written: readonly string[]): Promise<void>;
+}
+
+/** The config-file location a run-level plugin failure is reported at. */
+const CONFIG_LOCATION: SourceLocation = {
+  file: 'flamme.config.ts',
+  line: 1,
+  column: 1,
+  length: 1,
+};
+
+/** The source location a per-document plugin failure is reported at. */
+function documentLocation(document: { readonly source: string }): SourceLocation {
+  return { file: document.source, line: 1, column: 1, length: 1 };
+}
+
+/** `pre` first, then the built-ins, then the unordered plugins, then `post`. */
+function orderPlugins(
+  user: readonly CompilerPlugin[],
+  defaults: readonly CompilerPlugin[],
+): readonly CompilerPlugin[] {
+  const pre: CompilerPlugin[] = [];
+  const middle: CompilerPlugin[] = [];
+  const post: CompilerPlugin[] = [];
+  for (const plugin of user) {
+    if (plugin.enforce === 'pre') {
+      pre.push(plugin);
+    } else if (plugin.enforce === 'post') {
+      post.push(plugin);
+    } else {
+      middle.push(plugin);
+    }
+  }
+  return [...pre, ...defaults, ...middle, ...post];
+}
+
+/** A `Map`-backed {@link EmitBag}. */
+function createEmitBag(): EmitBag {
+  const files = new Map<string, string>();
+  return {
+    get size(): number {
+      return files.size;
+    },
+    add(path, content) {
+      if (files.has(path)) {
+        throw new Error(
+          `"${path}" is already emitted by another plugin; call set() to replace it.`,
+        );
+      }
+      files.set(path, content);
+    },
+    set(path, content) {
+      files.set(path, content);
+    },
+    get(path) {
+      return files.get(path);
+    },
+    has(path) {
+      return files.has(path);
+    },
+    delete(path) {
+      return files.delete(path);
+    },
+    paths() {
+      return [...files.keys()];
+    },
+    entries() {
+      return [...files.entries()];
+    },
+  };
+}
+
+/**
+ * Creates the host of one run. `config.plugins` are the user's plugins; the built-ins come from
+ * `defaultPlugins({ persisted })` unless a caller supplies its own list.
+ */
+export function createCompilerHost(
+  config: ResolvedConfig,
+  options: CompilerHostOptions = {},
+): CompilerHost {
+  const diagnostics = options.diagnostics ?? [];
+  const run: {
+    check: boolean;
+    persisted: boolean;
+    files?: readonly string[];
+    artifacts?: ReadonlySet<string>;
+  } = {
+    check: options.run?.check ?? false,
+    persisted: options.run?.persisted ?? false,
+    ...(options.run?.files === undefined ? {} : { files: options.run.files }),
+  };
+  const plugins = orderPlugins(
+    options.plugins ?? config.plugins,
+    options.defaults ?? defaultPlugins({ persisted: run.persisted }),
+  );
+  const emit = createEmitBag();
+  const state: {
+    schema: SchemaIndex | undefined;
+    rawDocuments: readonly RawDocument[];
+    documents: readonly IrDocument[];
+    written: readonly string[];
+  } = { schema: undefined, rawDocuments: [], documents: [], written: [] };
+
+  const context: PluginContext = {
+    config,
+    get documents(): readonly IrDocument[] {
+      return state.documents;
+    },
+    get rawDocuments(): readonly RawDocument[] {
+      return state.rawDocuments;
+    },
+    get schema(): SchemaIndex | undefined {
+      return state.schema;
+    },
+    projectDir: config.projectDir,
+    runtimeDir: config.runtimeDir,
+    get written(): readonly string[] {
+      return state.written;
+    },
+    options: run,
+    get diagnostics(): readonly Diagnostic[] {
+      return diagnostics;
+    },
+    get hasErrors(): boolean {
+      return hasErrors(diagnostics);
+    },
+    emit,
+    report(diagnostic): void {
+      diagnostics.push(diagnostic);
+    },
+  };
+
+  /**
+   * Runs one plugin's hook. A throw becomes an `FLM2005` diagnostic that names the plugin and the
+   * hook, and the hook's value is `undefined`. The run continues so every remaining diagnostic is
+   * still reported, and the error severity stops the write.
+   */
+  async function invoke<T>(
+    plugin: CompilerPlugin,
+    hook: CompilerHook,
+    location: SourceLocation,
+    body: () => T | Promise<T>,
+  ): Promise<T | undefined> {
+    try {
+      return await body();
+    } catch (error) {
+      diagnostics.push(
+        createDiagnostic({
+          code: PLUGIN_ERROR_CODE,
+          severity: 'error',
+          message: `Compiler plugin "${plugin.name}" failed in ${hook}: ${errorMessage(error)}`,
+          location,
+          hint: 'fix or remove the plugin in flamme.config.ts; a plugin that throws fails the run',
+        }),
+      );
+      return undefined;
+    }
+  }
+
+  return {
+    plugins,
+    context,
+    emit,
+    async resolveConfig(): Promise<void> {
+      for (const plugin of plugins) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        await invoke(plugin, 'configResolved', CONFIG_LOCATION, () =>
+          plugin.configResolved?.(config),
+        );
+      }
+    },
+    async schemaReady(schema: SchemaIndex): Promise<void> {
+      state.schema = schema;
+      for (const plugin of plugins) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        await invoke(plugin, 'schema', CONFIG_LOCATION, () =>
+          plugin.schema?.(schema, config.projectDir),
+        );
+      }
+    },
+    async beforeExtract(): Promise<void> {
+      for (const plugin of plugins) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        await invoke(plugin, 'beforeExtract', CONFIG_LOCATION, () =>
+          plugin.beforeExtract?.(context),
+        );
+      }
+    },
+    async afterExtract(documents: RawDocument[]): Promise<void> {
+      state.rawDocuments = documents;
+      for (const plugin of plugins) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        await invoke(plugin, 'afterExtract', CONFIG_LOCATION, () =>
+          plugin.afterExtract?.(documents, context),
+        );
+      }
+    },
+    async transformDocument(document: IrDocument): Promise<IrDocument> {
+      let current = document;
+      const location = documentLocation(document);
+      for (const plugin of plugins) {
+        if (plugin.transformDocument === undefined) {
+          continue;
+        }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each plugin sees the previous result
+        const next = await invoke(plugin, 'transformDocument', location, () =>
+          plugin.transformDocument?.(current, context),
+        );
+        if (next !== undefined) {
+          current = next;
+        }
+      }
+      state.documents = [...state.documents, current];
+      return current;
+    },
+    async validate(documents: readonly IrDocument[]): Promise<void> {
+      for (const document of documents) {
+        for (const plugin of plugins) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- document-major, as before the host
+          await invoke(plugin, 'validate', documentLocation(document), () =>
+            plugin.validate?.(document, { report: (entry) => diagnostics.push(entry) }),
+          );
+        }
+      }
+    },
+    async beforeEmit(artifacts?: ReadonlySet<string>): Promise<void> {
+      if (artifacts !== undefined) {
+        run.artifacts = artifacts;
+      }
+      for (const plugin of plugins) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        await invoke(plugin, 'beforeEmit', CONFIG_LOCATION, () => plugin.beforeEmit?.(context));
+      }
+    },
+    async afterEmit(written: readonly string[]): Promise<void> {
+      state.written = written;
+      for (const plugin of plugins) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        await invoke(plugin, 'afterEmit', CONFIG_LOCATION, () => plugin.afterEmit?.(context));
+      }
+    },
+  };
+}

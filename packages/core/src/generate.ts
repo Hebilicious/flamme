@@ -2,6 +2,11 @@
  * The generation driver both the CLI and the Vite plugin call (`spec/spec.md`
  * §4, §10.1): extract → validate → IR → emit, deterministic, with stale-artifact
  * deletion and a check mode that writes nothing.
+ *
+ * The pipeline is fixed; what it produces is not. `run()` creates one compiler
+ * plugin host (`./plugins/host.ts`), which composes `defaultPlugins()` with the
+ * user's `config.plugins`, and every stage below calls the host rather than a
+ * built-in emitter. The generated tree is the emit bag those plugins filled.
  */
 
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -18,7 +23,6 @@ import {
   hasErrors,
   type Diagnostic,
 } from './diagnostics.js';
-import { emitTree } from './emit.js';
 import {
   extractProject,
   type ExtractResult,
@@ -28,7 +32,7 @@ import {
 import { buildIr, transitiveSpreads, type IrDocument } from './ir.js';
 import { compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
-import { PERSISTED_MANIFEST_FILE, persistedManifestDiagnostic } from './persisted.js';
+import { createCompilerHost, type CompilerHost } from './plugins/host.js';
 import { loadSchema, type SchemaIndex } from './schema.js';
 import { prepareProject, validateProject, type DocumentIndex } from './validate.js';
 
@@ -131,6 +135,8 @@ interface RunResult {
   /** Names of the documents this run built, rather than reused from the cache. */
   readonly compiled: readonly string[];
   readonly diagnostics: readonly Diagnostic[];
+  /** The plugin host of this run; `emitProject` fills the bag through it. */
+  readonly host: CompilerHost;
 }
 
 function toArtifact(document: IrDocument): CompiledArtifact {
@@ -203,10 +209,7 @@ function canReuse(
   if (cached === undefined || cached.document.raw !== document.raw) {
     return false;
   }
-  const used = new Set([
-    ...cached.fragmentSelections.keys(),
-    ...spreadClosure(document, index),
-  ]);
+  const used = new Set([...cached.fragmentSelections.keys(), ...spreadClosure(document, index)]);
   for (const name of used) {
     if ((previousFragments?.get(name) ?? '') !== (currentFragments.get(name) ?? '')) {
       return false;
@@ -220,6 +223,18 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
   const observe = options.onPhase;
   const cache = options.cache;
   const diagnostics: Diagnostic[] = [];
+  // One host per run. It composes `defaultPlugins({ persisted })` with the user's
+  // plugins, and every stage below is a host call, so no built-in output is
+  // produced by this file.
+  const host = createCompilerHost(config, {
+    run: {
+      check: options.check === true || options.update === false,
+      persisted: options.persisted === true,
+      ...(options.files === undefined ? {} : { files: options.files }),
+    },
+    diagnostics,
+  });
+  await host.resolveConfig();
   let schema: SchemaIndex;
   try {
     schema = await timed(observe, 'schema', () =>
@@ -238,12 +253,19 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
         location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
       }),
     );
-    return { config, schema: undefined, extracted: undefined, documents: [], compiled: [], diagnostics };
+    return {
+      config,
+      schema: undefined,
+      extracted: undefined,
+      documents: [],
+      compiled: [],
+      diagnostics,
+      host,
+    };
   }
   diagnostics.push(...schema.diagnostics);
-  for (const plugin of config.plugins) {
-    plugin.schema?.(schema, config.projectDir);
-  }
+  await host.schemaReady(schema);
+  await host.beforeExtract();
 
   // A partial run (`files:`) must still resolve the **complete** document set: the
   // generated tree is one index/barrel/manifest over every document, so compiling a
@@ -264,9 +286,7 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
   );
   diagnostics.push(...extracted.diagnostics);
   const rawDocuments: RawDocument[] = [...extracted.documents];
-  for (const plugin of config.plugins) {
-    plugin.afterExtract?.(rawDocuments, config.projectDir);
-  }
+  await host.afterExtract(rawDocuments);
 
   const prepared = await timed(observe, 'prepare', async () =>
     prepareProject({ config, schema, documents: rawDocuments }),
@@ -293,32 +313,40 @@ async function run(config: ResolvedConfig, options: GenerateOptions = {}): Promi
     );
     // A changed schema or a changed `@list` registration can reach every
     // document, and neither is derivable from one document's own text.
-    const stale = cache === undefined || cache.schemaHash !== schema.hash || cache.lists !== listFingerprint(index);
-    documents = await timed(observe, 'ir', async () =>
-      rawDocuments.map((document) => {
-        const cached = stale ? undefined : cache?.documents?.get(document.name);
-        if (canReuse(document, index, cached, cache?.fragmentRaws, currentFragments)) {
-          return cached;
-        }
+    const stale =
+      cache === undefined ||
+      cache.schemaHash !== schema.hash ||
+      cache.lists !== listFingerprint(index);
+    const built: IrDocument[] = [];
+    for (const document of rawDocuments) {
+      const cached = stale ? undefined : cache?.documents?.get(document.name);
+      if (canReuse(document, index, cached, cache?.fragmentRaws, currentFragments)) {
+        built.push(cached);
+      } else {
         compiled.push(document.name);
-        return buildIr(document, index, schema, config);
-      }),
-    );
-    // The plugin `validate` hook runs per document and reports through a sink.
-    for (const document of documents) {
-      for (const plugin of config.plugins) {
-        plugin.validate?.(document, { report: (entry) => diagnostics.push(entry) });
+        built.push(buildIr(document, index, schema, config));
       }
     }
+    // `transformDocument` runs for every document, reused or rebuilt, so a plugin
+    // always sees the whole set. The cache keeps the compiler's own IR: the
+    // transform runs once per run, on the way into the tree.
+    documents = await timed(observe, 'ir', async () => {
+      for (const document of built) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- document order is the run's order
+        await host.transformDocument(document);
+      }
+      return host.context.documents;
+    });
+    await host.validate(documents);
     if (cache !== undefined) {
       cache.extraction = extracted;
-      cache.documents = new Map(documents.map((document) => [document.name, document]));
+      cache.documents = new Map(built.map((document) => [document.name, document]));
       cache.fragmentRaws = currentFragments;
       cache.schemaHash = schema.hash;
       cache.lists = listFingerprint(index);
     }
   }
-  return { config, schema, extracted, documents, compiled, diagnostics };
+  return { config, schema, extracted, documents, compiled, diagnostics, host };
 }
 
 /**
@@ -353,25 +381,31 @@ export async function compileDocuments(config: ResolvedConfig): Promise<Compiled
   return { documents: result.documents, diagnostics: result.diagnostics, schema: result.schema };
 }
 
-/** Writes the generated tree atomically, skipping unchanged files and deleting stale artifacts. */
+/**
+ * Writes the generated tree atomically, skipping unchanged files and deleting stale artifacts.
+ *
+ * The tree is the host's emit bag: `beforeEmit` runs first and every plugin contributes its files,
+ * then the bag is written in sorted path order and `afterEmit` observes `written`. A schema that
+ * failed to load, or an error diagnostic from before `beforeEmit`, writes nothing.
+ */
 export async function emitProject(
   result: RunResult,
   options: GenerateOptions = {},
 ): Promise<readonly string[]> {
-  if (result.schema === undefined) {
+  const host = result.host;
+  if (result.schema === undefined || hasErrors(result.diagnostics)) {
     return [];
   }
-  const schema = result.schema;
   // Only the documents this run rebuilt are re-serialized; an artifact whose IR
   // came from the cache already has its bytes on disk.
   const artifacts = emitSet(result);
-  const files = await timed(options.onPhase, 'emit', async () =>
-    emitTree(result.documents, schema, result.config, {
-      persisted: options.persisted === true,
-      ...(artifacts === undefined ? {} : { artifacts }),
-    }),
-  );
-  const entries = [...files].toSorted((a, b) => compareNames(a[0], b[0]));
+  await timed(options.onPhase, 'emit', async () => host.beforeEmit(artifacts));
+  if (hasErrors(result.diagnostics)) {
+    // A plugin reported an error while it built the tree: leave the previous
+    // generation alone rather than write a half-described one.
+    return [];
+  }
+  const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
   let counter = 0;
   try {
@@ -403,10 +437,13 @@ export async function emitProject(
   } catch (error) {
     // No partial tree: a failure removes everything this run already wrote, so a
     // read-only or full disk leaves the previous generation intact (A23).
-    await Promise.all(written.map((file) => rm(join(result.config.runtimeDir, file), { force: true })));
+    await Promise.all(
+      written.map((file) => rm(join(result.config.runtimeDir, file), { force: true })),
+    );
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
   await removeStaleArtifacts(result.config, new Set(result.documents.map((entry) => entry.name)));
+  await host.afterEmit(written);
   return written;
 }
 
@@ -427,7 +464,10 @@ function emitSet(result: RunResult): ReadonlySet<string> | undefined {
  * whose base name is still live is kept only while the process that created it is
  * alive: a crashed run must not leave a permanent `.tmp` beside a live artifact (A24).
  */
-async function removeStaleArtifacts(config: ResolvedConfig, keep: ReadonlySet<string>): Promise<void> {
+async function removeStaleArtifacts(
+  config: ResolvedConfig,
+  keep: ReadonlySet<string>,
+): Promise<void> {
   const directory = join(config.runtimeDir, 'artifacts');
   const entries = await readdir(directory).catch(() => [] as string[]);
   const stale = entries.filter((entry) => {
@@ -484,47 +524,24 @@ export async function generate(
   const result = await run(config, options);
   const check = options.check === true || options.update === false;
   if (hasErrors(result.diagnostics) || check) {
-    // Check mode is read-only, so the persisted manifest is compared with what a
-    // generate would write (`--persisted` on `flamme check` is the CI gate). A
-    // project that does not compile keeps its ordinary diagnostics only.
-    const diagnostics =
-      check && options.persisted === true && !hasErrors(result.diagnostics)
-        ? [
-            ...result.diagnostics,
-            ...(await persistedManifestCheck(
-              config,
-              result.documents,
-            )),
-          ]
-        : result.diagnostics;
-    for (const plugin of config.plugins) {
-      plugin.beforeEmit?.({
-        config,
-        documents: result.documents,
-        runtimeDir: config.runtimeDir,
-        written: [],
-      });
-    }
+    // Check mode is read-only: `beforeEmit` still runs, because a plugin decides
+    // what check mode reports (the persisted plugin compares the committed
+    // manifest with what a generate would write, which is the `--persisted` CI
+    // gate), and the bag it fills is discarded. A project that does not compile
+    // keeps its ordinary diagnostics only.
+    await result.host.beforeEmit();
     return {
       artifacts: result.documents.map(toArtifact),
-      diagnostics,
+      diagnostics: result.diagnostics,
       written: [],
       compiled: result.compiled,
       extraction: result.extracted,
     };
   }
 
-  const context = {
-    config,
-    documents: result.documents,
-    runtimeDir: config.runtimeDir,
-    written: [] as readonly string[],
-  };
-  for (const plugin of config.plugins) {
-    plugin.beforeEmit?.(context);
-  }
   let written: readonly string[];
   try {
+    // `emitProject` runs `beforeEmit`, writes the bag and then runs `afterEmit`.
     written = await emitProject(result, options);
   } catch (error) {
     // A write failure is a diagnostic, not an unhandled rejection with a raw Node
@@ -546,9 +563,6 @@ export async function generate(
       extraction: result.extracted,
     };
   }
-  for (const plugin of config.plugins) {
-    plugin.afterEmit?.({ ...context, written });
-  }
   return {
     artifacts: result.documents.map(toArtifact),
     diagnostics: result.diagnostics,
@@ -568,24 +582,6 @@ function isResolvedConfig(value: FlammeConfig | ResolvedConfig): value is Resolv
     'plugins' in value &&
     Array.isArray(value.plugins)
   );
-}
-
-/**
- * The `FLM1025` diagnostic for a committed persisted manifest that is missing or
- * no longer matches the compiled documents; empty when the file is current.
- */
-async function persistedManifestCheck(
-  config: ResolvedConfig,
-  documents: readonly IrDocument[],
-): Promise<readonly Diagnostic[]> {
-  const path = join(config.runtimeDir, PERSISTED_MANIFEST_FILE);
-  const committed = await readFile(path, 'utf8').catch(() => undefined);
-  const diagnostic = persistedManifestDiagnostic(
-    documents,
-    relativePath(config, path),
-    committed,
-  );
-  return diagnostic === undefined ? [] : [diagnostic];
 }
 
 /** Formats a project-relative path for diagnostics; kept here for the CLI slice. */

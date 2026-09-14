@@ -39,17 +39,51 @@ Four sentences carry the whole design.
 compile-pipeline
 :::
 
-## The compile leg: document to artifact
+## Three hosts
+
+Every built-in feature is a plugin over one of three hosts, and each host is a small interface plus a
+runner that composes its built-ins with the plugins the caller registered. [Plugins](/plugins) is
+the guide to writing one; this is the map of where they attach.
+
+| Host | Where it runs | Plugins it runs | Built-ins |
+| --- | --- | --- | --- |
+| Compiler | Node, at build time (`@flamme/core`) | `CompilerPlugin`, from `flamme.config.ts` and from `flamme({ plugins })` | the artifact writer, `props.ts`, the schema copy, the generated `tsconfig.json`, the runtime index and `manifest.json`, and the persisted manifest under `--persisted` |
+| Client | In the app (`@flamme/runtime`) | `ClientPlugin`, from `createFlamme()` and `createClient()` | `cachePlugin`, `fetchPlugin`, the artifact kind's plugin and `throwOnError` |
+| Vite | The dev server and the build (`@flamme/vite`) | `FlammeVitePlugin`, from `flamme({ plugins })` | the document transform and the codegen/HMR plugin |
+
+The three share a shape: a plugin is an object with a `name` and optional hooks, the order is fixed
+and documented, and a plugin that throws fails the run with a diagnostic that names it. What differs
+is the unit of work. A compiler plugin runs once per project or once per document, a client plugin
+runs once per request, and a Vite plugin runs per module.
+
+## The compiler host: document to artifact
 
 The compiler runs in Node, at build time, driven either by the Vite plugin or by `flamme generate`
-on the command line. It has four stages:
+on the command line. The pipeline has four stages, and each one is a call into the plugin host:
 
 | Stage | What it does |
 | --- | --- |
-| extract | Finds every document in the discovered files: `.gql`/`.graphql` files, the page and layout documents (`+page.gql`, `+page.ts`, `+layout.gql`, `+layout.ts`), and `graphql()` tags in script blocks, which is how a component declares its fragment. A malformed surface is a diagnostic, not a silent drop. |
-| validate | Runs `graphql.validate` against the schema and adds the compiler's own rules: a fragment no operation can reach is `FLM1002`, an unknown fragment is `FLM1001`, a reserved directive is `FLM1008`, and so on. |
-| IR | Builds the selection tree plus the metadata the directives carry: lists, pagination cursors, loading states, `@defer`/`@stream` targets, fragment spreads and their masking state. |
-| emit | Writes the generated tree: one artifact module per document, the barrel, the runtime re-exports, the route table when `src/pages/` exists, the schema copy, the manifests and the `tsconfig.json` that makes `$flamme` resolve. |
+| extract | Finds every document in the discovered files: `.gql`/`.graphql` files, the page and layout documents (`+page.gql`, `+page.ts`, `+layout.gql`, `+layout.ts`), and `graphql()` tags in script blocks, which is how a component declares its fragment. A malformed surface is a diagnostic, not a silent drop. The `beforeExtract` and `afterExtract` hooks bracket this stage. |
+| validate | Runs `graphql.validate` against the schema and adds the compiler's own rules: a fragment no operation can reach is `FLM1002`, an unknown fragment is `FLM1001`, a reserved directive is `FLM1008`, and so on. The per-document `validate` hook adds a plugin's own rules to the same list. |
+| IR | Builds the selection tree plus the metadata the directives carry: lists, pagination cursors, loading states, `@defer`/`@stream` targets, fragment spreads and their masking state. `transformDocument` runs on every document this stage produces, rebuilt or reused. |
+| emit | Fills one emit bag with every file of the generated tree and writes it: one artifact module per document, the barrel, the runtime re-exports, the route table when `src/pages/` exists, the schema copy, the manifests and the `tsconfig.json` that makes `$flamme` resolve. The `beforeEmit` hook fills the bag, `afterEmit` observes what was written. |
+
+### Where each generated file comes from
+
+| File | Plugin |
+| --- | --- |
+| `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts` | `flamme:artifacts` |
+| `props.ts` | `flamme:props` |
+| `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts` | `flamme:schema` |
+| `tsconfig.json` | `flamme:tsconfig` |
+| `runtime/index.ts`, `manifest.json` | `flamme:runtime` |
+| `persisted.json` | `flamme:persisted`, registered only under `--persisted` |
+
+`generate()` composes that list with the config's own `plugins` and runs both through one host, so
+the fixed pipeline decides *when* work happens and the plugins decide *what* it produces. A `pre`
+plugin runs before the built-ins and a `post` plugin after everything else; a file written in sorted
+path order is the same bytes whatever position its plugin took. A plugin that throws is reported as
+`FLM2005`, naming the plugin and the hook, and the run writes nothing.
 
 Two consequences explain most of the rest of the documentation:
 
@@ -85,7 +119,7 @@ compiler's share of a developer loop on that app is 29 ms against a 9-11 s `vue-
 production build. [Limitations](/limitations) records what remains, and the measurements and the
 reproduction live in `research/compiler-perf-report.md`.
 
-## The runtime leg: artifact to component
+## The client host: artifact to component
 
 ::: diagram The runtime data flow
 runtime-flow
@@ -104,6 +138,12 @@ The important property of this leg is that a read is a subscription, not a snaps
 writes a record notifies every reader that selected a field of that record, including a child that
 read it through a fragment reference, so there is no propagation step and nothing to invalidate by
 hand.
+
+Every request runs five stages over one plugin list (`start`, `beforeNetwork`, `network`,
+`afterNetwork`, `end`), with `cleanup` when the last subscriber leaves. The list is `cachePlugin`,
+`fetchPlugin`, the artifact kind's plugin, your plugins, and `throwOnError` last, so a plugin of
+yours sees the request the defaults built and the result they committed before the error policy
+runs. [Plugins](/plugins) has the table and a worked example.
 
 ## Fragments: a dependency, not a request
 
@@ -156,6 +196,25 @@ layout record, which runs during the same navigation. [Core concepts](/concepts)
 `usePageQuery()` against `useRouteQuery(loader)` and when to reach for the explicit API;
 [Routing](/routing) has the conventions and the request counts.
 
+## The Vite host
+
+`flamme()` covers three jobs: rewriting the document surfaces in your source, running codegen in dev
+and in build, and serving the virtual modules the generated tree exposes. It returns those two
+plugins and then any Vite plugin a registered host plugin contributed. The same registration can
+carry a compiler plugin, which joins the resolved config's `plugins`, so a feature that needs both
+halves is one entry:
+
+```ts
+flamme({
+  plugins: [{ name: 'flamme:routes', compiler: flammeRoutesPlugin() }],
+});
+```
+
+List `flamme()` before the Vue compiler plugin. The transform has to see the SFC source rather than
+the JavaScript the Vue plugin produced from it, and Vite warns when the order is the other way
+round. The compiler half of a host plugin is not tied to Vite: it runs in `flamme generate` too,
+because it is registered on the resolved config like any other compiler plugin.
+
 ## Where the dependency edges are
 
 - `@flamme/runtime` imports nothing from the workspace. It is the client and the cache, and it runs
@@ -164,6 +223,10 @@ layout record, which runs during the same navigation. [Core concepts](/concepts)
   compiler code can reach the bundle.
 - `@flamme/vue` and `@flamme/router` are the adapters: they bind the client to Vue's reactivity and
   to vue-router's navigation.
+- A plugin is a value from the package that owns its host: a `CompilerPlugin` comes from
+  `@flamme/core`, a `ClientPlugin` from `@flamme/runtime`. `@flamme/vite` accepts both without either
+  side importing the other, and `@flamme/local`'s persistence hook is a `ClientPlugin` an app passes
+  to `createFlamme({ plugins })`, so a feature package extends a host rather than reaching inside it.
 - The generated tree imports the runtime directly and is imported by your components through the
   `$flamme` alias. Nothing in your source imports the compiler.
 
@@ -192,6 +255,7 @@ gql.tada, with every partial row linked to the limitation that explains it.
 
 - [Core concepts](/concepts) for the vocabulary: document, fragment, page query, route query, cache,
   store, loader, layout.
+- [Plugins](/plugins) for the three hosts, their hooks, the ordering and the error contract.
 - [Getting started](/getting-started) for the five files of a minimal app.
 - [Fragments](/fragments) for masking, props and nested handoffs.
 - [Cache](/cache) for record keys, layers and the four result flags.
