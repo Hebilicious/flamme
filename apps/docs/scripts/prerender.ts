@@ -19,7 +19,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { appDir } from './build-content.ts';
+import { appDir, searchIndexPath } from './build-content.ts';
 import { renderServiceWorker } from './service-worker.ts';
 
 /** What {@link render} produced, as this script reads it. */
@@ -158,6 +158,15 @@ export async function prerender(): Promise<PrerenderResult> {
   const template = await readFile(resolve(DIST, 'index.html'), 'utf8');
   const routes = loaded.routes;
   await Promise.all(routes.map((route) => writeRoute(loaded, template, route)));
+
+  // The search index is written into the build here rather than by the content step, so it is part of
+  // the same tree as the routes: the service worker precaches it from the manifest below, and a reader
+  // who is offline can still search.
+  await writeFile(
+    resolve(DIST, 'search-index.json'),
+    await readFile(searchIndexPath, 'utf8'),
+    'utf8',
+  );
 
   const files = await listFiles(DIST);
   const urls = precacheUrls(files);

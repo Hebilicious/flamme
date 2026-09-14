@@ -34,14 +34,15 @@ built app:
 
 ```bash
 pnpm --filter @flamme/docs run build
-pnpm --filter @flamme/docs run preview &        # http://localhost:4179
-playwright-cli open http://localhost:4179/proofs
-playwright-cli eval "navigator.serviceWorker.ready.then(() => 'ready')"
+pnpm --filter @flamme/docs run serve &          # http://127.0.0.1:4179
+playwright-cli open http://127.0.0.1:4179/proofs
+playwright-cli eval "navigator.serviceWorker.ready.then((r) => r.active.state)"
+playwright-cli reload
 playwright-cli network-state-set offline
 playwright-cli reload
-playwright-cli find "Every claim on this site"
+playwright-cli eval "document.body.innerText.includes('Every claim in this documentation')"
 ```
 
 The last command prints the line the page rendered while the browser had no network. `pnpm --filter
-@flamme/docs run offline:check` runs exactly that sequence and prints the observed result; the
-report in `apps/docs/README.md` records the run that was made.
+@flamme/docs run offline:check` runs exactly that sequence and prints the observed result, so the
+offline guarantee is a command you can run rather than a property you have to trust.

@@ -217,6 +217,9 @@ importers:
       '@flamme/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flamme/effect':
+        specifier: workspace:*
+        version: link:../../packages/effect
       '@flamme/local':
         specifier: workspace:*
         version: link:../../packages/local
@@ -248,12 +251,18 @@ importers:
       '@vitejs/plugin-vue':
         specifier: 6.0.8
         version: 6.0.8(vite@8.3.0(@types/node@22.20.2))(vue@3.5.42(typescript@5.9.3))
+      effect:
+        specifier: 4.0.0-rc.115
+        version: 4.0.0-rc.115
       jsdom:
         specifier: 30.0.1
         version: 30.0.1
       marked:
         specifier: 18.0.12
         version: 18.0.12
+      prettier:
+        specifier: 3.9.6
+        version: 3.9.6
       shiki:
         specifier: 1.29.2
         version: 1.29.2

@@ -18,14 +18,16 @@ import { resolve } from 'node:path';
 
 import { build } from 'vite';
 
-import { appDir, buildContent, writeContentModule } from './build-content.ts';
+import { appDir, buildContent, buildSearchIndex, writeContentModule, writeSearchIndex } from './build-content.ts';
 import { prerender } from './prerender.ts';
 
 /** Runs the whole build and prints what it produced. */
 export async function buildApp(): Promise<void> {
   const { content, warnings } = await buildContent();
   await writeContentModule(content);
-  console.log(`build: content ${content.pages.length} pages`);
+  const index = buildSearchIndex(content);
+  await writeSearchIndex(index);
+  console.log(`build: content ${content.pages.length} pages, ${index.entries.length} search entries`);
   for (const warning of warnings) {
     console.warn(`build: content warning: ${warning}`);
   }

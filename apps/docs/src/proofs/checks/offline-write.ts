@@ -18,21 +18,10 @@
  */
 
 import type { StoredMutation } from '@flamme/local';
-import { graphql } from '$flamme';
 
 import { createDocsSource, createLocalTransport } from '../../transport.js';
+import { RecordProofWrite } from '../harness-write.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';
-
-/** The mutation: the harness write. It is the app's schema, compiled by the app's compiler. */
-const RecordProofWrite = graphql(`
-	mutation RecordProofWrite($id: String!, $note: String!) {
-		recordProofWrite(id: $id, note: $note) {
-			id
-			note
-			at
-		}
-	}
-`);
 
 /** The optimistic note a queued entry carries, or `null` when it carries none. */
 function optimisticNote(queue: readonly StoredMutation[]): string | null {

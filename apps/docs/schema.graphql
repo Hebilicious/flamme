@@ -21,6 +21,21 @@ type Mutation {
   recordProofWrite(id: String!, note: String!): ProofWrite!
 }
 
+type Subscription {
+  """
+  The harness read of the subscription proof: one frame per payload. Nothing in the app opens it. A
+  check passes a subscribe transport of its own, so the frames are the check's, and what is asserted
+  is that `useSubscription` delivers them into the cache.
+  """
+  proofFrame(sequence: Int!): Frame!
+}
+
+"""One payload of the subscription proof's harness stream."""
+type Frame {
+  sequence: Int!
+  title: String!
+}
+
 """The site-wide facts the header, the nav and the footer read."""
 type Site {
   name: String!

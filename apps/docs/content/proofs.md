@@ -7,54 +7,83 @@ slug: "proofs"
 
 # Proofs
 
-Every claim on this site that a reader can act on is written next to a check. A check is an ordinary
-function in `apps/docs/src/proofs/checks/`; the page runs it in your browser when you press **Run
-check**, and the same function runs in CI:
+Every claim in this documentation that you can act on is written next to the thing that proves it. The
+proof is a ```proof block: a claim, the name of a check, and what you should observe. Press **Run
+check** on any of them and the check runs in your browser. The same function runs in CI.
+
+The two runs share one source line. `apps/docs/src/proofs/registry.ts` maps a name to a function; the
+page hands that function a browser host, `test/checks.test.ts` hands it a CI host, and the only
+difference between the hosts is where the durable snapshot is stored. A check that passes on the page
+and fails in CI is not possible: it is the same function, over the same compiled documents, the same
+cache and the same transport.
+
+```proof
+id: every-registered-check-passes
+claim: Every check this site registers passes, here and in CI.
+check: every-registered-check-passes
+expected: The observation names how many of the registered checks passed, and every one of them did.
+```
+
+## What a check is allowed to be
+
+A check is not a test double. It builds the app's own container with `createDocsClient`, reads the
+app's own compiled documents, and counts the app's own transport. When a claim is about a package the
+docs app does not load on its own, such as a subscription, the check supplies only the part the docs
+app genuinely lacks, and says so.
+
+Three rules keep this honest:
+
+- **The observation is printed, not asserted.** A check reports what it measured, so a failure tells you
+  which number moved.
+- **A claim a check cannot observe is not a check.** The masked-read rule is a type error, so it is
+  asserted with `@ts-expect-error` in `test/types.test-d.ts`, which `vue-tsc` checks, and the proof says
+  exactly that instead of pretending to run a compiler in your browser.
+- **A registered check must be named by a proof.** `test/checks.test.ts` fails when a check is
+  registered and unused, and when a proof names a check that does not exist. Neither side can drift
+  without the build going red.
+
+## Every check on the site
+
+| Check | What it measures |
+| --- | --- |
+| `warm-cache-paints` | A cold read costs one request; a second client hydrated from its `serialize()` output answers with the same title and **0** requests. |
+| `fragment-sees-cache-write` | A mounted fragment child reports a value written into the cache, and the transport count does not move. |
+| `partial-read-reports-partial` | A read whose fields are not all in the cache reports `partial`, and the missing field is absent rather than invented. |
+| `masked-read-hides-parent-fields` | The parent document reads `title`; the child fragment reads `slug` and cannot see `title`. |
+| `masked-read-is-compile-error` | The compiled selections show which fields the child may not read; `vue-tsc` checks the read that must fail. |
+| `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the cached second read makes no request. |
+| `defer-renders-fallback-first` | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch. |
+| `offline-write-replays-once` | A queued write survives a reload with its optimistic note, and the server records exactly one write when the queue drains. |
+| `optimistic-write-visible-first` | The optimistic note is readable while the response is still on the wire, and the server's value replaces it. |
+| `subscription-receives-frame` | Two frames are delivered through the client's own `subscribe` seam, the last one is the handle's data, and the record is in the cache. |
+| `ssr-renders-a-route` | The built render entry produces the page's markup, and a client hydrated from its payload reads the document with no request. |
+| `client-plugin-sees-request` | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit. |
+| `transport-failure-is-network-error` | A rejecting transport becomes a `NetworkError` with `FLM3001` and its cause kept. |
+| `flamme-check-exit-code` | `flamme check` exits 1 on a broken document and 0 on a clean one. |
+| `flamme-check-json-diagnostic` | `flamme check --json` prints records with a code, a severity, a file, a line and a column. |
+| `effect-program-runs-a-query` | A query as an Effect program answers with the data a direct read of the same document sees. |
+| `every-registered-check-passes` | Every check above, in one verdict. |
+
+## A subscription's frames
+
+One check needs a transport the docs app does not ship, and the proof says so where it sits. The app has
+no subscription server, so the frame path is exercised with a `subscribe` function the check supplies;
+the client, the cache, the cache keys, the compiled document and `useSubscription` are the app's own.
+
+```proof
+id: subscription-receives-frame
+claim: A subscription receives a frame, and the frame reaches the cache every reader shares.
+check: subscription-receives-frame
+expected: Two frames are delivered through the client's own subscribe seam, the handle's data is the last one, and the record is in the cache.
+```
+
+## Running them yourself
+
+The same suite runs from a terminal, with no browser:
 
 ```bash
-moon run docs-app:test          # every registered check, in jsdom
-pnpm --filter @flamme/docs run checks   # the same, one file, no coverage
+pnpm --filter @flamme/docs run checks
 ```
 
-A check is not a test double. It builds a client the way the app builds its own, with the app's own
-transport and the app's own local-first store, and it reports what it observed next to what the claim
-says it should observe. If the observation and the claim disagree, the check fails on the page and in
-CI, from the same source line.
-
-The three proofs below cover the three surfaces a reader is most likely to doubt: the cache, the
-offline queue, and fragment masking.
-
-```proof
-id: warm-cache-paints
-claim: A warm cache paints a page with zero requests.
-check: warm-cache-paints
-expected: The second client answers with the same title as the first and its transport recorded 0 requests.
-```
-
-```proof
-id: offline-write-replays-once
-claim: An offline write survives a reload and replays exactly once.
-check: offline-write-replays-once
-expected: The write is queued with its optimistic note while offline, the queue still holds it after the reload, and the server records exactly one write after it drains.
-```
-
-```proof
-id: masked-read-hides-parent-fields
-claim: A masked read cannot see the fields its fragment does not name.
-check: masked-read-hides-parent-fields
-expected: The child fragment reads `slug`, and `title` - which the parent document selected - is absent from the masked object.
-```
-
-## What the button does
-
-Pressing **Run check** calls the named function with a *host*: the app's own client when it has one,
-plus a factory that builds isolated clients the way `src/client.ts` builds them. What the host does
-not expose is the cache, the queue or the request log of the client a check wants to isolate, which
-is why a check is honest about the number of requests it measured: the transport it counts is the
-transport the app ships.
-
-## Why the checks live in the app
-
-The claims on this page are about this app: its documents, its transport, its schema, its store. A
-check that lived beside the prose would drift the moment a document changed. These live in the app
-that is being described, so a rename breaks the build, not the reader's trust.
+That is the whole check suite over the real packages: it prints each proof's claim and what the check
+observed, and exits non-zero on the first claim that does not hold.

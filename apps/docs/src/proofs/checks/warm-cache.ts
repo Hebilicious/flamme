@@ -20,7 +20,10 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 const SLUG = 'proofs';
 
 export const warmCachePaints: ProofCheck = async (host): Promise<ProofOutcome> => {
-  const cold = await host.createClient({ key: 'proof.warm-cache.cold', adapter: host.adapter() });
+  // A memory adapter, in both hosts: the claim is about a client with an empty cache, and a browser
+  // reader has already loaded this page once, so their device holds a snapshot that would answer the
+  // "cold" read for free. The cold half of the claim is only meaningful from nothing.
+  const cold = await host.createClient({ key: 'proof.warm-cache.cold', adapter: host.memoryAdapter() });
   try {
     const first = await cold.client.query(DocBody, { variables: { slug: SLUG } });
     const coldRequests = cold.requests().length;
@@ -29,7 +32,7 @@ export const warmCachePaints: ProofCheck = async (host): Promise<ProofOutcome> =
 
     const warm = await host.createClient({
       key: 'proof.warm-cache.warm',
-      adapter: host.adapter(),
+      adapter: host.memoryAdapter(),
       hydrate: snapshot,
     });
     try {

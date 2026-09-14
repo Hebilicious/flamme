@@ -74,13 +74,18 @@ describe('the generated content module', () => {
     expect(withFigure?.html).toContain('figure-svg');
   });
 
-  it('declares the three proofs on the proofs page', () => {
-    const proofs = docs.pages.find((page) => page.slug === 'proofs')?.proofs ?? [];
-    expect(proofs.map((proof) => proof.check).toSorted()).toEqual([
-      'masked-read-hides-parent-fields',
-      'offline-write-replays-once',
-      'warm-cache-paints',
-    ]);
+  it('gives every page the proofs its own markdown declares', () => {
+    const proofs = docs.pages.flatMap((page) => page.proofs.map((proof) => ({ slug: page.slug, proof })));
+    // The site-wide claims are checked in `checks.test.ts`: this one is about the pipeline, which has
+    // to lift each block into the page that declares it and leave the anchor behind in the prose.
+    expect(proofs.length).toBeGreaterThanOrEqual(8);
+    for (const { slug, proof } of proofs) {
+      const page = docs.pages.find((candidate) => candidate.slug === slug);
+      labeled(proof.id, () => {
+        expect(page?.proofs.some((entry) => entry.id === proof.id)).toBe(true);
+        expect(page?.html).toContain(`id="proof-${proof.id}"`);
+      });
+    }
   });
 });
 

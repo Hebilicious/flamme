@@ -7,7 +7,13 @@
  */
 
 import type { LocalAdapter, LocalFirst } from '@flamme/local';
-import type { Client, SerializedCache, TransportFn } from '@flamme/runtime';
+import type {
+  Client,
+  ClientPlugin,
+  SerializedCache,
+  SubscribeFn,
+  TransportFn,
+} from '@flamme/runtime';
 
 import type { TransportLogs, TransportRequestRecord } from '../transport.js';
 
@@ -34,6 +40,16 @@ export interface ProofClientOptions {
   readonly adapter?: LocalAdapter;
   /** The transport. Default: a fresh `createLocalTransport()`, the app's own. */
   readonly transport?: TransportFn;
+  /**
+   * The subscription transport. Default: none, because the app has no subscription server. The
+   * subscription proof passes one, so the frames go through the client's own `subscribe` seam.
+   */
+  readonly subscribe?: SubscribeFn;
+  /**
+   * Client plugins, appended to the default pipeline. The client-plugin proof passes a recorder and
+   * reads what it saw; an app passes its own through the same option.
+   */
+  readonly plugins?: readonly ClientPlugin[];
   /** Connectivity the store reads. Default: the platform's. */
   readonly online?: () => boolean;
   /** A cache payload to hydrate with, before the store restores its snapshot. */
@@ -46,8 +62,16 @@ export interface ProofClientOptions {
 export interface ProofHost {
   /** Where this run happens: `browser` (the reader's) or `ci` (the check suite's). */
   readonly environment: 'browser' | 'ci';
-  /** A fresh adapter for this environment: the reader's own storage, or a memory map in CI. */
+  /** The environment's own storage: the reader's device, or a memory map in CI. */
   adapter(): LocalAdapter;
+  /**
+   * An empty, throwaway store, whatever the environment.
+   *
+   * A check whose claim is about a *cold* cache cannot use the reader's device: a reader has already
+   * loaded the page they are on, so their snapshot would answer the first read. This is the adapter a
+   * check that says "from nothing" uses, and it is what makes the observation the same in both hosts.
+   */
+  memoryAdapter(): LocalAdapter;
   /** Builds a client exactly as `src/client.ts` builds the app's, and awaits its restore. */
   createClient(options?: ProofClientOptions): Promise<ProofClient>;
 }
@@ -57,6 +81,14 @@ export interface ProofOutcome {
   readonly ok: boolean;
   /** The observation, in the reader's words. Rendered beside the claim, pass or fail. */
   readonly observed: string;
+  /**
+   * The check could not run here, and says why.
+   *
+   * One claim needs a filesystem and a process (`flamme check`), which a browser does not have. The
+   * check reports this rather than a pass, because a reader pressing a button must not be told a claim
+   * holds when nothing was measured; the same function measures it in CI.
+   */
+  readonly skipped?: boolean;
 }
 
 /** One check. The name is the `check:` line of a `proof` block in the content. */
