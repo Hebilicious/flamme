@@ -52,7 +52,7 @@ what it can change.
 
 | Hook | When | What it can do |
 | --- | --- | --- |
-| `config` | In `loadConfig`, before the config is resolved. | Return a replacement `FlammeConfig`; `undefined` keeps the current one. |
+| `config` | In `loadConfig`, before the config is resolved. | Return a replacement `FlammeConfig` (or a promise for one); `undefined` keeps the current one. |
 | `configResolved` | Once per run, after resolution, before the schema loads. | Observe the `ResolvedConfig`. |
 | `schema` | After the schema index is built, before extraction. | Observe the index and the project directory. |
 | `beforeExtract` | After the schema, before any file is discovered. | Observe the config and the run options. |
@@ -60,12 +60,13 @@ what it can change.
 | `transformDocument` | Once per compiled document, after the IR exists. | Return a replacement document; `undefined` keeps the current one. |
 | `validate` | Once per document, after every transform. | Report diagnostics through the sink it receives. |
 | `beforeEmit` | Once, before anything is written, in check mode too. | Add, replace or delete files in `context.emit`. |
-| `afterEmit` | Once, after the tree is on disk. | Observe `context.written`. |
+| `afterEmit` | Once, after the tree is on disk; not in check mode, and not when an earlier failure stopped the write. | Observe `context.written`. |
 
-A hook that returns a promise is awaited before the next plugin's hook starts. `transformDocument`
-chains: each plugin receives the document the plugin before it returned. `context.documents` holds
-the compiled documents and grows while `transformDocument` runs; `context.rawDocuments` holds every
-extracted document from `afterExtract` on.
+A hook that returns a promise is awaited before the next plugin's hook starts; `config` is the one
+hook that runs before the plugin host exists, and it is awaited and ordered by `enforce` the same
+way. `transformDocument` chains: each plugin receives the document the plugin before it returned.
+`context.documents` holds the compiled documents and grows while `transformDocument` runs;
+`context.rawDocuments` holds every extracted document from `afterExtract` on.
 
 ### Ordering
 
@@ -81,6 +82,9 @@ the artifacts are built. `post` is for reading the finished tree: its `beforeEmi
 the built-ins and the unordered plugins contributed. Files are written in sorted path order, so a
 plugin's position never changes a file's bytes.
 
+`config` hooks follow the same order with the built-ins left out, since no built-in declares one:
+your `pre` plugins, then your unordered plugins, then your `post` plugins.
+
 ### The emit bag
 
 `context.emit` is the set of files the run will write, keyed by path relative to the generated
@@ -92,9 +96,19 @@ directory.
 | `set(path, content)` | Adds a file, replacing one another plugin claimed. |
 | `get(path)` | The content of one file, or `undefined`. |
 | `has(path)` | `true` when the bag holds the path. |
-| `delete(path)` | Removes a file; `true` when it was there. |
+| `delete(path)` | Removes a file from the bag and tombstones its path; `true` when the bag held it. |
 | `paths()` / `entries()` | Every path, or every `[path, content]` pair, in insertion order. |
 | `size` | How many files the bag holds. |
+
+A key is a path relative to the generated directory. `add`, `set` and `delete` reject an absolute
+path, or one that normalizes out of the directory (`../escaped.ts`): the call throws, and the host
+reports it as the `FLM2005` failure of the hook that made it.
+
+`delete` is a tombstone, not just a removal from this run's writes: after a successful write the
+compiler deletes that path from the generated directory, so a built-in output an earlier run left
+there is really gone. Two limits follow. A later plugin that `set`s the same path clears the
+tombstone and wins. In check mode nothing is written **or deleted**, so a delete only takes effect
+on a real run.
 
 Check mode writes nothing, so the bag is discarded there; `beforeEmit` still runs, because a plugin
 is what decides what check mode reports.
@@ -109,16 +123,34 @@ flamme.config.ts:1:1 error FLM2005: Compiler plugin "document-index" failed in b
 hint: fix or remove the plugin in flamme.config.ts; a plugin that throws fails the run
 ```
 
-The rest of the plugins still run, so every other diagnostic is reported in the same pass, and no
-file is written: a run with an error diagnostic leaves the previous generated tree exactly as it
-was. A plugin that wants to report a problem without failing the run calls `context.report()`, or
+The rest of the plugins still run, so every other diagnostic is reported in the same pass. What the
+failure does to the tree depends on where it happened, and the two cases are worth keeping apart:
+
+- An error diagnostic reported before the write, including every `beforeEmit` failure and a failed
+  `config` hook, writes nothing: the previous generated tree is left exactly as it was.
+- `afterEmit` runs after the tree is on disk, so its failure is reported once the write has already
+  happened. Nothing is rolled back at that point, and the next successful run repairs the tree.
+
+A plugin that wants to report a problem without failing the run calls `context.report()`, or
 `diagnostics.report()` inside `validate`, with a `Diagnostic` of its own.
 
-The one built-in exception is the route plugin. `flammeRoutesPlugin()` fails the run, like any other
-plugin; `flammeRoutesPlugin({ onError: 'ignore' })` restores the earlier, quieter behavior, where an
-unplannable page tree writes nothing and leaves the previous route table in place. That option
-exists because the Vite plugin's own route pass reports the same problems with source positions, so
-a CLI pass can treat them as already reported.
+A failed `config` hook is reported the same way, `FLM2005` naming the plugin and the `config` hook;
+the config it returned is discarded, the remaining hooks still run, and the run fails before
+anything is written.
+
+The one built-in exception is the route plugin. The route planner's findings (`FLM3001`-`FLM3008`)
+are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:
+
+| `onError` | What happens | `flamme generate` | `flamme check` |
+| --- | --- | --- | --- |
+| `'report'` (default) | Every finding is a warning diagnostic; the route table is written anyway. | prints them, exits `0` | prints them, exits `0` |
+| `'fail'` | Every finding is an error diagnostic; the run stops before anything is written. | prints them, exits `1` | prints them, exits `1` |
+| `'ignore'` | Nothing is reported; the route table is written. | exits `0` | exits `0` |
+
+`'report'` is the default because the planner's findings are deliberate warnings: a root layout that
+renders `/` through `meta.layout`, for example, is legitimate. A project that wants its page tree
+clean in CI passes `'fail'`; the Vite plugin's own route pass keeps reporting the same findings
+through its logger either way, and a project that registers this plugin gets each one once.
 
 ## A client plugin
 
@@ -234,12 +266,14 @@ The built-ins are ordinary plugins, so the ways to change one are the ordinary w
 | Goal | How |
 | --- | --- |
 | Change what a built-in writes | Run after it and replace the file: `context.emit.set('props.ts', myProps(context))`. An unordered plugin and a `post` plugin both see the built-ins' files. |
-| Drop a built-in output | Delete it: `context.emit.delete('graphql/inputs.ts')`. Only the files a plugin added can be deleted, and a deleted file is not written. |
+| Drop a built-in output | Delete it: `context.emit.delete('graphql/inputs.ts')`. Any key can be deleted, including a built-in's, and the file is removed from disk after a successful write. A later plugin that re-adds the path wins; in check mode nothing is deleted. |
 | Add to a built-in's output | Read it, extend it, write it back: `context.emit.set(file, `${context.emit.get(file) ?? ''}${extra}`)`. |
-| Build a different default set | Compose the list yourself and drive `createCompilerHost(config, { plugins, defaults })`. That is what a CLI or a second build system does when it owns its own pipeline. |
 
-`generate()` always composes `defaultPlugins()`, so a config file cannot remove a built-in by
-listing plugins. Replacing its output, or driving the host directly, is the supported seam.
+`generate()` always composes `defaultPlugins()`, and it takes no option that changes that list, so a
+config file cannot remove a built-in by listing plugins. Replacing or deleting its output is the
+supported seam. `createCompilerHost` is exported because it is the lifecycle `generate()` itself
+drives, and a host that owns the whole pipeline (a second build system) can call its stage methods
+in that order; it is not a way to make `generate()` use a different default set.
 
 The built-ins, and the files each one contributes:
 

@@ -17,80 +17,107 @@
  * })
  * ```
  *
- * `afterEmit` is synchronous in the compiler's contract, so this hook is synchronous too: it plans
- * from the **IR documents the pass just emitted** (each carries its `RawDocument`, so no second scan
- * can drift from the compiler) and writes the two modules with `node:fs`'s synchronous API, which
- * completes before `generate()` returns.
+ * `beforeEmit` plans from the **IR documents the pass just compiled** (each carries its
+ * `RawDocument`, so no second scan can drift from the compiler) and contributes both modules to
+ * `context.emit`. The host writes them in the same sorted batch as every other file, so they are
+ * never half-written: a failed batch rolls back what it wrote, and the next successful run repairs
+ * both. The bag is also what makes check mode read-only, because it is discarded there.
  *
- * A planning failure is a plugin failure, and the compiler's error contract is that a plugin that
- * throws fails the run: the host reports `FLM2005` naming `flamme:routes`, and nothing is written.
- * Pass `onError: 'ignore'` to keep the earlier behaviour, where an unplannable page tree leaves the
- * previous generated table in place and the pass still succeeds.
+ * `planRoutes` never throws: it collects `RouteWarning`s. They are reported as diagnostics through
+ * `context.report()` here, which is the one path the CLI and `flamme check` both read, and the
+ * option below decides how loud they are. The planner's findings are warnings by design (a root
+ * layout that renders `/` through `meta.layout` is legitimate), so the default, `onError: 'report'`,
+ * reports each one with `severity: 'warning'` and still writes the route table; `onError: 'fail'` is
+ * the strict setting for a project that wants its page tree clean in CI, and `onError: 'ignore'`
+ * reports nothing at all.
  */
 
-import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-  type Dirent,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
+import { join } from 'node:path';
 
-import { toPosix, type CompilerPlugin, type EmitContext, type RawDocument } from '@flamme/core';
-import { emitRoutesModule, emitRoutesShim, planRoutes } from '@flamme/router/codegen';
+import {
+  createDiagnostic,
+  toPosix,
+  type CompilerPlugin,
+  type Diagnostic,
+  type DiagnosticSeverity,
+  type PluginContext,
+  type RawDocument,
+} from '@flamme/core';
+import {
+  emitRoutesModule,
+  emitRoutesShim,
+  planRoutes,
+  type RouteWarning,
+} from '@flamme/router/codegen';
 
 import { ROUTES_FILE, ROUTES_SHIM_FILE, withGeneratedBanner } from './routes.js';
+
+/** What {@link flammeRoutesPlugin} does with the planner's findings. */
+export type FlammeRoutesErrorMode = 'report' | 'fail' | 'ignore';
 
 /** Options of {@link flammeRoutesPlugin}. */
 export interface FlammeRoutesPluginOptions {
   /**
-   * What a planning failure does. `fail` (the default) lets the error reach the compiler's plugin
-   * host, which fails the run with an `FLM2005` diagnostic naming `flamme:routes`; `ignore` writes
-   * nothing and leaves the previous generated table in place.
+   * What the planner's warnings do. `report` (the default) reports each one as a warning diagnostic
+   * and writes the route table; `fail` reports them as errors, which fails the run before anything
+   * is written; `ignore` reports nothing.
    */
-  readonly onError?: 'fail' | 'ignore';
+  readonly onError?: FlammeRoutesErrorMode;
 }
 
 /** A compiler plugin that writes the generated route table next to the artifacts. */
 export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): CompilerPlugin {
-  const onError = options.onError ?? 'fail';
+  const onError = options.onError ?? 'report';
+  const severity: DiagnosticSeverity = onError === 'fail' ? 'error' : 'warning';
   return {
     name: 'flamme:routes',
-    afterEmit: (context: EmitContext) => {
-      try {
-        const documents = rawDocumentsOf(context);
-        const plan = planRoutes({
-          config: context.config,
-          projectDir: toPosix(context.config.projectDir),
-          runtimeDir: toPosix(context.runtimeDir),
-          files: pageFiles(context),
-          documents,
-          artifacts: documents.map((document) => document.name),
-        });
-        write(
-          join(context.runtimeDir, ROUTES_FILE),
-          withGeneratedBanner(emitRoutesModule(plan).code),
-        );
-        write(join(context.runtimeDir, ROUTES_SHIM_FILE), withGeneratedBanner(emitRoutesShim()));
-      } catch (error) {
-        // `ignore` is the documented opt-out: a CLI pass whose page tree cannot be read leaves the
-        // previous generated table in place. The Vite plugin's own pass reports the same
-        // diagnostics with positions.
-        if (onError === 'fail') {
-          throw error;
+    beforeEmit: (context: PluginContext) => {
+      // A project that does not compile keeps its ordinary diagnostics only: planning a page tree
+      // whose documents failed to build would repeat the same problems.
+      if (context.hasErrors) {
+        return;
+      }
+      const documents = rawDocumentsOf(context);
+      const plan = planRoutes({
+        config: context.config,
+        projectDir: toPosix(context.config.projectDir),
+        runtimeDir: toPosix(context.runtimeDir),
+        files: pageFiles(context),
+        documents,
+        artifacts: documents.map((document) => document.name),
+      });
+      if (onError !== 'ignore') {
+        for (const warning of plan.warnings) {
+          context.report(routeWarningDiagnostic(warning, severity));
         }
       }
+      if (onError === 'fail' && plan.warnings.length > 0) {
+        // The error diagnostics already stop the write in `emitProject`; contributing the files
+        // anyway would only describe a tree that is not written.
+        return;
+      }
+      context.emit.set(ROUTES_FILE, withGeneratedBanner(emitRoutesModule(plan).code));
+      context.emit.set(ROUTES_SHIM_FILE, withGeneratedBanner(emitRoutesShim()));
     },
   };
+}
+
+/** One planner warning as a compiler diagnostic, at the file the warning names. */
+function routeWarningDiagnostic(warning: RouteWarning, severity: DiagnosticSeverity): Diagnostic {
+  return createDiagnostic({
+    code: warning.code,
+    severity,
+    message: warning.message,
+    location: { file: warning.file, line: 1, column: 1, length: 1 },
+  });
 }
 
 /**
  * The raw documents of one pass: each IR document carries the `RawDocument` it was built from, so
  * the planner sees the same sources, surfaces and ASTs the artifacts were compiled from.
  */
-function rawDocumentsOf(context: EmitContext): readonly RawDocument[] {
+function rawDocumentsOf(context: PluginContext): readonly RawDocument[] {
   const documents: RawDocument[] = [];
   for (const entry of context.documents) {
     const document = rawDocumentOf(entry);
@@ -122,7 +149,7 @@ function rawDocumentOf(entry: unknown): RawDocument | undefined {
  * the async path, with the config's globs). An unreadable directory is an empty pages tree, which
  * the planner reports as no routes.
  */
-function pageFiles(context: EmitContext): Readonly<Record<string, string>> {
+function pageFiles(context: PluginContext): Readonly<Record<string, string>> {
   const routing: unknown = context.config.routing;
   const configured =
     typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'pagesDir') : undefined;
@@ -154,23 +181,5 @@ function walk(directory: string, files: Record<string, string>): void {
     } catch {
       // an unreadable entry contributes no route rather than failing the whole pass
     }
-  }
-}
-
-/** Writes a generated module, creating its directory and leaving it unchanged when identical. */
-function write(target: string, content: string): void {
-  if (safeRead(target) === content) {
-    return;
-  }
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content, 'utf8');
-}
-
-/** The current content of a path, or `undefined` when it cannot be read. */
-function safeRead(target: string): string | undefined {
-  try {
-    return readFileSync(target, 'utf8');
-  } catch {
-    return undefined;
   }
 }

@@ -4,7 +4,9 @@
  * One host function, `createCompilerHost`, owns the lifecycle. `generate()` creates it once per run
  * and calls its stage methods in order; every hook runs through one executor, so the error contract
  * holds for all of them: a plugin that throws (or whose hook rejects) fails the run with an
- * `FLM2005` diagnostic that names the plugin and the hook, and the generated tree is left as it was.
+ * `FLM2005` diagnostic that names the plugin and the hook. A failure before the write leaves the
+ * generated tree as it was; `afterEmit` runs after the tree is on disk, so its failure is reported
+ * once the write has happened and the next successful run repairs the tree.
  *
  * A plugin declares `enforce: 'pre'` to run before the built-ins and `enforce: 'post'` to run after
  * every plugin that declares neither; everything else keeps the order the config file gives. Inside
@@ -21,8 +23,10 @@
  * | `transformDocument` | per compiled document, after the IR exists | return a replacement document |
  * | `validate` | per document, after every transform | report diagnostics |
  * | `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
- * | `afterEmit` | once, after the tree is on disk | observe `ctx.written` |
+ * | `afterEmit` | once, after the tree is on disk (not in check mode) | observe `ctx.written` |
  */
+
+import { isAbsolute, posix } from 'node:path';
 
 import type { FlammeConfig, ResolvedConfig } from '../config.js';
 import {
@@ -86,12 +90,18 @@ export interface EmitBag {
   get(path: string): string | undefined;
   /** `true` when the bag holds the path. */
   has(path: string): boolean;
-  /** Removes a file; `true` when it was there. */
+  /**
+   * Removes a file and tombstones its path, so a file an earlier run wrote (or a
+   * built-in emitted before this hook) is deleted on disk after a successful
+   * write; `true` when the bag held it.
+   */
   delete(path: string): boolean;
   /** Every path in insertion order. */
   paths(): readonly string[];
   /** Every `[path, content]` pair in insertion order. */
   entries(): readonly (readonly [string, string])[];
+  /** Every path a plugin removed, in insertion order. */
+  deleted(): readonly string[];
 }
 
 /** The context every run-level hook receives. */
@@ -125,8 +135,11 @@ export interface CompilerPlugin {
   readonly name: string;
   /** `pre` runs before the built-ins, `post` after every plugin that declares neither. */
   readonly enforce?: 'pre' | 'post';
-  /** Runs in `loadConfig`, before the config is resolved. May return a replacement config. */
-  config?(config: FlammeConfig): FlammeConfig | undefined;
+  /**
+   * Runs in `loadConfig`, before the config is resolved. May return a replacement config, or a
+   * promise for one; a returned promise is awaited before the next plugin's hook starts.
+   */
+  config?(config: FlammeConfig): FlammeConfig | undefined | Promise<FlammeConfig | undefined>;
   /** Runs once per run on the resolved config. Observe only: use `config` to change it. */
   configResolved?(config: ResolvedConfig): unknown;
   /** Observes the schema index before compilation. */
@@ -150,6 +163,7 @@ export interface CompilerPlugin {
 
 /** The hook names, for diagnostics. */
 export type CompilerHook =
+  | 'config'
   | 'configResolved'
   | 'schema'
   | 'beforeExtract'
@@ -215,6 +229,30 @@ function documentLocation(document: { readonly source: string }): SourceLocation
   return { file: document.source, line: 1, column: 1, length: 1 };
 }
 
+/**
+ * The `FLM2005` diagnostic one failed hook reports. The host and `loadConfig`
+ * share it, so a `config` hook failure reads exactly like every other one.
+ */
+export function pluginFailureDiagnostic(
+  plugin: { readonly name: string },
+  hook: CompilerHook,
+  error: unknown,
+  location: SourceLocation = CONFIG_LOCATION,
+): Diagnostic {
+  return createDiagnostic({
+    code: PLUGIN_ERROR_CODE,
+    severity: 'error',
+    message: `Compiler plugin "${plugin.name}" failed in ${hook}: ${errorMessage(error)}`,
+    location,
+    hint: 'fix or remove the plugin in flamme.config.ts; a plugin that throws fails the run',
+  });
+}
+
+/** The order `pre`, then the unordered plugins, then `post`; `config` hooks use this. */
+export function orderByEnforce(plugins: readonly CompilerPlugin[]): readonly CompilerPlugin[] {
+  return orderPlugins(plugins, []);
+}
+
 /** `pre` first, then the built-ins, then the unordered plugins, then `post`. */
 function orderPlugins(
   user: readonly CompilerPlugin[],
@@ -235,22 +273,48 @@ function orderPlugins(
   return [...pre, ...defaults, ...middle, ...post];
 }
 
+/**
+ * Rejects a bag key that does not name a file inside `runtimeDir`: an absolute
+ * path, or one that normalizes out of the directory. The throw becomes the
+ * `FLM2005` diagnostic of the hook that made the call, which is what names the
+ * plugin; the message carries the key.
+ */
+function assertEmitPath(path: string): void {
+  const normalized = posix.normalize(path.replaceAll('\\', '/'));
+  if (path.length === 0 || isAbsolute(path) || posix.isAbsolute(normalized)) {
+    throw new Error(
+      `emit path "${path}" is absolute; keys are relative to the generated directory.`,
+    );
+  }
+  if (normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
+    throw new Error(
+      `emit path "${path}" escapes the generated directory; keys are relative to it.`,
+    );
+  }
+}
+
 /** A `Map`-backed {@link EmitBag}. */
 function createEmitBag(): EmitBag {
   const files = new Map<string, string>();
+  /** The paths a plugin removed, in insertion order; a re-add clears the tombstone. */
+  const removed = new Map<string, true>();
   return {
     get size(): number {
       return files.size;
     },
     add(path, content) {
+      assertEmitPath(path);
       if (files.has(path)) {
         throw new Error(
           `"${path}" is already emitted by another plugin; call set() to replace it.`,
         );
       }
+      removed.delete(path);
       files.set(path, content);
     },
     set(path, content) {
+      assertEmitPath(path);
+      removed.delete(path);
       files.set(path, content);
     },
     get(path) {
@@ -260,13 +324,19 @@ function createEmitBag(): EmitBag {
       return files.has(path);
     },
     delete(path) {
-      return files.delete(path);
+      assertEmitPath(path);
+      const held = files.delete(path);
+      removed.set(path, true);
+      return held;
     },
     paths() {
       return [...files.keys()];
     },
     entries() {
       return [...files.entries()];
+    },
+    deleted() {
+      return [...removed.keys()];
     },
   };
 }
@@ -345,15 +415,7 @@ export function createCompilerHost(
     try {
       return await body();
     } catch (error) {
-      diagnostics.push(
-        createDiagnostic({
-          code: PLUGIN_ERROR_CODE,
-          severity: 'error',
-          message: `Compiler plugin "${plugin.name}" failed in ${hook}: ${errorMessage(error)}`,
-          location,
-          hint: 'fix or remove the plugin in flamme.config.ts; a plugin that throws fails the run',
-        }),
-      );
+      diagnostics.push(pluginFailureDiagnostic(plugin, hook, error, location));
       return undefined;
     }
   }

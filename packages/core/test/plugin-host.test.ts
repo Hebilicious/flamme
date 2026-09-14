@@ -7,7 +7,7 @@
  * consumer of `@flamme/core`, not of its internals.
  */
 
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import { CompileError } from '../src/diagnostics.js';
 import { emitTree } from '../src/emit.js';
-import { compileDocuments, compileProject, generate } from '../src/generate.js';
+import { compileDocuments, compileProject, generate, type GenerateCache } from '../src/generate.js';
 import {
   createCompilerHost,
   defaultPlugins,
@@ -268,6 +268,60 @@ describe('the plugin host', () => {
       'beforeEmit',
     );
   });
+
+  it('reports an afterEmit failure after the tree is on disk, and the next run repairs it', async () => {
+    let fail = true;
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'broken:after',
+            afterEmit: () => {
+              if (fail) {
+                throw new Error('too late');
+              }
+            },
+          }),
+        ],
+      },
+    );
+    const first = await generate(config);
+    const diagnostic = first.diagnostics.find((entry) => entry.code === 'FLM2005');
+    expect(diagnostic?.message).toContain('afterEmit');
+    expect(diagnostic?.message).toContain('too late');
+    // `afterEmit` observes a tree that is already written: the promise is "reported
+    // once the write happened", not "nothing was written"
+    expect(first.written.length).toBeGreaterThan(0);
+    await expect(readFile(join(config.runtimeDir, 'manifest.json'), 'utf8')).resolves.not.toBe('');
+
+    fail = false;
+    const second = await generate(config);
+    expect(second.diagnostics).toEqual([]);
+    expect(second.written).toEqual([]);
+  });
+
+  it('fails a directory run with the config hook diagnostic and writes nothing', async () => {
+    const fixture = await createFixtureProject({
+      'server/schema.graphql': await readFixtureSchema(),
+      'flamme.config.ts': [
+        'export default {',
+        "  schemaPath: './server/schema.graphql',",
+        "  include: ['src/**/*.gql'],",
+        "  plugins: [{ name: 'broken', config() { throw new Error('kaboom') } }],",
+        '}',
+        '',
+      ].join('\n'),
+      'src/Info.gql': 'query Info { species(id: 1) { id name } }',
+    });
+    projects.push(fixture);
+    const result = await generate(fixture.root);
+    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
+    expect(diagnostic?.message).toContain('broken');
+    expect(diagnostic?.message).toContain('config');
+    expect(result.written).toEqual([]);
+    await expect(readdir(join(fixture.root, '.flamme'))).rejects.toThrow(Error);
+  });
 });
 
 describe('an additive plugin needs no core change', () => {
@@ -319,7 +373,8 @@ describe('an additive plugin needs no core change', () => {
     expect(seen?.emit.has('artifacts/Info.ts')).toBe(false);
   });
 
-  it('deletes a built-in output and reports a collision with one', async () => {
+  it('deletes a built-in output an earlier run wrote', async () => {
+    let remove = false;
     const config = await makeProject(
       {},
       {
@@ -327,7 +382,37 @@ describe('an additive plugin needs no core change', () => {
           definePlugin({
             name: 'custom:delete',
             beforeEmit: (context) => {
-              context.emit.delete('graphql/inputs.ts');
+              if (remove) {
+                context.emit.delete('graphql/inputs.ts');
+              }
+            },
+          }),
+        ],
+      },
+    );
+    // the first run keeps the built-in's file, so the second one has something to remove
+    const first = await generate(config);
+    expect(first.diagnostics).toEqual([]);
+    expect(await readFile(join(config.runtimeDir, 'graphql/inputs.ts'), 'utf8')).not.toBe('');
+
+    remove = true;
+    const second = await generate(config);
+    expect(second.diagnostics).toEqual([]);
+    expect(second.written).not.toContain('graphql/inputs.ts');
+    await expect(readFile(join(config.runtimeDir, 'graphql/inputs.ts'), 'utf8')).rejects.toThrow(
+      Error,
+    );
+  });
+
+  it('keeps an artifact module a plugin contributed', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:artifact',
+            beforeEmit: (context) => {
+              context.emit.add('artifacts/Custom.ts', 'export const custom = true\n');
             },
           }),
         ],
@@ -335,9 +420,166 @@ describe('an additive plugin needs no core change', () => {
     );
     const result = await generate(config);
     expect(result.diagnostics).toEqual([]);
-    expect(result.written).not.toContain('graphql/inputs.ts');
-    await expect(readFile(join(config.runtimeDir, 'graphql/inputs.ts'), 'utf8')).rejects.toThrow(
-      Error,
+    expect(result.written).toContain('artifacts/Custom.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Custom.ts'), 'utf8')).toBe(
+      'export const custom = true\n',
+    );
+  });
+
+  it('rolls back the files of a partial batch, and only those', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:batch',
+            beforeEmit: (context) => {
+              context.emit.add('custom/a.ts', 'export const a = 1\n');
+              context.emit.add('custom/boom.ts', 'export const boom = 0\n');
+            },
+          }),
+        ],
+      },
+    );
+    // `custom/boom.ts` is a directory, so the rename onto it fails after `custom/a.ts`
+    // has already been written.
+    await mkdir(join(config.runtimeDir, 'custom/boom.ts'), { recursive: true });
+
+    const result = await generate(config);
+    expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2003');
+    expect(result.written).toEqual([]);
+    await expect(readFile(join(config.runtimeDir, 'custom/a.ts'), 'utf8')).rejects.toThrow(Error);
+  });
+
+  it('still runs every remaining plugin after one fails', async () => {
+    const calls: string[] = [];
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'broken',
+            beforeEmit: () => {
+              calls.push('broken');
+              throw new Error('kaboom');
+            },
+          }),
+          definePlugin({
+            name: 'after',
+            beforeEmit: () => {
+              calls.push('after');
+            },
+            validate: (document) => {
+              calls.push(`validate:${document.name}`);
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    // validation runs before the emit stage, and the failure does not stop the next plugin
+    expect(calls).toEqual(['validate:Info', 'broken', 'after']);
+    expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2005');
+    expect(result.written).toEqual([]);
+  });
+
+  it('re-serializes a renamed document on an incremental run', async () => {
+    const config = await makeProject(
+      { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:rename',
+            transformDocument: (document) => ({ ...document, name: `${document.name}X` }),
+          }),
+        ],
+      },
+    );
+    const cache: GenerateCache = {};
+    const first = await generate(config, { cache });
+    expect(first.written).toContain('artifacts/InfoX.ts');
+    expect(first.written).toContain('artifacts/OtherX.ts');
+
+    // one edit of one source: the incremental run rebuilds `Info` alone, whose
+    // transformed name is `InfoX`, so that is the artifact the bag must carry
+    await writeFile(
+      join(config.projectDir, 'src/Info.gql'),
+      'query Info { species(id: 1) { id name pokedexNumber } }',
+      'utf8',
+    );
+    const second = await generate(config, { files: ['src/Info.gql'], cache });
+    expect(second.diagnostics).toEqual([]);
+    expect(second.compiled).toEqual(['Info']);
+    expect(second.written).toContain('artifacts/InfoX.ts');
+    expect(second.written).not.toContain('artifacts/OtherX.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/InfoX.ts'), 'utf8')).toContain(
+      'pokedexNumber',
+    );
+  });
+
+  it('rejects an emit key that escapes the generated directory', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:escape',
+            beforeEmit: (context) => {
+              context.emit.add('../escaped.ts', 'nope\n');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
+    expect(diagnostic?.severity).toBe('error');
+    expect(diagnostic?.message).toContain('custom:escape');
+    expect(diagnostic?.message).toContain('../escaped.ts');
+    expect(result.written).toEqual([]);
+    await expect(readFile(join(config.projectDir, 'escaped.ts'), 'utf8')).rejects.toThrow(Error);
+  });
+
+  it('rejects an absolute emit key', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:absolute',
+            beforeEmit: (context) => {
+              context.emit.set('/tmp/flamme-escaped.ts', 'nope\n');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
+    expect(diagnostic?.message).toContain('custom:absolute');
+    expect(diagnostic?.message).toContain('/tmp/flamme-escaped.ts');
+    expect(result.written).toEqual([]);
+  });
+
+  it('accepts a nested emit key under the generated directory', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:nested',
+            beforeEmit: (context) => {
+              context.emit.add('custom/nested/file.ts', 'export const nested = true\n');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.diagnostics).toEqual([]);
+    expect(result.written).toContain('custom/nested/file.ts');
+    expect(await readFile(join(config.runtimeDir, 'custom/nested/file.ts'), 'utf8')).toBe(
+      'export const nested = true\n',
     );
   });
 

@@ -52,8 +52,9 @@ describe('a write failure mid-emit', () => {
     expect(text).not.toContain('nothing was written');
     expect(text).toContain('may be incomplete');
     expect(hasStack([...project.out, ...project.err])).toBe(false);
-    // Premise of that wording: the sibling artifact really was rewritten.
-    expect(await project.read('.flamme/artifacts/Alpha.ts')).toContain('name');
+    // Premise of that wording: the sibling this run wrote was rolled back with it, so the tree is
+    // missing files rather than carrying a half-updated one.
+    await expect(project.read('.flamme/artifacts/Alpha.ts')).rejects.toThrow(Error);
   });
 });
 

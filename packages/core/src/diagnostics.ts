@@ -57,12 +57,12 @@ export class CompileError extends Error {
   }
 }
 
-/** Thrown for an unusable configuration (`FLM2001`, `FLM2002`, `FLM2004`). */
+/** Thrown for an unusable configuration or a failed `config` plugin hook (`FLM2001`, `FLM2002`, `FLM2004`, `FLM2005`). */
 export class ConfigError extends Error {
   /** Stable error code. */
-  readonly code: 'FLM2001' | 'FLM2002' | 'FLM2004';
+  readonly code: 'FLM2001' | 'FLM2002' | 'FLM2004' | 'FLM2005';
 
-  constructor(code: 'FLM2001' | 'FLM2002' | 'FLM2004', message: string) {
+  constructor(code: 'FLM2001' | 'FLM2002' | 'FLM2004' | 'FLM2005', message: string) {
     super(message);
     this.name = 'ConfigError';
     this.code = code;

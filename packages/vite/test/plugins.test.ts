@@ -8,7 +8,16 @@
  * appended to the array `flamme()` returns.
  */
 
-import { createCompilerHost, definePlugin, resolveConfig } from '@flamme/core';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import {
+  generate,
+  resolveConfig,
+  definePlugin,
+  type CompilerPlugin,
+  type ResolvedConfig,
+} from '@flamme/core';
 import { describe, expect, it } from 'vitest';
 import type { Plugin } from 'vite';
 
@@ -103,29 +112,163 @@ describe('the flamme() plugin host', () => {
   });
 });
 
+/** A project whose page tree has one retired named document (`FLM3007`). */
+const WARNED_FILES = [
+  { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+  { path: 'src/pages/index.vue', content: '<template><p>home</p></template>\n' },
+  { path: 'src/pages/index/+page.types.gql', content: 'query Types { favorites { id } }\n' },
+];
+
+/** The resolved config of {@link WARNED_FILES}, with the plugin under test. */
+function warnedConfig(project: { readonly dir: string }, plugin: CompilerPlugin): ResolvedConfig {
+  // a narrow include: the compiler never names the retired spelling, so the warning can only come
+  // from the planner's own walk of the pages directory
+  return resolveConfig(
+    { schemaPath: './schema.graphql', include: ['src/**/*.vue'], plugins: [plugin] },
+    project.dir,
+  );
+}
+
 describe('flammeRoutesPlugin', () => {
-  it('lets a planning failure fail the run, unless onError is ignore', async () => {
-    // A `runtimeDir` that is a file, not a directory: the plugin cannot write the
-    // route table, which is the planning failure the host's error contract covers.
+  it('reports the planner warnings as warnings, and still writes the route table, by default', async () => {
+    const project = await createTempProject(WARNED_FILES);
+    try {
+      const config = warnedConfig(project, flammeRoutesPlugin());
+      const result = await generate(config);
+
+      const warning = result.diagnostics.find((entry) => entry.code === 'FLM3007');
+      expect(warning?.severity).toBe('warning');
+      expect(warning?.location.file).toBe('src/pages/index/+page.types.gql');
+      expect(result.diagnostics.some((entry) => entry.severity === 'error')).toBe(false);
+      expect(result.written).toContain('routes.ts');
+      await expect(project.read('.flamme/routes.ts')).resolves.toContain('export const records');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('reports the same warning under onError: report', async () => {
+    const project = await createTempProject(WARNED_FILES);
+    try {
+      const config = warnedConfig(project, flammeRoutesPlugin({ onError: 'report' }));
+      const result = await generate(config);
+
+      expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM3007');
+      expect(result.diagnostics.some((entry) => entry.severity === 'error')).toBe(false);
+      expect(result.written).toContain('routes.ts');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('fails the run with the planner warnings as errors under onError: fail', async () => {
+    const project = await createTempProject(WARNED_FILES);
+    try {
+      const config = warnedConfig(project, flammeRoutesPlugin({ onError: 'fail' }));
+      const result = await generate(config);
+
+      const warning = result.diagnostics.find((entry) => entry.code === 'FLM3007');
+      expect(warning?.severity).toBe('error');
+      expect(result.written).toEqual([]);
+      await expect(project.exists('.flamme/routes.ts')).resolves.toBe(false);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('reports nothing under onError: ignore', async () => {
+    const project = await createTempProject(WARNED_FILES);
+    try {
+      const config = warnedConfig(project, flammeRoutesPlugin({ onError: 'ignore' }));
+      const result = await generate(config);
+
+      expect(result.diagnostics).toEqual([]);
+      expect(result.written).toContain('routes.ts');
+      await expect(project.read('.flamme/routes.ts')).resolves.toContain('export const records');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('shows the planner warnings in check mode too, without failing the run', async () => {
+    const project = await createTempProject(WARNED_FILES);
+    try {
+      const config = warnedConfig(project, flammeRoutesPlugin());
+      const result = await generate(config, { check: true });
+
+      const warning = result.diagnostics.find((entry) => entry.code === 'FLM3007');
+      expect(warning?.severity).toBe('warning');
+      expect(result.written).toEqual([]);
+      await expect(project.exists('.flamme/routes.ts')).resolves.toBe(false);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('fails check mode under onError: fail', async () => {
+    const project = await createTempProject(WARNED_FILES);
+    try {
+      const config = warnedConfig(project, flammeRoutesPlugin({ onError: 'fail' }));
+      const result = await generate(config, { check: true });
+
+      expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM3007');
+      expect(result.diagnostics.some((entry) => entry.severity === 'error')).toBe(true);
+      expect(result.written).toEqual([]);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('reports a planner warning once in the Vite pass when the plugin is registered', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      { path: 'blocked', content: 'not a directory\n' },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/pages/index.vue', content: '<template><p>home</p></template>\n' },
+      { path: 'src/pages/index/+page.types.gql', content: 'query Types { favorites { id } }\n' },
+    ]);
+    try {
+      const state = createPluginState({
+        plugins: [{ name: 'routes', compiler: flammeRoutesPlugin() }],
+      });
+      await runConfig(state, { root: project.dir });
+      await runConfigResolved(state, resolvedConfig(project.dir, [CODEGEN_PLUGIN_NAME]));
+
+      // only the codegen pass: `configResolved` plans and reports the same finding on its own
+      const warnings: string[] = [];
+      const context = { ...pluginContext(), warn: (message: string) => warnings.push(message) };
+      await runBuildStart(state, context);
+
+      const reported = warnings.filter((message) => message.includes('FLM3007'));
+      expect(reported).toHaveLength(1);
+      expect(reported[0]).toContain('warning FLM3007');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
+  it('writes both route modules or neither', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'src/pages/index.vue', content: '<template><p>home</p></template>\n' },
     ]);
     try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*'], runtimeDir: './blocked' },
-        project.dir,
-      );
-      // the host's own context: the plugin contract receives a `PluginContext`
-      const context = createCompilerHost(config).context;
+      const config = warnedConfig(project, flammeRoutesPlugin());
+      const first = await generate(config);
+      expect(first.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(first.written).toContain('routes.ts');
+      expect(first.written).toContain('auto-routes.ts');
+      expect(await project.read('.flamme/routes.ts')).not.toContain("name: 'about'");
 
-      expect(() => {
-        flammeRoutesPlugin().afterEmit?.(context);
-      }).toThrow();
-      expect(() => {
-        flammeRoutesPlugin({ onError: 'ignore' }).afterEmit?.(context);
-      }).not.toThrow();
+      // a new page changes `routes.ts`, and the shim's own write is blocked by a directory
+      await project.write('src/pages/about.vue', '<template><p>about</p></template>\n');
+      await rm(join(config.runtimeDir, 'auto-routes.ts'), { force: true });
+      await mkdir(join(config.runtimeDir, 'auto-routes.ts'), { recursive: true });
+
+      const second = await generate(config);
+      expect(second.diagnostics.map((entry) => entry.code)).toContain('FLM2003');
+      expect(second.written).toEqual([]);
+      // neither module is half of the new tree: the rollback removed the new `routes.ts`
+      await expect(project.read('.flamme/routes.ts')).rejects.toThrow(Error);
     } finally {
       await project.cleanup();
     }
