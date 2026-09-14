@@ -28,12 +28,6 @@ import { resolveRouteVariables, type RouteParamSource } from './variables.js';
 export interface FlammeLoaderDefinition {
   /** Builds the loader for one client. Called once per route, at router-creation time. */
   readonly load: (client: Client) => RouteQueryLoader<unknown>;
-  /**
-   * The handle of a named document (`+page.<handle>.gql`), or `undefined` for the page's primary
-   * document. {@link defineFlammeRoutes} collects the handled loaders into `meta.documents`, which is
-   * what `usePageQuery({ document })` reads.
-   */
-  readonly handle?: string | undefined;
 }
 
 /** The `meta` a generated record carries: its kind and its materialised loaders. */
@@ -42,10 +36,6 @@ export interface FlammeRouteMeta {
   readonly flamme: 'page' | 'layout';
   /** The loaders the navigation guard runs, filled in by {@link defineFlammeRoutes}. */
   readonly loaders: readonly RouteQueryLoader<unknown>[];
-  /** The handled loaders, keyed by handle; a route with one document carries none. */
-  readonly documents?: Readonly<Record<string, RouteQueryLoader<unknown>>>;
-  /** The handled loaders a test kept out of the guard's list (`meta.pageLoaders`'s counterpart). */
-  readonly pageDocuments?: Readonly<Record<string, RouteQueryLoader<unknown>>>;
 }
 
 /**
@@ -56,10 +46,16 @@ export interface FlammeRouteMeta {
 export interface FlammeRoute {
   /** Unique name; also the key of the generated `pages` map. */
   readonly name: string;
-  /** Absolute path (`/:id`, `/teams/:teamId`). */
+  /** Absolute path (`/:id`, `/teams/:teamId`), or `''` for a pathless child (a route group). */
   readonly path: string;
-  /** The component to render. */
-  readonly component: NonNullable<RouteRecordRaw['component']>;
+  /**
+   * The component to render.
+   *
+   * A generated record always carries one. A hand-written **redirect** record carries none, because
+   * vue-router resolves the redirect before anything renders; vue-router's own record type has the
+   * same two shapes.
+   */
+  readonly component?: NonNullable<RouteRecordRaw['component']> | undefined;
   /** The name of the record this one nests under; `undefined` at the top level. */
   readonly parent?: string | undefined;
   /** The route's param names, for the generated `pages` map and for tests. */
@@ -69,8 +65,12 @@ export interface FlammeRoute {
     /** `'page'` or `'layout'`. */
     readonly flamme: 'page' | 'layout';
   };
-  /** A pathless layout's redirect to its own index page. */
-  readonly redirect?: string | undefined;
+  /**
+   * A pathless layout's redirect to its own index page, or a hand-written record's redirect to the
+   * route it stands in for. Any vue-router redirect value: a path string, a location object, or a
+   * function of the target location.
+   */
+  readonly redirect?: RouteRecordRaw['redirect'] | undefined;
   /**
    * The layout the record renders itself, for a page whose nearest ancestor layout has no record of
    * its own (a pathless `+layout.vue` with no page it owns). `defineFlammeRoutes` composes it around
@@ -168,11 +168,9 @@ function deduped(client: Client): Client {
         if (shared !== undefined) {
           return shared;
         }
-        const call = target
-          .query(artifact, options)
-          .finally(() => {
-            pending.delete(key);
-          });
+        const call = target.query(artifact, options).finally(() => {
+          pending.delete(key);
+        });
         pending.set(key, call);
         return call;
       };
@@ -224,14 +222,14 @@ export function defineFlammeRoutes(
 
   const build = (route: FlammeRoute): Nested => {
     const nested = (childrenOf.get(route.name) ?? []).map(build);
-    // Each definition is materialised exactly once: the guard's list and the handle map share the
-    // loader instance, which is what keeps one request per document.
+    // Each definition is materialised exactly once, so a record's loaders are the navigation
+    // guard's list and the instances a component reads, which is what keeps one request per
+    // document.
     const materialise = (
       definitions: readonly FlammeLoaderDefinition[] | undefined,
     ): RouteQueryLoader<unknown>[] =>
       client === undefined ? [] : (definitions ?? []).map((definition) => definition.load(client));
     const loaders = materialise(route.loaders);
-    const documents = documentsOf(route.loaders, loaders);
     // A page may carry its own layout (a pathless `+layout.vue` that owns no page): the layout is
     // composed around the page here, so the record keeps one component and the layout still wraps
     // the page's `<router-view>` position.
@@ -242,28 +240,19 @@ export function defineFlammeRoutes(
     // a component once, here, so a re-render does not create a new async component (which would
     // remount the subtree).
     const component =
-      route.layout === undefined ? route.component : composeLayout(route.component, route.layout);
+      route.component === undefined || route.layout === undefined
+        ? route.component
+        : composeLayout(route.component, route.layout);
     const unattached = materialise(route.unattachedLoaders);
-    const unattachedDocuments = documentsOf(
-      route.unattachedLoaders,
-      unattached,
-    );
-    const record: RouteRecordRaw = {
-      name: route.name,
-      path: route.path,
-      component,
-      meta: {
-        flamme: route.meta.flamme,
-        loaders,
-        ...(documents === undefined ? {} : { documents }),
-        ...(client === undefined || route.unattachedLoaders === undefined
-          ? {}
-          : { pageLoaders: unattached }),
-        ...(unattachedDocuments === undefined ? {} : { pageDocuments: unattachedDocuments }),
-      },
-      ...(route.redirect === undefined ? {} : { redirect: route.redirect }),
-      ...(nested.length === 0 ? {} : { children: nested.map((child) => child.record) }),
+    const meta = {
+      flamme: route.meta.flamme,
+      loaders,
+      ...(client === undefined || route.unattachedLoaders === undefined
+        ? {}
+        : { pageLoaders: unattached }),
     };
+    const children = nested.map((child) => child.record);
+    const record = routeRecord(route, component, meta, children);
     return { record, children: nested };
   };
 
@@ -271,28 +260,30 @@ export function defineFlammeRoutes(
 }
 
 /**
- * The handled loaders of one record, keyed by handle, or `undefined` when none carries one.
+ * One vue-router record from one {@link FlammeRoute}.
  *
- * The generated table only emits `handle` for a named document (`+page.<handle>.gql`), so a route
- * with one document produces no map and its record stays exactly the shape it always had. The
- * loaders are the already-materialised ones, in `definitions` order, so a handled document is never
- * built twice.
+ * vue-router's record union is checked per variant, and a record that carries both a `component` and
+ * a `redirect` only fits its "single view with children" variant, so the shapes are built in their
+ * own branch rather than by spreading possibly-undefined fields into one literal. A record with no
+ * component and no redirect is a grouping record: vue-router renders its children through the
+ * nearest `<router-view>` without a view of its own.
  */
-function documentsOf(
-  definitions: readonly FlammeLoaderDefinition[] | undefined,
-  loaders: readonly RouteQueryLoader<unknown>[],
-): Readonly<Record<string, RouteQueryLoader<unknown>>> | undefined {
-  const documents: Record<string, RouteQueryLoader<unknown>> = {};
-  let any = false;
-  (definitions ?? []).forEach((definition, index) => {
-    const loader = loaders[index];
-    if (definition.handle === undefined || loader === undefined) {
-      return;
-    }
-    any = true;
-    documents[definition.handle] = loader;
-  });
-  return any ? documents : undefined;
+function routeRecord(
+  route: FlammeRoute,
+  component: FlammeRoute['component'],
+  meta: NonNullable<RouteRecordRaw['meta']>,
+  children: readonly RouteRecordRaw[],
+): RouteRecordRaw {
+  const base = { name: route.name, path: route.path, meta };
+  const nested = children.length === 0 ? {} : { children: [...children] };
+  if (component === undefined) {
+    return route.redirect === undefined
+      ? { ...base, children: [...children] }
+      : { ...base, redirect: route.redirect, ...nested };
+  }
+  return route.redirect === undefined
+    ? { ...base, component, ...nested }
+    : { ...base, component, redirect: route.redirect, children: [...children] };
 }
 
 /**

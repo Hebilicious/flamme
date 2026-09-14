@@ -320,11 +320,11 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
 ];
 
 /**
- * The operations one navigation of the species page issues: the page's **two** documents.
+ * The operations one navigation of the species page issues: the page's record and its route group.
  *
- * `Info` is the primary document (`[[id]]/+page.gql`) and `SpeciesTypes` the named one
- * (`[[id]]/+page.types.gql`); a route's loader list is what a navigation runs, so both are part of
- * the same single navigation and neither comes from a component.
+ * `Info` is the page's own document (`[[id]]/+page.gql`) and `SpeciesTypes` the group's
+ * (`[[id]]/(types)/+page.gql`); a navigation runs the loaders of **every matched record**, so both
+ * are part of the same single round trip and neither comes from a component.
  */
 export const PAGE_OPERATIONS = ['Info', 'SpeciesTypes'] as const;
 

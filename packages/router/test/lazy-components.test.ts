@@ -155,8 +155,9 @@ describe('lazy route components', () => {
     expect(typeof table[0]?.component).toBe('function');
   });
 
-  it('shares one loader instance between the guard list and the handle map', async () => {
+  it('materialises one loader instance per definition on the record that declares it', async () => {
     const client = createClient({ fetch: async () => ({ data: helloPayload('shared') }) });
+    let calls = 0;
     const table = defineFlammeRoutes(
       [
         {
@@ -166,25 +167,47 @@ describe('lazy route components', () => {
           params: ['id'],
           meta: { flamme: 'page' },
           loaders: [
-            { load: (c) => createPageLoader(c, helloArtifact(), [
-              { variable: 'id', param: 'id', coercion: 'int', required: true },
-            ]) },
             {
-              handle: 'second',
-              load: (c) => createPageLoader(c, helloArtifact('Other', 'other-hash'), []),
+              load: (c) => {
+                calls += 1;
+                return createPageLoader(c, helloArtifact(), [
+                  { variable: 'id', param: 'id', coercion: 'int', required: true },
+                ]);
+              },
+            },
+          ],
+        },
+        {
+          // a route group: a second record with a loader of its own, never a second document on the
+          // page's record (the retired `handle` spelling is gone)
+          name: 'species/(types)',
+          path: '',
+          parent: 'species',
+          component: { render: () => null },
+          params: ['id'],
+          meta: { flamme: 'page' },
+          loaders: [
+            {
+              load: (c) => {
+                calls += 1;
+                return createPageLoader(c, helloArtifact('Other', 'other-hash'), []);
+              },
             },
           ],
         },
       ],
       client,
     );
-    // `meta` is `RouteMeta | undefined` on a `RouteRecordRaw`; the assertion narrows the two fields
-    // this test reads, which the router's own type cannot know.
+    // `meta` is `RouteMeta | undefined` on a `RouteRecordRaw`; the assertion narrows the field this
+    // test reads, which the router's own type cannot know.
     const meta = table[0]?.meta;
     const loaders: unknown = meta?.loaders;
-    const documents: unknown = meta?.documents;
 
-    expect(loaders).toHaveLength(2);
-    expect(documents).toMatchObject({ second: Array.isArray(loaders) ? loaders[1] : undefined });
+    expect(loaders).toHaveLength(1);
+    // one materialisation per definition, on the record that declares it: no `documents` map exists
+    // any more, and the group's loader is the group record's own
+    expect(calls).toBe(2);
+    expect(Reflect.get(Object(meta), 'documents')).toBeUndefined();
+    expect(table[0]?.children?.[0]?.name).toBe('species/(types)');
   });
 });

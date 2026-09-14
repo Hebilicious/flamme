@@ -8,11 +8,12 @@
  * mutation is colocated as a `graphql()` tagged template and the layout's favourites query is a
  * `.gql` file, so both document surfaces of the app are exercised.
  *
- * The page declares a **second** document, `[[id]]/+page.types.gql`, which is the parity feature
- * "several queries per page": the directory's `+page.gql` is the primary handle `usePageQuery()`
- * reads, and `+page.<handle>.gql` adds a loader of its own that the page reads by handle
- * (`usePageQuery({ document: 'types' })`). Both requests are issued during navigation, one per
- * document, and neither comes from this component.
+ * The page's **second** document, `SpeciesTypes`, is a **route group**: `[[id]]/(types)/+page.gql`
+ * with its own component, `[[id]]/(types)/+page.vue`, which this page renders through the
+ * `SpeciesPanel`'s `types` slot (`<RouterView />`). The group's record nests inside this one at the
+ * same URL and its loader is issued in the same navigation, so the two documents cost two requests
+ * in one round trip; each component reads its own with `usePageQuery()` and neither can read the
+ * other's.
  *
  * `usePageQuery()` takes **no argument**: it reads the loader of the page currently rendering from
  * vue-router's own route records, so this file names no document, no client and no variables. The
@@ -28,8 +29,8 @@ import { computed, shallowRef } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useMutation, useSyncStatus } from '@flamme/vue';
-import { useRoute } from 'vue-router';
-import { graphql } from '$flamme';
+import { RouterView, useRoute } from 'vue-router';
+import { graphql, type Info$result } from '$flamme';
 
 import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
@@ -55,7 +56,9 @@ const id = computed(() => speciesIdOf(route.params['id']));
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
  */
-const query = usePageQuery();
+// The type argument is the record's own document: with a route group in the table the generated
+// registry is a union of both records' data, and `usePageQuery()` picks its loader at runtime.
+const query = usePageQuery<Info$result>();
 const {
   data,
   errors,
@@ -68,24 +71,6 @@ const {
   loadNextPage,
   loadPreviousPage,
 } = query;
-
-/**
- * The page's **second** document (`[[id]]/+page.types.gql`), read by its handle.
- *
- * A route may declare more than one document; every one of them becomes a loader, so both requests
- * are issued during navigation and neither comes from this component. `Info` keeps the page's
- * primary handle (no argument), and `types` is addressed by the handle its file declares.
- */
-const typesQuery = usePageQuery({ document: 'types' });
-
-/**
- * The types to render, or `[]` while the second document is still a loading frame. `isLoaded` is the
- * same narrowing the primary read uses: a loading frame is not a readable species.
- */
-const types = computed<readonly string[]>(() => {
-  const value = typesQuery.data.value?.species ?? null;
-  return value !== null && isLoaded(value) ? value.types : [];
-});
 
 const toggleFavoriteDocument = graphql(`
 	mutation ToggleFavorite($id: Int!) {
@@ -179,10 +164,12 @@ async function toggleFavorite(): Promise<void> {
       :species="species"
       :loading="loading"
       :favorite-pending="favoritePending"
-      :types="types"
       :result="query"
       @toggle="toggleFavorite"
-    />
+    >
+      <!-- The route group's section: `(types)/+page.vue` renders its own document here. -->
+      <template #types><RouterView /></template>
+    </SpeciesPanel>
 
     <MoveBrowser
       :id="id"

@@ -27,17 +27,28 @@
  *
  * ## More than one document on a route
  *
- * A page directory may also declare an **additional** document per handle:
- * `+page.<handle>.gql` (a layout's is `+layout.<handle>.gql`, and the pattern follows a configured
- * `routing.documentFile`). Every named query becomes its own loader on the same route, ordered after
- * the primary one and sorted by handle, so the request-count guarantee reads "one request per
- * declared document, all issued during navigation". The primary keeps `meta.loaders[0]`, which is
- * what `usePageQuery()` reads; a page reads a named document with
- * `usePageQuery({ document: '<handle>' })` or by index with `usePageQuery({ document: 0 })`.
+ * A page directory may declare more than one document by nesting a **route group**: a directory
+ * whose name is wrapped in parentheses (`(types)`) contributes no URL segment and declares a
+ * nested, pathless record (`path: ''`) of the URL of the route it sits in. A group declares
  *
- * Nothing is pruned: a declared document is always loaded, even when no component of the page reads
- * it, because the declaration is what a page's data needs are and a route that silently dropped one
- * would make the file's presence a lie.
+ * | file | role |
+ * | --- | --- |
+ * | `(name)/+page.gql` or `(name)/+page.ts` exporting `Page` | the group's own document, compiled like any page document |
+ * | `(name)/+page.vue` | the component that renders the group's section, reading `usePageQuery()` |
+ * | `(name)/+layout.vue` | optional; composed around the group's page component |
+ *
+ * The record's `parent` is the enclosing route's record, its `path` is `''` and its name is
+ * `<enclosing record name>/(name)`, so the table stays deterministic. Groups nest, and a group at
+ * the top level nests under the root record (the root `+layout` or the root `index` page). Data
+ * flows downward only: the enclosing component renders `<RouterView />` where the section goes and
+ * cannot read the group's document. A group that declares no component (`FLM3005`) or no document
+ * (`FLM3006`) is reported and plans no record; a file in a group's directory that the convention
+ * does not use is `FLM3008`; the retired `+page.<handle>.gql`/`+layout.<handle>.gql` spelling is
+ * `FLM3007` and never becomes a loader.
+ *
+ * Nothing is pruned: a declared document is always loaded, even when no component of the route
+ * reads it, because the declaration is what a page's data needs are and a route that silently
+ * dropped one would make the file's presence a lie.
  */
 
 import {
@@ -52,16 +63,20 @@ import { Kind } from 'graphql';
 
 import {
   DEFAULT_PAGES_DIR,
+  GROUP_PAGE_FILE,
   LAYOUT_DOCUMENT_FILE,
+  LAYOUT_FILE,
   PAGE_DOCUMENT_FILE,
-  documentHandle,
+  groupNameOf,
   isLayoutFile,
   isNotFoundFile,
   isPageFile,
+  nameOfGroup,
   nameOfLayout,
   nameOfPage,
   parseSegment,
   pathOfPage,
+  retiredDocumentHandle,
   splitPath,
   type RouteSegment,
 } from './conventions.js';
@@ -100,13 +115,6 @@ export interface PlannedLoader {
   readonly surface: string;
   /** The source file, relative to the project root. */
   readonly source: string;
-  /**
-   * The handle of a named document (`+page.<handle>.gql`), or `undefined` for the page's primary
-   * document. The generator emits it so the page can name the read
-   * (`usePageQuery({ document: '<handle>' })`); a single-document route has no handle and its
-   * generated record is byte-identical to the one this convention has always produced.
-   */
-  readonly handle: string | undefined;
 }
 
 /** One record of the planned route table. */
@@ -143,12 +151,27 @@ export interface PlannedRoute {
    * index page's full path, which matches the child record inside it.
    */
   readonly indexRedirect: string | undefined;
+  /**
+   * The group name when this record is a route group (`(types)` is `types`), else `undefined`.
+   *
+   * A group record is a `page` for every consumer (its own document, its own `usePageQuery()`) and
+   * a pathless nested record for vue-router; this field is what tells the two apart in the plan.
+   */
+  readonly group: string | undefined;
 }
 
 /** A generation-time finding about the route tree. */
 export interface RouteWarning {
   /** A stable code, in the compiler's `FLM` namespace. */
-  readonly code: 'FLM3001' | 'FLM3002' | 'FLM3003' | 'FLM3004';
+  readonly code:
+    | 'FLM3001'
+    | 'FLM3002'
+    | 'FLM3003'
+    | 'FLM3004'
+    | 'FLM3005'
+    | 'FLM3006'
+    | 'FLM3007'
+    | 'FLM3008';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
@@ -209,8 +232,38 @@ interface Candidate {
   readonly surface: string;
   /** The page module that declares the loader, for the `page-module` surface only. */
   readonly module?: string;
-  /** The handle of a named document, or `undefined` for the primary surface. */
-  readonly handle?: string;
+}
+
+/** The last segment of a pages-relative directory (`''` for the pages root). */
+function lastSegmentOf(dir: string): string {
+  return dir === '' ? '' : dir.slice(dir.lastIndexOf('/') + 1);
+}
+
+/** The parent of a pages-relative directory (`''` for a top-level directory). */
+function parentDirectoryOf(dir: string): string {
+  const at = dir.lastIndexOf('/');
+  return at === -1 ? '' : dir.slice(0, at);
+}
+
+/**
+ * The nearest ancestor of `dir`, `dir` itself included, that is a route-group directory.
+ *
+ * A group owns exactly its own directory: the files directly in `(name)` are the group's component,
+ * document and layout, and a file below a group's directory is not part of the convention
+ * (`FLM3008`). Recognising the *nearest* group is what lets a group nest inside a group
+ * (`(a)/(b)/+page.vue` is `(b)`'s component, not a stray file of `(a)`).
+ */
+function groupDirectoryOf(dir: string): string | undefined {
+  let current = dir;
+  for (;;) {
+    if (groupNameOf(lastSegmentOf(current)) !== undefined) {
+      return current;
+    }
+    if (current === '') {
+      return undefined;
+    }
+    current = parentDirectoryOf(current);
+  }
 }
 
 /** Reads `config.routing`, filling in every default (`FlammeConfig.routing`). */
@@ -282,23 +335,6 @@ function queryOperationName(document: RawDocument): string | undefined {
   return undefined;
 }
 
-/** Registers one named document under its handle; the first declaration of a handle wins. */
-function addNamedDocument(
-  target: Map<string, Map<string, string>>,
-  dir: string,
-  handle: string | undefined,
-  absolute: string,
-): void {
-  if (handle === undefined) {
-    return;
-  }
-  const handles = target.get(dir) ?? new Map<string, string>();
-  if (!handles.has(handle)) {
-    handles.set(handle, absolute);
-    target.set(dir, handles);
-  }
-}
-
 /** The depth of a pages-relative directory (`''` is 0). */
 function depthOf(value: string): number {
   return value === '' ? 0 : value.split('/').length;
@@ -310,6 +346,16 @@ function byDepthThenName(a: string, b: string): number {
     return depthOf(a) - depthOf(b);
   }
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** `true` for a file inside a route group that the convention does not use (reported `FLM3008`). */
+function isStrayGroupFile(file: string, routing: ResolvedRoutingConfig): boolean {
+  return (
+    isPageFile(file) ||
+    file === routing.layoutDocumentFile ||
+    file === LAYOUT_MODULE_FILE ||
+    /\.(?:gql|graphql)$/u.test(file)
+  );
 }
 
 /**
@@ -330,12 +376,14 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const layoutFiles = new Map<string, string>();
   const documentFiles = new Map<string, string>();
   const layoutDocuments = new Map<string, string>();
-  /** Directory -> the named page documents it declares, keyed by handle. */
-  const namedPageDocuments = new Map<string, Map<string, string>>();
-  /** Directory -> the named layout documents it declares, keyed by handle. */
-  const namedLayoutDocuments = new Map<string, Map<string, string>>();
   const pageModules = new Map<string, string>();
   const layoutModules = new Map<string, string>();
+  /** Route-group directories, and the four files each of them may declare. */
+  const groupDirectories = new Set<string>();
+  const groupComponents = new Map<string, string>();
+  const groupDocuments = new Map<string, string>();
+  const groupModules = new Map<string, string>();
+  const groupLayouts = new Map<string, string>();
   for (const absolute of Object.keys(input.files).toSorted()) {
     const relative = relativeTo(input.projectDir, absolute);
     if (!isInsidePages(relative)) {
@@ -343,6 +391,60 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     }
     const inside = pagesPrefix === '' ? relative : relative.slice(pagesPrefix.length);
     const { dir, file } = splitPath(inside);
+    // The retired named-document spelling is reported wherever it sits (a page directory or a
+    // group's), and never becomes a loader.
+    const retired =
+      retiredDocumentHandle(file, routing.documentFile) ??
+      retiredDocumentHandle(file, routing.layoutDocumentFile);
+    if (retired !== undefined) {
+      warnings.push({
+        code: 'FLM3007',
+        file: relative,
+        message:
+          `"${relative}" is a named document, which this version no longer supports; a second ` +
+          `document is a route group. Move it to "${pagesPrefix}${dir}/(${retired})/${routing.documentFile}", ` +
+          `read it with \`usePageQuery()\` from "${pagesPrefix}${dir}/(${retired})/${GROUP_PAGE_FILE}", and ` +
+          'render `<RouterView />` where its section goes.',
+      });
+      continue;
+    }
+    const group = groupDirectoryOf(dir);
+    if (group !== undefined) {
+      groupDirectories.add(group);
+      if (group !== dir) {
+        // A group owns its own directory only: anything below it is not a route of this convention.
+        if (isStrayGroupFile(file, routing)) {
+          warnings.push({
+            code: 'FLM3008',
+            file: relative,
+            message:
+              `"${relative}" is inside the route group "${pagesPrefix}${group}", which declares ` +
+              `only "${GROUP_PAGE_FILE}", "${routing.documentFile}" (or "${PAGE_MODULE_FILE}" ` +
+              `exporting "Page") and an optional "${LAYOUT_FILE}"; move the file out of the group.`,
+          });
+        }
+        continue;
+      }
+      if (file === GROUP_PAGE_FILE) {
+        groupComponents.set(dir, absolute);
+      } else if (file === routing.documentFile) {
+        groupDocuments.set(dir, absolute);
+      } else if (file === PAGE_MODULE_FILE) {
+        groupModules.set(dir, absolute);
+      } else if (isLayoutFile(file)) {
+        groupLayouts.set(dir, absolute);
+      } else if (isStrayGroupFile(file, routing)) {
+        warnings.push({
+          code: 'FLM3008',
+          file: relative,
+          message:
+            `"${relative}" is inside the route group "${pagesPrefix}${group}", which declares ` +
+            `only "${GROUP_PAGE_FILE}", "${routing.documentFile}" (or "${PAGE_MODULE_FILE}" ` +
+            `exporting "Page") and an optional "${LAYOUT_FILE}"; move the file out of the group.`,
+        });
+      }
+      continue;
+    }
     if (isLayoutFile(file)) {
       layoutFiles.set(dir, absolute);
     } else if (file === routing.documentFile) {
@@ -355,15 +457,32 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       layoutModules.set(dir, absolute);
     } else if (isPageFile(file)) {
       pageFiles.set(inside, absolute);
-    } else {
-      // A named document is a `.gql` file whose name follows the convention, in either role.
-      addNamedDocument(namedPageDocuments, dir, documentHandle(file, routing.documentFile), absolute);
-      addNamedDocument(
-        namedLayoutDocuments,
-        dir,
-        documentHandle(file, routing.layoutDocumentFile),
-        absolute,
-      );
+    }
+  }
+
+  // A group that declares no component or no document is a diagnostic, not a silent record: the
+  // two files are what the convention is, and a record without either has nothing to render or
+  // nothing to read.
+  for (const dir of [...groupDirectories].toSorted(byDepthThenName)) {
+    const relativeDir = `${pagesPrefix}${dir}`;
+    if (!groupComponents.has(dir)) {
+      warnings.push({
+        code: 'FLM3005',
+        file: relativeDir,
+        message:
+          `"${relativeDir}" is a route group with no component; add ` +
+          `"${relativeDir}/${GROUP_PAGE_FILE}" to render its section, or delete the group.`,
+      });
+    }
+    if (!groupDocuments.has(dir) && !groupModules.has(dir)) {
+      warnings.push({
+        code: 'FLM3006',
+        file: relativeDir,
+        message:
+          `"${relativeDir}" is a route group with no document; add ` +
+          `"${relativeDir}/${routing.documentFile}" (or a "${PAGE_MODULE_FILE}" exporting "Page"), ` +
+          'or delete the group.',
+      });
     }
   }
 
@@ -453,16 +572,15 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       // The file the loader is declared in: the page's own file, or the page module that
       // exports the document.
       source: candidate.module ?? relativePath,
-      handle: candidate.handle,
     };
   };
 
   /**
    * The loaders one file's **primary** query documents produce, with the surface choice applied.
    *
-   * The primary surface is unchanged from the one-query convention: the first query wins, and more
-   * than one query on that surface is FLM3004. Named documents are additional loaders
-   * ({@link namedLoadersOf}) and never compete for the primary slot.
+   * The first query wins, and more than one query on the surface is FLM3004. A second document is
+   * declared by nesting a route group, so it is a loader of *its own record* and never competes for
+   * this one.
    */
   const loadersOf = (
     relativePath: string,
@@ -493,26 +611,6 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     }
     const loader = loaderOf(chosen, relativePath, pathPattern, params, report);
     return loader === undefined ? [] : [loader];
-  };
-
-  /** The loaders one file's named documents produce, sorted by handle. */
-  const namedLoadersOf = (
-    relativePath: string,
-    candidates: readonly Candidate[],
-    pathPattern: string,
-    params: readonly string[],
-  ): readonly PlannedLoader[] => {
-    const sorted = [...candidates].toSorted((a, b) =>
-      (a.handle ?? '') < (b.handle ?? '') ? -1 : (a.handle ?? '') > (b.handle ?? '') ? 1 : 0,
-    );
-    const loaders: PlannedLoader[] = [];
-    for (const candidate of sorted) {
-      const loader = loaderOf(candidate, relativePath, pathPattern, params, true);
-      if (loader !== undefined) {
-        loaders.push(loader);
-      }
-    }
-    return loaders;
   };
 
   /**
@@ -559,38 +657,6 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       : [...inline, { document, surface: 'page-module', module: relativeTo(input.projectDir, module) }];
   };
 
-  /**
-   * The named documents of one absolute `.vue` file (`+page.<handle>.gql`, `+layout.<handle>.gql`).
-   *
-   * A page looks in its own directory first and then in the directory named after it, so
-   * `search/[term].vue` may declare `search/[term]/+page.moves.gql`; the more specific directory wins
-   * a handle declared in both. A layout only owns the directory it sits in. Order does not matter
-   * here: {@link namedLoadersOf} sorts by handle, which is what makes the generated table stable.
-   */
-  const namedCandidatesOf = (absolute: string, scope: 'layout' | 'page'): readonly Candidate[] => {
-    const relative = relativeTo(input.projectDir, absolute);
-    const { dir, file } = splitPath(relative);
-    const insideDir = pagesPrefix === '' ? dir : dir.slice(pagesPrefix.length);
-    const base = file.replace(/\.vue$/, '');
-    const namedDir = insideDir === '' ? base : `${insideDir}/${base}`;
-    const directories =
-      scope === 'layout' || namedDir === insideDir ? [insideDir] : [namedDir, insideDir];
-    const found = new Map<string, Candidate>();
-    for (const directory of directories) {
-      const source = scope === 'layout' ? namedLayoutDocuments : namedPageDocuments;
-      for (const [handle, document] of source.get(directory) ?? []) {
-        if (found.has(handle)) {
-          continue;
-        }
-        const documentRelative = relativeTo(input.projectDir, document);
-        for (const candidate of documentsBySource.get(documentRelative) ?? []) {
-          found.set(handle, { ...candidate, handle });
-        }
-      }
-    }
-    return [...found.values()];
-  };
-
   /** The document a page module's `Page` export resolves to, or `undefined` (the compiler reports why). */
   const moduleDocument = (module: string): RawDocument | undefined => {
     const relative = relativeTo(input.projectDir, module);
@@ -629,6 +695,64 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
   const layoutForPage = (dir: string, file: string): string | undefined => {
     const isIndex = file === 'index.vue';
     return isIndex ? nearestLayout(splitPath(dir).dir) : nearestLayout(dir);
+  };
+
+  /**
+   * Group directory -> the route name its files plan. Filled by the group pass (shallowest first),
+   * so a nested group can nest under the record of the group that encloses it.
+   */
+  const groupNames = new Map<string, string>();
+
+  /**
+   * The name of the record that renders the URL of one pages-relative directory, or `undefined`
+   * when no record is anchored there.
+   *
+   * A route group contributes no URL segment, so it nests under the route it sits *in*: the record
+   * of its own directory (a group inside a group), the page whose document directory this is
+   * (`[[id]].vue` owns `[[id]]/`), the layout of the directory, or the directory's `index` page, in
+   * that order. A directory no record is anchored at (a directory that only groups files) leaves the
+   * group with no parent: it becomes a root record, and `path: ''` is the URL it renders at.
+   */
+  const recordOfDirectory = (dir: string): string | undefined => {
+    if (groupNameOf(lastSegmentOf(dir)) !== undefined) {
+      const name = groupNames.get(dir);
+      return name !== undefined && byName.has(name) ? name : undefined;
+    }
+    const segments = segmentsOf(dir);
+    if (dir !== '') {
+      const page = nameOfPage(segmentsOf(parentDirectoryOf(dir)), `${lastSegmentOf(dir)}.vue`);
+      if (byName.has(page)) {
+        return page;
+      }
+    }
+    const layout = nameOfLayout(segments);
+    if (byName.has(layout)) {
+      return layout;
+    }
+    const index = nameOfPage(segments, 'index.vue');
+    return byName.has(index) ? index : undefined;
+  };
+
+  /** The document candidates one route group declares: its document file, else its page module. */
+  const groupCandidatesOf = (dir: string): readonly Candidate[] => {
+    const document = groupDocuments.get(dir);
+    if (document !== undefined) {
+      return documentsBySource.get(relativeTo(input.projectDir, document)) ?? [];
+    }
+    const module = groupModules.get(dir);
+    if (module === undefined) {
+      return [];
+    }
+    const resolved = moduleDocument(module);
+    return resolved === undefined
+      ? []
+      : [
+          {
+            document: resolved,
+            surface: 'page-module',
+            module: relativeTo(input.projectDir, module),
+          },
+        ];
   };
 
   /** The path of one record relative to its parent's path. */
@@ -765,22 +889,15 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
           kind: 'layout',
           component: absolute,
           params,
-          loaders: [
-            ...loadersOf(
-              relativeTo(input.projectDir, absolute),
-              candidatesOf(absolute, 'layout'),
-              path,
-              params.map((param) => param.name),
-            ),
-            ...namedLoadersOf(
-              relativeTo(input.projectDir, absolute),
-              namedCandidatesOf(absolute, 'layout'),
-              path,
-              params.map((param) => param.name),
-            ),
-          ],
+          loaders: loadersOf(
+            relativeTo(input.projectDir, absolute),
+            candidatesOf(absolute, 'layout'),
+            path,
+            params.map((param) => param.name),
+          ),
           children: [],
           indexRedirect: indexPath,
+          group: undefined,
         },
         parent,
       ),
@@ -828,25 +945,97 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
           kind: 'page',
           component: absolute,
           params,
-          loaders: [
-            ...loadersOf(
-              relativeTo(input.projectDir, absolute),
-              candidatesOf(absolute, 'page'),
-              path,
-              [...new Set([...directoryParams, ...params.map((param) => param.name)])],
-            ),
-            ...namedLoadersOf(
-              relativeTo(input.projectDir, absolute),
-              namedCandidatesOf(absolute, 'page'),
-              path,
-              [...new Set([...directoryParams, ...params.map((param) => param.name)])],
-            ),
-          ],
+          loaders: loadersOf(
+            relativeTo(input.projectDir, absolute),
+            candidatesOf(absolute, 'page'),
+            path,
+            [...new Set([...directoryParams, ...params.map((param) => param.name)])],
+          ),
           children: [],
           indexRedirect: undefined,
+          group: undefined,
           ...(ownLayout === undefined ? {} : { layout: ownLayout }),
         },
         attached,
+      ),
+    );
+  }
+
+  // Pass 3: a record per route group, shallowest first, so a nested group can nest under the group
+  // record that encloses it. The record is a pathless `page`: it carries the group's own document
+  // as its loader and the group's `+page.vue` as its component, and `defineFlammeRoutes` composes
+  // the group's `+layout.vue` around that component exactly as it does for a page with a layout.
+  for (const dir of [...groupDirectories].toSorted(byDepthThenName)) {
+    const group = groupNameOf(lastSegmentOf(dir));
+    const component = groupComponents.get(dir);
+    if (group === undefined || component === undefined) {
+      // FLM3005 (and FLM3006, when the document is missing too) already named the file to add.
+      continue;
+    }
+    const candidates = groupCandidatesOf(dir);
+    const queries = candidates.filter(
+      (candidate) =>
+        candidate.document.kind === 'query' && queryOperationName(candidate.document) !== undefined,
+    );
+    if (queries.length === 0) {
+      // The document is there but carries no query, so the group would silently have no loader.
+      const declared = groupDocuments.get(dir) ?? groupModules.get(dir);
+      if (declared !== undefined) {
+        warnings.push({
+          code: 'FLM3006',
+          file: relativeTo(input.projectDir, declared),
+          message:
+            `"${relativeTo(input.projectDir, declared)}" declares no query, so the route group ` +
+            `"${pagesPrefix}${dir}" has no loader; a group's document is a query (or a ` +
+            '"Page" export that resolves to one).',
+        });
+      }
+      continue;
+    }
+    const parentName = recordOfDirectory(parentDirectoryOf(dir));
+    const parent = parentName === undefined ? undefined : byName.get(parentName);
+    const name = nameOfGroup(parentName, group);
+    if (byName.has(name)) {
+      warnings.push({
+        code: 'FLM3001',
+        file: relativeTo(input.projectDir, component),
+        message:
+          `"${relativeTo(input.projectDir, component)}" plans the same route name "${name}" as ` +
+          'another file; the first one wins.',
+      });
+      continue;
+    }
+    const params = parent?.params ?? [];
+    const layout = groupLayouts.get(dir);
+    const documentFile = groupDocuments.get(dir);
+    groupNames.set(dir, name);
+    push(
+      withParent(
+        {
+          name,
+          // A group contributes no URL segment: vue-router matches the record together with its
+          // parent, which is the URL the group's section renders at.
+          path: '',
+          segment: '',
+          kind: 'page',
+          component,
+          params,
+          loaders: loadersOf(
+            // The file the loader's document lives in: the group's own document, or the page module
+            // that exports it. A diagnostic about the document names that file, not the component.
+            documentFile === undefined
+              ? relativeTo(input.projectDir, component)
+              : relativeTo(input.projectDir, documentFile),
+            candidates,
+            parent?.path ?? '',
+            params.map((param) => param.name),
+          ),
+          children: [],
+          indexRedirect: undefined,
+          group,
+          ...(layout === undefined ? {} : { layout }),
+        },
+        parentName,
       ),
     );
   }
@@ -880,6 +1069,22 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       }
     }
     (route as { children: readonly string[] }).children = [...new Set(childNames)].toSorted();
+  }
+
+  // A group is a child of the record it nests under: that is the record whose component renders
+  // `<RouterView />` where the group's section goes, and the plan says so.
+  for (const route of routes) {
+    if (route.group === undefined || route.parent === undefined) {
+      continue;
+    }
+    const host = byName.get(route.parent);
+    if (host === undefined) {
+      continue;
+    }
+    (host as { children: readonly string[] }).children = [...host.children, route.name];
+  }
+  for (const route of routes) {
+    (route as { children: readonly string[] }).children = [...new Set(route.children)].toSorted();
   }
 
   for (const route of routes) {

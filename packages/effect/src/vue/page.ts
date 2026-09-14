@@ -10,8 +10,9 @@
  * {@link PageQuerySource} is the shape of that loader, declared structurally so this package needs no
  * dependency on `@flamme/router`. A generated `RouteQueryLoader` satisfies it as written.
  */
-import { useRoute } from 'vue-router';
-import type { RouteLocationNormalizedLoaded } from 'vue-router';
+import { inject } from 'vue';
+import { matchedRouteKey, useRoute } from 'vue-router';
+import type { RouteLocationNormalizedLoaded, RouteRecordNormalized } from 'vue-router';
 
 import type { Artifact, CachePolicy, Variables } from '@flamme/runtime';
 
@@ -76,38 +77,84 @@ export function isPageQuerySource<TData>(value: unknown): value is PageQuerySour
 }
 
 /**
- * The page loader of the route currently rendering: the deepest matched record whose `meta.flamme` is
- * `'page'`, and within it the loader the generator materialised.
+ * The page loader of the route currently rendering: the loader of the record that renders the
+ * calling component, or, for a component outside a `<RouterView>`, the deepest matched record whose
+ * `meta.flamme` is `'page'`.
  *
- * `meta.pageLoaders` is read before `meta.loaders` for the same reason `usePageQuery` reads it first:
- * it holds a page's own loader when the navigation guard must not run it (a cold-cache mount), and
- * the page still renders through it. Layout records are skipped, so a page and its layout may each
- * declare a query.
+ * The first half is what keeps a page and a **route group** independent: a group
+ * (`(types)/+page.vue`) is a nested record at the parent's URL, and both components call
+ * `usePageAtom()` with no loader. The record that renders each of them is the one whose document
+ * that atom reads, so the parent cannot resolve the group's loader even though the group's record is
+ * the deeper one. `own` is that record, read by {@link usePageAtom} in the component's `setup` with
+ * {@link ownRecord}; a caller with only a route (a test, a tool) omits it and gets the fallback.
+ *
+ * `meta.pageLoaders` is read before `meta.loaders` for the same reason `usePageQuery` reads it
+ * first: it holds a page's own loader when the navigation guard must not run it (a cold-cache
+ * mount), and the page still renders through it. Layout records are skipped, so a page and its
+ * layout may each declare a query.
  */
-export function pageSourceOf<TData>(route: RouteLocationNormalizedLoaded): PageQuerySource<TData> {
-  const matched = [...route.matched].toReversed();
-  for (const record of matched) {
-    const meta: unknown = record.meta;
-    if (!isRecord(meta) || meta['flamme'] !== 'page') {
-      continue;
+export function pageSourceOf<TData>(
+  route: RouteLocationNormalizedLoaded,
+  own?: RouteRecordNormalized,
+): PageQuerySource<TData> {
+  if (own !== undefined) {
+    const source = sourceInRecord<TData>(own.meta);
+    if (source !== undefined) {
+      return source;
     }
-    for (const member of ['pageLoaders', 'loaders'] as const) {
-      const list: unknown = meta[member];
-      const first: unknown = Array.isArray(list) ? list[0] : undefined;
-      if (isPageQuerySource<TData>(first)) {
-        return first;
-      }
+  }
+  for (const record of [...route.matched].toReversed()) {
+    const source = sourceInRecord<TData>(record.meta);
+    if (source !== undefined) {
+      return source;
     }
-    throw new Error(
-      `The route "${record.path}" is a page but carries no loader (FLM4014). A page declares its ` +
-        'query with a colocated `+page.gql` (or a `+page.ts` "Page" export); a page with no query ' +
-        'reads no atom.',
-    );
+    if (isRecord(record.meta) && record.meta['flamme'] === 'page') {
+      throw new Error(
+        `The route "${record.path}" is a page but carries no loader (FLM4014). A page declares its ` +
+          'query with a colocated `+page.gql` (or a `+page.ts` "Page" export); a page with no query ' +
+          'reads no atom.',
+      );
+    }
   }
   throw new Error(
     `No page record was found for "${route.path}" (FLM4014). Call usePageAtom() from a component ` +
       'rendered by a generated route, and install the router with `createFlammeRouter()`.',
   );
+}
+
+/**
+ * The loader one record's own `meta` carries, or `undefined` when the record is not a page or
+ * carries none.
+ */
+function sourceInRecord<TData>(meta: unknown): PageQuerySource<TData> | undefined {
+  if (!isRecord(meta) || meta['flamme'] !== 'page') {
+    return undefined;
+  }
+  for (const member of ['pageLoaders', 'loaders'] as const) {
+    const list: unknown = meta[member];
+    const first: unknown = Array.isArray(list) ? list[0] : undefined;
+    if (isPageQuerySource<TData>(first)) {
+      return first;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The route record that renders the calling component, or `undefined` outside a `<RouterView>`.
+ *
+ * vue-router's `<RouterView>` provides {@link matchedRouteKey} once per nesting level, and a page
+ * with a route group has one at each level: the page record renders the page component and the
+ * group record renders the group's. Reading it is what makes the two independent; the deepest-record
+ * scan alone would hand the parent the group's document.
+ *
+ * `@flamme/router/auto` resolves the same key for `usePageQuery()`. The four lines are repeated
+ * rather than imported because this package declares the loader contract structurally
+ * ({@link PageQuerySource}) and deliberately takes no runtime dependency on `@flamme/router`.
+ */
+function ownRecord(): RouteRecordNormalized | undefined {
+  const record = inject(matchedRouteKey, null);
+  return record?.value;
 }
 
 /**
@@ -133,5 +180,8 @@ export function usePageAtom<TData = FlammePageRegistry[keyof FlammePageRegistry]
 ): () => QueryAtom<TData> {
   const atoms = useFlammeAtoms();
   const route = useRoute();
-  return () => atoms.page(source ?? pageSourceOf<TData>(route), route);
+  // the record that renders this component, read once: `inject` only works during `setup`, and the
+  // getter this returns runs later
+  const own = ownRecord();
+  return () => atoms.page(source ?? pageSourceOf<TData>(route, own), route);
 }

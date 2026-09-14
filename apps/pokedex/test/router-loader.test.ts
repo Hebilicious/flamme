@@ -1,5 +1,6 @@
 /**
- * REQ-4.1: the route's `Info` loader, through the app's own wiring.
+ * REQ-4.1: the route's loaders, through the app's own wiring: the page's `Info` and the
+ * `(types)` route group's `SpeciesTypes`.
  *
  * `mountApp` mirrors `main.ts` (client, router with `meta.loaders`, `DataLoaderPlugin` before the
  * router), so these tests drive the same navigation guards the browser does. They assert the three
@@ -58,23 +59,26 @@ function abortAwareTransport(delayMs: number) {
   };
 }
 
-describe('the route Info loader', () => {
+describe('the route loaders', () => {
   it('prefetches during navigation, and the page reads the same request', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 25 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
-    // The page record is what carries the generated loaders — one per declared document — and it
-    // awaited the requests: the page is already rendered when the navigation resolves, without the
-    // component issuing its own fetch.
+    // The page record carries the page's own document, and the group record nested under it carries
+    // the group's; the navigation awaited **both** before it resolved, so the page is already
+    // rendered without either component issuing a fetch of its own.
     const page = app.router.getRoutes().find((record) => record.name === '[[id]]');
-    expect(page?.meta.loaders).toHaveLength(PAGE_OPERATIONS.length);
-    expect(typeof page?.meta.loaders?.[0]).toBe('function');
-    // the named document is addressable by its handle, and its loader is the same instance the
-    // guard ran (one request per document, never two)
-    const documents: unknown = page?.meta['documents'];
-    expect(documents).toMatchObject({ types: page?.meta.loaders?.[1] });
+    const group = app.router.getRoutes().find((record) => record.name === '[[id]]/(types)');
+    expect(page?.meta.loaders).toHaveLength(1);
+    expect(group?.meta.loaders).toHaveLength(1);
+    expect(typeof group?.meta.loaders?.[0]).toBe('function');
+    // the retired `documents` map is gone: a route's second document is a record of its own
+    expect(page?.meta['documents']).toBeUndefined();
     expect(dexOf(app)).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+    // the group's section rendered from its own loader, with the same testids as before
+    expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
+    expect(mock.count('SpeciesTypes')).toBe(1);
     expect(mock.count('Info')).toBe(1);
 
     // The component's `useQuery` did read the document (it renders `Info` data) and still no second
@@ -106,8 +110,38 @@ describe('the route Info loader', () => {
     app.dispose();
   });
 
-  it('cancels the request of a navigation that is superseded', async () => {
-    const slow = abortAwareTransport(60);
+  it('issues every matched record’s loader in one round trip, never a waterfall', async () => {
+    // The page (`Info`) and the `(types)` route group (`SpeciesTypes`) are two records nested under
+    // the same URL, so a sequential guard would issue the group's request only after the page's
+    // answered. `PAGE_OPERATIONS` is exactly the two route loaders (the layout's `Favorites` is a
+    // component-level read, issued after the navigation, so it is not part of the round trip). Each request therefore refuses to answer until every document of the navigation has
+    // arrived; a waterfall rejects the navigation instead of merely timing out.
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const arrived: string[] = [];
+    const transport: TransportFn = async (request, signal) => {
+      arrived.push(request.operationName);
+      if (!PAGE_OPERATIONS.every((name) => arrived.includes(name))) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 250);
+        });
+      }
+      const missing = PAGE_OPERATIONS.filter((name) => !arrived.includes(name));
+      if (missing.length > 0) {
+        throw new Error(
+          `waterfall: "${request.operationName}" was answered before ${missing.join(', ')} was requested`,
+        );
+      }
+      return mock.transport(request, signal);
+    };
+    const app = await mountApp({ transport, path: '/1' });
+
+    expect(arrived.toSorted()).toEqual([...PAGE_OPERATIONS].toSorted());
+    expect(dexOf(app)).toBe('1');
+    expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
+    app.dispose();
+  });
+
+  it('cancels the request of a navigation that is superseded', async () => {    const slow = abortAwareTransport(60);
     const app = await mountApp({ transport: slow.transport, path: '/1' });
     expect(dexOf(app)).toBe('1');
     expect(slow.answered()).toBe(1);

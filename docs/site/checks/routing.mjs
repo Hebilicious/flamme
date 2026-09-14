@@ -1,6 +1,10 @@
 /**
  * `routing.html`: the file convention table, the coercion table, the generated module surface, the
  * request counts and the two named diagnostics.
+ *
+ * `router.html`: the composition of hand-written records with the generated table. Its assertions
+ * live here rather than in a module of their own because the two pages are one contract: the
+ * conventions page owns the escape-hatch pointer, the explicit-API page owns the rules.
  */
 
 export function run({ decoded, count, has, section }) {
@@ -31,4 +35,38 @@ export function run({ decoded, count, has, section }) {
   has('escape hatch: fetchOnMount', routing, 'fetchOnMount: false');
   has('FLM4010 documented', routing, 'FLM4010');
   has('FLM3001 documented', routing, 'FLM3001');
+  // One route beside the file tree: the hand-written record and its composition rules, which live on
+  // the explicit-API page. A reader who needs a route the convention cannot express has to reach it
+  // from here, and the pointer names the option and the collision diagnostic by name.
+  has('escape hatch: the hand-written route pointer', routing, '<code>handwritten</code>');
+  has('escape hatch: a matching name replaces a record', routing, 'a matching <code>name</code> replaces a record');
+  has('escape hatch: path: \'\' is a pathless child', routing, '<code>path: \'\'</code> is a pathless');
+  has('escape hatch: the collision diagnostic is named', routing, 'FLM4017');
+  has(
+    'escape hatch: the pointer links the composition section',
+    routing,
+    'router#hand-written-routes-beside-the-generated-table',
+  );
+
+  section('router.html (served)');
+  const router = decoded('router.html');
+  console.log(
+    `     code blocks: ${count(router, /class="code-block"/g)} (shiki: ${count(router, /<pre class="shiki /g)}), tables: ${count(router, /<table[ >]/g)}`,
+  );
+  has('composition: the option is named', router, '<code>handwritten</code>');
+  has('composition: the compose helper is named', router, '<code>composeFlammeRoutes(');
+  has('composition: a name match replaces the generated record', router, 'it <strong>replaces</strong> it');
+  has('composition: a parent nests under a generated record', router, 'it nests under that record');
+  has('composition: the unknown parent diagnostic', router, 'FLM4016');
+  has('composition: the path collision diagnostic', router, 'FLM4017');
+  has('composition: the duplicate name diagnostic', router, 'FLM4018');
+  has('composition: the pathless child rule', router, 'pathless child');
+  has('composition: the route-group shape is named', router, "path: ''");
+  has('composition: the collision message names both records', router, 'already');
+  has('composition: the collision message is worked through', router, 'take that record over deliberately');
+  has('composition: the Pokedex record is the worked example', router, 'legacy-species');
+  has('composition: a hand-written page uses createPageLoader', router, 'createPageLoader');
+  has('composition: hand-written routes alone need no generated table', router, 'FLM4011');
+  has('composition: the composed flat table is returned', router, 'readonly routes');
+  has('composition: the replacement is used as written', router, 'nothing is inherited');
 }

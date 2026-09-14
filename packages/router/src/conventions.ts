@@ -16,12 +16,18 @@
  * | `about.vue`                       | `/<dir>/about`    | none          |
  * | `+layout.vue`                     | wraps the directory's pages through a nested `router-view` |
  * | `+page.gql`                       | the colocated query document of the page beside it |
- * | `+page.<handle>.gql`              | an additional page document, read by its handle |
- * | `+layout.gql` / `+layout.<handle>.gql` | the same two surfaces for a layout |
+ * | `+layout.gql`                     | the colocated query document of the layout beside it |
+ * | `(name)/+page.vue`                | a **route group**: a pathless nested record of the enclosing route |
+ * | `(name)/+page.gql` / `(name)/+page.ts` | the group's own document, compiled like any page document |
+ * | `(name)/+layout.vue`              | composed around the group's page component |
  *
  * `[param]` is the canonical spelling (the Remix/SvelteKit one); `:param` is accepted as an alias
  * because it is the vue-router spelling. A directory whose name is dynamic nests like any other:
  * `pokemon/[id].vue` is `/pokemon/:id`.
+ *
+ * A directory whose name is wrapped in parentheses is a **route group**: it contributes no URL
+ * segment and declares a nested, pathless record of the URL of the route it sits in. See
+ * {@link groupNameOf} and {@link nameOfGroup}.
  */
 
 /** One dynamic path segment parsed from a file or directory name. */
@@ -49,19 +55,48 @@ export const PAGE_DOCUMENT_FILE = '+page.gql';
 /** The default colocated document file name for a layout. */
 export const LAYOUT_DOCUMENT_FILE = '+layout.gql';
 
+/** The component file a route group declares; it is required. */
+export const GROUP_PAGE_FILE = '+page.vue';
+
+/** A route-group directory: `(name)`, with the name captured. */
+const GROUP_DIRECTORY = /^\(([^()/]+)\)$/u;
+
 /**
- * The handle one named document file declares beside a page or a layout.
+ * The name of a route-group directory (`(types)` is `types`), or `undefined` for any other name.
  *
- * A directory's primary document is `<documentFile>` (`+page.gql`); `+page.<handle>.gql` declares an
- * **additional** document, and the infix is the handle the page reads it by. The pattern is derived
- * from the configured file name, so a project that renames `+page.gql` to `+page.graphql` gets
- * `+page.<handle>.graphql` for free. A handle is `[A-Za-z0-9_]+`, which is what makes it usable as
- * an object key and in `usePageQuery({ document: '<handle>' })`.
- *
- * Returns `undefined` for the primary document itself and for any name that is not a named document
- * of that convention, so a stray `.gql` file in a page directory is never mistaken for a loader.
+ * A route group contributes **no URL segment**: it declares a nested, pathless route record for the
+ * URL of the route it sits in. Its `+page.gql`/`+page.ts` is compiled exactly like any other page
+ * document (same variables, same route-param coercion by name) and its `+page.vue` renders the
+ * section, reading its own loader with `usePageQuery()` and no argument.
  */
-export function documentHandle(file: string, documentFile: string): string | undefined {
+export function groupNameOf(directory: string): string | undefined {
+  return GROUP_DIRECTORY.exec(directory)?.[1];
+}
+
+/** `true` for a `(name)` route-group directory. */
+export function isGroupDirectory(directory: string): boolean {
+  return groupNameOf(directory) !== undefined;
+}
+
+/**
+ * The route name of one group record: the enclosing record's name and the group's own directory.
+ *
+ * Deterministic and derived from the file tree, like every other name in the table
+ * (`[[id]]/(types)`, `+layout/(auth)`, `x/(a)/(b)`), so the generated module is stable. A group at
+ * the top level with no enclosing record is named `(name)`.
+ */
+export function nameOfGroup(parent: string | undefined, group: string): string {
+  return parent === undefined ? `(${group})` : `${parent}/(${group})`;
+}
+
+/**
+ * The handle of a **retired** named-document file (`+page.<handle>.gql`), or `undefined`.
+ *
+ * `+page.<handle>.gql` and `+layout.<handle>.gql` were removed in favour of route groups. The
+ * pattern is still recognised so the planner can report `FLM3007` naming the group the document
+ * belongs in; it never produces a loader.
+ */
+export function retiredDocumentHandle(file: string, documentFile: string): string | undefined {
   if (file === documentFile) {
     return undefined;
   }

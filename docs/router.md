@@ -19,12 +19,128 @@ convention. It is supported, tested and unchanged, and the Pokedex uses one of i
 | A component that must warm a second document on hover or on mount | `prefetchFragment` (this page) |
 | A route table you build yourself, or routes outside `src/pages/` | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page) |
 | A page that must render only after an explicit `refetch()` | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery` |
-| A page with a second, independent document | the convention: a named `+page.<handle>.gql`, read with `usePageQuery({ document: '<handle>' })` |
-| Several queries in one page file | `routing.document` picks one; beyond that, this page |
+| A page with a second, independent document | the convention: a route group, `(name)/+page.gql` + `(name)/+page.vue`, read with `usePageQuery()` there and rendered through `<RouterView />` |
+| One route beside the file tree (a legacy URL, a redirect) | a hand-written record in `createFlammeRouter({ handwritten })`, composed with the generated table ([below](#hand-written-routes-beside-the-generated-table)) |
+| Several queries in one page file | `routing.document` picks one; a second document is a route group, and beyond that this page |
 
 Both layers share one runtime: the page's data still comes from a cache the loader filled during
 navigation, and `usePageQuery` is `useRouteQuery` with the loader looked up from the route instead of
 passed in.
+
+## Hand-written routes beside the generated table
+
+`createFlammeRouter` composes two flat tables: the generated one (the `routes` option, by default
+`records` from `$flamme/routes`) and the records you pass in `handwritten`. The merge is
+`composeFlammeRoutes(generated, handwritten)`, a plain function over the two tables that is exported
+for a project building its own. A hand-written record is an ordinary `FlammeRoute`, the same shape
+the generator emits, so the vocabulary does not change: `defineFlammeRoutes` nests the composed
+table, `createPageLoader(client, Document, params)` is how a hand-written page gets its loader, and
+the result is the router you would have got from one table.
+
+```ts:src/routes.ts — one hand-written record beside the generated table
+import { createFlammeRouter, type FlammeRoute } from '@flamme/router/auto';
+import { createWebHistory } from 'vue-router';
+import { records } from '$flamme/routes';
+
+/** `/pokemon/:id` is the app's legacy URL: it renders nothing and loads nothing of its own. */
+const legacySpecies: FlammeRoute = {
+  name: 'legacy-species',
+  path: '/pokemon/:id',
+  parent: '+layout', // a generated record: the hand-written record nests under it
+  meta: { flamme: 'page' },
+  // no `component`: vue-router resolves a redirect before anything renders
+  redirect: (to) => ({ name: '[[id]]', params: { id: String(to.params['id']) } }),
+};
+
+const { router, dataLoader } = await createFlammeRouter({
+  client,
+  history: createWebHistory(),
+  routes: records, // the generated table, the base
+  handwritten: [legacySpecies], // the routes the file tree cannot express
+});
+```
+
+```ts:@flamme/router/auto
+export interface FlammeRouterOptions {
+  readonly client: Client;
+  readonly history?: RouterHistory;
+  /** The generated table the hand-written records compose with. Defaults to `$flamme/routes`. */
+  readonly routes?: readonly FlammeRoute[];
+  /** Hand-written records, composed with the base table by `composeFlammeRoutes`. */
+  readonly handwritten?: readonly FlammeRoute[];
+}
+
+/** The generated table with the hand-written records composed into it. */
+export function composeFlammeRoutes(
+  generated: readonly FlammeRoute[],
+  handwritten: readonly FlammeRoute[],
+): readonly FlammeRoute[];
+
+export interface FlammeRouter {
+  readonly router: Router;
+  readonly dataLoader: () => { readonly router: Router; readonly errors: (typeof QueryLoaderError)[] };
+  /** The composed flat table the router was built from. */
+  readonly routes: readonly FlammeRoute[];
+}
+```
+
+| The hand-written record | What the composition does |
+| --- | --- |
+| its `name` matches a generated record | it **replaces** it, in the generated record's slot. That is how a project takes a filesystem route over deliberately: the replacement is used as written, so it declares its own `path`, `component`, `params` and `parent` (nothing is inherited), and the generated records that nest under it by `parent` stay under it, because nesting is by name |
+| its `parent` names a generated record (or an earlier hand-written one) | it nests under that record, exactly as a generated child does |
+| its `parent` names no record in either table | `FLM4016`, naming both the record and the parent, instead of a route that never mounts |
+| its `path` is one a **different** record already owns | `FLM4017`, naming the path and both records, instead of a route vue-router silently never matches. Empty paths are exempt |
+| `path: ''` | a **pathless child**: it renders at its parent's URL, which is exactly what a route group (`(name)/+page.vue`) emits. Any number of pathless children may share one parent path |
+| neither a `component` nor a `redirect` | a **grouping record**: it has no view of its own and its children render through the nearest `<RouterView>` |
+| two hand-written records with one `name` | `FLM4018`: one `name` is what replacement and `parent` resolve through, so a duplicate would drop one of them |
+
+`FLM4017` also fires when one hand-written record's path is one an earlier hand-written record owns.
+A hand-written record may reuse the path of the record it replaces (same `name`, same route, new
+definition), and a page you add at a path a generated **layout** owns is a pathless child
+(`path: ''`, `parent: '<the layout record>'`) or a takeover of that layout by name.
+
+```text:the path-collision diagnostic
+The hand-written route "legacy" declares the path "/:id?", which the generated route "[[id]]" already
+owns (FLM4017). Two records with one path make the later one unreachable: give the hand-written
+record a path of its own, nest it under "[[id]]" with `path: ''`, or claim "[[id]]" as its `name` to
+take that record over deliberately.
+```
+
+A hand-written page with its own document is the same shape, with `component` and a loader:
+
+```ts:src/routes.ts — a hand-written page with a loader, and a pathless child
+const stats: FlammeRoute = {
+  name: 'stats',
+  // a pathless child of the generated page: a route group written by hand
+  path: '',
+  parent: '[[id]]',
+  meta: { flamme: 'page' },
+  component: () => import('./pages/Stats.vue'),
+  loaders: [
+    {
+      load: (client) =>
+        createPageLoader(client, Stats, [
+          { variable: 'id', param: 'id', coercion: 'int', required: true },
+        ]),
+    },
+  ],
+};
+```
+
+A project with **no `src/pages`** passes hand-written records alone:
+
+```ts
+// no `routes` option and no `$flamme/auto-routes` shim: the hand-written table is the whole table,
+// and the missing generated tree is not the FLM4011 failure
+const { router } = await createFlammeRouter({ client, handwritten: [stats] });
+```
+
+The composed table is flat, and it is what `createFlammeRouter` returns as `routes`, so a tool or a
+test can read the composition without re-deriving it: generated records keep the generated order (a
+replacement included), and hand-written records that declare a new name are appended after them, in
+the order they were given. `apps/pokedex` uses this for one record: the legacy URL `/pokemon/:id`
+redirects onto the generated `[[id]]` page, nested under the generated `+layout` record.
+
 
 ## The problem it solves
 

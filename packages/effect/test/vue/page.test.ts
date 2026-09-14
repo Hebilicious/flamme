@@ -27,7 +27,14 @@ import {
   useFlammeAtoms,
   usePageAtom,
 } from '../../src/vue/index.js';
-import { SpeciesInfo, speciesPayload, type SpeciesInfoData } from './fixture.js';
+import {
+  SpeciesInfo,
+  SpeciesTypes,
+  speciesPayload,
+  typesPayload,
+  type SpeciesInfoData,
+  type SpeciesTypesData,
+} from './fixture.js';
 import { countingClient, countingTransport, waitFor, type Counting } from './harness.js';
 
 /**
@@ -94,6 +101,83 @@ function routes(component: Component = Page): readonly FlammeRoute[] {
   ];
 }
 
+/** The page's loader definition, with the route's `id` coerced to the document's `Int!`. */
+const pageLoader = {
+  load: (client: Client) =>
+    createPageLoader(client, SpeciesInfo, [
+      { variable: 'id', param: 'id', coercion: 'int', required: true },
+    ]),
+};
+
+/** The group's own document, loaded from the group's own record. */
+const groupLoader = {
+  load: (client: Client) =>
+    createPageLoader(client, SpeciesTypes, [
+      { variable: 'id', param: 'id', coercion: 'int', required: true },
+    ]),
+};
+
+/**
+ * The route-group component: it calls `usePageAtom()` with no loader, exactly like `Page`, and
+ * renders the **group's** document.
+ */
+const Group = defineComponent({
+  name: 'Group',
+  setup() {
+    const page = usePageAtom<SpeciesTypesData>();
+    const data = useAtomValue(() => queryData(page()));
+    return () => h('div', { 'data-testid': 'group' }, data.value?.types ?? 'cold');
+  },
+});
+
+/** The page component that renders the group through `<RouterView />`, as `[[id]].vue` does. */
+const PageWithGroup = defineComponent({
+  name: 'PageWithGroup',
+  setup() {
+    const page = usePageAtom();
+    const data = useAtomValue(() => queryData(page()));
+    return () =>
+      h('div', [
+        h('div', { 'data-testid': 'page' }, data.value?.species?.name ?? 'cold'),
+        h(RouterView),
+      ]);
+  },
+});
+
+/** The generated table of a page with a route group: two page records, one URL, two documents. */
+function groupRoutes(): readonly FlammeRoute[] {
+  return [
+    {
+      name: 'page',
+      path: '/:id',
+      component: PageWithGroup,
+      params: ['id'],
+      meta: { flamme: 'page' },
+      loaders: [pageLoader],
+    },
+    {
+      name: 'page/(types)',
+      path: '',
+      parent: 'page',
+      component: Group,
+      params: ['id'],
+      meta: { flamme: 'page' },
+      loaders: [groupLoader],
+    },
+  ];
+}
+
+/** Answers the page's document and the group's own document. */
+function groupTransport(): Counting {
+  return countingTransport((request) => {
+    const id = typeof request.variables['id'] === 'number' ? request.variables['id'] : 1;
+    if (request.operationName === 'SpeciesTypes') {
+      return { data: typesPayload(id) };
+    }
+    return { data: speciesPayload(id, NAMES.get(id) ?? `Unknown ${String(id)}`, id === 1) };
+  });
+}
+
 /** What a mounted page app exposes to a test. */
 interface MountedPage {
   readonly text: (selector: string) => string | null;
@@ -110,12 +194,21 @@ async function mountPage(
   path: string,
   component: Component = Page,
 ): Promise<MountedPage> {
+  return await mountRoutes(wire, path, routes(component));
+}
+
+/** The same mount over an explicit route table, for the page-with-a-group case. */
+async function mountRoutes(
+  wire: Counting,
+  path: string,
+  table: readonly FlammeRoute[],
+): Promise<MountedPage> {
   const client = countingClient(wire);
   const atoms = createFlammeAtoms(clientLayer(client));
   const created = await createFlammeRouter({
     client,
     history: createMemoryHistory(),
-    routes: routes(component),
+    routes: table,
   });
   const Root = defineComponent({ render: () => h(RouterView) });
   const app = createApp(Root);
@@ -140,6 +233,11 @@ async function mountPage(
       client.dispose();
     },
   };
+}
+
+/** Mounts the page-with-a-group app at `path`. */
+async function mountGroupedPage(wire: Counting, path: string): Promise<MountedPage> {
+  return await mountRoutes(wire, path, groupRoutes());
 }
 
 describe('a page query read through an atom', () => {
@@ -237,6 +335,55 @@ describe('pageSourceOf', () => {
     expect(() => pageSourceOf(router.currentRoute.value)).toThrowError(/No page record/);
 
     client.dispose();
+  });
+});
+
+describe('a page with a route group', () => {
+  it('resolves the record that renders the component, not the deepest page record', async () => {
+    const page = await mountGroupedPage(groupTransport(), '/1');
+
+    // both records carry a document, and the group's record is the deepest matched record. The page
+    // component is rendered by the page record, so its atom is the page's document.
+    await waitFor(() => page.text('[data-testid="group"]') === 'types 1');
+    expect(page.text('[data-testid="page"]')).toBe('Bulbasaur');
+    expect(page.text('[data-testid="group"]')).toBe('types 1');
+
+    page.unmount();
+  });
+
+  it('reads each record’s own document, with one request each', async () => {
+    const wire = groupTransport();
+    const page = await mountGroupedPage(wire, '/1');
+    await waitFor(() => page.text('[data-testid="group"]') === 'types 1');
+
+    // one request per record, both issued during navigation: neither atom issues one of its own
+    expect(wire.count('SpeciesInfo')).toBe(1);
+    expect(wire.count('SpeciesTypes')).toBe(1);
+
+    page.unmount();
+  });
+
+  it('names the page’s own loader when the record is read directly', async () => {
+    const wire = groupTransport();
+    const page = await mountGroupedPage(wire, '/1');
+    const own = page.router.getRoutes().find((record) => record.name === 'page');
+
+    // the same route, with and without the record that renders the component
+    expect(pageSourceOf(page.router.currentRoute.value, own)?.artifact.name).toBe('SpeciesInfo');
+    expect(pageSourceOf(page.router.currentRoute.value)?.artifact.name).toBe('SpeciesTypes');
+
+    page.unmount();
+  });
+
+  it('falls back to the deepest page record when there is no record to own', async () => {
+    const wire = groupTransport();
+    const page = await mountGroupedPage(wire, '/1');
+
+    // a component outside a `<RouterView>` has no injected record: the deepest page record is the
+    // documented fallback, which here is the group
+    expect(pageSourceOf(page.router.currentRoute.value)?.artifact.name).toBe('SpeciesTypes');
+
+    page.unmount();
   });
 });
 

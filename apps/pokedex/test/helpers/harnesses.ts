@@ -18,6 +18,8 @@ import MoveDisplay from '../../src/components/MoveDisplay.vue';
 import SpeciesPanel from '../../src/components/SpeciesPanel.vue';
 import SpeciesPreview from '../../src/components/SpeciesPreview.vue';
 import Sprite from '../../src/components/Sprite.vue';
+import type { Info$result } from '$flamme';
+
 import type { EvolutionForm, InfoSpecies, MoveEntry } from '../../src/species-types.js';
 
 /** The loaded `Info.species` of a harness's query, or `null` while it is a loading frame. */
@@ -152,7 +154,8 @@ export const RouteQueryHarness = defineComponent({
   name: 'RouteQueryHarness',
   props: { fetchOnMount: { type: Boolean, default: true } },
   setup(props) {
-    const handle = usePageQuery({ fetchOnMount: props.fetchOnMount });
+    // the harness stands in for the page component, so it names that record's document
+    const handle = usePageQuery<Info$result>({ fetchOnMount: props.fetchOnMount });
     const messages = computed(() => (handle.errors.value ?? []).map((error) => error.message));
     /** The loaded name, or `none`: a loading frame is not a name. */
     const name = computed(() => {
