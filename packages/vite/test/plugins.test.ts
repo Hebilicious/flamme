@@ -12,6 +12,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  CompileError,
   generate,
   resolveConfig,
   definePlugin,
@@ -31,6 +32,7 @@ import {
   runConfig,
   runConfigResolved,
 } from '../src/index.js';
+import { loadProjectConfig } from '../src/options.js';
 import { FIXTURE_CONFIG, FIXTURE_SCHEMA, createTempProject } from './helpers/fixtures.js';
 
 /** A resolved-config stand-in with the fields `configResolved` reads. */
@@ -55,6 +57,46 @@ function pluginContext() {
     getModuleIds: () => [][Symbol.iterator](),
   };
 }
+
+describe('a throwing config hook', () => {
+  /** A config file that loads, whose one plugin throws in `config`. */
+  const BROKEN_CONFIG = `export default {
+  schema: './schema.graphql',
+  plugins: [{ name: 'broken-config', config() { throw new Error('kaboom') } }],
+};
+`;
+
+  it('surfaces as FLM2005 naming the plugin, not as a missing config file', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: BROKEN_CONFIG },
+    ]);
+    try {
+      const failure = await loadProjectConfig(project.dir, {}).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(CompileError);
+      const diagnostics = failure instanceof CompileError ? failure.diagnostics : [];
+      expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM2005']);
+      expect(diagnostics[0]?.message).toContain('broken-config');
+      expect(diagnostics[0]?.message).toContain('config');
+      expect(diagnostics[0]?.message).toContain('kaboom');
+
+      // and the plugin path keeps it: the config file exists, so "No flamme.config.ts could be
+      // loaded" would send the reader to the wrong place
+      const state = createPluginState({});
+      await runConfig(state, { root: project.dir });
+      const error = await runConfigResolved(state, resolvedConfig(project.dir, [])).catch(
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(CompileError);
+      const message = error instanceof Error ? error.message : '';
+      expect(message).toContain('FLM2005');
+      expect(message).toContain('broken-config');
+      expect(message).not.toContain('No flamme.config.ts');
+    } finally {
+      await project.cleanup();
+    }
+  });
+});
 
 describe('the flamme() plugin host', () => {
   it('returns the two built-ins, then the contributed Vite plugins', () => {

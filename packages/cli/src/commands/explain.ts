@@ -14,7 +14,7 @@ import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import { formatExplanation } from '../inspect-output.js';
 import type { ResolvedIo } from '../io.js';
 import { loadProjectConfig } from './project.js';
-import { jsonExplanation } from './report.js';
+import { hasSchemaFailure, jsonExplanation, reportSchemaFailure } from './report.js';
 
 /** Everything `explain` needs from the parsed command line. */
 export interface ExplainContext {
@@ -31,10 +31,14 @@ export interface ExplainContext {
 }
 
 /**
- * The exit code both output modes share: an error diagnostic is `1`, a project that compiled but
- * has no such document is `2`, and a reported document is `0`.
+ * The exit code both output modes share: a schema failure is `3` (the same code `check` returns for
+ * `FLM2002`), any other error diagnostic is `1`, a project that compiled but has no such document is
+ * `2`, and a reported document is `0`.
  */
 function explainExitCode(result: ExplainResult): ExitCode {
+  if (hasSchemaFailure(result.diagnostics)) {
+    return EXIT_CODES.schemaError;
+  }
   if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     return EXIT_CODES.compileError;
   }
@@ -61,6 +65,9 @@ export async function runExplain(context: ExplainContext): Promise<ExitCode> {
 
   for (const diagnostic of formatCliDiagnostics(result.diagnostics)) {
     context.io.stdout(diagnostic);
+  }
+  if (hasSchemaFailure(result.diagnostics)) {
+    return reportSchemaFailure(context.io);
   }
   if (result.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
     const errors = result.diagnostics.filter((entry) => entry.severity === 'error').length;

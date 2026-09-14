@@ -144,6 +144,14 @@ describe('flamme explain', () => {
     expect(await run(['explain', 'Favorites', '--fragment', 'SpeciesPreview'], project.io)).toBe(2);
     expect(project.err.join('\n')).toContain('not both');
   });
+
+  it('exits 3 for a schema failure, the same code check uses', async () => {
+    const project = await fixture({
+      'flamme.config.ts': `export default { schemaPath: './server/missing.graphql' };\n`,
+    });
+    expect(await run(['explain', 'Favorites'], project.io)).toBe(3);
+    expect(project.out.join('\n')).toContain('FLM2002');
+  });
 });
 
 describe('flamme refs', () => {
@@ -186,6 +194,14 @@ describe('flamme refs', () => {
       true,
     );
     expect(project.out.at(-1)).toBe('flamme: 1 error diagnostic(s).');
+  });
+
+  it('exits 3 for a schema failure, the same code check uses', async () => {
+    const project = await fixture({
+      'flamme.config.ts': `export default { schemaPath: './server/missing.graphql' };\n`,
+    });
+    expect(await run(['refs', 'SpeciesPreview'], project.io)).toBe(3);
+    expect(project.out.join('\n')).toContain('FLM2002');
   });
 });
 

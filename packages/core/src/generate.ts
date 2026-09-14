@@ -9,7 +9,7 @@
  * built-in emitter. The generated tree is the emit bag those plugins filled.
  */
 
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
 import { Kind } from 'graphql';
@@ -30,7 +30,7 @@ import {
   type RawDocument,
 } from './extract.js';
 import { buildIr, transitiveSpreads, type IrDocument } from './ir.js';
-import { compareNames } from './naming.js';
+import { artifactModulePath, compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
 import { createCompilerHost, type CompilerHost } from './plugins/host.js';
 import { loadSchema, type SchemaIndex } from './schema.js';
@@ -58,7 +58,12 @@ export interface CodegenResult {
   readonly diagnostics: readonly Diagnostic[];
   /** Files written by this run, relative to `runtimeDir`; empty in check mode. */
   readonly written: readonly string[];
-  /** Artifact names this run rebuilt; every other artifact came from the cache. */
+  /**
+   * The documents this run rebuilt, by their **compiler** names: the names the
+   * extraction found, before any `transformDocument` hook renamed them. Every other
+   * document came from the cache. The artifact-name set the emit bag is keyed by is
+   * not this list (see `RunResult.compiledArtifacts`).
+   */
   readonly compiled: readonly string[];
   /**
    * The extraction this run performed, so a caller that also needs the raw
@@ -414,9 +419,10 @@ export async function emitProject(
   if (result.schema === undefined || hasErrors(result.diagnostics)) {
     return [];
   }
-  // Only the documents this run rebuilt are re-serialized; an artifact whose IR
-  // came from the cache already has its bytes on disk.
-  const artifacts = emitSet(result);
+  // Only the documents this run rebuilt are re-serialized, plus any whose module file
+  // a previous run's rollback or a plugin's `emit.delete` removed; an artifact whose IR
+  // came from the cache and whose file is on disk already has its bytes.
+  const artifacts = await emitSet(result);
   await timed(options.onPhase, 'emit', async () => host.beforeEmit(artifacts));
   if (hasErrors(result.diagnostics)) {
     // A plugin reported an error while it built the tree: leave the previous
@@ -514,15 +520,35 @@ async function removeEmitted(config: ResolvedConfig, deleted: readonly string[])
 }
 
 /**
- * The artifacts this run has to serialize: the ones it rebuilt, under their
- * post-transform names. `undefined` means "every artifact", which is what a
- * caller with no cache (the CLI, `flamme check`) gets.
+ * The artifacts this run has to serialize: the ones it rebuilt, under their post-transform names,
+ * plus any cached document whose module file is missing on disk. A rollback or an `emit.delete` can
+ * remove an artifact the incremental cache still considers current, and a later run has to put it
+ * back rather than leave a manifest that names a file which is gone. `undefined` means "every
+ * artifact", which is what a caller with no cache (the CLI, `flamme check`) gets.
  */
-function emitSet(result: RunResult): ReadonlySet<string> | undefined {
+async function emitSet(result: RunResult): Promise<ReadonlySet<string> | undefined> {
   if (result.extracted === undefined || result.compiled.length === result.documents.length) {
     return undefined;
   }
-  return result.compiledArtifacts;
+  const emit = new Set(result.compiledArtifacts);
+  const missing = await Promise.all(
+    result.documents
+      .filter((document) => !emit.has(document.name))
+      .map(async (document): Promise<string | undefined> => {
+        const file = join(result.config.runtimeDir, artifactModulePath(document.name));
+        const present = await stat(file).then(
+          (entry) => entry.isFile(),
+          () => false,
+        );
+        return present ? undefined : document.name;
+      }),
+  );
+  for (const name of missing) {
+    if (name !== undefined) {
+      emit.add(name);
+    }
+  }
+  return emit;
 }
 
 /**

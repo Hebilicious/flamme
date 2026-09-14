@@ -81,6 +81,13 @@ export type ParseResult =
       readonly kind: 'usage-error';
       readonly command: CommandName | undefined;
       readonly message: string;
+      /**
+       * True when the command accepts `--json` and the parser had already seen that flag when it
+       * rejected the line. The CLI then prints one JSON error value on stdout, so a caller that
+       * asked for machine-readable output gets it even for a usage error; a line that is malformed
+       * before the flag is reached keeps stdout empty and prints the usage on stderr.
+       */
+      readonly json: boolean;
     };
 
 /** The prefixes of the flags that take a value. */
@@ -157,8 +164,8 @@ function isCommand(value: string): value is CommandName {
 }
 
 /** A usage-error result. */
-function usageError(command: CommandName | undefined, message: string): ParseResult {
-  return { kind: 'usage-error', command, message };
+function usageError(command: CommandName | undefined, message: string, json = false): ParseResult {
+  return { kind: 'usage-error', command, message, json };
 }
 
 /** True when `--help`/`-h` or `--version`/`-v` was given after the command. */
@@ -180,14 +187,20 @@ interface Collected {
   readonly fragmentFlag: string | undefined;
   readonly seen: ReadonlySet<string>;
   readonly positionals: readonly string[];
+  /** True when `--json` was among the flags the walk accepted. */
+  readonly json: boolean;
 }
 
 /** Builds the command-specific args once every flag is validated. */
 function buildArgs(command: CommandName, collected: Collected): ParseResult {
-  const { configFile, fragmentFlag, seen, positionals } = collected;
+  const { configFile, fragmentFlag, seen, positionals, json } = collected;
   if (command === 'generate') {
     if (positionals.length > 0) {
-      return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme generate".`);
+      return usageError(
+        command,
+        `unknown option "${positionals[0] ?? ''}" for "flamme generate".`,
+        json,
+      );
     }
     return {
       kind: 'command',
@@ -203,7 +216,11 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
   }
   if (command === 'check') {
     if (positionals.length > 0) {
-      return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme check".`);
+      return usageError(
+        command,
+        `unknown option "${positionals[0] ?? ''}" for "flamme check".`,
+        json,
+      );
     }
     return {
       kind: 'command',
@@ -221,13 +238,18 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
       return usageError(
         command,
         'explain takes a document name or --fragment <Name>, not both.',
+        json,
       );
     }
     if (positionals.length > 1) {
-      return usageError(command, `explain takes one document name, not "${positionals[1] ?? ''}".`);
+      return usageError(
+        command,
+        `explain takes one document name, not "${positionals[1] ?? ''}".`,
+        json,
+      );
     }
     if (document === undefined && fragmentFlag === undefined) {
-      return usageError(command, 'explain needs a document name or --fragment <Name>.');
+      return usageError(command, 'explain needs a document name or --fragment <Name>.', json);
     }
     return {
       kind: 'command',
@@ -236,12 +258,13 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
   }
   if (command === 'refs') {
     if (positionals.length === 0) {
-      return usageError(command, 'refs needs a fragment name.');
+      return usageError(command, 'refs needs a fragment name.', json);
     }
     if (positionals.length > 1) {
       return usageError(
         command,
         `refs takes one fragment name, not "${positionals[1] ?? ''}".`,
+        json,
       );
     }
     return {
@@ -255,7 +278,7 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
     };
   }
   if (positionals.length > 0) {
-    return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme init".`);
+    return usageError(command, `unknown option "${positionals[0] ?? ''}" for "flamme init".`, json);
   }
   return { kind: 'command', args: { command, dryRun: seen.has('--dry-run') } };
 }
@@ -276,25 +299,35 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
     if (command !== 'init' && (flag === '--config' || inlineConfig !== undefined)) {
       const value = inlineConfig ?? queue.shift();
       if (value === undefined || value.length === 0) {
-        return usageError(command, '--config needs a path.');
+        return usageError(command, '--config needs a path.', seen.has('--json'));
       }
       configFile = value;
     } else if (command === 'explain' && (flag === '--fragment' || inlineFragment !== undefined)) {
       const value = inlineFragment ?? queue.shift();
       if (value === undefined || value.length === 0) {
-        return usageError(command, '--fragment needs a name.');
+        return usageError(command, '--fragment needs a name.', seen.has('--json'));
       }
       fragmentFlag = value;
     } else if (COMMAND_FLAGS[command].includes(flag)) {
       seen.add(flag);
     } else if (flag.startsWith('-')) {
-      return usageError(command, `unknown option "${flag}" for "flamme ${command}".`);
+      return usageError(
+        command,
+        `unknown option "${flag}" for "flamme ${command}".`,
+        seen.has('--json'),
+      );
     } else {
       positionals.push(flag);
     }
     flag = queue.shift();
   }
-  return buildArgs(command, { configFile, fragmentFlag, seen, positionals });
+  return buildArgs(command, {
+    configFile,
+    fragmentFlag,
+    seen,
+    positionals,
+    json: seen.has('--json'),
+  });
 }
 
 /** Parses argv without `node` and the script path; never throws. */

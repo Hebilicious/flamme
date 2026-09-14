@@ -7,7 +7,7 @@
  * consumer of `@flamme/core`, not of its internals.
  */
 
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -620,5 +620,112 @@ describe('an additive plugin needs no core change', () => {
     const checked = await generate(config, { check: true });
     expect(checked.written).toEqual([]);
     await expect(readdir(config.runtimeDir)).rejects.toThrow(Error);
+  });
+
+  it('normalises an emit key so the write and the stale sweep agree', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:spellings',
+            beforeEmit: (context) => {
+              context.emit.add('artifacts/./Dotted.ts', 'export const dotted = true\n');
+              context.emit.add('artifacts//Doubled.ts', 'export const doubled = true\n');
+            },
+          }),
+        ],
+      },
+    );
+    const result = await generate(config);
+    expect(result.diagnostics).toEqual([]);
+    // the bag stores the normalised key, which is what `written` reports and what the
+    // stale sweep compares, so the file cannot be written and then swept away
+    expect(result.written).toContain('artifacts/Dotted.ts');
+    expect(result.written).toContain('artifacts/Doubled.ts');
+    expect(result.written).not.toContain('artifacts/./Dotted.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Dotted.ts'), 'utf8')).toBe(
+      'export const dotted = true\n',
+    );
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Doubled.ts'), 'utf8')).toBe(
+      'export const doubled = true\n',
+    );
+  });
+});
+
+describe('a tree a failed run damaged', () => {
+  it('re-puts an artifact a rollback removed on the next incremental run', async () => {
+    const config = await makeProject(
+      { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
+      {},
+    );
+    const cache: GenerateCache = {};
+    const first = await generate(config, { cache });
+    expect(first.written).toContain('artifacts/Info.ts');
+    expect(first.written).toContain('artifacts/Other.ts');
+
+    // One edit, and a later file of the batch is blocked, so the run fails after
+    // `artifacts/Info.ts` landed; the rollback takes it away again.
+    await writeFile(
+      join(config.projectDir, 'src/Info.gql'),
+      'query Info { species(id: 1) { id name pokedexNumber } }',
+      'utf8',
+    );
+    await rm(join(config.runtimeDir, 'manifest.json'), { force: true });
+    await mkdir(join(config.runtimeDir, 'manifest.json'), { recursive: true });
+    const second = await generate(config, { files: ['src/Info.gql'], cache });
+    expect(second.diagnostics.map((entry) => entry.code)).toContain('FLM2003');
+    expect(second.written).toEqual([]);
+    await expect(readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).rejects.toThrow(
+      Error,
+    );
+
+    // The cache still holds the edited document, so nothing is rebuilt: the repair has
+    // to come from the artifact being missing on disk.
+    await rm(join(config.runtimeDir, 'manifest.json'), { recursive: true, force: true });
+    const third = await generate(config, { files: [], cache });
+    expect(third.diagnostics).toEqual([]);
+    expect(third.compiled).toEqual([]);
+    expect(third.written).toContain('artifacts/Info.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toContain(
+      'pokedexNumber',
+    );
+  });
+
+  it('re-puts an artifact an emit.delete tombstoned on the next incremental run', async () => {
+    let remove = false;
+    const config = await makeProject(
+      { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
+      {
+        plugins: [
+          definePlugin({
+            name: 'custom:drop',
+            beforeEmit: (context) => {
+              if (remove) {
+                context.emit.delete('artifacts/Other.ts');
+              }
+            },
+          }),
+        ],
+      },
+    );
+    const cache: GenerateCache = {};
+    await generate(config, { cache });
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8')).not.toBe('');
+
+    remove = true;
+    const second = await generate(config, { files: [], cache });
+    expect(second.diagnostics).toEqual([]);
+    await expect(readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8')).rejects.toThrow(
+      Error,
+    );
+
+    // the delete was for that run only: the next run puts the artifact back
+    remove = false;
+    const third = await generate(config, { files: [], cache });
+    expect(third.diagnostics).toEqual([]);
+    expect(third.compiled).toEqual([]);
+    expect(third.written).toContain('artifacts/Other.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Other.ts'), 'utf8')).not.toBe('');
   });
 });

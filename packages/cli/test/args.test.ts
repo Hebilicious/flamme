@@ -158,6 +158,17 @@ describe('parseArgs', () => {
     expect(usageError(parseArgs([])).message).toContain('expected a command');
   });
 
+  it('marks a usage error as JSON only when --json was parsed before the bad token', () => {
+    // The flag was seen first, so the caller still gets its one JSON error value on stdout.
+    expect(usageError(parseArgs(['check', '--json', '--bogus'])).json).toBe(true);
+    expect(usageError(parseArgs(['refs', 'A', '--json', 'B'])).json).toBe(true);
+    // The parser stops at the first bad token, so a `--json` after it was never parsed.
+    expect(usageError(parseArgs(['check', '--bogus', '--json'])).json).toBe(false);
+    // `--json` is not a flag of these commands, so its presence is itself the error.
+    expect(usageError(parseArgs(['generate', '--json'])).json).toBe(false);
+    expect(usageError(parseArgs(['frobnicate'])).json).toBe(false);
+  });
+
   it('handles --help and --version, globally and per command', () => {
     expect(parseArgs(['--help'])).toEqual({ kind: 'help', command: undefined });
     expect(parseArgs(['-h'])).toEqual({ kind: 'help', command: undefined });
