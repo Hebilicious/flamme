@@ -100,7 +100,7 @@ describe('useQuery pagination against the real Client', () => {
 
     expect(harness.recorded).toHaveLength(1);
     expect(harness.recorded[0]).toEqual(INFO_VARIABLES);
-    expect(harness.handle().hasNextPage.value).toBe(true);
+    expect(harness.handle().hasNextPage!.value).toBe(true);
 
     await harness.handle().loadNextPage();
     await settle();
@@ -120,15 +120,15 @@ describe('useQuery pagination against the real Client', () => {
     const harness = mountPanel();
     await settle();
     expect(edges(harness)).toBe(1);
-    expect(harness.handle().pageInfo.value?.endCursor).toBe('0');
+    expect(harness.handle().pageInfo!.value?.endCursor).toBe('0');
 
     await harness.handle().loadNextPage();
     await settle();
 
     // the second page replaced the first: the handle's page info moved to the new cursors
-    expect(harness.handle().pageInfo.value?.endCursor).toBe('1');
-    expect(harness.handle().pageInfo.value?.hasNextPage).toBe(false);
-    expect(harness.handle().hasNextPage.value).toBe(false);
+    expect(harness.handle().pageInfo!.value?.endCursor).toBe('1');
+    expect(harness.handle().pageInfo!.value?.hasNextPage).toBe(false);
+    expect(harness.handle().hasNextPage!.value).toBe(false);
     expect(edges(harness)).toBe(1);
 
     // the end arrow is disabled at the end of the connection: another click is a no-op
@@ -185,7 +185,7 @@ describe('useQuery pagination against the real Client', () => {
       { id: 1, first: 1, after: '1', last: null, before: null },
       { id: 1, first: 1, after: '2', last: null, before: null },
     ]);
-    expect(handle?.pageInfo.value?.endCursor).toBe('3');
+    expect(handle?.pageInfo!.value?.endCursor).toBe('3');
     app.unmount();
   });
 
@@ -193,24 +193,24 @@ describe('useQuery pagination against the real Client', () => {
     const harness = mountPanel();
     await settle();
     // page one has no previous page, so the arrow is disabled and the call is a no-op
-    await harness.handle().loadPreviousPage();
+    await harness.handle().loadPreviousPage!();
     await settle();
     expect(harness.recorded).toHaveLength(1);
-    expect(harness.handle().hasPreviousPage.value).toBe(false);
+    expect(harness.handle().hasPreviousPage!.value).toBe(false);
 
     await harness.handle().loadNextPage();
     await settle();
-    expect(harness.handle().hasPreviousPage.value).toBe(true);
-    expect(harness.handle().pageInfo.value?.endCursor).toBe('1');
+    expect(harness.handle().hasPreviousPage!.value).toBe(true);
+    expect(harness.handle().pageInfo!.value?.endCursor).toBe('1');
 
-    await harness.handle().loadPreviousPage();
+    await harness.handle().loadPreviousPage!();
     await settle();
 
     // page one is remembered in the page cache, so going back repoints the connection and sends
     // nothing (§6.8: SinglePage keys every page by its cursor arguments, back/forward is free)
     expect(harness.recorded).toHaveLength(2);
-    expect(harness.handle().pageInfo.value?.endCursor).toBe('0');
-    expect(harness.handle().hasNextPage.value).toBe(true);
+    expect(harness.handle().pageInfo!.value?.endCursor).toBe('0');
+    expect(harness.handle().hasNextPage!.value).toBe(true);
     harness.unmount();
   });
 
@@ -240,8 +240,8 @@ describe('useQuery pagination against the real Client', () => {
     app.mount(document.createElement('div'));
     await settle();
 
-    expect(handle?.hasPreviousPage.value).toBe(true);
-    await handle?.loadPreviousPage();
+    expect(handle?.hasPreviousPage!.value).toBe(true);
+    await handle?.loadPreviousPage!();
     await settle();
     expect(recorded[1]).toEqual({ id: 1, first: null, after: null, last: 1, before: '9' });
     app.unmount();
@@ -299,9 +299,9 @@ describe('useQuery pagination against the real Client', () => {
 
     // the arrow is disabled because no cursor can advance the connection: `hasNextPage` reports
     // what pagination can actually do, so a template never renders a live-looking dead arrow
-    expect(handle?.hasNextPage.value).toBe(false);
-    expect(handle?.pageInfo.value?.hasNextPage).toBe(false);
-    expect(handle?.pageInfo.value?.endCursor).toBeNull();
+    expect(handle?.hasNextPage!.value).toBe(false);
+    expect(handle?.pageInfo!.value?.hasNextPage).toBe(false);
+    expect(handle?.pageInfo!.value?.endCursor).toBeNull();
     app.unmount();
   });
 });

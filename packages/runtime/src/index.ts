@@ -184,8 +184,10 @@ export {
   StaleManager,
   computeID,
   computeKey,
+  countPage,
   cursorHandlers,
   evaluateKey,
+  offsetHandlers,
   extractPageInfo,
   keyFieldsForType,
 } from './cache.js';
@@ -196,6 +198,7 @@ export type {
   ConnectionSnapshot,
   ListHandle,
   ListSnapshot,
+  OffsetHandlers,
   PageInfo,
   ReadOptions,
   ReadResult,

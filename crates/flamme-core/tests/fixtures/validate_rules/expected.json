@@ -5,7 +5,7 @@
   "message": "Type \"User\" has more than one @key directive; declare the key fields once.",
   "location": {
    "file": "/home/heb/GitHub/houdini-vue/crates/flamme-core/tests/fixtures/validate_rules/server/schema.graphql",
-   "line": 25,
+   "line": 26,
    "column": 1,
    "length": 4
   }
@@ -718,11 +718,11 @@
  {
   "code": "FLM1009",
   "severity": "error",
-  "message": "Document \"PaginateTwoFields\" paginates two fields (\"speciesList\", \"searched\"); only one paginated field per document is supported.",
+  "message": "Document \"PaginateTwoFields\" paginates two fields (\"speciesList\", \"searchedConnection\"); only one paginated field per document is supported.",
   "location": {
    "file": "src/broken/PaginateTwoFields.gql",
    "line": 9,
-   "column": 23,
+   "column": 32,
    "length": 1
   }
  },

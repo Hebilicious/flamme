@@ -105,9 +105,12 @@ test('useQuery returns the §8.3 handle over the artifact’s own data type', ()
   expectTypeOf(handle.partial).toEqualTypeOf<ComputedRef<boolean>>();
   expectTypeOf(handle.stale).toEqualTypeOf<ComputedRef<boolean>>();
   expectTypeOf(handle.variables).toEqualTypeOf<ShallowRef<Variables | null>>();
-  expectTypeOf(handle.pageInfo).toEqualTypeOf<ComputedRef<PageInfo | null>>();
+  // the cursor members are optional: an offset-paginated document's handle has none of them
+  expectTypeOf(handle.pageInfo).toEqualTypeOf<ComputedRef<PageInfo | null> | undefined>();
   expectTypeOf<QueryHandle<Info$result>['loadNextPage']>().returns.toEqualTypeOf<Promise<void>>();
-  expectTypeOf<QueryHandle<Info$result>['loadPreviousPage']>().returns.toEqualTypeOf<Promise<void>>();
+  expectTypeOf<NonNullable<QueryHandle<Info$result>['loadPreviousPage']>>().returns.toEqualTypeOf<
+    Promise<void>
+  >();
   expectTypeOf<QueryHandle<Info$result>['refetch']>().returns.toEqualTypeOf<Promise<void>>();
 });
 

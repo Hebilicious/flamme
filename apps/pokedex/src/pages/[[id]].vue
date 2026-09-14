@@ -59,18 +59,15 @@ const id = computed(() => speciesIdOf(route.params['id']));
 // The type argument is the record's own document: with a route group in the table the generated
 // registry is a union of both records' data, and `usePageQuery()` picks its loader at runtime.
 const query = usePageQuery<Info$result>();
-const {
-  data,
-  errors,
-  fetching,
-  refetch,
-  hasNextPage,
-  hasPreviousPage,
-  loadingNextPage,
-  loadingPreviousPage,
-  loadNextPage,
-  loadPreviousPage,
-} = query;
+const { data, errors, fetching, refetch, loadingNextPage, loadNextPage } = query;
+// The `Info` document's `moves` is a cursor connection, so its handle carries the cursor surface;
+// the type marks it optional because an offset-paginated document's handle has none of it.
+const hasNextPage = computed(() => query.hasNextPage?.value ?? false);
+const hasPreviousPage = computed(() => query.hasPreviousPage?.value ?? false);
+const loadingPreviousPage = computed(() => query.loadingPreviousPage?.value ?? false);
+function loadPreviousPage(): void {
+  void query.loadPreviousPage?.();
+}
 
 const toggleFavoriteDocument = graphql(`
 	mutation ToggleFavorite($id: Int!) {

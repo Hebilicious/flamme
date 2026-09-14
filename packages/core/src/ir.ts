@@ -12,15 +12,19 @@ import {
   Kind,
   type ArgumentNode,
   getNamedType,
+  isInterfaceType,
   isLeafType,
   isListType,
   isNonNullType,
+  isObjectType,
   print as printAst,
   type DirectiveNode,
   type DocumentNode,
   type FieldNode,
   type FragmentDefinitionNode,
   type FragmentSpreadNode,
+  type GraphQLInputType,
+  type GraphQLSchema,
   type GraphQLType,
   type OperationDefinitionNode,
   type SelectionSetNode,
@@ -101,6 +105,10 @@ export interface IrDocument {
 interface PaginatedField {
   readonly path: readonly string[];
   readonly mode: 'SinglePage' | 'Infinite';
+  /** `cursor` for a connection, `offset` for a list (Houdini's `selection.go:1099-1104`). */
+  readonly method: 'cursor' | 'offset';
+  /** `both`, `forward` or `backward`, from the schema's directional support. */
+  readonly direction: 'both' | 'forward' | 'backward';
   readonly parentType: string;
   readonly pageSize: number;
 }
@@ -115,6 +123,8 @@ interface State {
   readonly isFragment: boolean;
   readonly injectedKeys: Map<string, string>;
   readonly injectedVariables: Map<string, CursorVariableBinding>;
+  /** The document's variable definitions that carry a default, for `pageSize`. */
+  readonly variableDefaults: ReadonlyMap<string, ValueNode>;
   readonly paginated: PaginatedField[];
   readonly lists: string[];
   readonly operations: Map<string, ListOperation[]>;
@@ -151,6 +161,7 @@ export function buildIr(
     isFragment,
     injectedKeys: new Map(),
     injectedVariables: new Map(),
+    variableDefaults: definitionVariableDefaults(definition),
     paginated: [],
     lists: [],
     operations: new Map(),
@@ -189,7 +200,9 @@ export function buildIr(
     );
   }
 
-  const paginated = state.paginated.find((entry) => entry.mode === 'SinglePage');
+  // Houdini emits one `refetch` block per paginated document, in either mode
+  // (`selection.go:1087-1114`); at most one field can pair with it (FLM1009).
+  const paginated = state.paginated[0];
   const raw = printRaw(
     document,
     definition,
@@ -877,9 +890,11 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
     paginateDirective === undefined
       ? undefined
       : registerPagination(state, node, named.name, path, context.parentType);
-  // §6.8/§7.3: a paginated connection's cursor arguments must be variables, because the
-  // runtime sends the page's cursors per request (`cursorHandlers`); frozen literals would
-  // make every page request identical. The bindings are recorded once per document.
+  // §6.8/§7.3: a paginated field's page arguments must be variables, because the runtime
+  // sends the page's cursors per request (`cursorHandlers`); frozen literals would make
+  // every page request identical. The bindings are recorded once per document, and which
+  // arguments they are follows the field's value type.
+  // The offset list form is Rust-only: the oracle only ever plans cursors.
   const cursorPlan = pagination === undefined ? undefined : cursorArgumentPlan(node);
   for (const variable of cursorPlan?.variables ?? []) {
     state.injectedVariables.set(variable.name, variable);
@@ -899,7 +914,9 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
   if (child !== undefined && !isLeafType(named)) {
     child = injectKeys(child, state, named.name, path, cascade);
   }
-  if (child !== undefined && pagination !== undefined && child.fields?.['pageInfo'] === undefined) {
+  // Houdini injects `pageInfo` for a connection only (`addFields.go:191-206`); an
+  // offset-paginated list has no page info at all.
+  if (child !== undefined && pagination?.paginated === true && child.fields?.['pageInfo'] === undefined) {
     const ordered: Record<string, FieldSpec> = { __typename: TYPENAME };
     for (const name of ['endCursor', 'hasNextPage', 'hasPreviousPage', 'startCursor']) {
       ordered[name] = pageInfoField(state, name, undefined, cascade);
@@ -919,10 +936,15 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
       },
     };
   }
-  const list = listDirective === undefined ? undefined : buildList(state, listDirective, fieldType);
+  // §7.10: `@paginate(name:)` enrols the connection in the list system, so the field
+  // carries the same `list` spec `@list(name:)` would write. `@list` wins when both are
+  // present, which validation rejects anyway.
+  const listDirectiveForList = listDirective ?? paginateDirective;
+  const list =
+    listDirectiveForList === undefined ? undefined : buildList(state, listDirectiveForList, fieldType);
   const loading = loadingSpec(loadingDirective, cascade, child !== undefined, fieldType);
   const directives = recordedDirectives(node);
-  const updates = updatesFor(state, path, child, node.name.value);
+  const updates = updatesFor(state, path, child, node.name.value, pagination);
   const args = node.arguments ?? [];
   const operations = state.operations.get(key(path));
   const abstract =
@@ -1211,6 +1233,21 @@ function loadingSpec(
   };
 }
 
+/**
+ * Registers a `@paginate` field and returns its spec.
+ *
+ * The spec follows Houdini's two independent rules (`lists/validate.go:1382-1388`,
+ * `artifacts/selection.go:1099-1113`):
+ *
+ * - **method** is the connection-ness of the field's *value type*: an object type
+ *   (`edges`/`pageInfo`) paginates by cursor, a list type by offset;
+ * - **direction** and `supportsForward`/`supportsBackward` come from the **schema's**
+ *   argument definitions on the field (`first`/`after`, `last`/`before`), never from the
+ *   arguments the document happens to apply.
+ *
+ * The oracle stops at the connection case: the offset list form is Rust-only, which is
+ * why the shared corpus carries no list-typed `@paginate` document.
+ */
 function registerPagination(
   state: State,
   node: FieldNode,
@@ -1218,20 +1255,29 @@ function registerPagination(
   path: readonly string[],
   parentType: string,
 ): PaginationSpec | undefined {
+  const schema = state.schema;
   const mode = paginateMode(node, state);
-  const args = node.arguments ?? [];
-  const names = new Set(args.map((argument) => argument.name.value));
-  const first = args.find((argument) => argument.name.value === 'first')?.value;
-  const pageSize = first?.kind === Kind.INT ? Number.parseInt(first.value, 10) : 10;
-  state.paginated.push({ path, mode, parentType, pageSize });
-  const isConnection = state.schema.fieldType(typeName, 'edges') !== undefined;
-  if (!isConnection) {
+  const connection = schema.fieldType(typeName, 'edges') !== undefined;
+  if (!connection) {
     return undefined;
   }
-  const has = (name: string): boolean => state.schema.fieldType(typeName, name) !== undefined;
-  const forward = has('first') || has('after');
-  const backward = has('last') || has('before');
-  const edges = state.schema.fieldType(typeName, 'edges');
+  const pageSize = pageSizeOf(state, node);
+  const argumentNamedType = (name: string): string | undefined => {
+    const argument = schemaArgument(schema.schema, parentType, node.name.value, name);
+    return argument === undefined ? undefined : getNamedType(argument).name;
+  };
+  const hasArgument = (name: string): boolean =>
+    schemaArgument(schema.schema, parentType, node.name.value, name) !== undefined;
+  const supportsForward = argumentNamedType('first') === 'Int' && hasArgument('after');
+  const supportsBackward = argumentNamedType('last') === 'Int' && hasArgument('before');
+  const direction =
+    supportsForward && supportsBackward
+      ? 'both'
+      : supportsBackward
+        ? 'backward'
+        : 'forward';
+  state.paginated.push({ path, mode, method: 'cursor', direction, parentType, pageSize });
+  const edges = schema.fieldType(typeName, 'edges');
   let element: GraphQLType | undefined = edges;
   while (element !== undefined && (isListType(element) || isNonNullType(element))) {
     element = element.ofType;
@@ -1239,33 +1285,76 @@ function registerPagination(
   const cursor =
     element === undefined
       ? undefined
-      : state.schema.fieldType(getNamedType(element).name, 'cursor');
+      : schema.fieldType(getNamedType(element).name, 'cursor');
   return {
     path,
-    method: has('offset') || has('limit') ? 'offset' : 'cursor',
+    method: 'cursor',
     mode,
     pageSize,
     embedded: state.isFragment,
     targetType: parentType,
     paginated: true,
-    direction: forward && backward ? 'both' : forward ? 'forward' : backward ? 'backward' : 'both',
-    supportsForward: names.has('first') || names.has('after'),
-    supportsBackward: names.has('last') || names.has('before'),
+    direction,
+    supportsForward,
+    supportsBackward,
     ...(cursor === undefined ? {} : { cursorType: getNamedType(cursor).name }),
   };
+}
+
+/** The declared type of a schema field argument, or `undefined`. */
+function schemaArgument(
+  schema: GraphQLSchema,
+  parent: string,
+  field: string,
+  argument: string,
+): GraphQLInputType | undefined {
+  const type = schema.getType(parent);
+  if (type === undefined || !(isObjectType(type) || isInterfaceType(type))) {
+    return undefined;
+  }
+  return type.getFields()[field]?.args.find((entry) => entry.name === argument)?.type;
+}
+
+/** The integer default of a document variable, when it has one. */
+function intDefaultOf(state: State, name: string): string | undefined {
+  const value = state.variableDefaults.get(name);
+  return value !== undefined && value.kind === Kind.INT ? value.value : undefined;
+}
+
+/**
+ * The page size of a `@paginate` field: the literal applied to `first`, `last` or
+ * `limit`, else the default of the variable applied there, else Flamme's 10
+ * (Houdini's `discovered_lists.page_size`, `validate.go:649`).
+ */
+function pageSizeOf(state: State, node: FieldNode): number {
+  for (const argument of node.arguments ?? []) {
+    if (argument.name.value !== 'first' && argument.name.value !== 'last' && argument.name.value !== 'limit') {
+      continue;
+    }
+    const value =
+      argument.value.kind === Kind.INT
+        ? argument.value.value
+        : argument.value.kind === Kind.VARIABLE
+          ? intDefaultOf(state, argument.value.name.value)
+          : undefined;
+    if (value !== undefined) {
+      return Number.parseInt(value, 10);
+    }
+  }
+  return 10;
 }
 
 function refetchOf(state: State, paginated: PaginatedField): RefetchSpec {
   void state;
   return {
     path: paginated.path,
-    method: 'cursor',
+    method: paginated.method,
     mode: paginated.mode,
     pageSize: paginated.pageSize,
     embedded: false,
     targetType: paginated.parentType,
     paginated: true,
-    direction: 'both',
+    direction: paginated.direction,
   };
 }
 
@@ -1428,9 +1517,15 @@ function updatesFor(
   path: readonly string[],
   child: SubscriptionSelection | undefined,
   fieldName: string,
+  pagination: PaginationSpec | undefined,
 ): readonly ('append' | 'prepend')[] | undefined {
   if (child === undefined) {
     return undefined;
+  }
+  // An offset-paginated field is its own merge target: pages are array elements of the
+  // field, so the `append` sits on the field (`selection.go:1373-1394`).
+  if (pagination?.method === 'offset') {
+    return ['append'];
   }
   const parent = path.slice(0, -1);
   const infinite = state.paginated.some(
@@ -1447,6 +1542,22 @@ function updatesFor(
     return ['prepend'];
   }
   return undefined;
+}
+
+/** The document's variable definitions that carry a default, in declaration order. */
+function definitionVariableDefaults(
+  definition: OperationDefinitionNode | FragmentDefinitionNode,
+): ReadonlyMap<string, ValueNode> {
+  const defaults = new Map<string, ValueNode>();
+  if (definition.kind !== Kind.OPERATION_DEFINITION) {
+    return defaults;
+  }
+  for (const variable of definition.variableDefinitions ?? []) {
+    if (variable.defaultValue !== undefined) {
+      defaults.set(variable.variable.name.value, variable.defaultValue);
+    }
+  }
+  return defaults;
 }
 
 function paginateMode(node: FieldNode, state: State): 'SinglePage' | 'Infinite' {

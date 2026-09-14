@@ -187,7 +187,7 @@ describe('emitter', () => {
 
   it('emits Infinite pagination metadata', async () => {
     const result = await compile({
-      'src/P.gql': `query P { species(id: 1) { id moves(first: 2) @paginate(mode: Infinite) { edges { node { learned_at } } pageInfo { hasNextPage } } } }`,
+      'src/P.gql': `query P { species(id: 1) { id moves(first: 2) @paginate(mode: Infinite, name: "Paged_emit_test") { edges { node { learned_at } } pageInfo { hasNextPage } } } }`,
     });
     const artifact = artifactOf(result);
     expect(JSON.stringify(artifact.selection)).toContain('::paginated');

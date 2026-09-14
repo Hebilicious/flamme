@@ -56,7 +56,7 @@ describe('config', () => {
     expect(config.defaultKeys).toEqual(['id']);
     expect(config.defaultCachePolicy).toBe('CacheOrNetwork');
     expect(config.defaultPartial).toBe(false);
-    expect(config.defaultPaginateMode).toBe('SinglePage');
+    expect(config.defaultPaginateMode).toBe('Infinite');
     expect(config.defaultListPosition).toBe('last');
     expect(config.defaultListTarget).toBe('single');
     expect(config.defaultFragmentMasking).toBe('enable');

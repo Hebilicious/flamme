@@ -21,7 +21,7 @@ use crate::graphql::ast::{
 };
 use crate::graphql::{print_type_node, print_value};
 use crate::js::JsObject;
-use crate::paginate::{cursor_argument_plan, CursorArgumentPlan, CURSOR_ARGUMENTS};
+use crate::paginate::{page_argument_plan, CursorArgumentPlan, CURSOR_ARGUMENTS};
 use crate::schema::{list_depth, type_ref_string, SchemaIndex};
 use crate::validate::{
     directive_string_argument, find_directive, list_fragment_action, value_node_to_graphql_value,
@@ -57,6 +57,10 @@ pub struct PaginatedField {
     pub path: Vec<String>,
     /// `SinglePage` or `Infinite`.
     pub mode: String,
+    /// `cursor` for a connection, `offset` for a list (Houdini's `selection.go:1099-1104`).
+    pub method: String,
+    /// `both`, `forward` or `backward`, from the schema's directional support.
+    pub direction: String,
     /// The parent type name.
     pub parent_type: String,
     /// Page size.
@@ -75,6 +79,8 @@ struct State<'a> {
     /// Variable name → the cursor binding. A JavaScript `Map`: the last write wins
     /// and an existing key keeps its original position.
     injected_variables: InjectedVariables,
+    /// The document's variable definitions (`$first: Int = 10`), for `pageSize`.
+    variable_defaults: Vec<(String, Value)>,
     paginated: Vec<PaginatedField>,
     lists: Vec<String>,
     /// Selection path → the list operations a mutation spread produced there.
@@ -121,6 +127,7 @@ pub fn build_ir(
         is_fragment,
         injected_keys: Vec::new(),
         injected_variables: Vec::new(),
+        variable_defaults: definition_variable_defaults(definition),
         paginated: Vec::new(),
         lists: Vec::new(),
         operations: Vec::new(),
@@ -168,7 +175,9 @@ pub fn build_ir(
         fragment_selections.push((name, built));
     }
 
-    let paginated = state.paginated.iter().find(|entry| entry.mode == "SinglePage").cloned();
+    // Houdini emits one `refetch` block per paginated document, in either mode
+    // (`selection.go:1087-1114`); at most one field can pair with it (`FLM1009`).
+    let paginated = state.paginated.first().cloned();
     let raw = print_raw(
         document,
         definition,
@@ -236,6 +245,25 @@ fn definition_directives(definition: &Definition) -> &[Directive] {
         Definition::Operation(node) => &node.directives,
         Definition::Fragment(node) => &node.directives,
     }
+}
+
+/// The document's variable definitions that carry a default, in declaration order.
+///
+/// Houdini's `pageSize` falls back from the applied page argument to the default of
+/// the variable used there (`lists/validate.go:649`).
+fn definition_variable_defaults(definition: &Definition) -> Vec<(String, Value)> {
+    let Definition::Operation(node) = definition else {
+        return Vec::new();
+    };
+    node.variable_definitions
+        .iter()
+        .filter_map(|variable| {
+            variable
+                .default_value
+                .clone()
+                .map(|value| (variable.variable.name.value.clone(), value))
+        })
+        .collect()
 }
 
 /// The selection set of an operation or fragment definition.
@@ -444,19 +472,18 @@ fn build_input(
             }
             collect_input_types(&variable.type_node, schema, &mut types);
         }
-        // §6.8/§7.3: the cursor variables `cursorHandlers` sends are part of the
-        // document's input, so a user may pass them and `marshalInputs` applies a
-        // literal's default.
-        for name in CURSOR_ARGUMENTS {
+        // §6.8/§7.3: the page variables the runtime sends are part of the document's
+        // input, so a user may pass them and `marshalInputs` applies a literal's default.
+        for name in injected_variable_order_from(injected) {
             let Some(variable) = map_get(injected, name) else {
                 continue;
             };
             if fields.contains_key(name) {
                 continue;
             }
-            fields.insert(*name, variable.type_name.clone());
+            fields.insert(name.to_string(), variable.type_name.clone());
             if let Some(value) = &variable.value {
-                defaults.insert(*name, json_from_graphql_value(value));
+                defaults.insert(name.to_string(), json_from_graphql_value(value));
             }
         }
     }
@@ -885,11 +912,14 @@ impl State<'_> {
 
         let pagination = paginate_directive
             .and_then(|_| self.register_pagination(node, &named, &path, &context.parent_type));
-        // §6.8/§7.3: a paginated connection's cursor arguments must be variables,
-        // because the runtime sends the page's cursors per request (`cursorHandlers`);
-        // frozen literals would make every page request identical. The bindings are
-        // recorded once per document.
-        let cursor_plan = pagination.as_ref().map(|_| cursor_argument_plan(node));
+        // §6.8/§7.3: a paginated field's page arguments must be variables, because the
+        // runtime sends the page's cursors (or `limit`/`offset`) per request; frozen
+        // literals would make every page request identical. The bindings are recorded
+        // once per document, and which arguments they are follows the field's value
+        // type: the four cursors for a connection, `limit`/`offset` for a list.
+        let cursor_plan = pagination
+            .as_ref()
+            .map(|spec| page_argument_plan(node, &spec.method));
         if let Some(plan) = &cursor_plan {
             for binding in &plan.bindings {
                 let value = plan
@@ -928,7 +958,11 @@ impl State<'_> {
             }
         }
         if let Some(current) = child.as_ref() {
-            if pagination.is_some() && current.fields.get("pageInfo").is_none() {
+            // Houdini injects `pageInfo` for a connection only (`addFields.go:191-206`); an
+            // offset-paginated list has no page info at all.
+            if pagination.as_ref().is_some_and(|spec| spec.paginated)
+                && current.fields.get("pageInfo").is_none()
+            {
                 let mut ordered: JsObject<FieldSpec> = JsObject::new();
                 ordered.insert(TYPENAME, typename_spec());
                 for name in ["endCursor", "hasNextPage", "hasPreviousPage", "startCursor"] {
@@ -963,10 +997,17 @@ impl State<'_> {
             }
         }
 
-        let list = list_directive.and_then(|directive| build_list(self, directive, &field_type));
+        // §7.10: `@paginate(name:)` enrols the connection in the list system, so the field
+        // carries the same `list` spec `@list(name:)` would write (Houdini's
+        // `discovered_lists.name`). `@list` wins when both are present, which validation
+        // rejects anyway.
+        let list = list_directive
+            .or(paginate_directive)
+            .and_then(|directive| build_list(self, directive, &field_type));
         let loading = loading_spec(loading_directive, cascade, child.is_some(), &field_type);
         let directives = recorded_directives(node);
-        let updates = updates_for(self, &path, child.as_ref(), &node.name.value);
+        let updates =
+            updates_for(self, &path, child.as_ref(), &node.name.value, pagination.as_ref());
         let args = node.arguments.clone();
         let operations = map_get(&self.operations, &key(&path)).cloned();
         let abstract_field = !schema.possible_types_of(&named).is_empty();
@@ -1038,7 +1079,19 @@ impl State<'_> {
         Some(spec)
     }
 
-    /// Registers a `@paginate` field and returns its spec (a non-connection has none).
+    /// Registers a `@paginate` field and returns its spec.
+    ///
+    /// The spec follows Houdini's two independent rules (`lists/validate.go:1382-1388`,
+    /// `artifacts/selection.go:1099-1113`):
+    ///
+    /// - **method** is the connection-ness of the field's *value type*: an object type
+    ///   (`edges`/`pageInfo`) paginates by cursor, a list type by offset;
+    /// - **direction** and `supportsForward`/`supportsBackward` come from the **schema's**
+    ///   argument definitions on the field (`first`/`after`, `last`/`before`), never from
+    ///   the arguments the document happens to apply. Offset pagination is forward-only.
+    ///
+    /// A field that is neither a connection nor a list is `FLM1007`; the spec is `None` so
+    /// nothing downstream treats it as paginated.
     fn register_pagination(
         &mut self,
         node: &Field,
@@ -1046,28 +1099,50 @@ impl State<'_> {
         path: &[String],
         parent_type: &str,
     ) -> Option<PaginationSpec> {
+        let schema = self.schema;
         let mode = paginate_mode(node, self.config);
-        let args = &node.arguments;
-        let page_size = match args.iter().find(|argument| argument.name.value == "first") {
-            Some(argument) => match &argument.value {
-                Value::IntValue { value, .. } => parse_js_number(value) as i64,
-                _ => 10,
-            },
-            None => 10,
+        let connection = schema.field_type(type_name, "edges").is_some();
+        let list = schema
+            .field_type(parent_type, &node.name.value)
+            .is_some_and(|node| crate::schema::list_depth(node) > 0);
+        if !connection && !list {
+            return None;
+        }
+        let page_size = self.page_size_of(node);
+        let argument_int = |name: &str| {
+            schema
+                .argument_type(parent_type, &node.name.value, name)
+                .map(|node| node.named_type().name.value.as_str())
+                == Some("Int")
+        };
+        let has_argument =
+            |name: &str| schema.argument_type(parent_type, &node.name.value, name).is_some();
+        let (method, supports_forward, supports_backward) = if connection {
+            (
+                "cursor",
+                argument_int("first") && has_argument("after"),
+                argument_int("last") && has_argument("before"),
+            )
+        } else {
+            // Houdini: an offset page is always forward (`validate.go:1469-1475`).
+            ("offset", true, false)
+        };
+        let direction = if supports_forward && supports_backward {
+            "both"
+        } else if supports_backward {
+            "backward"
+        } else {
+            "forward"
         };
         self.paginated.push(PaginatedField {
             path: path.to_vec(),
             mode: mode.clone(),
+            method: method.to_string(),
+            direction: direction.to_string(),
             parent_type: parent_type.to_string(),
             page_size,
         });
-        if self.schema.field_type(type_name, "edges").is_none() {
-            return None;
-        }
-        let has = |name: &str| self.schema.field_type(type_name, name).is_some();
-        let forward = has("first") || has("after");
-        let backward = has("last") || has("before");
-        let mut element = self.schema.field_type(type_name, "edges");
+        let mut element = schema.field_type(type_name, "edges");
         while let Some(node) = element {
             match node {
                 TypeNode::List(inner) => element = Some(&inner.type_node),
@@ -1076,17 +1151,7 @@ impl State<'_> {
             }
         }
         let cursor =
-            element.and_then(|node| self.schema.field_type(named_type_of(node), "cursor"));
-        let method = if has("offset") || has("limit") { "offset" } else { "cursor" };
-        let direction = if forward && backward {
-            "both"
-        } else if forward {
-            "forward"
-        } else if backward {
-            "backward"
-        } else {
-            "both"
-        };
+            element.and_then(|node| schema.field_type(named_type_of(node), "cursor"));
         Some(PaginationSpec {
             path: path.to_vec(),
             method: method.to_string(),
@@ -1094,16 +1159,44 @@ impl State<'_> {
             page_size,
             embedded: self.is_fragment,
             target_type: parent_type.to_string(),
-            paginated: true,
+            paginated: connection,
             direction: direction.to_string(),
-            supports_forward: args
-                .iter()
-                .any(|argument| argument.name.value == "first" || argument.name.value == "after"),
-            supports_backward: args
-                .iter()
-                .any(|argument| argument.name.value == "last" || argument.name.value == "before"),
-            cursor_type: cursor.map(|node| named_type_of(node).to_string()),
+            supports_forward,
+            supports_backward,
+            cursor_type: if connection {
+                cursor.map(|node| named_type_of(node).to_string())
+            } else {
+                None
+            },
         })
+    }
+
+    /// The page size of a `@paginate` field: the literal applied to `first`, `last` or
+    /// `limit`, else the default of the variable applied there, else Flamme's 10
+    /// (Houdini's `discovered_lists.page_size`, `validate.go:649`).
+    fn page_size_of(&self, node: &Field) -> i64 {
+        for argument in &node.arguments {
+            let name = argument.name.value.as_str();
+            if name != "first" && name != "last" && name != "limit" {
+                continue;
+            }
+            let literal = match &argument.value {
+                Value::IntValue { value, .. } => Some(value.as_str()),
+                Value::Variable(variable) => self
+                    .variable_defaults
+                    .iter()
+                    .find(|(name, _)| name == &variable.name.value)
+                    .and_then(|(_, value)| match value {
+                        Value::IntValue { value, .. } => Some(value.as_str()),
+                        _ => None,
+                    }),
+                _ => None,
+            };
+            if let Some(literal) = literal {
+                return parse_js_number(literal) as i64;
+            }
+        }
+        10
     }
 
     /// Injects the key field of a composite type right after `__typename` (§3.5).
@@ -1327,14 +1420,20 @@ fn list_position_of(node: &FragmentSpread, config: &RustConfig) -> String {
     config.default_list_position.clone()
 }
 
-/// Merge directions for the fields of an Infinite connection (§6.8).
+/// Merge directions for the fields of an Infinite connection, and for an offset field itself (§6.8).
 fn updates_for(
     state: &State,
     path: &[String],
     child: Option<&SubscriptionSelection>,
     field_name: &str,
+    pagination: Option<&PaginationSpec>,
 ) -> Option<Vec<String>> {
     child?;
+    // An offset-paginated field is its own merge target: the pages are array elements of the
+    // field, not edges of a connection, so the `append` sits on the field (`selection.go:1373-1394`).
+    if pagination.is_some_and(|spec| spec.method == "offset") {
+        return Some(vec!["append".to_string()]);
+    }
     let parent: &[String] =
         if path.is_empty() { &[] } else { &path[..path.len() - 1] };
     let infinite = state
@@ -1416,16 +1515,19 @@ fn build_list(state: &State, directive: &Directive, field_type: &TypeNode) -> Op
 }
 
 /// The refetch spec the runtime's page handlers consume (§6.8).
+///
+/// Every value is the planner's: `method` from the field's value type, `direction` from
+/// the schema's directional support. Nothing here is guessed from the applied arguments.
 fn refetch_of(paginated: &PaginatedField) -> RefetchSpec {
     RefetchSpec {
         path: paginated.path.clone(),
-        method: "cursor".to_string(),
+        method: paginated.method.clone(),
         mode: paginated.mode.clone(),
         page_size: paginated.page_size,
         embedded: false,
         target_type: paginated.parent_type.clone(),
         paginated: true,
-        direction: "both".to_string(),
+        direction: paginated.direction.clone(),
     }
 }
 
@@ -1953,13 +2055,36 @@ fn operation_kind(operation: OperationType) -> ArtifactKind {
     }
 }
 
+/// The declared order of the injected page variables: the four cursors canonically, then any
+/// other binding (an offset field's `limit`/`offset`) in the order the plan recorded it.
+fn injected_variable_order<'a>(state: &'a PrintState) -> Vec<&'a str> {
+    injected_variable_order_from(state.injected_variables)
+}
+
+/// [`injected_variable_order`] over a bare binding list.
+fn injected_variable_order_from<'a>(injected: &'a InjectedVariables) -> Vec<&'a str> {
+    let mut names: Vec<&str> = CURSOR_ARGUMENTS
+        .iter()
+        .copied()
+        .filter(|name| map_get(injected, name).is_some())
+        .collect();
+    for (name, _) in injected {
+        if !names.contains(&name.as_str()) {
+            names.push(name.as_str());
+        }
+    }
+    names
+}
+
 /// `($a: Int = 1, $b: String)`, with the injected cursor variables appended.
 fn print_variables(definition: &OperationDefinition, state: &PrintState) -> String {
     let variables = &definition.variable_definitions;
     let mut parts: Vec<String> = variables.iter().map(print_variable_definition).collect();
-    // The cursor variables a `@paginate` field binds are declared after the user's
-    // own, unless the document already declares that name.
-    for name in CURSOR_ARGUMENTS {
+    // The page variables a `@paginate` field binds are declared after the user's own,
+    // unless the document already declares that name. The four cursors come first, in the
+    // runtime's canonical order; an offset field's `limit`/`offset` follow in the order the
+    // plan bound them.
+    for name in injected_variable_order(state) {
         let Some(variable) = map_get(state.injected_variables, name) else {
             continue;
         };
@@ -2069,7 +2194,12 @@ fn print_selections(
     let indent = "    ".repeat(options.depth);
     let mut entries: Vec<Entry> = Vec::new();
     let mut present: Vec<String> = Vec::new();
-    let paginated_here = state.paginated.iter().any(|entry| entry.path == options.path);
+    // `pageInfo` is a connection's field: the raw printer injects it for a cursor connection only
+    // (`addFields.go:191-206`), never for an offset-paginated list.
+    let paginated_here = state
+        .paginated
+        .iter()
+        .any(|entry| entry.path == options.path && entry.method == "cursor");
     let parent_path: &[String] = if options.path.is_empty() {
         &[]
     } else {
@@ -2200,14 +2330,13 @@ fn print_field(
     response_key: &str,
 ) -> String {
     let path: Vec<String> = options.path.iter().cloned().chain([response_key.to_string()]).collect();
-    let paginated_here = state.paginated.iter().any(|entry| entry.path == path);
-    // A paginated field prints its cursor arguments as the page variables in both
+    let paginated_here = state.paginated.iter().find(|entry| entry.path == path);
+    // A paginated field prints its page arguments as the page variables in both
     // modes: the runtime varies them per request, so a literal could never advance a
-    // page (§7.3).
-    let args: Vec<String> = if paginated_here {
-        cursor_argument_plan(node).arguments
-    } else {
-        node.arguments.iter().map(print_argument).collect()
+    // page (§7.3). Which arguments those are follows the field's value type.
+    let args: Vec<String> = match paginated_here {
+        Some(entry) => page_argument_plan(node, &entry.method).arguments,
+        None => node.arguments.iter().map(print_argument).collect(),
     };
     let alias = match &node.alias {
         Some(alias) => format!("{}: ", alias.value),

@@ -1527,15 +1527,31 @@ function registerLists(
       if (fieldType !== undefined) {
         const directive = findDirective(selection, 'list');
         const listName = directiveStringArgument(directive, 'name');
-        if (directive !== undefined && listName !== undefined && listName.length > 0) {
+        // §7.10: `@paginate(name:)` names the paginated connection exactly like
+        // `@list(name:)` names a list, so `...<Name>_insert` reaches it. The two share
+        // one namespace, which is what makes a collision FLM1012 rather than silence.
+        const paginate = findDirective(selection, 'paginate');
+        const paginateName = directiveStringArgument(paginate, 'name');
+        if (listName !== undefined || paginateName !== undefined) {
           const element = listElementType(fieldType, schema);
-          register(
-            document,
-            listName,
-            element.type,
-            directiveBooleanArgument(directive, 'connection') ?? element.connection,
-            fileOffsetOf(document, directive.loc?.start ?? 0),
-          );
+          if (directive !== undefined && listName !== undefined && listName.length > 0) {
+            register(
+              document,
+              listName,
+              element.type,
+              directiveBooleanArgument(directive, 'connection') ?? element.connection,
+              fileOffsetOf(document, directive.loc?.start ?? 0),
+            );
+          }
+          if (paginate !== undefined && paginateName !== undefined && paginateName.length > 0) {
+            register(
+              document,
+              paginateName,
+              element.type,
+              element.connection,
+              fileOffsetOf(document, paginate.loc?.start ?? 0),
+            );
+          }
         }
       }
       if (selection.selectionSet !== undefined) {

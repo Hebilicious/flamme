@@ -210,7 +210,7 @@ describe('fragment field inlining', () => {
 
   it('marks a user-selected pageInfo visible and an injected one invisible', async () => {
     const user = await compile({
-      'src/Q.gql': `query Q { species(id: 1) { id moves(first: 1) @paginate { edges { node { learned_at } } pageInfo { hasNextPage hasPreviousPage } } } }`,
+      'src/Q.gql': `query Q { species(id: 1) { id moves(first: 1) @paginate(name: "Paged_fragment_inlining_test") { edges { node { learned_at } } pageInfo { hasNextPage hasPreviousPage } } } }`,
       'src/F.gql': SPECIES_INFO,
     });
     const moves = speciesField(queryArtifact(user)).selection?.fields?.['moves'];
@@ -227,7 +227,7 @@ describe('fragment field inlining', () => {
 
     const injected = await compile({
       'src/Q2.gql':
-        'query Q2 { species(id: 1) { id moves(first: 1) @paginate { edges { node { learned_at } } } } }',
+        'query Q2 { species(id: 1) { id moves(first: 1) @paginate(name: "Paged_fragment_inlining_test") { edges { node { learned_at } } } } }',
       'src/F2.gql': SPECIES_INFO,
     });
     const injectedMoves = speciesField(queryArtifact(injected, 'Q2')).selection?.fields?.['moves'];

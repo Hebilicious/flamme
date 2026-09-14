@@ -478,3 +478,82 @@ function literalOf(value: unknown): string {
   }
   return JSON.stringify(value) ?? 'null';
 }
+
+/**
+ * `countPage`: how many entries the artifact's paginated field holds right now (§6.8).
+ *
+ * Houdini counts the connection's `edges`; Flamme's offset field *is* the array (the compiler puts
+ * `updates: ['append']` on the field itself), so its length is the number of entries loaded.
+ */
+export function countPage(cache: PageCache, artifact: Artifact, variables: Variables): number {
+  const located = locateConnection(cache, artifact, variables);
+  if (located === null) {
+    return 0;
+  }
+  const resolved = cache.storage.resolve(located.parentId, located.fieldKey);
+  return resolved.found && Array.isArray(resolved.value) ? resolved.value.length : 0;
+}
+
+/** The offset page surface: `loadNextPage` only, with `limit`/`offset` request variables (§6.8). */
+export interface OffsetHandlers {
+  /** The offset the next page starts at. */
+  offset(variables: Variables): number;
+  /** Fetches and appends the next window. */
+  loadNextPage(variables: Variables): Promise<void>;
+}
+
+/**
+ * The imperative offset page helper the Vue layer builds its handle on.
+ *
+ * Houdini's `offsetHandlers` (`runtime/pagination.ts:416-545`) has no `loadPreviousPage` and no
+ * `pageInfo`: an offset list has no cursors, so there is nothing to page backwards to. `getOffset`
+ * is the current window length (all pages merged in Infinite mode, the current page in
+ * `SinglePage`), falling back to the artifact's `pageSize`.
+ */
+export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers {
+  const cache = client.cache;
+  const refetch = artifact.refetch;
+  const pageSize = refetch?.pageSize ?? 0;
+  /** The offset the last page load advanced to, so two clicks in a row advance twice. */
+  let currentOffset: number | null = null;
+
+  const requireRefetch = (): void => {
+    if (refetch === undefined) {
+      throw new UnknownPaginationError(
+        `Artifact "${artifact.name}" has no @paginate field, so it has no pages to load.`,
+        artifact.name,
+        { hint: 'add @paginate to the list field the document reads' },
+      );
+    }
+  };
+
+  const offsetOf = (variables: Variables): number => {
+    const loaded = countPage(cache, artifact, variables);
+    // SinglePage keeps one page at a time, so the window start is the page's own offset plus the
+    // document's current `offset`; Infinite merges every page, so the array length is the start.
+    const start = loaded > 0 ? loaded : pageSize;
+    if (refetch?.mode !== 'SinglePage') {
+      return start;
+    }
+    const current = variables['offset'];
+    return start + (typeof current === 'number' ? current : 0);
+  };
+
+  return {
+    offset: (variables) => {
+      requireRefetch();
+      return currentOffset ?? offsetOf(variables);
+    },
+    loadNextPage: async (variables) => {
+      requireRefetch();
+      const offset = currentOffset ?? offsetOf(variables);
+      const pageVariables: Variables =
+        pageSize > 0
+          ? // the page size comes from `limit` (the compiler records it as `refetch.pageSize`)
+            { ...variables, offset, limit: pageSize }
+          : { ...variables, offset };
+      await client.fetchNextPage(artifact, pageVariables);
+      currentOffset = offset + pageSize;
+    },
+  };
+}

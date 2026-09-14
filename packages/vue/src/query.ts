@@ -21,6 +21,7 @@ import {
 import {
   cursorHandlers,
   marshalInputs,
+  offsetHandlers,
   type Artifact,
   type DeferredState,
   type ArtifactData,
@@ -60,22 +61,28 @@ export interface QueryHandle<TData> {
   readonly source: ComputedRef<DataSource | null>;
   /** The variables the handle is currently using. */
   readonly variables: ShallowRef<Variables | null>;
-  /** The paginated connection's `pageInfo`, or `null` when the artifact has no `refetch` spec. */
-  readonly pageInfo: ComputedRef<PageInfo | null>;
-  /** The unmasked connection snapshot behind {@link QueryHandle.pageInfo}, or `null`. */
-  readonly connection: ComputedRef<ConnectionSnapshot | null>;
-  /** `pageInfo.hasNextPage`, `false` when there is no pagination. */
-  readonly hasNextPage: ComputedRef<boolean>;
-  /** `pageInfo.hasPreviousPage`, `false` when there is no pagination. */
-  readonly hasPreviousPage: ComputedRef<boolean>;
+  /**
+   * The paginated connection's `pageInfo`, or `null` when the artifact has no `refetch` spec.
+   *
+   * **Cursor pagination only.** An offset-paginated list has no cursors and no `pageInfo`
+   * (Houdini never computes one), so the property is absent from that handle rather than reported as
+   * an all-false page that keeps an arrow live.
+   */
+  readonly pageInfo?: ComputedRef<PageInfo | null>;
+  /** The unmasked connection snapshot behind {@link QueryHandle.pageInfo}; cursor pagination only. */
+  readonly connection?: ComputedRef<ConnectionSnapshot | null>;
+  /** `pageInfo.hasNextPage`; cursor pagination only. */
+  readonly hasNextPage?: ComputedRef<boolean>;
+  /** `pageInfo.hasPreviousPage`; cursor pagination only. */
+  readonly hasPreviousPage?: ComputedRef<boolean>;
   /** A next-page request is in flight. */
   readonly loadingNextPage: ComputedRef<boolean>;
-  /** A previous-page request is in flight. */
-  readonly loadingPreviousPage: ComputedRef<boolean>;
+  /** A previous-page request is in flight; cursor pagination only. */
+  readonly loadingPreviousPage?: ComputedRef<boolean>;
   /** Fetches and merges the next page. */
   loadNextPage(): Promise<void>;
-  /** Fetches and merges the previous page. */
-  loadPreviousPage(): Promise<void>;
+  /** Fetches and merges the previous page; cursor pagination only. */
+  loadPreviousPage?(): Promise<void>;
   /** Re-sends with `NetworkOnly` and replaces the data. */
   refetch(): Promise<void>;
   /** The shared store behind this handle (advanced). */
@@ -251,10 +258,16 @@ export function useQuery<A extends Artifact<'query'>>(
     );
   }
 
-  // The pagination surface is the runtime's `cursorHandlers` (§6.8): the cursor arithmetic, the
-  // page-cache hit test and the "is this arrow usable?" test all live there. `useQuery` supplies
-  // the variables and the reactive reads, and never re-implements a cursor rule (§8.3).
+  // The pagination surface is the runtime's page helpers (§6.8): the cursor arithmetic, the
+  // page-cache hit test and the "is this arrow usable?" test all live there. `useQuery` supplies the
+  // variables and the reactive reads, and never re-implements a cursor rule (§8.3).
+  //
+  // The **method** the compiler computed decides the surface, exactly as Houdini's handles do: a
+  // cursor connection gets `pageInfo` and both arrows, an offset list gets `loadNextPage` and
+  // nothing cursor-shaped.
+  const method = artifact.refetch?.method ?? 'cursor';
   const pages = cursorHandlers(document, client);
+  const offsets = offsetHandlers(document, client);
   const connection = computed<ConnectionSnapshot | null>(() => {
     // the cache is not reactive (D6), so the one reactive dependency a connection read has is the
     // store's own snapshot: reading it here re-runs this computation exactly when the page that is
@@ -291,7 +304,7 @@ export function useQuery<A extends Artifact<'query'>>(
       // the connection is read *outside* the loading flag's first render so the arrows reflect the
       // page that is on screen now, not the one the click is about to fetch
       if (variablesRef.value !== null) {
-        // The cursor handlers evaluate field keys from the variables they are given, and the cache
+        // The page helpers evaluate field keys from the variables they are given, and the cache
         // stored them from the *marshalled* request variables (document defaults such as
         // `$first: Int = 1` included). Passing the display variables unmarshalled evaluates a
         // different key, `buildConnection` finds nothing, and every page load silently no-ops
@@ -306,6 +319,32 @@ export function useQuery<A extends Artifact<'query'>>(
     }
   }
 
+  /** The offset page load: `limit`/`offset` variables, no direction. */
+  async function loadOffsetPage(loading: ShallowRef<boolean>): Promise<void> {
+    loading.value = true;
+    try {
+      if (variablesRef.value !== null) {
+        await offsets.loadNextPage(marshalInputs(document, variablesRef.value));
+      }
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  const cursorSurface =
+    method === 'offset'
+      ? {}
+      : {
+          connection,
+          pageInfo,
+          hasNextPage: computed(() => pageInfo.value?.hasNextPage ?? false),
+          hasPreviousPage: computed(() => pageInfo.value?.hasPreviousPage ?? false),
+          loadingPreviousPage: computed(() => loadingPrevious.value),
+          loadPreviousPage: async (): Promise<void> => {
+            await loadPage('backward', loadingPrevious);
+          },
+        };
+
   return {
     data,
     errors,
@@ -316,17 +355,14 @@ export function useQuery<A extends Artifact<'query'>>(
     deferred: computed(() => result.value.deferred),
     source: computed(() => result.value.source),
     variables: variablesRef,
-    connection,
-    pageInfo,
-    hasNextPage: computed(() => pageInfo.value?.hasNextPage ?? false),
-    hasPreviousPage: computed(() => pageInfo.value?.hasPreviousPage ?? false),
+    ...cursorSurface,
     loadingNextPage: computed(() => loadingNext.value),
-    loadingPreviousPage: computed(() => loadingPrevious.value),
     async loadNextPage(): Promise<void> {
-      await loadPage('forward', loadingNext);
-    },
-    async loadPreviousPage(): Promise<void> {
-      await loadPage('backward', loadingPrevious);
+      if (method === 'offset') {
+        await loadOffsetPage(loadingNext);
+      } else {
+        await loadPage('forward', loadingNext);
+      }
     },
     async refetch(): Promise<void> {
       hasFetched = true;

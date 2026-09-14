@@ -221,7 +221,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     'src/F06.gql': 'query F06 { users { bestFriend { ... on User { name } } } }',
     'src/F07.gql': 'query F07 { favorites { nickname: name favorite } }',
     'src/F08.gql':
-      'query F08 { user(id: "1") { posts(first: 2) @paginate(mode: SinglePage) { myEdges: edges { node { id } } pageInfo { hasNextPage } } } }',
+      'query F08 { user(id: "1") { posts(first: 2) @paginate(mode: SinglePage, name: "Paged_hardening_test") { myEdges: edges { node { id } } pageInfo { hasNextPage } } } }',
     'src/F09.gql': 'query F09 { search(filter: { limit: 1, nested: { flag: true } }) { id } }',
     'src/F10.gql': 'query F10 { post(id: "1") { id } post(id: "1") { title } }',
   };
@@ -293,7 +293,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
   it('E6: an aliased connection still gets the injected cursor', async () => {
     const result = await compile({
       'src/Q.gql':
-        'query Q { user(id: "1") { posts(first: 2) @paginate(mode: SinglePage) { myEdges: edges { node { id } } } } }',
+        'query Q { user(id: "1") { posts(first: 2) @paginate(mode: SinglePage, name: "Paged_hardening_test") { myEdges: edges { node { id } } } } }',
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const posts = fieldOf(artifactOf(result, 'Q').selection, 'user')?.selection?.fields?.['posts'];

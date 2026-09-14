@@ -6,6 +6,7 @@ type Query {
   viewer: User!
   species(id: ID!): Species
   searched(term: String!): [Species!]!
+  searchedConnection(first: Int, after: String, last: Int, before: String): SpeciesConnection!
   speciesList(first: Int, after: String, last: Int, before: String): SpeciesConnection!
   speciesFiltered(filter: SpeciesFilter!): [Species!]!
   speciesByRarity(rarity: Rarity!): [Species!]!

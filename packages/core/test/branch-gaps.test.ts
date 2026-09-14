@@ -202,27 +202,39 @@ export const q = graphql\`query Typed { favorites { id } }\`
     expect(source).toContain('readonly empty?: ReadonlyArray<number> | null;');
   });
 
-  it('prints offset pagination and a paginate without arguments', async () => {
+  it('reads the method from the value type and the page size from limit', async () => {
+    // `wide` returns `MoveConnection`, so its method is `cursor` however its arguments are spelled
+    // (§7.3): the arguments only decide which strategy is *legal* and what the page size is.
     const offsets = await compile({
-      'src/O.gql': 'query Offsets { wide(offset: 0, limit: 2) @paginate(mode: Infinite) { edges { node { id } } } }',
+      'src/O.gql':
+        'query Offsets { wide(offset: 0, limit: 2) @paginate(mode: Infinite, name: "Wide_Items") { edges { node { id } } } }',
     });
     expect(offsets.diagnostics).toEqual([]);
     const offsetSelection = JSON.stringify(offsets.artifacts[0]?.selection);
     // The `::paginated` marker is part of the field's `keyRaw`, not the printed raw.
     expect(offsetSelection).toContain('wide(offset: 0, limit: 2)::paginated');
-    expect(offsetSelection).toContain('"method":"offset"');
-    expect(offsetSelection).toContain('"pageSize":10');
+    expect(offsetSelection).toContain('"method":"cursor"');
+    expect(offsetSelection).toContain('"pageSize":2');
+    // `wide` declares `offset`/`limit`, so the offset branch is the legal one, and it is applied.
+    expect(offsetSelection).toContain('"direction":"forward"');
 
     const bare = await compile({
-      'src/B.gql': 'query Bare { wide @paginate(mode: Infinite) { edges { node { id } } } }',
+      'src/B.gql':
+        'query Bare { wide @paginate(mode: SinglePage, name: "Bare_Items") { edges { node { id } } } }',
     });
     expect(bare.diagnostics).toEqual([]);
-    expect(JSON.stringify(bare.artifacts[0]?.selection)).toContain('"wide::paginated"');
+    // SinglePage keys carry all four cursor arguments, so a bare paginate is still `::paginated`
+    // in Infinite mode and a bound-cursor key in SinglePage.
+    const bareSelection = JSON.stringify(bare.artifacts[0]?.selection);
+    expect(bareSelection).toContain(
+      'wide(first: $first, after: $after, last: $last, before: $before)',
+    );
+    expect(bareSelection).toContain('"pageSize":10');
   });
 
-  it('records forward, backward and cursor-less pagination directions', async () => {
+  it('records forward and backward pagination directions from the schema', async () => {
     const backward = await compile({
-      'src/Back.gql': 'query Back { back(last: 2) @paginate(mode: Infinite) { edges { node { id } } } }',
+      'src/Back.gql': 'query Back { back(last: 2) @paginate(mode: Infinite, name: "Back_Items") { edges { node { id } } } }',
     });
     expect(backward.diagnostics).toEqual([]);
     const backwardSelection = JSON.stringify(backward.artifacts[0]?.selection);
@@ -232,7 +244,7 @@ export const q = graphql\`query Typed { favorites { id } }\`
     expect(backwardSelection).not.toContain('cursorType');
 
     const forward = await compile({
-      'src/Fwd.gql': 'query Fwd { fwd(first: 2) @paginate(mode: Infinite) { edges { node { id } } } }',
+      'src/Fwd.gql': 'query Fwd { fwd(first: 2) @paginate(mode: Infinite, name: "Fwd_Items") { edges { node { id } } } }',
     });
     expect(forward.diagnostics).toEqual([]);
     expect(JSON.stringify(forward.artifacts[0]?.selection)).toContain('"direction":"forward"');
@@ -292,7 +304,8 @@ export const q = graphql\`query Typed { favorites { id } }\`
 
   it('rejects a paginate on a non-connection and accepts a boolean list argument', async () => {
     const nonConnection = await compile({
-      'src/M.gql': 'mutation M { toggle(id: 1) @paginate(mode: Infinite) { id } }',
+      'src/M.gql':
+        'mutation M { toggle(id: 1) @paginate(mode: Infinite, name: "No_Connection") { id } }',
     });
     expect(nonConnection.diagnostics.map((entry) => entry.code)).toEqual(['FLM1007']);
     expect(nonConnection.diagnostics[0]?.message).toContain('requires a connection field');

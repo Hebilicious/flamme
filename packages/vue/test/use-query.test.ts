@@ -56,14 +56,14 @@ describe('useQuery', () => {
     expect(handle.partial.value).toBe(true);
     expect(handle.stale.value).toBe(false);
     expect(handle.variables.value).toEqual({ id: 1 });
-    expect(handle.pageInfo.value).toBeNull();
-    expect(handle.hasNextPage.value).toBe(false);
-    expect(handle.hasPreviousPage.value).toBe(false);
+    expect(handle.pageInfo!.value).toBeNull();
+    expect(handle.hasNextPage!.value).toBe(false);
+    expect(handle.hasPreviousPage!.value).toBe(false);
     expect(handle.loadingNextPage.value).toBe(false);
-    expect(handle.loadingPreviousPage.value).toBe(false);
+    expect(handle.loadingPreviousPage!.value).toBe(false);
     expect(typeof handle.refetch).toBe('function');
     expect(typeof handle.loadNextPage).toBe('function');
-    expect(typeof handle.loadPreviousPage).toBe('function');
+    expect(typeof handle.loadPreviousPage!).toBe('function');
     expect(handle.store.subscriberCount).toBe(1);
 
     client.resolveNext({ data: infoPayload() });
@@ -203,13 +203,13 @@ describe('useQuery pagination', () => {
     });
     await flushPromises();
 
-    expect(handle.pageInfo.value).toEqual({
+    expect(handle.pageInfo!.value).toEqual({
       startCursor: 'c1',
       endCursor: 'c2',
       hasNextPage: true,
       hasPreviousPage: false,
     });
-    expect(handle.hasNextPage.value).toBe(true);
+    expect(handle.hasNextPage!.value).toBe(true);
     expect(wrapper.get('[data-testid="edges"]').text()).toBe('2');
 
     const pending = handle.loadNextPage();
@@ -232,8 +232,8 @@ describe('useQuery pagination', () => {
     await flushPromises();
 
     expect(handle.loadingNextPage.value).toBe(false);
-    expect(handle.hasNextPage.value).toBe(false);
-    expect(handle.pageInfo.value?.endCursor).toBe('c3');
+    expect(handle.hasNextPage!.value).toBe(false);
+    expect(handle.pageInfo!.value?.endCursor).toBe('c3');
     expect(wrapper.get('[data-testid="edges"]').text()).toBe('3');
     expect(wrapper.get('[data-testid="end"]').text()).toBe('c3');
     wrapper.unmount();
@@ -266,10 +266,10 @@ describe('useQuery pagination', () => {
       },
     });
     await flushPromises();
-    expect(handle.hasPreviousPage.value).toBe(true);
+    expect(handle.hasPreviousPage!.value).toBe(true);
 
-    const pending = handle.loadPreviousPage();
-    expect(handle.loadingPreviousPage.value).toBe(true);
+    const pending = handle.loadPreviousPage!();
+    expect(handle.loadingPreviousPage!.value).toBe(true);
     await nextTick();
     // the backward page request carries `last`/`before` with `first`/`after` null (§6.8)
     expect(client.sentRequests[1]?.request.variables).toEqual({
@@ -282,7 +282,7 @@ describe('useQuery pagination', () => {
     client.resolveNext({ data: movesPagePayload() });
     await pending;
 
-    expect(handle.loadingPreviousPage.value).toBe(false);
+    expect(handle.loadingPreviousPage!.value).toBe(false);
     wrapper.unmount();
   });
 });

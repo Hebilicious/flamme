@@ -122,7 +122,8 @@ describe('explainDocument', () => {
   it('reports the document metadata: loading, lists and pagination', () => {
     const info = explainDocument(documentNamed(documents, 'Info'), schema);
     expect(info.loading).toBe('global');
-    expect(info.lists).toEqual([]);
+    // `@paginate(name:)` enrols the connection in the list system, so the inspect rows show it.
+    expect(info.lists).toEqual([{ name: 'Paged_fixtures', type: 'SpeciesMove', connection: true }]);
     expect(info.paginated).toEqual([['species', 'moves']]);
     expect(info.refetch?.path).toEqual(['species', 'moves']);
     expect(info.policy).toBe('CacheOrNetwork');

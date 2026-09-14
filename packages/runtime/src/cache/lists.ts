@@ -7,7 +7,14 @@
  * mutation's layer, so rolling the layer back restores the previous array without an undo log, and
  * serialization reads the same table the reads do.
  */
-import type { ListOperation, ListSpec, RecordId, SubscriptionSelection } from '../artifact.js';
+import type {
+  FieldSpec,
+  ListOperation,
+  ListSpec,
+  RecordId,
+  SubscriptionSelection,
+  Variables,
+} from '../artifact.js';
 import type { CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
 import { UnknownListError } from '../errors.js';
 import type { FieldRef } from './internal.js';
@@ -55,6 +62,50 @@ export interface ListManagerOptions {
   readonly onChange?: (refs: readonly FieldRef[]) => void;
   /** Records removed from the cache entirely, which dirties every key touching them (rule 3). */
   readonly onRecordsChanged?: (recordIds: readonly RecordId[]) => void;
+  /**
+   * A connection gained a member: synthesize the edge Houdini writes so `edges` reflects a
+   * local insert before any refetch (§6.7, `cache/lists.ts:310-362`).
+   */
+  readonly onConnectionInsert?: (info: ConnectionInsert) => void;
+  /** A connection lost a member: drop the edge that pointed at it. */
+  readonly onConnectionRemove?: (info: ConnectionRemove) => void;
+}
+
+/**
+ * Where a named connection lives: the record holding the field, the connection record itself, and
+ * the field spec whose `edges` selection an insert has to satisfy.
+ *
+ * Houdini keeps one list instance per `(name, parent record)`; Flamme keeps one membership array per
+ * name, so the site of the last write of that name is what an insert targets (the same single-parent
+ * simplification `List:<name>` already makes).
+ */
+export interface ConnectionSite {
+  readonly name: string;
+  /** The record holding the connection field (`_ROOT_` for a root field). */
+  readonly parentId: RecordId;
+  /** The connection field's evaluated cache key. */
+  readonly fieldKey: string;
+  /** The connection's own record. */
+  readonly connectionId: RecordId;
+  /** The connection field's spec, which carries the `edges`/`node` selection. */
+  readonly field: FieldSpec;
+  /** The variables the connection was written with, for evaluating nested keys. */
+  readonly variables: Variables;
+}
+
+/** One connection insert. */
+export interface ConnectionInsert {
+  readonly site: ConnectionSite;
+  readonly nodeId: RecordId;
+  readonly position: 'first' | 'last';
+  readonly layer: CacheLayer;
+}
+
+/** One connection removal. */
+export interface ConnectionRemove {
+  readonly site: ConnectionSite;
+  readonly nodeId: RecordId;
+  readonly layer: CacheLayer;
 }
 
 /** Named ordered id lists with six layer-scoped operations. */
@@ -62,12 +113,23 @@ export class ListManager {
   readonly #storage: InMemoryStorage;
   readonly #onChange: ((refs: readonly FieldRef[]) => void) | undefined;
   readonly #onRecordsChanged: ((recordIds: readonly RecordId[]) => void) | undefined;
+  readonly #onConnectionInsert: ((info: ConnectionInsert) => void) | undefined;
+  readonly #onConnectionRemove: ((info: ConnectionRemove) => void) | undefined;
   readonly #lists = new Map<string, ListSpec>();
+  /** Where each named connection was last written, so an insert can synthesize an edge. */
+  readonly #sites = new Map<string, ConnectionSite>();
 
   constructor(storage: InMemoryStorage, options: ListManagerOptions = {}) {
     this.#storage = storage;
     this.#onChange = options.onChange;
     this.#onRecordsChanged = options.onRecordsChanged;
+    this.#onConnectionInsert = options.onConnectionInsert;
+    this.#onConnectionRemove = options.onConnectionRemove;
+  }
+
+  /** Remembers where a named connection's field and record live (`writeField`, §6.7). */
+  rememberConnection(site: ConnectionSite): void {
+    this.#sites.set(site.name, site);
   }
 
   /** Registers a list by name; the first registration's element type wins (FLM1012 is a build error). */
@@ -105,30 +167,45 @@ export class ListManager {
       type: spec.type,
       connection: spec.connection,
       insert: (recordId, position, options) => {
-        this.#write(name, insertAt(this.ids(name), recordId, position), layerOf(this.#storage, options));
+        const layer = layerOf(this.#storage, options);
+        this.#write(name, insertAt(this.ids(name), recordId, position), layer);
+        this.#onInsert(spec, recordId, position, layer);
       },
       remove: (recordId, options) => {
-        this.#write(name, this.ids(name).filter((id) => id !== recordId), layerOf(this.#storage, options));
+        const layer = layerOf(this.#storage, options);
+        this.#write(name, this.ids(name).filter((id) => id !== recordId), layer);
+        this.#onRemove(spec, recordId, layer);
       },
       toggle: (recordId, options) => {
         const ids = this.ids(name);
-        const next = ids.includes(recordId)
-          ? ids.filter((id) => id !== recordId)
-          : [...ids, recordId];
-        this.#write(name, next, layerOf(this.#storage, options));
+        const layer = layerOf(this.#storage, options);
+        const present = ids.includes(recordId);
+        this.#write(
+          name,
+          present ? ids.filter((id) => id !== recordId) : [...ids, recordId],
+          layer,
+        );
+        if (present) {
+          this.#onRemove(spec, recordId, layer);
+        } else {
+          this.#onInsert(spec, recordId, 'last', layer);
+        }
       },
       upsert: (recordId, position, options) => {
         const ids = this.ids(name);
-        this.#write(
-          name,
-          ids.includes(recordId) ? ids : insertAt(ids, recordId, position),
-          layerOf(this.#storage, options),
-        );
+        const layer = layerOf(this.#storage, options);
+        if (ids.includes(recordId)) {
+          // already a member: Houdini writes the node's fields and touches no edge
+          return;
+        }
+        this.#write(name, insertAt(ids, recordId, position), layer);
+        this.#onInsert(spec, recordId, position, layer);
       },
       delete: (recordId, options) => {
         const layer = layerOf(this.#storage, options);
         this.#write(name, this.ids(name).filter((id) => id !== recordId), layer);
         this.#storage.deleteRecord(recordId, layer);
+        this.#onRemove(spec, recordId, layer);
         this.#onRecordsChanged?.([recordId, listRecordId(name)]);
       },
       modify: (recordId, fields, options) => {
@@ -256,6 +333,37 @@ export class ListManager {
    */
   clear(): void {
     this.#lists.clear();
+  }
+
+  /** The connection insert hook: only a connection has an `edges` array to synthesize into. */
+  #onInsert(
+    spec: ListSpec,
+    nodeId: RecordId,
+    position: 'first' | 'last',
+    layer: CacheLayer,
+  ): void {
+    if (!spec.connection) {
+      return;
+    }
+    const site = this.#sites.get(spec.name);
+    if (site === undefined) {
+      // the connection field was never written into this cache, so there is nothing to
+      // attach an edge to (Houdini's `!exists` skip, `cache/index.ts:1029-1034`)
+      return;
+    }
+    this.#onConnectionInsert?.({ site, nodeId, position, layer });
+  }
+
+  /** The connection remove hook: the mirror of {@link #onInsert}. */
+  #onRemove(spec: ListSpec, nodeId: RecordId, layer: CacheLayer): void {
+    if (!spec.connection) {
+      return;
+    }
+    const site = this.#sites.get(spec.name);
+    if (site === undefined) {
+      return;
+    }
+    this.#onConnectionRemove?.({ site, nodeId, layer });
   }
 
   /** Writes a membership array and reports the synthetic `(record, field)` pair that changed. */

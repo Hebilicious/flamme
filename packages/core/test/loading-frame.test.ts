@@ -25,7 +25,7 @@ const FRAMES = `query Frames($id: Int! = 1) @loading {
 		evolution_chain {
 			id
 		}
-		moves(first: 1) @paginate(mode: SinglePage) {
+		moves(first: 1) @paginate(mode: SinglePage, name: "Paged_loading_frame_test") {
 			edges @loading(count: 2) {
 				node {
 					learned_at

@@ -34,7 +34,7 @@ export const INFO_QUERY = `query Info($id: Int! = 1) @loading {
 \t\t\tid
 \t\t\t...SpeciesPreview
 \t\t}
-\t\tmoves(first: 1) @paginate(mode: SinglePage) {
+\t\tmoves(first: 1) @paginate(mode: SinglePage, name: "Paged_fixtures") {
 \t\t\tedges @loading(count: 1) {
 \t\t\t\tnode {
 \t\t\t\t\t...MoveDisplay @mask_enable

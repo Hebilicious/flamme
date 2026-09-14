@@ -25,7 +25,7 @@ import { createFixtureProject, readFixtureSchema } from './fixtures.js';
 const PAGED = `query Paged($id: Int!) {
 	species(id: $id) {
 		id
-		moves(first: 1) @paginate(mode: SinglePage) {
+		moves(first: 1) @paginate(mode: SinglePage, name: "Paged_pagination_variables_test") {
 			edges { node { learned_at } }
 			pageInfo { hasNextPage hasPreviousPage }
 		}
@@ -175,7 +175,7 @@ describe('item 2 — @paginate cursors are per-request variables', () => {
   it('leaves a user-written cursor variable alone and binds the missing arguments', async () => {
     const compiled = await compilePaged(`query Paged($id: Int!, $limit: Int) {
 	species(id: $id) {
-		moves(first: $limit) @paginate(mode: SinglePage) {
+		moves(first: $limit) @paginate(mode: SinglePage, name: "Paged_pagination_variables_test") {
 			edges { node { learned_at } }
 			pageInfo { hasNextPage }
 		}

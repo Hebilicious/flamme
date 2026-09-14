@@ -109,7 +109,7 @@ export interface FlammeConfig {
   readonly defaultCachePolicy?: CachePolicy;
   /** `partial` baked into every query artifact. */
   readonly defaultPartial?: boolean;
-  /** `mode` for a bare `@paginate`. */
+  /** `mode` for a bare `@paginate`; `Infinite`, matching Houdini. */
   readonly defaultPaginateMode?: 'SinglePage' | 'Infinite';
   /** Position of a generated list insert without `@prepend`/`@append`. */
   readonly defaultListPosition?: 'first' | 'last';
@@ -352,7 +352,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     defaultKeys: config.defaultKeys ?? ['id'],
     defaultCachePolicy: config.defaultCachePolicy ?? 'CacheOrNetwork',
     defaultPartial: config.defaultPartial ?? false,
-    defaultPaginateMode: config.defaultPaginateMode ?? 'SinglePage',
+    defaultPaginateMode: config.defaultPaginateMode ?? 'Infinite',
     defaultListPosition: config.defaultListPosition ?? 'last',
     defaultListTarget: config.defaultListTarget ?? 'single',
     defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',

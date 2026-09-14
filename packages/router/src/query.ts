@@ -91,14 +91,20 @@ export function useRouteQuery<TData>(
     deferred: query.deferred,
     source: query.source,
     variables: query.variables,
-    connection: query.connection,
-    pageInfo: query.pageInfo,
-    hasNextPage: query.hasNextPage,
-    hasPreviousPage: query.hasPreviousPage,
+    // the cursor surface is present only for a cursor-paginated document; an offset one has none
+    // of it (`QueryHandle` types the members as optional, so the handle stays honest)
+    ...(query.connection === undefined ? {} : { connection: query.connection }),
+    ...(query.pageInfo === undefined ? {} : { pageInfo: query.pageInfo }),
+    ...(query.hasNextPage === undefined ? {} : { hasNextPage: query.hasNextPage }),
+    ...(query.hasPreviousPage === undefined ? {} : { hasPreviousPage: query.hasPreviousPage }),
     loadingNextPage: query.loadingNextPage,
-    loadingPreviousPage: query.loadingPreviousPage,
+    ...(query.loadingPreviousPage === undefined
+      ? {}
+      : { loadingPreviousPage: query.loadingPreviousPage }),
     loadNextPage: () => query.loadNextPage(),
-    loadPreviousPage: () => query.loadPreviousPage(),
+    ...(query.loadPreviousPage === undefined
+      ? {}
+      : { loadPreviousPage: (): Promise<void> => query.loadPreviousPage?.() ?? Promise.resolve() }),
     refetch: () => query.refetch(),
     get store() {
       return query.store;

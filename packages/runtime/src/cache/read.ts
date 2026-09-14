@@ -30,6 +30,15 @@ interface ReadState {
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
   readonly refs: FieldRef[];
+  /**
+   * How many levels below a connection field this read is, or `null` outside one.
+   *
+   * Houdini's `stepsFromConnection` (`cache/index.ts:1317-1336`): a connection field resets the
+   * counter to 0, every descent increments it, and at 2 it stops counting. A `cursor` exactly one
+   * step inside a connection is a compiler-injected value that a locally inserted edge never has,
+   * so a missing one is not partial data.
+   */
+  stepsFromConnection: number | null;
   partial: boolean;
   stale: boolean;
 }
@@ -123,6 +132,8 @@ function readRecord(
   const out: Record<string, unknown> = {};
   let found = 0;
   let cascade = false;
+  // the counter this record's selection reads at; every field descends from that same base
+  const stepsHere = state.stepsFromConnection;
 
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (state.mask && spec.visible !== true) {
@@ -135,7 +146,17 @@ function readRecord(
     state.refs.push([recordId, fieldKey]);
     markStale(state, recordId, fieldKey);
 
+    const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
+    state.stepsFromConnection = nextSteps(stepsHere, spec);
     const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
+    state.stepsFromConnection = stepsHere;
+    if (result.missing && embeddedCursor) {
+      // an edge a mutation synthesized locally has no cursor yet; that is not partial data
+      if (!state.mask) {
+        out[name] = null;
+      }
+      continue;
+    }
     if (result.missing || (result.value === null && spec.required === true)) {
       state.partial = true;
       if (spec.required === true) {
@@ -189,6 +210,18 @@ function readRecord(
     return { value: null, cascaded: false };
   }
   return { value: reuse(previous, out), cascaded: false };
+}
+
+/** Houdini's `stepsFromConnection` step: a connection field resets, everything else descends. */
+function nextSteps(steps: number | null, spec: FieldSpec): number | null {
+  let next = steps;
+  if (next !== null) {
+    next = next >= 2 ? null : next + 1;
+  }
+  if (spec.list?.connection === true) {
+    next = 0;
+  }
+  return next;
 }
 
 /** The value an abstract `@required` parent reads as instead of being nulled. */
@@ -409,6 +442,7 @@ function readInlineObject(
   const out: Record<string, unknown> = {};
   let found = 0;
   let cascade = false;
+  const stepsHere = state.stepsFromConnection;
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (state.mask && spec.visible !== true) {
       continue;
@@ -417,6 +451,13 @@ function readInlineObject(
       continue;
     }
     if (!(name in value)) {
+      // an embedded edge's missing cursor is the synthesized-edge marker, not partial data
+      if (evaluateKey(spec.keyRaw, state.variables) === 'cursor' && stepsHere === 1) {
+        if (!state.mask) {
+          out[name] = null;
+        }
+        continue;
+      }
       state.partial = true;
       if (spec.required === true) {
         warnRequiredMissing(inlineOwner(selection, value), name);
@@ -427,7 +468,9 @@ function readInlineObject(
       continue;
     }
     const raw = value[name];
+    state.stepsFromConnection = nextSteps(stepsHere, spec);
     const field = readInline(state, spec, raw, previousValue(previous, name));
+    state.stepsFromConnection = stepsHere;
     if (field.cascaded === true) {
       state.partial = true;
       if (spec.abstractHasRequired === true) {
@@ -779,6 +822,7 @@ function createState(
     variables: options.variables ?? {},
     top: options.layer,
     refs: [],
+    stepsFromConnection: null,
     partial: false,
     stale: false,
   };

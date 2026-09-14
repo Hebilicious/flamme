@@ -5,7 +5,7 @@ type Query {
 	fwd(first: Int, after: String): FwdConnection!
 	back(last: Int, before: String): BackConnection!
 	paged(offset: Int, limit: Int): OffsetConnection!
-	bare: BareConnection!
+	bare(first: Int, after: String): BareConnection!
 	feed: [Post!]!
 	search(term: String!): [SearchResult!]!
 	node(id: ID!): Node

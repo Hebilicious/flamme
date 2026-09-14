@@ -29,6 +29,13 @@ pub const CURSOR_TYPES: &[(&str, &str)] = &[
     ("before", "String"),
 ];
 
+/// The offset arguments a list field accepts, in the runtime's canonical order
+/// (Houdini's `determinePaginationArguments` injects `limit` then `offset`).
+pub const OFFSET_ARGUMENTS: &[&str] = &["limit", "offset"];
+
+/// The GraphQL type each offset argument takes.
+pub const OFFSET_TYPES: &[(&str, &str)] = &[("limit", "Int"), ("offset", "Int")];
+
 /// One cursor variable binding.
 #[derive(Clone, Debug)]
 pub struct CursorVariableBinding {
@@ -42,14 +49,17 @@ pub struct CursorVariableBinding {
 }
 
 /// What a paginated field's arguments resolved to.
+///
+/// The same shape carries both strategies: a cursor connection's four cursor
+/// arguments, or an offset list's `limit`/`offset` pair.
 #[derive(Clone, Debug, Default)]
 pub struct CursorArgumentPlan {
     /// The field's arguments as graphql-js prints them in `raw`, in the oracle's
-    /// order: the user's other arguments first (source order), then the four cursor
+    /// order: the user's other arguments first (source order), then the page
     /// arguments in canonical order.
     pub arguments: Vec<String>,
     /// The variables the operation must declare, in the order the oracle pushes
-    /// them: the cursor arguments the user wrote as literals first (source order),
+    /// them: the page arguments the user wrote as literals first (source order),
     /// then the absent ones in canonical order. An argument the user already wrote
     /// as a variable is their own binding and has no entry here.
     pub bindings: Vec<CursorVariableBinding>,
@@ -63,13 +73,23 @@ pub fn is_cursor_argument(name: &str) -> bool {
     CURSOR_ARGUMENTS.contains(&name)
 }
 
-/// The GraphQL type a cursor argument takes.
-fn cursor_type(name: &str) -> &'static str {
+/// True when `name` is an argument of the pagination strategy `method`.
+pub fn is_page_argument(name: &str, method: &str) -> bool {
+    if method == "offset" {
+        OFFSET_ARGUMENTS.contains(&name)
+    } else {
+        CURSOR_ARGUMENTS.contains(&name)
+    }
+}
+
+/// The GraphQL type a page argument takes.
+fn page_argument_type(name: &str) -> &'static str {
     CURSOR_TYPES
         .iter()
+        .chain(OFFSET_TYPES.iter())
         .find(|(argument, _)| *argument == name)
         .map(|(_, type_name)| *type_name)
-        .expect("a cursor argument has a declared type")
+        .expect("a page argument has a declared type")
 }
 
 /// One argument as graphql-js's `print` renders it: `name: value`.
@@ -77,7 +97,7 @@ fn print_argument(argument: &Argument) -> String {
     format!("{}: {}", argument.name.value, print_value(&argument.value))
 }
 
-/// The cursor argument plan of one field node.
+/// The stage-argument plan of one field.
 ///
 /// - an argument the user already wrote as a variable (`first: $limit`) is their own
 ///   binding and is left untouched;
@@ -86,11 +106,32 @@ fn print_argument(argument: &Argument) -> String {
 /// - an absent argument is bound to the canonical variable with no default, so the
 ///   runtime's per-page value is the only value it can have.
 pub fn cursor_argument_plan(field: &Field) -> CursorArgumentPlan {
+    stage_argument_plan(field, CURSOR_ARGUMENTS)
+}
+
+/// The offset plan of one field: `limit` and `offset` bound the same way, so the
+/// runtime's `offsetHandlers` can advance the window with `limit: <pageSize>,
+/// offset: <loaded so far>`.
+pub fn offset_argument_plan(field: &Field) -> CursorArgumentPlan {
+    stage_argument_plan(field, OFFSET_ARGUMENTS)
+}
+
+/// The plan of the strategy the field's value type selects (`cursor` or `offset`).
+pub fn page_argument_plan(field: &Field, method: &str) -> CursorArgumentPlan {
+    if method == "offset" {
+        offset_argument_plan(field)
+    } else {
+        cursor_argument_plan(field)
+    }
+}
+
+/// One strategy's argument plan.
+fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
     let mut bound: HashMap<&str, String> = HashMap::new();
     let mut plan = CursorArgumentPlan::default();
     for argument in &field.arguments {
         let name = argument.name.value.as_str();
-        if !is_cursor_argument(name) {
+        if !accepted.contains(&name) {
             plan.arguments.push(print_argument(argument));
             continue;
         }
@@ -103,12 +144,12 @@ pub fn cursor_argument_plan(field: &Field) -> CursorArgumentPlan {
         plan.bindings.push(CursorVariableBinding {
             name: name.to_string(),
             argument: name.to_string(),
-            type_name: cursor_type(name).to_string(),
+            type_name: page_argument_type(name).to_string(),
         });
         plan.literals.push((name.to_string(), value_node_to_graphql_value(&argument.value)));
     }
-    // the four cursor arguments, in the runtime's canonical order, after the user's other args
-    for name in CURSOR_ARGUMENTS {
+    // the strategy's arguments, in the runtime's canonical order, after the user's other args
+    for name in accepted {
         match bound.get(name) {
             Some(existing) => plan.arguments.push(existing.clone()),
             None => {
@@ -116,7 +157,7 @@ pub fn cursor_argument_plan(field: &Field) -> CursorArgumentPlan {
                 plan.bindings.push(CursorVariableBinding {
                     name: (*name).to_string(),
                     argument: (*name).to_string(),
-                    type_name: cursor_type(name).to_string(),
+                    type_name: page_argument_type(name).to_string(),
                 });
             }
         }

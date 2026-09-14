@@ -25,7 +25,7 @@ use crate::offsets::{Offset, SourceText, location_at};
 /// The directive and enum definitions the compiler adds to the user's schema (§7).
 pub const SCHEMA_DIRECTIVE_DEFINITIONS: &[&str] = &[
     "directive @loading(count: Int, cascade: Boolean) on QUERY | MUTATION | SUBSCRIPTION | FIELD | FRAGMENT_DEFINITION | FRAGMENT_SPREAD",
-    "directive @paginate(mode: PaginateMode = SinglePage) on FIELD",
+    "directive @paginate(mode: PaginateMode, name: String) on FIELD",
     "directive @list(name: String!, connection: Boolean) on FIELD",
     "directive @key(fields: [String!]!) on OBJECT | INTERFACE",
     "directive @mask_enable on FRAGMENT_SPREAD",
