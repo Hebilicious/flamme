@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 use flamme_core::graphql::ast;
 use flamme_core::graphql::{
     parse_document, parse_type, parse_type_system_document, print_document, print_type_node,
-    print_value,
+    print_value, Definition,
 };
 use serde_json::{json, Value};
 
@@ -503,6 +503,14 @@ fn collect_locs(document: &ast::Document) -> Vec<Value> {
                 }
                 collect_selection_set(&node.selection_set, &mut out);
             }
+            // A type system definition is not part of any corpus fixture: the pipeline
+            // rejects such a document at extraction, so the oracle's walker and this one
+            // never see the same one. `the_executable_entry_point_parses_what_the_pipeline_rejects`
+            // covers the parse, and the node is named rather than skipped so a fixture
+            // added later fails loudly here instead of silently comparing less.
+            ast::Definition::TypeSystem(node) => {
+                push_loc(&mut out, "TypeSystemDefinition", String::new(), node.loc())
+            }
         }
     }
     out
@@ -601,20 +609,21 @@ fn push_loc(out: &mut Vec<Value>, kind: &str, label: String, loc: Option<ast::Lo
 // The split between the two grammars.
 // ---------------------------------------------------------------------------
 
-/// graphql-js 16 has a single `parse`; this port's `Document` and `SchemaDocument`
-/// are different types, so each entry point rejects the other's definitions. The
-/// messages are the ones `parseDefinition` gives an unknown keyword.
+/// graphql-js 16 has a single `parse`, so the executable entry point accepts a type
+/// system definition and the pipeline rejects the document at extraction with the
+/// oracle's `FLM1011`. `SchemaDocument` is a different type that cannot hold an
+/// executable definition, so the type system entry point still rejects one with the
+/// message `parseDefinition` gives an unknown keyword.
 #[test]
-fn each_entry_point_rejects_the_other_grammar() {
-    let error = parse_document("type Foo { a: Int }").expect_err("executable mode rejects SDL");
-    assert_eq!(error.message, "Syntax Error: Unexpected Name \"type\".");
-    assert_eq!((error.line, error.column), (1, 1));
+fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
+    let document = parse_document("type Foo { a: Int }").expect("graphql-js parses a definition");
+    assert_eq!(document.definitions.len(), 1);
+    assert!(matches!(document.definitions[0], Definition::TypeSystem(_)));
 
-    // An extension is reported at its keyword, the way `parseTypeSystemExtension`
-    // reports one it cannot parse.
-    let error = parse_document("extend type Foo @dir").expect_err("executable mode rejects SDL");
-    assert_eq!(error.message, "Syntax Error: Unexpected Name \"type\".");
-    assert_eq!(error.column, 8);
+    // An extension is a type system definition too, and it parses the same way.
+    let document = parse_document("extend type Foo @dir").expect("graphql-js parses an extension");
+    assert_eq!(document.definitions.len(), 1);
+    assert!(matches!(document.definitions[0], Definition::TypeSystem(_)));
 
     // A malformed extension, and a malformed definition, report what graphql-js
     // reports for them.

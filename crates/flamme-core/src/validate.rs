@@ -197,6 +197,9 @@ impl DocumentIndex {
         match document.ast.definitions.get(entry.definition)? {
             crate::graphql::ast::Definition::Fragment(node) => Some(node),
             crate::graphql::ast::Definition::Operation(_) => None,
+            // The index only holds fragments, so this is a type system definition the
+            // extraction would have rejected before the index was built.
+            crate::graphql::ast::Definition::TypeSystem(_) => None,
         }
     }
 
@@ -245,22 +248,6 @@ fn line_column_of(document: &RawDocument, offset: Offset) -> (u32, u32) {
     (line_at(&index, safe), column_at(&index, safe))
 }
 
-/// The routing document file name a role's convention uses (`page-module.ts`).
-fn routing_document_name(config: &RustConfig, role: &str) -> String {
-    let value = if role == "page" {
-        config.routing.document_file.as_str()
-    } else {
-        config.routing.layout_document_file.as_str()
-    };
-    if !value.is_empty() && !value.contains('/') {
-        value.to_string()
-    } else if role == "page" {
-        "+page.gql".to_string()
-    } else {
-        "+layout.gql".to_string()
-    }
-}
-
 /// Builds the project-wide fragment/list index over the extracted documents.
 pub fn prepare_project(
     config: &RustConfig,
@@ -268,15 +255,17 @@ pub fn prepare_project(
     documents: &[RawDocument],
 ) -> PreparedProject {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let mut index = index_project(
-        documents,
-        schema,
-        &mut diagnostics,
-        &[
-            routing_document_name(config, "page"),
-            routing_document_name(config, "layout"),
-        ],
-    );
+    // Every spelling the configured extensions imply, not one name per role: a project
+    // whose `documentExtensions` covers `.gql` and `.graphql` has a legal `+page.gql`
+    // in one directory and a legal `+page.graphql` in another, and FLM1010 must not
+    // fire for either.
+    let exempt_documents: Vec<String> = config
+        .routing
+        .document_file_names("page")
+        .into_iter()
+        .chain(config.routing.document_file_names("layout"))
+        .collect();
+    let mut index = index_project(documents, schema, &mut diagnostics, &exempt_documents);
     register_lists(documents, schema, &mut index, &mut diagnostics);
     PreparedProject { index, diagnostics }
 }
@@ -739,6 +728,9 @@ fn definition_spread_names(definition: &Definition) -> Vec<String> {
     match definition {
         Definition::Operation(node) => collect_spread_names(&node.selection_set),
         Definition::Fragment(node) => collect_spread_names(&node.selection_set),
+        // A type system definition holds no spreads, and the extraction rejects such a
+        // document before validation runs.
+        Definition::TypeSystem(_) => Vec::new(),
     }
 }
 
@@ -1040,6 +1032,9 @@ fn validate_document(
     let start_type = match definition {
         Definition::Fragment(node) => ctx.view.named_type_name(&node.type_condition.name.value),
         Definition::Operation(_) => root_type,
+        // A type system definition never reaches validation: the extraction rejects the
+        // document, so the root type is only a total value here.
+        Definition::TypeSystem(_) => root_type,
     };
     let loading = has_document_loading(definition);
     walk_selections(
@@ -1084,6 +1079,9 @@ fn root_type_of(definition: &Definition, view: &SchemaView) -> Option<String> {
     match definition {
         Definition::Fragment(node) => view.named_type_name(&node.type_condition.name.value),
         Definition::Operation(node) => view.root_type(node.operation),
+        // A type system definition selects against no root, and the extraction rejects
+        // such a document before validation runs.
+        Definition::TypeSystem(_) => None,
     }
 }
 
@@ -1392,6 +1390,9 @@ fn register_lists(
             Definition::Fragment(node) => named_type_name(schema, &node.type_condition.name.value),
             Definition::Operation(node) => root_name_of(schema, node.operation)
                 .and_then(|name| named_type_name(schema, &name)),
+            // Unreachable: the extraction rejects a document holding a type system
+            // definition before this walk runs.
+            Definition::TypeSystem(_) => None,
         };
         visit(
             position,
@@ -3476,18 +3477,25 @@ fn report_deprecations(
 }
 
 /// The definition's directives.
+///
+/// A type system definition carries directives too; the extraction rejects such a
+/// document before the reference validator runs, and the empty slice keeps the
+/// function total.
 fn definition_directives(definition: &Definition) -> &[Directive] {
     match definition {
         Definition::Operation(node) => &node.directives,
         Definition::Fragment(node) => &node.directives,
+        Definition::TypeSystem(_) => &[],
     }
 }
 
 /// The definition's selection set.
 fn definition_selection_set(definition: &Definition) -> &SelectionSet {
+    static EMPTY: SelectionSet = SelectionSet { selections: Vec::new(), loc: None };
     match definition {
         Definition::Operation(node) => &node.selection_set,
         Definition::Fragment(node) => &node.selection_set,
+        Definition::TypeSystem(_) => &EMPTY,
     }
 }
 
@@ -3968,6 +3976,9 @@ impl<'a> Validator<'a> {
                 self.walk_selection_set(&fragment.selection_set, Prune::default())?;
                 self.ti.leave(TiKind::Fragment);
             }
+            // A type system definition is never walked: the extraction rejects such a
+            // document before the reference validator runs.
+            Definition::TypeSystem(_) => {}
         }
         Ok(())
     }

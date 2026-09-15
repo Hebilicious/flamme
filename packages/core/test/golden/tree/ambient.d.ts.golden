@@ -5,7 +5,17 @@ declare module '*/Deferred.gql' {
 	export default document
 }
 
+declare module '*/Deferred.graphql' {
+	const document: typeof import('./artifacts/Deferred')['default']
+	export default document
+}
+
 declare module '*/Favorites.gql' {
+	const document: typeof import('./artifacts/Favorites')['default']
+	export default document
+}
+
+declare module '*/Favorites.graphql' {
 	const document: typeof import('./artifacts/Favorites')['default']
 	export default document
 }
@@ -15,7 +25,17 @@ declare module '*/Info.gql' {
 	export default document
 }
 
+declare module '*/Info.graphql' {
+	const document: typeof import('./artifacts/Info')['default']
+	export default document
+}
+
 declare module '*/ToggleFavorite.gql' {
+	const document: typeof import('./artifacts/ToggleFavorite')['default']
+	export default document
+}
+
+declare module '*/ToggleFavorite.graphql' {
 	const document: typeof import('./artifacts/ToggleFavorite')['default']
 	export default document
 }

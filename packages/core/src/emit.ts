@@ -18,7 +18,12 @@ import type {
   InputObject,
   SubscriptionSelection,
 } from './contract.js';
-import { BUILT_IN_SCALARS, type ResolvedConfig } from './config.js';
+import {
+  BUILT_IN_SCALARS,
+  DEFAULT_DOCUMENT_EXTENSIONS,
+  documentExtensionsOf,
+  type ResolvedConfig,
+} from './config.js';
 import { compareNames, isIdentifier, isUsableDocumentName } from './naming.js';
 void isUsableDocumentName;
 import { SCHEMA_DIRECTIVE_DEFINITIONS, type SchemaIndex } from './schema.js';
@@ -1647,8 +1652,17 @@ function tsInputType(text: string, schema: SchemaIndex): string {
   );
 }
 
-/** Module declarations for `.gql`/`.graphql` imports, one per basename (§4.7). */
-export function emitAmbient(documents: readonly IrDocument[]): string {
+/**
+ * Module declarations for document imports, one per basename per configured extension.
+ *
+ * `declare module '<star>/<Name>.gql'` and `declare module '<star>/<Name>.graphql'` both resolve, so
+ * an `import Doc from './Doc.graphql'` is typed exactly like its `.gql` spelling. The extension list
+ * is `routing.documentExtensions`, which extraction and the import rewrite read too.
+ */
+export function emitAmbient(
+  documents: readonly IrDocument[],
+  extensions: readonly string[] = DEFAULT_DOCUMENT_EXTENSIONS,
+): string {
   const lines = [GENERATED_BANNER, ''];
   const seen = new Set<string>();
   for (const document of [...documents].toSorted((a, b) => compareNames(a.name, b.name))) {
@@ -1656,13 +1670,15 @@ export function emitAmbient(documents: readonly IrDocument[]): string {
       continue;
     }
     seen.add(document.name);
-    lines.push(
-      `declare module '*/${document.name}.gql' {`,
-      `\tconst document: typeof import('./artifacts/${document.name}')['default']`,
-      '\texport default document',
-      '}',
-      '',
-    );
+    for (const extension of extensions) {
+      lines.push(
+        `declare module '*/${document.name}${extension}' {`,
+        `\tconst document: typeof import('./artifacts/${document.name}')['default']`,
+        '\texport default document',
+        '}',
+        '',
+      );
+    }
   }
   return `${lines.join('\n').trimEnd()}\n`;
 }
@@ -1818,7 +1834,7 @@ export function emitTree(
   files.set('runtime/index.ts', emitRuntimeIndex(schema, config));
   files.set('graphql/enums.ts', emitEnums(schema));
   files.set('graphql/inputs.ts', emitInputs(schema));
-  files.set('ambient.d.ts', emitAmbient(documents));
+  files.set('ambient.d.ts', emitAmbient(documents, documentExtensionsOf(config.routing)));
   files.set('schema.graphql', emitSchemaFile(schema));
   files.set('manifest.json', emitManifest(documents, schema, config, options.persisted === true));
   if (options.persisted === true) {

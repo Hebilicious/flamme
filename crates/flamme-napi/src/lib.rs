@@ -41,7 +41,9 @@ pub fn compile(request_json: String) -> napi::Result<String> {
 /// Compiles one project by walking its `projectDir` itself.
 ///
 /// The request is the same shape; its `files` must be absent, because the walk is
-/// what this entry point is for. Reading is all it does to the filesystem: nothing
+/// what this entry point is for (`flamme_core::request::CompileRequest::files` states
+/// the contract, and a request that carries the field is rejected with `FLM2002`
+/// rather than silently walked). Reading is all it does to the filesystem: nothing
 /// under `runtimeDir` is written.
 #[napi]
 pub fn compile_project(request_json: String) -> napi::Result<String> {

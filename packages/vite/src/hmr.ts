@@ -7,7 +7,12 @@
 
 import { relative } from 'node:path';
 
-import { matchesAny, toPosix } from '@flamme/core';
+import {
+  DEFAULT_DOCUMENT_EXTENSIONS,
+  hasDocumentExtension,
+  matchesAny,
+  toPosix,
+} from '@flamme/core';
 
 import { ARTIFACT_UPDATE_EVENT } from './names.js';
 
@@ -41,8 +46,10 @@ export interface HmrRunnerOptions {
   readonly projectDir: string;
   /** Absolute generated directory. */
   readonly runtimeDir: string;
-  /** The config's `include` globs, for the `.gql` ownership rule. */
+  /** The config's `include` globs, for the document ownership rule. */
   readonly include: readonly string[];
+  /** The document extensions in effect (`routing.documentExtensions`); the default pair without. */
+  readonly documentExtensions?: readonly string[];
   /** Debounce window; 50 ms per §4.8 step 3. */
   readonly debounceMs?: number;
   /** Re-runs codegen and reports the artifacts whose content changed. */
@@ -96,7 +103,8 @@ export function createHmrRunner(options: HmrRunnerOptions): HmrRunner {
     if (relativeFile === relativeRuntime || relativeFile.startsWith(`${relativeRuntime}/`)) {
       return 'generated';
     }
-    if (/\.(gql|graphql)$/.test(file) && matchesAny(options.include, relativeFile)) {
+    const extensions = options.documentExtensions ?? DEFAULT_DOCUMENT_EXTENSIONS;
+    if (hasDocumentExtension(file, extensions) && matchesAny(options.include, relativeFile)) {
       return 'owned';
     }
     if (options.isKnownDocumentFile(file)) {

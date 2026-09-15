@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
-import { errorMessage, type Diagnostic } from './diagnostics.js';
+import { type Diagnostic } from './diagnostics.js';
 
 /** Escapes every regular-expression metacharacter in `text`. */
 function escapeRegExp(text: string): string {
@@ -118,27 +118,42 @@ export async function walkFiles(
     let entries: readonly string[];
     try {
       entries = (await readdir(directory)).toSorted();
-    } catch (error) {
+    } catch {
+      // One stable sentence with no platform text (finding 3, option (b)); the
+      // matching comment is in `crates/flamme-core/src/session.rs`. Node reports
+      // libuv's `EACCES: permission denied, scandir '<path>'` and Rust reports
+      // `Permission denied (os error 13)`, and the two can never be byte-identical
+      // on every platform (libuv's errno strings and the path spelling differ), so
+      // both backends report the path alone. The code and severity carry what
+      // failed.
       diagnostics.push({
         code: 'FLM2001',
         severity: 'error',
-        message: `Cannot read directory "${toPosix(directory)}": ${errorMessage(error)}`,
+        message: `Cannot read directory "${toPosix(directory)}"`,
         location: { file: reportFile, line: 1, column: 1, length: 1 },
       });
       return [];
     }
 
     const inspected = await Promise.all(
-      entries.map(async (entry): Promise<{ entry: string; info: Awaited<ReturnType<typeof stat>> | undefined }> => ({
-        entry,
-        info: await stat(join(directory, entry)).catch(() => undefined),
-      })),
+      entries.map(
+        async (
+          entry,
+        ): Promise<{ entry: string; info: Awaited<ReturnType<typeof stat>> | undefined }> => ({
+          entry,
+          info: await stat(join(directory, entry)).catch(() => undefined),
+        }),
+      ),
     );
 
     const files = inspected.flatMap(({ entry, info }) => {
       const absolute = join(directory, entry);
       const relative = toPosix(absolute.slice(root.length + 1));
-      if (info?.isFile() === true && matchesAny(include, relative) && !matchesAny(exclude, relative)) {
+      if (
+        info?.isFile() === true &&
+        matchesAny(include, relative) &&
+        !matchesAny(exclude, relative)
+      ) {
         return [{ absolute, relative }];
       }
       return [];

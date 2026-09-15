@@ -57,9 +57,11 @@ pub struct CompileRequest {
     pub config: RustConfig,
     /// The schema source.
     pub schema: SchemaInput,
-    /// The discovered files with their text, for `flame_core::compile`. The
+    /// The discovered files with their text, for `flamme_core::compile`. The
     /// `compile_project` entry point walks the project instead and requires the
-    /// field to be absent.
+    /// field to be absent: a request that carries it is rejected with `FLM2002`
+    /// rather than silently walked. This is the one place the contract is stated;
+    /// the two entry points and the napi binding point here.
     #[serde(default)]
     pub files: Option<Vec<SourceFile>>,
     /// Run options.

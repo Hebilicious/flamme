@@ -9,7 +9,10 @@ import {
   DEFAULT_INCLUDE,
   ConfigError,
   defineConfig,
+  documentExtensionsOf,
+  documentFileNames,
   findConfigFile,
+  hasDocumentExtension,
   loadConfig,
   resolveConfig,
   runtimeDirRelative,
@@ -42,11 +45,13 @@ describe('config', () => {
     expect(config.projectDir).toBe(root);
     expect(config.runtimeDir).toBe(join(root, '.flamme'));
     // the routing convention's page-query surfaces are compiler inputs by convention, so the
-    // resolved include is the defaults plus one glob per surface file name
+    // resolved include is the defaults plus one glob per surface file name and extension
     expect(config.include).toEqual([
       ...DEFAULT_INCLUDE,
       'src/pages/**/+page.gql',
+      'src/pages/**/+page.graphql',
       'src/pages/**/+layout.gql',
+      'src/pages/**/+layout.graphql',
       'src/pages/**/+page.ts',
       'src/pages/**/+layout.ts',
     ]);
@@ -76,13 +81,66 @@ describe('config', () => {
     expect(config.include).toEqual([
       'app/**/*.gql',
       'src/pages/**/+page.gql',
+      'src/pages/**/+page.graphql',
       'src/pages/**/+layout.gql',
+      'src/pages/**/+layout.graphql',
       'src/pages/**/+page.ts',
       'src/pages/**/+layout.ts',
     ]);
     expect(config.runtimeDir).toBe(join(root, 'gen/out'));
     expect(runtimeDirRelative(config)).toBe('gen/out');
     expect(config.logLevel).toBe('debug');
+  });
+
+  it('treats .gql and .graphql as documents by default', () => {
+    const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
+    expect(config.routing?.documentExtensions).toEqual(['.gql', '.graphql']);
+    expect(documentFileNames(config.routing, 'page')).toEqual(['+page.gql', '+page.graphql']);
+    expect(documentFileNames(config.routing, 'layout')).toEqual(['+layout.gql', '+layout.graphql']);
+    expect(documentExtensionsOf(config.routing)).toEqual(['.gql', '.graphql']);
+    expect(hasDocumentExtension('src/pages/index/+page.graphql', ['.gql', '.graphql'])).toBe(true);
+    expect(hasDocumentExtension('src/pages/index/+page.graphql', ['.gql'])).toBe(false);
+  });
+
+  it('narrows and extends routing.documentExtensions, and the globs follow', () => {
+    // narrowed: only `.gql` is a document, and the default include no longer claims `.graphql`
+    const narrowed = resolveConfig(
+      { schemaPath: './schema.graphql', routing: { documentExtensions: ['.gql'] } },
+      root,
+    );
+    expect(narrowed.include).toEqual([
+      'src/**/*.{vue,ts,tsx,gql}',
+      'src/pages/**/+page.gql',
+      'src/pages/**/+layout.gql',
+      'src/pages/**/+page.ts',
+      'src/pages/**/+layout.ts',
+    ]);
+    expect(documentFileNames(narrowed.routing, 'page')).toEqual(['+page.gql']);
+    // extended: a custom extension is discovered and named like any other
+    const extended = resolveConfig(
+      {
+        schemaPath: './schema.graphql',
+        routing: { documentExtensions: ['gql', '.graphql', '.graphqls'] },
+      },
+      root,
+    );
+    // an entry without its dot is the same extension, and the resolved list is canonical and stable
+    expect(extended.routing?.documentExtensions).toEqual(['.gql', '.graphql', '.graphqls']);
+    expect(extended.include[0]).toBe('src/**/*.{vue,ts,tsx,gql,graphql,graphqls}');
+    expect(documentFileNames(extended.routing, 'page')).toEqual([
+      '+page.gql',
+      '+page.graphql',
+      '+page.graphqls',
+    ]);
+    // a document file whose own extension is not configured still contributes its stem
+    const custom = resolveConfig(
+      {
+        schemaPath: './schema.graphql',
+        routing: { documentFile: 'query.gql', documentExtensions: ['.graphqls'] },
+      },
+      root,
+    );
+    expect(documentFileNames(custom.routing, 'page')).toEqual(['query.graphqls']);
   });
 
   it('falls back to ./schema.graphql when it exists and fails without a schema source', () => {
@@ -109,6 +167,12 @@ describe('config', () => {
       { defaultFragmentMasking: 'maybe' },
       { logLevel: 'loud' },
       { plugins: 'plugin' },
+      // the document extensions: an empty list would make every document invisible, and an entry
+      // that is not an extension would never match a file
+      { routing: { documentExtensions: [] } },
+      { routing: { documentExtensions: ['.gql', 'not an extension'] } },
+      { routing: { documentExtensions: '.gql' } },
+      { routing: { documentExtensions: [1] } },
     ];
     for (const config of cases) {
       expect(() => resolveConfig(config, root)).toThrow(ConfigError);

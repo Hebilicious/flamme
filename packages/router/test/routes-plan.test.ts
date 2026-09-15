@@ -589,3 +589,155 @@ describe('the loader a page keeps out of the navigation guard', () => {
     expect(built[0]?.meta?.pageLoaders).toHaveLength(1);
   });
 });
+
+describe('document extensions', () => {
+  /** A two-page tree that mixes the two default extensions, one per directory. */
+  const MIXED: Readonly<Record<string, string>> = {
+    '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
+    '/app/src/pages/index/+page.gql': 'query Home { species(id: 1) { id } }',
+    '/app/src/pages/about.vue': '<template><p /></template>',
+    '/app/src/pages/about/+page.graphql': 'query About { species(id: 1) { id } }',
+    '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
+    '/app/src/pages/+layout.graphql': 'query Chrome { favorites { id } }',
+  };
+  const MIXED_DOCUMENTS: readonly RawDocument[] = [
+    document('src/pages/index/+page.gql', 'Home', 'query Home { species(id: 1) { id } }', 'file'),
+    document(
+      'src/pages/about/+page.graphql',
+      'About',
+      'query About { species(id: 1) { id } }',
+      'file',
+    ),
+    document('src/pages/+layout.graphql', 'Chrome', 'query Chrome { favorites { id } }', 'file'),
+  ];
+  const mixed = (routing?: Readonly<Record<string, unknown>>): RoutePlan =>
+    planRoutes({
+      config: resolveConfig(
+        routing === undefined
+          ? { schema: SCHEMA, include: ['src/**/*'] }
+          : { schema: SCHEMA, include: ['src/**/*'], routing },
+        '/app',
+      ),
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: MIXED,
+      documents: MIXED_DOCUMENTS,
+      artifacts: ['Home', 'About', 'Chrome'],
+    });
+
+  it('plans a +page.graphql loader exactly like a +page.gql one', () => {
+    const planned = mixed();
+    expect(planned.warnings).toEqual([]);
+    const about = planned.routes.find((route) => route.name === 'about');
+    expect(about?.loaders).toEqual([
+      {
+        document: 'About',
+        variables: [],
+        params: [],
+        surface: 'file',
+        source: 'src/pages/about.vue',
+      },
+    ]);
+    // the layout's own document extension is accepted too
+    const layout = planned.routes.find((route) => route.name === '+layout');
+    expect(layout?.loaders.map((loader) => loader.document)).toEqual(['Chrome']);
+  });
+
+  it('accepts a route-group document in either extension', () => {
+    const planned = planRoutes({
+      config: CONFIG,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        '/app/src/pages/index.vue': '<template><RouterView /></template>',
+        '/app/src/pages/index/+page.gql': 'query Home { species(id: 1) { id } }',
+        '/app/src/pages/(types)/+page.vue': '<template><p /></template>',
+        '/app/src/pages/(types)/+page.graphql': 'query Types { species(id: 1) { id } }',
+      },
+      documents: [
+        document(
+          'src/pages/index/+page.gql',
+          'Home',
+          'query Home { species(id: 1) { id } }',
+          'file',
+        ),
+        document(
+          'src/pages/(types)/+page.graphql',
+          'Types',
+          'query Types { species(id: 1) { id } }',
+          'file',
+        ),
+      ],
+      artifacts: ['Home', 'Types'],
+    });
+    expect(planned.warnings).toEqual([]);
+    expect(planned.routes.map((route) => route.name)).toEqual(['index', 'index/(types)']);
+    expect(planned.routes[1]?.loaders.map((loader) => loader.document)).toEqual(['Types']);
+  });
+
+  it('narrows to one extension: the other is not a document any more', () => {
+    const planned = mixed({ documentExtensions: ['.gql'] });
+    const about = planned.routes.find((route) => route.name === 'about');
+    expect(about?.loaders).toEqual([]);
+    // `+layout.graphql` is not a document either, so the layout has no loader
+    const layout = planned.routes.find((route) => route.name === '+layout');
+    expect(layout?.loaders).toEqual([]);
+    expect(planned.documentFiles).toEqual(['+page.gql']);
+    expect(planned.layoutDocumentFiles).toEqual(['+layout.gql']);
+  });
+
+  it('extends to a custom extension and names it in the plan', () => {
+    const planned = planRoutes({
+      config: resolveConfig(
+        { schema: SCHEMA, include: ['src/**/*'], routing: { documentExtensions: ['.graphqls'] } },
+        '/app',
+      ),
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
+        '/app/src/pages/index/+page.graphqls': 'query Home { species(id: 1) { id } }',
+        '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
+      },
+      documents: [
+        document(
+          'src/pages/index/+page.graphqls',
+          'Home',
+          'query Home { species(id: 1) { id } }',
+          'file',
+        ),
+      ],
+      artifacts: ['Home'],
+    });
+    expect(planned.warnings).toEqual([]);
+    expect(planned.documentFile).toBe('+page.graphqls');
+    expect(planned.documentFiles).toEqual(['+page.graphqls']);
+    const index = planned.routes.find((route) => route.name === 'index');
+    expect(index?.loaders.map((loader) => loader.document)).toEqual(['Home']);
+  });
+
+  it('reports the retired named-document spelling in either extension as FLM3007', () => {
+    const planned = planRoutes({
+      config: CONFIG,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
+        '/app/src/pages/+page.graphql': 'query Home { species(id: 1) { id } }',
+        '/app/src/pages/+page.types.graphql': 'query Types { species(id: 1) { id } }',
+      },
+      documents: [
+        document('src/pages/+page.graphql', 'Home', 'query Home { species(id: 1) { id } }', 'file'),
+        document(
+          'src/pages/+page.types.graphql',
+          'Types',
+          'query Types { species(id: 1) { id } }',
+          'file',
+        ),
+      ],
+      artifacts: ['Home', 'Types'],
+    });
+    expect(planned.warnings.map((warning) => warning.code)).toEqual(['FLM3007']);
+    expect(planned.warnings[0]?.message).toContain('+page.types.graphql');
+  });
+});

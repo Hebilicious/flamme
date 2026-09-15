@@ -65,20 +65,32 @@ impl OperationType {
     }
 }
 
-/// `Document` (executable definitions).
+/// `Document`: every definition a source holds, in source order.
+///
+/// graphql-js 16 has one `parse` for both grammars, so a document may hold a type
+/// system definition. The compiler rejects such a document at extraction (`FLM1011`,
+/// exactly like the oracle: one type definition alone is "only operations and
+/// fragments can be compiled into artifacts.", and one beside an operation is "a
+/// document must contain exactly one operation or fragment, found 2."), which is why
+/// the variant is here: the definition has to be parsed and counted for the
+/// diagnostic to name what graphql-js names, at the offset graphql-js reports.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
     /// The definitions, in source order.
     pub definitions: Vec<Definition>,
 }
 
-/// One executable definition.
+/// One parsed definition: executable, or the type system definition `parse` accepts
+/// and the pipeline rejects.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Definition {
     /// `query`/`mutation`/`subscription`
     Operation(OperationDefinition),
     /// `fragment X on Y`
     Fragment(FragmentDefinition),
+    /// `schema`, `type`, `scalar`, `interface`, `union`, `enum`, `input`, `directive`
+    /// or an `extend` of one. Never becomes an artifact.
+    TypeSystem(TypeSystemDefinition),
 }
 
 impl Definition {
@@ -87,6 +99,7 @@ impl Definition {
         match self {
             Definition::Operation(node) => node.loc,
             Definition::Fragment(node) => node.loc,
+            Definition::TypeSystem(node) => node.loc(),
         }
     }
 }
@@ -471,6 +484,17 @@ pub enum TypeSystemDefinition {
     Type(TypeDefinition),
     /// `directive @x on …`
     Directive(DirectiveDefinition),
+}
+
+impl TypeSystemDefinition {
+    /// The definition's location.
+    pub fn loc(&self) -> Option<Loc> {
+        match self {
+            TypeSystemDefinition::Schema(node) => node.loc,
+            TypeSystemDefinition::Type(node) => node.loc(),
+            TypeSystemDefinition::Directive(node) => node.loc,
+        }
+    }
 }
 
 /// `SchemaDefinition`, or a `extend schema` extension.

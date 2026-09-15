@@ -13,6 +13,7 @@
 pub mod companion;
 pub mod config;
 pub mod contract;
+pub mod depth;
 pub mod diagnostics;
 pub mod emit;
 pub mod extract;

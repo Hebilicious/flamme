@@ -26,10 +26,15 @@ tasks:
       - '^:build'
 
   native:
-    # Builds the napi module the Rust backend loads. It is not a dependency of
-    # `test`: the parity suite skips the native-only assertions (with a message)
-    # when the module is absent, so a checkout without a Rust toolchain still
-    # tests the TypeScript compiler. Run it before a parity or benchmark run.
+    # Builds the napi module the Rust backend loads, and installs it where
+    # `@flamme/core` finds it. `test` depends on it: the inherited task in
+    # `.moon/tasks/all.yml` names `core:native` in its `deps`, and this project's
+    # own `deps` append to that, so `moon run core:test` always exercises the Rust
+    # backend. The parity suite hard-fails when the module is missing or older than
+    # `crates/**` rather than skipping the Rust/TypeScript assertions, so a direct
+    # `pnpm exec vitest run --project core` cannot pass on the oracle alone; set
+    # `FLAMME_PARITY_SKIP_NATIVE=1` to opt out deliberately. Run this task on its own
+    # only before a benchmark.
     command: 'node'
     args:
       - '../../crates/flamme-napi/install-native.mjs'

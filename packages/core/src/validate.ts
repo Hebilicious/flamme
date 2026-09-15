@@ -35,10 +35,9 @@ import {
 } from 'graphql';
 
 import type { GraphQLValue, ListSpec } from './contract.js';
-import type { ResolvedConfig } from './config.js';
+import { documentFileNames, type ResolvedConfig } from './config.js';
 import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
 import type { RawDocument, GqlImport } from './extract.js';
-import { routingDocumentName } from './page-module.js';
 import { isUsableDocumentName } from './naming.js';
 import { buildLineIndex, locationAt, type SourceLocation } from './offsets.js';
 import { cursorArgumentPlan, cursorTypeCompatible } from './paginate.js';
@@ -545,9 +544,13 @@ export function prepareProject(
   options: ValidateOptions,
 ): { readonly index: DocumentIndex; readonly diagnostics: readonly Diagnostic[] } {
   const diagnostics: Diagnostic[] = [];
+  // Every spelling the configured extensions imply, not one name per role: a project
+  // whose `documentExtensions` covers `.gql` and `.graphql` has a legal `+page.gql` in
+  // one directory and a legal `+page.graphql` in another, and FLM1010 must not fire for
+  // either.
   const index = indexProject(options.documents, options.schema, diagnostics, [
-    routingDocumentName(options.config, 'page'),
-    routingDocumentName(options.config, 'layout'),
+    ...documentFileNames(options.config.routing, 'page'),
+    ...documentFileNames(options.config.routing, 'layout'),
   ]);
   registerLists(options.documents, options.schema, index, diagnostics);
   return { index, diagnostics };

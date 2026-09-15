@@ -15,7 +15,7 @@ use std::time::SystemTime;
 
 use flamme_core::config::RustConfig;
 use flamme_core::request::{CompileOptions, CompileRequest, CompileResponse, SchemaInput};
-use flamme_core::session::SessionCache;
+use flamme_core::session::{SessionCache, SessionOutcome};
 use support::{diagnostic_keys, run_oracle, tree_of, write_tree};
 
 /// The project every test compiles: one fragment, one operation that spreads it and
@@ -326,5 +326,56 @@ fn the_filesystem_reports_a_settable_modification_time() {
     let stamp: SystemTime = fs::metadata(&file).expect("stat").modified().expect("mtime");
     fs::File::options().write(true).open(&file).expect("open").set_modified(stamp).expect("set");
     assert_eq!(fs::metadata(&file).expect("stat").modified().expect("mtime"), stamp);
+    dispose(&root);
+}
+
+/// One `compile_session` over the standard scratch project with `save_cache` as
+/// written, for the two tests below.
+fn session_with(name: &str, save_cache: bool) -> (PathBuf, support::Oracle, SessionOutcome) {
+    let root = scratch(name);
+    let runtime = runtime_of(&root);
+    let oracle = oracle_of(&root);
+    let mut request = request(&oracle.config, &oracle.schema, &runtime, None, None);
+    request.options.save_cache = save_cache;
+    let outcome = flamme_core::compile_session(flamme_core::SessionRequest {
+        config: &request.config,
+        schema: &request.schema,
+        files: None,
+        cache: None,
+        read_texts: None,
+        options: &request.options,
+        persisted_committed: None,
+        persisted_path: None,
+    });
+    (root, oracle, outcome)
+}
+
+/// `save_cache: false` is honoured: the CLI and a one-off `check` have no cache to
+/// keep, so the state is neither built nor serialized into the response. The state
+/// carries the IR of every document, which is most of the response's bytes.
+#[test]
+fn save_cache_false_builds_and_serializes_no_state() {
+    let (root, oracle, outcome) = session_with("save-cache-off", false);
+    assert!(outcome.cache.is_none(), "no state is built");
+    assert!(outcome.response.cache_state.is_none(), "and none is serialized");
+    let json = serde_json::to_string(&outcome.response).expect("serialize the response");
+    assert!(!json.contains("cacheState"), "the response carries no cache key at all");
+    // Only the state is skipped: the compile itself is unchanged.
+    assert_eq!(tree_of(&outcome.response), oracle.files, "the tree is still the oracle's");
+    assert_eq!(
+        diagnostic_keys(&outcome.response.diagnostics),
+        diagnostic_keys(&oracle.diagnostics)
+    );
+    dispose(&root);
+}
+
+/// `save_cache: true` still reports the state the next run continues from.
+#[test]
+fn save_cache_true_still_reports_the_state() {
+    let (root, _oracle, outcome) = session_with("save-cache-on", true);
+    assert!(outcome.cache.is_some(), "the state is built");
+    let state = outcome.response.cache_state.as_deref().expect("the state is serialized");
+    let parsed: SessionCache = serde_json::from_str(state).expect("the state parses back");
+    assert_eq!(parsed.documents.len(), 3, "every document's IR is in it");
     dispose(&root);
 }

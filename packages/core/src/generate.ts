@@ -19,6 +19,7 @@ import { effectiveBackend, reportFallback } from './native.js';
 import {
   needsTypeScriptPipeline,
   prepareNativeTree,
+  rehydrateIrDocuments,
   runNative,
   type NativeArtifact,
 } from './rust-backend.js';
@@ -711,10 +712,66 @@ async function generateWithRust(
  * selections and the schema index) plus every diagnostic; writes nothing and
  * never throws, so a read-only driver can report the same diagnostics `check`
  * does. This is the seam `flamme explain` and `flamme refs` read.
+ *
+ * The backend selection is `generate`'s (`useRustBackend`): a project on the Rust
+ * backend is inspected through the Rust compiler, so the two commands cannot
+ * contradict `generate`/`check`. They used to run the TypeScript pipeline
+ * directly, which reported `FLM1007` for overlapping aliases on a project whose
+ * own `generate` reported nothing (`OverlappingFieldsCanBeMergedRule` is the
+ * unported rule).
  */
 export async function compileDocuments(config: ResolvedConfig): Promise<CompiledProject> {
+  if (useRustBackend(config)) {
+    return compileDocumentsWithRust(config);
+  }
   const result = await run(config);
   return { documents: result.documents, diagnostics: result.diagnostics, schema: result.schema };
+}
+
+/**
+ * The read-only inspection on the native backend: one compile that asks for the
+ * IR, plus the schema index the explanation reads. Nothing is written and no
+ * plugin hook runs.
+ *
+ * The schema index is built here rather than sent back by the native module, which
+ * has no JavaScript object to send, and the SDL is the same source on both sides.
+ */
+async function compileDocumentsWithRust(config: ResolvedConfig): Promise<CompiledProject> {
+  const diagnostics: Diagnostic[] = [];
+  const nativeRun = await runNative(
+    config,
+    // Check mode is read-only and irrelevant to the native request: the walk is all
+    // this path does. `includeIr` is what makes it return the compiler's documents.
+    { check: true },
+    diagnostics,
+    [],
+    { includeIr: true },
+  );
+  if (!nativeRun.prepared) {
+    // The schema source could not be read: the response carries that FLM2002 and
+    // nothing else, exactly like `generateWithRust`.
+    await nativeRun.host.resolveConfig();
+    return { documents: [], diagnostics, schema: undefined };
+  }
+  let schema: SchemaIndex | undefined;
+  try {
+    schema = await loadSchema(config, {
+      scalars: config.scalars,
+      types: config.types,
+      defaultKeys: config.defaultKeys,
+    });
+  } catch {
+    // The native response already reported the schema failure; this index is only
+    // what `explainDocument` reads key fields from, and there is nothing to explain
+    // without it.
+    schema = undefined;
+  }
+  return {
+    documents:
+      schema === undefined ? [] : rehydrateIrDocuments(nativeRun.response, nativeRun.extraction),
+    diagnostics,
+    schema,
+  };
 }
 
 /**

@@ -1,6 +1,6 @@
 /**
  * One benchmark child: loads the built compiler, resolves a project, runs one
- * `generate` and prints `{ms, maxRssKb, files, diagnostics}`.
+ * `generate` and prints `{ms, maxRssKb, files, compiled, written, diagnostics}`.
  *
  * Run by `native-bench.mjs`; not useful on its own except for debugging:
  *
@@ -8,9 +8,9 @@
  *
  * A one-edit run warms the runtime directory and the incremental cache with an
  * untimed full run first, because that is the state the edit run actually starts
- * from; only the second run is measured. `edit: true` (the benchmark's `--edit`
- * flag) rewrites the changed source between the two, so the measured run has one
- * document to rebuild rather than none.
+ * from; only the second run is measured. `edit: true` (the benchmark's default, also
+ * spelled `--edit`) rewrites the changed source between the two, so the measured run
+ * has one document to rebuild rather than none.
  */
 
 import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -42,8 +42,8 @@ if (spec.mode === 'one-edit') {
   if (spec.edit === true) {
     // A comment line in the changed source moves its document text. Both backends
     // then have to recompile exactly that one document (and leave the other 399
-    // alone); the default (no `--edit`) keeps the scenario the benchmark has always
-    // measured, which is the method the before/after numbers were taken with.
+    // alone). Without `edit` the change set names an unedited file and the measured
+    // run rebuilds nothing, which the table now shows as `compiled 0, written 0`.
     const target = join(root, spec.project.changed);
     const original = await readFile(target, 'utf8');
     restore = async () => writeFile(target, original, 'utf8');
@@ -80,6 +80,7 @@ process.stdout.write(
     ms,
     maxRssKb: process.resourceUsage().maxRSS,
     files: await countFiles(runtimeDir),
+    compiled: result.compiled.length,
     written: result.written.length,
     phases,
     diagnostics: result.diagnostics.length,

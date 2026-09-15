@@ -59,6 +59,9 @@
 import {
   LAYOUT_MODULE_FILE,
   PAGE_MODULE_FILE,
+  documentExtensionsOf,
+  documentFileNames,
+  hasDocumentExtension,
   resolvePageModule,
   toPosix,
   type RawDocument,
@@ -99,10 +102,21 @@ import {
 export interface ResolvedRoutingConfig {
   /** Directory that holds the pages, relative to the project root. Default `src/pages`. */
   readonly pagesDir: string;
-  /** The colocated document file name for a page. Default `+page.gql`. */
+  /**
+   * The primary colocated document file name for a page (`+page.gql`).
+   *
+   * Messages name this one; {@link documentFiles} is what the planner matches, one name per
+   * configured document extension.
+   */
   readonly documentFile: string;
-  /** The colocated document file name for a layout. Default `+layout.gql`. */
+  /** The primary colocated document file name for a layout (`+layout.gql`). */
   readonly layoutDocumentFile: string;
+  /** Every document file name a page may declare, one per configured extension. */
+  readonly documentFiles: readonly string[];
+  /** Every document file name a layout may declare, one per configured extension. */
+  readonly layoutDocumentFiles: readonly string[];
+  /** Every extension the compiler treats as a document (`routing.documentExtensions`). */
+  readonly documentExtensions: readonly string[];
   /** Per-route param renames, keyed by route path pattern. */
   readonly params: RouteParamOverrides;
 }
@@ -199,10 +213,14 @@ export interface RoutePlan {
   readonly projectDir: string;
   /** The generated directory, absolute; the module emitter resolves specifiers against it. */
   readonly runtimeDir: string;
-  /** The colocated document file name for a page. */
+  /** The primary colocated document file name for a page (`+page.gql`). */
   readonly documentFile: string;
-  /** The colocated document file name for a layout. */
+  /** The primary colocated document file name for a layout (`+layout.gql`). */
   readonly layoutDocumentFile: string;
+  /** Every document file name a page may declare, one per configured extension. */
+  readonly documentFiles: readonly string[];
+  /** Every document file name a layout may declare, one per configured extension. */
+  readonly layoutDocumentFiles: readonly string[];
   /** Warnings, sorted by file then code. */
   readonly warnings: readonly RouteWarning[];
 }
@@ -313,10 +331,24 @@ function joinPath(...parts: readonly string[]): string {
 export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingConfig {
   const routing: unknown = config.routing;
   const record = typeof routing === 'object' && routing !== null ? routing : {};
+  const configuredPage = stringOption(record, 'documentFile', PAGE_DOCUMENT_FILE);
+  const configuredLayout = stringOption(record, 'layoutDocumentFile', LAYOUT_DOCUMENT_FILE);
+  const documentFiles = documentFileNames(record, 'page');
+  const layoutDocumentFiles = documentFileNames(record, 'layout');
   return {
     pagesDir: stringOption(record, 'pagesDir', DEFAULT_PAGES_DIR),
-    documentFile: stringOption(record, 'documentFile', PAGE_DOCUMENT_FILE),
-    layoutDocumentFile: stringOption(record, 'layoutDocumentFile', LAYOUT_DOCUMENT_FILE),
+    // The primary name is the configured one when the project accepts it (its extension is among
+    // `documentExtensions`), and the first accepted name otherwise: a message that named a file no
+    // project accepts would send the reader to a path the planner never reads.
+    documentFile: documentFiles.includes(configuredPage)
+      ? configuredPage
+      : (documentFiles[0] ?? PAGE_DOCUMENT_FILE),
+    layoutDocumentFile: layoutDocumentFiles.includes(configuredLayout)
+      ? configuredLayout
+      : (layoutDocumentFiles[0] ?? LAYOUT_DOCUMENT_FILE),
+    documentFiles,
+    layoutDocumentFiles,
+    documentExtensions: documentExtensionsOf(record),
     params: paramsOption(record),
   };
 }
@@ -395,9 +427,9 @@ function byDepthThenName(a: string, b: string): number {
 function isStrayGroupFile(file: string, routing: ResolvedRoutingConfig): boolean {
   return (
     isPageFile(file) ||
-    file === routing.layoutDocumentFile ||
+    routing.layoutDocumentFiles.includes(file) ||
     file === LAYOUT_MODULE_FILE ||
-    /\.(?:gql|graphql)$/u.test(file)
+    hasDocumentExtension(file, routing.documentExtensions)
   );
 }
 
@@ -440,8 +472,12 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     // group's), and never becomes a loader. A page and a layout document have different homes now,
     // so each gets its own message: a group's `+page.gql` is read by the group's component, and a
     // group declares no second layout document (`FLM3008`).
-    const pageHandle = retiredDocumentHandle(file, routing.documentFile);
-    const layoutHandle = retiredDocumentHandle(file, routing.layoutDocumentFile);
+    const pageHandle = routing.documentFiles
+      .map((name) => retiredDocumentHandle(file, name))
+      .find((handle) => handle !== undefined);
+    const layoutHandle = routing.layoutDocumentFiles
+      .map((name) => retiredDocumentHandle(file, name))
+      .find((handle) => handle !== undefined);
     const retired = pageHandle ?? layoutHandle;
     if (retired !== undefined) {
       const groupPath = joinPath(pagesPrefix, dir, `(${retired})`);
@@ -486,7 +522,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       }
       if (file === GROUP_PAGE_FILE) {
         groupComponents.set(dir, absolute);
-      } else if (file === routing.documentFile) {
+      } else if (routing.documentFiles.includes(file)) {
         groupDocuments.set(dir, absolute);
       } else if (file === PAGE_MODULE_FILE) {
         groupModules.set(dir, absolute);
@@ -506,9 +542,9 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     }
     if (isLayoutFile(file)) {
       layoutFiles.set(dir, absolute);
-    } else if (file === routing.documentFile) {
+    } else if (routing.documentFiles.includes(file)) {
       documentFiles.set(dir, absolute);
-    } else if (file === routing.layoutDocumentFile) {
+    } else if (routing.layoutDocumentFiles.includes(file)) {
       layoutDocuments.set(dir, absolute);
     } else if (file === PAGE_MODULE_FILE) {
       pageModules.set(dir, absolute);
@@ -1393,6 +1429,8 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     runtimeDir: input.runtimeDir,
     documentFile: routing.documentFile,
     layoutDocumentFile: routing.layoutDocumentFile,
+    documentFiles: routing.documentFiles,
+    layoutDocumentFiles: routing.layoutDocumentFiles,
     warnings: warnings.toSorted((a, b) => {
       if (a.file !== b.file) {
         return a.file < b.file ? -1 : 1;

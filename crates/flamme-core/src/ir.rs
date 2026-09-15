@@ -248,6 +248,9 @@ fn definition_directives(definition: &Definition) -> &[Directive] {
     match definition {
         Definition::Operation(node) => &node.directives,
         Definition::Fragment(node) => &node.directives,
+        // A type system definition carries directives too, but the extraction rejects
+        // the document before the IR is built.
+        Definition::TypeSystem(_) => &[],
     }
 }
 
@@ -271,10 +274,15 @@ fn definition_variable_defaults(definition: &Definition) -> Vec<(String, Value)>
 }
 
 /// The selection set of an operation or fragment definition.
+///
+/// A type system definition has none; the extraction rejects such a document before
+/// the IR is built, and the shared empty set keeps the signature total.
 fn definition_selection_set(definition: &Definition) -> &SelectionSet {
+    static EMPTY: SelectionSet = SelectionSet { selections: Vec::new(), loc: None };
     match definition {
         Definition::Operation(node) => &node.selection_set,
         Definition::Fragment(node) => &node.selection_set,
+        Definition::TypeSystem(_) => &EMPTY,
     }
 }
 
@@ -282,7 +290,7 @@ fn definition_selection_set(definition: &Definition) -> &SelectionSet {
 fn definition_type_condition(definition: &Definition) -> &str {
     match definition {
         Definition::Fragment(node) => &node.type_condition.name.value,
-        Definition::Operation(_) => "",
+        Definition::Operation(_) | Definition::TypeSystem(_) => "",
     }
 }
 
@@ -2223,7 +2231,11 @@ pub fn print_companion_clone(
 }
 
 /// One definition plus its (sorted or source-ordered) selection set.
+///
+/// A type system definition has no root selection; the extraction rejects such a
+/// document before any IR is printed, and the shared empty set keeps the match total.
 fn print_definition(definition: &Definition, state: &PrintState, source_order: bool) -> String {
+    static EMPTY: SelectionSet = SelectionSet { selections: Vec::new(), loc: None };
     let (header, root, selection_set, is_fragment) = match definition {
         Definition::Fragment(node) => (
             format!("fragment {} on {}", node.name.value, node.type_condition.name.value),
@@ -2245,6 +2257,7 @@ fn print_definition(definition: &Definition, state: &PrintState, source_order: b
             &node.selection_set,
             false,
         ),
+        Definition::TypeSystem(_) => (String::new(), String::new(), &EMPTY, false),
     };
     let body = print_selections(
         selection_set,
@@ -2690,6 +2703,7 @@ pub fn operation_type_of(definition: &Definition) -> Option<OperationType> {
     match definition {
         Definition::Operation(node) => Some(node.operation),
         Definition::Fragment(_) => None,
+        Definition::TypeSystem(_) => None,
     }
 }
 

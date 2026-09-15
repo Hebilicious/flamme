@@ -2,13 +2,14 @@
  * Backend benchmarks: full run and one-edit run, wall time and peak RSS, for the
  * Rust compiler and the TypeScript compiler.
  *
- *   node packages/core/bench/native-bench.mjs [--runs 3] [--corpus pokedex,synthetic]
+ *   node packages/core/bench/native-bench.mjs [--runs 3] [--corpus pokedex,synthetic] [--no-edit]
  *
  * Each measurement runs in a fresh child process (`native-bench-runner.mjs`), so a
  * run cannot inherit a warm module cache or another run's heap. The child reports
  * the wall time around the `generate` call itself and `process.resourceUsage().maxRSS`
  * for the whole process (kilobytes on Linux; the number includes the Node runtime
- * and the loaded native module).
+ * and the loaded native module), plus `CodegenResult.compiled` and
+ * `CodegenResult.written`, which the table prints as counts so a row can be audited.
  *
  * One-edit runs: both backends take the incremental path the Vite plugin uses, with
  * a warm `GenerateCache` and `files: [<one changed source>]`. The TypeScript walk
@@ -16,6 +17,16 @@
  * file and every unchanged document from the cache, so only the documents the change
  * set can affect are rebuilt. `ts full` and `rust full` are there so the reader can
  * separate "faster at compiling" from "skips more work".
+ *
+ * The default one-edit run rewrites the changed source between the warm-up and the
+ * measured run, so the change set names a file with a real edit and the row measures
+ * one document rebuilt (`compiled 1`). Without the edit the change set is a cache
+ * hit: `compiled 0`, `written 0`, a row that times the walk and reports nothing about
+ * incremental rebuild cost, which is how an earlier revision produced a default
+ * "one edit" number that did not reproduce under `--edit`. Flipping the default was
+ * the smaller honest fix; replacing the default row with a full run would have cost
+ * the incremental comparison the Rust port was measured with. `--edit` still means
+ * the default, and `--no-edit` restores the old no-op change set on purpose.
  *
  * A full run also goes through the cache when one is supplied, so the `rust full` row
  * shows the native walk, read and emit; `rust one edit (incremental)` is the same
@@ -34,10 +45,10 @@ const RUNNER = join(HERE, 'native-bench-runner.mjs');
 const args = process.argv.slice(2);
 const runs = Number(argumentValue('--runs') ?? '3');
 const corpora = (argumentValue('--corpus') ?? 'pokedex,synthetic').split(',');
-// `--edit` rewrites the changed source between the warm-up and the measured
-// one-edit run, so that run has one document to rebuild. The default leaves the
-// source alone: that is the method the before/after numbers were taken with.
-const edit = args.includes('--edit');
+// `--edit` is the default: the changed source is rewritten between the warm-up and
+// the measured one-edit run, so that run has one document to rebuild. `--no-edit`
+// keeps the source untouched, which measures a cache hit rather than a rebuild.
+const edit = !args.includes('--no-edit');
 
 function argumentValue(flag) {
   const index = args.indexOf(flag);
@@ -110,6 +121,8 @@ function measure(label, project, options) {
   const rss = [];
   let files = 0;
   let diagnostics = 0;
+  let compiled = 0;
+  let written = 0;
   let phases = {};
   for (let run = 0; run < runs; run += 1) {
     const output = execFileSync(
@@ -122,6 +135,8 @@ function measure(label, project, options) {
     rss.push(result.maxRssKb);
     files = result.files;
     diagnostics = result.diagnostics;
+    compiled = result.compiled;
+    written = result.written;
     phases = result.phases;
   }
   times.sort((a, b) => a - b);
@@ -132,6 +147,8 @@ function measure(label, project, options) {
     minMs: times[0],
     medianRssMb: rss[Math.floor(rss.length / 2)] / 1024,
     files,
+    compiled,
+    written,
     diagnostics,
     phases,
   };
@@ -166,6 +183,8 @@ const header = [
   'min ms',
   'peak RSS MB',
   'tree files',
+  'compiled',
+  'written',
   'diagnostics',
   'phases ms',
 ];
@@ -176,6 +195,8 @@ const rows = results.map((result) => [
   result.minMs.toFixed(1),
   result.medianRssMb.toFixed(1),
   String(result.files),
+  String(result.compiled),
+  String(result.written),
   String(result.diagnostics),
   Object.entries(result.phases ?? {})
     .map(([phase, ms]) => `${phase} ${ms.toFixed(1)}`)
@@ -191,5 +212,8 @@ for (const row of rows) {
 }
 process.stdout.write(
   `\nruns per scenario: ${runs}; peak RSS is process.resourceUsage().maxRSS of the measurement child, Node runtime included.\n` +
-    `one-edit runs ${edit ? 'rewrite the changed source between the warm-up and the measured run' : 'pass the change set without editing the source'}.\n`,
+    `compiled is the number of documents the run rebuilt; written is the number of files it wrote.\n` +
+    (edit
+      ? 'one-edit runs rewrite the changed source between the warm-up and the measured run.\n'
+      : 'one-edit runs --no-edit: the change set names an unedited file, so the row measures a cache hit.\n'),
 );

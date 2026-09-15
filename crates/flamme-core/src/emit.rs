@@ -2429,8 +2429,13 @@ fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
     apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema)
 }
 
-/// Module declarations for `.gql`/`.graphql` imports, one per basename (§4.7).
-pub fn emit_ambient(documents: &[IrDocument]) -> String {
+/// Module declarations for document imports, one per basename per configured extension.
+///
+/// `declare module '*/<Name>.gql'` and `declare module '*/<Name>.graphql'` both resolve, so an
+/// `import Doc from './Doc.graphql'` is typed exactly like its `.gql` spelling. The extension list
+/// is `routing.documentExtensions`, which extraction and the import rewrite read too; the spelling
+/// is byte-identical to `emitAmbient` in `packages/core/src/emit.ts`.
+pub fn emit_ambient(documents: &[IrDocument], extensions: &[String]) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
     let mut sorted: Vec<&IrDocument> = documents.iter().collect();
     sorted.sort_by(|a, b| compare_names(&a.name, &b.name));
@@ -2441,13 +2446,15 @@ pub fn emit_ambient(documents: &[IrDocument]) -> String {
         }
         seen.push(&document.name);
         let name = &document.name;
-        lines.push(format!("declare module '*/{name}.gql' {{"));
-        lines.push(format!(
-            "\tconst document: typeof import('./artifacts/{name}')['default']"
-        ));
-        lines.push("\texport default document".into());
-        lines.push("}".into());
-        lines.push(String::new());
+        for extension in extensions {
+            lines.push(format!("declare module '*/{name}{extension}' {{"));
+            lines.push(format!(
+                "\tconst document: typeof import('./artifacts/{name}')['default']"
+            ));
+            lines.push("\texport default document".into());
+            lines.push("}".into());
+            lines.push(String::new());
+        }
     }
     format!("{}\n", lines.join("\n").trim_end())
 }
@@ -2696,7 +2703,10 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
         ));
     }
     files.push(("index.ts".into(), emit_index(documents)));
-    files.push(("ambient.d.ts".into(), emit_ambient(documents)));
+    files.push((
+        "ambient.d.ts".into(),
+        emit_ambient(documents, &config.routing.document_extensions()),
+    ));
     files.push(("props.ts".into(), emit_props_file(documents)));
     files.push(("schema.graphql".into(), emit_schema_file(schema)));
     files.push(("graphql/enums.ts".into(), emit_enums(schema)));

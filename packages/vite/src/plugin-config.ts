@@ -18,8 +18,8 @@
  * ```
  *
  * `beforeEmit` plans from the **IR documents the pass just compiled** (each carries its
- * `RawDocument`, so no second scan can drift from the compiler) and contributes both modules to
- * `context.emit`. The host writes them in the same sorted batch as every other file, so they are
+ * `RawDocument`, so no second scan can drift from the compiler) and contributes every generated
+ * route module to `context.emit` (the route table, the shim and the per-record modules). The host writes them in the same sorted batch as every other file, so they are
  * never half-written: a failed batch rolls back what it wrote, and the next successful run repairs
  * both. The bag is also what makes check mode read-only, because it is discarded there.
  *
@@ -44,14 +44,9 @@ import {
   type PluginContext,
   type RawDocument,
 } from '@flamme/core';
-import {
-  emitRoutesModule,
-  emitRoutesShim,
-  planRoutes,
-  type RouteWarning,
-} from '@flamme/router/codegen';
+import { planRoutes, type RouteWarning } from '@flamme/router/codegen';
 
-import { ROUTES_FILE, ROUTES_SHIM_FILE, withGeneratedBanner } from './routes.js';
+import { routeModuleFiles } from './routes.js';
 
 /** What {@link flammeRoutesPlugin} does with the planner's findings. */
 export type FlammeRoutesErrorMode = 'report' | 'fail' | 'ignore';
@@ -97,8 +92,12 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
         // anyway would only describe a tree that is not written.
         return;
       }
-      context.emit.set(ROUTES_FILE, withGeneratedBanner(emitRoutesModule(plan).code));
-      context.emit.set(ROUTES_SHIM_FILE, withGeneratedBanner(emitRoutesShim()));
+      // The route table, the shim and the per-record `usePageQuery()` modules: the CLI driver has to
+      // write the same set the Vite plugin does, because a route component's rewritten
+      // `$flamme/records/<record>` import resolves to one of them whichever driver ran.
+      for (const [file, content] of routeModuleFiles(plan)) {
+        context.emit.set(file, content);
+      }
     },
   };
 }

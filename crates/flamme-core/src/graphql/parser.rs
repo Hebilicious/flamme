@@ -45,6 +45,7 @@ enum AnyDefinition {
 
 /// Parses an executable document (`parse` in graphql-js, executable definitions only).
 pub fn parse_document(source: &str) -> Result<Document, SyntaxError> {
+    guard_nesting(source)?;
     let mut parser = Parser::new(source, Mode::Executable);
     parser.expect_token(TokenKind::Sof)?;
     let mut definitions: Vec<Definition> = Vec::new();
@@ -64,6 +65,7 @@ pub fn parse_document(source: &str) -> Result<Document, SyntaxError> {
 
 /// Parses a type system document (`parse` in graphql-js, type system definitions only).
 pub fn parse_type_system_document(source: &str) -> Result<SchemaDocument, SyntaxError> {
+    guard_nesting(source)?;
     let mut parser = Parser::new(source, Mode::TypeSystem);
     parser.expect_token(TokenKind::Sof)?;
     let mut definitions: Vec<TypeSystemDefinition> = Vec::new();
@@ -83,11 +85,38 @@ pub fn parse_type_system_document(source: &str) -> Result<SchemaDocument, Syntax
 
 /// Parses one type reference (`parseType` in graphql-js).
 pub fn parse_type(source: &str) -> Result<TypeNode, SyntaxError> {
+    guard_nesting(source)?;
     let mut parser = Parser::new(source, Mode::TypeSystem);
     parser.expect_token(TokenKind::Sof)?;
     let type_node = parser.parse_type_reference()?;
     parser.expect_token(TokenKind::Eof)?;
     Ok(type_node)
+}
+
+/// Refuses a source whose lexical nesting passes the parser's ceiling.
+///
+/// The parser has to recurse before any tree exists to measure, so the one bound it
+/// can check first is [`crate::depth::MAX_PARSE_NESTING`], over the raw text: the
+/// scan is iterative and skips strings and comments, so a brace inside a string
+/// literal is not nesting. A source past the ceiling is a syntax error, reported at
+/// the character that crossed it, and no recursive call is ever made on it. The
+/// limit a *document* is held to (`FLM1049`) is lower and is enforced on the parsed
+/// tree by the session, which is where the diagnostic can name the document.
+fn guard_nesting(source: &str) -> Result<(), SyntaxError> {
+    let Some((_, byte)) = crate::depth::scan_nesting(source, crate::depth::MAX_PARSE_NESTING)
+    else {
+        return Ok(());
+    };
+    let position = crate::offsets::SourceText::new(source).to_utf16(byte);
+    let body: Vec<u16> = source.encode_utf16().collect();
+    Err(syntax_error(
+        &body,
+        position,
+        format!(
+            "the source nests deeper than {} levels; the compiler cannot parse it.",
+            crate::depth::MAX_PARSE_NESTING
+        ),
+    ))
 }
 
 /// `Parser` in `language/parser.js`.
@@ -325,41 +354,55 @@ impl Parser {
                         let definition = self.parse_fragment_definition()?;
                         return Ok(AnyDefinition::Executable(Definition::Fragment(definition)));
                     }
-                    // graphql-js parses a type system definition here. This AST cannot
-                    // hold one, so the port parses it, so that a malformed one reports
-                    // exactly what graphql-js reports, and then rejects the definition
-                    // at its keyword: `Unexpected Name "type".`
+                    // graphql-js parses a type system definition here, and so does this
+                    // port: a document holding one is rejected at extraction (`FLM1011`)
+                    // with the oracle's message and location, which is only possible if
+                    // the definition reaches `Document::definitions` and is counted.
                     "schema" => {
-                        self.parse_schema_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Schema(self.parse_schema_definition()?);
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "scalar" => {
-                        self.parse_scalar_type_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Type(TypeDefinition::Scalar(
+                            self.parse_scalar_type_definition()?,
+                        ));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "type" => {
-                        self.parse_object_type_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Type(TypeDefinition::Object(
+                            self.parse_object_type_definition()?,
+                        ));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "interface" => {
-                        self.parse_interface_type_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Type(TypeDefinition::Interface(
+                            self.parse_interface_type_definition()?,
+                        ));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "union" => {
-                        self.parse_union_type_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Type(TypeDefinition::Union(
+                            self.parse_union_type_definition()?,
+                        ));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "enum" => {
-                        self.parse_enum_type_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Type(TypeDefinition::Enum(
+                            self.parse_enum_type_definition()?,
+                        ));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "input" => {
-                        self.parse_input_object_type_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Type(TypeDefinition::InputObject(
+                            self.parse_input_object_type_definition()?,
+                        ));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "directive" => {
-                        self.parse_directive_definition()?;
-                        return Err(self.unexpected(&keyword_token));
+                        let definition = TypeSystemDefinition::Directive(
+                            self.parse_directive_definition()?,
+                        );
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     _ => {}
                 },
@@ -378,12 +421,15 @@ impl Parser {
 
             if self.mode == Mode::Executable && value == "extend" {
                 // graphql-js reads the extension keyword and parses an extension here.
-                // `parseTypeSystemExtension` reports a malformed one at that keyword, so
-                // the port reports every extension there: `Unexpected "}".` and
-                // `Unexpected <EOF>.` stay identical, and a well-formed extension gets
-                // the keyword's `Unexpected Name "type".`
-                let extension_keyword = self.lexer.lookahead()?;
-                return Err(self.unexpected(&extension_keyword));
+                // A malformed one is reported at that keyword by
+                // `parseTypeSystemExtension`, and a well-formed one is a type system
+                // definition the extraction rejects, exactly like the oracle: the
+                // document it belongs to never becomes an artifact.
+                let extension = self.parse_type_system_extension()?;
+                let AnyDefinition::TypeSystem(definition) = extension else {
+                    unreachable!("an extension is a type system definition")
+                };
+                return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
             }
         }
 

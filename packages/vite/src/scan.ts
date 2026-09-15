@@ -25,7 +25,7 @@ export interface DocumentRange {
   readonly form: 'template' | 'string';
 }
 
-/** A `.gql`/`.graphql` import whose specifier can be rewritten. */
+/** A document import whose specifier can be rewritten. */
 export interface ImportRange {
   /** The specifier as written. */
   readonly specifier: string;
@@ -43,7 +43,7 @@ export interface ImportRange {
 export interface BlockScan {
   /** Document occurrences, in source order. */
   readonly ranges: readonly DocumentRange[];
-  /** `.gql` imports with a rewritable specifier. */
+  /** Document imports with a rewritable specifier. */
   readonly imports: readonly ImportRange[];
   /** Diagnostics `scanCode` produced (FLM1011, the unbound-tag warning). */
   readonly diagnostics: readonly Diagnostic[];
@@ -63,6 +63,8 @@ export interface ScanBlockArgs {
   readonly source: string;
   /** The block's language. */
   readonly lang: 'js' | 'jsx' | 'ts' | 'tsx';
+  /** The document extensions in effect (`routing.documentExtensions`); the default pair without. */
+  readonly documentExtensions?: readonly string[];
 }
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
@@ -177,7 +179,7 @@ export function specifierRange(
   return { start, end: start + specifier.length };
 }
 
-/** Scans one script block for documents and `.gql` imports (§4.3 step 5). */
+/** Scans one script block for documents and document imports (§4.3 step 5). */
 export function scanBlock(args: ScanBlockArgs): BlockScan {
   const scanned = scanCode(
     args.code,
@@ -186,6 +188,7 @@ export function scanBlock(args: ScanBlockArgs): BlockScan {
     args.offset,
     args.source,
     args.lang,
+    args.documentExtensions,
   );
   const ranges: DocumentRange[] = [];
   for (const candidate of scanned.candidates) {

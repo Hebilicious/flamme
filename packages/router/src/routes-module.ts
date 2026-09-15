@@ -71,7 +71,7 @@ export interface RouteImport {
   readonly local: string;
 }
 
-/** A generated module: its source and the two maps the caller may want to assert on. */
+/** A generated module: its source and the maps the caller may want to assert on. */
 export interface EmittedRoutes {
   /** The module source, LF-terminated. */
   readonly code: string;
@@ -83,6 +83,30 @@ export interface EmittedRoutes {
    * generated record hands the bundler.
    */
   readonly components: ReadonlyMap<string, string>;
+  /**
+   * Every generated file, relative to `runtimeDir`, besides {@link code} itself: one typed record
+   * module per record that declares a loader, and the `records.ts` barrel that re-exports them.
+   *
+   * The record modules are what makes `usePageQuery()` need no type argument: the Vite plugin
+   * rewrites a route component's import to the module of the record that renders it (see
+   * {@link recordSpecifierOf}), so the call site is typed to its own document.
+   */
+  readonly files: ReadonlyMap<string, string>;
+  /**
+   * Component absolute path -> the record module that types its `usePageQuery()`. The plugin's
+   * rewrite consults this map; a component that is not a route component is absent.
+   */
+  readonly records: ReadonlyMap<string, RecordModule>;
+}
+
+/** One record module: where it lives, what app code calls it and which document it loads. */
+export interface RecordModule {
+  /** The specifier app code uses (`$flamme/records/index`). */
+  readonly specifier: string;
+  /** The module's path relative to `runtimeDir` (`records/index.ts`). */
+  readonly file: string;
+  /** The document the record's loader runs. */
+  readonly document: string;
 }
 
 /** One character a JS string literal has to escape, mapped to its escape. */
@@ -135,6 +159,7 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
   const components = new Map<string, string>();
   const artifacts = new Map<string, string>();
   const imports: RouteImport[] = [];
+  const records = emitRecordModules(plan);
 
   /** The specifier of a page component: a relative import from the generated directory. */
   const specifierOf = (absolute: string): string => {
@@ -260,11 +285,187 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     '',
   ];
 
+  // The barrel re-exports every record module, so the generated tree carries the typed composables
+  // under `$flamme/records` as well as under their own module path. It is added last, after the
+  // route table, so a reader of `routes.ts` meets the table first.
+  const files = new Map<string, string>(records.files);
+  files.set(RECORDS_INDEX_FILE, records.barrel);
+
   return {
     code: [...header, ...artifactImports, ...body].join('\n'),
     artifacts,
     components,
+    files,
+    records: records.specifiers,
   };
+}
+
+/** The barrel module that re-exports every record module, relative to `runtimeDir`. */
+export const RECORDS_INDEX_FILE = 'records.ts';
+
+/** The directory the record modules live in, relative to `runtimeDir`. */
+export const RECORDS_DIRECTORY = 'records';
+
+/**
+ * The record modules of one plan: the typed `usePageQuery()` of each record that declares a loader.
+ *
+ * ## Why the module exists
+ *
+ * Which record renders a component is a runtime fact, so TypeScript cannot narrow
+ * `usePageQuery()`'s registry union to one record at a call site. The generator knows the record
+ * each component belongs to, so it writes a module that fixes the type:
+ *
+ * ```ts
+ * // .flamme/records/index.ts
+ * import { usePageQuery as useRecordPageQuery, type PageData } from '@flamme/router/auto'
+ * import type DocHome from '../artifacts/Home'
+ *
+ * export type PageQueryData = PageData<typeof DocHome>
+ * export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<PageQueryData> {
+ *   return useRecordPageQuery<PageQueryData>(options)
+ * }
+ * ```
+ *
+ * and the plugin rewrites `import { usePageQuery } from '@flamme/router/auto'` in
+ * `src/pages/index.vue` (and in a route group's `+page.vue`) to
+ * `import { usePageQuery } from '$flamme/records/index'`. The page writes
+ * `usePageQuery()` and gets its own document's data; the exported function takes **no type
+ * parameter**, so a call site cannot claim a document its record does not load. Runtime is
+ * unchanged: the wrapper forwards to the same composable, which reads the loader off the record
+ * vue-router is rendering.
+ *
+ * The artifact is imported **relatively and type-only** (`import type … from '../artifacts/<Name>'`):
+ * the module needs the artifact's type, never its value (the route table is what passes the value to
+ * `createPageLoader`), and a relative specifier resolves from the generated directory alone without
+ * the `$flamme` alias, so a plain Node or vitest import of the module works.
+ */
+function emitRecordModules(plan: RoutePlan): {
+  readonly files: ReadonlyMap<string, string>;
+  readonly barrel: string;
+  readonly specifiers: ReadonlyMap<string, RecordModule>;
+} {
+  const files = new Map<string, string>();
+  const specifiers = new Map<string, RecordModule>();
+  const used = new Set<string>();
+  const entries: {
+    readonly route: PlannedRoute;
+    readonly loader: PlannedLoader;
+    readonly name: string;
+  }[] = [];
+  for (const route of [...plan.routes].toSorted((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  )) {
+    // **Page records only.** `usePageQuery()` resolves the loader of the record that is a *page*
+    // (a layout record's own loader runs in the navigation guard, but the composable deliberately
+    // skips layout records; `packages/router/src/auto.ts` and `docs/concepts.md`). A module typed to
+    // a layout's document would describe a value the composable never returns, so a layout component
+    // keeps the untyped `@flamme/router/auto` import and reads the page's query, exactly as before.
+    if (route.kind !== 'page') {
+      continue;
+    }
+    const loader = route.loaders[0];
+    if (loader === undefined) {
+      continue;
+    }
+    const name = uniqueRecordName(route.name, used);
+    entries.push({ route, loader, name });
+    files.set(`${RECORDS_DIRECTORY}/${name}.ts`, recordModuleSource(route, loader, name, plan));
+    specifiers.set(route.component, {
+      specifier: recordSpecifierOf(name),
+      file: `${RECORDS_DIRECTORY}/${name}.ts`,
+      document: loader.document,
+    });
+  }
+  const barrel = [
+    '// GENERATED by @flamme/vite — do not edit.',
+    '//',
+    '// One typed `usePageQuery()` per **page** record that declares a loader (a route group',
+    '// counts: it is a page record). A page component imports its own through the plugin’s',
+    '// rewrite; `$flamme/records/<name>` addresses one directly. A layout record has no module:',
+    '// `usePageQuery()` skips layout records by contract.',
+    '',
+    // The barrel pulls in the route table too, so a consumer that only wants the composables still
+    // sees the app's `FlammeGeneratedRoutes` augmentation.
+    "export * from './routes'",
+    '',
+    ...entries.map(
+      (entry) => `export * as ${entry.name} from './${RECORDS_DIRECTORY}/${entry.name}.js'`,
+    ),
+    '',
+  ];
+  return { files, barrel: barrel.join('\n'), specifiers };
+}
+
+/** The specifier app code uses for one record module (`$flamme/records/index`). */
+export function recordSpecifierOf(name: string): string {
+  return `$flamme/${RECORDS_DIRECTORY}/${name}`;
+}
+
+/**
+ * A file-name-safe, identifier-safe, collision-free module name for one record.
+ *
+ * `[id]`, `(types)` and `teams.[teamId]` are route names, not identifiers; every character outside
+ * `[A-Za-z0-9_]` becomes `_` (`[[id]]` -> `__id__`, `+layout` -> `_layout`, `not-found` ->
+ * `not_found`), and a name that would start with a digit gets a leading `_` (`404` -> `_404`). The
+ * module name is both the file name under `records/` and the namespace the barrel exports it as, so
+ * one alphabet keeps the two from ever disagreeing.
+ *
+ * Two records can sanitize onto one name (`[id]` and `_id_`), so a name already taken gets a numeric
+ * suffix, assigned in the plan's sorted order, which keeps the generated tree stable.
+ */
+export function uniqueRecordName(routeName: string, used: Set<string>): string {
+  const sanitized = routeName.replaceAll(/[^A-Za-z0-9_]/gu, '_');
+  const base = sanitized.length === 0 || /^[0-9]/u.test(sanitized) ? `_${sanitized}` : sanitized;
+  let name = base;
+  let index = 2;
+  while (used.has(name)) {
+    name = `${base}__${index}`;
+    index += 1;
+  }
+  used.add(name);
+  return name;
+}
+
+/** One record module, as source. */
+function recordModuleSource(
+  route: PlannedRoute,
+  loader: PlannedLoader,
+  name: string,
+  plan: RoutePlan,
+): string {
+  const component = toPosix(relative(plan.projectDir, route.component));
+  return [
+    '// GENERATED by @flamme/vite — do not edit.',
+    '//',
+    `// The typed \`usePageQuery()\` of the route record ${quote(route.name)}`,
+    `// (${component}, loading ${quote(loader.document)}).`,
+    '//',
+    `// import { usePageQuery } from ${quote(recordSpecifierOf(name))}`,
+    '',
+    'import {',
+    '  usePageQuery as useRecordPageQuery,',
+    '  type PageData,',
+    '  type RouteQueryHandle,',
+    '  type UseRouteQueryOptions,',
+    "} from '@flamme/router/auto'",
+    `import type ${artifactBinding(loader.document)} from '../artifacts/${loader.document}'`,
+    '',
+    `/** The data this record's loader produces (the ${quote(loader.document)} document). */`,
+    `export type PageQueryData = PageData<typeof ${artifactBinding(loader.document)}>`,
+    '',
+    '/**',
+    ` * This record's own page query: \`usePageQuery()\` from \`@flamme/router/auto\`, typed to`,
+    " * the document this record's loader runs. The runtime is the same call, so the loader still",
+    ' * comes from the record that renders the calling component; the type parameter is fixed here',
+    ' * and is deliberately not part of this function’s signature.',
+    ' */',
+    `export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<PageQueryData> {`,
+    '  return useRecordPageQuery<PageQueryData>(options)',
+    '}',
+    '',
+    'export default usePageQuery',
+    '',
+  ].join('\n');
 }
 
 /** One page's metadata entry in the generated `pages` map. */
