@@ -7,7 +7,7 @@ slug: "ssr"
 
 # Server rendering
 
-A server render has three requirements, and each one has a consequence a reader can see:
+A server render has three requirements:
 
 1. **One client per request**, disposed at the end of it. A client shared between requests answers the
    second request out of the first request's records.
@@ -41,15 +41,15 @@ expected: The second client answers with the same title as the first and its tra
 
 `createFlamme()` is the per-request container. It hydrates a snapshot synchronously when one is
 passed, so the first `useQuery` in the first render reads the server's values. The server calls it
-inside the request handler and disposes the result in a `finally`, and `dispose()` aborts anything
-still in flight, disposes the stack LIFO and stops the scope. It is idempotent, so the plugin's own
-unmount hook and the entry's `finally` can both call it.
+inside the request handler and disposes the result in a `finally`; `dispose()` aborts anything still
+in flight, disposes the stack LIFO and stops the scope. It is idempotent, so the plugin's own unmount
+hook and the entry's `finally` can both call it.
 
 ### Why a module-scope client leaks between requests
 
 A `Client` owns the records, links, list membership, page snapshots, the in-flight request table and
-every live subscription. A module-level client is a single one of those shared by every request the
-process serves:
+every live subscription. A module-level client is one of those shared by every request the process
+serves:
 
 - the second request reads the first request's records as if they were its own;
 - `serialize()` at the end of the second request writes the first request's data into the second
@@ -73,7 +73,7 @@ request-scoped automatically and a disposed client takes its registry with it.
 
 The server builds the same router as the browser with one argument changed: `createMemoryHistory()`
 in place of `createWebHistory()`. A memory history takes the request's URL as a value instead of
-reading `window.location`, which is what a server has. `createMemoryHistory` is re-exported from
+reading `window.location`, which a server does not have. `createMemoryHistory` is re-exported from
 `@flamme/router/auto`, so the server names one module for the router, its history and
 `DataLoaderPlugin`.
 
@@ -94,15 +94,15 @@ const html = await renderToString(app);
 ```
 
 `DataLoaderPlugin` goes on before the router, exactly as in the browser. On a memory history,
-`router.push(url)` is how the request's path reaches the router, and `isReady()` is what makes "the
-loaders have run" an awaitable fact. Render before it settles and the page renders its loading state,
-with nobody left to render the data into it afterwards.
+`router.push(url)` is how the request's path reaches the router, and `isReady()` resolves once every
+matching loader has finished. Render before it settles and the page renders its loading state, with
+nobody left to render the data into it afterwards.
 
 ## What a route loader does during SSR
 
 The loader runs in the server navigation, so it has already filled the cache by the time the tree
 renders. `usePageQuery()`, `useQuery()` and `useFragment()` seed their handles synchronously from
-`client.readQuery` at setup, which is what makes the server's HTML contain data instead of a spinner.
+`client.readQuery` at setup, which puts data in the server's HTML instead of a spinner.
 
 A page shows the shape without any SSR-specific code: its document is `src/pages/[[id]]/+page.gql`,
 the generator turned it into the route's loader, and the component only reads the handle.
@@ -117,7 +117,7 @@ const { data, errors, fetching, refetch } = usePageQuery();
 </script>
 ```
 
-Two consequences are worth stating, because they are what "the client must not refetch" means:
+Two consequences:
 
 - The client runs the *same* loaders during its first navigation. Against the hydrated cache and the
   default `CacheOrNetwork` policy each one is a cache hit: a request goes out only when the read has
@@ -130,10 +130,10 @@ Two consequences are worth stating, because they are what "the client must not r
 
 ### An awaited document with no loader
 
-`useAwaitedQuery(artifact, variables?, options?)` is `useQuery` plus one behaviour: on the server it
+`useAwaitedQuery(artifact, variables?, options?)` adds one behaviour to `useQuery`: on the server it
 waits for the request before `setup` returns, so `renderToString` renders the data instead of the
-loading frame. On the client it is `useQuery` unchanged: the hydrated payload answers the read, the
-cache policy sees a complete read, and no request is issued.
+loading frame. On the client it behaves as `useQuery`: the hydrated payload answers the read, the
+cache policy sees a complete read, and no request goes out.
 
 ```vue:src/components/SpeciesCard.vue
 <script setup lang="ts">
@@ -145,10 +145,10 @@ const { data } = await useAwaitedQuery(document, () => ({ id: props.id }));
 </script>
 ```
 
-The two requirements are the ones every async `setup` has: the component sits under a `<Suspense>`
-boundary, and the document is one a route loader does not cover. A page's own query belongs in its
-`+page.gql` (or `+page.ts`), where the router's loader already awaits it; `useAwaitedQuery` is for a
-shared document read with an explicit `useQuery`, `loaders: false`, or a component off the route.
+The two requirements match every async `setup`: the component sits under a `<Suspense>` boundary, and
+the document is one a route loader does not cover. A page's own query belongs in its `+page.gql` (or
+`+page.ts`), where the router's loader already awaits it; `useAwaitedQuery` is for a shared document
+read with an explicit `useQuery`, `loaders: false`, or a component off the route.
 
 ## The payload: serialize and hydrate
 
@@ -181,33 +181,33 @@ payload a species read produces looks like this (the sprite URL is shortened):
 
 Read it as two tables plus metadata. `records` holds scalars and inlined embedded objects (the
 `sprites` object above); `links` holds one entry per composite link, as a record id, a list of ids,
-or `null`; `lists` and `pages` carry list membership and page snapshots; `fetchedAt` is what a later
-read compares against the staleness rules. `serialize` writes the base layer only, so an optimistic
-layer and any page that exists only in it are excluded.
+or `null`; `lists` and `pages` carry list membership and page snapshots; `fetchedAt` is the value a
+later read compares against the staleness rules. `serialize` writes the base layer only, so an
+optimistic layer and any page that exists only in it are excluded.
 
 `hydrate` validates the whole payload before writing anything. A snapshot whose `v` is not `1`, whose
 `compiler` has a different major, whose tables have the wrong shape, or whose `fetchedAt` is not a
 finite number throws `SnapshotVersionMismatchError` (`FLM4005`) and leaves the cache untouched, so a
-payload from an old deployment is a loud failure rather than a corrupt cache. [Cache](/cache) has the
+payload from an old deployment fails loudly instead of corrupting the cache. [Cache](/cache) has the
 full `SerializedCache` shape.
 
 ### If hydration is skipped
 
-Skipping `hydrate` is not corruption, but it costs the round trip it was there to avoid: the client's
-cache starts empty, so each document the server had fetched is fetched once more by the same loader.
-Whether the first client render still matches the server's HTML then depends on the entry's order:
-with `await router.isReady()` before `mount`, the loaders have refilled the cache by the time the app
-renders, so there is no hydration mismatch, just one extra request per document; mounting before the
-navigation settles paints the loading state over the server's HTML, a mismatch the development build
-reports.
+Skipping `hydrate` does not corrupt anything, but it costs the round trip hydration was there to
+avoid: the client's cache starts empty, so each document the server had fetched is fetched once more
+by the same loader. Whether the first client render still matches the server's HTML then depends on
+the entry's order. With `await router.isReady()` before `mount`, the loaders have refilled the cache by
+the time the app renders, so there is no hydration mismatch, only one extra request per document.
+Mounting before the navigation settles paints the loading state over the server's HTML, a mismatch the
+development build reports.
 
 ## `@defer`: the server waits, the client defers
 
-A document that declares `@defer`/`@stream` is answered with `multipart/mixed` delivery, and the
-store's own request, `await client.query(...)`, resolves after the last patch, with `hasNext: false`
-and every deferral target `ready`, on the server as much as on the client. A component-owned read
-therefore waits, which is what the server needs: the HTML carries the deferred data and the
-`<Deferred>` boundary renders its default slot, so the fallback is never part of the server's HTML.
+A document that declares `@defer`/`@stream` is answered with `multipart/mixed` delivery. Its own
+request, `await client.query(...)`, resolves after the last patch with `hasNext: false` and every
+deferral target `ready`, on the server as much as on the client. A component-owned read therefore
+waits, which is what the server needs: the HTML carries the deferred data and the `<Deferred>` boundary
+renders its default slot, so the fallback never appears in the server's HTML.
 
 A **route loader** is the exception: it settles when its own response's first payload reaches the
 cache and returns while the request keeps streaming. A server render driven by the router therefore
@@ -265,8 +265,8 @@ export async function render(url) {
 }
 ```
 
-The host embeds the two halves, and the payload is the value of `SerializedCache` re-encoded once for
-the document:
+The host embeds both halves, and the payload is the value of `SerializedCache` re-encoded once for the
+document:
 
 ```js:server-host.mjs
 import { createServer } from 'node:http';

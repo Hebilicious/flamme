@@ -56,32 +56,47 @@ const page = computed(() => data.value?.page ?? null);
   min-width: 0;
 }
 .pager {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 1rem;
-  justify-content: space-between;
-  margin-top: 2.5rem;
-  padding-top: 1rem;
+  margin-top: 3rem;
+  padding-top: 1.5rem;
   border-top: 1px solid var(--border);
 }
 .pager-link {
   display: flex;
   flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   text-decoration: none;
   color: inherit;
+  transition: border-color 120ms ease;
+}
+.pager-link:hover {
+  border-color: var(--border-strong);
 }
 .pager-link.next {
   text-align: right;
 }
 .pager-label {
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-faint);
 }
 .pager-title {
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--text-strong);
 }
 .not-found {
   max-width: 40rem;
+}
+@media (max-width: 40rem) {
+  .pager {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

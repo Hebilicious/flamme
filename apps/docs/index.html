@@ -25,6 +25,135 @@
         document.documentElement.dataset['flammeStyle'] = 'gql';
       }
     </script>
+    <!--
+      The critical styles. The prerendered HTML already contains the shell, so the first paint must
+      already be laid out: `src/styles.css` arrives as a render-blocking link, and this block is the
+      distilled copy of the layout rules it needs (the tokens, the type metrics, the shell, the top
+      bar, the sidebar, the content column) for a first paint that cannot move. Keep the two in step
+      when either changes: a rule that is here and different there is a shift after paint.
+    -->
+    <style>
+      :root {
+        --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, 'Helvetica Neue', sans-serif;
+        --mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, 'Liberation Mono', monospace;
+        --bg: #ffffff;
+        --bg-raised: #fafafa;
+        --border: #e7e7e9;
+        --border-strong: #d3d3d8;
+        --text: #1c1c1f;
+        --text-strong: #09090b;
+        --text-soft: #52525b;
+        --text-faint: #6f6f78;
+        --accent: #c2410c;
+        --accent-bright: #f2610c;
+        --accent-soft: #fff4ed;
+        --radius: 10px;
+        --radius-sm: 7px;
+        --topbar-height: 3.6rem;
+      }
+      html[data-theme='dark'] {
+        --bg: #0b0b0c;
+        --bg-raised: #121214;
+        --border: #232327;
+        --border-strong: #35353b;
+        --text: #e6e6e9;
+        --text-strong: #fafafa;
+        --text-soft: #a1a1aa;
+        --text-faint: #7d7d86;
+        --accent: #ff8a4c;
+        --accent-bright: #ff6b1a;
+        --accent-soft: #1e1006;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: calc(var(--topbar-height) + 1rem);
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        font-size: 1rem;
+        line-height: 1.7;
+        font-synthesis: none;
+        -webkit-text-size-adjust: 100%;
+      }
+      a {
+        color: var(--accent);
+      }
+      .shell {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+      }
+      .shell-body {
+        display: flex;
+        flex: 1;
+        gap: 2.5rem;
+        width: 100%;
+        max-width: 76rem;
+        margin: 0 auto;
+        padding: 2rem 1.5rem 4rem;
+      }
+      .doc {
+        flex: 1;
+        min-width: 0;
+        min-height: 60vh;
+      }
+      .header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.8rem 1.25rem;
+        align-items: center;
+        justify-content: space-between;
+        min-height: var(--topbar-height);
+        padding: 0.55rem 1.5rem;
+        border-bottom: 1px solid var(--border);
+        background: color-mix(in srgb, var(--bg) 88%, transparent);
+      }
+      .sidebar {
+        position: sticky;
+        top: calc(var(--topbar-height) + 1.5rem);
+        flex: 0 0 15rem;
+        align-self: flex-start;
+        max-height: calc(100vh - var(--topbar-height) - 3rem);
+        overflow-y: auto;
+        padding-right: 0.35rem;
+        font-size: 0.875rem;
+      }
+      .doc h1 {
+        margin: 0 0 1rem;
+        font-size: clamp(1.9rem, 1.5rem + 1.5vw, 2.4rem);
+        line-height: 1.15;
+        letter-spacing: -0.022em;
+        color: var(--text-strong);
+      }
+      .doc-anchor {
+        opacity: 0;
+      }
+      .doc-anchor::after {
+        content: '#';
+      }
+      .theme-toggle .theme-label.dark {
+        display: none;
+      }
+      html[data-theme='dark'] .theme-toggle .theme-label.light {
+        display: none;
+      }
+      html[data-theme='dark'] .theme-toggle .theme-label.dark {
+        display: inline;
+      }
+      .skip-link {
+        position: absolute;
+        left: -9999px;
+      }
+    </style>
   </head>
   <body>
     <div id="app"><!--app-html--></div>

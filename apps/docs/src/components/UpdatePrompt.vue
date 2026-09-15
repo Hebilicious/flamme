@@ -33,17 +33,24 @@ onMounted(() => {
   gap: 0.75rem;
   align-items: center;
   justify-content: center;
-  padding: 0.5rem 1rem;
+  padding: 0.55rem 1rem;
   background: var(--accent-soft);
-  border-bottom: 1px solid var(--accent);
+  border-bottom: 1px solid var(--accent-bright);
+  color: var(--text-strong);
   font-size: 0.9rem;
 }
 .update button {
   font: inherit;
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--accent);
-  background: var(--bg-raised);
+  font-weight: 600;
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--accent-bright);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
   color: inherit;
   cursor: pointer;
+}
+.update button:hover {
+  background: var(--accent-bright);
+  color: var(--accent-on);
 }
 </style>

@@ -13,7 +13,10 @@
  *      cache before the first render. Mounting earlier would paint a loading state over prerendered
  *      HTML and make hydration a mismatch;
  *   5. mount: `createSSRApp` hydrates the prerendered markup when the page carries a payload, and
- *      `createApp` renders from scratch when it does not (a dev server, an unprerendered route).
+ *      `createApp` renders from scratch when it does not (a dev server, an unprerendered route);
+ *   6. `installClientNavigation` (`src/navigation.ts`): plain `<a>` links in the rendered content
+ *      route through the router, prefetch on hover and on viewport entry, and animate through the
+ *      View Transitions API where the browser has it.
  *
  * The service worker is registered last and only in a production build: it is what makes the *next*
  * load work with the network off, and a dev server has no `dist/sw.js` to register.
@@ -24,6 +27,7 @@ import { RouterView, createWebHistory } from 'vue-router';
 
 import { createDocsClient } from './client.js';
 import { readHydratePayload } from './hydrate.js';
+import { installClientNavigation } from './navigation.js';
 import { createAppRouter } from './routes.js';
 import { installStyleSwitch } from './style-switch.js';
 import { registerServiceWorker } from './sw.js';
@@ -50,6 +54,7 @@ async function start(): Promise<void> {
   app.use(router);
   await router.isReady();
   app.mount('#app');
+  installClientNavigation(router);
   installStyleSwitch();
   if (import.meta.env.PROD) {
     registerServiceWorker();

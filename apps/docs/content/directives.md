@@ -149,7 +149,7 @@ than null and optional (`?`) in the generated types, so `'sprites' in species` i
 `species.sprites === null` never is. Both are built-ins: the compiler declares nothing, the server fetches
 exactly what the client keeps, and a misuse is `FLM1007`.
 
-A gated field is absent from the result rather than null, and the read that omits it fetches nothing:
+A gated field costs no second request when the read omits it:
 
 ```proof
 id: direct-selection-drops-optional-field
@@ -205,7 +205,7 @@ check: when-filter-mismatch-keeps-list
 expected: A list written with `items(status: "active")` still holds its two members after a mutation whose `$status` is `"archived"`, and holds three after the same mutation with `$status` set to `"active"`.
 ```
 
-Four more rules follow from the same idea:
+Related rules:
 
 - The stored filters are the list's own arguments, resolved when the declaring field was written. A later
   write of the same list under different arguments replaces them, so the filter a mutation compares
@@ -366,10 +366,9 @@ mutation AddToBox($id: Int!, $boxId: ID!) {
 | `@includeListID` | the field that declares the list (`@list` or `@paginate`) | The read stamps an opaque `__id` on the value it returns: `<parentRecordId>::<listName>`, for example `User:1::BoxSpecies`. A connection value carries it as a property, a plain list as a property of the array. | `FLM1043`: the field has neither `@list` nor `@paginate`. |
 | `@listID` | a list-operation spread | `value` is the opaque id, as a string literal or a variable. The operation targets the site that id encodes; an id the cache does not hold falls back to the operation's own list name and warns in development. | `FLM1044`: no value. `FLM1045`: anywhere but a list-operation spread. |
 
-Two limits are worth knowing. The generated type does not declare the `__id` the read stamps, so a
-component that hands it to a mutation narrows the value first. And the fallback for an id the cache does
-not hold is a development warning rather than an error, because dropping the operation would be worse
-than applying it to the list the spread named.
+The generated type does not declare the `__id` the read stamps, so a component that hands it to a
+mutation narrows the value first. The fallback for an id the cache does not hold is a development
+warning, because dropping the operation would be worse than applying it to the list the spread named.
 
 ## `@paginate`
 
@@ -499,7 +498,7 @@ type Species @key(fields: ["id"]) {
 `@arguments` and `@with` are the reserved directives a reader is most likely to reach for: they would
 define what a fragment is handed or fetches, which changes both the request and the stored record. A
 document that uses either is rejected with `FLM1008` rather than compiled into a selection that silently
-ignores it, and that refusal is the design: ignoring one would return data the reader did not ask for.
+ignores it: ignoring one would return data the reader did not ask for.
 
 The reserved set is `@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@parentID`,
 `@endpoint`, `@session`, `@componentField` and `@__runtimeScalar`; each is rejected on a field

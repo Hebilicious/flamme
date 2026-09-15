@@ -64,15 +64,19 @@ const site = computed(() => data.value?.site ?? null);
 .shell-body {
   display: flex;
   flex: 1;
-  gap: 2rem;
+  gap: 2.5rem;
   width: 100%;
-  max-width: 78rem;
+  max-width: 76rem;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 3rem;
+  padding: 2rem 1.5rem 4rem;
 }
 .doc {
-  min-width: 0;
+  /* The reserved height is what keeps the footer still while a route's content resolves; the view
+     transition name is what the stylesheet's `doc-content` animation moves. */
   flex: 1;
+  min-width: 0;
+  min-height: 60vh;
+  view-transition-name: doc-content;
 }
 .skip-link {
   position: absolute;
@@ -81,14 +85,17 @@ const site = computed(() => data.value?.site ?? null);
 .skip-link:focus {
   left: 0.5rem;
   top: 0.5rem;
-  z-index: 10;
-  padding: 0.4rem 0.7rem;
+  z-index: 30;
+  padding: 0.5rem 0.8rem;
   background: var(--bg-raised);
   border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
 }
-@media (max-width: 60rem) {
+@media (max-width: 62rem) {
   .shell-body {
     flex-direction: column;
+    gap: 1.5rem;
+    padding: 1.5rem 1.25rem 3rem;
   }
 }
 </style>

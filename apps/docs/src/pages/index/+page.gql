@@ -5,4 +5,9 @@ query Home {
 		group
 		...ArticleBody
 	}
+	site {
+		name
+		tagline
+		...SiteSections
+	}
 }

@@ -7,10 +7,10 @@ slug: "errors"
 
 # Errors
 
-An error reaches a reader in one of three ways:
+An error surfaces in one of three ways:
 
 1. **Compile diagnostics.** The compiler collects `Diagnostic` objects and reports them with a stable
-   `FLMxxxx` code. Nothing is written to the generated tree while an error severity diagnostic exists.
+   `FLMxxxx` code. Nothing is written to the generated tree while an error-severity diagnostic exists.
 2. **`QueryResult.errors`.** GraphQL execution errors and transport failures are carried on the result.
    The store never collapses `errors` into `data: null` and never drops it.
 3. **Thrown runtime errors.** A small set of classes extends `FlammeRuntimeError`. A transport failure
@@ -56,7 +56,7 @@ The rejection value is set by the `throwOnError` plugin, which runs last in the 
 (`cachePlugin`, `fetchPlugin`, the artifact-kind plugin, your plugins, `throwOnError`). It rejects with
 the first `Error` instance in the list when there is one (a transport failure, so `instanceof
 NetworkError` works), and with the error list itself when every entry is a GraphQL error payload. A
-`CacheOnly` miss is an expected state and never rejects. `ClientConfig.throwOnError: false` disables the
+`CacheOnly` miss is expected and never rejects. `ClientConfig.throwOnError: false` disables the
 plugin, leaving the errors in the result.
 
 A GraphQL response error is a plain object:
@@ -121,9 +121,8 @@ through its exit code.
 ## Route-table findings (`FLM3001`-`FLM3010`, `FLM3016`)
 
 `@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree through
-`flammeRoutesPlugin({ onError })`. The tree is still written, and the record the finding is about is left
-out rather than half-built. The file in each message is the project-relative file (or directory) the
-finding is about.
+`flammeRoutesPlugin({ onError })`. The tree is still written, and the record a finding names is left
+out rather than half-built. Each message names the project-relative file (or directory) it concerns.
 
 | Mode | What the run does |
 | --- | --- |
@@ -151,10 +150,10 @@ report, so a project that never registers the plugin still sees them as warnings
 ## Route composition findings (`FLM3011`-`FLM3015`)
 
 `@flamme/router`'s composer (`planComposition`) reports these through the same plugin, once per route
-record whose chain of documents it merged. Every one of them is a **warning**: each participant is
-valid on its own, and a project that compiled before composition must keep compiling. Most of them fall
-the record back to one request per document; the two `FLM3014` meanings and the `FLM3013` variable
-default do not, and their messages say so.
+record whose chain of documents it merged. Every one is a **warning**: each participant is valid on
+its own, and a project that compiled before composition must keep compiling. Most fall the record back
+to one request per document; the two `FLM3014` meanings and the `FLM3013` variable default do not, and
+their messages say so.
 
 | Code | Message (template) | Raised when |
 | --- | --- | --- |
@@ -188,10 +187,10 @@ is none, and `cause` is passed to `Error`.
 
 ### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4020`)
 
-A misconfiguration in a composable's surroundings is reported as a plain `Error` whose message carries
-the code, thrown **synchronously** rather than through the tagged-error taxonomy, because the mistake is
-in the app's wiring and not in a request. None of them is a member of the tagged `FlammeError` union, so
-none is a case an `Effect` program has to handle.
+A misconfiguration around a composable is reported as a plain `Error` whose message carries the code.
+It is thrown **synchronously**, not through the tagged-error taxonomy, because the mistake is in the
+app's wiring rather than in a request. None of them is a member of the tagged `FlammeError` union, so
+no `Effect` program has to handle one.
 
 | Code | Thrown by | When |
 | --- | --- | --- |

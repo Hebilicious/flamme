@@ -23,13 +23,13 @@ Nine terms carry the model, and each one is defined here by what you do with it.
 
 ## Document
 
-A document is one GraphQL definition: a query, a mutation, a subscription or a fragment. It is the unit the compiler extracts, and the unit one artifact is generated from.
+A document is one GraphQL definition: a query, a mutation, a subscription or a fragment. The compiler extracts it and generates exactly one artifact from it.
 
 A document holds exactly one operation or one fragment. Two definitions in one file is `FLM1011`: `a document must contain exactly one operation or fragment, found 2`. Fragments that an operation spreads are separate documents, and the compiler follows the spread graph to merge them into the operation's printed document ([Fragments](/fragments)).
 
-An operation carries variables, and every document has a name: the operation name or the fragment name. That name is the artifact's file name, the name in the `$flamme` barrel, and the name `flamme explain` takes ([Types](/types)).
+An operation carries variables. Every document has a name, the operation name or the fragment name, and that name is the artifact's file name, the name in the `$flamme` barrel, and the name `flamme explain` takes ([Types](/types)).
 
-Two diagnostics are worth knowing before you write one:
+Two diagnostics catch most mistakes:
 
 - **Reachability.** A fragment no operation can reach, directly or through other fragments, is `FLM1002`, an error: `Fragment "FavoritePreview" (...) is never spread by an operation; add it to a query or delete it.` Colocation makes dead fragments common, so the compiler refuses to let one sit in the project. When the project declares no operations at all, the hint points at the `include` globs, since every fragment is then unreachable.
 - **Unused variables.** A variable the operation declares and never uses is a `graphql.validate` failure, reported as `FLM1007`. A variable consumed only by a conditional directive such as `@when` is the exception the compiler knows about, and it is not reported.
@@ -130,10 +130,9 @@ The same artifact carries `selection`: the **compiled selection**, the tree the 
 ```
 
 Read the two halves together and the masking rule is visible before any prose about it: `id` is the page's own field, so it stays `visible: true`; `initials` and `avatarUrl` came from the spread, so they are in the cache selection and invisible to a masked read of `UserPage`.
-
 ## The masked read
 
-A masked read projects only the fields `visible` for the document doing the reading, plus the fragment references that document may hand on. The page's own read of `UserPage` therefore yields `id` and a ` $fragments` entry, and not `initials` or `avatarUrl`; the component that declared `UserAvatar` reads those two through the reference. `data.user.avatarUrl` is `undefined` in the parent at runtime and a `vue-tsc` error before that, while the record for `User:1` in the cache holds every field the request selected. Masking is a read-time projection, not a storage decision. [Fragments](/fragments) covers the prop types, the runtime validator and the per-spread opt-out.
+A masked read projects only the fields `visible` for the document doing the reading, plus the fragment references that document may hand on. The page's own read of `UserPage` therefore yields `id` and a ` $fragments` entry, and not `initials` or `avatarUrl`; the component that declared `UserAvatar` reads those two through the reference. `data.user.avatarUrl` is `undefined` in the parent at runtime and a `vue-tsc` error before that, while the record for `User:1` in the cache holds every field the request selected: masking is a read-time projection, not a storage decision. [Fragments](/fragments) covers the prop types, the runtime validator and the per-spread opt-out.
 
 ## Page query
 
@@ -174,7 +173,7 @@ const { data, errors, fetching, refetch } = usePageQuery();
 </script>
 ```
 
-`usePageQuery()` walks `route.matched` from the deepest record outwards, takes the first record whose `meta.flamme` is `'page'`, and returns that loader's read: `data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`, `refetch` and `loaderError`. Layout records are skipped deliberately, so a page and its layout may each declare a query and neither call site has to say which one it means.
+`usePageQuery()` walks `route.matched` from the deepest record outwards, takes the first record whose `meta.flamme` is `'page'`, and returns that loader's read: `data`, `errors`, `fetching`, `partial`, `stale`, `source`, `variables`, `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadingNextPage`, `loadingPreviousPage`, `loadNextPage`, `loadPreviousPage`, `refetch` and `loaderError`. It skips layout records deliberately, so a page and its layout may each declare a query and neither call site has to say which one it means.
 
 A page record with no loader is an error, not an empty handle: `usePageQuery()` throws `FLM4010`, naming the route and saying that a page declares a query with a colocated document (`+page.gql`) or a page module (`+page.ts`). A page with no query renders without calling the composable.
 
@@ -186,7 +185,7 @@ A loader turns a route into a request. It is a vue-router data loader that the r
 
 1. **Resolves variables from the route.** A generated loader coerces a param by the document's variable types, so `$id: Int!` turns the URL's `"152"` into `152`.
 2. **Subscribes to the document's cache read** and exposes the result as a stable reactive object, so the page renders from the cache and keeps updating after the navigation commits.
-3. **Fetches before render.** It calls `client.query({ variables, policy, signal })`, which is the client's own pipeline: a cache read first, and a request only on a miss. The guard awaits it, so the page mounts with data rather than with a loading state. A failed read becomes a `QueryLoaderError`, and `createFlammeRouter` lists that error as expected, so the navigation commits and the page renders its own error state.
+3. **Fetches before render.** It calls `client.query({ variables, policy, signal })`, the client's own pipeline: a cache read first, a request only on a miss. The guard awaits it, so the page mounts with data rather than a loading state. A failed read becomes a `QueryLoaderError`, and `createFlammeRouter` lists that error as expected, so the navigation commits and the page renders its own error state.
 4. **Cancels on abort.** The navigation's `context.signal` is passed to the request. A second navigation that supersedes the first aborts it, and the rejection is rethrown as the signal's own reason, so the loader machinery swallows it rather than failing the app.
 
 The compiler writes the loader and the registry: `.flamme/routes.ts` gets one record per page and layout, and the page's record carries the loader factory its document produced.
@@ -221,7 +220,7 @@ The relationship with the cache is one of ownership. **The cache is the source o
 
 ## Route groups and route-level documents
 
-A **route group** is a `(name)` directory with its own `+page.gql` and `+page.vue`. It gets a route record of its own and loads in the same navigation as the route it sits in, which is how one URL carries two documents: the group's document is the second one, and the page outside the group cannot read it. A component inside the group reads it, and the group's own `<RouterView />` renders the rest of the route.
+A **route group** is a `(name)` directory with its own `+page.gql` and `+page.vue`. It gets a route record of its own and loads in the same navigation as the route it sits in, which is how one URL carries two documents: the group's document is the second one, and the page outside the group cannot read it. Only a component inside the group reads it. The group's own `<RouterView />` renders the rest of the route.
 
 Route-level chrome follows the same rule. For a sidebar, a favourites bar, a modal or a wizard step, the data belongs to a **route-level document**:
 
@@ -235,11 +234,11 @@ A layout is the `+layout.vue` of a directory. It wraps the pages of that directo
 
 ## The normalized cache
 
-The cache is **normalized**: a response is not stored as a result tree but written into records keyed by `Type:key` (`Species:1`, and `_ROOT_` for the query root), and every read is answered by walking the artifact's compiled selection over those records. What that buys:
+The cache is **normalized**: a response is not stored as a result tree but written into records keyed by `Type:key` (`Species:1`, and `_ROOT_` for the query root), and every read is answered by walking the artifact's compiled selection over those records. What that gives you:
 
 - **One copy of a record.** A mutation that writes `Species:1` is visible to every reader of it, whether the reader fetched it, read it through a fragment, or is a second component with the same document.
 - **A read is a subscription.** The cache notifies the readers whose selected fields were written, coalesced per microtask, so there is no invalidation step and no refetch to remember.
-- **A masked fragment read is the same machinery with a smaller selection**, which is why a child that declares a fragment issues no request and still updates.
+- **A masked fragment read is the same machinery with a smaller selection**, so a child that declares a fragment issues no request and still updates.
 
 The runtime object behind one read is a **store**: a refcounted wrapper over the lifecycle of one `(artifact, variables)` pair. `useQuery`, `useFragment` and `usePageQuery` each acquire a store, subscribe to it and release it when the component unmounts. Two components that read the same document with the same variables share one store, and the client's in-flight table is keyed by `hash::variables`, so:
 
@@ -254,7 +253,7 @@ Record keys come from the compiler's configuration: `keys` per type in `flamme.c
 
 ## Local-first
 
-Local-first is the mode in which **the cache is the state the app reads, and the app keeps working when the network does not**. It is one option on the app container, `createFlamme({ local })`, and it is off until you set it: a store is built only when `local` is `true` or an options object, and `flamme.local` is `null` otherwise. Nothing about documents, fragments, the routing convention or the composables changes when it is on.
+Local-first is the mode in which **the cache is the state the app reads, and the app keeps working when the network does not**. It is one option on the app container, `createFlamme({ local })`, and it is off until you set it: a store is built only when `local` is `true` or an options object, and `flamme.local` is `null` otherwise. Turning it on changes nothing about documents, fragments, the routing convention or the composables.
 
 The mode rests on one invariant: **the serialized cache is the confirmed state; the queue is the local intent.**
 
@@ -299,8 +298,7 @@ query Species($id: Int!, $withTag: Boolean!) {
 }
 ```
 
-A gated field is absent from the result rather than `null`, and its type is optional: [Directives](/directives)
-carries the proof you can press for that rule.
+A gated field is absent from the result rather than `null`, and its type is optional. [Directives](/directives) carries the proof you can press for that rule.
 
 ## Where to read next
 

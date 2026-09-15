@@ -15,9 +15,14 @@ import { computed } from 'vue';
 import { graphql } from '$flamme';
 import type { ArticleBody$key } from '$flamme';
 
-const props = defineProps<{
-  readonly page: ArticleBody$key;
-}>();
+const props = withDefaults(
+  defineProps<{
+    readonly page: ArticleBody$key;
+    /** `false` drops the outline, for a page that already orients the reader above the prose. */
+    readonly outline?: boolean;
+  }>(),
+  { outline: true },
+);
 
 const articleBody = graphql(`
 	fragment ArticleBody on DocPage {
@@ -52,7 +57,7 @@ const article = computed(() => {
 <template>
   <article class="article">
     <template v-if="article">
-      <nav v-if="article.outline.length > 2" class="outline" aria-label="On this page">
+      <nav v-if="props.outline && article.outline.length > 2" class="outline" aria-label="On this page">
         <p class="outline-title">On this page</p>
         <ul>
           <li

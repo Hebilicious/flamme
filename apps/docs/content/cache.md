@@ -7,14 +7,10 @@ slug: "cache"
 
 # Cache
 
-The cache owns the data. A component that reads a species keeps no copy of the response: the
-response is written into a normalized store as records, and every component that read a field of a
-record subscribes to that field. A mutation writes the same records, so the mounted readers of those
+The cache owns the data. A component that reads a species keeps no copy of the response: it is
+written into a normalized store as records, and every component that read a field of a record
+subscribes to that field. A mutation writes the same records, so the mounted readers of those
 fields update with no request, and a list and a detail view of one record cannot disagree.
-
-This page is the store's contract: how a record is keyed, which layer answers a read, what a read
-result says about the fields it could not fill, how a policy chooses between the cache and the
-network, and what a write invalidates.
 
 ## Records and key fields
 
@@ -91,7 +87,7 @@ updates both.
 ### Embedded values
 
 A composite with no key field available is embedded. It is written inline into its parent record's
-field rather than as a link, and it gets no `$fragments` marker, because it has no record id to be a
+field instead of as a link, and it gets no `$fragments` marker, since no record id exists to be a
 reference's parent. `@paginate` and `@list` are the two cases that force a record for an otherwise
 embedded type, with the synthetic id above; a connection node id falls back to the connection record
 when the node itself is embedded.
@@ -183,8 +179,8 @@ target is `'single'`. It cannot sit beside `@allLists` (`FLM1042`).
 When a list field has arguments, the write that seeds it stores them, resolved, with the membership:
 `favorites(status: "active")` stores `{ status: 'active' }`. A list-operation spread's `@when` and
 `@when_not` are compared against those stored values by deep equality, so a mutation applies its
-operation to the list whose own arguments match and skips it everywhere else. A skipped operation
-writes no membership and no edge; the payload the mutation returned is still written. The compiler side
+operation only to the list whose own arguments match. A skipped operation writes no membership and no
+edge, but the payload the mutation returned is still written. The compiler side
 of this is in [Directives](/directives#when-and-when-not).
 
 ## Pagination
@@ -224,7 +220,7 @@ edge the server would have sent:
 { __typename: 'SpeciesEdge', node: { /* the record the payload wrote */ } }
 ```
 
-There is **no cursor** on that edge, because the server has not issued one. The read path knows the
+There is **no cursor** on that edge: the server has not issued one. The read path knows the
 shape: a missing `cursor` at the edge position is the synthesized-edge marker rather than partial data,
 so the edge is readable, `edges` reflects the insert immediately, and the next real page request replaces
 it with the server's own edge. A remove drops the edge that points at the node, and a plain list has no
@@ -283,8 +279,8 @@ check: warm-cache-paints
 expected: The second client answers with the same title as the first and its transport recorded 0 requests.
 ```
 
-A client built from another client's `serialize()` output answers its first read from the cache, which
-is what makes a warmed page paint before the network is consulted.
+A client built from another client's `serialize()` output answers its first read from the cache, so a
+warmed page paints before the network is consulted.
 
 ## What a write invalidates
 
@@ -301,7 +297,7 @@ check: fragment-sees-cache-write
 expected: The mounted child reports the new name after the cache write, and the transport recorded 0 requests.
 ```
 
-A write that lands on `Species:1.name` reaches the fragment that read that field, with no request in
+A write that lands on `Species:1.name` reaches the fragment that read that field with no request in
 between, and the next read of the same document is answered from the cache.
 
 | Call | What it invalidates |
@@ -355,9 +351,6 @@ claim: A read whose selected fields are not all cached reports `partial` instead
 check: partial-read-reports-partial
 expected: The same document read twice, with the second read's field missing from the cache, reports `partial: true` and the missing field is absent.
 ```
-
-The check reads the same document twice, with the second read's field missing from the cache, so a
-result that leaves a field out has to say so rather than look complete.
 
 ## Cache policies
 

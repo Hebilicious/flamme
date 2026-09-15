@@ -1,11 +1,16 @@
 /**
  * The documentation app's stylesheet.
  *
- * It is mine, not the VitePress theme's: the old site's palette lives on `--vp-*` custom properties
- * and is deleted with it, so the app carries its own tokens. What it *does* keep from the old site is
- * the contract the content depends on:
+ * One palette, orange on black and white: the flame the framework is named after, at two extremes.
+ * The layout is the reading surface (a sticky top bar, a sticky sidebar, one column of prose) and the
+ * rest is type, borders and code. No webfont is loaded: the shell's metrics come from the system
+ * stack below, so no font can swap after the first paint. `index.html` carries a distilled copy of
+ * the layout rules (the "critical styles") so the prerendered HTML is already laid out before this
+ * file arrives.
  *
- *   - Shiki's dual-theme output: every token carries `--shiki-light` and `--shiki-dark`, and the
+ * What it keeps from the retired site is the contract the content depends on:
+ *
+ *   - Shiki's dual-theme output: every token carries `--shiki-light` and `--shiki-dark`, and this
  *     stylesheet picks one per theme, so a code block ships no highlighting runtime;
  *   - the figure classes (`figure-svg`, `fig-ink`, `fig-box--accent`, ...), which the inline SVGs from
  *     `scripts/figures.mjs` are drawn against: the SVG has no literal colour, so a figure follows
@@ -15,57 +20,76 @@
  */
 
 :root {
-  --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, sans-serif;
-  --mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, monospace;
+  --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, 'Helvetica Neue', sans-serif;
+  --mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, 'Liberation Mono', monospace;
 
+  /* White end of the palette: white paper, black ink, orange for anything actionable. */
   --bg: #ffffff;
-  --bg-raised: #f7f8fa;
-  --bg-sunken: #eef0f4;
-  --border: #dfe2e8;
-  --border-strong: #c3c8d2;
+  --bg-raised: #fafafa;
+  --bg-sunken: #f4f4f5;
+  --border: #e7e7e9;
+  --border-strong: #d3d3d8;
 
-  --text: #1d2129;
-  --text-strong: #0b0d12;
-  --text-soft: #565e6d;
-  --text-faint: #7b8494;
+  --text: #1c1c1f;
+  --text-strong: #09090b;
+  --text-soft: #52525b;
+  --text-faint: #6f6f78;
 
-  --accent: #b4267a;
-  --accent-soft: #fdeef6;
-  --accent-2: #2f6feb;
-  --accent-2-soft: #eaf1fe;
-  --danger: #c31f3b;
-  --danger-soft: #fdecef;
-  --warning: #9a6200;
-  --warning-soft: #fdf3e2;
-  --tip: #197a4b;
-  --tip-soft: #e9f7f0;
+  /* The flame. `--accent` is the readable one (4.9:1 on white); `--accent-strong` is its hover;
+     `--accent-bright` is for fills and rules, never for small text. */
+  --accent: #c2410c;
+  --accent-strong: #9a3412;
+  --accent-bright: #f2610c;
+  --accent-soft: #fff4ed;
+  --accent-on: #ffffff;
 
-  --code-bg: var(--bg-sunken);
-  --switch-bg: var(--bg-raised);
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --ok: #15803d;
+  --ok-soft: #f0fdf4;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+
+  --code-bg: #fafafa;
+  --switch-bg: #ffffff;
+
+  --radius: 10px;
+  --radius-sm: 7px;
+  --shadow: 0 1px 2px rgb(9 9 11 / 4%);
+
+  --topbar-height: 3.6rem;
 }
 
 html[data-theme='dark'] {
-  --bg: #14161a;
-  --bg-raised: #1a1d23;
-  --bg-sunken: #101216;
-  --border: #2b3038;
-  --border-strong: #3d444f;
+  /* Black end: near-black paper, white ink, the same flame, lifted to stay readable on black. */
+  --bg: #0b0b0c;
+  --bg-raised: #121214;
+  --bg-sunken: #17171a;
+  --border: #232327;
+  --border-strong: #35353b;
 
-  --text: #dfe3ea;
-  --text-strong: #f5f7fa;
-  --text-soft: #a7b0bd;
-  --text-faint: #7d8794;
+  --text: #e6e6e9;
+  --text-strong: #fafafa;
+  --text-soft: #a1a1aa;
+  --text-faint: #7d7d86;
 
-  --accent: #f06bb0;
-  --accent-soft: #2a1522;
-  --accent-2: #78aaff;
-  --accent-2-soft: #131f33;
-  --danger: #ff7b8f;
-  --danger-soft: #2c1218;
-  --warning: #e0a44a;
-  --warning-soft: #2a2011;
-  --tip: #5fd39a;
-  --tip-soft: #10251c;
+  --accent: #ff8a4c;
+  --accent-strong: #ffa06b;
+  --accent-bright: #ff6b1a;
+  --accent-soft: #1e1006;
+  --accent-on: #1a0d04;
+
+  --danger: #ff7b7b;
+  --danger-soft: #2a1213;
+  --ok: #4ade80;
+  --ok-soft: #0e2417;
+  --warning: #fbbf24;
+  --warning-soft: #2a2110;
+
+  --code-bg: #101013;
+  --switch-bg: #121214;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 40%);
 }
 
 * {
@@ -74,6 +98,7 @@ html[data-theme='dark'] {
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--topbar-height) + 1rem);
 }
 
 body {
@@ -81,84 +106,151 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
-  line-height: 1.65;
+  font-size: 1rem;
+  line-height: 1.7;
+  font-synthesis: none;
   -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
 }
 
 a {
-  color: var(--accent-2);
+  color: var(--accent);
+  text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-color: currentcolor;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 code,
 kbd,
 pre {
   font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.9em;
 }
 
 :not(pre) > code {
-  padding: 0.1em 0.35em;
+  padding: 0.12em 0.36em;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--bg-sunken);
+  color: var(--text-strong);
 }
 
+/* ---------------------------------------------------------------------- prose */
+
 .doc h1 {
-  font-size: 2rem;
-  line-height: 1.2;
   margin: 0 0 1rem;
+  font-size: clamp(1.9rem, 1.5rem + 1.5vw, 2.4rem);
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+  color: var(--text-strong);
 }
 .doc h2 {
-  margin: 2.2rem 0 0.8rem;
-  padding-top: 0.4rem;
+  margin: 3rem 0 0.9rem;
   font-size: 1.4rem;
+  line-height: 1.3;
+  letter-spacing: -0.014em;
+  color: var(--text-strong);
 }
 .doc h3 {
-  margin: 1.7rem 0 0.6rem;
-  font-size: 1.12rem;
+  margin: 2.1rem 0 0.6rem;
+  font-size: 1.08rem;
+  line-height: 1.4;
+  color: var(--text-strong);
+}
+.doc h2:first-child,
+.doc h3:first-child {
+  margin-top: 0;
 }
 .doc p,
 .doc li {
   max-width: 46rem;
 }
+.doc p {
+  margin: 0 0 1.1rem;
+}
 .doc ul,
 .doc ol {
-  padding-left: 1.3rem;
+  margin: 0 0 1.1rem;
+  padding-left: 1.25rem;
+}
+.doc li + li {
+  margin-top: 0.3rem;
+}
+.doc li > p {
+  margin-bottom: 0.5rem;
 }
 .doc table {
+  width: 100%;
+  margin: 1.4rem 0;
   border-collapse: collapse;
-  margin: 1rem 0;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
 .doc th,
 .doc td {
-  border: 1px solid var(--border);
-  padding: 0.35rem 0.6rem;
+  padding: 0.6rem 0.8rem;
   text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
 }
-.doc th {
-  background: var(--bg-sunken);
+.doc thead th {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border-strong);
+}
+.doc tbody tr:hover {
+  background: var(--bg-raised);
 }
 .doc blockquote {
-  margin: 1rem 0;
-  padding: 0.2rem 1rem;
-  border-left: 3px solid var(--border-strong);
+  margin: 1.4rem 0;
+  padding: 0.1rem 0 0.1rem 1.1rem;
+  border-left: 2px solid var(--border-strong);
   color: var(--text-soft);
 }
 .doc hr {
+  margin: 2.5rem 0;
   border: none;
   border-top: 1px solid var(--border);
-  margin: 2rem 0;
 }
+.doc img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* The heading anchor is an empty element: the `#` is painted here, so the marker is never part of
+   the heading's text, its copy buffer or its accessible name, and it cannot appear as a stray
+   character before this stylesheet arrives. */
 .doc-anchor {
   margin-left: 0.4rem;
   color: var(--text-faint);
   text-decoration: none;
   opacity: 0;
+  transition: opacity 120ms ease;
+}
+.doc-anchor::after {
+  content: '#';
+  font-weight: 400;
 }
 .doc h1:hover .doc-anchor,
 .doc h2:hover .doc-anchor,
-.doc h3:hover .doc-anchor {
+.doc h3:hover .doc-anchor,
+.doc-anchor:focus-visible {
   opacity: 1;
 }
 
@@ -166,18 +258,19 @@ pre {
 
 .code-block {
   position: relative;
-  margin: 1rem 0;
+  margin: 1.4rem 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--code-bg);
   overflow: hidden;
 }
 .code-lang,
 .code-caption {
   display: inline-block;
-  padding: 0.3rem 0.7rem;
+  padding: 0.4rem 0.85rem;
   font-family: var(--mono);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
   color: var(--text-faint);
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
@@ -188,12 +281,12 @@ pre {
 }
 .code-block pre {
   margin: 0;
-  padding: 0.8rem 0.9rem;
+  padding: 1rem 1.1rem;
   overflow-x: auto;
 }
 .code-block pre code {
-  font-size: 0.86rem;
-  line-height: 1.55;
+  font-size: 0.85rem;
+  line-height: 1.65;
 }
 .code-plain {
   background: var(--code-bg);
@@ -213,22 +306,25 @@ html[data-theme='dark'] .shiki span {
 /* ------------------------------------------------------------------- callouts */
 
 .callout {
-  margin: 1.1rem 0;
-  padding: 0.7rem 1rem;
+  margin: 1.4rem 0;
+  padding: 0.85rem 1.1rem;
+  border: 1px solid var(--border);
   border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   background: var(--bg-raised);
 }
 .callout-title {
-  margin: 0 0 0.3rem;
+  margin: 0 0 0.35rem;
   font-weight: 650;
+  color: var(--text-strong);
 }
 .callout-note {
-  border-left-color: var(--accent-2);
-  background: var(--accent-2-soft);
+  border-left-color: var(--accent-bright);
+  background: var(--accent-soft);
 }
 .callout-tip {
-  border-left-color: var(--tip);
-  background: var(--tip-soft);
+  border-left-color: var(--ok);
+  background: var(--ok-soft);
 }
 .callout-warning {
   border-left-color: var(--warning);
@@ -245,17 +341,17 @@ html[data-theme='dark'] .shiki span {
 /* -------------------------------------------------------------------- figures */
 
 .diagram {
-  margin: 1.5rem 0;
+  margin: 1.8rem 0;
 }
 .diagram-body {
-  padding: 0.75rem;
+  padding: 0.9rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-raised);
   overflow-x: auto;
 }
 .diagram figcaption {
-  margin-top: 0.4rem;
+  margin-top: 0.5rem;
   font-size: 0.82rem;
   color: var(--text-faint);
 }
@@ -300,13 +396,13 @@ html[data-theme='dark'] .shiki span {
   fill: var(--accent);
 }
 .figure-svg .fig-accent-2 {
-  fill: var(--accent-2);
+  fill: var(--accent-bright);
 }
 .figure-svg .fig-danger {
   fill: var(--danger);
 }
 .figure-svg .fig-ok {
-  fill: var(--tip);
+  fill: var(--ok);
 }
 .figure-svg .fig-box {
   fill: var(--bg-raised);
@@ -330,8 +426,8 @@ html[data-theme='dark'] .shiki span {
   stroke: var(--accent);
 }
 .figure-svg .fig-box--accent-2 {
-  fill: var(--accent-2-soft);
-  stroke: var(--accent-2);
+  fill: var(--accent-soft);
+  stroke: var(--accent-bright);
 }
 .figure-svg .fig-box--danger {
   fill: var(--danger-soft);
@@ -362,13 +458,13 @@ html[data-theme='dark'] .shiki span {
   stroke: var(--accent);
 }
 .figure-svg .fig-link--accent-2 {
-  stroke: var(--accent-2);
+  stroke: var(--accent-bright);
 }
 .figure-svg .fig-link--danger {
   stroke: var(--danger);
 }
 .figure-svg .fig-link--ok {
-  stroke: var(--tip);
+  stroke: var(--ok);
 }
 .figure-svg .fig-head {
   stroke: none;
@@ -389,32 +485,38 @@ html[data-theme='dark'] .shiki span {
   fill: var(--accent);
 }
 .figure-svg .fig-head--accent-2 {
-  fill: var(--accent-2);
+  fill: var(--accent-bright);
 }
 
 /* ------------------------------------------------------------- syntax switch */
 
 .style-switch {
-  margin: 1rem 0;
+  margin: 1.4rem 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--switch-bg);
+  overflow: hidden;
 }
 .style-switch-tabs {
   display: flex;
   gap: 0.3rem;
-  padding: 0.35rem 0.5rem;
+  padding: 0.4rem 0.5rem;
   border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
 }
 .style-switch-tab {
   font: inherit;
   font-size: 0.8rem;
-  padding: 0.15rem 0.6rem;
+  font-weight: 600;
+  padding: 0.2rem 0.7rem;
   border: 1px solid transparent;
   border-radius: 999px;
   background: none;
   color: var(--text-soft);
   cursor: pointer;
+}
+.style-switch-tab:hover {
+  color: var(--text-strong);
 }
 .style-switch-tab[aria-pressed='true'] {
   border-color: var(--border-strong);
@@ -422,7 +524,7 @@ html[data-theme='dark'] .shiki span {
   color: var(--text-strong);
 }
 .style-switch-panel {
-  padding: 0.6rem 0.65rem;
+  padding: 0.7rem 0.75rem;
 }
 .style-switch-panel .code-block {
   margin: 0;
@@ -440,4 +542,77 @@ html[data-flamme-style='gql'] .style-switch-panel[data-style='ts'] {
 .proof-anchor {
   display: block;
   height: 0;
+}
+
+/* -------------------------------------------------------------- view transitions */
+
+/**
+ * A route change is a real navigation, so the animation says what changed and nothing else: the
+ * chrome (the top bar, the sidebar, the footer) holds still, the content fades and slides a few
+ * pixels, and the page title is a shared element that moves from where it was to where it is.
+ *
+ * `@view-transition { navigation: auto }` covers the cross-document case (a reader's hard reload, a
+ * link a script did not intercept): a browser that supports it animates those too, with the same
+ * names. The same-document case is `document.startViewTransition` in `src/navigation.ts`.
+ */
+@view-transition {
+  navigation: auto;
+}
+
+::view-transition-group(topbar),
+::view-transition-group(sidebar),
+::view-transition-group(footer) {
+  animation: none;
+}
+::view-transition-group(page-title) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+::view-transition-old(page-title) {
+  animation: none;
+}
+::view-transition-new(page-title) {
+  animation: title-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+::view-transition-old(doc-content) {
+  animation: content-out 140ms ease-in both;
+}
+::view-transition-new(doc-content) {
+  animation: content-in 240ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes content-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes title-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }

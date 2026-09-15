@@ -7,9 +7,8 @@ slug: "plugins"
 
 # Plugins
 
-Flamme is a lean core plus three plugin hosts. The compiler, the client and the Vite integration
-each define a small hook interface, run every built-in feature through it, and take your plugins the
-same way.
+Flamme is a core plus three plugin hosts. The compiler, the client and the Vite integration each
+define a hook interface, run every built-in feature through it, and take your plugins the same way.
 
 | Host | Interface | Registered with | Built-ins |
 | --- | --- | --- | --- |
@@ -17,8 +16,8 @@ same way.
 | Client | `ClientPlugin` from `@flamme/runtime` | `plugins` on `createFlamme()`, `createClient()` or `flammeLayer()` | `cachePlugin`, `fetchPlugin`, the artifact-kind plugin, `throwOnError` |
 | Vite | `FlammeVitePlugin` from `@flamme/vite` | `plugins` on `flamme()` | `vite:flamme:transform` and `vite:flamme` |
 
-A plugin is an object with a `name` and any subset of the host's hooks. It does not have to know that
-another plugin exists: plugins see one shared context, and they run in a defined order.
+A plugin is an object with a `name` and any subset of the host's hooks. Plugins see one shared context
+and run in a defined order, so a plugin does not need to know another plugin exists.
 
 ## A compiler plugin
 
@@ -45,12 +44,11 @@ export default defineConfig({
 
 `beforeEmit` is where a compiler plugin contributes files. `defaultPlugins()` is the list
 `generate()` composes with your plugins, so a plugin runs after the built-ins have filled the bag
-unless it asks otherwise.
+unless it declares `enforce: 'pre'`.
 
 ### The lifecycle
 
-Every hook is optional. The first column is the hook name, the second when it runs, and the third
-what it can change.
+Every hook is optional.
 
 | Hook | When | What it can do |
 | --- | --- | --- |
@@ -66,7 +64,7 @@ what it can change.
 
 A hook that returns a promise is awaited before the next plugin's hook starts; `config` is the one
 hook that runs before the plugin host exists, and it is awaited and ordered by `enforce` the same
-way. `transformDocument` chains: each plugin receives the document the plugin before it returned.
+way. `transformDocument` chains: each plugin receives the document the previous plugin returned.
 `context.documents` holds the compiled documents and grows while `transformDocument` runs;
 `context.rawDocuments` holds every extracted document from `afterExtract` on.
 
@@ -79,11 +77,11 @@ Four positions, in this order:
 3. your plugins without `enforce`, in the order the config file lists them;
 4. your plugins with `enforce: 'post'`.
 
-`pre` is for preparing input: a `beforeExtract` or `transformDocument` hook that has to run before
-the artifacts are built. `post` is for reading the finished tree: its `beforeEmit` sees every file
-the built-ins and the unordered plugins contributed. Files are written in sorted path order, so a
-plugin's position never changes a file's bytes. `config` hooks follow the same order with the
-built-ins left out, since no built-in declares one.
+`pre` prepares input: a `beforeExtract` or `transformDocument` hook that must run before the artifacts
+are built. `post` reads the finished tree: its `beforeEmit` sees every file the built-ins and the
+unordered plugins contributed. Files are written in sorted path order, so a plugin's position never
+changes a file's bytes. `config` hooks follow the same order with the built-ins left out, since no
+built-in declares one.
 
 ### The emit bag
 
@@ -102,22 +100,21 @@ directory.
 | `size` | How many files the bag holds. |
 
 Every member normalizes the key, so `artifacts/./A.ts` is `artifacts/A.ts` in `paths()`, in
-`entries()` and in the `written` list. A backslash is rewritten to `/` before that normalization, so
-`artifacts\A.ts` is the same key as `artifacts/A.ts`, and a POSIX file name whose text contains a
-backslash (`a\b.ts`) is stored as `a/b.ts` rather than as a file of its own. `add`, `set` and
-`delete` reject an absolute path, or one that normalizes out of the directory (`../escaped.ts`): the
-call throws, and the host reports it as the `FLM2005` failure of the hook that made it. `get` and
-`has` treat a key outside the directory as absent instead of throwing.
+`entries()` and in the `written` list. A backslash becomes `/` before that normalization, so
+`artifacts\A.ts` and `artifacts/A.ts` are one key, and a POSIX file name containing a backslash
+(`a\b.ts`) is stored as `a/b.ts` rather than as a file of its own. `add`, `set` and `delete` reject an
+absolute path, or one that normalizes out of the directory (`../escaped.ts`): the call throws, and the
+host reports it as the `FLM2005` failure of the hook that made it. `get` and `has` treat a key outside
+the directory as absent instead of throwing.
 
 The check is lexical: it compares path text, so a symlink inside the generated directory that points
 elsewhere is not caught, and a plugin that writes through one writes outside the directory.
 
-`delete` is a tombstone, not just a removal from this run's writes: after a successful write the
-compiler deletes that path from the generated directory, so a built-in output an earlier run left
-there is really gone. A later plugin that `set`s the same path clears the tombstone and wins. In
-check mode nothing is written or deleted, so a delete only takes effect on a real run, and the bag
-is discarded; `beforeEmit` still runs there, because a plugin is what decides what check mode
-reports.
+`delete` is a tombstone, not only a removal from this run's writes: after a successful write the
+compiler deletes that path from the generated directory, so a built-in output an earlier run left there
+is gone. A later plugin that `set`s the same path clears the tombstone and wins. In check mode nothing
+is written or deleted, so a delete takes effect only on a real run and the bag is discarded;
+`beforeEmit` still runs there, because a plugin decides what check mode reports.
 
 ### The error contract
 
@@ -137,13 +134,13 @@ What the failure does to the tree depends on where it happened:
 - `afterEmit` runs after the tree is on disk, so its failure is reported once the write has already
   happened. Nothing is rolled back at that point, and the next successful run repairs the tree.
 
-A plugin that wants to report a problem without failing the run calls `context.report()`, or
+To report a problem without failing the run, a plugin calls `context.report()`, or
 `diagnostics.report()` inside `validate`, with a `Diagnostic` of its own. A failed `config` hook is
 reported the same way, `FLM2005` naming the plugin and the `config` hook; the config it returned is
 discarded, the remaining hooks still run, and the run fails before anything is written. Both drivers
 keep that diagnostic rather than recoding it as a config-file error, because the file itself loaded:
-`flamme generate` and `flamme check` print the `FLM2005` line and exit `1`, not the `FLM2001`/exit
-`2` of an unreadable config, and `flamme()` throws the same diagnostic while resolving the config.
+`flamme generate` and `flamme check` print the `FLM2005` line and exit `1`, not the `FLM2001`/exit `2`
+of an unreadable config, and `flamme()` throws the same diagnostic while resolving the config.
 
 ### The route plugin
 
@@ -157,8 +154,8 @@ are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:
 | `'ignore'` | Nothing is reported; the route table is written. | exits `0` | exits `0` |
 
 `'report'` is the default because the planner's findings are deliberate warnings: a root layout that
-renders `/` through `meta.layout`, for example, is legitimate. A project that wants its page tree
-clean in CI passes `'fail'`, and a project that registers this plugin gets each finding once.
+renders `/` through `meta.layout`, for example, is legitimate. A project that wants its page tree clean
+in CI passes `'fail'`. A project that registers this plugin gets each finding once.
 
 ## A client plugin
 
@@ -175,8 +172,8 @@ clean in CI passes `'fail'`, and a project that registers this plugin gets each 
 | `end` | Last, in plugin order, so it sees the state every other plugin produced. |
 | `cleanup` | The last subscriber left, or the client was disposed. |
 
-The list a client runs is `cachePlugin`, `fetchPlugin`, the artifact kind's plugin, your plugins,
-then `throwOnError` last. `pluginsFor(client, kind)` returns that list for inspection.
+The list a client runs is `cachePlugin`, `fetchPlugin`, the artifact kind's plugin, your plugins, then
+`throwOnError`. `pluginsFor(client, kind)` returns that list.
 
 ```ts
 import { createFetchTransport } from '@flamme/runtime';
@@ -215,13 +212,12 @@ expected: Two reads through the app's client are seen by the plugin as `start` a
 
 `RequestContext` carries the client, the cache, the artifact, the variables, the policy, an
 `AbortSignal`, the monotonic `requestId`, `commit()` and `fetchNetwork()`. A plugin that reads the
-result during a stage reads `context.result`, which is live: `end` sees what the write side
-committed.
+result during a stage reads `context.result`, which is live: `end` sees what the write side committed.
 
 `@flamme/local` is the worked example of a larger one. Its store exposes `plugin`, a `ClientPlugin`
 whose `end` persists after every request, and an app passes it as
 `createFlamme({ plugins: [local.plugin], ... })` (or lets `createFlamme({ local: true })` do the
-same thing). `@flamme/effect` forwards its own `plugins` option into the same `ClientConfig` field.
+same). `@flamme/effect` forwards its own `plugins` option into the same `ClientConfig` field.
 
 ## A Vite plugin
 
@@ -269,13 +265,13 @@ export default defineConfig({
 });
 ```
 
-A Vite plugin that is contributed this way is an ordinary Vite plugin: it sees every module, and it
-can be listed in the same array as the Vue compiler plugin. Its name appears in Vite's own plugin
-list and in the ordering warning.
+A Vite plugin contributed this way is an ordinary Vite plugin: it sees every module, and it can be
+listed in the same array as the Vue compiler plugin. Its name appears in Vite's own plugin list and in
+the ordering warning.
 
 ## Replacing a built-in
 
-The built-ins are ordinary plugins, so the ways to change one are the ordinary ways.
+The built-ins are ordinary plugins, so the same seams apply.
 
 | Goal | How |
 | --- | --- |
@@ -284,10 +280,10 @@ The built-ins are ordinary plugins, so the ways to change one are the ordinary w
 | Add to a built-in's output | Read it, extend it, write it back: `context.emit.set(file, `${context.emit.get(file) ?? ''}${extra}`)`. |
 
 `generate()` always composes `defaultPlugins()`, and it takes no option that changes that list, so a
-config file cannot remove a built-in by listing plugins. Replacing or deleting its output is the
-supported seam. `createCompilerHost` is exported because it is the lifecycle `generate()` itself
-drives, and a host that owns the whole pipeline can call its stage methods in that order; it is not
-a way to make `generate()` use a different default set.
+config file cannot remove a built-in by listing plugins. Replacing or deleting a built-in's output is
+the supported seam. `createCompilerHost` is exported because it is the lifecycle `generate()` drives,
+and a host that owns the whole pipeline can call its stage methods in order; it is not a way to make
+`generate()` use a different default set.
 
 The built-ins, and the files each one contributes:
 

@@ -76,8 +76,14 @@ function toggleTheme(): void {
     <SiteSearch />
     <nav class="header-links" aria-label="Site">
       <a class="header-link" :href="repository" target="_blank" rel="noreferrer">Repository</a>
+      <!--
+        Both labels are in the markup and the stylesheet shows the one the current theme asks for, so
+        the button reads correctly on the prerendered page and does not change its text when
+        hydration flips `dark`. Nothing moves after the first paint.
+      -->
       <button class="theme-toggle" type="button" :aria-pressed="dark" @click="toggleTheme">
-        {{ dark ? 'Light' : 'Dark' }}
+        <span class="theme-label light">Dark</span>
+        <span class="theme-label dark">Light</span>
       </button>
     </nav>
   </header>
@@ -85,44 +91,53 @@ function toggleTheme(): void {
 
 <style scoped>
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
-  align-items: baseline;
+  gap: 0.8rem 1.25rem;
+  align-items: center;
   justify-content: space-between;
-  padding: 0.9rem 1.25rem;
+  min-height: var(--topbar-height);
+  padding: 0.55rem 1.5rem;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-raised);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: saturate(160%) blur(12px);
+  view-transition-name: topbar;
 }
 .brand {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.55rem;
   align-items: baseline;
   text-decoration: none;
   color: inherit;
 }
 .brand-name {
-  font-size: 1.2rem;
+  font-size: 1.08rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
 }
 .brand-tagline {
-  color: var(--text-soft);
-  font-size: 0.9rem;
+  color: var(--text-faint);
+  font-size: 0.88rem;
 }
 .header-links {
   display: flex;
-  gap: 0.8rem;
+  gap: 0.4rem;
   align-items: center;
 }
 .header-link,
 .theme-toggle {
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  font-weight: 500;
   color: var(--text-soft);
   background: none;
   border: 1px solid transparent;
-  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
+  padding: 0.3rem 0.6rem;
   cursor: pointer;
   text-decoration: none;
 }
@@ -130,5 +145,21 @@ function toggleTheme(): void {
 .theme-toggle:hover {
   color: var(--text-strong);
   border-color: var(--border-strong);
+  background: var(--bg-raised);
+}
+/* The theme toggle's two labels: the stylesheet picks one, hydration does not. */
+.theme-toggle .dark {
+  display: none;
+}
+html[data-theme='dark'] .theme-toggle .light {
+  display: none;
+}
+html[data-theme='dark'] .theme-toggle .dark {
+  display: inline;
+}
+@media (max-width: 40rem) {
+  .brand-tagline {
+    display: none;
+  }
 }
 </style>

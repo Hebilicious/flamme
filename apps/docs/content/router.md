@@ -11,9 +11,8 @@ slug: "router"
 route table, the loaders are generated, and a page reads its own query with `usePageQuery()`. It is
 documented on [routing.md](/routing), and **most apps never need this page**.
 
-This page is the other layer: the explicit API you reach for when a route does not follow the
-convention. `useRouteQuery` is the escape hatch, and it reads a loader you built rather than one the
-compiler generated.
+This page covers the explicit API for a route that does not follow the convention. `useRouteQuery` is
+the escape hatch: it reads a loader you built rather than one the compiler generated.
 
 ## When to use which
 
@@ -27,14 +26,14 @@ compiler generated.
 | A page with a second, independent document | the convention: a route group, `(name)/+page.gql` + `(name)/+page.vue`, read with `usePageQuery()` there and rendered through `<RouterView />` |
 | One route beside the file tree (a legacy URL, a redirect) | a hand-written record in `createFlammeRouter({ handwritten })`, composed with the generated table |
 
-Both layers share one runtime: the page's data still comes from a cache the loader filled during
-navigation, and `usePageQuery()` is `useRouteQuery(loader)` with the loader looked up from the route
-instead of passed in.
+Both layers share one runtime: the page's data comes from a cache the loader filled during navigation,
+and `usePageQuery()` is `useRouteQuery(loader)` with the loader looked up from the route instead of
+passed in.
 
 ## The explicit loader
 
 `queryLoader` takes an options object rather than `(artifact, variables)` because a loader runs during
-navigation, outside any component, so it has no injection context and the client must be passed
+navigation, outside any component. It has no injection context, so the client must be passed
 explicitly.
 
 ```ts:src/loaders.ts
@@ -153,12 +152,12 @@ GraphQL errors, and `loaderError` exposes the `QueryLoaderError` alone.
 
 ## Hand-written routes beside the generated table
 
-`createFlammeRouter` composes two flat tables: the generated one (the `routes` option, by default the
-table the `$flamme/auto-routes` shim installs) and the records you pass in `handwritten`. The merge is
-`composeFlammeRoutes(generated, handwritten)`, a plain function over the two tables, and a hand-written
+`createFlammeRouter` composes the generated table (the `routes` option, by default the table the
+`$flamme/auto-routes` shim installs) with the records you pass in `handwritten`. The merge is
+`composeFlammeRoutes(generated, handwritten)`, a plain function over the two tables. A hand-written
 record is an ordinary `FlammeRoute`, the shape the generator emits, so the vocabulary does not change:
 `defineFlammeRoutes` nests the composed table, `createPageLoader(client, Document, params)` is how a
-hand-written page gets its loader, and the result is the router you would have got from one table.
+hand-written page gets its loader, and the result is the router one table would have produced.
 
 ```ts:src/routes.ts
 import { createFlammeRouter, type FlammeRoute } from '@flamme/router/auto';
@@ -204,7 +203,7 @@ take that record over deliberately.
 
 `prefetch` warms a whole query; `prefetchFragment` warms one fragment for a known parent reference.
 Both go through `client.query`, so both share the client's in-flight table: a prefetch that races the
-navigation's loader, or a component's own read, is one wire request.
+navigation's loader, or a component's own read, still costs one wire request.
 
 ```ts:src/prefetch.ts
 import { prefetch, prefetchFragment } from '@flamme/router';

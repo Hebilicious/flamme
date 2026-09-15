@@ -370,7 +370,10 @@ export async function renderMarkdown(
       page.anchorCounts.set(base, seen + 1);
       const id = seen === 0 ? base : `${base}-${seen}`;
       page.headings.push({ __typename: 'Heading', id, text, depth: token.depth });
-      return `<h${token.depth} id="${escapeAttr(id)}">${inline}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1">#</a></h${token.depth}>`;
+      // The anchor is empty: the `#` is a `::after` in the stylesheet. A reader who copies the
+      // heading text gets the heading alone, the outline reads the same text, and a page whose
+      // stylesheet has not loaded yet cannot show a stray `#` next to the title.
+      return `<h${token.depth} id="${escapeAttr(id)}">${inline}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h${token.depth}>`;
     },
     link(token: Tokens.Link): string {
       const href = rewriteHref(token.href, options.linkFor);
@@ -535,6 +538,41 @@ interface SourcePage {
   readonly markdown: string;
 }
 
+/**
+ * The sidebar's groups, in reading order. Front matter names a group; this list is the only place
+ * that says which one a reader meets first, so a new group arrives with one line here and a page
+ * whose `group:` is misspelled fails the content build instead of sorting to the bottom.
+ */
+export const GROUP_ORDER: readonly string[] = ['Start here', 'Core concepts', 'Guides', 'Operating'];
+
+/** A group's position in {@link GROUP_ORDER}; an unknown group sorts last (the build rejects it). */
+function groupRank(group: string): number {
+  const index = GROUP_ORDER.indexOf(group);
+  return index === -1 ? GROUP_ORDER.length : index;
+}
+
+/** One page's place in the reading order: its group, then its `order`, then its title. */
+export interface ReadingOrderPage {
+  readonly group: string;
+  readonly order: number;
+  readonly title: string;
+  readonly slug: string;
+}
+
+/**
+ * The reading order the sidebar, the pager and the search index share: group first, then the front
+ * matter's `order`, then the title, then the slug so two pages that tie on all three are still
+ * ordered the same way on every machine.
+ */
+export function compareReadingOrder(left: ReadingOrderPage, right: ReadingOrderPage): number {
+  return (
+    groupRank(left.group) - groupRank(right.group) ||
+    left.order - right.order ||
+    left.title.localeCompare(right.title) ||
+    left.slug.localeCompare(right.slug)
+  );
+}
+
 function navItemOf(page: { slug: string; title: string; group: string }): NavItemContent {
   return {
     __typename: 'NavItem',
@@ -545,7 +583,7 @@ function navItemOf(page: { slug: string; title: string; group: string }): NavIte
   };
 }
 
-/** Groups nav entries into sidebar sections, in the order the groups first appear. */
+/** Groups nav entries into sidebar sections, in the order the reading order puts their groups. */
 function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
   const sections = new Map<string, NavItemContent[]>();
   for (const item of items) {
@@ -565,10 +603,11 @@ function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
 }
 
 /**
- * Reads every content page: the markdown files in `content`, one page per file, in file-name order.
+ * Reads every content page: the markdown files in `content`, one page per file.
  *
- * The order here is only a stable starting point: the front matter's `order` and `group` are what the
- * sidebar and the pager sort by, and the file name order keeps two runs of the same tree identical.
+ * The order here is file-name order, which is only a stable starting point: {@link buildContent}
+ * sorts the pages with {@link compareReadingOrder} before anything reads them, so the sidebar, the
+ * pager and the search index all follow the front matter's `group` and `order`.
  */
 async function readSourcePages(): Promise<SourcePage[]> {
   const files = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
@@ -578,6 +617,12 @@ async function readSourcePages(): Promise<SourcePage[]> {
     files.map(async (file): Promise<SourcePage> => {
       const raw = await readFile(resolve(appContentDir, file), 'utf8');
       const { meta, body } = parseFrontMatter(raw, file);
+      if (!GROUP_ORDER.includes(meta.group)) {
+        throw new Error(
+          `content/${file}: unknown group ${JSON.stringify(meta.group)}; ` +
+            `known groups, in reading order: ${GROUP_ORDER.join(', ')}`,
+        );
+      }
       return {
         slug: meta.slug,
         title: meta.title,
@@ -640,14 +685,18 @@ export async function buildContent(): Promise<{
     }),
   );
 
-  // The pager walks the pages in the order `readSourcePages` returned them: file-name order, with
-  // the sidebar and the search index reading the same list.
-  const items = rendered.map((page) => navItemOf(page));
-  for (const [index, page] of rendered.entries()) {
-    const prev = items[index - 1] ?? null;
-    const next = items[index + 1] ?? null;
-    rendered[index] = { ...page, prev, next };
-  }
+  // The reading order, from the front matter alone: the sidebar sections, the pager and the search
+  // index all read this one list, so none of them can disagree with another about where a page goes.
+  const ordered = rendered.toSorted(compareReadingOrder);
+  const items = ordered.map((page) => navItemOf(page));
+  // `ordered` holds objects this function just built, so filling in the pager mutates them rather
+  // than copying every page a second time.
+  const pages = ordered.map((page, index) =>
+    Object.assign(page, {
+      prev: items[index - 1] ?? null,
+      next: items[index + 1] ?? null,
+    }),
+  );
 
   const site: SiteContent = {
     __typename: 'Site',
@@ -659,7 +708,7 @@ export async function buildContent(): Promise<{
   };
 
   highlighter.dispose();
-  return { content: { site, pages: rendered }, warnings };
+  return { content: { site, pages }, warnings };
 }
 
 /**

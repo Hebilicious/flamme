@@ -13,8 +13,8 @@ compiler and its TypeScript orchestration sits. The other pages are the detail f
 
 ## The problems this design answers
 
-A Vue app with GraphQL tends to grow the same five problems. They look unrelated and they are not:
-in every one of them the query lives somewhere other than the component that needs the data.
+A Vue app with GraphQL grows the same five problems: in each one the query lives somewhere other than
+the component that needs the data. The symptoms look unrelated. They are not.
 
 | Problem | What it looks like | What Flamme does |
 | --- | --- | --- |
@@ -35,8 +35,8 @@ Four sentences carry the whole design.
    metadata the directives produced.
 3. **The cache is normalized and the artifact is the read/write plan.** A response is written into
    records keyed by `Type:key`; a read walks the artifact's selection over those records.
-4. **A fragment is a data dependency, not a query.** Nobody fetches a fragment. It is spread by an
-   operation, and the child reads it through a reference the parent's read produced.
+4. **A fragment is a data dependency.** Nobody fetches a fragment: an operation spreads it, and the
+   child reads it through a reference the parent's read produced.
 
 ::: diagram The compile pipeline
 compile-pipeline
@@ -131,9 +131,9 @@ diagnostics, including that both rebuild the same documents after an edit.
 
 ## Three plugin hosts
 
-Every built-in feature is a plugin over one of three hosts, and each host is a small interface plus a
-runner that composes its built-ins with the plugins the caller registered. [Plugins](/plugins) is the
-guide to writing one; this is the map of where they attach.
+Every built-in feature is a plugin over one of three hosts. A host is a small interface plus a runner
+that composes its built-ins with the plugins the caller registered. [Plugins](/plugins) is the guide
+to writing one; this is the map of where they attach.
 
 | Host | Where it runs | Plugins it runs | Built-ins |
 | --- | --- | --- | --- |
@@ -177,8 +177,6 @@ fixed pipeline decides when work happens and the plugins decide what it produces
 before the built-ins and a `post` plugin after everything else; a file written in sorted path order is
 the same bytes whatever position its plugin took.
 
-Two consequences explain most of the rest of the documentation:
-
 - **Nothing parses GraphQL in the browser.** The document is a TypeScript module by the time the app
   imports it, which is also why an artifact can be a dedupe key, an HMR key and a persisted-query id
   at the same time: all three are the artifact's hash.
@@ -201,10 +199,10 @@ runtime-flow
 | composable | `@flamme/vue`, `@flamme/router` | `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `usePageQuery`. Each one acquires a store, subscribes, and exposes refs a template can read. |
 | component | your code | Reads refs. It never sees a query string, a client or a `fetch`. |
 
-The important property of this leg is that a read is a subscription, not a snapshot. A mutation that
-writes a record notifies every reader that selected a field of that record, including a child that
-read it through a fragment reference, so there is no propagation step and nothing to invalidate by
-hand. [Cache](/cache) is the layer stack and the four result flags a read reports.
+A read is a live subscription. A mutation that writes a record notifies every reader that selected a
+field of it, including a child that read it through a fragment reference, so nothing has to propagate
+and nothing is invalidated by hand. [Cache](/cache) is the layer stack and the four result flags a
+read reports.
 
 Every request runs five stages over one plugin list (`start`, `beforeNetwork`, `network`,
 `afterNetwork`, `end`), with `cleanup` when the last subscriber leaves. The list is `cachePlugin`,
@@ -223,13 +221,12 @@ A fragment is the unit of colocation. The child declares the fields it needs; th
 fragment without gaining access to those fields; the compiler merges the selection into the parent's
 document; the runtime hands the child a reference that only resolves the child's own fields.
 
-Masking is a read-time projection, not a type-level trick: the record still holds every field the
-parent's request fetched, and the parent's read simply does not project the masked ones. What the
-compiler does with a spread is worth stating plainly: it **inlines** the fragment's fields into the
-operation's `selection` and **appends** the fragment's definition to the operation's printed `raw`, so
-the page query and every fragment it spreads are one GraphQL document in one HTTP request. A page with
-five fragment children is still one request, and the response is written once into the cache. The full
-treatment is on [Fragments](/fragments) and [Core concepts](/concepts).
+Masking is a read-time projection: the record still holds every field the parent's request fetched,
+and the parent's read does not project the masked ones. A spread does two things: it **inlines** the
+fragment's fields into the operation's `selection` and **appends** the fragment's definition to the
+operation's printed `raw`, so the page query and every fragment it spreads are one GraphQL document in
+one HTTP request. A page with five fragment children is still one request, and the response is written
+once into the cache. The full treatment is on [Fragments](/fragments) and [Core concepts](/concepts).
 
 ## Pages, routes, layouts and loaders
 

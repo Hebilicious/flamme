@@ -35,6 +35,7 @@ pnpm --filter @flamme/docs run api-reference # regenerate content/api-reference.
 pnpm --filter @flamme/docs run typecheck    # vue-tsc
 pnpm --filter @flamme/docs run fixtures     # recompile the proof project into src/proofs/fixtures/
 pnpm --filter @flamme/docs run offline:check # the browser evidence (needs a build)
+pnpm --filter @flamme/docs run interaction:check # client navigation, transitions, sidebar order, CLS
 ```
 
 The same tasks through the task runner:
@@ -43,8 +44,10 @@ The same tasks through the task runner:
 moon run docs-app:lint docs-app:typecheck docs-app:test docs-app:build --force
 ```
 
-`offline:check` is an app script rather than a moon task on purpose: it starts a server, drives a
-browser and must be run against a build that exists, not against a task graph.
+`offline:check` and `interaction:check` are app scripts rather than moon tasks on purpose: each starts
+a server, drives a browser and must run against a build that exists, not against a task graph. They
+bind `4179` and `4180`; `DOCS_CHECK_PORT` moves the offline check's, for a machine already serving the
+built app.
 
 ## Serving the built site
 
@@ -62,11 +65,14 @@ The service worker needs HTTPS, or `localhost` for a local check.
 | `content-source/site.mjs`                           | The site facts: name, version, tagline, description, repository.                                                                              |
 | `AUTHORING.md`                                      | The brief for a page: front matter, the `proof` fence, the voice, what stays out.                                                             |
 | `src/pages/+layout.vue`, `+layout.gql`              | The chrome (header, search, sidebar, footer, update prompt) and its `Chrome` document.                                                        |
-| `src/pages/index.vue`, `index/+page.gql`            | The landing page (`/`) and its `Home` document.                                                                                               |
+| `src/pages/index.vue`, `index/+page.gql`            | The landing page (`/`): hero, claims, live proof and section cards, then the `index` page's prose.                                            |
+| `src/landing.ts`                                    | The three claims the landing page makes, each with the page and proof id that decide it.                                                      |
+| `src/navigation.ts`                                 | Client navigation: link interception, prefetch on hover and viewport entry, view transitions, scroll.                                          |
 | `src/pages/[slug].vue`, `[slug]/+page.gql`          | One documentation page and its `DocPage` document (title, group, prev/next).                                                                  |
 | `src/pages/[slug]/(body)/…`                         | The prose **route group**: `DocBody`, rendered by `PageArticle`, plus its own `<RouterView />`.                                               |
 | `src/pages/[slug]/(body)/(proofs)/…`                | The proofs **route group** nested in the body section: `DocProofs`, one `ProofCard` per proof.                                                |
-| `src/components/**`                                 | `SiteHeader`, `SiteSearch`, `SiteNav`, `SiteFooter`, `SyncBadge`, `UpdatePrompt`, `PageArticle`, `ProofCard`. Each declares its own fragment. |
+| `src/components/**`                                 | `SiteHeader`, `SiteSearch`, `SiteNav`, `SiteFooter`, `SyncBadge`, `UpdatePrompt`, `PageArticle`, `ProofCard`, `ClaimCards`, `SectionCards`, `LiveProof`. Each declares its own fragment. |
+| `src/styles.css`                                    | The whole theme: the orange-on-black-and-white palette, the type scale, the layout, the view-transition rules.                                 |
 | `src/transport.ts`                                  | The local transport: executes a compiled selection against the content module.                                                                |
 | `src/client.ts`                                     | `createDocsClient`: `createFlamme({ fetch, subscribe, plugins, keys, local, hydrate })`.                                                      |
 | `src/proofs/**`                                     | The harness: types, host, registry, one check per claim, the probe components, the proof documents.                                           |
@@ -81,7 +87,8 @@ The service worker needs HTTPS, or `localhost` for a local check.
 | `scripts/api-rows.mjs`                              | Generates `content/api-reference.md` from the packages' export maps, and fails when the page is stale.                                        |
 | `scripts/proof-fixtures.ts`                         | Compiles `fixtures/proof-project` and `fixtures/extensions-project` with the published CLI and writes both trees.                             |
 | `scripts/build.ts`, `scripts/prerender.ts`          | The build and the prerender pass.                                                                                                             |
-| `scripts/serve.ts`, `scripts/offline-check.ts`      | The static server and the browser check.                                                                                                      |
+| `scripts/serve.ts`, `scripts/offline-check.ts`      | The static server and the offline browser check.                                                                                              |
+| `scripts/interaction-check.ts`                      | The browser check for client navigation, the view transition, the sidebar order and CLS.                                                       |
 | `.content/content.ts`, `.content/search-index.json` | Generated: the typed content module and the search index. Gitignored.                                                                         |
 | `.flamme/**`                                        | Generated: artifacts, route table, cache keys. Gitignored.                                                                                    |
 
@@ -157,8 +164,40 @@ schema or the emitter.
 | `test/content.test.ts`        | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs.                                                                                                                                                                       |
 | `test/docs.test.ts`           | The content-level rules: every page exists and every retired route but the syntax-switch one resolves, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
 | `test/transport.test.ts`      | The local transport: arguments, fragments, the unknown-root-field error.                                                                                                                                                                                                                            |
+| `test/sidebar-order.test.ts`  | The reading order: the content module and the sidebar `src/entry-server.ts` renders both follow the front matter's `group`, `order` and title, with the front matter parsed here as an oracle.                                                                                                      |
+| `test/landing.test.ts`        | The landing page: every claim names a proof the content declares and anchors, the hero/claims/live proof/cards render, and the page has exactly one `h1`.                                                                                                                                           |
 | `test/service-worker.test.ts` | The worker's four promises, against the exact string `dist/sw.js` is made of.                                                                                                                                                                                                                       |
 | `test/types.test-d.ts`        | The compile-time half of the masking proof, checked by `vue-tsc`.                                                                                                                                                                                                                                   |
+
+## Client navigation, transitions and layout shift
+
+Every link the markdown pipeline renders is a plain `<a href>`, so `src/navigation.ts` is what makes
+the app a single-page app: one delegated click listener routes a same-origin link through
+`router.push` (a modified click, a new-tab target, a `download`, an external URL, a file with an
+extension and a bare fragment stay the browser's), the target's lazy route components are imported on
+hover and on viewport entry, and the route change runs inside `document.startViewTransition` where
+the browser has it. The stylesheet names the top bar, the sidebar and the footer so they hold still,
+moves the page title as a shared element and fades and slides `main.doc`; `prefers-reduced-motion`
+skips both the API call and the animations, and `@view-transition { navigation: auto }` covers a
+cross-document load.
+
+The layout is fixed before the first paint, which is what keeps CLS at zero. `index.html` carries the
+critical styles (the tokens, the type metrics and the shell's layout), `vite.config.ts` sets
+`cssCodeSplit: false` so the whole stylesheet is one render-blocking file instead of one async chunk
+per component, no webfont is loaded so no font can swap its metrics, `main.doc` reserves its height,
+and the theme toggle renders both labels with the stylesheet choosing one, so hydration never
+changes text. `interaction:check` measures it in a browser: the throttled cold load of `/` was
+**1.7533 CLS** before this work (two shifts of 0.8767, from the async component stylesheets arriving
+after the first paint) and **0.0000** after, for the cold load and for each of four client
+navigations.
+
+## The look
+
+Orange on black and white, from the flame: `--accent` is the readable orange (4.9:1 on white),
+`--accent-bright` is for fills and rules, and the dark theme lifts both on a near-black page. Both
+themes are one token block each in `src/styles.css`; the code blocks, the tables, the sidebar, the
+top bar, the cards and the proofs all read those tokens, the figure SVGs follow them, and focus rings
+are `:focus-visible` on `--accent-bright`.
 
 ## The offline mechanism
 

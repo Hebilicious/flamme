@@ -159,45 +159,63 @@ const hits = computed<readonly Hit[]>(() => {
 <style scoped>
 .search {
   position: relative;
-  min-width: 12rem;
+  flex: 1 1 14rem;
+  max-width: 22rem;
 }
 .search-input {
   width: 100%;
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   color: var(--text-strong);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.7rem;
+}
+.search-input::placeholder {
+  color: var(--text-faint);
+}
+.search-input:focus {
   background: var(--bg);
-  border: 1px solid var(--border-strong);
-  padding: 0.25rem 0.5rem;
+  border-color: var(--border-strong);
 }
 .search-results {
   position: absolute;
-  z-index: 5;
+  z-index: 25;
   right: 0;
   left: 0;
-  margin: 0.25rem 0 0;
-  padding: 0.25rem 0;
+  margin: 0.35rem 0 0;
+  padding: 0.3rem;
   list-style: none;
-  background: var(--bg-raised);
+  background: var(--bg);
   border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgb(9 9 11 / 10%);
 }
 .search-results a {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
-  padding: 0.35rem 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
   text-decoration: none;
   color: inherit;
 }
-.search-results a:hover {
-  background: var(--bg);
+.search-results a:hover,
+.search-results a:focus-visible {
+  background: var(--accent-soft);
+}
+.search-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-strong);
 }
 .search-where {
   font-size: 0.75rem;
   color: var(--text-faint);
 }
 .search-note {
-  margin: 0.25rem 0 0;
+  margin: 0.35rem 0 0;
   font-size: 0.8rem;
   color: var(--text-soft);
 }

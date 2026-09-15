@@ -9,10 +9,10 @@ slug: "local-first"
 
 A local-first app answers from the device. A reload paints from a durable cache before the network is
 consulted, a mutation is visible at once and survives a reload, and the server catches up when it
-can. Flamme makes that a mode of the app container: one option on `createFlamme`, no second client and
-no change to the routing convention or the document syntax.
+can. In Flamme the mode is one option on `createFlamme`: an app needs no second client, and the routing
+convention and the document syntax stay as they are.
 
-The invariant is one sentence: **the serialized cache is the confirmed state, the queue is the local
+The invariant: **the serialized cache is the confirmed state, the queue is the local
 intent**. A snapshot holds only what the server confirmed, because `client.serialize()` writes the
 base layer alone; a local write goes into an optimistic layer and onto the durable queue, and those
 layers are re-derived from the queue on restore. A queued write therefore cannot be applied twice, and
@@ -37,8 +37,8 @@ app.use(router)
 app.mount('#app')
 ```
 
-`await flamme.ready` is the restore. It resolves once the durable snapshot is back and every queued
-write is re-derived into its optimistic layer, so await it before the router is built and before the
+`await flamme.ready` is the restore: it resolves once the durable snapshot is back and every queued
+write is re-derived into its optimistic layer. Await it before the router is built and before the
 first render.
 
 `local: true` takes the browser defaults: IndexedDB, then `localStorage`, then memory, under the key
@@ -55,8 +55,8 @@ local-first because the store is there.
 
 ## The explicit path
 
-An app that owns its store, or a host that is not Vue, builds it itself. The order carries the
-meaning: the store first, so `local.plugin` can be in the client's plugin list, which is what persists
+An app that owns its store, or a host that is not Vue, builds it itself. The order matters:
+the store first, so `local.plugin` can sit in the client's plugin list, which is what persists
 after every request.
 
 ```ts:src/main.ts
@@ -89,16 +89,15 @@ await local.restore()
 ```
 
 `restore()` must run before the app mounts, and it is safe to call twice: it replaces the base cache
-and rebuilds the queue's optimistic layers. The name is deliberate, because `hydrate` already means
-SSR cache hydration throughout Flamme (`createFlamme({ hydrate })`, `client.hydrate`), and `restore()`
-brings back what this device persisted and replays it. `local.hydrate()` exists only to throw, rather
-than silently doing the wrong thing.
+and rebuilds the queue's optimistic layers. The name is deliberate: `hydrate` already means
+SSR cache hydration throughout Flamme (`createFlamme({ hydrate })`, `client.hydrate`), while `restore()`
+brings back what this device persisted and replays it. `local.hydrate()` exists only to throw.
 
 ## What a warm reload does
 
-The snapshot is on the device before the router exists. The first navigation's route loader reads the
-document it needs from the restored cache, so the page paints with no request, and the same holds for
-every route the snapshot covers. A later route the snapshot does not cover reads the network as usual.
+The snapshot is restored before the router exists, so the first navigation's route loader reads its
+document from the cache and the page paints with no request. Every route the snapshot covers behaves
+the same; a route it does not cover reads the network as usual.
 [Cache](/cache) has the check that measures the read side: one cold client fills a snapshot, and a
 second client hydrated with it answers with the same data and 0 requests.
 
@@ -161,8 +160,8 @@ With a store installed, `throwOnError` defaults to `false`: a parked write is a 
 not a failed call, so the promise resolves and `errors` and `outcome` report it. `throwOnError: true`
 opts back into the rejection.
 
-The explicit path's `useLocalMutation()` and `local.mutate()` do the same thing with the store's own
-handle, for an app that installed the store itself rather than through `createFlamme({ local })`.
+The explicit path's `useLocalMutation()` and `local.mutate()` do the same with the store's own
+handle, for an app that installed the store itself instead of through `createFlamme({ local })`.
 
 A confirmed response is applied field by field and list by list to the confirmed cache: the entry's
 optimistic layer is dropped, the payload's records are written into the base layer, its `@list`
@@ -262,7 +261,7 @@ later mutation can never reach the server before an earlier one.
   `maxAttempts` still bounds the entry. A reload retries once immediately when it comes back online
   rather than waiting out the delay.
 - **One failure stops the queue, not one document.** A parked entry blocks the mutations queued
-  behind it until the app resolves it. That is what keeps the replay order meaningful.
+  behind it until the app resolves it.
 
 ## Conflicts
 
@@ -307,7 +306,7 @@ yourself to make a query result durable sooner.
 - **A queued artifact replays the document it was queued with.** A schema change to a mutation's
   selection does not invalidate a queued entry, because the artifact is persisted verbatim. Discard
   the queue (`local.queue` plus `discard()`) after a migration when that matters.
-- **The adapter is string-based.** A very large cache costs a JSON round trip on every persist; use
+- **The adapter is string-based.** A large cache costs a JSON round trip on every persist; use
   IndexedDB (the default) rather than `localStorage`, whose 5 MB ceiling a large normalized cache
   reaches.
 - **No cross-tab coordination.** Two tabs share the adapter and the last writer wins.

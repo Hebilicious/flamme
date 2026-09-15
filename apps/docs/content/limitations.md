@@ -7,13 +7,11 @@ slug: "limitations"
 
 # Limitations
 
-This page lists what does not work, and nothing else. Every row is something you can reasonably
-expect to do and cannot: a real gap, stated with what happens instead and what closing it would take.
-A row that a release has made false is deleted rather than kept for history, because a reader who
-plans around a limitation that is gone is worse served than one who finds no row at all.
+This page lists what does not work. Every row is a gap you could hit: it states what happens instead
+and what closing it would take. A row a release has made false is deleted, not kept for history.
 
 [Comparison with other clients](/parity) puts each row next to Houdini, Relay, urql, the client
-preset and gql.tada, so a gap reads as a difference from the alternative rather than as an absolute.
+preset and gql.tada, so a gap reads as a difference rather than an absolute.
 
 ## The compiler
 
@@ -59,4 +57,4 @@ preset and gql.tada, so a gap reads as a difference from the alternative rather 
   `FLM3001`.
 - [routing.md](/routing) for the conventions a route follows.
 - [persisted-queries.md](/persisted-queries) for the server half of the persisted-query contract,
-  which is the one piece of that feature a client library cannot ship for you.
+  the piece a client library cannot ship.
