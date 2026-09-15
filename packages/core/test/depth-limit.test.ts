@@ -67,6 +67,33 @@ async function deepProject(
   return { root: project.root, config, dispose: async () => project.dispose() };
 }
 
+/**
+ * A project whose `count` fragments each spread the next, under one operation: every
+ * definition nests two selection sets, so the flat measure passes all of them while
+ * expanding the chain recurses once per link.
+ */
+async function chainProject(count: number): Promise<{
+  root: string;
+  config: ReturnType<typeof resolveConfig>;
+  dispose: () => Promise<void>;
+}> {
+  const files: Record<string, string> = {
+    'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }\n`,
+    'server/schema.graphql': SCHEMA,
+    'src/Chain.gql': 'query Chain { me { ...F1 } }\n',
+  };
+  for (let level = 1; level <= count; level += 1) {
+    const body = level === count ? '  id\n' : `  id\n  ...F${level + 1}\n`;
+    files[`src/F${level}.gql`] = `fragment F${level} on User {\n${body}}\n`;
+  }
+  const project = await createFixtureProject(files);
+  const config = resolveConfig(
+    { schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] },
+    project.root,
+  );
+  return { root: project.root, config, dispose: async () => project.dispose() };
+}
+
 describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
   'the document depth limit (Rust backend)',
   () => {
@@ -121,6 +148,35 @@ describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
         const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
         expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1011']);
         expect(errors[0]?.message).toContain(`nests deeper than ${PARSE_CEILING} levels`);
+      } finally {
+        await project.dispose();
+      }
+    }, 60_000);
+
+    it('reports a spread chain past the limit instead of overflowing the stack', async () => {
+      // The chain case of the finding: 701 documents, each declaring one shallow
+      // fragment and spreading the next, killed the process with SIGSEGV (exit 139),
+      // and a 400-link chain took 614 seconds. Every definition's own nesting is two,
+      // so the guard has to measure the expansion the compiler recurses over.
+      const project = await chainProject(701);
+      try {
+        const result = await generate(project.config);
+        expect(result.backend).toBe('rust');
+        const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+        const overDeep = errors.filter((diagnostic) => diagnostic.code === 'FLM1049');
+        expect(overDeep.length).toBeGreaterThan(0);
+        // The first fragment carries the whole chain below it, and the message names the
+        // expansion rather than the two selection sets the definition is written as.
+        expect(
+          overDeep.some((diagnostic) =>
+            diagnostic.message.includes(
+              'the document "F1" reaches 701 selection sets deep once its fragment spreads are expanded',
+            ),
+          ),
+        ).toBe(true);
+        // The run stopped at the guard: nothing was expanded and nothing was written.
+        expect(result.artifacts).toEqual([]);
+        expect(result.written).toEqual([]);
       } finally {
         await project.dispose();
       }

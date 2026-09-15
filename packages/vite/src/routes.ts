@@ -14,11 +14,12 @@
  *   a file that does not exist until codegen has run.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { toPosix, walkFiles, type Diagnostic, type ResolvedConfig } from '@flamme/core';
 import {
+  RECORDS_DIRECTORY,
   emitRoutesModule,
   emitRoutesShim,
   planRoutes,
@@ -198,7 +199,10 @@ export async function routesAreCurrent(run: RoutesRun, runtimeDir: string): Prom
   return current.every(Boolean);
 }
 
-/** Writes the generated route modules, skipping the files whose content is unchanged. */
+/**
+ * Writes the generated route modules, skipping the files whose content is unchanged, and deletes
+ * the record modules the plan no longer names.
+ */
 export async function writeRoutes(run: RoutesRun, runtimeDir: string): Promise<readonly string[]> {
   const outcomes = await Promise.all(
     [...run.files].map(async ([file, content]): Promise<string | undefined> => {
@@ -212,5 +216,34 @@ export async function writeRoutes(run: RoutesRun, runtimeDir: string): Promise<r
       return file;
     }),
   );
+  await removeStaleRecordModules(run.files, runtimeDir);
   return outcomes.filter((file): file is string => file !== undefined);
+}
+
+/**
+ * Deletes the record modules an earlier run left behind, the way `removeStaleArtifacts` prunes
+ * `artifacts/`.
+ *
+ * `records/` is the writer's own directory: its modules are named after the records the plan
+ * declares, so a file this run did not emit is stale by construction. Without the sweep a deleted
+ * or renamed route left `records/<old>.ts` behind, importing an artifact the same run had swept,
+ * and the tree stopped type-checking (`TS2307: Cannot find module '../artifacts/Other'`). The route
+ * table, the shim and the barrel always carry their fixed names, so only the record directory can
+ * hold a stale file.
+ */
+async function removeStaleRecordModules(
+  files: ReadonlyMap<string, string>,
+  runtimeDir: string,
+): Promise<void> {
+  const prefix = `${RECORDS_DIRECTORY}/`;
+  const keep = new Set<string>();
+  for (const file of files.keys()) {
+    if (file.startsWith(prefix)) {
+      keep.add(file.slice(prefix.length));
+    }
+  }
+  const directory = join(runtimeDir, RECORDS_DIRECTORY);
+  const entries = await readdir(directory).catch(() => [] as string[]);
+  const stale = entries.filter((entry) => entry.endsWith('.ts') && !keep.has(entry));
+  await Promise.all(stale.map((entry) => rm(join(directory, entry), { force: true })));
 }

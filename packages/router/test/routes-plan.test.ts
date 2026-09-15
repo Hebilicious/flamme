@@ -740,4 +740,44 @@ describe('document extensions', () => {
     expect(planned.warnings.map((warning) => warning.code)).toEqual(['FLM3007']);
     expect(planned.warnings[0]?.message).toContain('+page.types.graphql');
   });
+
+  it('reports a convention document file whose extension the project narrowed away', () => {
+    const planned = planRoutes({
+      config: resolveConfig(
+        { schema: SCHEMA, include: ['src/**/*'], routing: { documentExtensions: ['.gql'] } },
+        '/app',
+      ),
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
+        '/app/src/pages/index/+page.gql': 'query Home { species(id: 1) { id } }',
+        // the convention's own name for a page document, in an extension this project
+        // does not accept: silently ignored before, and the page reads nothing
+        '/app/src/pages/extra/+page.graphql': 'query Extra { species(id: 1) { id } }',
+        // neither of these is a document, so neither is reported
+        '/app/src/pages/extra/+page.test.ts': 'export const test = 1\n',
+        '/app/src/pages/extra/+page.vue': '<template><p /></template>',
+      },
+      documents: [
+        document(
+          'src/pages/index/+page.gql',
+          'Home',
+          'query Home { species(id: 1) { id } }',
+          'file',
+        ),
+      ],
+      artifacts: ['Home'],
+    });
+    const reported = planned.warnings.filter((warning) => warning.code === 'FLM3016');
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.file).toBe('src/pages/extra/+page.graphql');
+    expect(reported[0]?.message).toContain('"src/pages/extra/+page.graphql"');
+    // it names the extension it refused and the ones the project accepts
+    expect(reported[0]?.message).toContain('".graphql"');
+    expect(reported[0]?.message).toContain('".gql"');
+    expect(reported[0]?.message).toContain('"src/pages/extra/+page.gql"');
+    // the file plans no record: `extra` declares no component and no document
+    expect(planned.routes.map((route) => route.name)).toEqual(['index']);
+  });
 });

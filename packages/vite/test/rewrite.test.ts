@@ -500,6 +500,55 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
     );
   });
 
+  it('keeps the statement-level `type` of a type-only import', () => {
+    // `import type { usePageQuery }` is a type-only statement: the rewrite moves the
+    // name to the record module, and the `type` has to travel with it, or the import
+    // becomes a value import of a module the file never loads.
+    const all = [
+      '<script setup lang="ts">',
+      "import type { usePageQuery } from '@flamme/router/auto'",
+      'type Data = ReturnType<typeof usePageQuery>',
+      '</script>',
+      '',
+    ].join('\n');
+    const result = rewriteFile(all, {
+      filename: '/app/src/pages/index.vue',
+      relativePath: 'src/pages/index.vue',
+      index: index(),
+      pageQueryRecord: '$flamme/records/index',
+    });
+    expect(result.code).toBe(
+      all.replace(
+        "import type { usePageQuery } from '@flamme/router/auto'",
+        "import type { usePageQuery } from '$flamme/records/index'",
+      ),
+    );
+
+    // and the names that stay keep it too
+    const kept = [
+      '<script setup lang="ts">',
+      "import type { usePageQuery, RouteQueryHandle } from '@flamme/router/auto'",
+      'type Data = ReturnType<typeof usePageQuery>',
+      'const handle: RouteQueryHandle<unknown> | undefined = undefined',
+      'void handle',
+      '</script>',
+      '',
+    ].join('\n');
+    const split = rewriteFile(kept, {
+      filename: '/app/src/pages/index.vue',
+      relativePath: 'src/pages/index.vue',
+      index: index(),
+      pageQueryRecord: '$flamme/records/index',
+    });
+    expect(split.code).toBe(
+      kept.replace(
+        "import type { usePageQuery, RouteQueryHandle } from '@flamme/router/auto'",
+        "import type { RouteQueryHandle } from '@flamme/router/auto'" +
+          ";import type { usePageQuery } from '$flamme/records/index'",
+      ),
+    );
+  });
+
   it('keeps the local alias of an aliased import and is idempotent', () => {
     const source = [
       '<script setup lang="ts">',
