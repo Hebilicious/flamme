@@ -302,6 +302,7 @@ fn persisted_check_mode_reports_a_missing_manifest() {
     // drift check is handed the same path it reported.
     let path = oracle.diagnostics[0].location.file.clone();
     let response = flamme_core::compile(&CompileRequest {
+        route_documents: None,
         config: oracle.config.clone(),
         schema: oracle.schema.clone(),
         files: Some(oracle.inputs.clone()),

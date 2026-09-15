@@ -24,6 +24,7 @@ import {
   planRoutes,
   resolveRoutingConfig,
   type RecordModule,
+  type RouteComposition,
   type RoutePlan,
   type RouteWarning,
 } from '@flamme/router/codegen';
@@ -90,6 +91,11 @@ export interface GenerateRoutesOptions {
   readonly documents: readonly RoutesDocument[];
   /** The compiled artifact names. */
   readonly artifacts: readonly string[];
+  /**
+   * The route composition (`planComposition`), when the project composes. The emitter moves a
+   * composing record's own document loaders into `unattachedLoaders` and gives it the composed one.
+   */
+  readonly composition?: RouteComposition | undefined;
 }
 
 /**
@@ -114,11 +120,11 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
     documents: options.documents,
     artifacts: options.artifacts,
   });
-  const emitted = emitRoutesModule(plan);
+  const emitted = emitRoutesModule(plan, options.composition);
   return {
     plan,
     records: emitted.records,
-    files: routeModuleFiles(plan),
+    files: routeModuleFiles(plan, options.composition),
     warnings: plan.warnings,
     diagnostics: walked.diagnostics,
   };
@@ -134,8 +140,11 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
  * driver generated the tree. The emitters' headers predate the banner convention, so they are
  * normalized here, where the files are written, and every generated file starts with the same line.
  */
-export function routeModuleFiles(plan: RoutePlan): ReadonlyMap<string, string> {
-  const emitted = emitRoutesModule(plan);
+export function routeModuleFiles(
+  plan: RoutePlan,
+  composition?: RouteComposition,
+): ReadonlyMap<string, string> {
+  const emitted = emitRoutesModule(plan, composition);
   return new Map<string, string>([
     [ROUTES_FILE, withGeneratedBanner(emitted.code)],
     [ROUTES_SHIM_FILE, withGeneratedBanner(emitRoutesShim())],

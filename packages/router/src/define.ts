@@ -8,7 +8,7 @@
  * the generator's `{ artifact, params }` plan into a real {@link RouteQueryLoader}.
  */
 
-import { defineAsyncComponent, defineComponent, h } from 'vue';
+import { defineAsyncComponent, defineComponent, h, ref, type Ref } from 'vue';
 
 import { stableStringify } from '@flamme/runtime';
 import type {
@@ -36,6 +36,11 @@ export interface FlammeRouteMeta {
   readonly flamme: 'page' | 'layout';
   /** The loaders the navigation guard runs, filled in by {@link defineFlammeRoutes}. */
   readonly loaders: readonly RouteQueryLoader<unknown>[];
+  /**
+   * `true` when `meta.loaders` holds a composed loader: the record's own document loader was moved
+   * to `pageLoaders` and the composed one is what the navigation runs. Observability only.
+   */
+  readonly composed?: boolean;
 }
 
 /**
@@ -92,6 +97,14 @@ export interface FlammeRoute {
   /** The loader factories, in declaration order. */
   readonly loaders?: readonly FlammeLoaderDefinition[] | undefined;
   /**
+   * The participant document names of this record's composed document, in chain order;
+   * `undefined` when the record does not compose (`research/route-composition-design.md` §4.3).
+   *
+   * The generated `load:` closure already closes over the chain, so this is what
+   * {@link defineFlammeRoutes} reads to set `meta.composed`.
+   */
+  readonly composedChain?: readonly string[] | undefined;
+  /**
    * The loader factories the record keeps but the navigation guard must not run. The generator never
    * emits this; a test uses it to mount a page on a cold cache and watch the page's own read fill in
    * (`research/routing-report.md`, behaviour 6). `defineFlammeRoutes` materialises it into
@@ -127,6 +140,144 @@ export function createPageLoader<A extends Artifact<'query'>>(
     variables: (route: RouteLocationNormalizedLoaded) => routeVariables<A>(params, route),
     ...(policy === undefined ? {} : { policy }),
   });
+}
+
+/**
+ * A route's **composed** loader: one request for the record's whole chain
+ * (`research/route-composition-design.md` §3.1).
+ *
+ * It is {@link createPageLoader} plus two things: the composed artifact it runs (one query over the
+ * record's own document and every ancestor record's), and the longest-chain arbitration below.
+ * Everything else - the cache subscription, the first-payload settle for `@defer`, the error
+ * mapping - is inherited from `queryLoader`, so the guard, `useRouteQuery` and `usePageQuery` treat
+ * it as an ordinary loader.
+ *
+ * ```ts
+ * // what the generated module writes for a composed record
+ * createComposedPageLoader(client, RouteSpecies_id_1a2b3c, [...], ['Chrome', 'Species'])
+ * ```
+ */
+export function createComposedPageLoader<A extends Artifact<'query'>>(
+  client: Client,
+  artifact: A,
+  params: readonly RouteParamSource[],
+  chain: readonly string[],
+): RouteQueryLoader<ArtifactData<A>> {
+  const shared = deduped(client);
+  /** The route the arbitration last claimed on, so the request can mark the same navigation. */
+  let claimed: RouteLocationNormalizedLoaded | undefined;
+  // Every request this loader issues is marked on the navigation's claim while it is open. A read of
+  // one of the record's own documents (what `usePageQuery()` renders) consults that mark: while the
+  // composed request is still streaming its `@defer` patches the cache read is partial, and fetching
+  // the participant document at that moment is a second request for data already on its way.
+  const tracked: Client = new Proxy(shared, {
+    get(target, property, receiver): unknown {
+      if (property !== 'query') {
+        return Reflect.get(target, property, receiver);
+      }
+      return (requestArtifact: Artifact<'query'>, options: QueryOptions = {}): Promise<QueryResult> => {
+        const meta = claimed?.meta;
+        markComposed(meta, chain, 1);
+        return target.query(requestArtifact, options).finally(() => {
+          markComposed(meta, chain, -1);
+        });
+      };
+    },
+  });
+  return queryLoader<A>({
+    client: tracked,
+    artifact,
+    variables: (route: RouteLocationNormalizedLoaded) => routeVariables<A>(params, route),
+    claim: (route: RouteLocationNormalizedLoaded) => {
+      claimed = route;
+      return claimLongest(route, chain);
+    },
+  });
+}
+
+/**
+ * The key the longest-chain arbitration writes on the navigation's merged `meta`.
+ *
+ * A symbol, so it can never collide with a record's own meta; `route.meta` is a fresh merged object
+ * per navigation, which is exactly why the loader plugin itself keeps its loader set there.
+ */
+const COMPOSED_CLAIM: unique symbol = Symbol.for('flamme.composedClaim');
+
+/** What one navigation's arbitration holds: the winning chain and the requests it has open. */
+interface ComposedClaim {
+  readonly chain: readonly string[];
+  /** `ref`, so a reader that suppresses its own request re-evaluates when the request settles. */
+  readonly pending: Ref<number>;
+}
+
+/** The claim on one `meta`, or `undefined` when no composed loader registered on it. */
+function claimOf(meta: unknown): ComposedClaim | undefined {
+  if (typeof meta !== 'object' || meta === null) {
+    return undefined;
+  }
+  const value: unknown = Reflect.get(meta, COMPOSED_CLAIM);
+  return isComposedClaim(value) ? value : undefined;
+}
+
+/** `true` for the object this module writes under {@link COMPOSED_CLAIM}. */
+function isComposedClaim(value: unknown): value is ComposedClaim {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray(Reflect.get(value, 'chain')) &&
+    typeof Reflect.get(value, 'pending') === 'object'
+  );
+}
+
+/**
+ * `true` while the navigation's composed request is still open.
+ *
+ * `usePageQuery()` reads it to keep a record's own document read from issuing its own request while
+ * the composed one is streaming: the composed write is a superset of that read, so there is nothing
+ * for a second request to fetch, and once the composed request settles the mark drops and the read
+ * fetches only if the cache really cannot answer it.
+ */
+export function composedRequestInFlight(route: RouteLocationNormalizedLoaded): boolean {
+  return (claimOf(route.meta)?.pending.value ?? 0) > 0;
+}
+
+/** Adds `delta` to the open-request count of one navigation's claim. */
+function markComposed(meta: unknown, chain: readonly string[], delta: number): void {
+  const claim = claimOf(meta);
+  if (claim === undefined || claim.chain !== chain) {
+    return;
+  }
+  claim.pending.value = Math.max(0, claim.pending.value + delta);
+}
+
+/**
+ * Registers this loader's chain on the navigation and reports whether it owns the request.
+ *
+ * vue-router unions the loader sets of **every** matched record into one navigation set and starts
+ * them all, so a two-level navigation would otherwise run the layout's composed loader and the
+ * page's: two composed requests whose chains are nested. The register is a synchronous write, and
+ * the single microtask yield is what lets every sibling register in the same tick before anyone
+ * decides: `Promise.all(loaders.map(...))` invokes every loader body synchronously in matched
+ * order, so after the yield the deepest chain is the one the meta holds.
+ *
+ * The owner is the longest chain because a record's chain is its ancestors' plus its own documents,
+ * so the deepest matched record's composition is a superset of every other matched record's: one
+ * request carries every matched record's fields. A tie (two records that resolve to the same
+ * participant documents) is won by the later registration, which is the deeper record, and the
+ * loser sends nothing and returns its own cache view.
+ */
+function claimLongest(
+  route: RouteLocationNormalizedLoaded,
+  chain: readonly string[],
+): Promise<boolean> {
+  const meta: unknown = route.meta;
+  if (typeof meta === 'object' && meta !== null) {
+    const existing = claimOf(meta);
+    if (existing === undefined || chain.length >= existing.chain.length) {
+      Reflect.set(meta, COMPOSED_CLAIM, { chain, pending: ref(0) } satisfies ComposedClaim);
+    }
+  }
+  return Promise.resolve().then(() => claimOf(meta)?.chain === chain);
 }
 
 /**
@@ -190,6 +341,26 @@ function deduped(client: Client): Client {
   });
   dedupedClients.set(client, view);
   return view;
+}
+
+/**
+ * One own-document loader, paused while its record's composed request is still open.
+ *
+ * The pause is the loader's own `enabled` predicate, so it applies to every path that runs the
+ * loader (a component reading it through `usePageQuery()`, a `useRouteQuery(loader)` handle), and it
+ * clears as soon as the composed request settles: the read then fetches only if the cache still
+ * cannot answer it.
+ */
+function pauseWhileComposed(
+  client: Client,
+  loader: RouteQueryLoader<unknown>,
+): RouteQueryLoader<unknown> {
+  return queryLoader({
+    client: deduped(client),
+    artifact: loader.artifact,
+    variables: (route: RouteLocationNormalizedLoaded) => loader.variables(route),
+    enabled: (route: RouteLocationNormalizedLoaded) => !composedRequestInFlight(route),
+  });
 }
 
 /** One route record and the records nested under it, as {@link defineFlammeRoutes} builds them. */
@@ -258,13 +429,24 @@ export function defineFlammeRoutes(
       route.component === undefined || route.layout === undefined
         ? route.component
         : composeLayout(route.component, route.layout);
-    const unattached = materialise(route.unattachedLoaders);
+    // A composed record's own document loaders are what `usePageQuery()` renders, and they must not
+    // issue their own request while the composed request is still open: the composed write carries
+    // their fields, and during a `@defer` stream their cache read is partial, which would make
+    // `CacheOrNetwork` fetch a second time (`research/route-composition-design.md` §3.3). The loader
+    // is rebuilt with that pause, and nothing else about it changes: same artifact, same variables,
+    // same policy, same `refetch()`/`loadNextPage()` surface.
+    const unattached = materialise(route.unattachedLoaders).map((loader) =>
+      client === undefined || route.composedChain === undefined
+        ? loader
+        : pauseWhileComposed(client, loader),
+    );
     const meta = {
       flamme: route.meta.flamme,
       loaders,
       ...(client === undefined || route.unattachedLoaders === undefined
         ? {}
         : { pageLoaders: unattached }),
+      ...(route.composedChain === undefined ? {} : { composed: true }),
     };
     const children = childRecords.map((child) => child.record);
     const record = routeRecord(route, component, meta, children, isNested);

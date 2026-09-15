@@ -14,7 +14,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { mountApp, waitFor } from './helpers/app.js';
-import { FIXTURE_SPECIES, createMockTransport } from './helpers/mock-transport.js';
+import {
+  COMPOSED_PAGE_OPERATION,
+  COMPOSED_SPECIES_OPERATION,
+  FIXTURE_SPECIES,
+  createMockTransport,
+} from './helpers/mock-transport.js';
 
 /** The species page's dex number, as rendered. */
 function dexOf(app: Awaited<ReturnType<typeof mountApp>>): string {
@@ -26,12 +31,21 @@ describe('a hand-written route beside the generated table', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const app = await mountApp({ transport: mock.transport, path: '/pokemon/2' });
 
-    // the navigation landed on the page record the redirect names, and the page rendered its own
-    // loader's read: one `Info` request, issued by the record the redirect resolved onto
+    // The redirect names the `[[id]]` record, and vue-router resolves a named route to that record:
+    // the pathless `(types)` group nested below it is not part of this match, so the navigation
+    // composes that record's own chain only (`Info`) and the group's section does not render.
     await waitFor(() => dexOf(app) === '2', app.client);
     expect(app.router.currentRoute.value.path).toBe('/2');
     expect(app.router.currentRoute.value.name).toBe('[[id]]');
-    expect(mock.count('Info')).toBe(1);
+    expect(app.router.currentRoute.value.matched.map((record) => record.name)).toEqual([
+      '+layout',
+      '[[id]]',
+    ]);
+    // one request for the record the redirect resolved onto, and the page's own read of `Info` was a
+    // cache read
+    expect(mock.count(COMPOSED_SPECIES_OPERATION)).toBe(1);
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(0);
+    expect(mock.count('Info')).toBe(0);
 
     app.dispose();
   });
@@ -53,9 +67,11 @@ describe('a hand-written route beside the generated table', () => {
     // a redirect record renders nothing, so it carries no component
     expect(legacy?.component).toBeUndefined();
 
-    // the route it stands beside is untouched: `/1` is still the filesystem page
+    // the route it stands beside is untouched: `/1` is still the filesystem page, served by the
+    // navigation's one composed request
     await waitFor(() => dexOf(app) === '1', app.client);
-    expect(mock.count('Info')).toBe(1);
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(mock.count('Info')).toBe(0);
 
     app.dispose();
   });

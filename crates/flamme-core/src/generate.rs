@@ -38,6 +38,7 @@ pub fn compile(request: &CompileRequest) -> CompileResponse {
         options: &request.options,
         persisted_committed: request.persisted_committed.as_deref(),
         persisted_path: request.persisted_path.as_deref(),
+        route_documents: request.route_documents.as_deref(),
     });
     outcome.response
 }
@@ -65,6 +66,7 @@ pub fn compile_project(request: &CompileRequest) -> CompileResponse {
         options: &request.options,
         persisted_committed: request.persisted_committed.as_deref(),
         persisted_path: request.persisted_path.as_deref(),
+        route_documents: request.route_documents.as_deref(),
     });
     outcome.response
 }

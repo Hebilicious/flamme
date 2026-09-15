@@ -1,8 +1,17 @@
 /**
- * A recording mock transport for the app's component and page tests. It answers the three operations
- * the app issues with fixture data, so no test touches the network (D10, spec §13.5).
+ * A recording mock transport for the app's component and page tests. It answers every operation the
+ * app issues with fixture data, so no test touches the network (D10, spec §13.5).
+ *
+ * Two families of operation reach it. A component's own read sends a **participant** document
+ * (`Info`, `SpeciesTypes`, `Favorites`, `ToggleFavorite`); a navigation sends the **composed**
+ * document of the deepest matched record (`routing.compose: 'route'`), whose selection is the union
+ * of its participants'. The composed operations are matched by the generated artifact's own `name`,
+ * because a composed name never collides with a participant's.
  */
 import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
+
+import SpeciesComposed from '$flamme/artifacts/Route__id___5k7ygg';
+import TypesComposed from '$flamme/artifacts/Route__id____types__ewmnso';
 
 /** One move of a fixture species. */
 export interface MoveFixture {
@@ -95,6 +104,8 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   const favorites = new Set<number>(options.favorites ?? []);
   const calls: RecordedCall[] = [];
   const inFlight = new Map<string, number>();
+  /** The composed operations, by the generated artifact's own name. */
+  const composed = new Set<string>([SpeciesComposed.name, TypesComposed.name]);
 
   /** One species payload, with the connection paged exactly like the fixture. */
   function speciesPayload(species: SpeciesFixture): Record<string, unknown> {
@@ -157,6 +168,29 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   /** Answers one request from the fixture data. */
   function respond(request: TransportRequest): TransportResponse {
     const variables = request.variables;
+    // A composed operation selects the union of its participants' selections, so one payload that
+    // satisfies the widest participant (`Info` plus `SpeciesTypes`) satisfies every composed
+    // document this app issues: the cache writer stores only the fields the selection names and
+    // ignores the rest. The layout's `Favorites` is a component-level read that no record composes
+    // (the layout owns no document), so no composed selection names it and it is not part of this
+    // payload either.
+    if (composed.has(request.operationName)) {
+      const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
+      const species = byId.get(id);
+      if (species === undefined) {
+        return { data: null, errors: [{ message: `No Pokémon found with id ${id}` }] };
+      }
+      return {
+        data: {
+          species: {
+            ...speciesPayload(species),
+            evolution_chain: chainPayload(species),
+            moves: movesPayload(species, variables),
+          },
+        },
+      };
+    }
+
     if (request.operationName === 'Info') {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
       const species = byId.get(id);
@@ -320,16 +354,45 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
 ];
 
 /**
- * The operations one navigation of the species page issues: the page's record and its route group.
+ * The composed operation of the `[[id]]` record: its own `Info` plus its ancestors' documents (the
+ * layout owns none, so the chain is `['Info']`).
  *
- * `Info` is the page's own document (`[[id]]/+page.gql`) and `SpeciesTypes` the group's
- * (`[[id]]/(types)/+page.gql`); a navigation runs the loaders of **every matched record**, so both
- * are part of the same single round trip and neither comes from a component.
+ * A navigation reaches the species page with the group below, so this one is issued only when the
+ * group is not part of the match (the hand-written redirect, which navigates by record name).
  */
-export const PAGE_OPERATIONS = ['Info', 'SpeciesTypes'] as const;
+export const COMPOSED_SPECIES_OPERATION = SpeciesComposed.name;
 
-/** The operations a whole-app mount issues: the layout's `Favorites` in front of the page's two. */
-export const WHOLE_APP_OPERATIONS = ['Favorites', 'Info', 'SpeciesTypes'] as const;
+/**
+ * The composed operation one navigation of the species page issues: the `[[id]]/(types)` record's
+ * document, whose chain is `['Info', 'SpeciesTypes']`.
+ */
+export const COMPOSED_PAGE_OPERATION = TypesComposed.name;
+
+/**
+ * Every composed operation the route generator emitted for this app, named by its artifact, in the
+ * order the records are declared.
+ */
+export const COMPOSED_OPERATIONS = [COMPOSED_SPECIES_OPERATION, COMPOSED_PAGE_OPERATION] as const;
+
+/**
+ * The operations one navigation of the species page issues.
+ *
+ * The unit of composition is a **route record**: the deepest matched record's chain owns the
+ * request, so `/1` (which matches both `[[id]]` and its `(types)` group) sends
+ * `Route__id____types__ewmnso` **once**, carrying the page's `Info` and the group's `SpeciesTypes`
+ * in one round trip. Neither component's own read costs a request afterwards.
+ */
+export const PAGE_OPERATIONS = [COMPOSED_PAGE_OPERATION] as const;
+
+/**
+ * The operations a whole-app mount issues: the layout's `Favorites` in front of the navigation's
+ * composed document.
+ *
+ * The layout's bar is a **component-level** read (`FavoritesContainer`), not a route loader: the
+ * layout has no document of its own, so no composed chain contains it and it is still one request
+ * of its own. Sorted, because the tests compare it against a sorted request log.
+ */
+export const WHOLE_APP_OPERATIONS = ['Favorites', COMPOSED_PAGE_OPERATION] as const;
 
 /** True for a plain object, exported so tests can narrow payloads without a cast. */
 export { isRecord };

@@ -20,6 +20,7 @@
  * | `schema` | after the schema index is built, before extraction | observe the index |
  * | `beforeExtract` | after the schema, before discovery | observe; read the config |
  * | `afterExtract` | once, after discovery and parsing | add a raw document |
+ * | `routeDocuments` | once, after discovery and parsing | return the synthetic composed documents |
  * | `transformDocument` | per compiled document, after the IR exists | return a replacement document |
  * | `validate` | per document, after every transform | report diagnostics |
  * | `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
@@ -133,6 +134,57 @@ export interface PluginContext extends EmitContext {
   report(diagnostic: Diagnostic): void;
 }
 
+/** What {@link CompilerPlugin.routeDocuments} receives: the documents this run extracted. */
+export interface RouteDocumentInput {
+  /** The resolved config. */
+  readonly config: ResolvedConfig;
+  /** The project root, absolute. */
+  readonly projectDir: string;
+  /** The generated directory, absolute. */
+  readonly runtimeDir: string;
+  /** Every document this run extracted, in extraction order. */
+  readonly documents: readonly RawDocument[];
+}
+
+/**
+ * One synthetic route document, as the composer plans it.
+ *
+ * It has no file on disk: the compiler compiles it like any other document (validate, IR, emit,
+ * manifest) and writes a real artifact module at `<runtimeDir>/artifacts/<name>.ts`, while leaving
+ * it out of the `$flamme` barrel and `ambient.d.ts`.
+ */
+export interface RouteDocument {
+  /** The composed document name, which is also its operation name and artifact name. */
+  readonly name: string;
+  /** The composed GraphQL text. */
+  readonly raw: string;
+  /** The synthetic path relative to `projectDir`, for messages. */
+  readonly relativePath: string;
+  /** The same path, absolute. */
+  readonly absolute: string;
+  /** The participant document names, chain order. */
+  readonly participants: readonly string[];
+  /** The route record this composition belongs to. */
+  readonly record: string;
+  /**
+   * The project-relative file the record's own document loader came from (a page's `+page.gql`, or
+   * the nearest participant for a record that declares none).
+   *
+   * A finding about the composed document is re-located here: the synthetic file has no line a
+   * reader could open, so a warning that is not a duplicate of a participant's own finding names
+   * the page instead and says which composition it came from.
+   */
+  readonly file: string;
+}
+
+/** What one plugin's `routeDocuments` hook returned. */
+export interface RouteDocumentResult {
+  /** The composed documents to compile. */
+  readonly documents: readonly RouteDocument[];
+  /** Findings about the route tree (`FLM3011`-`FLM3015`, `FLM1032`). */
+  readonly diagnostics?: readonly Diagnostic[];
+}
+
 /**
  * Compiler plugin hooks. Node-only; every hook is optional. `generate()` runs them through
  * {@link createCompilerHost}.
@@ -160,6 +212,19 @@ export interface CompilerPlugin {
   ): IrDocument | undefined | Promise<IrDocument | undefined>;
   /** Runs once after extraction, before validation. May add a raw document to the array. */
   afterExtract?(documents: RawDocument[], context: PluginContext): unknown;
+  /**
+   * Plans the project's composed route documents (`research/route-composition-design.md`).
+   *
+   * Called once after extraction, before validation, so the composed documents are compiled by the
+   * same pass as every other document. `@flamme/vite`'s `flammeRoutesPlugin()` is the implementation:
+   * it plans the route table, merges each record's chain and returns one query per composing
+   * record. A plugin that returns nothing (or no plugin at all) composes nothing, and a caller that
+   * passes `routeDocuments` to `generate()` supplies them itself.
+   */
+  routeDocuments?(
+    input: RouteDocumentInput,
+    context: PluginContext,
+  ): RouteDocumentResult | undefined | Promise<RouteDocumentResult | undefined>;
   /** Per-document validation; reports diagnostics through the sink. */
   validate?(document: IrDocument, diagnostics: DiagnosticSink): void;
   /** Runs before the generated tree is written; contributes files through `context.emit`. */
@@ -176,6 +241,7 @@ export type CompilerHook =
   | 'beforeExtract'
   | 'transformDocument'
   | 'afterExtract'
+  | 'routeDocuments'
   | 'validate'
   | 'beforeEmit'
   | 'afterEmit';
@@ -213,6 +279,12 @@ export interface CompilerHost {
   beforeExtract(): Promise<void>;
   /** Records the raw documents and runs `afterExtract`. */
   afterExtract(documents: RawDocument[]): Promise<void>;
+  /**
+   * Runs `routeDocuments` and returns the merged composition, reporting the findings it carries.
+   * `undefined` when no plugin composes, which is what keeps a project without a route plugin on
+   * the plain per-document pipeline.
+   */
+  routeDocuments(documents: readonly RawDocument[]): Promise<RouteDocumentResult | undefined>;
   /** Runs `transformDocument` over one document and appends the result to the context. */
   transformDocument(document: IrDocument): Promise<IrDocument>;
   /** Runs the per-document `validate` hook over every document. */
@@ -477,6 +549,31 @@ export function createCompilerHost(
           plugin.afterExtract?.(documents, context),
         );
       }
+    },
+    async routeDocuments(
+      documents: readonly RawDocument[],
+    ): Promise<RouteDocumentResult | undefined> {
+      const composed: RouteDocument[] = [];
+      let found = false;
+      for (const plugin of plugins) {
+        if (plugin.routeDocuments === undefined) {
+          continue;
+        }
+        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
+        const result = await invoke(plugin, 'routeDocuments', CONFIG_LOCATION, () =>
+          plugin.routeDocuments?.(
+            { config, projectDir: config.projectDir, runtimeDir: config.runtimeDir, documents },
+            context,
+          ),
+        );
+        if (result === undefined) {
+          continue;
+        }
+        found = true;
+        diagnostics.push(...(result.diagnostics ?? []));
+        composed.push(...result.documents);
+      }
+      return found ? { documents: composed } : undefined;
     },
     async transformDocument(document: IrDocument): Promise<IrDocument> {
       let current = document;

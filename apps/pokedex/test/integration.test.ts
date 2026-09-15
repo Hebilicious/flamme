@@ -18,6 +18,7 @@ import type { TransportFn, TransportRequest } from '@flamme/runtime';
 import { createTransport } from '../src/client.js';
 import { createGraphqlHandler, type GraphQLHandler } from '../server/handler.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
+import { COMPOSED_PAGE_OPERATION } from './helpers/mock-transport.js';
 
 /** One recorded request. */
 interface Call {
@@ -29,8 +30,12 @@ interface Call {
 interface FixtureTransport {
   readonly transport: TransportFn;
   count(operationName: string): number;
-  countCursor(cursor: string | null): number;
-  countSpecies(id: number): number;
+  /** How many requests were recorded in total, for "issued none" assertions. */
+  total(): number;
+  /** The species ids the navigation's composed requests fetched, in order. */
+  composedIds(): readonly unknown[];
+  /** The `after` cursors of the handle's own `Info` page requests, in order. */
+  infoAfterCursors(): readonly string[];
   /** How many requests for this operation are still in flight. */
   pending(operationName: string): number;
 }
@@ -71,7 +76,7 @@ afterAll(async () => {
   });
 });
 
-/** The cursor a recorded `Info` request asked for, or `null` for the first page. */
+/** The cursor a recorded `Info` page request asked for, or `null` for the first page. */
 function cursorOf(variables: Readonly<Record<string, unknown>>): string | null {
   const after = variables['after'];
   return typeof after === 'string' ? after : null;
@@ -102,15 +107,18 @@ function fixtureTransport(mutationDelayMs = 0): FixtureTransport {
     count(operationName) {
       return calls.filter((call) => call.operationName === operationName).length;
     },
-    countCursor(cursor) {
-      return calls.filter(
-        (call) => call.operationName === 'Info' && cursorOf(call.variables) === cursor,
-      ).length;
+    total() {
+      return calls.length;
     },
-    countSpecies(id) {
-      return calls.filter(
-        (call) => call.operationName === 'Info' && call.variables['id'] === id,
-      ).length;
+    composedIds() {
+      return calls
+        .filter((call) => call.operationName === COMPOSED_PAGE_OPERATION)
+        .map((call) => call.variables['id']);
+    },
+    infoAfterCursors() {
+      return calls
+        .filter((call) => call.operationName === 'Info' && cursorOf(call.variables) !== null)
+        .map((call) => cursorOf(call.variables) ?? '');
     },
     pending(operationName) {
       return inFlight.get(operationName) ?? 0;
@@ -257,11 +265,16 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
     expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeUndefined();
 
+    // The first page came with the navigation's one composed request and the second from the
+    // handle's own `Info` page request; nothing else asked for data.
+    expect(fixture.composedIds()).toEqual([4]);
+    expect(fixture.infoAfterCursors()).toHaveLength(1);
+
+    const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => moveName() === 'Flare Crown', app.client, 'move 1 again', SLOW);
     // the first page came back from the page cache, not the network
-    expect(fixture.count('Info')).toBe(2);
-    expect(fixture.countCursor(null)).toBe(1);
+    expect(fixture.total()).toBe(atLastPage);
     app.dispose();
   });
 
@@ -283,6 +296,14 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Bloom Wave', app.client, 'move 4', SLOW);
 
+    // four forward pages for four requests: the navigation's composed document carried page one,
+    // and the handle paged three times with distinct cursors (`Info`); the page's own document read
+    // is a cache read, so it cost none
+    expect(fixture.composedIds()).toEqual([1]);
+    expect(fixture.count('Info')).toBe(3);
+    expect(new Set(fixture.infoAfterCursors()).size).toBe(3);
+
+    const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => moveName() === 'Leaf Flick', app.client, 'move 3 again', SLOW);
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
@@ -290,9 +311,8 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => moveName() === 'Toxin Drip', app.client, 'move 1 again', SLOW);
 
-    // four forward requests total (the first page plus three cursors); the way back is free
-    expect(fixture.countSpecies(1)).toBe(4);
-    expect(fixture.countCursor(null)).toBe(1);
+    // the way back is free
+    expect(fixture.total()).toBe(atLastPage);
     app.dispose();
   });
 });
@@ -308,6 +328,7 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
       SLOW,
     );
 
+    const beforeToggle = fixture.total();
     await app.wrapper.find('#favorite').trigger('click');
 
     // One microtask turn only, while the mutation response is still 300 ms away: both the star and the
@@ -320,7 +341,8 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
     expect(fixture.count('ToggleFavorite')).toBe(1);
     expect(app.wrapper.findAll('[data-testid="favorites-list"] img')).toHaveLength(1);
 
-    // the response confirms it; neither `Favorites` nor `Info` is re-requested
+    // the response confirms it; the mutation is the only request the click added, so neither the
+    // page nor the bar asked again
     await waitFor(
       () => fixture.pending('ToggleFavorite') === 0,
       app.client,
@@ -333,8 +355,10 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
       'the confirmed bar',
       SLOW,
     );
+    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
     expect(fixture.count('Favorites')).toBe(1);
-    expect(fixture.count('Info')).toBe(1);
+    expect(fixture.count('Info')).toBe(0);
+    expect(fixture.total()).toBe(beforeToggle + 1);
     app.dispose();
   });
 });
@@ -359,14 +383,19 @@ describe('behaviour 7: navigating away and back sends no duplicate request', () 
   it('serves the return to dex 1 from the cache', async () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
+    expect(fixture.composedIds()).toEqual([1]);
 
     await clickNav(app, 'next');
     await waitForDex(app, 2);
+    await flushPromises();
+    const afterForward = fixture.total();
+
     await clickNav(app, 'previous');
     await waitForDex(app, 1);
 
-    expect(fixture.countSpecies(1)).toBe(1);
-    expect(fixture.countSpecies(2)).toBe(1);
+    // one composed request per navigation, and the return to dex 1 issued none at all
+    expect(fixture.composedIds()).toEqual([1, 2]);
+    expect(fixture.total()).toBe(afterForward);
     app.dispose();
   });
 });

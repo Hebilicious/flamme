@@ -43,6 +43,7 @@ fn dispose(root: &Path) {
 /// The request one test runs: the scratch project walked by `compile_project`.
 fn request(root: &Path) -> CompileRequest {
     CompileRequest {
+        route_documents: None,
         config: RustConfig {
             project_dir: to_posix(&root.to_string_lossy()),
             runtime_dir: to_posix(&root.join("generated").to_string_lossy()),

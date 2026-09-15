@@ -47,6 +47,11 @@ pub enum DocumentSurface {
     Script,
     /// A `+page.ts`/`+layout.ts` module's `Page` export.
     Module,
+    /// A synthetic composed route document: no file on disk, delivered with the request.
+    ///
+    /// It is a real artifact (validated, IR'd, emitted, manifested) but not app API: the barrel and
+    /// the ambient declarations skip it (`research/route-composition-design.md` §1.5).
+    Composed,
 }
 
 /// One source file handed to extraction by the TypeScript side.
@@ -2342,6 +2347,7 @@ fn surface_of(value: &str) -> DocumentSurface {
         "tag" => DocumentSurface::Tag,
         "script" => DocumentSurface::Script,
         "module" => DocumentSurface::Module,
+        "composed" => DocumentSurface::Composed,
         _ => DocumentSurface::File,
     }
 }
@@ -2353,6 +2359,7 @@ fn surface_name(surface: DocumentSurface) -> &'static str {
         DocumentSurface::Tag => "tag",
         DocumentSurface::Script => "script",
         DocumentSurface::Module => "module",
+        DocumentSurface::Composed => "composed",
     }
 }
 

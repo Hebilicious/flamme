@@ -16,6 +16,9 @@ export {
   type EmitBag,
   type EmitContext,
   type PluginContext,
+  type RouteDocument,
+  type RouteDocumentInput,
+  type RouteDocumentResult,
 } from './host.js';
 export { defaultPlugins, type DefaultPluginsOptions } from './defaults.js';
 export { artifactsPlugin } from './artifacts.js';

@@ -60,6 +60,7 @@ import { relative } from 'node:path';
 
 import { toPosix } from '@flamme/core';
 
+import type { ComposedRecord, RouteComposition } from './compose-documents.js';
 import type { RoutePlan, PlannedLoader, PlannedRoute } from './routes-plan.js';
 import type { RouteParamSource } from './variables.js';
 
@@ -154,8 +155,17 @@ function artifactBinding(name: string): string {
   return `Doc${name.replaceAll(/[^A-Za-z0-9_$]/gu, '_')}`;
 }
 
-/** Renders the `$flamme/routes` module for one plan. */
-export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
+/**
+ * Renders the `$flamme/routes` module for one plan.
+ *
+ * `composition` is the route composition (`planComposition`), when the project composes
+ * (`routing.compose: 'route'`). A composing record's module entry gains the composed loader in
+ * `loaders`, moves its own document loaders into `unattachedLoaders` (`meta.pageLoaders`, which
+ * `usePageQuery()` reads first) and carries its `composedChain`. A record the composition left
+ * alone - and every record when `composition` is absent - is emitted exactly as before, so
+ * `routing.compose: 'document'` reproduces the previous generated module byte for byte.
+ */
+export function emitRoutesModule(plan: RoutePlan, composition?: RouteComposition): EmittedRoutes {
   const components = new Map<string, string>();
   const artifacts = new Map<string, string>();
   const imports: RouteImport[] = [];
@@ -190,8 +200,11 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
 
   const routeLines: string[] = [];
   for (const route of plan.routes) {
-    routeLines.push(recordSource(route, componentOf, artifactOf));
+    routeLines.push(
+      recordSource(route, componentOf, artifactOf, composition?.records.get(route.name)),
+    );
   }
+  const composes = plan.routes.some((route) => composition?.records.has(route.name) === true);
   const byName = new Map(plan.routes.map((route) => [route.name, route]));
 
   const header = [
@@ -201,6 +214,7 @@ export function emitRoutesModule(plan: RoutePlan): EmittedRoutes {
     '// their documents needs. Edit the pages under ' + quote(plan.pagesDir) + ' instead.',
     '',
     'import {',
+    ...(composes ? ['  createComposedPageLoader,'] : []),
     '  createPageLoader,',
     '  defineFlammeRoutes,',
     '  type FlammeRoute,',
@@ -511,6 +525,7 @@ function recordSource(
   route: PlannedRoute,
   componentOf: (specifier: string) => string,
   artifactOf: (name: string) => string,
+  composed?: ComposedRecord,
 ): string {
   const lines: string[] = ['  {'];
   lines.push(`    name: ${quote(route.name)},`);
@@ -532,17 +547,64 @@ function recordSource(
   if (route.indexRedirect !== undefined) {
     lines.push(`    redirect: ${quote(route.indexRedirect)},`);
   }
-  if (route.loaders.length === 0) {
-    lines.push('    loaders: [],');
-  } else {
-    lines.push('    loaders: [');
+  if (composed === undefined) {
+    if (route.loaders.length === 0) {
+      lines.push('    loaders: [],');
+    } else {
+      lines.push('    loaders: [');
+      for (const loader of route.loaders) {
+        lines.push(...loaderSource(loader, artifactOf));
+      }
+      lines.push('    ],');
+    }
+    lines.push('  },');
+    return lines.join('\n');
+  }
+  // A composing record: the composed loader is what the navigation guard runs, and the record's own
+  // document loaders become `unattachedLoaders` - `meta.pageLoaders`, which `usePageQuery()` reads
+  // first, so a component still reads (and masks) its own document and refetch/paginate still send
+  // the participant artifact.
+  lines.push('    loaders: [');
+  lines.push(...composedLoaderSource(composed, artifactOf));
+  lines.push('    ],');
+  if (route.loaders.length > 0) {
+    lines.push('    unattachedLoaders: [');
     for (const loader of route.loaders) {
       lines.push(...loaderSource(loader, artifactOf));
     }
     lines.push('    ],');
   }
+  lines.push(`    composedChain: [${composed.chain.map((name) => quote(name)).join(', ')}],`);
   lines.push('  },');
   return lines.join('\n');
+}
+
+/** The composed loader entry of one record, as source. */
+function composedLoaderSource(
+  composed: ComposedRecord,
+  artifactOf: (name: string) => string,
+): readonly string[] {
+  const params = `[${composed.params.map(paramLiteral).join(', ')}]`;
+  const chain = `[${composed.chain.map((name) => quote(name)).join(', ')}]`;
+  const call =
+    `(client) => createComposedPageLoader(client, ${artifactOf(composed.name)}, ` +
+    `${params}, ${chain})`;
+  const single = `        load: ${call},`;
+  const lines = ['      {'];
+  if (single.length <= MAX_SINGLE_LINE) {
+    lines.push(single);
+    lines.push('      },');
+    return lines;
+  }
+  lines.push('        load: (client) =>');
+  lines.push('          createComposedPageLoader(');
+  lines.push('            client,');
+  lines.push(`            ${artifactOf(composed.name)},`);
+  lines.push(`            ${params},`);
+  lines.push(`            ${chain},`);
+  lines.push('          ),');
+  lines.push('      },');
+  return lines;
 }
 
 /**

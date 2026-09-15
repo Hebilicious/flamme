@@ -38,6 +38,7 @@ type Leaf { id: ID! }
 /// Compiles one inline project.
 fn compile(files: &[(&str, &str)]) -> CompileResponse {
     flamme_core::compile(&CompileRequest {
+        route_documents: None,
         config: RustConfig {
             project_dir: "/inline".into(),
             runtime_dir: "/inline/.flamme".into(),

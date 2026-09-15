@@ -34,6 +34,7 @@ import { records } from '$flamme/routes';
 import { RouteQueryHarness } from './helpers/harnesses.js';
 import { mountApp, waitFor, type MountPlugins } from './helpers/app.js';
 import {
+  COMPOSED_PAGE_OPERATION,
   FIXTURE_SPECIES,
   PAGE_OPERATIONS,
   WHOLE_APP_OPERATIONS,
@@ -228,12 +229,15 @@ describe('REQ-1: one source of truth per route', () => {
       'the next move page',
     );
     await app.wrapper.find('[data-testid="rq-refetch"]').trigger('click');
-    await waitFor(() => mock.count('Info') >= 3, app.client, 'the refetch');
+    await waitFor(() => mock.count('Info') >= 2, app.client, 'the refetch');
 
-    // the page handle pages and refetches through the loader's document, never its own: the
-    // navigation issued one request per declared document, and the harness's own reads joined them
-    expect(mock.count('SpeciesTypes')).toBe(1);
-    expect(mock.count('Info')).toBe(3);
+    // the page handle pages and refetches through its own document (`Info`), never through the
+    // composed one: the navigation's single composed request answered both declared documents, so
+    // neither participant was requested on its own, and the handle's page request and refetch are
+    // the only two `Info` requests
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(mock.count('Info')).toBe(2);
+    expect(mock.count('SpeciesTypes')).toBe(0);
     app.dispose();
   });
 });
@@ -302,15 +306,16 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
     expect(requests(mock)).toEqual([...PAGE_OPERATIONS]);
 
-    // Species 2's `SpeciesPreview` fields came with the page's own `Info` read (it is in the
-    // evolution chain), so the hover that warms them is a cache read for the primary document: no
-    // second `Info`. The page's second document was not part of that read, so the same hover warms
-    // it with its own one request.
+    // Species 2's `SpeciesPreview` fields came with the page's own composed request (it is in the
+    // evolution chain, and the chain's entries are part of the `Info` selection the composed
+    // document carries), so the hover's fragment read is already warm and issues nothing. The
+    // group's `SpeciesTypes` is a different document, and the chain entries do not select `types`,
+    // so that half of the hover warms species 2 with its own one request.
     const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
     await entries[1]?.trigger('mouseenter');
     await flushPromises();
-    expect(mock.count('Info')).toBe(1);
-    expect(requests(mock).toSorted()).toEqual(['Info', 'SpeciesTypes', 'SpeciesTypes']);
+    expect(mock.count('Info')).toBe(0);
+    expect(requests(mock).toSorted()).toEqual([...PAGE_OPERATIONS, 'SpeciesTypes']);
 
     const warm = app.client.readFragment(SpeciesPreviewFragment, {
       parent: 'Species:2',
@@ -342,8 +347,11 @@ describe('REQ-4: fragment-aware prefetch', () => {
       'the hover prefetch',
     );
     const afterHover = mock.calls.length;
-    // one request per declared document for the navigation, plus one per document for the hover
-    expect(afterHover).toBe(PAGE_OPERATIONS.length * 2);
+    // the navigation's one composed request, then the hover's two participant documents: the
+    // `Info` parent of the preview fragment and the group's `SpeciesTypes`
+    expect(afterHover).toBe(PAGE_OPERATIONS.length + 2);
+    expect(mock.count('Info')).toBe(1);
+    expect(mock.count('SpeciesTypes')).toBe(1);
     expect(mock.calls.at(-1)?.variables['id']).toBe(2);
 
     // The fragment is warm: a consumer of it reads the cache without a request…
@@ -372,7 +380,7 @@ describe('REQ-5: route params to variables', () => {
     await expectRouteId(mock, '/', 1);
     await expectRouteId(mock, '/2', 2);
     await expectRouteId(mock, '/bulbasaur', 1);
-    expect(mock.count('Info')).toBe(3);
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(3);
   });
 
   it('refetches when the id changes on the same route, without remounting the page', async () => {
@@ -387,12 +395,14 @@ describe('REQ-5: route params to variables', () => {
 
     // the same component instance rendered the new id: no remount, no blank frame
     expect(app.wrapper.findComponent(SpeciesPage).vm.$.uid).toBe(uid);
-    // one new request per declared document for the new id, and the old id was not refetched
+    // one new composed request for the new id, and the old id was not refetched; the components'
+    // own reads of `Info` and `SpeciesTypes` joined it instead of issuing one each
     expect(mock.calls.filter((call) => call.variables['id'] === 2)).toHaveLength(
       PAGE_OPERATIONS.length,
     );
-    expect(mock.count('Info')).toBe(2);
-    expect(mock.count('SpeciesTypes')).toBe(2);
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(2);
+    expect(mock.count('Info')).toBe(0);
+    expect(mock.count('SpeciesTypes')).toBe(0);
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
 
     app.dispose();

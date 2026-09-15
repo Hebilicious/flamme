@@ -12,7 +12,19 @@ import { describe, expect, it } from 'vitest';
 import type { IncrementalPatch, TransportFn, TransportRequest } from '@flamme/runtime';
 
 import { mountApp, waitFor } from './helpers/app.js';
-import { createMockTransport, FIXTURE_SPECIES } from './helpers/mock-transport.js';
+import {
+  COMPOSED_OPERATIONS,
+  COMPOSED_PAGE_OPERATION,
+  FIXTURE_SPECIES,
+  createMockTransport,
+} from './helpers/mock-transport.js';
+
+/**
+ * The documents that select the deferred chain: the composed documents a navigation can run and the
+ * page's own participant `Info` (which is what a page-owned read requests). Every one of them is
+ * split and parked, so the first paint is the deferred state whichever of them answers.
+ */
+const CHAIN_OPERATIONS: ReadonlySet<string> = new Set([...COMPOSED_OPERATIONS, 'Info']);
 
 /** The plain-object view of a value, or `null`. */
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -39,24 +51,34 @@ function splitSpeciesResponse(data: Record<string, unknown>): {
 }
 
 /**
- * The transport that splits `Info` into a first payload and one parked chain patch. `release` lets a
- * test choose the moment the chain arrives, which is what makes the first paint observable.
+ * The transport that splits a chain-carrying document into a first payload and one parked chain
+ * patch. `release` lets a test choose the moment the chain arrives, which is what makes the first
+ * paint observable.
+ *
+ * `composedRequests` counts the navigation's own composed requests separately from every
+ * chain-carrying request: the composed one is what a navigation costs, and a participant read that
+ * fired during the stream would show up as a second chain-carrying request.
  */
 function gatedIncrementalTransport(mock: ReturnType<typeof createMockTransport>): {
   readonly transport: TransportFn;
   readonly release: () => void;
   readonly requests: () => number;
+  readonly composedRequests: () => number;
 } {
   let release: (() => void) | undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let infoRequests = 0;
+  let chainRequests = 0;
+  let composed = 0;
   const transport: TransportFn = async (request: TransportRequest, signal) => {
-    if (request.operationName !== 'Info') {
+    if (!CHAIN_OPERATIONS.has(request.operationName)) {
       return mock.transport(request, signal);
     }
-    infoRequests += 1;
+    chainRequests += 1;
+    if (request.operationName === COMPOSED_PAGE_OPERATION) {
+      composed += 1;
+    }
     const response = await mock.transport(request, signal);
     const data = response.data;
     if (data === undefined || data === null) {
@@ -77,7 +99,12 @@ function gatedIncrementalTransport(mock: ReturnType<typeof createMockTransport>)
       })(),
     };
   };
-  return { transport, release: () => release?.(), requests: () => infoRequests };
+  return {
+    transport,
+    release: () => release?.(),
+    requests: () => chainRequests,
+    composedRequests: () => composed,
+  };
 }
 
 /** The chain links the boundary renders once its patch has landed. */
@@ -89,12 +116,12 @@ function chainLinks(app: Awaited<ReturnType<typeof mountApp>>): readonly string[
 }
 
 describe('the deferred evolution chain', () => {
-  it('paints the species first, then the chain, in one request, behind the route loader', async () => {
+  it('paints the species first, then the chain, from the navigation’s one composed request', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 1 });
     const gated = gatedIncrementalTransport(mock);
 
-    // the app's real wiring: the generated loader is in `meta.loaders`, so this navigation is the
-    // one the browser performs. It must settle on the first payload, with the chain still parked.
+    // the app's real wiring: the generated composed loader is in `meta.loaders`, so this navigation
+    // is the one the browser performs. It must settle on the first payload, with the chain parked.
     const app = await mountApp({ transport: gated.transport, path: '/1' });
 
     // First paint, with the patch still gated: the navigation settled on the first payload, the
@@ -109,6 +136,8 @@ describe('the deferred evolution chain', () => {
     expect(chainLinks(app)).toHaveLength(0);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
     expect(app.wrapper.find('[data-testid="favorite"]').exists()).toBe(true);
+    // one composed request, and no participant read of its own while that request is streaming
+    expect(gated.composedRequests()).toBe(1);
     expect(gated.requests()).toBe(1);
 
     gated.release();
@@ -118,9 +147,10 @@ describe('the deferred evolution chain', () => {
       'the deferred chain never arrived',
     );
 
-    // Second paint: the real chain replaces the placeholders, and the whole thing was one request.
+    // Second paint: the real chain replaces the placeholders, and the navigation stayed one request.
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
+    expect(gated.composedRequests()).toBe(1);
     expect(gated.requests()).toBe(1);
     app.dispose();
   });

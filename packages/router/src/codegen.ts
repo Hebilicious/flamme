@@ -23,6 +23,13 @@ export type {
 } from './routes-plan.js';
 export { RECORDS_DIRECTORY, RECORDS_INDEX_FILE, emitRoutesModule, recordSpecifierOf } from './routes-module.js';
 export type { EmittedRoutes, RecordModule, RouteImport } from './routes-module.js';
+export { COMPOSED_DIRECTORY, composedDocumentName, planComposition } from './compose-documents.js';
+export type {
+  ComposedDocumentSource,
+  ComposedRecord,
+  PlanCompositionInput,
+  RouteComposition,
+} from './compose-documents.js';
 export { emitRoutesShim, GENERATED_ROUTES_SPECIFIER, GENERATED_SHIM_SPECIFIER } from './routes-shim.js';
 export {
   DEFAULT_PAGES_DIR,

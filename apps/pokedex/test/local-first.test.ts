@@ -24,6 +24,7 @@ import { HttpError, type TransportFn } from '@flamme/runtime';
 import { LOCAL_SNAPSHOT_KEY } from '../src/client.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {
+  COMPOSED_PAGE_OPERATION,
   FIXTURE_SPECIES,
   WHOLE_APP_OPERATIONS,
   createMockTransport,
@@ -147,8 +148,8 @@ describe('a warm cache paints with no request', () => {
     const cold = gatedNetwork();
     const first = await open(cold, adapter);
     await waitForSpecies(first);
-    // the cold load is what fills the snapshot: the layout's `Favorites` and the route's two
-    // documents (`Info` and the `(types)` group's `SpeciesTypes`)
+    // the cold load is what fills the snapshot: the layout's component-level `Favorites` read and
+    // the navigation's one composed document (`Info` + `SpeciesTypes`)
     expect(operations(cold)).toEqual([...WHOLE_APP_OPERATIONS]);
     await first.local.persist();
     first.dispose();
@@ -306,8 +307,11 @@ describe('with the network available', () => {
     expect(network.mock.count('ToggleFavorite')).toBe(1);
     expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'ToggleFavorite']);
     expect(starred(app)).toBe(true);
-    // no refetch: neither the page nor the bar asked again
-    expect(network.mock.count('Info')).toBe(1);
+    // no refetch: the navigation's one composed request and the bar's own read are all that went
+    // out, and the page's and the group's reads of their own documents are cache reads
+    expect(network.mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(network.mock.count('Info')).toBe(0);
+    expect(network.mock.count('SpeciesTypes')).toBe(0);
     expect(network.mock.count('Favorites')).toBe(1);
     expect(banner(app)).toBeUndefined();
     app.dispose();

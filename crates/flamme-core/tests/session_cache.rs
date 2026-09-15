@@ -60,6 +60,7 @@ fn request(
     let mut config = config.clone();
     config.runtime_dir = runtime.to_string_lossy().to_string();
     CompileRequest {
+        route_documents: None,
         config,
         schema: schema.clone(),
         files: None,
@@ -346,6 +347,7 @@ fn session_with(name: &str, save_cache: bool) -> (PathBuf, support::Oracle, Sess
         options: &request.options,
         persisted_committed: None,
         persisted_path: None,
+        route_documents: None,
     });
     (root, oracle, outcome)
 }

@@ -43,8 +43,15 @@ import {
   type DiagnosticSeverity,
   type PluginContext,
   type RawDocument,
+  type ResolvedConfig,
+  type RouteDocumentResult,
 } from '@flamme/core';
-import { planRoutes, type RouteWarning } from '@flamme/router/codegen';
+import {
+  planComposition,
+  planRoutes,
+  type RouteComposition,
+  type RouteWarning,
+} from '@flamme/router/codegen';
 
 import { routeModuleFiles } from './routes.js';
 
@@ -67,6 +74,12 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
   const severity: DiagnosticSeverity = onError === 'fail' ? 'error' : 'warning';
   return {
     name: 'flamme:routes',
+    // The CLI path (`flamme generate`) has no codegen driver in TypeScript, so composition is
+    // planned here: the hook runs after extraction and the composed documents join the very compile
+    // that emits their artifacts, exactly as the Vite driver's `routeDocuments` does for the dev
+    // and build path. Without it a CLI-generated tree would carry the per-document topology and the
+    // two drivers would write different route tables.
+    routeDocuments: (input) => routeDocuments(input.config, input.documents),
     beforeEmit: (context: PluginContext) => {
       // A project that does not compile keeps its ordinary diagnostics only: planning a page tree
       // whose documents failed to build would repeat the same problems.
@@ -78,16 +91,30 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
         config: context.config,
         projectDir: toPosix(context.config.projectDir),
         runtimeDir: toPosix(context.runtimeDir),
-        files: pageFiles(context),
+        files: pageFiles(context.config),
         documents,
         artifacts: documents.map((document) => document.name),
+      });
+      const composition = planComposition({
+        plan,
+        documents,
+        config: context.config,
       });
       if (onError !== 'ignore') {
         for (const warning of plan.warnings) {
           context.report(routeWarningDiagnostic(warning, severity));
         }
+        for (const warning of composition.warnings) {
+          context.report({ ...warning, severity });
+        }
       }
-      if (onError === 'fail' && plan.warnings.length > 0) {
+      for (const error of composition.errors) {
+        context.report(error);
+      }
+      if (
+        (onError === 'fail' && plan.warnings.length > 0) ||
+        composition.errors.length > 0
+      ) {
         // The error diagnostics already stop the write in `emitProject`; contributing the files
         // anyway would only describe a tree that is not written.
         return;
@@ -95,10 +122,35 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
       // The route table, the shim and the per-record `usePageQuery()` modules: the CLI driver has to
       // write the same set the Vite plugin does, because a route component's rewritten
       // `$flamme/records/<record>` import resolves to one of them whichever driver ran.
-      for (const [file, content] of routeModuleFiles(plan)) {
+      for (const [file, content] of routeModuleFiles(plan, composition)) {
         context.emit.set(file, content);
       }
     },
+  };
+}
+
+/**
+ * The composed route documents of one CLI run, as the `routeDocuments` hook reports them.
+ *
+ * The plan is built without artifacts (they do not exist yet at hook time) and the composition from
+ * it. The findings travel with the documents, so `generate()` reports them through the run's own
+ * diagnostic list.
+ */
+function routeDocuments(
+  config: ResolvedConfig,
+  documents: readonly RawDocument[],
+): RouteDocumentResult {
+  const plan = planRoutes({
+    config,
+    projectDir: toPosix(config.projectDir),
+    runtimeDir: toPosix(config.runtimeDir),
+    files: pageFiles(config),
+    documents,
+  });
+  const composition: RouteComposition = planComposition({ plan, documents, config });
+  return {
+    documents: composition.documents,
+    diagnostics: [...composition.warnings, ...composition.errors],
   };
 }
 
@@ -148,14 +200,14 @@ function rawDocumentOf(entry: unknown): RawDocument | undefined {
  * the async path, with the config's globs). An unreadable directory is an empty pages tree, which
  * the planner reports as no routes.
  */
-function pageFiles(context: PluginContext): Readonly<Record<string, string>> {
-  const routing: unknown = context.config.routing;
+function pageFiles(config: ResolvedConfig): Readonly<Record<string, string>> {
+  const routing: unknown = config.routing;
   const configured =
     typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'pagesDir') : undefined;
   const pagesDir =
     typeof configured === 'string' && configured.length > 0 ? configured : 'src/pages';
   const files: Record<string, string> = {};
-  walk(join(context.config.projectDir, pagesDir), files);
+  walk(join(config.projectDir, pagesDir), files);
   return files;
 }
 
