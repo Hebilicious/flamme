@@ -26,6 +26,7 @@ use crate::diagnostics::{
 };
 use crate::emit::emit_tree_filtered;
 use crate::extract::{CachedFileResidue, RawDocument, SourceFile, extract_project_cached};
+use crate::graphql::ast::Definition;
 use crate::ir::{build_ir, transitive_spreads};
 use crate::naming::{artifact_module_path, compare_names};
 use crate::offsets::to_posix;
@@ -45,8 +46,13 @@ pub struct CachedFile {
     pub relative: String,
     /// Size in bytes as the run that cached it read it.
     pub size: u64,
-    /// Modification time in milliseconds as that run read it.
-    pub mtime_ms: f64,
+    /// Modification time in nanoseconds since the epoch as that run stat'ed it.
+    ///
+    /// An integer on purpose: this record is serialized into the cache JSON, and
+    /// `serde_json`'s float parser is not round-trip exact (it parses
+    /// `1789486246200.6343` back one ULP higher), so a millisecond `f64` made an
+    /// unchanged file compare as changed and re-read it.
+    pub mtime_ns: u64,
     /// What extraction found in it.
     pub residue: CachedFileResidue,
 }
@@ -102,8 +108,8 @@ struct InputFile {
     absolute: String,
     /// Size in bytes, as this run stat'ed it.
     size: u64,
-    /// Modification time in milliseconds, as this run stat'ed it.
-    mtime_ms: f64,
+    /// Modification time in nanoseconds since the epoch, as this run stat'ed it.
+    mtime_ns: u64,
     /// The caller's text, when it read the file itself.
     text: Option<String>,
 }
@@ -177,7 +183,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                     relative: file.relative.clone(),
                     absolute: file.absolute.clone(),
                     size: 0,
-                    mtime_ms: 0.0,
+                    mtime_ns: 0,
                     text: read.then(|| file.text.clone()),
                 }
             })
@@ -188,10 +194,14 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     // that produced it was about paths), and a stale stamp silently re-uses old
     // text, so the session never trusts one it did not read.
     for file in &mut files {
-        let (size, mtime_ms) = stamp(&file.absolute);
+        let (size, mtime_ns) = stamp(&file.absolute);
         file.size = size;
-        file.mtime_ms = mtime_ms;
+        file.mtime_ns = mtime_ns;
     }
+    // The integer stamps, for the cache: `SourceFile` carries milliseconds for the
+    // response, and the cache record has to keep the nanoseconds this run stat'ed.
+    let stamps: HashMap<&str, u64> =
+        files.iter().map(|file| (file.relative.as_str(), file.mtime_ns)).collect();
 
     let previous: Option<SessionCache> =
         request.cache.as_deref().and_then(|json| serde_json::from_str(json).ok());
@@ -225,7 +235,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             for file in &files {
                 let record = cached.get(file.relative.as_str());
                 let current = record.is_some_and(|record| {
-                    record.size == file.size && record.mtime_ms == file.mtime_ms
+                    record.size == file.size && record.mtime_ns == file.mtime_ns
                 });
                 if !changed.contains(file.relative.as_str())
                     && !dependents.contains(file.relative.as_str())
@@ -279,7 +289,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             absolute: file.absolute.clone(),
             text: texts.get(&file.relative).cloned().unwrap_or_default(),
             size: file.size,
-            mtime_ms: file.mtime_ms,
+            mtime_ms: milliseconds(file.mtime_ns),
         })
         .collect();
 
@@ -323,14 +333,26 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
 
     // The depth limit, before anything recursive sees the tree. The parser bounds
     // only the *lexical* nesting (`depth::MAX_PARSE_NESTING`); the document limit is
-    // lower and is measured here, on the parsed tree, by an iterative walk. An
-    // over-deep document is reported and dropped, exactly as a document that cannot
-    // be parsed is, so `prepare`, `validate`, the IR, emit and the response
-    // serialization never descend into it and the process survives where it used to
-    // overflow the native stack (`crates/flamme-core/src/depth.rs`).
+    // lower and is measured here by an iterative walk, which follows fragment spreads
+    // because the compiler's own expansion does: 701 fragments, each spreading the
+    // next, measured two selection sets each and used to kill the process with
+    // SIGSEGV. An over-deep document is reported and dropped, exactly as a document
+    // that cannot be parsed is, so `prepare`, `validate`, the IR, emit and the
+    // response serialization never descend into it (`crates/flamme-core/src/depth.rs`).
+    let expansion = crate::depth::FragmentExpansion::new(
+        extracted
+            .documents
+            .iter()
+            .filter_map(|document| match document.ast.definitions.first() {
+                Some(Definition::Fragment(fragment)) => {
+                    Some((fragment.name.value.as_str(), &fragment.selection_set))
+                }
+                _ => None,
+            }),
+    );
     let mut too_deep: Vec<Diagnostic> = Vec::new();
     extracted.documents.retain(|document| {
-        let depth = crate::depth::document_depth(&document.ast);
+        let depth = crate::depth::document_expansion_depth(&document.ast, &expansion);
         if depth <= crate::depth::MAX_SELECTION_DEPTH {
             return true;
         }
@@ -343,24 +365,38 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             ),
             None => SourceLocation::document(&document.relative_path),
         };
+        // The one document a `FLM1049` reports measures two depths: what it is written
+        // as, and what the compiler's expansion of its spreads reaches. A chain of
+        // shallow fragments is the second, and a message about its nesting would send
+        // the reader to a definition that nests nothing.
+        let plain = crate::depth::document_depth(&document.ast);
+        let expanded = plain < depth;
+        let limit = crate::depth::MAX_SELECTION_DEPTH;
         too_deep.push(create_diagnostic(DiagnosticInput {
             code: "FLM1049".into(),
             severity: Some(Severity::Error),
-            message: format!(
-                "{}:{}:{} the document \"{}\" nests {} selection sets deep; the compiler's limit is {}.",
-                location.file,
-                location.line,
-                location.column,
-                document.name,
-                depth,
-                crate::depth::MAX_SELECTION_DEPTH
-            ),
+            message: if expanded {
+                format!(
+                    "{}:{}:{} the document \"{}\" reaches {} selection sets deep once its fragment spreads are expanded; the compiler's limit is {}.",
+                    location.file, location.line, location.column, document.name, depth, limit
+                )
+            } else {
+                format!(
+                    "{}:{}:{} the document \"{}\" nests {} selection sets deep; the compiler's limit is {}.",
+                    location.file, location.line, location.column, document.name, depth, limit
+                )
+            },
             location,
             related: None,
-            hint: Some(format!(
-                "split the chain across fragments so no definition nests deeper than {} selection sets.",
-                crate::depth::MAX_SELECTION_DEPTH
-            )),
+            hint: Some(if expanded {
+                format!(
+                    "shorten the fragment chain so no definition reaches deeper than {limit} selection sets."
+                )
+            } else {
+                format!(
+                    "split the chain across fragments so no definition nests deeper than {limit} selection sets."
+                )
+            }),
         }));
         false
     });
@@ -563,7 +599,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 .map(|file| CachedFile {
                     relative: file.relative.clone(),
                     size: file.size,
-                    mtime_ms: file.mtime_ms,
+                    // A composed route document has no file on disk and no stamp.
+                    mtime_ns: stamps.get(file.relative.as_str()).copied().unwrap_or(0),
                     residue: records.get(&file.relative).cloned().unwrap_or_default(),
                 })
                 .collect(),
@@ -656,22 +693,36 @@ fn surface_name(document: &RawDocument) -> String {
     }
 }
 
-/// `size` and `mtimeMs` of `absolute`, or a stamp that never matches a record.
-fn stamp(absolute: &str) -> (u64, f64) {
+/// `size` and `mtimeNs` of `absolute`, or a stamp that never matches a record.
+///
+/// A file that cannot be stat'ed gets `(u64::MAX, u64::MAX)`: no real file has that
+/// size or modification time, so the record it is compared against cannot match and
+/// the file is read.
+fn stamp(absolute: &str) -> (u64, u64) {
     match std::fs::metadata(absolute) {
-        Ok(metadata) => (metadata.len(), mtime_ms(&metadata)),
-        Err(_) => (u64::MAX, -1.0),
+        Ok(metadata) => (metadata.len(), mtime_ns(&metadata)),
+        Err(_) => (u64::MAX, u64::MAX),
     }
 }
 
-/// `stat.mtimeMs`: milliseconds since the epoch, fractional part included.
-fn mtime_ms(metadata: &std::fs::Metadata) -> f64 {
+/// `stat.mtime`: nanoseconds since the epoch, as an integer.
+///
+/// Nanoseconds are the finest granularity `SystemTime` carries, so two stats of an
+/// unchanged file compare equal. The cache stores this integer, never a float: the
+/// value crosses `serde_json`, whose float parser is not round-trip exact, and one
+/// ULP of difference made the reuse check re-read an unchanged file.
+fn mtime_ns(metadata: &std::fs::Metadata) -> u64 {
     metadata
         .modified()
         .ok()
         .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_secs_f64() * 1000.0)
-        .unwrap_or(-1.0)
+        .map(|duration| duration.as_nanos().min(u128::from(u64::MAX - 1)) as u64)
+        .unwrap_or(u64::MAX)
+}
+
+/// The nanoseconds of a stamp as milliseconds, for the response's `SourceFile`.
+fn milliseconds(nanoseconds: u64) -> f64 {
+    nanoseconds as f64 / 1_000_000.0
 }
 
 /// True when the artifact module of `name` is on disk under `runtimeDir`.
@@ -849,7 +900,7 @@ fn visit(
                     relative,
                     absolute: to_posix(&absolute.to_string_lossy()),
                     size: metadata.len(),
-                    mtime_ms: mtime_ms(&metadata),
+                    mtime_ns: mtime_ns(&metadata),
                     text: None,
                 });
             }
@@ -948,7 +999,7 @@ mod tests {
         let relatives: Vec<&str> = found.iter().map(|file| file.relative.as_str()).collect();
         assert_eq!(relatives, vec!["src/a.gql", "src/b.gql", "src/nested/c.gql"]);
         assert!(diagnostics.is_empty(), "a readable tree reports nothing");
-        assert!(found.iter().all(|file| file.size > 0 && file.mtime_ms > 0.0));
+        assert!(found.iter().all(|file| file.size > 0 && file.mtime_ns > 0));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -959,13 +1010,34 @@ mod tests {
         assert_eq!(list_fingerprint(&index), "");
     }
 
+    /// The cache's stamp is an integer, so the cache JSON round-trips it exactly. The
+    /// millisecond spelling was an `f64`, and `serde_json`'s float parser is not
+    /// round-trip exact: a modification time of 1789486246200.6343 ms parsed back one
+    /// ULP higher, which made an unchanged file compare as changed and be re-read
+    /// (`tests/session_cache.rs::an_unchanged_file_is_never_read_again`).
+    #[test]
+    fn the_cache_stamp_survives_the_json_round_trip() {
+        let cache = SessionCache {
+            files: vec![CachedFile {
+                relative: "src/a.gql".into(),
+                size: 3,
+                mtime_ns: 1_789_486_246_200_634_300,
+                residue: CachedFileResidue::default(),
+            }],
+            ..SessionCache::default()
+        };
+        let json = serde_json::to_string(&cache).expect("serialize the cache");
+        let back: SessionCache = serde_json::from_str(&json).expect("parse the cache");
+        assert_eq!(back.files[0].mtime_ns, cache.files[0].mtime_ns);
+    }
+
     /// One input file with no caller text, as the walk builds them.
     fn input(relative: &str, absolute: &str) -> InputFile {
         InputFile {
             relative: relative.to_string(),
             absolute: absolute.to_string(),
             size: 0,
-            mtime_ms: 0.0,
+            mtime_ns: 0,
             text: None,
         }
     }

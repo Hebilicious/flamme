@@ -235,7 +235,25 @@ fn an_unchanged_file_is_never_read_again() {
         Some(&cache),
         Some(vec!["src/Frag.gql".to_string()]),
     ));
+    // The observable is the set the run rebuilt and the text it compiled from, never
+    // the stamp itself: the sibling is re-used, so it is not in `compiled` and the
+    // text the run reports for it is the cached one, not the poison on disk.
     assert_eq!(second.compiled, vec!["SpeciesFields", "Parent"], "the sibling is untouched");
+    let artifact_names: Vec<&str> =
+        second.artifacts.iter().map(|artifact| artifact.name.as_str()).collect();
+    assert_eq!(artifact_names, vec!["SpeciesFields", "Parent", "Sibling"]);
+    let reused: Vec<&str> = artifact_names
+        .iter()
+        .copied()
+        .filter(|name| !second.compiled.iter().any(|compiled| compiled == name))
+        .collect();
+    assert_eq!(reused, vec!["Sibling"], "the sibling was served from the cache");
+    let sibling_source = second
+        .sources
+        .iter()
+        .find(|file| file.relative == "src/Sibling.gql")
+        .expect("the sibling is a source");
+    assert_eq!(sibling_source.text, SIBLING, "the poisoned bytes were never read");
     let sibling = fs::read_to_string(session.runtime.join("artifacts/Sibling.ts")).expect("artifact");
     assert!(sibling.contains("Sibling"), "the artifact still carries the cached document");
     assert!(!sibling.contains("PoisonX"));

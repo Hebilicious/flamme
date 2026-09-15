@@ -93,7 +93,10 @@ interface PageQueryImport {
   readonly start: number;
   /** Absolute offset just past the statement. */
   readonly end: number;
-  /** The replacement statement(s), joined on one line so no line number moves. */
+  /**
+   * The replacement statement(s), joined with `;` on one line. A one-line import keeps its line
+   * count; a multi-line one collapses, and the sourcemap is what keeps the positions below it.
+   */
   readonly replacement: string;
 }
 
@@ -133,9 +136,11 @@ function namedSpecifiers(clause: string): readonly NamedSpecifier[] | undefined 
 /**
  * The import statements that bring `usePageQuery` in, and what they become.
  *
- * The rewrite is textual and confined to the statement's own range: the replacement joins its
- * statements with `;` on one line, so no line number after the import moves and the sourcemap the
- * build composes stays exact (the rule the artifact-import insertion already follows).
+ * The rewrite is textual and confined to the statement's own range: the replacement
+ * occupies exactly the characters the statement did, and MagicString's map keeps every
+ * position after it exact. A one-line import stays one line, so its own line number does
+ * not move either; a multi-line import collapses onto one line, which does move the
+ * lines below it (the map is what keeps their mapping correct, not the line count).
  */
 function pageQueryImports(
   content: string,
@@ -150,7 +155,12 @@ function pageQueryImports(
       continue;
     }
     const clause = match[0].replace(/^[ \t]*import\b/u, '').replace(/from\s*['"][^'"]+['"][ \t]*;?\s*$/u, '');
-    const named = namedSpecifiers(clause);
+    // `import type { … } from '…'`: the statement-level `type` belongs to the statement,
+    // not to any one specifier, so it has to be carried onto both of the statements the
+    // rewrite produces. Dropping it turns a type-only import into a value import.
+    const statementType = /^\s*type\b/u.test(clause);
+    const bindings = statementType ? clause.replace(/^\s*type\s*/u, '') : clause;
+    const named = namedSpecifiers(bindings);
     if (named === undefined) {
       continue;
     }
@@ -161,16 +171,17 @@ function pageQueryImports(
     const kept = named.filter((entry) => !moved.includes(entry));
     const statementStart = offset + match.index;
     const statementEnd = statementStart + match[0].length;
+    const modifier = statementType ? 'type ' : '';
     const imports = moved.map(
-      (entry) => `import { ${entry.text} } from '${record.replaceAll("'", "\\'")}'`,
+      (entry) => `import ${modifier}{ ${entry.text} } from '${record.replaceAll("'", "\\'")}'`,
     );
     if (kept.length > 0) {
       // Everything else the file imported from the entry stays on the original statement. A default
-      // or namespace binding is part of `clause` before the brace and is preserved as written.
-      const before = clause.slice(0, clause.indexOf('{')).trim().replace(/,$/u, '');
+      // or namespace binding is part of `bindings` before the brace and is preserved as written.
+      const before = bindings.slice(0, bindings.indexOf('{')).trim().replace(/,$/u, '');
       const head = before.length > 0 ? `${before}, ` : '';
       imports.unshift(
-        `import ${head}{ ${kept.map((entry) => entry.text).join(', ')} } from '${specifier}'`,
+        `import ${modifier}${head}{ ${kept.map((entry) => entry.text).join(', ')} } from '${specifier}'`,
       );
     }
     out.push({ start: statementStart, end: statementEnd, replacement: imports.join(';') });
@@ -361,8 +372,8 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
     }
   }
 
-  // The page's own `usePageQuery` import: rewritten to the record module that types it, in place, so
-  // the call site is typed and no line moves.
+  // The page's own `usePageQuery` import: rewritten to the record module that types it, inside the
+  // statement's own range, so the call site is typed and the statement itself does not move.
   for (const entry of pageQuery) {
     magenta.update(entry.start, entry.end, entry.replacement);
   }

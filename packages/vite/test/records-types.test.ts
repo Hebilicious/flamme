@@ -16,7 +16,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { extractProject, resolveConfig } from '@flamme/core';
+import { extractProject, generate, resolveConfig } from '@flamme/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createArtifactIndex } from '../src/indexes.js';
@@ -180,6 +180,11 @@ async function writeApp(dir: string): Promise<void> {
     ].join('\n'),
   );
 
+  await writeTsconfig(dir);
+}
+
+/** The tsconfig every app of this suite is checked with: the generated tree plus the sources. */
+async function writeTsconfig(dir: string): Promise<void> {
   await write(
     dir,
     'tsconfig.json',
@@ -241,6 +246,19 @@ async function typecheck(dir: string): Promise<{ readonly code: number; readonly
   }
 }
 
+/** One codegen pass: the artifacts, then the route modules the Vite plugin writes. */
+async function codegen(dir: string): Promise<void> {
+  const config = resolveConfig({ schema: './schema.graphql', include: ['src/**/*'] }, dir);
+  await generate(config);
+  const extraction = await extractProject(config, {});
+  const routes = await generateRoutes({
+    config,
+    documents: extraction.documents,
+    artifacts: extraction.documents.map((entry) => entry.name),
+  });
+  await writeRoutes(routes, config.runtimeDir);
+}
+
 describe('the record bindings, checked by vue-tsc', () => {
   it('gives every routed call site its own record’s data, with no any and no cast', async () => {
     const dir = await mkdtemp(join(REPO, 'packages/vite/test/.records-types-'));
@@ -286,4 +304,62 @@ describe('the record bindings, checked by vue-tsc', () => {
     const ownField = await typecheck(dir);
     expect(ownField.output).not.toMatch(/error TS/u);
   }, 120_000);
+});
+
+/**
+ * A route the project deleted leaves no record module behind.
+ *
+ * The writer's file set shrinks with the route table, but a file it wrote on an earlier run is not
+ * in that set: `.flamme/records/other.ts` survived while the same codegen pass swept
+ * `artifacts/Other.ts`, and the generated tree stopped type-checking with
+ * `TS2307: Cannot find module '../artifacts/Other'`. `writeRoutes` prunes its own directory now.
+ */
+describe('the record modules a deleted route leaves behind', () => {
+  /** The app before the deletion: a home page and an `other` page, one document each. */
+  async function writeTwoPageApp(dir: string): Promise<void> {
+    await write(
+      dir,
+      'schema.graphql',
+      'type Query { favorites: [Species!]! }\ntype Species { id: ID! name: String! }\n',
+    );
+    await write(dir, 'src/pages/index.vue', '<template><h1>home</h1></template>\n');
+    await write(dir, 'src/pages/index/+page.gql', 'query Home { favorites { id } }\n');
+    await write(dir, 'src/pages/other.vue', '<template><p>other</p></template>\n');
+    await write(dir, 'src/pages/other/+page.gql', 'query Other { favorites { name } }\n');
+    await writeTsconfig(dir);
+  }
+
+
+  it('is pruned, so the tree still type-checks', async () => {
+    const dir = await mkdtemp(join(REPO, 'packages/vite/test/.records-types-'));
+    created.push(dir);
+    await writeTwoPageApp(dir);
+    await codegen(dir);
+
+    // the two records, and the tree they live in, are sound to begin with
+    await expect(readFile(join(dir, '.flamme/records/other.ts'), 'utf8')).resolves.toContain(
+      "import type DocOther from '../artifacts/Other'",
+    );
+    const before = await typecheck(dir);
+    expect(before.output).not.toMatch(/error TS/u);
+    expect(before.code).toBe(0);
+
+    // delete the route: its component, its document and (with them) its artifact
+    await rm(join(dir, 'src/pages/other.vue'));
+    await rm(join(dir, 'src/pages/other'), { recursive: true });
+    await codegen(dir);
+
+    // the stale module is gone, its import of the swept artifact with it
+    await expect(readFile(join(dir, '.flamme/records/other.ts'), 'utf8')).rejects.toThrow(
+      /ENOENT/u,
+    );
+    await expect(readFile(join(dir, '.flamme/artifacts/Other.ts'), 'utf8')).rejects.toThrow(
+      /ENOENT/u,
+    );
+    // and what is left is still a tree: without the prune this run reports TS2307 for
+    // `../artifacts/Other`, imported by the module nothing rewrote
+    const after = await typecheck(dir);
+    expect(after.output).not.toMatch(/error TS/u);
+    expect(after.code).toBe(0);
+  }, 180_000);
 });

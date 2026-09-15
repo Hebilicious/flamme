@@ -51,12 +51,17 @@
  * does not use is `FLM3008`; the retired `+page.<handle>.gql`/`+layout.<handle>.gql` spelling is
  * `FLM3007` and never becomes a loader.
  *
+ * A file the convention names but a narrowed `routing.documentExtensions` does not accept
+ * (`+page.graphql` in a project configured for `.gql`) is `FLM3016`: the name says it is a page's
+ * document, the configuration says it is not, and nothing else in the build would mention it.
+ *
  * Nothing is pruned: a declared document is always loaded, even when no component of the route
  * reads it, because the declaration is what a page's data needs are and a route that silently
  * dropped one would make the file's presence a lie.
  */
 
 import {
+  DEFAULT_DOCUMENT_EXTENSIONS,
   LAYOUT_MODULE_FILE,
   PAGE_MODULE_FILE,
   documentExtensionsOf,
@@ -200,7 +205,8 @@ export interface RouteWarning {
     | 'FLM3007'
     | 'FLM3008'
     | 'FLM3009'
-    | 'FLM3010';
+    | 'FLM3010'
+    | 'FLM3016';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
@@ -451,6 +457,56 @@ function isStrayGroupFile(file: string, routing: ResolvedRoutingConfig): boolean
   );
 }
 
+/** The extensions the compiler accepts as documents when a project names none. */
+const DEFAULT_EXTENSIONS: readonly string[] = DEFAULT_DOCUMENT_EXTENSIONS;
+
+/** A convention document file that the configured `documentExtensions` refuses. */
+interface IgnoredDocument {
+  /** The extension the file carries (`.graphql`). */
+  readonly extension: string;
+  /** The role whose stem the file is named after. */
+  readonly role: 'page' | 'layout';
+  /** The document file name the project does accept for that role. */
+  readonly accepted: string;
+}
+
+/**
+ * The file the routing convention owns and the project no longer reads.
+ *
+ * `+page.graphql` is a page document for a project whose `documentExtensions` lists
+ * `.graphql`, and neither a document nor an error for one that narrowed the list to
+ * `.gql`: the name is the convention's, so it is silently ignored and the page it was
+ * meant to declare reads nothing. Only the compiler's own default extensions are
+ * considered, so a file that merely shares the stem (`+page.test.ts`, `+page.vue`) is
+ * not reported.
+ */
+function ignoredDocument(
+  file: string,
+  routing: ResolvedRoutingConfig,
+): IgnoredDocument | undefined {
+  const roles: readonly (readonly ['page' | 'layout', string, string])[] = [
+    ['page', routing.documentFile, routing.documentFiles[0] ?? routing.documentFile],
+    [
+      'layout',
+      routing.layoutDocumentFile,
+      routing.layoutDocumentFiles[0] ?? routing.layoutDocumentFile,
+    ],
+  ];
+  for (const [role, name, accepted] of roles) {
+    const at = name.lastIndexOf('.');
+    const stem = at <= 0 ? name : name.slice(0, at);
+    if (!file.startsWith(`${stem}.`)) {
+      continue;
+    }
+    const extension = file.slice(stem.length);
+    if (!DEFAULT_EXTENSIONS.includes(extension) || routing.documentExtensions.includes(extension)) {
+      continue;
+    }
+    return { extension, role, accepted };
+  }
+  return undefined;
+}
+
 /**
  * Plans the route table. Pure: the same input always produces the same plan, which is what makes the
  * generated module stable and the golden tests meaningful.
@@ -514,6 +570,24 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
               `"${joinPath(groupPath, routing.documentFile)}", read it with \`usePageQuery()\` from ` +
               `"${joinPath(groupPath, GROUP_PAGE_FILE)}", and render \`<RouterView />\` where its ` +
               'section goes.',
+      });
+      continue;
+    }
+    // A file the convention names but the project does not accept as a document is
+    // reported rather than ignored: `+page.graphql` beside `+page.gql` in a project
+    // whose `documentExtensions` is `.gql` reads nothing, and nothing else says so.
+    const ignored = ignoredDocument(file, routing);
+    if (ignored !== undefined) {
+      const configured =
+        routing.documentExtensions.map((extension) => `"${extension}"`).join(', ') || 'empty';
+      warnings.push({
+        code: 'FLM3016',
+        file: relative,
+        message:
+          `"${relative}" is a ${ignored.role} document by convention, but the project's ` +
+          `"routing.documentExtensions" is ${configured}, so "${ignored.extension}" is not ` +
+          `accepted and the file is ignored. Add "${ignored.extension}" to the list, or rename ` +
+          `the file to "${joinPath(pagesPrefix, dir, ignored.accepted)}".`,
       });
       continue;
     }
