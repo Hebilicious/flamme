@@ -21,7 +21,13 @@ import {
 import { parseSync, type OxcError, type ParserOptions } from 'oxc-parser';
 
 import type { ArtifactKind } from './contract.js';
-import type { ResolvedConfig } from './config.js';
+import {
+  DEFAULT_DOCUMENT_EXTENSIONS,
+  documentExtensionsOf,
+  documentFileNames,
+  hasDocumentExtension,
+  type ResolvedConfig,
+} from './config.js';
 import { createDiagnostic, errorMessage, type Diagnostic } from './diagnostics.js';
 import { matchesAny, walkFiles, type DiscoveredFile } from './glob.js';
 import { compareNames } from './naming.js';
@@ -416,6 +422,7 @@ export function scanCode(
   offset: number,
   source: string,
   lang: 'js' | 'jsx' | 'ts' | 'tsx',
+  documentExtensions: readonly string[] = DEFAULT_DOCUMENT_EXTENSIONS,
 ): ScanResult {
   const diagnostics: Diagnostic[] = [];
   const candidates: Candidate[] = [];
@@ -480,7 +487,7 @@ export function scanCode(
           imported: importedName,
           resolved: isAbsolute(specifier) ? specifier : resolve(dirname(file), specifier),
         });
-        if ((specifier.endsWith('.gql') || specifier.endsWith('.graphql')) && localName.length > 0) {
+        if (hasDocumentExtension(specifier, documentExtensions) && localName.length > 0) {
           imports.push({
             file,
             relativePath,
@@ -974,7 +981,7 @@ function extractFile(
   }
   const source = fileSource;
 
-  if (extension === '.graphql' || extension === '.gql') {
+  if (hasDocumentExtension(extension, documentExtensionsOf(config.routing))) {
     if (source.trim().length > 0) {
       pushDocument(
         documents,
@@ -1025,6 +1032,7 @@ function extractFile(
         target.offset,
         target.source,
         block.lang,
+        documentExtensionsOf(config.routing),
       );
       diagnostics.push(...scanned.diagnostics);
       imports.push(...scanned.imports);
@@ -1061,7 +1069,15 @@ function extractFile(
 
   if (extension === '.ts' || extension === '.tsx' || extension === '.js' || extension === '.jsx') {
     const lang = extension === '.tsx' ? 'tsx' : extension === '.ts' ? 'ts' : 'jsx';
-    const scanned = scanCode(source, entry.absolute, entry.relative, 0, source, lang);
+    const scanned = scanCode(
+      source,
+      entry.absolute,
+      entry.relative,
+      0,
+      source,
+      lang,
+      documentExtensionsOf(config.routing),
+    );
     diagnostics.push(...scanned.diagnostics);
     imports.push(...scanned.imports);
     importedNames.push(...scanned.importedNames);
@@ -1259,7 +1275,9 @@ export async function extractProject(
       if (role === undefined) {
         continue;
       }
-      const sibling = colocatedDocument(entry.relative, routingDocumentName(config, role));
+      const sibling = documentFileNames(config.routing, role)
+        .map((name) => colocatedDocument(entry.relative, name))
+        .find((candidate) => candidate !== undefined && fileSet.has(candidate));
       if (sibling !== undefined && fileSet.has(sibling)) {
         diagnostics.push(
           createDiagnostic({

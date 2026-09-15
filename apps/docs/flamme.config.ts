@@ -18,18 +18,6 @@ import { defineConfig } from '@flamme/core';
 import { flammeRoutesPlugin } from '@flamme/vite';
 
 export default defineConfig({
-  /**
-   * The TypeScript backend, deliberately.
-   *
-   * `rust` is the default (`packages/core`'s `compiler` option), and the CLI (`flamme generate`) runs
-   * it happily for this app. The **Vite plugin**'s codegen pass does not: it fails with
-   * `invalid compile request: missing field \`size\``, and a failed codegen pass means the plugin has
-   * no artifact index, so `graphql()` tags reach the browser uncompiled and every document throws.
-   * That is a defect in the in-flight native backend, not in this app, and it is reported rather than
-   * worked around in a package this app does not own. Pinning the parity backend here keeps the app
-   * verifiable; remove the line when the native path accepts the plugin's request.
-   */
-  compiler: 'ts',
   schemaPath: './schema.graphql',
   include: ['src/**/*.{vue,ts,gql}'],
   runtimeDir: '.flamme',

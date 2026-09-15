@@ -23,6 +23,7 @@ import {
   emitRoutesShim,
   planRoutes,
   resolveRoutingConfig,
+  type RecordModule,
   type RoutePlan,
   type RouteWarning,
 } from '@flamme/router/codegen';
@@ -66,6 +67,11 @@ export interface RoutesRun {
   readonly plan: RoutePlan;
   /** Generated file (relative to `runtimeDir`) -> content. */
   readonly files: ReadonlyMap<string, string>;
+  /**
+   * Route component (absolute path) -> the record module that types its `usePageQuery()`. The
+   * plugin's rewrite uses this map; a component with no loader is absent.
+   */
+  readonly records: ReadonlyMap<string, RecordModule>;
   /** Findings about the route tree, reported through the plugin's logger. */
   readonly warnings: readonly RouteWarning[];
   /** Extraction diagnostics (`walkFiles` reports unreadable directories through these). */
@@ -108,19 +114,35 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
     documents: options.documents,
     artifacts: options.artifacts,
   });
-  // Both route modules are emitted by `@flamme/router`, whose header predates the banner
-  // convention; they are normalized here, where the files are written, so every generated file
-  // starts with the same line whatever emitted it.
-  const { code } = emitRoutesModule(plan);
+  const emitted = emitRoutesModule(plan);
   return {
     plan,
-    files: new Map([
-      [ROUTES_FILE, withGeneratedBanner(code)],
-      [ROUTES_SHIM_FILE, withGeneratedBanner(emitRoutesShim())],
-    ]),
+    records: emitted.records,
+    files: routeModuleFiles(plan),
     warnings: plan.warnings,
     diagnostics: walked.diagnostics,
   };
+}
+
+/**
+ * Every generated route module of one plan, keyed by its path relative to `runtimeDir`: the route
+ * table, the shim `@flamme/router/auto` imports, the per-record modules that carry the typed
+ * `usePageQuery()` and the barrel over them.
+ *
+ * Both drivers write this map (`generateRoutes` for the Vite plugin, `flammeRoutesPlugin` for the
+ * CLI), so a route component's rewritten `$flamme/records/<record>` import resolves whichever
+ * driver generated the tree. The emitters' headers predate the banner convention, so they are
+ * normalized here, where the files are written, and every generated file starts with the same line.
+ */
+export function routeModuleFiles(plan: RoutePlan): ReadonlyMap<string, string> {
+  const emitted = emitRoutesModule(plan);
+  return new Map<string, string>([
+    [ROUTES_FILE, withGeneratedBanner(emitted.code)],
+    [ROUTES_SHIM_FILE, withGeneratedBanner(emitRoutesShim())],
+    ...[...emitted.files].map(
+      ([file, content]): [string, string] => [file, withGeneratedBanner(content)],
+    ),
+  ]);
 }
 
 /** The pages tree, as absolute posix path -> source, plus the walk's diagnostics. */

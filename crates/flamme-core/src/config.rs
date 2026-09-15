@@ -50,6 +50,9 @@ pub struct RoutingConfig {
     /// Which surface a page's query comes from when it declares more than one.
     #[serde(default = "default_document_surface")]
     pub document: String,
+    /// Every extension the compiler treats as a document (`.gql`, `.graphql`).
+    #[serde(default = "default_document_extensions")]
+    pub document_extensions: Vec<String>,
     /// Per-route param renames, keyed by the route's path pattern.
     #[serde(default)]
     pub params: JsObject<JsObject<String>>,
@@ -67,6 +70,10 @@ fn default_layout_document_file() -> String {
 fn default_document_surface() -> String {
     "auto".into()
 }
+/// The extensions a project gets without configuring any (`DEFAULT_DOCUMENT_EXTENSIONS`).
+pub fn default_document_extensions() -> Vec<String> {
+    vec![".gql".into(), ".graphql".into()]
+}
 
 impl Default for RoutingConfig {
     fn default() -> Self {
@@ -75,10 +82,71 @@ impl Default for RoutingConfig {
             document_file: default_page_document_file(),
             layout_document_file: default_layout_document_file(),
             document: default_document_surface(),
+            document_extensions: default_document_extensions(),
             params: JsObject::new(),
         }
     }
 }
+
+/// One extension in its canonical spelling: lowercased and dotted (`gql` -> `.gql`).
+fn normalize_document_extension(value: &str) -> Option<String> {
+    let trimmed = value.trim().to_ascii_lowercase();
+    let dotted = if trimmed.starts_with('.') { trimmed } else { format!(".{trimmed}") };
+    let rest = dotted.strip_prefix('.')?;
+    if rest.is_empty() || !rest.chars().all(|character| character.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some(dotted)
+}
+
+impl RoutingConfig {
+    /// Every document extension in effect, canonical, de-duplicated and in order.
+    ///
+    /// This mirrors `documentExtensionsOf` in `packages/core/src/config.ts`: an absent or unusable
+    /// list is the default pair, because a project with no document extension has no documents at
+    /// all, and the TypeScript resolver rejects that before it reaches the native side.
+    pub fn document_extensions(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for value in &self.document_extensions {
+            if let Some(extension) = normalize_document_extension(value) {
+                if !out.contains(&extension) {
+                    out.push(extension);
+                }
+            }
+        }
+        if out.is_empty() {
+            return default_document_extensions();
+        }
+        out
+    }
+
+    /// The document file names one routing role accepts, in the order they are tried.
+    ///
+    /// `document_file` supplies the stem and each configured extension one name (`+page.gql` ->
+    /// `+page.gql`, `+page.graphql`); mirrors `documentFileNames` in `packages/core/src/config.ts`.
+    pub fn document_file_names(&self, role: &str) -> Vec<String> {
+        let value = if role == "page" { &self.document_file } else { &self.layout_document_file };
+        let fallback =
+            if role == "page" { DEFAULT_PAGE_DOCUMENT_FILE } else { DEFAULT_LAYOUT_DOCUMENT_FILE };
+        let name = if value.is_empty() || value.contains('/') { fallback } else { value.as_str() };
+        let stem = match name.rfind('.') {
+            Some(at) if at > 0 => &name[..at],
+            _ => name,
+        };
+        self.document_extensions().iter().map(|extension| format!("{stem}{extension}")).collect()
+    }
+
+    /// `true` when `path`'s extension is one of the configured document extensions.
+    pub fn has_document_extension(&self, path: &str) -> bool {
+        let lower = path.to_ascii_lowercase();
+        self.document_extensions().iter().any(|extension| lower.ends_with(extension))
+    }
+}
+
+/// The default colocated page document file name (`page_module.rs` keeps the public spellings).
+const DEFAULT_PAGE_DOCUMENT_FILE: &str = "+page.gql";
+/// The default colocated layout document file name.
+const DEFAULT_LAYOUT_DOCUMENT_FILE: &str = "+layout.gql";
 
 /// The resolved config, mirroring `ResolvedConfig` (`packages/core/src/config.ts`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -162,4 +230,70 @@ impl Default for RustConfig {
 /// has already substituted `<runtimeDir>` in the exclude globs.
 pub fn is_included(config: &RustConfig, path: &str) -> bool {
     crate::glob::matches_any(&config.include, path) && !crate::glob::matches_any(&config.exclude, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_extensions_default_to_both_spellings() {
+        let routing = RoutingConfig::default();
+        assert_eq!(routing.document_extensions(), vec![".gql".to_string(), ".graphql".to_string()]);
+        assert_eq!(
+            routing.document_file_names("page"),
+            vec!["+page.gql".to_string(), "+page.graphql".to_string()]
+        );
+        assert_eq!(
+            routing.document_file_names("layout"),
+            vec!["+layout.gql".to_string(), "+layout.graphql".to_string()]
+        );
+        assert!(routing.has_document_extension("src/pages/index/+page.graphql"));
+        assert!(!routing.has_document_extension("src/pages/index/+page.vue"));
+    }
+
+    #[test]
+    fn document_extensions_normalize_and_narrow() {
+        let routing = RoutingConfig {
+            document_extensions: vec!["GQL".into(), ".graphql".into(), "graphql".into()],
+            ..RoutingConfig::default()
+        };
+        // lowercased, dotted, de-duplicated
+        assert_eq!(routing.document_extensions(), vec![".gql".to_string(), ".graphql".to_string()]);
+
+        let narrowed = RoutingConfig {
+            document_extensions: vec![".gql".into()],
+            ..RoutingConfig::default()
+        };
+        assert_eq!(narrowed.document_file_names("page"), vec!["+page.gql".to_string()]);
+        assert!(!narrowed.has_document_extension("src/pages/index/+page.graphql"));
+
+        // a document file whose own extension is not configured still contributes its stem
+        let custom = RoutingConfig {
+            document_file: "query.gql".into(),
+            document_extensions: vec![".graphqls".into()],
+            ..RoutingConfig::default()
+        };
+        assert_eq!(custom.document_file_names("page"), vec!["query.graphqls".to_string()]);
+    }
+
+    #[test]
+    fn an_unusable_extension_list_falls_back_to_the_default_pair() {
+        // the TypeScript resolver rejects an empty list; the native side never sees "no documents",
+        // because a project with no document extension has no documents at all
+        let routing = RoutingConfig {
+            document_extensions: vec!["not an extension".into(), String::new()],
+            ..RoutingConfig::default()
+        };
+        assert_eq!(routing.document_extensions(), default_document_extensions());
+    }
+
+    #[test]
+    fn a_routing_config_without_the_field_deserializes_to_the_default_pair() {
+        // the shape an older config file (or an older compiler's resolved config) produces
+        let routing: RoutingConfig =
+            serde_json::from_str(r#"{"pagesDir":"src/pages","documentFile":"+page.gql"}"#)
+                .expect("routing deserializes");
+        assert_eq!(routing.document_extensions(), default_document_extensions());
+    }
 }

@@ -68,6 +68,26 @@ export interface RoutingConfig {
   /** The colocated query document next to a `+layout.vue`. Default `+layout.gql`. */
   readonly layoutDocumentFile?: string;
   /**
+   * Every file extension the compiler treats as a GraphQL document: `.gql` and `.graphql` by
+   * default. The extension decides four things that have to agree, and this is the one knob they
+   * all read:
+   *
+   * - the **discovery globs** (`include` defaults to `src/**\/*.{vue,ts,tsx,gql,graphql}`, built
+   *   from this list);
+   * - **extraction**: a file with one of these extensions is a document, whole-file;
+   * - the **route document names**: `documentFile`/`layoutDocumentFile` contribute their stem, and
+   *   each configured extension makes a name (`+page.gql` → `+page.gql` and `+page.graphql`), so a
+   *   page may write its query to whichever extension the project allows;
+   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per document per
+   *   extension (the `<star>/<Name><ext>` spelling a default import resolves against);
+   * - the **import rewrite**: an `import Doc from './Doc<ext>'` is an artifact import.
+   *
+   * An entry may be written with or without its leading dot (`'graphql'` and `'.graphql'` are the
+   * same extension); the resolved config carries the dotted, lowercased form. Narrowing the list
+   * (for example `['.gql']`) makes the other extensions ordinary source files again.
+   */
+  readonly documentExtensions?: readonly string[];
+  /**
    * Which surface a page's query comes from when it declares more than one:
    * `auto` (the default) prefers the colocated document file, `colocated` and
    * `page-module` pick that surface explicitly.
@@ -161,8 +181,17 @@ export interface ResolvedConfig extends FlammeConfig {
 /** Config file names searched in `projectDir`, in order. */
 export const CONFIG_FILE_NAMES = ['flamme.config.ts', 'graphql.config.ts'] as const;
 
-/** Default discovery globs: named extensions so a stray `README.md` is never scanned. */
-export const DEFAULT_INCLUDE = ['src/**/*.{vue,ts,tsx,graphql,gql}'] as const;
+/** The document extensions a project gets without configuring any. */
+export const DEFAULT_DOCUMENT_EXTENSIONS = ['.gql', '.graphql'] as const;
+
+/**
+ * Default discovery globs: named extensions so a stray `README.md` is never scanned.
+ *
+ * `resolveConfig` rebuilds the document half of the brace from `routing.documentExtensions`; this
+ * constant is what a caller with no resolved config falls back to (the Vite plugin's HMR ownership
+ * rule, a package that has not loaded a config file).
+ */
+export const DEFAULT_INCLUDE = ['src/**/*.{vue,ts,tsx,gql,graphql}'] as const;
 
 /** Default excludes; `<runtimeDir>` is substituted with the resolved directory name. */
 export const DEFAULT_EXCLUDE = ['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**'] as const;
@@ -197,12 +226,68 @@ export function defineConfig(config: FlammeConfig): FlammeConfig {
   return config;
 }
 
+/**
+ * Every document extension in effect, from a resolved or unresolved `routing` object.
+ *
+ * A routing object that names no extensions gets {@link DEFAULT_DOCUMENT_EXTENSIONS}; an empty list
+ * is a config error (`resolveConfig` rejects it), so a caller that reads this directly never has to
+ * decide what "no extensions" would mean.
+ */
+export function documentExtensionsOf(routing: unknown): readonly string[] {
+  const record = typeof routing === 'object' && routing !== null ? routing : {};
+  const value: unknown = Reflect.get(record, 'documentExtensions');
+  if (!Array.isArray(value)) {
+    return DEFAULT_DOCUMENT_EXTENSIONS;
+  }
+  const normalized = value
+    .filter((entry): entry is string => typeof entry === 'string')
+    .map(normalizeDocumentExtension)
+    .filter((entry): entry is string => entry !== undefined);
+  return normalized.length === 0 ? DEFAULT_DOCUMENT_EXTENSIONS : [...new Set(normalized)];
+}
+
+/** One extension in its canonical spelling: lowercased and dotted (`gql` → `.gql`). */
+function normalizeDocumentExtension(value: string): string | undefined {
+  const trimmed = value.trim().toLowerCase();
+  const dotted = trimmed.startsWith('.') ? trimmed : `.${trimmed}`;
+  return /^\.[a-z0-9]+$/u.test(dotted) ? dotted : undefined;
+}
+
+/**
+ * The document file names one routing role accepts, in the order they are tried.
+ *
+ * `documentFile`/`layoutDocumentFile` name the file and its extension supplies the stem
+ * (`+page.gql` → `+page`); every configured extension then spells one name (`+page.gql` and
+ * `+page.graphql`). A project that sets a document file whose extension is not configured still
+ * gets its stem, with the configured extensions.
+ */
+export function documentFileNames(routing: unknown, role: 'page' | 'layout'): readonly string[] {
+  const record = typeof routing === 'object' && routing !== null ? routing : {};
+  const configured: unknown = Reflect.get(
+    record,
+    role === 'page' ? 'documentFile' : 'layoutDocumentFile',
+  );
+  const fallback = role === 'page' ? DEFAULT_PAGE_DOCUMENT_FILE : DEFAULT_LAYOUT_DOCUMENT_FILE;
+  const name =
+    typeof configured === 'string' && configured.length > 0 && !configured.includes('/')
+      ? configured
+      : fallback;
+  const at = name.lastIndexOf('.');
+  const stem = at > 0 ? name.slice(0, at) : name;
+  return documentExtensionsOf(record).map((extension) => `${stem}${extension}`);
+}
+
+/** `true` when `path`'s extension is one of the configured document extensions. */
+export function hasDocumentExtension(path: string, extensions: readonly string[]): boolean {
+  const lower = path.toLowerCase();
+  return extensions.some((extension) => lower.endsWith(extension));
+}
+
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
   }
 }
-
 function assertOneOf(value: unknown, option: string, allowed: readonly string[]): void {
   if (typeof value !== 'string' || !allowed.includes(value)) {
     throw new ConfigError('FLM2001', `"${option}" must be one of ${allowed.join(', ')}.`);
@@ -310,13 +395,21 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     : resolve(root, runtimeDirOption);
   const runtimeDirName = toPosix(relative(root, runtimeDir)) || DEFAULT_RUNTIME_DIR;
 
-  const include = withRoutingDocuments(config.include ?? DEFAULT_INCLUDE, config.routing);
+  const routing = resolveRouting(config.routing);
+  const include = withRoutingDocuments(
+    config.include ?? defaultInclude(documentExtensionsOf(routing)),
+    routing,
+  );
   // A `runtimeDir` inside `include` is self-defeating: `DEFAULT_EXCLUDE` hides it
   // from discovery, so every document under it is invisible, while the emitter
   // still writes the barrel over the user's own file (A21). Reject it loudly.
   if (
     !isAbsolute(runtimeDirOption) &&
-    overlapsInclude(config.include ?? DEFAULT_INCLUDE, runtimeDirName)
+    overlapsInclude(
+      config.include ?? defaultInclude(documentExtensionsOf(routing)),
+      runtimeDirName,
+      documentExtensionsOf(routing),
+    )
   ) {
     throw new ConfigError(
       'FLM2001',
@@ -345,6 +438,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     ...(schemaPath === undefined ? {} : { schemaPath }),
     projectDir: root,
     runtimeDir,
+    routing,
     include,
     exclude,
     scalars: config.scalars ?? {},
@@ -400,6 +494,23 @@ function assertRouting(value: unknown): void {
   if (document !== undefined) {
     assertOneOf(document, 'routing.document', ['auto', 'colocated', 'page-module']);
   }
+  const extensions = Reflect.get(value, 'documentExtensions');
+  if (extensions !== undefined) {
+    if (!Array.isArray(extensions) || extensions.length === 0) {
+      throw new ConfigError(
+        'FLM2001',
+        '"routing.documentExtensions" must be a non-empty array of extensions (for example [".gql", ".graphql"]).',
+      );
+    }
+    for (const entry of extensions) {
+      if (typeof entry !== 'string' || normalizeDocumentExtension(entry) === undefined) {
+        throw new ConfigError(
+          'FLM2001',
+          `"routing.documentExtensions" entry ${JSON.stringify(entry)} is not a file extension (".gql", ".graphql", "gql").`,
+        );
+      }
+    }
+  }
   const params = Reflect.get(value, 'params');
   if (params === undefined) {
     return;
@@ -426,12 +537,43 @@ function assertRouting(value: unknown): void {
 const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
 
 /**
+ * `config.routing` with every default filled.
+ *
+ * The resolved object is what the compiler, the route planner and the native backend all read, so a
+ * default is applied once here rather than three times: `documentExtensions` in particular decides
+ * discovery, extraction, the route document names, the ambient declarations and the import rewrite,
+ * and every one of them has to see the same list.
+ */
+function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
+  const configured = typeof routing === 'object' && routing !== null ? routing : {};
+  return {
+    pagesDir: configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR,
+    documentFile: configured.documentFile ?? DEFAULT_PAGE_DOCUMENT_FILE,
+    layoutDocumentFile: configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
+    documentExtensions: documentExtensionsOf(configured),
+    document: configured.document ?? 'auto',
+    params: configured.params ?? {},
+  };
+}
+
+/** The default discovery globs for a project that configured none, from its document extensions. */
+function defaultInclude(extensions: readonly string[]): readonly string[] {
+  // Sorted, so the glob a project gets is stable whatever order the extensions were written in.
+  const documents = [...extensions]
+    .map((extension) => extension.slice(1))
+    .toSorted()
+    .join(',');
+  return [`src/**/*.{vue,ts,tsx,${documents}}`];
+}
+
+/**
  * Adds the routing convention's colocated documents to the project's `include` globs.
  *
- * A page's `+page.gql`/`+page.ts` and a layout's `+layout.gql`/`+layout.ts` are inputs because of
- * where they sit, not because a glob names them; a project that narrows `include` to `.vue` files
- * would otherwise get a page whose query silently never compiles (the generator would find no
- * artifact, and an import of the document would be `FLM1017`).
+ * A page's `+page.<ext>`/`+page.ts` and a layout's `+layout.<ext>`/`+layout.ts` are inputs because
+ * of where they sit, not because a glob names them; a project that narrows `include` to `.vue`
+ * files would otherwise get a page whose query silently never compiles (the generator would find no
+ * artifact, and an import of the document would be `FLM1017`). One glob is added per configured
+ * document extension, so `+page.gql` and `+page.graphql` are both claimed.
  *
  * The retired named-document spelling (`+page.<handle>.gql`) is deliberately **not** an input: this
  * version no longer supports it. The route planner reads the pages directory itself and reports
@@ -442,16 +584,15 @@ const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
  */
 function withRoutingDocuments(
   include: readonly string[],
-  routing: RoutingConfig | undefined,
+  routing: RoutingConfig,
 ): readonly string[] {
-  const configured = typeof routing === 'object' && routing !== null ? routing : {};
-  const pagesDir = relativeDirectory(configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR);
+  const pagesDir = relativeDirectory(routing.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR);
   if (pagesDir === undefined) {
     return include;
   }
   const names = [
-    configured.documentFile ?? DEFAULT_PAGE_DOCUMENT_FILE,
-    configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
+    ...documentFileNames(routing, 'page'),
+    ...documentFileNames(routing, 'layout'),
     PAGE_MODULE_FILE,
     LAYOUT_MODULE_FILE,
   ].filter((name): name is string => typeof name === 'string');
@@ -477,11 +618,21 @@ function fileName(value: string): string | undefined {
 }
 
 /** True when any include glob could match a source file inside `directory`. */
-function overlapsInclude(include: readonly string[], directory: string): boolean {
+function overlapsInclude(
+  include: readonly string[],
+  directory: string,
+  extensions: readonly string[] = DEFAULT_DOCUMENT_EXTENSIONS,
+): boolean {
   if (directory === '.' || directory.length === 0) {
     return true;
   }
-  const probes = ['', '/probe.ts', '/probe.gql', '/probe.graphql', '/probe.vue', '/probe.js'];
+  const probes = [
+    '',
+    '/probe.ts',
+    '/probe.vue',
+    '/probe.js',
+    ...extensions.map((extension) => `/probe${extension}`),
+  ];
   return include.some((pattern) =>
     probes.some((probe) => matchesAny([pattern], `${directory}${probe}`)),
   );

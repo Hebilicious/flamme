@@ -14,6 +14,16 @@ import type { GenerateCache } from './codegen.js';
 import { createArtifactIndex, type ArtifactIndex } from './indexes.js';
 import type { FlammePluginOptions } from './options.js';
 
+/** The record module fields the transform reads (the generator's `RecordModule`). */
+export interface RecordModuleLike {
+  /** The specifier app code uses (`$flamme/records/index`). */
+  readonly specifier: string;
+  /** The module's path relative to `runtimeDir` (`records/index.ts`). */
+  readonly file: string;
+  /** The document the record's loader runs. */
+  readonly document: string;
+}
+
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
   /** The user's plugin options. */
@@ -45,6 +55,13 @@ export interface PluginState {
   hashes: Map<string, string>;
   /** Document names per source file, for the HMR ownership rule. */
   documentFiles: Map<string, Set<string>>;
+  /**
+   * Route component (absolute path) -> the generated record module that types its
+   * `usePageQuery()`. The transform rewrites the component's import to that module, so a page gets
+   * its own record's data type with no type argument; a file that is not a route component is absent
+   * and keeps the untyped `@flamme/router/auto` import.
+   */
+  recordModules: ReadonlyMap<string, RecordModuleLike>;
   /** Files the plugin wrote itself, with timestamps. */
   ownWrites: Map<string, number>;
   /** Where non-fatal diagnostics are printed, once a hook supplied a logger. */
@@ -71,6 +88,7 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     cache: {},
     hashes: new Map(),
     documentFiles: new Map(),
+    recordModules: new Map(),
     ownWrites: new Map(),
     warn: undefined,
     server: undefined,

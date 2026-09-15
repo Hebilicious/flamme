@@ -21,8 +21,8 @@ export type {
   RoutePlan,
   RouteWarning,
 } from './routes-plan.js';
-export { emitRoutesModule } from './routes-module.js';
-export type { EmittedRoutes, RouteImport } from './routes-module.js';
+export { RECORDS_DIRECTORY, RECORDS_INDEX_FILE, emitRoutesModule, recordSpecifierOf } from './routes-module.js';
+export type { EmittedRoutes, RecordModule, RouteImport } from './routes-module.js';
 export { emitRoutesShim, GENERATED_ROUTES_SPECIFIER, GENERATED_SHIM_SPECIFIER } from './routes-shim.js';
 export {
   DEFAULT_PAGES_DIR,

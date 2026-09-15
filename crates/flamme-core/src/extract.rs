@@ -686,6 +686,8 @@ struct CodeScanner<'a> {
     declarations: Vec<DocDeclaration>,
     candidate_at: HashMap<Offset, usize>,
     pass: Pass,
+    /// The document extensions in effect, or an empty slice for the default pair.
+    document_extensions: &'a [String],
 }
 
 /// The body of [`CodeScanner::walk_expression`], reused for every enum that
@@ -1063,7 +1065,7 @@ impl<'a> CodeScanner<'a> {
                     resolved: Some(resolved.clone()),
                 },
             );
-            if specifier.ends_with(".gql") || specifier.ends_with(".graphql") {
+            if specifier_is_document(&self.document_extensions, &specifier) {
                 self.result.imports.push(GqlImport {
                     file: self.file.to_string(),
                     relative_path: self.relative_path.to_string(),
@@ -2006,6 +2008,20 @@ pub(crate) fn scan_code(
     source: &SourceText,
     lang: &str,
 ) -> ScanResult {
+    scan_code_with_extensions(code, file, relative_path, offset, source, lang, &[])
+}
+
+/// [`scan_code`] with the project's document extensions: an import whose specifier ends with one of
+/// them is a document import (FLM1017), which is what `routing.documentExtensions` decides.
+pub(crate) fn scan_code_with_extensions(
+    code: &str,
+    file: &str,
+    relative_path: &str,
+    offset: Offset,
+    source: &SourceText,
+    lang: &str,
+    document_extensions: &[String],
+) -> ScanResult {
     let mut scanner = CodeScanner {
         code_map: Utf16Map::new(code),
         base: offset,
@@ -2018,6 +2034,7 @@ pub(crate) fn scan_code(
         declarations: Vec::new(),
         candidate_at: HashMap::new(),
         pass: Pass::Bindings,
+        document_extensions,
     };
     let allocator = Allocator::default();
     let source_type = match lang {
@@ -2093,7 +2110,9 @@ pub(crate) fn document_name_of(text: &str) -> String {
                 operation.name.as_ref().map(|name| name.value.clone()).unwrap_or_default()
             }
             Some(Definition::Fragment(fragment)) => fragment.name.value.clone(),
-            None => String::new(),
+            // A type system definition names a type, not an artifact, so it has no
+            // document name; the extraction rejects the document before it is named.
+            Some(Definition::TypeSystem(_)) | None => String::new(),
         },
         Err(_) => String::new(),
     }
@@ -2108,6 +2127,10 @@ fn kind_of(definition: &Definition) -> Option<ArtifactKind> {
             OperationType::Subscription => Some(ArtifactKind::Subscription),
         },
         Definition::Fragment(_) => Some(ArtifactKind::Fragment),
+        // graphql-js parses a type system definition in a document and the oracle
+        // rejects it at extraction with `only operations and fragments can be compiled
+        // into artifacts.`, which is exactly this `None`.
+        Definition::TypeSystem(_) => None,
     }
 }
 
@@ -2118,6 +2141,7 @@ fn name_of(definition: &Definition) -> String {
             operation.name.as_ref().map(|name| name.value.clone()).unwrap_or_default()
         }
         Definition::Fragment(fragment) => fragment.name.value.clone(),
+        Definition::TypeSystem(_) => String::new(),
     }
 }
 
@@ -2432,6 +2456,22 @@ fn push_document(documents: &mut Vec<RawDocument>, document: Option<RawDocument>
 }
 
 /// The colocated document of a page module, as a project-relative posix path.
+/// `true` when an import specifier names a document file under the configured extensions.
+fn specifier_is_document(extensions: &[String], specifier: &str) -> bool {
+    let lower = specifier.to_ascii_lowercase();
+    let candidates: Vec<String> = if extensions.is_empty() {
+        crate::config::default_document_extensions()
+    } else {
+        extensions.to_vec()
+    };
+    candidates.iter().any(|extension| lower.ends_with(extension.as_str()))
+}
+
+/// The existing sibling path of any document file name (`+page.gql`, `+page.graphql`).
+fn colocated_document_any(relative_path: &str, file_names: &[String]) -> Option<String> {
+    file_names.iter().find_map(|name| colocated_document(relative_path, name))
+}
+
 fn colocated_document(relative_path: &str, file_name: &str) -> Option<String> {
     if file_name.is_empty() || file_name.contains('/') {
         return None;
@@ -2481,7 +2521,7 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
     let source = SourceText::new(&entry.text);
     let extension = extname(&entry.relative).to_lowercase();
 
-    if extension == ".graphql" || extension == ".gql" {
+    if config.routing.has_document_extension(&extension) {
         if !entry.text.trim().is_empty() {
             let document = document_from_candidate(
                 &plain_candidate(&entry.text, 0),
@@ -2557,13 +2597,14 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 // The incremental cache re-extracts this file when its target changed.
                 residue.dependencies.push(target_relative.clone());
             }
-            let scanned = scan_code(
+            let scanned = scan_code_with_extensions(
                 &content,
                 &target_file,
                 &target_relative,
                 target_offset,
                 &target_source,
                 &block.lang,
+                &config.routing.document_extensions(),
             );
             residue.diagnostics.extend(scanned.diagnostics.iter().cloned());
             residue.imports.extend(scanned.imports.iter().cloned());
@@ -2607,7 +2648,15 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             ".ts" => "ts",
             _ => "jsx",
         };
-        let scanned = scan_code(&entry.text, &entry.absolute, &entry.relative, 0, &source, lang);
+        let scanned = scan_code_with_extensions(
+            &entry.text,
+            &entry.absolute,
+            &entry.relative,
+            0,
+            &source,
+            lang,
+            &config.routing.document_extensions(),
+        );
         residue.diagnostics.extend(scanned.diagnostics.iter().cloned());
         residue.imports.extend(scanned.imports.iter().cloned());
         residue.imported_names.extend(scanned.imported_names.iter().cloned());
@@ -2749,7 +2798,7 @@ pub fn extract_project_cached(
             continue;
         };
         let sibling =
-            colocated_document(&entry.relative, &crate::page_module::routing_document_name(config, role));
+            colocated_document_any(&entry.relative, &config.routing.document_file_names(role));
         if let Some(sibling) = sibling {
             if file_set.contains(sibling.as_str()) {
                 diagnostics.push(create_diagnostic(DiagnosticInput::error(

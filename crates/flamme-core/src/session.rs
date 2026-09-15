@@ -289,10 +289,55 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 .collect()
         })
         .unwrap_or_default();
-    let (extracted, records) =
+    let (mut extracted, records) =
         extract_project_cached(config, &sources, &stale, &cached_residues);
     extraction_diagnostics.extend(extracted.diagnostics.iter().cloned());
     diagnostics.extend(extraction_diagnostics.iter().cloned());
+
+    // The depth limit, before anything recursive sees the tree. The parser bounds
+    // only the *lexical* nesting (`depth::MAX_PARSE_NESTING`); the document limit is
+    // lower and is measured here, on the parsed tree, by an iterative walk. An
+    // over-deep document is reported and dropped, exactly as a document that cannot
+    // be parsed is, so `prepare`, `validate`, the IR, emit and the response
+    // serialization never descend into it and the process survives where it used to
+    // overflow the native stack (`crates/flamme-core/src/depth.rs`).
+    let mut too_deep: Vec<Diagnostic> = Vec::new();
+    extracted.documents.retain(|document| {
+        let depth = crate::depth::document_depth(&document.ast);
+        if depth <= crate::depth::MAX_SELECTION_DEPTH {
+            return true;
+        }
+        let location = match texts.get(&document.relative_path) {
+            Some(text) => crate::offsets::location_at(
+                &crate::offsets::SourceText::new(text.clone()),
+                &document.relative_path,
+                document.start,
+                1,
+            ),
+            None => SourceLocation::document(&document.relative_path),
+        };
+        too_deep.push(create_diagnostic(DiagnosticInput {
+            code: "FLM1049".into(),
+            severity: Some(Severity::Error),
+            message: format!(
+                "{}:{}:{} the document \"{}\" nests {} selection sets deep; the compiler's limit is {}.",
+                location.file,
+                location.line,
+                location.column,
+                document.name,
+                depth,
+                crate::depth::MAX_SELECTION_DEPTH
+            ),
+            location,
+            related: None,
+            hint: Some(format!(
+                "split the chain across fragments so no definition nests deeper than {} selection sets.",
+                crate::depth::MAX_SELECTION_DEPTH
+            )),
+        }));
+        false
+    });
+    diagnostics.extend(too_deep);
 
     let prepared = prepare_project(config, &schema, &extracted.documents);
     diagnostics.extend(prepared.diagnostics.iter().cloned());
@@ -469,8 +514,12 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         .collect();
 
     // The next run's state. Reported only when this run reached the IR stage: a
-    // project that did not compile may not claim its documents are current.
-    let cache = if has_errors(&diagnostics) {
+    // project that did not compile may not claim its documents are current. A caller
+    // with no cache to keep (`CompileOptions::save_cache`, which is what the CLI and
+    // a one-off `check` send) gets none at all: the state carries the IR of every
+    // document, and building and serializing megabytes of JSON for a value the caller
+    // drops is pure cost.
+    let cache = if has_errors(&diagnostics) || !request.options.save_cache {
         None
     } else {
         let raw_by_name: HashMap<&str, &str> = extracted
@@ -525,8 +574,9 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     }
 }
 
-/// The response of a run that stopped before discovery.
-fn failure_response(diagnostic: Diagnostic) -> CompileResponse {
+/// The response of a run that stopped before discovery (`generate.rs` uses it for
+/// the request `compile_project` rejects).
+pub(crate) fn failure_response(diagnostic: Diagnostic) -> CompileResponse {
     CompileResponse {
         files: Vec::new(),
         diagnostics: vec![diagnostic],
@@ -605,8 +655,24 @@ fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
 }
 
+/// The message a file whose reader thread panicked reports.
+const READER_PANIC: &str = "the reader thread panicked";
+
 /// Reads every file `to_read` names, on as many threads as the machine has.
 fn read_all(files: &[&InputFile]) -> Vec<(String, Result<String, String>)> {
+    read_all_with(files, read_text)
+}
+
+/// [`read_all`] with the reader injected, so a test can make one read panic.
+///
+/// A panic inside one read is caught and turned into that file's `Err`: a reader
+/// that dies can never leave a file with empty text and no diagnostic. A worker
+/// that dies outside the guard is caught by the join below, and every file that
+/// came back without a result is reported as an error too.
+fn read_all_with<R>(files: &[&InputFile], read: R) -> Vec<(String, Result<String, String>)>
+where
+    R: Fn(&str) -> Result<String, String> + Sync,
+{
     if files.is_empty() {
         return Vec::new();
     }
@@ -621,7 +687,14 @@ fn read_all(files: &[&InputFile]) -> Vec<(String, Result<String, String>)> {
                 loop {
                     let index = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     let Some(file) = files.get(index) else { break };
-                    mine.push((file.relative.clone(), read_text(&file.absolute)));
+                    let outcome =
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            read(&file.absolute)
+                        })) {
+                            Ok(outcome) => outcome,
+                            Err(payload) => Err(panic_message(payload.as_ref())),
+                        };
+                    mine.push((file.relative.clone(), outcome));
                 }
                 mine
             }));
@@ -629,10 +702,16 @@ fn read_all(files: &[&InputFile]) -> Vec<(String, Result<String, String>)> {
         for handle in handles {
             match handle.join() {
                 Ok(mine) => results.extend(mine),
+                // A worker that panicked outside its guarded read leaves its files
+                // without a result; the fill-in below reports them instead of
+                // letting them reach the caller as empty text.
                 Err(_) => {}
             }
         }
     });
+    // Every requested file has a result, one per occurrence: a file a dead worker
+    // never reached is an error, never a silent empty text.
+    fill_unread(files, &mut results);
     // The results arrive in completion order; the caller keys them by path, so the
     // order only has to be deterministic for the read-error diagnostics. Sort by the
     // walk's order instead of a thread's.
@@ -643,6 +722,33 @@ fn read_all(files: &[&InputFile]) -> Vec<(String, Result<String, String>)> {
         .collect();
     results.sort_by_key(|(relative, _)| order.get(relative.as_str()).copied().unwrap_or(usize::MAX));
     results
+}
+
+/// Appends [`READER_PANIC`] for every requested file `results` has no outcome for,
+/// one per occurrence.
+fn fill_unread(files: &[&InputFile], results: &mut Vec<(String, Result<String, String>)>) {
+    if results.len() == files.len() {
+        return;
+    }
+    let mut unreported: HashMap<String, usize> = HashMap::new();
+    for (relative, _) in results.iter() {
+        *unreported.entry(relative.clone()).or_default() += 1;
+    }
+    for file in files {
+        match unreported.get_mut(&file.relative) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => results.push((file.relative.clone(), Err(READER_PANIC.to_string()))),
+        }
+    }
+}
+
+/// The message a panic payload carries, for the file whose read panicked.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| READER_PANIC.to_string())
 }
 
 /// The text of `absolute`: `readFile(_, 'utf8')`, which replaces invalid sequences
@@ -677,13 +783,19 @@ fn visit(
 ) {
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
-        Err(error) => {
+        // One stable sentence, no platform text (finding 3, option (b)); the
+        // matching comment in `packages/core/src/glob.ts` is the other half. Node
+        // reports libuv's `EACCES: permission denied, scandir '<path>'` and Rust
+        // reports `Permission denied (os error 13)`, and the two can never be
+        // byte-identical on every platform: libuv's errno strings and the path
+        // spelling differ (Windows reports the path with backslashes, and Rust's
+        // std does not expose the errno constants that would name EPERM apart from
+        // EACCES). Both backends therefore report the path alone; the diagnostic
+        // code and the severity carry what failed.
+        Err(_) => {
             diagnostics.push(create_diagnostic(DiagnosticInput::error(
                 "FLM2001",
-                format!(
-                    "Cannot read directory \"{}\": {error}",
-                    to_posix(&directory.to_string_lossy())
-                ),
+                format!("Cannot read directory \"{}\"", to_posix(&directory.to_string_lossy())),
                 SourceLocation::config(),
             )));
             return;
@@ -817,5 +929,50 @@ mod tests {
     fn the_list_fingerprint_is_stable() {
         let index = DocumentIndex::default();
         assert_eq!(list_fingerprint(&index), "");
+    }
+
+    /// One input file with no caller text, as the walk builds them.
+    fn input(relative: &str, absolute: &str) -> InputFile {
+        InputFile {
+            relative: relative.to_string(),
+            absolute: absolute.to_string(),
+            size: 0,
+            mtime_ms: 0.0,
+            text: None,
+        }
+    }
+
+    /// A reader that panics is an `Err` for its own file, never silent empty text:
+    /// every other file still gets its text and the walk order is kept.
+    #[test]
+    fn a_panicking_reader_is_an_error_not_empty_text() {
+        let files = [input("src/a.gql", "/a"), input("src/b.gql", "/panic"), input("src/c.gql", "/c")];
+        let refs: Vec<&InputFile> = files.iter().collect();
+        let results = read_all_with(&refs, |absolute| {
+            if absolute == "/panic" {
+                panic!("the reader exploded");
+            }
+            Ok(format!("text of {absolute}"))
+        });
+        assert_eq!(
+            results.iter().map(|(relative, _)| relative.as_str()).collect::<Vec<_>>(),
+            vec!["src/a.gql", "src/b.gql", "src/c.gql"],
+            "every requested file has a result, in walk order"
+        );
+        assert_eq!(results[0].1, Ok("text of /a".to_string()));
+        assert_eq!(results[1].1, Err("the reader exploded".to_string()));
+        assert_eq!(results[2].1, Ok("text of /c".to_string()));
+    }
+
+    /// A file with no result at all (a worker that died outside its guarded read) is
+    /// an error, not an absent record the caller would read as empty text.
+    #[test]
+    fn a_file_without_a_result_is_an_error() {
+        let files = [input("src/a.gql", "/a"), input("src/b.gql", "/b")];
+        let refs: Vec<&InputFile> = files.iter().collect();
+        let mut results = vec![("src/a.gql".to_string(), Ok("text of /a".to_string()))];
+        fill_unread(&refs, &mut results);
+        assert_eq!(results.len(), refs.len(), "every requested file has a result");
+        assert_eq!(results[1].1, Err(READER_PANIC.to_string()));
     }
 }

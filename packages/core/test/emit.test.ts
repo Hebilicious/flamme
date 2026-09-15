@@ -218,7 +218,16 @@ describe('emitter', () => {
     expect(index).toContain('export function graphql<T extends keyof DocumentMap>');
     const ambient = emitAmbient(result.artifacts);
     expect(ambient).toContain("declare module '*/Info.gql'");
+    // both document extensions are declared by default, so `import Info from './Info.graphql'`
+    // resolves to the same artifact the `.gql` spelling does
+    expect(ambient).toContain("declare module '*/Info.graphql'");
     expect(ambient).not.toContain('Fav.gql');
+    // a narrowed or extended list is exactly what the declarations follow
+    const narrowed = emitAmbient(result.artifacts, ['.gql']);
+    expect(narrowed).toContain("declare module '*/Info.gql'");
+    expect(narrowed).not.toContain('Info.graphql');
+    const extended = emitAmbient(result.artifacts, ['.gql', '.graphql', '.graphqls']);
+    expect(extended).toContain("declare module '*/Info.graphqls'");
     const manifest: {
       readonly documents: readonly { readonly name: string }[];
       readonly fragments: Readonly<Record<string, string>>;

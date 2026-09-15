@@ -7,6 +7,7 @@
  * `manifest.json` and `index.ts` all describe the documents this plugin writes.
  */
 
+import { documentExtensionsOf } from '../config.js';
 import { emitAmbient, emitArtifact, emitIndex } from '../emit.js';
 import { artifactModulePath } from '../naming.js';
 import { definePlugin, type CompilerPlugin } from './host.js';
@@ -34,7 +35,10 @@ export function artifactsPlugin(): CompilerPlugin {
         );
       }
       context.emit.add('index.ts', emitIndex(context.documents));
-      context.emit.add('ambient.d.ts', emitAmbient(context.documents));
+      context.emit.add(
+        'ambient.d.ts',
+        emitAmbient(context.documents, documentExtensionsOf(context.config.routing)),
+      );
     },
   });
 }

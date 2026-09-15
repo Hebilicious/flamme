@@ -627,7 +627,7 @@ const documents = [
   { name: 'info', kind: 'query', document: { raw: 'query info {\n    __typename\n}\n' } },
 ];
 process.stdout.write(JSON.stringify({
-  ambient: emitAmbient(documents),
+  ambient: emitAmbient(documents, ['.gql', '.graphql']),
   index: emitIndex(documents),
 }));
 "#;
@@ -650,8 +650,16 @@ fn ambient_and_index_match_the_typescript_for_same_named_documents() {
         stub_document("Beta", ArtifactKind::Query, "", "query Beta {\n    __typename\n}\n"),
         stub_document("info", ArtifactKind::Query, "", "query info {\n    __typename\n}\n"),
     ];
-    assert_same_text("emitAmbient", &dump.ambient, &emit::emit_ambient(&documents));
+    assert_same_text(
+        "emitAmbient",
+        &dump.ambient,
+        &emit::emit_ambient(&documents, &[".gql".into(), ".graphql".into()]),
+    );
     assert_same_text("emitIndex", &dump.index, &emit::emit_index(&documents));
-    assert_eq!(dump.ambient.matches("declare module").count(), 3, "one module per query name");
+    assert_eq!(
+        dump.ambient.matches("declare module").count(),
+        6,
+        "one module per query name per document extension"
+    );
     assert_eq!(dump.index.matches("DocumentMap {").count(), 1);
 }

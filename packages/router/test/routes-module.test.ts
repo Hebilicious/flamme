@@ -299,3 +299,120 @@ describe('the generated shim', () => {
     );
   });
 });
+
+describe('the generated record modules', () => {
+  it('writes one typed usePageQuery() per record that declares a loader', () => {
+    const emitted = emitRoutesModule(plan());
+
+    // every page record gets a module; the layout record does not, because `usePageQuery()`
+    // skips layout records (its own loader is read as a cache read, not through the composable)
+    expect([...emitted.files.keys()]).toEqual([
+      'records/_id_.ts',
+      'records/index.ts',
+      'records.ts',
+    ]);
+    const id = emitted.files.get('records/_id_.ts') ?? '';
+    expect(id).toContain("// The typed `usePageQuery()` of the route record '[id]'");
+    expect(id).toContain("// import { usePageQuery } from '$flamme/records/_id_'");
+    expect(id).toContain("import type DocSpecies from '../artifacts/Species'");
+    expect(id).toContain('export type PageQueryData = PageData<typeof DocSpecies>');
+    // The exported function takes no type parameter: a call site cannot claim another record's
+    // document, and there is no cast anywhere in the module.
+    expect(id).toContain(
+      'export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<PageQueryData> {',
+    );
+    expect(id).toContain('  return useRecordPageQuery<PageQueryData>(options)');
+    expect(id).not.toContain('as unknown');
+    expect(id).not.toContain('as any');
+    // A record with no loader gets no module.
+    expect(emitted.files.has('records/plain.ts')).toBe(false);
+    // Nor does a layout record, whatever it declares: `usePageQuery()` never returns its data.
+    expect(emitted.files.has('records/_layout.ts')).toBe(false);
+    expect(emitted.files.get('records/index.ts')).toContain(
+      'export type PageQueryData = PageData<typeof DocHome>',
+    );
+  });
+
+  it('maps every route component to its own record module', () => {
+    const emitted = emitRoutesModule(plan());
+    expect(emitted.records.get('/app/src/pages/[id].vue')).toEqual({
+      specifier: '$flamme/records/_id_',
+      file: 'records/_id_.ts',
+      document: 'Species',
+    });
+    expect(emitted.records.get('/app/src/pages/index.vue')?.document).toBe('Home');
+    // the page with no query is not a record module: its component keeps the untyped import
+    expect(emitted.records.get('/app/src/pages/plain.vue')).toBeUndefined();
+  });
+
+  it('sanitizes record names and keeps two records that collide apart', () => {
+    const emitted = emitRoutesModule(
+      planRoutes({
+        config: resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, '/app'),
+        projectDir: '/app',
+        runtimeDir: '/app/.flamme',
+        files: {
+          '/app/src/pages/index.vue': '<template><RouterView /></template>',
+          '/app/src/pages/index/+page.gql': 'query Home { species(id: 1) { id } }',
+          '/app/src/pages/[id].vue': '<template><p /></template>',
+          '/app/src/pages/[id]/+page.gql': 'query Species { species(id: 1) { id } }',
+          '/app/src/pages/_id_.vue': '<template><p /></template>',
+          '/app/src/pages/_id_/+page.gql': 'query Raw { species(id: 1) { id } }',
+          '/app/src/pages/(types)/+page.vue': '<template><p /></template>',
+          '/app/src/pages/(types)/+page.gql': 'query Types { species(id: 1) { id } }',
+        },
+        documents: [
+          document(
+            'src/pages/[id]/+page.gql',
+            'Species',
+            'query Species { species(id: 1) { id } }',
+            'file',
+          ),
+          document(
+            'src/pages/_id_/+page.gql',
+            'Raw',
+            'query Raw { species(id: 1) { id } }',
+            'file',
+          ),
+          document(
+            'src/pages/(types)/+page.gql',
+            'Types',
+            'query Types { species(id: 1) { id } }',
+            'file',
+          ),
+          document(
+            'src/pages/index/+page.gql',
+            'Home',
+            'query Home { species(id: 1) { id } }',
+            'file',
+          ),
+        ],
+        artifacts: ['Species', 'Raw', 'Types', 'Home'],
+      }),
+    );
+    const keys = [...emitted.files.keys()].filter((file) => file.startsWith('records/'));
+    // `[[id]]`-style brackets and route-group parentheses are not file names; the two records that
+    // sanitize onto `__id__` stay apart.
+    expect(keys).toEqual([
+      'records/_id_.ts',
+      'records/_id___2.ts',
+      'records/index.ts',
+      'records/index__types_.ts',
+    ]);
+    expect(emitted.records.get('/app/src/pages/[id].vue')?.specifier).toBe('$flamme/records/_id_');
+    expect(emitted.records.get('/app/src/pages/_id_.vue')?.specifier).toBe(
+      '$flamme/records/_id___2',
+    );
+    expect(emitted.records.get('/app/src/pages/(types)/+page.vue')?.specifier).toBe(
+      '$flamme/records/index__types_',
+    );
+  });
+
+  it('re-exports every record module from the generated tree', () => {
+    const barrel = emitRoutesModule(plan()).files.get('records.ts') ?? '';
+    expect(barrel).toContain("export * as _id_ from './records/_id_.js'");
+    expect(barrel).toContain("export * as index from './records/index.js'");
+    // the registry augmentation lives in the route table, which the barrel pulls in
+    expect(barrel).toContain("export * from './routes'");
+  });
+});

@@ -27,7 +27,15 @@ import {
   type ResolvedConfig,
 } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { generate, type GenerateCache, type GenerateOptions } from '../src/generate.js';
+
+/** The artifact record the parity comparison covers; `CodegenResult['artifacts'][number]`. */
+type CompiledArtifact = CodegenResult['artifacts'][number];
+import {
+  generate,
+  type CodegenResult,
+  type GenerateCache,
+  type GenerateOptions,
+} from '../src/generate.js';
 import { nativeModuleBuilt, nativeModulePath } from '../src/native.js';
 import { createPocProject } from './fixtures.js';
 
@@ -85,18 +93,35 @@ async function newestSource(directory: string): Promise<number> {
   return newest;
 }
 
+/**
+ * The explicit opt-out for a checkout that cannot build the native module.
+ *
+ * The parity assertions are the only place the two compilers meet, so a run that
+ * silently skipped them would report parity it never checked: `moon run core:test`
+ * depends on `core:native`, but a direct `pnpm exec vitest run --project core` does
+ * not, and that is exactly the run that used to go green on the oracle alone. A
+ * stale module counts as missing, for the same reason.
+ */
+const OPT_OUT = 'FLAMME_PARITY_SKIP_NATIVE';
 const nativeBuilt = await nativeIsCurrent();
-if (!nativeBuilt) {
-  console.warn(
-    'native parity: the native compiler is not built (or is older than crates/**), skipping the Rust/TypeScript parity assertions. Run `pnpm build:native` (or `moon run core:native`) and re-run.',
+if (!nativeBuilt && process.env[OPT_OUT] !== '1') {
+  throw new Error(
+    `native parity: the native compiler is not built, or is older than crates/**. ` +
+      `The parity assertions cannot run, and skipping them silently would report a ` +
+      `parity this run never checked. Build it with \`pnpm build:native\` (or ` +
+      `\`moon run core:native\`), or set ${OPT_OUT}=1 to run the TypeScript-only ` +
+      `suites deliberately.`,
   );
 }
+const runParity = nativeBuilt && process.env[OPT_OUT] !== '1';
 
 /** One generated tree plus the diagnostics of the run that produced it. */
 interface RunResult {
   readonly backend: 'rust' | 'ts';
   readonly files: ReadonlyMap<string, string>;
   readonly diagnostics: readonly Diagnostic[];
+  /** The artifact metadata `manifest.json` and the drivers describe. */
+  readonly artifacts: readonly CompiledArtifact[];
   /** The documents the run built, rather than re-used from the cache. */
   readonly compiled: readonly string[];
   /** The files the run wrote. */
@@ -131,6 +156,7 @@ async function compileWith(
     backend: result.backend,
     files,
     diagnostics: result.diagnostics,
+    artifacts: result.artifacts,
     compiled: result.compiled,
     written: result.written,
   };
@@ -162,10 +188,42 @@ async function readTree(root: string): Promise<Map<string, string>> {
   return files;
 }
 
-/** The comparable identity of one diagnostic: the acceptance's tuple. */
+/**
+ * The comparable identity of one diagnostic: the acceptance's tuple plus the two
+ * members it used to leave out, the hint and the related locations. A diagnostic
+ * with the same code and message but no hint is a different diagnostic to a user.
+ */
 function diagnosticKey(diagnostic: Diagnostic): string {
   const { file, line, column } = diagnostic.location;
-  return `${diagnostic.code} ${diagnostic.severity} ${file}:${line}:${column} ${diagnostic.message}`;
+  const related = (diagnostic.related ?? [])
+    .map(
+      (entry) =>
+        `${entry.message}@${entry.location.file}:${entry.location.line}:${entry.location.column}`,
+    )
+    .join(' | ');
+  return (
+    `${diagnostic.code} ${diagnostic.severity} ${file}:${line}:${column} ${diagnostic.message}` +
+    ` hint=${diagnostic.hint ?? ''} related=${related}`
+  );
+}
+
+/**
+ * The comparable identity of one artifact: the record `manifest.json` carries and the
+ * drivers read, so a difference in the metadata is a difference even when the emitted
+ * bytes happen to match.
+ */
+function artifactKey(artifact: CompiledArtifact): string {
+  return JSON.stringify([
+    artifact.name,
+    artifact.kind,
+    artifact.hash,
+    artifact.raw,
+    artifact.file,
+    artifact.source,
+    artifact.artifactFile,
+    artifact.paginated,
+    artifact.lists,
+  ]);
 }
 
 /** The tree as a sorted `path -> contents` array, so a diff names the first file. */
@@ -230,10 +288,14 @@ async function assertSameTree(
   expect(rust.diagnostics.map(diagnosticKey), `${label}: diagnostics`).toEqual(
     typescript.diagnostics.map(diagnosticKey),
   );
+  expect(rust.artifacts.map(artifactKey), `${label}: artifact metadata`).toEqual(
+    typescript.artifacts.map(artifactKey),
+  );
+  expect(rust.compiled, `${label}: documents compiled`).toEqual(typescript.compiled);
 }
 
 describe('native compiler parity', () => {
-  it.skipIf(!nativeBuilt)(
+  it.skipIf(!runParity)(
     'compiles apps/pokedex to the same tree and diagnostics as the TypeScript compiler',
     async () => {
       const config = await loadConfig(POKEDEX);
@@ -247,18 +309,32 @@ describe('native compiler parity', () => {
     },
   );
 
-  it.skipIf(!nativeBuilt)(
-    'reports the same persisted-query diagnostics in check mode',
-    async () => {
-      const config = await loadConfig(POKEDEX);
-      // No committed `persisted.json` in a fresh generated directory, so both
-      // backends report the missing manifest (FLM1025) and write nothing.
-      await assertSameTree('pokedex persisted check', config, { check: true, persisted: true });
-      expect(true, 'assertSameTree reports the differences itself').toBe(true);
-    },
-  );
+  it.skipIf(!runParity)('reports the same persisted-query diagnostics in check mode', async () => {
+    const config = await loadConfig(POKEDEX);
+    // No committed `persisted.json` in a fresh generated directory, so both
+    // backends report the missing manifest (FLM1025) and write nothing.
+    await assertSameTree('pokedex persisted check', config, { check: true, persisted: true });
+    expect(true, 'assertSameTree reports the differences itself').toBe(true);
+  });
 
-  it.skipIf(!nativeBuilt)(
+  it.skipIf(!runParity)('writes the same aggregate files with --persisted', async () => {
+    // The aggregate members are the tree's own files (`index.ts`, `manifest.json`,
+    // `graphql/*`, `routes.ts`) plus `persisted.json`, which only a `--persisted`
+    // run emits. The tree and artifact comparisons cover them byte for byte, and the
+    // hash `persisted.json` records is the one both backends put in `manifest.json`.
+    const config = await loadConfig(POKEDEX);
+    await assertSameTree('pokedex persisted', config, { persisted: true });
+    const generated = await mkdtemp(join(tmpdir(), 'flamme-parity-'));
+    temporary.push(generated);
+    const typescript = await compileWith(config, 'ts', { persisted: true }, generated);
+    const manifest = typescript.files.get('manifest.json') ?? '';
+    const persisted = typescript.files.get('persisted.json') ?? '';
+    // A comparison that both backends pass with nothing written is not evidence.
+    expect(manifest).toContain('persisted.json');
+    expect(persisted.length).toBeGreaterThan(0);
+  });
+
+  it.skipIf(!runParity)(
     'rebuilds, writes and re-uses exactly what the TypeScript compiler does',
     async () => {
       // The incremental contract, both backends: a change set plus the previous run's
@@ -331,7 +407,7 @@ describe('native compiler parity', () => {
     },
   );
 
-  it.skipIf(!nativeBuilt)(
+  it.skipIf(!runParity)(
     'compiles every Rust fixture project to the same tree and diagnostics',
     async () => {
       const projects = await fixtureProjects();

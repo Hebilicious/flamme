@@ -180,6 +180,66 @@ describe('rewriteFile: .ts tagged template', () => {
       ),
     );
   });
+
+  it('rewrites a .graphql import specifier the same way, by default', () => {
+    const withImport = [
+      "import Info from './Info.graphql'",
+      'export const query = Info',
+      '',
+    ].join('\n');
+
+    const result = rewriteFile(withImport, {
+      filename: '/app/src/routes/+page.ts',
+      relativePath: 'src/routes/+page.ts',
+      index: createArtifactIndex([
+        record('Info', { file: '/app/src/routes/Info.graphql', source: 'src/routes/Info.graphql' }),
+      ]),
+    });
+
+    expect(result.code).toBe(
+      ["import Info from '$flamme/artifacts/Info'", 'export const query = Info', ''].join('\n'),
+    );
+  });
+
+  it('leaves a narrowed extension alone and rewrites an added one', () => {
+    const mixed = [
+      "import Info from './Info.graphql'",
+      "import Extra from './Extra.graphqls'",
+      '',
+    ].join('\n');
+    const artifacts = createArtifactIndex([
+      record('Info', { file: '/app/src/routes/Info.graphql', source: 'src/routes/Info.graphql' }),
+      record('Extra', {
+        file: '/app/src/routes/Extra.graphqls',
+        source: 'src/routes/Extra.graphqls',
+      }),
+    ]);
+
+    // narrowed to `.gql`: a `.graphql` specifier is not a document import any more
+    const narrowed = rewriteFile(mixed, {
+      filename: '/app/src/routes/+page.ts',
+      relativePath: 'src/routes/+page.ts',
+      index: artifacts,
+      documentExtensions: ['.gql'],
+    });
+    expect(narrowed.changed).toBe(false);
+    expect(narrowed.code).toBe(mixed);
+
+    // extended with `.graphqls`: both the default pair and the added extension are rewritten
+    const extended = rewriteFile(mixed, {
+      filename: '/app/src/routes/+page.ts',
+      relativePath: 'src/routes/+page.ts',
+      index: artifacts,
+      documentExtensions: ['.gql', '.graphql', '.graphqls'],
+    });
+    expect(extended.code).toBe(
+      [
+        "import Info from '$flamme/artifacts/Info'",
+        "import Extra from '$flamme/artifacts/Extra'",
+        '',
+      ].join('\n'),
+    );
+  });
 });
 
 describe('rewriteFile: <script setup> in a .vue file', () => {
@@ -373,5 +433,102 @@ describe('rewriteFile: skip paths', () => {
     });
 
     expect(result.code).toContain('export const a = Info');
+  });
+});
+
+describe('rewriteFile: the usePageQuery import of a route component', () => {
+  /** A page whose only import from the router entry is the composable. */
+  const page = [
+    '<template>{{ data }}</template>',
+    '',
+    '<script setup lang="ts">',
+    "import { usePageQuery } from '@flamme/router/auto'",
+    'const { data } = usePageQuery()',
+    '</script>',
+    '',
+  ].join('\n');
+
+  it('rewrites the import to the record module the compiler generated', () => {
+    const result = rewriteFile(page, {
+      filename: '/app/src/pages/[id].vue',
+      relativePath: 'src/pages/[id].vue',
+      index: index(),
+      pageQueryRecord: '$flamme/records/_id_',
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.code).toBe(page.replace("'@flamme/router/auto'", "'$flamme/records/_id_'"));
+    // the call site itself is untouched: `usePageQuery()` still takes no argument
+    expect(result.code).toContain('const { data } = usePageQuery()');
+  });
+
+  it('leaves the import alone without a record (a file that is not a route component)', () => {
+    const result = rewriteFile(page, {
+      filename: '/app/src/components/Panel.vue',
+      relativePath: 'src/components/Panel.vue',
+      index: index(),
+    });
+
+    expect(result.changed).toBe(false);
+    expect(result.code).toBe(page);
+  });
+
+  it('moves only usePageQuery when the file imports other names too', () => {
+    const source = [
+      '<script setup lang="ts">',
+      "import { createFlammeRouter, usePageQuery, type RouteQueryHandle } from '@flamme/router/auto'",
+      'const { data } = usePageQuery()',
+      'const handle: RouteQueryHandle<unknown> | undefined = undefined',
+      'console.log(createFlammeRouter, handle)',
+      '</script>',
+      '',
+    ].join('\n');
+
+    const result = rewriteFile(source, {
+      filename: '/app/src/pages/index.vue',
+      relativePath: 'src/pages/index.vue',
+      index: index(),
+      pageQueryRecord: '$flamme/records/index',
+    });
+
+    expect(result.code).toBe(
+      source.replace(
+        "import { createFlammeRouter, usePageQuery, type RouteQueryHandle } from '@flamme/router/auto'",
+        "import { createFlammeRouter, type RouteQueryHandle } from '@flamme/router/auto'" +
+          ";import { usePageQuery } from '$flamme/records/index'",
+      ),
+    );
+  });
+
+  it('keeps the local alias of an aliased import and is idempotent', () => {
+    const source = [
+      '<script setup lang="ts">',
+      "import { usePageQuery as useQuery } from '@flamme/router'",
+      'const { data } = useQuery()',
+      '</script>',
+      '',
+    ].join('\n');
+
+    const result = rewriteFile(source, {
+      filename: '/app/src/pages/index.vue',
+      relativePath: 'src/pages/index.vue',
+      index: index(),
+      pageQueryRecord: '$flamme/records/index',
+    });
+    expect(result.code).toBe(
+      source.replace(
+        "import { usePageQuery as useQuery } from '@flamme/router'",
+        "import { usePageQuery as useQuery } from '$flamme/records/index'",
+      ),
+    );
+
+    // a second pass over the rewritten source changes nothing
+    const again = rewriteFile(result.code, {
+      filename: '/app/src/pages/index.vue',
+      relativePath: 'src/pages/index.vue',
+      index: index(),
+      pageQueryRecord: '$flamme/records/index',
+    });
+    expect(again.changed).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * The step-5 rewrite (`spec/spec.md` §4.3 step 5, §10.2): replace `graphql()`
- * tags and `.gql` import specifiers with artifact imports, splice every script
+ * tags and document import specifiers with artifact imports, splice every script
  * block of a `.vue` back in one pass, and return a sourcemap that stays correct
  * after the document (the generated side *and* the original side are shifted by
  * MagicString, which is the bug §4.3 step 5.4 records).
@@ -52,6 +52,22 @@ export interface RewriteOptions {
   readonly index: ArtifactIndex;
   /** The SFC analyzer; defaults to `@vue/compiler-sfc` through core. */
   readonly analyze?: (source: string, filename: string) => SfcAnalysis;
+  /**
+   * The document extensions in effect (`routing.documentExtensions`). An import specifier that ends
+   * with one of them is a document import, exactly as extraction decided; without this option the
+   * default pair (`.gql`, `.graphql`) applies.
+   */
+  readonly documentExtensions?: readonly string[];
+  /**
+   * The generated record module that types this file's `usePageQuery()`, when the file is a route
+   * component (a page, a layout or a route-group component).
+   *
+   * With it, `import { usePageQuery } from '@flamme/router/auto'` becomes
+   * `import { usePageQuery } from '$flamme/records/<record>'`: the call site keeps writing
+   * `usePageQuery()` and reads the data of the document **its own record** loads. A file that is not
+   * a route component passes nothing and keeps the untyped import (its own read is not a page's).
+   */
+  readonly pageQueryRecord?: string;
 }
 
 /** The script language a file extension implies. */
@@ -63,6 +79,103 @@ function langOf(filename: string): 'js' | 'jsx' | 'ts' | 'tsx' {
     return 'ts';
   }
   return 'jsx';
+}
+
+/** The entry points that re-export `usePageQuery` at runtime. */
+const PAGE_QUERY_SPECIFIERS: ReadonlySet<string> = new Set([
+  '@flamme/router/auto',
+  '@flamme/router',
+]);
+
+/** One import statement of a `usePageQuery` binding, and the statement that replaces it. */
+interface PageQueryImport {
+  /** Absolute offset of the statement's first character. */
+  readonly start: number;
+  /** Absolute offset just past the statement. */
+  readonly end: number;
+  /** The replacement statement(s), joined on one line so no line number moves. */
+  readonly replacement: string;
+}
+
+/**
+ * One named specifier of an import clause (`usePageQuery`, `type X`, `a as b`).
+ *
+ * `type` marks a type-only specifier, which is never the composable: a file may import
+ * `type RouteQueryHandle` from the same entry and that stays where it is.
+ */
+interface NamedSpecifier {
+  readonly text: string;
+  readonly imported: string;
+  readonly type: boolean;
+}
+
+/** Parses the `{ … }` list of an import clause. */
+function namedSpecifiers(clause: string): readonly NamedSpecifier[] | undefined {
+  const open = clause.indexOf('{');
+  const close = clause.lastIndexOf('}');
+  if (open === -1 || close < open) {
+    return undefined;
+  }
+  const out: NamedSpecifier[] = [];
+  for (const item of clause.slice(open + 1, close).split(',')) {
+    const text = item.trim();
+    if (text.length === 0) {
+      continue;
+    }
+    const type = /^type\s/u.test(text);
+    const withoutType = type ? text.replace(/^type\s+/u, '') : text;
+    const imported = withoutType.split(/\s+as\s+/u)[0]?.trim() ?? '';
+    out.push({ text, imported, type });
+  }
+  return out;
+}
+
+/**
+ * The import statements that bring `usePageQuery` in, and what they become.
+ *
+ * The rewrite is textual and confined to the statement's own range: the replacement joins its
+ * statements with `;` on one line, so no line number after the import moves and the sourcemap the
+ * build composes stays exact (the rule the artifact-import insertion already follows).
+ */
+function pageQueryImports(
+  content: string,
+  offset: number,
+  record: string,
+): readonly PageQueryImport[] {
+  const out: PageQueryImport[] = [];
+  const statements = /^[ \t]*import\b[^;'"]*?from\s*(['"])([^'"]+)\1[ \t]*;?/gmu;
+  for (const match of content.matchAll(statements)) {
+    const specifier = match[2] ?? '';
+    if (!PAGE_QUERY_SPECIFIERS.has(specifier) || match.index === undefined) {
+      continue;
+    }
+    const clause = match[0].replace(/^[ \t]*import\b/u, '').replace(/from\s*['"][^'"]+['"][ \t]*;?\s*$/u, '');
+    const named = namedSpecifiers(clause);
+    if (named === undefined) {
+      continue;
+    }
+    const moved = named.filter((entry) => entry.imported === 'usePageQuery' && !entry.type);
+    if (moved.length === 0) {
+      continue;
+    }
+    const kept = named.filter((entry) => !moved.includes(entry));
+    const statementStart = offset + match.index;
+    const statementEnd = statementStart + match[0].length;
+    const imports = moved.map(
+      (entry) => `import { ${entry.text} } from '${record.replaceAll("'", "\\'")}'`,
+    );
+    if (kept.length > 0) {
+      // Everything else the file imported from the entry stays on the original statement. A default
+      // or namespace binding is part of `clause` before the brace and is preserved as written.
+      const before = clause.slice(0, clause.indexOf('{')).trim().replace(/,$/u, '');
+      const head = before.length > 0 ? `${before}, ` : '';
+      imports.unshift(
+        `import ${head}{ ${kept.map((entry) => entry.text).join(', ')} } from '${specifier}'`,
+      );
+    }
+    out.push({ start: statementStart, end: statementEnd, replacement: imports.join(';') });
+  }
+  return out;
 }
 
 /** Local bindings of value imports from `$flamme` (imported name → local). */
@@ -144,7 +257,8 @@ function planImports(args: {
 
 /**
  * Rewrites every document surface of one file: `graphql()` tags and calls and
- * `.gql` import specifiers.
+ * document import specifiers (`.gql`/`.graphql` by default, or whatever
+ * `routing.documentExtensions` lists).
  */
 export function rewriteFile(source: string, options: RewriteOptions): RewriteResult {
   const isVue = options.filename.endsWith('.vue');
@@ -166,6 +280,9 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
           offset: block.offset,
           source,
           lang: block.lang,
+          ...(options.documentExtensions === undefined
+            ? {}
+            : { documentExtensions: options.documentExtensions }),
         }),
       });
     }
@@ -182,6 +299,9 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
         offset: 0,
         source,
         lang,
+        ...(options.documentExtensions === undefined
+          ? {}
+          : { documentExtensions: options.documentExtensions }),
       }),
     });
   }
@@ -190,6 +310,12 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
     source,
     blocks.flatMap((block) => block.scan.ranges),
   );
+  const pageQuery =
+    options.pageQueryRecord === undefined
+      ? []
+      : blocks.flatMap((block) =>
+          pageQueryImports(block.content, block.offset, options.pageQueryRecord ?? ''),
+        );
 
   const bindings = bindingsFromImports(blocks.map((block) => block.content).join('\n'));
   const magenta = new MagicString(source);
@@ -233,6 +359,12 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
       }
       magenta.update(range.start, range.end, local);
     }
+  }
+
+  // The page's own `usePageQuery` import: rewritten to the record module that types it, in place, so
+  // the call site is typed and no line moves.
+  for (const entry of pageQuery) {
+    magenta.update(entry.start, entry.end, entry.replacement);
   }
 
   // Insert the artifact imports at the top of the file's first script block

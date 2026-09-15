@@ -9,8 +9,10 @@ import { dirname, join, relative, resolve } from 'node:path';
 
 import {
   CompileError,
+  documentExtensionsOf,
   emitTsconfig,
   formatDiagnostic,
+  hasDocumentExtension,
   scanCode,
   toPosix,
   type Diagnostic,
@@ -179,6 +181,7 @@ async function ensureRoutes(state: PluginState): Promise<void> {
   try {
     const run = await planRoutesFor(config);
     await writeRoutes(run, config.runtimeDir);
+    state.recordModules = run.records;
     reportRouteWarnings(state, { routes: run });
   } catch (error) {
     // a project that cannot be extracted reports through the codegen passes that follow; this hook
@@ -216,6 +219,7 @@ function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): 
     documentFiles.set(artifact.file, names);
   }
   state.documentFiles = documentFiles;
+  state.recordModules = run.routes.records;
   const stamp = Date.now();
   for (const file of run.result.written) {
     state.ownWrites.set(join(config.runtimeDir, file), stamp);
@@ -366,6 +370,9 @@ export async function runConfigureServer(
     projectDir: state.config?.projectDir ?? state.root,
     runtimeDir: state.config?.runtimeDir ?? defaultRuntimeDir(state.root, state.options),
     include: includeGlobs(state),
+    ...(state.config === undefined
+      ? {}
+      : { documentExtensions: documentExtensionsOf(state.config.routing) }),
     regenerate: (files) => regenerate(state, files),
     readFile: (file) => readFile(file, 'utf8').catch(() => undefined),
     isKnownDocumentFile: (file) => state.documentFiles.has(file),
@@ -470,7 +477,7 @@ function watchArtifacts(state: PluginState, context: TransformContextLike, names
   }
 }
 
-/** Serves a `.gql` file that reached the bundler as a module. */
+/** Serves a document file that reached the bundler as a module. */
 function serveDocumentFile(state: PluginState, context: TransformContextLike, file: string): TransformOutput {
   const record = state.index.byFile(file);
   if (record === undefined) {
@@ -527,12 +534,19 @@ async function secondaryTransform(
     return null;
   }
   const relativePath = toPosix(relative(config.projectDir, file));
+  const record = state.recordModules.get(file);
   const rewritten = rewriteFile(code, {
     filename: id.split('?')[0] ?? `${file}.ts`,
     relativePath,
     index: state.index,
+    documentExtensions: documentExtensionsOf(config.routing),
+    ...(record === undefined ? {} : { pageQueryRecord: record.specifier }),
   });
   const documents = rewritten.documents.map((document) => document.name);
+  if (record !== undefined) {
+    // The record module is what imports the artifact now, so the page's own watch list keeps it.
+    documents.push(record.document);
+  }
   const out = rewritten.code;
   assertNoSurvivingDocuments(out, file, relativePath);
   if (out === code) {
@@ -563,19 +577,22 @@ export async function runTransform(
   if (state.config === undefined) {
     return null;
   }
-  if (/\.(gql|graphql)$/.test(file)) {
+  if (hasDocumentExtension(file, documentExtensionsOf(state.config.routing))) {
     return serveDocumentFile(state, context, file);
   }
   if (!/\.(vue|ts|tsx|js|jsx|mts|cts)$/.test(file)) {
     return null;
   }
   const relativePath = toPosix(relative(state.config.projectDir, file));
+  const record = state.recordModules.get(file);
   let result: ReturnType<typeof rewriteFile>;
   try {
     result = rewriteFile(code, {
       filename: file,
       relativePath,
       index: state.index,
+      documentExtensions: documentExtensionsOf(state.config.routing),
+      ...(record === undefined ? {} : { pageQueryRecord: record.specifier }),
       analyze: (source, filename) => state.analyzer.analyze(source, filename),
     });
   } catch {
@@ -584,11 +601,11 @@ export async function runTransform(
   if (!result.changed) {
     return null;
   }
-  watchArtifacts(
-    state,
-    context,
-    result.documents.map((document) => document.name),
-  );
+  watchArtifacts(state, context, [
+    ...result.documents.map((document) => document.name),
+    // the record's own document, which the rewritten import reaches through the record module
+    ...(record === undefined ? [] : [record.document]),
+  ]);
   return { code: result.code, map: result.map === undefined ? null : viteMap(result.map, file) };
 }
 
@@ -656,7 +673,11 @@ export async function runLoad(
     return file === undefined ? null : readFile(file, 'utf8').catch(() => null);
   }
   const { file, query } = splitId(id);
-  if ((query === undefined || query.length === 0) && /\.(gql|graphql)$/.test(file)) {
+  if (
+    (query === undefined || query.length === 0) &&
+    state.config !== undefined &&
+    hasDocumentExtension(file, documentExtensionsOf(state.config.routing))
+  ) {
     const record = state.index.byFile(file);
     if (record !== undefined) {
       watchArtifacts(state, context, [record.name]);
@@ -685,8 +706,10 @@ export async function runHotUpdate(
   // Own writes are filtered inside the runner's queue as well; a generated path
   // already returned above, so nothing else here can be a file we wrote.
   runner.enqueue({ file: event.file, type: event.type });
-  // A `.gql` file is not a module of its own: suppress Vite's cascade and let
+  // A document file is not a module of its own: suppress Vite's cascade and let
   // the artifact invalidation we push after codegen drive the update.
-  return /\.(gql|graphql)$/.test(event.file) ? [] : undefined;
+  const extensions =
+    state.config === undefined ? [] : documentExtensionsOf(state.config.routing);
+  return hasDocumentExtension(event.file, extensions) ? [] : undefined;
 }
 

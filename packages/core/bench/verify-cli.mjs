@@ -61,7 +61,8 @@ async function tree(dir) {
         await visit(absolute);
       } else if (entry.isFile()) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the walk reads one file at a time
-        files.set(absolute.slice(dir.length + 1).replaceAll('\\', '/'), await readFile(absolute, 'utf8'));
+        const contents = await readFile(absolute, 'utf8');
+        files.set(absolute.slice(dir.length + 1).replaceAll('\\', '/'), contents);
       }
     }
   };

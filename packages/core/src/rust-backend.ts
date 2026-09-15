@@ -253,12 +253,18 @@ function schemaFailure(message: string): Diagnostic {
 /**
  * Runs one native compile: discovery, file reading, the schema source, the
  * committed persisted manifest, the call, and the rehydrated extraction.
+ *
+ * `extra.includeIr` asks for the full IR even when no plugin hook needs it: the
+ * read-only inspectors (`flamme explain`, `flamme refs`) read the compiler's own
+ * documents, so they go through this same entry point with the same backend
+ * selection `generate` uses.
  */
 export async function runNative(
   config: ResolvedConfig,
   options: GenerateOptions,
   diagnostics: Diagnostic[],
   plugins: readonly CompilerPlugin[],
+  extra: { readonly includeIr?: boolean } = {},
 ): Promise<RustRun> {
   const native = loadNativeModule();
   if (native === undefined) {
@@ -325,7 +331,7 @@ export async function runNative(
       check,
       persisted,
       ...(options.files === undefined ? {} : { files: options.files }),
-      includeIr: needsIr(plugins),
+      includeIr: extra.includeIr === true || needsIr(plugins),
       // Only a caller with a cache to keep pays for one: the state carries the IR of
       // every document, and the CLI (which passes no cache) would serialize it into
       // a value it drops.
@@ -463,9 +469,11 @@ function pairMap<T>(
  *
  * The native response carries every artifact, including the pagination companions a
  * paginated fragment generates; those are not extracted documents, so the plugin
- * surface keeps only the documents the project actually wrote.
+ * surface keeps only the documents the project actually wrote. This is also the
+ * shape `flamme explain` and `flamme refs` read, so the two inspectors see the
+ * compiler's own IR rather than a second, TypeScript one.
  */
-function rehydrateDocuments(
+export function rehydrateIrDocuments(
   response: NativeResponse,
   extraction: ExtractResult,
 ): readonly IrDocument[] {
@@ -476,9 +484,25 @@ function rehydrateDocuments(
     if (raw === undefined) {
       continue;
     }
-    documents.push(rehydrateDocument(document, raw));
+    documents.push(rehydrateDocument(withoutAbsentNulls(document), raw));
   }
   return documents;
+}
+
+/**
+ * The response document with every `null` member removed.
+ *
+ * A Rust `Option::None` reaches JSON as `null` unless the field carries
+ * `skip_serializing_if`, and the TypeScript IR spells absence as an absent member:
+ * `refetch` is `undefined` for a document that does not paginate, never `null`, and
+ * an emitter that reads `document.refetch.path` would throw on the null. Treating the
+ * two as the same thing at the boundary is what keeps the rehydrated IR the same
+ * shape the TypeScript pipeline hands its plugins.
+ */
+function withoutAbsentNulls(document: NativeIrDocument): NativeIrDocument {
+  const entries = Object.entries(document).filter(([, value]) => value !== null);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same member names, with the null members dropped
+  return Object.fromEntries(entries) as unknown as NativeIrDocument;
 }
 
 /** One IR document from the response, with its `RawDocument` reattached. */
@@ -509,9 +533,11 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       selection: document.selection,
       input: document.input,
       ...(document.refetch === undefined ? {} : { refetch: document.refetch }),
-      // A native compile never carries plugin data across the boundary: it is the
-      // plugin's own to add in `beforeEmit`.
-      pluginData: {},
+      // The compiler's own plugin data (what `@dedupe` and friends contribute), which
+      // the native IR computes too: a plugin that reads `context.documents[].pluginData`
+      // sees what the TypeScript pipeline would show it. The emitters write `{}` into
+      // the artifact literal on both sides, so this member is for plugins only.
+      pluginData: document.pluginData ?? {},
       ...(document.enableLoadingState === undefined
         ? {}
         : { enableLoadingState: document.enableLoadingState }),
@@ -528,7 +554,12 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       fragmentTypes: pairMap(document.fragmentTypes),
       fragmentSelections: pairMap(document.fragmentSelections),
       ast: raw?.ast ?? parse(document.raw),
-      document: fallback,
+      // The extracted document is preferred: it carries the file's text and the
+      // `sourceOffsets` map, which is what a read-only inspector turns an AST `loc`
+      // into a `file:line:column` with. The fallback serves a document the extraction
+      // did not produce (a pagination companion), whose offsets only make sense
+      // against its own text.
+      document: raw ?? fallback,
     };
   }
 }
@@ -573,7 +604,7 @@ export async function prepareNativeTree(
   }
   // The built-in output is the native tree, so the host's own document list is the
   // native IR when a plugin hook needs it.
-  const documents = needsIr(plugins) ? rehydrateDocuments(run.response, run.extraction) : [];
+  const documents = needsIr(plugins) ? rehydrateIrDocuments(run.response, run.extraction) : [];
   await host.afterExtract([...run.extraction.documents]);
   for (const document of documents) {
     // `transformDocument` is not supported on this backend (`needsTypeScriptPipeline`

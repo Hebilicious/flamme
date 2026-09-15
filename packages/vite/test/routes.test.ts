@@ -12,7 +12,7 @@
  * - `Int!` and `ID!` variables, so the coercion table is visible in the generated source;
  * - `plain.vue`, a page with **no** query at all: no loader, and the record must still be emitted.
  */
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -414,7 +414,12 @@ describe('a project whose resolveConfig supplies the routing defaults', () => {
     const config = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, process.cwd());
     const extraction = await extractProject(config, {});
 
-    expect(config.routing).toBeUndefined();
+    // a project that configured no `routing` still gets the resolved conventions, `documentExtensions`
+    // included: the planner and the compiler have to agree on which files are documents
+    expect(config.routing?.pagesDir).toBe('src/pages');
+    expect(config.routing?.documentFile).toBe('+page.gql');
+    expect(config.routing?.layoutDocumentFile).toBe('+layout.gql');
+    expect(config.routing?.documentExtensions).toEqual(['.gql', '.graphql']);
     const run = await generateRoutes({
       config,
       documents: extraction.documents,
@@ -422,6 +427,7 @@ describe('a project whose resolveConfig supplies the routing defaults', () => {
     });
     expect(run.plan.pagesDir).toBe('src/pages');
     expect(run.plan.documentFile).toBe('+page.gql');
+    expect(run.plan.documentFiles).toEqual(['+page.gql', '+page.graphql']);
   });
 });
 
@@ -454,6 +460,23 @@ describe('the CLI codegen path', () => {
     expect(routes).toContain("name: '[[optional]]',");
     expect(routes).toContain("createPageLoader(client, DocOptional,");
     expect(shim).toContain('setGeneratedRoutes(records)');
+    // the CLI driver writes the per-record modules too: a route component's rewritten
+    // `$flamme/records/<record>` import has to resolve in a tree the CLI generated
+    const records = await readdir(join(config.runtimeDir, 'records'));
+    // one module per page record, named after the record (`[[optional]]` -> `__optional__`)
+    expect(records.toSorted()).toEqual([
+      '__optional__.ts',
+      '_id_.ts',
+      'search__term_.ts',
+      'teams__teamId_.ts',
+      'teams_members__memberId_.ts',
+    ]);
+    await expect(
+      readFile(join(config.runtimeDir, 'records', records[0] ?? 'missing.ts'), 'utf8'),
+    ).resolves.toContain('export function usePageQuery(');
+    await expect(readFile(join(config.runtimeDir, 'records.ts'), 'utf8')).resolves.toContain(
+      "export * from './routes'",
+    );
   });
 
   it('leaves the generated modules alone when the plan has not changed', async () => {
@@ -468,7 +491,14 @@ describe('the CLI codegen path', () => {
     // first write creates both, the second finds them current
     const first = await writeRoutes(run, config.runtimeDir);
     const second = await writeRoutes(run, config.runtimeDir);
-    expect(first.toSorted()).toEqual([ROUTES_SHIM_FILE, ROUTES_FILE].toSorted());
+    // the route table, the shim, the barrel and one module per record that declares a loader
+    expect(first).toContain(ROUTES_FILE);
+    expect(first).toContain(ROUTES_SHIM_FILE);
+    expect(first).toContain('records.ts');
+    expect(first.filter((file) => file.startsWith('records/')).length).toBeGreaterThan(0);
+    expect(first.toSorted()).toEqual(
+      [...new Set([ROUTES_FILE, ROUTES_SHIM_FILE, 'records.ts', ...first])].toSorted(),
+    );
     expect(second).toEqual([]);
     await expect(routesAreCurrent(run, config.runtimeDir)).resolves.toBe(true);
   });
@@ -536,9 +566,13 @@ describe('the convention with a routing configuration of its own', () => {
       { path: 'app/routes/+query.graphql', content: 'query Home {\n  favorites {\n    id\n  }\n}\n' },
     ]);
 
+    // one glob per configured extension for each document name: `+query.graphql` keeps its stem and
+    // the default pair names both spellings
     expect(config.include).toEqual([
       'src/**/*.vue',
+      'app/routes/**/+query.gql',
       'app/routes/**/+query.graphql',
+      'app/routes/**/+shell.gql',
       'app/routes/**/+shell.graphql',
       'app/routes/**/+page.ts',
       'app/routes/**/+layout.ts',

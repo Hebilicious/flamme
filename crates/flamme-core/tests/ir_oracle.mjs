@@ -39,6 +39,11 @@ const raw = JSON.parse(await readFile(join(projectDir, 'flamme.config.json'), 'u
 // directory, so point it at a scratch directory outside the fixture.
 const runtimeDir = await mkdtemp(join(tmpdir(), 'flamme-ir-oracle-'));
 raw.runtimeDir = runtimeDir;
+// The oracle is the TypeScript compiler, always: the default backend is Rust, and
+// `compileDocuments` reads the same compiler selection `generate` does (that is what
+// keeps `flamme explain`/`flamme refs` from contradicting `generate`). Without this
+// pin the comparison would run the Rust compiler on both sides.
+raw.compiler = 'ts';
 const config = resolveConfig(raw, projectDir);
 
 const result = await compileDocuments(config);
@@ -159,7 +164,9 @@ async function assertFreshDist() {
   if (newest <= distTime) {
     return;
   }
-  process.stderr.write('ir_oracle: packages/core/dist is stale; rebuilding with tsc --build --force\n');
+  process.stderr.write(
+    'ir_oracle: packages/core/dist is stale; rebuilding with tsc --build --force\n',
+  );
   spawnSync(
     process.execPath,
     [

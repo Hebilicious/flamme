@@ -47,10 +47,16 @@ pub fn print_type_node(node: &TypeNode) -> String {
     node.to_type_string()
 }
 
-/// Prints one executable definition.
+/// Prints one definition.
+///
+/// A type system definition prints as the empty string: `parse` accepts one because
+/// graphql-js's `parse` does, but the compiler rejects such a document at extraction
+/// (`FLM1011`) and this build has no SDL printer, so no caller ever prints one. The
+/// arm exists so the AST can hold what `parse` accepts.
 fn print_definition(definition: &Definition) -> String {
     match definition {
         Definition::Operation(node) => print_operation_definition(node),
+        Definition::TypeSystem(_) => String::new(),
         Definition::Fragment(node) => {
             let name = &node.name.value;
             let type_condition = print_type_node(&TypeNode::Named(node.type_condition.clone()));
