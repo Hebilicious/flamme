@@ -15,8 +15,9 @@ The VitePress site still exists and still builds. This app owns its own pages in
 pnpm --filter @flamme/docs run dev          # vite dev (content regenerated on a markdown change)
 pnpm --filter @flamme/docs run build        # content + client + SSR + prerender + service worker
 pnpm --filter @flamme/docs run serve        # the built app on http://127.0.0.1:4179
-pnpm --filter @flamme/docs run test         # the whole check suite (87 tests)
+pnpm --filter @flamme/docs run test         # the whole check suite (96 tests)
 pnpm --filter @flamme/docs run checks       # the proofs alone (test/checks.test.ts)
+pnpm --filter @flamme/docs run api-reference # regenerate content/api-reference.md
 pnpm --filter @flamme/docs run typecheck    # vue-tsc
 pnpm --filter @flamme/docs run fixtures     # recompile the proof project into src/proofs/fixtures/
 pnpm --filter @flamme/docs run offline:check # the browser evidence (needs a build)
@@ -47,11 +48,14 @@ browser and must be run against a build that exists, not against a task graph.
 | `src/client.ts` | `createDocsClient`: `createFlamme({ fetch, subscribe, plugins, keys, local, hydrate })`. |
 | `src/proofs/**` | The harness: types, host, registry, one check per claim, the probe components, the proof documents. |
 | `src/proofs/fixtures/**` | Generated: the proof project compiled by the real compiler. Pinned byte for byte by the checks. |
+| `src/proofs/fixtures/extensions/**` | Generated: the same documents as `.graphql`, emitted by the same compiler and compared with the `.gql` tree. |
 | `fixtures/proof-project/**` | The proof project's sources: a schema and four documents that use the list and pagination surface. |
+| `fixtures/extensions-project/**` | The same schema and documents under the `.graphql` extension: the subject of the extension proof. |
 | `src/sw.ts` | Registration and the update path. |
 | `scripts/service-worker.ts` | The worker itself, as a template the build renders. |
 | `scripts/build-content.ts` | The markdown pipeline and the search index. |
-| `scripts/proof-fixtures.ts` | Compiles `fixtures/proof-project` with the published CLI and writes `src/proofs/fixtures/`. |
+| `scripts/api-rows.mjs` | Generates `content/api-reference.md` from the packages' export maps, and fails when the page is stale. |
+| `scripts/proof-fixtures.ts` | Compiles `fixtures/proof-project` and `fixtures/extensions-project` with the published CLI and writes both trees. |
 | `scripts/build.ts`, `scripts/prerender.ts` | The build and the prerender pass. |
 | `scripts/serve.ts`, `scripts/offline-check.ts` | The static server and the browser check. |
 | `.content/content.ts`, `.content/search-index.json` | Generated: the typed content module and the search index. Gitignored. |
@@ -77,14 +81,17 @@ with a **Run check** button.
 
 `test/checks.test.ts` runs every proof the content declares against a CI host and fails when the claim
 does not hold, printing what the check observed. It also asserts that every proof names a registered
-check and that no registered check is unnamed, so neither side can drift. 24 checks back 25 proof
+check and that no registered check is unnamed, so neither side can drift. 26 checks back 27 proof
 blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments.md`.
 
 Two of the checks are about the list and pagination surface, whose compiler half only exists in Node:
 the fixture project under `fixtures/proof-project/` is compiled by the **published CLI** into
 `src/proofs/fixtures/`, and the checks import those modules. The browser drives the same compiled
-artifacts. CI additionally recompiles the project and compares every module byte for byte, so a fixture
-that no longer matches the compiler fails the suite rather than proving an older compiler's behaviour.
+artifacts. `fixtures/extensions-project/` is the same schema and documents under `.graphql`, compiled
+into `src/proofs/fixtures/extensions/`, and the extension proof compares the two trees: the only line
+that may differ is the `// source:` comment. CI additionally recompiles both projects and compares
+every module byte for byte, so a fixture that no longer matches the compiler fails the suite rather
+than proving an older compiler's behaviour.
 Regenerate with `pnpm --filter @flamme/docs run fixtures` after any change to the fixture sources, the
 schema or the emitter.
 
@@ -105,6 +112,8 @@ schema or the emitter.
 | `subscription-runs-over-graphql-sse` | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache. |
 | `persisted-query-sends-id-first` | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document. |
 | `one-request-per-navigation` | A navigation to a page and its route group issues one request per document, and a return navigation issues none. |
+| `composition-one-request` | A navigation that matches a layout, a page and two nested route groups issues **one** request, named after the deepest record's composed artifact, and no participant document is requested. |
+| `graphql-document-is-typed` | The `.graphql` copy of the proof project compiles to the same modules as the `.gql` one, differing only in the `// source:` line. |
 | `ssr-renders-a-route` | The render entry produces the route's markup, and a client hydrated from its payload reads the document with a transport that throws. |
 | `hydration-keeps-the-cache` | The payload the server serialized is the cache the second client starts from. |
 | `client-plugin-sees-request` | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit. |
@@ -120,6 +129,7 @@ schema or the emitter.
 | File | What it checks |
 | --- | --- |
 | `test/checks.test.ts` | Every proof, in CI, plus the registry invariants. |
+| `test/api-reference.test.ts` | The API reference: the page is what the packages generate, every package and subpath entry has its own section, and no symbol carries two rows. |
 | `test/content.test.ts` | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs. |
 | `test/docs.test.ts` | The content-level half of the retired site checks: every page exists, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
 | `test/transport.test.ts` | The local transport: arguments, fragments, the unknown-root-field error. |
@@ -157,27 +167,31 @@ PASS offline: the proofs page renders its proof: "yes"
 PASS offline: a page that is not the entry gets its proof: "yes"
 PASS offline: the warm-cache-paints proof is on the page: "yes"
 PASS offline: the warm-cache-paints proof passes in the browser: "yes"
-      observed: Passed cold read: 1 request(s), title "Proofs"; warm read from the serialized cache: 0 request(s), title "Proofs" 3 ms
+      observed: Passed cold read: 1 request(s), title "Proofs"; warm read from the serialized cache: 0 request(s), title "Proofs" 4 ms
 PASS offline: the persisted-query-sends-id-first proof is on the page: "yes"
 PASS offline: the persisted-query-sends-id-first proof passes in the browser: "yes"
-      observed: Passed 2 attempt(s); the first sent the id da3f11c811d073bc… alone (true); the retry sent the document (true); the id is the artifact's own hash and sha256(raw) is true; the read answered with title "Proofs" 3 ms
+      observed: Passed 2 attempt(s); the first sent the id da3f11c811d073bc… alone (true); the retry sent the document (true); the id is the artifact's own hash and sha256(raw) is true; the read answered with title "Proofs" 8 ms
 PASS offline: the subscription-runs-over-graphql-sse proof is on the page: "yes"
 PASS offline: the subscription-runs-over-graphql-sse proof passes in the browser: "yes"
-      observed: Passed 1 request(s): POST accept="text/event-stream" carrying "ProofFrames"; the handle reported frame={"proofFrame":{"sequence":11,"title":"sse frame"}}; the cache holds {"sequence":11,"title":"sse frame"}; the transport is idle=true 6 ms
+      observed: Passed 1 request(s): POST accept="text/event-stream" carrying "ProofFrames"; the handle reported frame={"proofFrame":{"sequence":11,"title":"sse frame"}}; the cache holds {"sequence":11,"title":"sse frame"}; the transport is idle=true 9 ms
 PASS offline: the when-filter-mismatch-keeps-list proof is on the page: "yes"
 PASS offline: the when-filter-mismatch-keeps-list proof passes in the browser: "yes"
-      observed: Passed the mutation artifact records @when(status: $status)={"kind":"Variable","name":"status"}; the list held ["Item:1","Item:2"] after the query, ["Item:1","Item:2"] after the mutation whose $status was "archived", and ["Item:1","Item:2","Item:3"] after the one whose $status was "active"; the transport answered 3 request(s) 4 ms
+      observed: Passed the mutation artifact records @when(status: $status)={"kind":"Variable","name":"status"}; the list held ["Item:1","Item:2"] after the query, ["Item:1","Item:2"] after the mutation whose $status was "archived", and ["Item:1","Item:2","Item:3"] after the one whose $status was "active"; the transport answered 3 request(s) 3 ms
 PASS offline: the fragment-page-joins-the-read proof is on the page: "yes"
 PASS offline: the fragment-page-joins-the-read proof passes in the browser: "yes"
       observed: Passed the fragment module is wired to UserFriends_Pagination_Query (true); the child read ["Bo","Cy"] (endCursor "c2", hasNextPage true, partial false) after the parent document, loadingNextPage was true while the page request waited, and the same read then held ["Bo","Cy","Dev","Eve"] (endCursor "c4", hasNextPage false, partial false); the transport answered 2 request(s), of which the page request carried {"first":2,"id":"1","after":"c2","last":null,"before":null} 4 ms
+PASS offline: the composition-one-request proof is on the page: "yes"
+PASS offline: the composition-one-request proof passes in the browser: "yes"
+      observed: Passed the navigation matched ["+layout","[slug]","[slug]/(body)","[slug]/(body)/(proofs)"] and issued 1 request(s) ["Route_slug___body___proofs__wrzg6w"]; the deepest record's composed artifact is Route_slug___body___proofs__wrzg6w over true, its own document loader is DocProofs on meta.pageLoaders, and a navigation away and back brought the total to 2 (2 after the other route) 76 ms
 PASS offline: another route is served from the precache: "yes"
 PASS offline: no console errors after hydration: "0"
 ```
 
-Five proof runs are the harness in a real browser, with the network off: the warm-cache check,
-the persisted-query check (WebCrypto on the page's own origin), the graphql-sse check (a synthetic
-`text/event-stream` body read through the platform's `ReadableStream`), and the two list and pagination
-checks, which drive the compiled proof project the bundle carries.
+Six proof runs are the harness in a real browser, with the network off: the warm-cache check, the
+persisted-query check (WebCrypto on the page's own origin), the graphql-sse check (a synthetic
+`text/event-stream` body read through the platform's `ReadableStream`), the two list and pagination
+checks, which drive the compiled proof project the bundle carries, and the composition check, which
+builds the app's own router over the generated table and counts the requests one navigation makes.
 
 ## Search
 
@@ -230,8 +244,10 @@ Six steps remain. None of them is blocked; each is a command.
 5. **Drop the five root scripts.** `package.json` carries `docs:site`, `docs:checks`, `docs:api`,
    `docs:dev` and `docs:serve`, and every one of them names something under `docs/` that step 3
    deleted. Remove them, re-run `moon run docs-app:test docs-app:build`, and confirm nothing else in
-   the workspace names one. There is no `docs` moon project to free: `.moon/workspace.yml` discovers
-   `packages/*` and `apps/*`, so `docs/` was only ever a directory of scripts and prose.
+   the workspace names one. `docs:api` is already replaced: `scripts/api-rows.mjs` and the
+   `api-reference` task are this app's own, and `docs/site/api-rows.mjs` is the retired copy. There is
+   no `docs` moon project to free: `.moon/workspace.yml` discovers `packages/*` and `apps/*`, so
+   `docs/` was only ever a directory of scripts and prose.
 6. **Per-page content chunks.** The content module is 1.3 MB of source in the main chunk, because every
    page's HTML is in the bundle the transport resolves against. A per-page dynamic import in
    `src/transport.ts`, or a static per-page JSON asset fetched through the service worker, is the next
@@ -239,10 +255,11 @@ Six steps remain. None of them is blocked; each is a command.
 
 ## Notes and limitations
 
-- **The TypeScript compiler backend is pinned** in `flamme.config.ts` (`compiler: 'ts'`). The Rust
-  backend, which is the default, fails in the **Vite plugin's** codegen pass with
-  `invalid compile request: missing field 'size'`. The CLI (`flamme generate`) runs the Rust backend
-  fine. Remove the pin once the native path accepts the plugin's request.
+- **The compiler backend is the default.** `compiler: 'rust'` is not pinned in `flamme.config.ts`: the
+  Rust backend is what the CLI, the Vite plugin and this app's codegen run, and the composed route
+  documents the app ships are emitted by it. `FLAMME_COMPILER=ts` selects the parity oracle, which does
+  not carry fragment `@paginate`, the list-scoping directives or offset pagination, so this app's
+  documents would not compile under it.
 - **`vue-tsc` is checked against the packages' built types** (`tsconfig.json` maps `@flamme/*` to
   `packages/*/dist/*.d.ts`), not their sources. `moon run docs-app:typecheck` builds them through
   `docs-app:codegen`'s `^:build` first.

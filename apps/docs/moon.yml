@@ -60,13 +60,29 @@ tasks:
       - 'flamme.config.ts'
     outputs:
       - '.flamme/**'
+  api-reference:
+    # The reference page is generated from the packages' entry points, so it cannot drift from them
+    # while this task is green: `test` depends on it, which is what makes a stale page a failed suite
+    # rather than a note in a report. The generator reads `packages/*/src/**` to transcribe each
+    # declaration, and that tree lives outside this project, so those files are inputs of their own in
+    # the same way `/docs/**` is for the content task.
+    command: 'node'
+    args:
+      - 'scripts/api-rows.mjs'
+      - '--check'
+    inputs:
+      - 'scripts/api-rows.mjs'
+      - 'content/api-reference.md'
+      - '/packages/*/src/**/*'
   test:
     # The docs check suite: the proofs in the content, the local transport, the service worker
-    # template and the pipeline. `vitest.config.ts` is the app's own, so the options inherited from
-    # `.moon/tasks/all.yml` (`--root ../..`, which would run every workspace project) are replaced.
+    # template, the pipeline and the generated API reference. `vitest.config.ts` is the app's own, so
+    # the options inherited from `.moon/tasks/all.yml` (`--root ../..`, which would run every
+    # workspace project) are replaced.
     deps:
       - '~:content'
       - '~:codegen'
+      - '~:api-reference'
     options:
       mergeArgs: 'replace'
     args:
@@ -77,8 +93,8 @@ tasks:
     # The parity oracle exists to hold the TypeScript compiler to the Rust one on the compiler's own
     # corpus. This project's tests compile the proof fixtures with the product compiler and pin the
     # bytes, and those fixtures use surface the oracle does not implement (fragment pagination, the
-    # list-scoping directives), so running them under `FLAMME_COMPILER=ts` would fail for a reason
-    # that says nothing about the docs. The app's suite runs once, in `test`.
+    # list-scoping directives, offset pagination), so running them under `FLAMME_COMPILER=ts` would
+    # fail for a reason that says nothing about the docs. The app's suite runs once, in `test`.
     script: 'echo "docs-app: the oracle run is skipped (the proof fixtures need the product compiler)"'
   typecheck:
     deps:

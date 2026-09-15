@@ -39,6 +39,15 @@ export const appDir = resolve(here, '..');
 export const fixtureProjectDir = resolve(appDir, 'fixtures/proof-project');
 /** The generated artifact modules the proof checks import. */
 export const fixtureOutputDir = resolve(appDir, 'src/proofs/fixtures');
+/** The same documents under the other configured extension: `fixtures/extensions-project`. */
+export const extensionsProjectDir = resolve(appDir, 'fixtures/extensions-project');
+/**
+ * The tree the `.graphql` fixture emits, inside the pinned directory.
+ *
+ * A subdirectory rather than a sibling, so the one lint ignore that covers generated artifacts
+ * (`src/proofs/fixtures/**`) covers this tree too.
+ */
+export const extensionsOutputDir = resolve(appDir, 'src/proofs/fixtures/extensions');
 
 /**
  * The fixture project's config, written into the temporary directory before a compile.
@@ -51,6 +60,21 @@ export const fixtureConfig: FlammeConfig = {
   compiler: 'rust',
   schemaPath: './schema.graphql',
   include: ['src/**/*.gql'],
+};
+
+/**
+ * The `.graphql` fixture's config: the same project with the other extension.
+ *
+ * `documentExtensions` is the one knob that decides discovery, extraction, the route document names,
+ * the ambient declarations and the import rewrite together, so a project configured for `.graphql`
+ * alone is the strongest statement of the claim that a `.graphql` document is a `.gql` document: the
+ * emitted modules are compared byte for byte with the `.gql` project's.
+ */
+export const extensionsConfig: FlammeConfig = {
+  compiler: 'rust',
+  schemaPath: './schema.graphql',
+  include: ['src/**/*.graphql'],
+  routing: { documentExtensions: ['.graphql'] },
 };
 
 /** The artifact modules a compile of the fixture project emits, by file name. */
@@ -87,18 +111,18 @@ async function runGenerate(root: string): Promise<{ code: number; out: string; e
 }
 
 /**
- * Compiles `fixtures/proof-project` in a temporary directory and returns the emitted artifact modules
- * as text. The temp directory is why a regeneration never leaves a `.flamme` behind in the app.
+ * Compiles one fixture project in a temporary directory and returns the emitted artifact modules as
+ * text. The temp directory is why a regeneration never leaves a `.flamme` behind in the app.
  */
-export async function compileFixtureTree(): Promise<FixtureTree> {
+async function compileTree(projectDir: string, config: FlammeConfig): Promise<FixtureTree> {
   const root = await mkdtemp(join(tmpdir(), 'flamme-docs-fixture-'));
   try {
     // The whole project is copied, schema and documents together, so the compile reads exactly the
     // files a reader can open next to this script.
-    await cp(fixtureProjectDir, root, { recursive: true });
+    await cp(projectDir, root, { recursive: true });
     await writeFile(
       join(root, 'flamme.config.ts'),
-      `export default ${JSON.stringify(fixtureConfig, null, 2)}\n`,
+      `export default ${JSON.stringify(config, null, 2)}\n`,
       'utf8',
     );
     const run = await runGenerate(root);
@@ -120,23 +144,44 @@ export async function compileFixtureTree(): Promise<FixtureTree> {
   }
 }
 
-/** Writes the compiled tree into `src/proofs/fixtures/` and reports what it wrote. */
-export async function writeFixtureTree(): Promise<readonly string[]> {
-  const tree = await compileFixtureTree();
+/** Compiles `fixtures/proof-project` (the `.gql` documents). */
+export function compileFixtureTree(): Promise<FixtureTree> {
+  return compileTree(fixtureProjectDir, fixtureConfig);
+}
+
+/** Compiles `fixtures/extensions-project` (the same documents as `.graphql`). */
+export function compileExtensionsTree(): Promise<FixtureTree> {
+  return compileTree(extensionsProjectDir, extensionsConfig);
+}
+
+/** Writes one compiled tree into `outputDir`, replacing whatever was there. */
+async function writeTree(outputDir: string, tree: FixtureTree, project: string): Promise<readonly string[]> {
   if (tree.diagnostics.length > 0) {
-    throw new Error(`the proof fixture project does not compile:\n${tree.diagnostics.join('\n')}`);
+    throw new Error(`the ${project} fixture project does not compile:\n${tree.diagnostics.join('\n')}`);
   }
-  await rm(fixtureOutputDir, { recursive: true, force: true });
-  await mkdir(fixtureOutputDir, { recursive: true });
+  await rm(outputDir, { recursive: true, force: true });
+  await mkdir(outputDir, { recursive: true });
   await Promise.all(
-    [...tree.files].map(([name, text]) => writeFile(join(fixtureOutputDir, name), text, 'utf8')),
+    [...tree.files].map(([name, text]) => writeFile(join(outputDir, name), text, 'utf8')),
   );
   return [...tree.files.keys()];
 }
 
+/** Writes the compiled `.gql` tree into `src/proofs/fixtures/` and reports what it wrote. */
+export async function writeFixtureTree(): Promise<readonly string[]> {
+  return writeTree(fixtureOutputDir, await compileFixtureTree(), 'proof');
+}
+
+/** Writes the compiled `.graphql` tree into `src/proofs/fixtures-extensions/`. */
+export async function writeExtensionsTree(): Promise<readonly string[]> {
+  return writeTree(extensionsOutputDir, await compileExtensionsTree(), 'extensions');
+}
+
 /* c8 ignore start -- the command line half, exercised by a regeneration rather than by a test. */
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const written = await writeFixtureTree();
-  console.log(`wrote ${String(written.length)} artifact(s) to ${fixtureOutputDir}`);
+  const proof = await writeFixtureTree();
+  const extensions = await writeExtensionsTree();
+  console.log(`wrote ${String(proof.length)} artifact(s) to ${fixtureOutputDir}`);
+  console.log(`wrote ${String(extensions.length)} artifact(s) to ${extensionsOutputDir}`);
 }
 /* c8 ignore stop */

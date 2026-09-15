@@ -23,7 +23,7 @@ retry) and the CI gate. The server half is a contract you implement, described b
 
 ## The manifest
 
-`flamme generate --persisted` writes `.flamme/persisted.json`. For the Pokedex documents, all four
+`flamme generate --persisted` writes `.flamme/persisted.json`. For the Pokedex documents, all six
 operations, with the real ids and the real body sizes:
 
 ```json:.flamme/persisted.json
@@ -40,6 +40,8 @@ operations, with the real ids and the real body sizes:
       "body": "query Favorites {\n    favorites {\n        __typename\n        id\n        ...FavoritePreview\n    }\n}\n\nfragment FavoritePreview on Species {\n    __typename\n    id\n    name\n    pokedexNumber\n    sprites {\n        __typename\n        front\n    }\n}\n"
     },
     { "id": "97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2", "name": "Info", "type": "query", "body": "… 1634 bytes …" },
+    { "id": "aef44d37e4e3675ea9ee38ac7f4ebf4a16f5ddbe0c9701a0fa2b8fc942a67e78", "name": "Route__id___5k7ygg", "type": "query", "body": "… 1648 bytes …" },
+    { "id": "2fc31599cb535a0b056689d0d6af6fe15a6f5e4816addcc132a477b1a358e3da", "name": "Route__id____types__ewmnso", "type": "query", "body": "… 1670 bytes …" },
     { "id": "459136188a16390cc3cf6417526e761220b39bdb4bc57c6de8c71bcef0ade9f6", "name": "SpeciesTypes", "type": "query", "body": "… 123 bytes …" },
     { "id": "d11777e5f740f2c1a4566ca389b544b86d22d32e3be5d332d5cd30662bbf1272", "name": "ToggleFavorite", "type": "mutation", "body": "… 181 bytes …" }
   ]
@@ -47,9 +49,14 @@ operations, with the real ids and the real body sizes:
 ```
 
 - **One entry per operation, never per fragment.** A fragment has no request of its own, so it has no
-  id. The Pokedex compiles eight documents (four operations and four fragments) into eight artifacts,
-  and the manifest has four operations; each operation's `body` carries the fragments it spreads,
-  printed in name order.
+  id. The Pokedex compiles ten documents (six operations and four fragments) into ten artifacts, and
+  the manifest has six operations; each operation's `body` carries the fragments it spreads, printed
+  in name order.
+- **A composed route document is an operation.** Each route record that composes gets one entry under
+  its generated name (`Route<record>_<hash>`, see [routing.md](/routing)), so the Pokedex's two route
+  records are in the manifest twice over, once per record. A project with
+  `routing.compose: 'document'` keeps one operation per document and no composed entry.
+
 - **The member layout is Apollo's** (`format`, `version`, `operations[].{id, name, type, body}`), so
   an Apollo-shaped manifest loader can read the file. `idRule` states which bytes were hashed, because
   the ids themselves are not Apollo's.

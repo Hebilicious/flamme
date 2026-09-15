@@ -243,6 +243,13 @@ async function main(): Promise<void> {
       'fragment-page-joins-the-read',
       await runProofInBrowser('fragment-page-joins-the-read'),
     );
+    // Composition, in a real browser: the check builds the app's own router over the generated table
+    // and counts the requests one navigation makes, which is the same code path CI runs.
+    await cli(['goto', `${ORIGIN}/routing`]);
+    checkProofInBrowser(
+      'composition-one-request',
+      await runProofInBrowser('composition-one-request'),
+    );
 
     // A full navigation while still offline: the worker answers this route from the precache.
     await cli(['goto', `${ORIGIN}/offline`]);
