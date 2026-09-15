@@ -303,11 +303,9 @@ the same paths plus its own `/proofs` and `/offline`. `test/docs.test.ts` pins t
 
 ## Notes and limitations
 
-- **The compiler backend is the default.** `compiler: 'rust'` is not pinned in `flamme.config.ts`: the
-  Rust backend is what the CLI, the Vite plugin and this app's codegen run, and the composed route
-  documents the app ships are emitted by it. `FLAMME_COMPILER=ts` selects the parity oracle, which does
-  not carry fragment `@paginate`, the list-scoping directives or offset pagination, so this app's
-  documents would not compile under it.
+- **There is one compiler.** `flamme.config.ts` pins nothing: the Rust compiler is what the CLI, the
+  Vite plugin and this app's codegen run, and the composed route documents the app ships are emitted by
+  it. A checkout without the built native module fails the run with `FLM2002` and the build command.
 - **`vue-tsc` is checked against the packages' built types** (`tsconfig.json` maps `@flamme/*` to
   `packages/*/dist/*.d.ts`), not their sources. `moon run docs-app:typecheck` builds them through
   `docs-app:codegen`'s `^:build` first.

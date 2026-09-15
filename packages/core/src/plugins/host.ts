@@ -93,9 +93,9 @@ export interface EmitBag {
   /** `true` when the bag holds the path. */
   has(path: string): boolean;
   /**
-   * Removes a file and tombstones its path, so a file an earlier run wrote (or a
-   * built-in emitted before this hook) is deleted on disk after a successful
-   * write; `true` when the bag held it.
+   * Removes a file and tombstones its path, so a file an earlier run wrote (or one
+   * the compiler contributed to this run's bag) is deleted on disk after a
+   * successful write; `true` when the bag held it.
    */
   delete(path: string): boolean;
   /** Every path in insertion order. */
@@ -108,7 +108,7 @@ export interface EmitBag {
 
 /** The context every run-level hook receives. */
 export interface PluginContext extends EmitContext {
-  /** The compiled documents; grows while `transformDocument` runs, complete afterwards. */
+  /** The compiled documents the request asked for. */
   readonly documents: readonly IrDocument[];
   /** Every extracted document. Set by the host before `afterExtract` runs. */
   readonly rawDocuments: readonly RawDocument[];
