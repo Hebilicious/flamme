@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The right panel: one move per page, with the up/down arrows whose disabled state comes from the
- * paginated connection's `pageInfo`, plus the prev/next species navigation (`NavLink`).
+ * paginated connection's `pageInfo`, plus the prev/next species navigation (`NavLink`, which carries
+ * the swipe gesture's keyboard equivalent: `previous` travels back, `next` travels forward).
  */
 import { computed } from 'vue';
 
@@ -57,6 +58,7 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
       <NavLink
         :to="speciesPath(props.id - 1)"
         :disabled="props.id <= 1"
+        direction="back"
         :prefetch="() => prefetchSpecies(props.id - 1)"
       >
         previous

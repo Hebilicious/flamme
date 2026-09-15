@@ -25,7 +25,9 @@ import { createApp, h } from 'vue';
 import { RouterView, createWebHistory } from 'vue-router';
 
 import { createAppClient } from './client.js';
+import { registerServiceWorker } from './pwa.js';
 import { createAppRouter } from './routes.js';
+import { installHistoryTransitions } from './view-transition.js';
 
 // Vite's CSS pipeline is entered through a bare import, and there is no binding to assign.
 // oxlint-disable-next-line import/no-unassigned-import
@@ -44,9 +46,16 @@ async function start(): Promise<void> {
   // record, so mounting `+layout.vue` here as well would render the shell twice.
   const app = createApp({ render: () => h(RouterView) });
 
+  // Browser back/forward is a route change too, and the router starts it from its own `popstate`
+  // listener: this starts the transition in the same event, before the DOM is touched.
+  installHistoryTransitions(router);
+
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());
   app.use(router);
+  // The service worker is what makes a cold start offline; it registers after the load event and its
+  // failure is not an app error (production builds only, `src/pwa.ts`).
+  registerServiceWorker();
   // Mounted before the first navigation settles (the page's loader makes `isReady()` wait for its
   // request). The shell renders its own loading state and the layout's `Favorites` query is issued
   // against an empty cache; waiting for the loader first would leave that query reading the cache

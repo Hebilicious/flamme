@@ -2,8 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pokedex</title>
+    <!-- `viewport-fit=cover` is what makes `env(safe-area-inset-*)` resolve to the real insets on a
+         notched phone, which the mobile shell pads the header and the tab bar with. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Pokédex</title>
+    <meta
+      name="description"
+      content="Every Pokémon through Gen 9, offline-first, with View Transitions."
+    />
+    <meta name="theme-color" content="#e3350d" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Pokédex" />
   </head>
   <body>
     <div id="app"></div>

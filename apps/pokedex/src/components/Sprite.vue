@@ -19,6 +19,12 @@ const props = defineProps<{
   readonly species: SpriteInfo$key | null;
   readonly id?: string;
   readonly className?: string;
+  /**
+   * The `view-transition-name` the image carries, which is what makes it a **shared element**: the
+   * list row's sprite and the detail page's sprite register the same name, so the browser morphs one
+   * into the other instead of cross-fading the two pages. `undefined` (the default) opts out.
+   */
+  readonly transitionName?: string | undefined;
 }>();
 
 const document = graphql(`
@@ -50,7 +56,13 @@ const info = computed(() => {
 <template>
   <div :id="props.id" class="sprite" :class="props.className">
     <Shimmer v-if="!info" width="90%" height="90%" radius="5px" background="transparent" />
-    <img v-else class="sprite-image" :src="info.front" :alt="`${info.name} sprite`" />
+    <img
+      v-else
+      class="sprite-image"
+      :src="info.front"
+      :alt="`${info.name} sprite`"
+      :style="props.transitionName ? { viewTransitionName: props.transitionName } : undefined"
+    />
   </div>
 </template>
 

@@ -10,9 +10,16 @@ tags: ['typescript', 'application', 'vue']
 fileGroups:
   sources:
     - 'src/**/*'
+    - 'shared/**/*'
     - 'server/**/*.ts'
     - 'server/schema.graphql'
-    - 'data/**/*'
+    # `data/.cache/` (the generator's raw PokeAPI responses, 194 MB) is deliberately not an input:
+    # it is a re-run cache, not a source. The derived files are.
+    - 'data/*.ts'
+    - 'data/*.json'
+    - 'data/*.md'
+    # The sprite set and the PWA icons are copied into `dist/`, so a change is a build change.
+    - 'public/**/*'
   tests:
     - 'test/**/*'
     - 'server/test/**/*'

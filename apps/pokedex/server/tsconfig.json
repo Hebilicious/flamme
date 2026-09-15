@@ -1,6 +1,9 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
+    // `data/**` is run directly by Node (`--experimental-strip-types`), which resolves a relative
+    // import by its real file name, so the generator imports its own modules with `.ts`.
+    "allowImportingTsExtensions": true,
     "lib": ["ES2023"],
     "types": ["node"]
   },

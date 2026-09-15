@@ -73,7 +73,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'lcov'],
       reportsDirectory: 'coverage/pokedex',
-      include: ['src/**/*.ts', 'server/**/*.ts'],
+      include: ['src/**/*.ts', 'server/**/*.ts', 'shared/**/*.ts'],
       // `data/generate.ts` is exercised by `server/test/dataset.test.ts`, but its
       // CLI entry point is not part of the app's runtime coverage scope.
       exclude: ['src/main.ts', 'server/test/**', 'server/vitest.config.ts', 'vitest.config.ts'],

@@ -1,3 +1,31 @@
+/*
+ * The app's global stylesheet: the reset, the view-transition choreography, and the shell's
+ * breakpoint rationale.
+ *
+ * ## Why media queries and not container queries
+ *
+ * Everything that switches at 48rem is a property of the *viewport*, not of a container: the bottom
+ * bar is `position: fixed` against the viewport, the header sticks to the top of it, and the padding
+ * that keeps content out from under both is `env(safe-area-inset-*)`, which no container can see. A
+ * container query would answer "how wide is my parent", and none of these decisions depends on that.
+ * Container queries stay available for a component that must reflow inside a narrow panel; the
+ * breakpoint that switches the shell is written down once, here.
+ *
+ * ## View Transitions
+ *
+ * `document.startViewTransition` is started in `src/view-transition.ts`; the pseudo-element tree is
+ * styled here, because those selectors are global by definition. Three named groups:
+ *
+ * - `root`: every navigation. A cross-fade with a slight slide, the travel direction read from the
+ *   `data-vt-direction` attribute the wrapper publishes on `<html>`;
+ * - `sprite-<id>`: the list row's sprite and the detail page's sprite, the shared element (only its
+ *   timing is stated here: the browser morphs the two snapshots itself);
+ * - `favorite-toggle`: the star whose favourite write is animating.
+ *
+ * The last block turns the animations off for `prefers-reduced-motion`; the wrapper also declines to
+ * start a transition at all in that case, so there is no flash of movement before this applies.
+ */
+
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
@@ -9,4 +37,92 @@ body {
 
 img {
   max-width: 100%;
+}
+
+/* ---------------------------------------------------------------- view transitions */
+
+@keyframes vt-slide-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-14%);
+  }
+}
+@keyframes vt-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(14%);
+  }
+}
+@keyframes vt-slide-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(14%);
+  }
+}
+@keyframes vt-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-14%);
+  }
+}
+@keyframes vt-star-out {
+  to {
+    opacity: 0.2;
+    transform: scale(0.6) rotate(-25deg);
+  }
+}
+@keyframes vt-star-in {
+  from {
+    opacity: 0.2;
+    transform: scale(1.35) rotate(12deg);
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+:root[data-vt-direction='forward']::view-transition-old(root) {
+  animation-name: vt-slide-out-left;
+}
+:root[data-vt-direction='forward']::view-transition-new(root) {
+  animation-name: vt-slide-in-right;
+}
+:root[data-vt-direction='back']::view-transition-old(root) {
+  animation-name: vt-slide-out-right;
+}
+:root[data-vt-direction='back']::view-transition-new(root) {
+  animation-name: vt-slide-in-left;
+}
+
+::view-transition-group(*) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+::view-transition-old(favorite-toggle) {
+  animation: vt-star-out 320ms ease both;
+}
+::view-transition-new(favorite-toggle) {
+  animation: vt-star-in 320ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------- the list's own pages */
+
+/* A filter change (a generation, a type) slides the rows under a name of their own, so the toolbar
+   above them stays put while the list travels. `src/components/DexList.vue` starts that transition
+   through the same wrapper. */
+.dex-scroll {
+  view-transition-name: dex-list;
 }

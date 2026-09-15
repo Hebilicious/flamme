@@ -279,7 +279,7 @@ describe('with the accept header', () => {
 
   it('reports a failure inside a deferred selection as a patch error', async () => {
     const response = await post(
-      `query Info($id: Int! = 999) {
+      `query Info($id: Int! = 1026) {
 	species(id: $id) {
 		id
 		...EvolutionChain @defer(label: "chain")
@@ -299,7 +299,7 @@ fragment EvolutionChain on Species {
     expect(response.status).toBe(200);
     expect(response.parts.length).toBeGreaterThanOrEqual(1);
     const errors = response.parts.flatMap((part) => part.errors ?? []);
-    expect(errors.some((error) => error.message.includes('No Pokémon found with id 999'))).toBe(true);
+    expect(errors.some((error) => error.message.includes('No Pokémon found with id 1026'))).toBe(true);
   });
 
   it('defers when if: is the literal true', async () => {

@@ -25,15 +25,19 @@
  * connectivity returns, and the page shows one status banner while it waits. The component imports
  * nothing from `@flamme/local` to get that.
  */
-import { computed, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useMutation, useSyncStatus } from '@flamme/vue';
 import { RouterView, useRoute } from 'vue-router';
 import { graphql, type Info$result } from '$flamme';
 
+import { DEX_SIZE } from '../../shared/dex-search.js';
 import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
+import { useDexNavigation } from '../dex-navigation.js';
+import { favoriteTransitionName, withFavoriteTransition } from '../favorite-transition.js';
+import { useSwipeNavigation } from '../use-swipe.js';
 import ErrorPanel from '../components/ErrorPanel.vue';
 import MoveBrowser from '../components/MoveBrowser.vue';
 import SpeciesPanel from '../components/SpeciesPanel.vue';
@@ -107,6 +111,64 @@ const failed = computed(
 const loading = computed(() => species.value === null && !failed.value);
 
 /**
+ * The species' own neighbours in the National Dex, and the transitions that carry the reader between
+ * them. `id - 1`/`id + 1` are clamped to the dex, so neither the gesture nor the arrow keys can land
+ * on the fixture's out-of-range error page. The links themselves are `MoveBrowser`'s existing
+ * prev/next pair, which now travels through the same wrapper.
+ */
+const navigation = useDexNavigation();
+function goTo(next: number, direction: 'forward' | 'back'): void {
+  if (next >= 1 && next <= DEX_SIZE) {
+    void navigation.openSpecies(next, direction);
+  }
+}
+function goPrevious(): void {
+  goTo(id.value - 1, 'back');
+}
+function goNext(): void {
+  goTo(id.value + 1, 'forward');
+}
+
+/** The swipe gesture: left for the next species, right for the previous one. */
+const swipe = useSwipeNavigation({ next: goNext, previous: goPrevious });
+
+/** The arrow keys are the gesture's keyboard equivalent, not a second feature. */
+function onKeydown(event: KeyboardEvent): void {
+  const target = event.target;
+  const typing =
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable);
+  if (typing || event.metaKey || event.ctrlKey || event.altKey) {
+    return;
+  }
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    goPrevious();
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    goNext();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown);
+});
+
+/**
+ * The shared element of the list → detail transition: the sprite carries the same
+ * `view-transition-name` as the row that was clicked, so the browser morphs one into the other. The
+ * star carries the toggle's name only while its own write animates.
+ */
+const spriteTransitionName = computed(() =>
+  species.value === null ? undefined : `sprite-${String(species.value.id)}`,
+);
+const starTransitionName = computed(() => favoriteTransitionName(species.value?.id));
+
+/**
  * Flips the star. The optimistic payload writes `favorite` into a cache layer before anything is
  * sent, so the star turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the
  * `FavoriteSpecies` list in the same layer, which is why the bar needs no refetch (§8.5).
@@ -124,19 +186,24 @@ async function toggleFavorite(): Promise<void> {
     return;
   }
   mutationError.value = null;
-  await mutate({
-    variables: { id: current.id },
-    optimistic: {
-      toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
-    },
-  });
+  // the star's own view transition: the button is the one element the browser animates
+  await withFavoriteTransition(current.id, () =>
+    mutate({
+      variables: { id: current.id },
+      optimistic: {
+        toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
+      },
+    }),
+  );
   mutationError.value = mutationErrors.value?.[0]?.message ?? null;
 }
 </script>
 
 <template>
   <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
-  <Container v-else>
+  <!-- The swipe handlers live on the page, not on a panel: the gesture is the page's, and it has to
+       work wherever the finger lands. -->
+  <Container v-else @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
     <p v-if="mutationError" class="warning" data-testid="mutation-error">{{ mutationError }}</p>
     <p v-else-if="(errors?.length ?? 0) > 0" class="warning" data-testid="partial-warning">
       {{ errors?.[0]?.message }}
@@ -162,6 +229,8 @@ async function toggleFavorite(): Promise<void> {
       :loading="loading"
       :favorite-pending="favoritePending"
       :result="query"
+      :sprite-transition-name="spriteTransitionName"
+      :star-transition-name="starTransitionName"
       @toggle="toggleFavorite"
     >
       <!-- The route group's section: `(types)/+page.vue` renders its own document here. -->
