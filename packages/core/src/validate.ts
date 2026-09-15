@@ -927,6 +927,21 @@ function validateDocument(
       }
       if (name === 'paginate' && fieldType !== undefined) {
         const named3 = getNamedType(fieldType);
+        // FLM1048: offset pagination is a Rust-backend feature. The TypeScript compiler would
+        // otherwise drop the whole pagination surface silently (`refetch`, `pagination`,
+        // `updates`, the `::paginated` key and the `limit`/`offset` variables), which is a weaker
+        // document than the Rust compiler emits for the same source (`review-f4b`).
+        if (schema.fieldType(named3.name, 'edges') === undefined && hasList(fieldType)) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'FLM1048',
+              severity: 'error',
+              message: `Offset pagination is not implemented by the TypeScript compiler: "${responseKey}" is a list field, and the TypeScript backend would compile it without its @paginate surface (no refetch spec, no page variables, no ::paginated cache key).`,
+              location: documentLocation(document, directive),
+              hint: "set compiler: 'rust' in flamme.config.ts (or remove the plugin hook that forces the TypeScript pipeline) to paginate a list field",
+            }),
+          );
+        }
         if (schema.fieldType(named3.name, 'edges') === undefined && !hasList(fieldType)) {
           diagnostics.push(
             createDiagnostic({
@@ -986,6 +1001,23 @@ function validateDocument(
       if (selection.kind === Kind.FRAGMENT_SPREAD) {
         const name = selection.name.value;
         const reserved = /^(.+)_(insert|remove|toggle)$/.exec(name);
+        // FLM1048: `...<List>_upsert` is a Rust-backend feature. The TypeScript compiler does not
+        // know the action, so it reported the spread as an unknown fragment (FLM1001) and dropped
+        // the operation; naming the backend gap is what makes the choice of compiler visible
+        // (`review-f4b`).
+        const upsert = /^(.+)_upsert$/.exec(name);
+        if (upsert !== null) {
+          diagnostics.push(
+            createDiagnostic({
+              code: 'FLM1048',
+              severity: 'error',
+              message: `The list operation "...${name}" is not implemented by the TypeScript compiler.`,
+              location: documentLocation(document, selection),
+              hint: "set compiler: 'rust' in flamme.config.ts (or remove the plugin hook that forces the TypeScript pipeline) to use _upsert",
+            }),
+          );
+          continue;
+        }
         const maskEnable = findDirective(selection, 'mask_enable');
         const maskDisable = findDirective(selection, 'mask_disable');
         if (maskEnable !== undefined && maskDisable !== undefined) {

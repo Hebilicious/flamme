@@ -206,23 +206,39 @@ const friendship = (id: string, name: string): Record<string, unknown> => ({
   name,
 });
 
-/** One page of friends, in the shape the connection selection writes. */
-function userPayload(
+/** One owner record with one page of friends, in the shape the connection selection writes. */
+function ownerPayload(
   id: string,
   friendList: readonly Record<string, unknown>[],
   hasNextPage = true,
 ): Record<string, unknown> {
   return {
-    user: {
-      __typename: 'User',
-      id,
-      friends: {
-        __typename: 'FriendConnection',
-        edges: friendList.map((node) => ({ __typename: 'FriendEdge', node })),
-        pageInfo: { __typename: 'PageInfo', hasNextPage },
-      },
+    __typename: 'User',
+    id,
+    friends: {
+      __typename: 'FriendConnection',
+      edges: friendList.map((node) => ({ __typename: 'FriendEdge', node })),
+      pageInfo: { __typename: 'PageInfo', hasNextPage },
     },
   };
+}
+
+/** The payload of a document rooted at `user(id: $id)`. */
+function userPayload(
+  id: string,
+  friendList: readonly Record<string, unknown>[],
+  hasNextPage = true,
+): Record<string, unknown> {
+  return { user: ownerPayload(id, friendList, hasNextPage) };
+}
+
+/** The payload of a document rooted at `node(id: $id)`: the same record, under the wrapper. */
+function nodePayload(
+  id: string,
+  friendList: readonly Record<string, unknown>[],
+  hasNextPage = true,
+): Record<string, unknown> {
+  return { node: ownerPayload(id, friendList, hasNextPage) };
 }
 
 /** The names of the fragment's friends, in edge order. */
@@ -339,5 +355,144 @@ describe('fragment pagination', () => {
 
     expect(mock.requests).toHaveLength(0);
     expect(warnings.join('\n')).toContain('FLM4004');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A companion rooted at an interface: `node(id: $id) { ... on User { … } }`
+// ---------------------------------------------------------------------------
+
+/**
+ * The wrapper the compiler generates for a fragment on a `Node` type: an **abstract** field whose
+ * concrete branch map is what lets the writer key the payload by its `__typename` (`concreteType`,
+ * `cache/write.ts`). Emitting the literal without `abstractFields` keyed the page at `Node:1`,
+ * which nothing reads (`review-f7`).
+ */
+const nodeField = (): FieldSpec => ({
+  type: 'Node',
+  modifiers: 'Node',
+  keyRaw: 'node(id: $id)',
+  nullable: true,
+  visible: true,
+  abstract: true,
+  abstractFields: { User: ownerSelection },
+  selection: { fields: { __typename: TYPENAME } },
+});
+
+/** `query NodePage($id: ID!) { node(id: $id) { __typename ... on User { …UserFriends } } }`. */
+function nodePageArtifact(): Artifact<'query', { readonly node?: FriendsData | null }> {
+  return {
+    name: 'NodePage',
+    kind: 'query',
+    hash: 'node-page-hash',
+    raw: 'query NodePage($id: ID!) { node(id: $id) { ... on User { id friends(first: 10) { edges { node { id } } } } } }',
+    rootType: 'Query',
+    selection: { fields: { node: nodeField() } },
+    stripVariables: [],
+    pluginData: {},
+    policy: 'NetworkOnly',
+  };
+}
+
+/** The generated companion for a fragment on a `Node`-implementing type. */
+function nodeCompanionArtifact(): Artifact<'query', { readonly node?: FriendsData | null }> {
+  return {
+    name: 'UserFriends_Pagination_Query',
+    kind: 'query',
+    hash: 'user-friends-node-page-hash',
+    raw: 'query UserFriends_Pagination_Query($id: ID!, $first: Int, $after: String) { node(id: $id) { ... on User { …UserFriends_paginated } } }',
+    rootType: 'Query',
+    selection: { fields: { node: nodeField() } },
+    stripVariables: [],
+    pluginData: {},
+    policy: 'NetworkOnly',
+    input: {
+      fields: { id: 'ID!', first: 'Int', after: 'String' },
+      types: {},
+      defaults: {},
+      runtimeScalars: {},
+    },
+    refetch: {
+      path: ['friends'],
+      method: 'cursor',
+      mode: 'Infinite',
+      pageSize: 10,
+      embedded: false,
+      targetType: 'User',
+      paginated: true,
+      direction: 'forward',
+    },
+  };
+}
+
+/**
+ * The wrapper with the *clone's* spelling in the flattened base selection and the fragment's own
+ * key in the concrete branch: the shape the companion had before the compiler rewrote the branch
+ * (`review-f8`). The writer merges the branch over the base (`selectionForWrite`), so this is the
+ * spelling a page write uses, which is why the compiler has to rewrite the branch too.
+ */
+const driftedNodeField = (): FieldSpec => ({
+  ...nodeField(),
+  selection: {
+    fields: {
+      __typename: TYPENAME,
+      friends: { ...friendsField(), keyRaw: 'friends(status: "active", first: $first, after: $after)::paginated' },
+    },
+  },
+  abstractFields: { User: ownerSelection },
+});
+
+describe('a companion rooted at an interface', () => {
+  it('writes the page to the concrete record the abstract branch names', async () => {
+    const mock = createMockTransport();
+    mock.respond('NodePage', { data: nodePayload('1', [friendship('7', 'Ash')]) });
+    mock.respond('UserFriends_Pagination_Query', {
+      data: nodePayload('1', [friendship('8', 'Misty')], false),
+    });
+    const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+
+    await client.query(nodePageArtifact(), { variables: { id: '1' } });
+    // the abstract field resolved its `User` branch, so the owner is `User:1`, not `Node:1`
+    expect(client.cache.storage.hasRecord('User:1')).toBe(true);
+    expect(client.cache.storage.hasRecord('Node:1')).toBe(false);
+    expect(friendNames(client.readFragment(userFriendsArtifact(), REFERENCE))).toEqual(['Ash']);
+
+    await client.fetchFragmentPage(nodeCompanionArtifact(), REFERENCE, 'forward', {
+      first: 10,
+      after: null,
+    });
+
+    // the page request carries the owner's own key fields and lands on the same record
+    expect(requestsFor(mock, 'UserFriends_Pagination_Query')[0]?.variables).toEqual({
+      id: '1',
+      first: 10,
+      after: null,
+    });
+    expect(friendNames(client.readFragment(userFriendsArtifact(), REFERENCE))).toEqual([
+      'Ash',
+      'Misty',
+    ]);
+  });
+
+  it('uses the concrete branch spelling, which is the one the compiler rewrites', async () => {
+    const mock = createMockTransport();
+    mock.respond('NodePage', { data: nodePayload('1', [friendship('7', 'Ash')]) });
+    mock.respond('UserFriends_Pagination_Query', {
+      data: nodePayload('1', [friendship('8', 'Misty')], false),
+    });
+    const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const drifted = (): Artifact<'query', { readonly node?: FriendsData | null }> => ({
+      ...nodeCompanionArtifact(),
+      selection: { fields: { node: driftedNodeField() } },
+    });
+
+    await client.query(nodePageArtifact(), { variables: { id: '1' } });
+    await client.fetchFragmentPage(drifted(), REFERENCE, 'forward', { first: 10, after: null });
+
+    // the page merged into the fragment's own key because the branch carries it
+    expect(friendNames(client.readFragment(userFriendsArtifact(), REFERENCE))).toEqual([
+      'Ash',
+      'Misty',
+    ]);
   });
 });

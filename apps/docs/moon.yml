@@ -73,6 +73,13 @@ tasks:
       - 'run'
       - '--config'
       - 'vitest.config.ts'
+  test-oracle:
+    # The parity oracle exists to hold the TypeScript compiler to the Rust one on the compiler's own
+    # corpus. This project's tests compile the proof fixtures with the product compiler and pin the
+    # bytes, and those fixtures use surface the oracle does not implement (fragment pagination, the
+    # list-scoping directives), so running them under `FLAMME_COMPILER=ts` would fail for a reason
+    # that says nothing about the docs. The app's suite runs once, in `test`.
+    script: 'echo "docs-app: the oracle run is skipped (the proof fixtures need the product compiler)"'
   typecheck:
     deps:
       - '~:content'

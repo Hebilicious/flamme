@@ -437,6 +437,33 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.abstract_has_required == Some(true) {
         entries.push(entry("abstractHasRequired", bool_lit(true)));
     }
+    // §9.2: an abstract field's concrete branch selections. The writer keys a composite payload by
+    // its concrete type, which it can only do with the branch map (`concreteType` in `write.ts`),
+    // so a companion rooted at an interface (`node(id:) { ... on User }`) without it writes the
+    // page under the interface's record and the fragment never sees it (`review-f7`).
+    if spec.abstract_ == Some(true) {
+        if let Some(branches) = &spec.abstract_fields {
+            if !branches.is_empty() {
+                let mut names: Vec<&str> = branches.keys();
+                names.sort_by(|a, b| compare_names(a, b));
+                entries.push(entry("abstract", bool_lit(true)));
+                entries.push(entry(
+                    "abstractFields",
+                    obj(names
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, name)| LitEntry {
+                            key: name.to_string(),
+                            value: selection_lit(
+                                branches.get(name).expect("key from keys()"),
+                            ),
+                            sep: index > 0,
+                        })
+                        .collect()),
+                ));
+            }
+        }
+    }
     let early_loading = spec
         .loading
         .as_ref()

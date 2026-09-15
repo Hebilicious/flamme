@@ -30,7 +30,7 @@ import { SnapshotVersionMismatchError } from '../errors.js';
 import type { PageKey, SerializedCache, SerializedPage } from '../serialize.js';
 import { GarbageCollector } from './gc.js';
 import type { ReadContext, WriteContext } from './internal.js';
-import { asRecord, fieldNameOf, isRecord, recordIdFor, responseKeyFor } from './keys.js';
+import { asRecord, evaluateKey, fieldNameOf, isRecord, keyFieldsForType, recordIdFor, responseKeyFor } from './keys.js';
 import { ListManager, type ConnectionInsert, type ConnectionRemove, type ConnectionSite } from './lists.js';
 import {
   buildConnection,
@@ -630,6 +630,11 @@ export class Cache {
    * object Houdini's `addToList` writes, `{ __typename: "<T>Edge", node }` with **no cursor**
    * (`cache/lists.ts:310-362`). The read path suppresses the missing-cursor partial flag, so the
    * edge is readable as data before any refetch.
+   *
+   * A connection whose edge type has key fields stores `edges` as a link array, so the synthesized
+   * edge has to be addressable: it takes the node it points at as its own key (`id`), which is the
+   * only identity a locally invented edge has. Without it the write would append an inline object to
+   * a link array and the whole array would stop hydrating (`review-f1`).
    */
   #synthesizeEdge(info: ConnectionInsert): void {
     const located = connectionEdges(info.site);
@@ -645,11 +650,25 @@ export class Cache {
     if (!isRecord(node.data)) {
       return;
     }
-    const type =
+    const nodeType =
       typeof node.data['__typename'] === 'string'
         ? node.data['__typename']
         : located.nodeSpec.type;
-    const edge = { __typename: `${type}Edge`, [located.nodeName]: node.data };
+    // the edges field's own spec carries the edge type; Houdini's literal `${nodeType}Edge` is only
+    // the fallback for a spec the compiler never typed
+    const edgeType = located.edgesSpec.type === '' ? `${nodeType}Edge` : located.edgesSpec.type;
+    const edge: Record<string, unknown> = {
+      __typename: edgeType,
+      [located.nodeName]: node.data,
+    };
+    const keyFields = keyFieldsForType(this.config, edgeType);
+    if (this.#edgesAreLinks(info.site, located) || this.config.keys?.[edgeType] !== undefined) {
+      // the key the link array needs: the node is unique inside one connection, and it is the only
+      // identity a locally synthesized edge can claim
+      if (keyFields.includes('id')) {
+        edge['id'] = info.nodeId;
+      }
+    }
     this.write({
       selection: {
         // the edges field merges in the direction the operation's position asks for, whichever
@@ -664,6 +683,18 @@ export class Cache {
       layer: info.layer,
       applyUpdates: [info.position === 'first' ? 'prepend' : 'append'],
     });
+  }
+
+  /** `true` when the connection's stored `edges` is already a link array (§4.5.1, `review-f1`). */
+  #edgesAreLinks(
+    site: ConnectionSite,
+    located: { readonly edgesName: string; readonly edgesSpec: FieldSpec },
+  ): boolean {
+    const resolved = this.storage.resolve(
+      site.connectionId,
+      evaluateKey(located.edgesSpec.keyRaw, site.variables),
+    );
+    return resolved.found && resolved.link && Array.isArray(resolved.value);
   }
 
   /** Drops the edge that points at a node a connection list lost (§6.7). */

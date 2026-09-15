@@ -25,7 +25,10 @@ type Query {
 	plain(offset: Int, limit: Int): [Move!]!
 	plainNeither: [Move!]!
 }
-type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
+type Mutation {
+	plain(offset: Int, limit: Int): [Move!]!
+}
+type MoveConnection { edges: [MoveEdge!]! nodes: [Move!]! pageInfo: PageInfo! }
 type MoveEdge { cursor: String node: Move! }
 type Move { id: ID! name: String! }
 type PageInfo { endCursor: String hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String }
@@ -218,6 +221,30 @@ fn a_cursor_connection_cannot_apply_first_and_last_in_infinite_mode() {
     assert!(diagnostic.message.contains("mode: SinglePage"));
 }
 
+/// `SinglePage` exempts the cursor argument shapes, `first` + `last` included.
+///
+/// The exemption is what Houdini's `paginateMode != "SinglePage"` guard does; without it a
+/// `SinglePage` connection that asks for both ends would be rejected even though the runtime
+/// never pages it in either direction (`review-f5a`).
+#[test]
+fn single_page_exempts_a_connection_that_applies_both_first_and_last() {
+    assert_eq!(
+        codes_of(
+            "query Q { moves(first: 1, last: 1) @paginate(mode: SinglePage, name: \"M\") { edges { node { id } } } }"
+        ),
+        Vec::<String>::new()
+    );
+    let document = ir_of(
+        "query Q { moves(first: 1, last: 1) @paginate(mode: SinglePage, name: \"M\") { edges { node { id } } } }",
+    );
+    let moves = document.selection.fields.get("moves").expect("moves");
+    assert_eq!(
+        moves.pagination.as_ref().map(|spec| spec.mode.as_str()),
+        Some("SinglePage"),
+        "the exemption is the mode's, and the mode is recorded"
+    );
+}
+
 #[test]
 fn an_offset_list_needs_a_limit() {
     let diagnostic = only(
@@ -372,6 +399,29 @@ fn an_offset_list_paginates_forward_with_limit_offset_variables() {
         document.input.defaults.get("offset"),
         Some(&serde_json::json!(0))
     );
+}
+
+/// A `SinglePage` offset list replaces its window, so it carries no `updates`.
+///
+/// Houdini writes the merge directions for the `Infinite` forms only; emitting `['append']` for a
+/// `SinglePage` page made the runtime append a window the reference replaces (`review-f5b`).
+#[test]
+fn an_offset_list_in_single_page_mode_carries_no_merge_direction() {
+    let document = ir_of(
+        "query Q($limit: Int = 5) { plain(limit: $limit, offset: 0) @paginate(mode: SinglePage, name: \"P\") { id name } }",
+    );
+    let plain = document.selection.fields.get("plain").expect("the field is selected");
+    let pagination = plain.pagination.as_ref().expect("a paginated field carries the spec");
+    assert_eq!(pagination.mode, "SinglePage");
+    assert_eq!(pagination.method, "offset");
+    assert_eq!(
+        plain.updates, None,
+        "a SinglePage page is the window itself: nothing merges into it"
+    );
+    let refetch = document.refetch.expect("an offset document still pages");
+    assert_eq!(refetch.method, "offset");
+    assert_eq!(refetch.mode, "SinglePage");
+    assert_eq!(refetch.page_size, 5);
 }
 
 #[test]
@@ -551,5 +601,78 @@ fn an_explicit_paginate_mode_is_recorded_verbatim() {
         &flamme_core::contract::GraphQLValue::EnumValue {
             value: "SinglePage".to_string()
         }
+    );
+}
+/// A `@paginate` connection that selects only `nodes` still gets the `edges` tree it needs.
+///
+/// The runtime's `ListManager` writes a synthesized edge into the connection's `edges`, and a page
+/// snapshot reads them; a connection the compiler never gave `edges` silently swallowed every
+/// insert and read as an empty connection (`review-f3`). The injection is the reference's repair
+/// (`lists/validate.go:953-1020`), so the document still asks for the user's `nodes` and the
+/// injected `edges` is internal.
+#[test]
+fn a_nodes_only_connection_gets_the_edges_tree_injected() {
+    let document = ir_of(
+        "query Q { moves(first: 1) @paginate(name: \"M\") { nodes { id name } } }",
+    );
+    let moves = document.selection.fields.get("moves").expect("the field is selected");
+    let connection = moves
+        .selection
+        .as_ref()
+        .expect("a connection has a selection");
+    let edges = connection
+        .fields
+        .get("edges")
+        .expect("`edges` is injected for a connection that selects only `nodes`");
+    assert_eq!(edges.visible, Some(false), "the injection is internal");
+    assert_eq!(edges.key_raw, "edges");
+    assert_eq!(edges.type_name, "MoveEdge");
+    assert_eq!(edges.modifiers, "[MoveEdge!]!");
+    let edge_fields = edges.selection.as_ref().expect("edges has a selection");
+    assert!(
+        edge_fields.fields.get("__typename").is_some(),
+        "the edge carries __typename"
+    );
+    let node = edge_fields
+        .fields
+        .get("node")
+        .expect("`node` is injected when the edge type declares it");
+    assert_eq!(node.type_name, "Move");
+    assert_eq!(node.modifiers, "Move!");
+    assert!(
+        node.selection
+            .as_ref()
+            .is_some_and(|selection| selection.fields.get("__typename").is_some()),
+        "the node carries __typename"
+    );
+    // the user's own selection is untouched
+    assert!(connection.fields.get("nodes").is_some());
+
+    // the wire document asks for the same repair, or the server returns no edges to write into
+    let raw = &document.raw;
+    assert!(
+        raw.contains("edges {"),
+        "the injected edges are in `raw`: {raw}"
+    );
+    assert!(raw.contains("nodes {"), "the user's selection stays: {raw}");
+    assert!(!raw.contains("@paginate"), "the directive is stripped: {raw}");
+}
+
+/// A connection that already selects `edges` is not repaired twice.
+#[test]
+fn a_connection_that_selects_edges_is_left_alone() {
+    let document = ir_of(
+        "query Q { moves(first: 1) @paginate(name: \"M\") { edges { node { id } } pageInfo { hasNextPage } } }",
+    );
+    let raw = &document.raw;
+    assert_eq!(
+        raw.matches("edges {").count(),
+        1,
+        "exactly one edges selection: {raw}"
+    );
+    assert_eq!(
+        raw.matches("pageInfo {").count(),
+        1,
+        "exactly one pageInfo selection: {raw}"
     );
 }

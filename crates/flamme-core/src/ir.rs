@@ -1026,6 +1026,26 @@ impl State<'_> {
             }
         }
 
+        if let Some(current) = child.as_ref() {
+            // A `@paginate` connection whose document selects only `nodes` still needs `edges`:
+            // the runtime hangs the edge a local insert synthesizes on it, and a page write has
+            // nowhere to land without it. The reference repairs the selection the same way
+            // (`lists/validate.go:953-1020`, `review-f3`).
+            if pagination.as_ref().is_some_and(|spec| spec.paginated)
+                && current.fields.get("edges").is_none()
+            {
+                if let Some(edges) = injected_edges(self, &named, &path, cascade) {
+                    let mut fields = current.fields.clone();
+                    fields.insert("edges", edges);
+                    child = Some(SubscriptionSelection {
+                        fields,
+                        fragments: current.fragments.clone(),
+                        abstract_fields: current.abstract_fields.clone(),
+                    });
+                }
+            }
+        }
+
         // §7.10: `@paginate(name:)` enrols the connection in the list system, so the field
         // carries the same `list` spec `@list(name:)` would write (Houdini's
         // `discovered_lists.name`). `@list` wins when both are present, which validation
@@ -1294,6 +1314,79 @@ fn is_paginated(state: &State, path: &[String]) -> bool {
     state.paginated.iter().any(|entry| entry.path == path)
 }
 
+/// The `edges { __typename node { __typename } }` selection a paginated connection needs when the
+/// document selects only `nodes`.
+///
+/// The injection is the reference's repair of a connection without `edges { node }`
+/// (`lists/validate.go:953-1020`): the field is internal (`visible: false`, like the injected
+/// `pageInfo` cursors), and the node's `__typename` is what tells the writer which concrete type an
+/// edge's node has. A connection whose edge type declares no `node` gets no `node` selection, and a
+/// schema with no `edges` field on the connection gets no injection at all (`review-f3`).
+fn injected_edges(
+    state: &mut State,
+    connection_type: &str,
+    path: &[String],
+    cascade: bool,
+) -> Option<FieldSpec> {
+    let schema = state.schema;
+    let edges_type = schema.field_type(connection_type, "edges")?;
+    // the edge type: the element type of `[Edge!]!`
+    let mut element = edges_type;
+    loop {
+        match element {
+            TypeNode::List(inner) => element = &inner.type_node,
+            TypeNode::NonNull(inner) => element = &inner.type_node,
+            TypeNode::Named(_) => break,
+        }
+    }
+    let edge_name = named_type_of(element).to_string();
+    let mut fields: JsObject<FieldSpec> = JsObject::new();
+    fields.insert(TYPENAME, typename_spec());
+    if let Some(node_type) = schema.field_type(&edge_name, "node") {
+        let node_name = named_type_of(node_type).to_string();
+        let mut node_fields: JsObject<FieldSpec> = JsObject::new();
+        node_fields.insert(TYPENAME, typename_spec());
+        // The node's key fields go in beside `__typename`, exactly as they do for a node the user
+        // selected themselves (§3.5): the connection's membership ids are the node records the
+        // selection can compute, and a node without its keys would list as the connection record.
+        let mut node_path: Vec<String> = path.to_vec();
+        node_path.push("edges".to_string());
+        node_path.push("node".to_string());
+        let node_selection = state.inject_keys(
+            &SubscriptionSelection { fields: node_fields, ..Default::default() },
+            &node_name,
+            &node_path,
+            cascade,
+        );
+        fields.insert(
+            "node",
+            FieldSpec {
+                type_name: node_name,
+                modifiers: type_ref_string(node_type),
+                key_raw: "node".to_string(),
+                nullable: if is_non_null_type(node_type) { None } else { Some(true) },
+                selection: Some(node_selection),
+                visible: Some(false),
+                ..Default::default()
+            },
+        );
+    }
+    Some(FieldSpec {
+        type_name: edge_name,
+        modifiers: type_ref_string(edges_type),
+        key_raw: "edges".to_string(),
+        nullable: if is_non_null_type(edges_type) { None } else { Some(true) },
+        selection: Some(SubscriptionSelection { fields, ..Default::default() }),
+        loading: if cascade {
+            Some(LoadingSpec { kind: "continue".to_string(), list: None })
+        } else {
+            None
+        },
+        visible: Some(false),
+        ..Default::default()
+    })
+}
+
 /// One of the four `pageInfo` fields of a paginated connection.
 fn page_info_field(
     state: &State,
@@ -1501,8 +1594,16 @@ fn updates_for(
     child?;
     // An offset-paginated field is its own merge target: the pages are array elements of the
     // field, not edges of a connection, so the `append` sits on the field (`selection.go:1373-1394`).
-    if pagination.is_some_and(|spec| spec.method == "offset") {
-        return Some(vec!["append".to_string()]);
+    // A `SinglePage` offset list replaces its window, so it carries no direction at all, exactly
+    // like a `SinglePage` connection.
+    if let Some(pagination) = pagination {
+        if pagination.method == "offset" {
+            return if pagination.mode == "Infinite" {
+                Some(vec!["append".to_string()])
+            } else {
+                None
+            };
+        }
     }
     let parent: &[String] =
         if path.is_empty() { &[] } else { &path[..path.len() - 1] };
@@ -2401,6 +2502,53 @@ fn print_selections(
             text: format!("pageInfo {{\n{inner}\n{indent}}}"),
             spread: false,
         });
+    }
+    if paginated_here && !present.iter().any(|name| name == "edges") {
+        // The document selected only `nodes`: the connection still has to carry `edges`, or the
+        // runtime has nowhere to write a locally inserted edge and no page snapshot to read
+        // (`review-f3`). Injected here rather than in the IR because `raw` is printed from the
+        // AST; the shape matches `injected_edges`.
+        if let Some(edges_type) = state.schema.field_type(&options.parent_type, "edges") {
+            let mut element = edges_type;
+            loop {
+                match element {
+                    TypeNode::List(inner) => element = &inner.type_node,
+                    TypeNode::NonNull(inner) => element = &inner.type_node,
+                    TypeNode::Named(_) => break,
+                }
+            }
+            let one = "    ".repeat(options.depth + 1);
+            let two = "    ".repeat(options.depth + 2);
+            let node_type = state.schema.field_type(named_type_of(element), "node");
+            let node = match node_type {
+                None => String::new(),
+                Some(node_type) => {
+                    // the node's own key fields, which `injected_edges` injects beside
+                    // `__typename` so the connection's membership ids are node records
+                    let node_name = named_type_of(node_type);
+                    let keys = state
+                        .schema
+                        .key_fields_for_type(node_name)
+                        .iter()
+                        .filter(|name| state.schema.field_type(node_name, name).is_some())
+                        .cloned()
+                        .collect::<Vec<String>>();
+                    let mut inner: Vec<String> = vec![TYPENAME.to_string()];
+                    inner.extend(keys);
+                    let body = inner
+                        .iter()
+                        .map(|name| format!("{two}{name}"))
+                        .collect::<Vec<String>>()
+                        .join("\n");
+                    format!("\n{one}node {{\n{body}\n{one}}}")
+                }
+            };
+            entries.push(Entry {
+                name: "edges".to_string(),
+                text: format!("edges {{\n{one}{TYPENAME}{node}\n{indent}}}"),
+                spread: false,
+            });
+        }
     }
     if !present.iter().any(|name| name == TYPENAME)
         && (!options.path.is_empty() || options.source_order || options.fragment_definition)

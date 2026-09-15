@@ -11,7 +11,7 @@ import type { FieldSpec, RecordId, SubscriptionSelection, Variables } from '../a
 import type { CacheLayer, WriteOptions } from '../cache.js';
 import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
-import { asRecord, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
+import { asRecord, computeID, evaluateKey, recordIdFor, responseKeyFor } from './keys.js';
 import type { ResolvedField } from './storage.js';
 
 /** Per-write mutable state: the layer to write into, the merge directions and the touched sets. */
@@ -167,14 +167,26 @@ function writeArrayField(
   value: readonly unknown[],
   before: ResolvedField,
 ): void {
-  const first = asRecord(value[0]);
-  const type = first === null ? spec.type : concreteType(spec, first);
-  // an empty array has no payload to inspect: the type is embedded unless the compiler configured
-  // keys for it (only the compiler knows which types actually have key fields, §4.5.1)
-  const embedded =
-    first === null
-      ? state.context.config.keys?.[spec.type] === undefined
-      : recordIdFor(state.context.config, type, first) === null;
+  // An element is a link when its type has key fields the payload satisfies; the decision is per
+  // element, never from `value[0]` alone, because one key-less element would otherwise turn a link
+  // array into the mixed array the read path cannot represent (§4.5.1, `review-f1`).
+  const elements: (readonly [Readonly<Record<string, unknown>>, string, RecordId | null])[] = [];
+  for (const element of value) {
+    const single = asRecord(element);
+    if (single === null) {
+      continue;
+    }
+    const elementType = concreteType(spec, single);
+    elements.push([single, elementType, recordIdFor(state.context.config, elementType, single)]);
+  }
+  // a field holds either links or inline JSON, never both: an array that already holds links stays
+  // a link array, so a later insert can never downgrade the server's ids to inline objects
+  const storedLinks = before.found && before.link && Array.isArray(before.value);
+  const links = storedLinks || elements.some(([, , id]) => id !== null);
+  // An empty array has no payload to inspect: the type is embedded unless the compiler configured
+  // keys for it (only the compiler knows which types actually have key fields, §4.5.1). A
+  // non-empty array with no addressable element is embedded whatever the configured keys say.
+  const embedded = !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
 
   if (embedded) {
     // an array of embedded elements is inlined as JSON; there is nothing addressable to list
@@ -188,18 +200,14 @@ function writeArrayField(
   }
 
   const targets: RecordId[] = [];
-  for (const element of value) {
-    const single = asRecord(element);
-    if (single === null) {
-      continue;
-    }
-    const elementType = concreteType(spec, single);
-    const id = recordIdFor(state.context.config, elementType, single);
-    if (id === null) {
-      continue;
-    }
-    targets.push(id);
-    writeRecord(state, selectionForWrite(spec, elementType), id, single);
+  for (const [single, elementType, id] of elements) {
+    // A key-less element inside a link array still needs an address: `computeID` degrades it to a
+    // deterministic payload id (and throws in dev when the type's keys are an explicit contract),
+    // which keeps the array homogeneous instead of dropping the element or inlining it (FLM4001).
+    const target =
+      id ?? `${elementType}:${computeID(state.context.config, elementType, single)}`;
+    targets.push(target);
+    writeRecord(state, selectionForWrite(spec, elementType), target, single);
   }
 
   // a link array merges *ids*, not payloads: the merge happens once the payload's ids exist
@@ -364,7 +372,10 @@ function mergeInlineArray(
   value: readonly unknown[],
 ): readonly unknown[] {
   const direction = mergeDirection(state, spec);
-  if (direction === null || !before.found || !Array.isArray(before.value)) {
+  // a stored link array is never a merge target for inline JSON: mixing the two representations in
+  // one field is unrepresentable, so the inline payload replaces it (or, for an append, the caller
+  // had a link array to keep and did not take this branch)
+  if (direction === null || !before.found || before.link || !Array.isArray(before.value)) {
     return value;
   }
   const previous = before.value;

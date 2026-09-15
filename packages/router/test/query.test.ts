@@ -17,6 +17,7 @@ import {
 } from 'vue-router';
 import {
   createClient,
+  type Artifact,
   type CachePolicy,
   type Client,
   type TransportFn,
@@ -42,6 +43,8 @@ interface MountedQuery {
 /** Options for {@link mountQuery}: what the transport answers, and how the page reads. */
 interface MountQueryOptions {
   readonly path: string;
+  /** The document the route loader owns; the `Hello` fixture when absent. */
+  readonly artifact?: Artifact<'query', HelloData>;
   readonly respond?: TransportFn;
   readonly variables?: (route: RouteLocationNormalizedLoaded) => { readonly id: number };
   readonly policy?: CachePolicy;
@@ -69,7 +72,7 @@ async function mountQuery(options: MountQueryOptions): Promise<MountedQuery> {
   });
   const loaders = createRouteLoaders(client);
   const loader = loaders.query({
-    artifact: helloArtifact(),
+    artifact: options.artifact ?? helloArtifact(),
     variables: options.variables ?? (() => ({ id: 1 })),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
     ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
@@ -237,6 +240,28 @@ describe('useRouteQuery', () => {
     mounted.dispose();
   });
 
+  it('carries the cursor surface for a cursor-paginated document', async () => {
+    const mounted = await mountQuery({ path: '/hello/1' });
+    const handle = mounted.handle();
+    for (const member of CURSOR_SURFACE) {
+      expect(Object.hasOwn(handle, member)).toBe(true);
+    }
+    mounted.dispose();
+  });
+
+  it('omits the cursor surface for an offset-paginated document', async () => {
+    // `useQuery` builds its cursor surface only for a cursor document, and the route handle has to
+    // copy that decision instead of always carrying the keys (`review-f5d`): an unchanged spread
+    // would hand every offset page a `loadPreviousPage` that cannot exist.
+    const mounted = await mountQuery({ path: '/hello/1', artifact: offsetHelloArtifact() });
+    const handle = mounted.handle();
+    for (const member of CURSOR_SURFACE) {
+      expect(Object.hasOwn(handle, member)).toBe(false);
+    }
+    expect(Object.hasOwn(handle, 'loadNextPage')).toBe(true);
+    mounted.dispose();
+  });
+
   it('fails readably when DataLoaderPlugin is missing', async () => {
     const client = createClient({ fetch: async () => ({ data: helloPayload('hi') }) });
     const loaders = createRouteLoaders(client);
@@ -279,3 +304,31 @@ describe('useRouteLoaders', () => {
     );
   });
 });
+
+/** The members `useQuery` exposes for a cursor-paginated document only (§6.8). */
+const CURSOR_SURFACE = [
+  'connection',
+  'pageInfo',
+  'hasNextPage',
+  'hasPreviousPage',
+  'loadingPreviousPage',
+  'loadPreviousPage',
+] as const;
+
+/** The `Hello` document, paginated by offset: no cursors, no `pageInfo`, no previous arrow. */
+function offsetHelloArtifact(): Artifact<'query', HelloData> {
+  const artifact = helloArtifact();
+  return {
+    ...artifact,
+    refetch: {
+      path: ['message'],
+      method: 'offset',
+      mode: 'SinglePage',
+      pageSize: 1,
+      embedded: false,
+      targetType: 'Query',
+      paginated: false,
+      direction: 'forward',
+    },
+  };
+}

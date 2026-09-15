@@ -6,6 +6,7 @@ import {
   extractPageInfo,
   UnknownPaginationError,
   type RecordId,
+  type SubscriptionSelection,
   type Variables,
 } from '../../src/index.js';
 import { createFakeClient, EMPTY_PAGE_INFO, type FakeClient } from './fake-client.js';
@@ -359,3 +360,57 @@ describe('§6.8 — Infinite pagination appends through the cache', () => {
     expect(connection.complete).toBe(true);
   });
 });
+
+describe('§6.7/§6.4 — a synthesized edge has no cursor, and that is not partial data', () => {
+
+  it('suppresses the missing cursor for a bare @paginate connection with no list name', () => {
+    // `movesField()` carries `pagination` and **no** `list`: that is what a bare `@paginate`
+    // compiles to. The counter has to key off the connection, not off the list registration
+    // (`review-f5e`), or every locally inserted edge would make the read partial.
+    const bare = movesField();
+    expect(bare.list).toBeUndefined();
+    expect(bare.pagination?.paginated).toBe(true);
+
+    const cache = new Cache(CONFIG);
+    const selection: SubscriptionSelection = { fields: { moves: bare } };
+    cache.write({ selection, data: pageWithoutCursor(), parent: SPECIES, variables: VARIABLES });
+
+    const result = cache.read<{ readonly moves?: { readonly edges?: readonly Record<string, unknown>[] } }>({
+      selection,
+      parent: SPECIES,
+      variables: VARIABLES,
+      mask: false,
+    });
+    const edges = result.data?.moves?.edges ?? [];
+    expect(edges).toHaveLength(1);
+    expect(edges[0]?.['cursor']).toBeNull();
+    expect(result.partial).toBe(false);
+  });
+});
+
+/** One `moves` page whose edge carries no `cursor`: the shape a local insert leaves behind. */
+function pageWithoutCursor(): Record<string, unknown> {
+  return {
+    moves: {
+      __typename: 'SpeciesMoveConnection',
+      edges: [
+        {
+          __typename: 'SpeciesMoveEdge',
+          node: {
+            __typename: 'SpeciesMove',
+            learned_at: 1,
+            method: 'level-up',
+            move: { __typename: 'Move', name: 'tackle', power: 40 },
+          },
+        },
+      ],
+      pageInfo: {
+        __typename: 'PageInfo',
+        startCursor: 'x',
+        endCursor: 'x',
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    },
+  };
+}
