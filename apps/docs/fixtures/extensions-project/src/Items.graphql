@@ -1,0 +1,9 @@
+# The list the filter proof writes first: its own arguments are the filters a later mutation's
+# `@when`/`@when_not` are compared with.
+query Items {
+	items(status: "active", limit: 10) @list(name: "Fixture_Items") {
+		id
+		name
+		status
+	}
+}

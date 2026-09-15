@@ -28,7 +28,12 @@ export async function fixtureMatchesCompiler(): Promise<FixtureFreshness> {
   }
   const differences: string[] = [];
   const names = [...tree.files.keys()];
-  const shippedNames = (await readdir(fixtureOutputDir)).toSorted();
+  // Files only: the pinned directory also holds the `.graphql` fixture's tree, which the extension
+  // proof compares against this one and which is not a module this project emits.
+  const shippedNames = (await readdir(fixtureOutputDir, { withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .toSorted();
   differences.push(
     ...shippedNames
       .filter((entry) => !names.includes(entry))

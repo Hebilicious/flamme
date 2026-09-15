@@ -15,11 +15,13 @@ import { everyRegisteredCheckPasses } from './checks/all-checks.js';
 import { flammeCheckExitCode } from './checks/check-exit-code.js';
 import { flammeCheckJsonDiagnostic } from './checks/check-json.js';
 import { clientPluginSeesRequests } from './checks/client-plugin.js';
+import { compositionOneRequest } from './checks/composition.js';
 import { deferRendersFallbackFirst } from './checks/defer.js';
 import { directSelectionDropsOptionalField } from './checks/direct-selection.js';
 import { effectProgramRunsQuery } from './checks/effect-program.js';
 import { fragmentPageJoinsTheRead } from './checks/fragment-pagination.js';
 import { fragmentSeesCacheWrite } from './checks/fragment-cache-write.js';
+import { graphqlDocumentIsTyped } from './checks/graphql-document.js';
 import { whenFilterMismatchKeepsList } from './checks/list-filters.js';
 import { maskedReadHidesParentFields } from './checks/masked-read.js';
 import { maskedReadIsCompileError } from './checks/masked-read-type.js';
@@ -68,6 +70,10 @@ export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofChec
   ['effect-program-runs-a-query', effectProgramRunsQuery],
   // The route chain a navigation resolves, and what a second navigation costs.
   ['one-request-per-navigation', oneRequestPerNavigation],
+  // The composed operation: one request per navigation, named after the composed artifact.
+  ['composition-one-request', compositionOneRequest],
+  // The document extensions: a `.graphql` document is a `.gql` document.
+  ['graphql-document-is-typed', graphqlDocumentIsTyped],
   // Persisted queries: the id on the wire, and the retry that carries the document.
   ['persisted-query-sends-id-first', persistedQuerySendsIdFirst],
   // The whole registry, as one verdict a reader can press. Last, and it skips itself.
