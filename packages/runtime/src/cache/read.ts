@@ -224,13 +224,19 @@ function readRecord(
   return { value: reuse(previous, out), cascaded: false };
 }
 
-/** Houdini's `stepsFromConnection` step: a connection field resets, everything else descends. */
+/**
+ * Houdini's `stepsFromConnection` step: a connection field resets, everything else descends.
+ *
+ * The field is a connection when it is a `@list(name:)` connection **or** a `@paginate` one: a
+ * bare `@paginate` writes no list spec, and keying the reset off `spec.list` alone left its
+ * synthesized edges reporting a missing cursor as partial data (`review-f5e`, §6.7).
+ */
 function nextSteps(steps: number | null, spec: FieldSpec): number | null {
   let next = steps;
   if (next !== null) {
     next = next >= 2 ? null : next + 1;
   }
-  if (spec.list?.connection === true) {
+  if (spec.list?.connection === true || spec.pagination?.paginated === true) {
     next = 0;
   }
   return next;
@@ -284,6 +290,20 @@ function readField(
     return MISSING;
   }
 
+  // An array under a composite selection is read element by element when it holds record ids: a
+  // string element hydrates the record it names. The shapes are decided per element because an
+  // array written before the invariant held (a snapshot from an older version) can hold both a
+  // record id and an inline object, and handing out a raw record id as data is worse than
+  // hydrating it (`review-f1`). An array of plain values with no embedded object in it is inline
+  // JSON and stays verbatim.
+  if (
+    Array.isArray(resolved.value) &&
+    spec.selection !== undefined &&
+    (resolved.link || resolved.value.some((entry) => isRecord(entry)))
+  ) {
+    return readElementArray(state, spec, resolved.value, previous);
+  }
+
   if (!resolved.link) {
     // an inlined embedded value (or a scalar): a plain JSON object, array or primitive
     const value = resolved.value;
@@ -297,46 +317,17 @@ function readField(
     return readInline(state, spec, value, previous);
   }
 
-  if (!isLinkValue(resolved.value)) {
-    return { missing: false, value: null };
-  }
   const link = resolved.value;
-  if (link === null) {
-    return { missing: false, value: null };
-  }
   if (spec.selection === undefined) {
     // a link to a keyed record read without a sub-selection is a plain reference; an id *array*
     // (an inline `[String!]` field) is copied for the same reason as above
     return { missing: false, value: copyLeaf(link, previous) };
   }
-  if (isStringArray(link)) {
-    const elements: unknown[] = [];
-    let cascaded = false;
-    for (let index = 0; index < link.length; index += 1) {
-      const target = link[index] ?? '';
-      const read = readRecord(
-        state,
-        selectionFor(state, spec, target),
-        target,
-        previousValue(previous, index),
-      );
-      if (read.cascaded) {
-        // The null of a `@required` descendant reaches this element. An abstract element keeps its
-        // slot (poisoned) because only one branch declares the required child; otherwise the whole
-        // list takes the null, which the compiler made room for on the field.
-        if (spec.abstractHasRequired === true) {
-          elements.push(poison());
-          continue;
-        }
-        cascaded = true;
-        continue;
-      }
-      elements.push(read.value === null ? null : freeze(read.value));
-    }
-    if (cascaded) {
-      return CASCADED;
-    }
-    return { missing: false, value: reuseArray(previous, elements) };
+  if (!isLinkValue(link)) {
+    return { missing: false, value: null };
+  }
+  if (link === null) {
+    return { missing: false, value: null };
   }
 
   const read = readRecord(
@@ -350,6 +341,51 @@ function readField(
     return spec.abstractHasRequired === true ? { missing: false, value: poison() } : CASCADED;
   }
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
+}
+
+/**
+ * One stored array of a composite field, read element by element (§6.4).
+ *
+ * A string element is a record id (a link array), an object is an embedded value read inline, and
+ * anything else is handed out as it was stored. Every element keeps its slot, so a mixed array
+ * reads as the connection's edges rather than as record ids.
+ */
+function readElementArray(
+  state: ReadState,
+  spec: FieldSpec,
+  value: readonly unknown[],
+  previous: unknown,
+): FieldValue {
+  const elements: unknown[] = [];
+  let cascaded = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index];
+    const read =
+      typeof entry === 'string'
+        ? readRecord(
+            state,
+            selectionFor(state, spec, entry),
+            entry,
+            previousValue(previous, index),
+          )
+        : readInline(state, spec, entry, previousValue(previous, index));
+    if (read.cascaded === true) {
+      // The null of a `@required` descendant reaches this element. An abstract element keeps its
+      // slot (poisoned) because only one branch declares the required child; otherwise the whole
+      // list takes the null, which the compiler made room for on the field.
+      if (spec.abstractHasRequired === true) {
+        elements.push(poison());
+        continue;
+      }
+      cascaded = true;
+      continue;
+    }
+    elements.push(read.value === null ? null : freeze(read.value));
+  }
+  if (cascaded) {
+    return CASCADED;
+  }
+  return { missing: false, value: reuseArray(previous, elements) };
 }
 
 /**
@@ -382,18 +418,14 @@ function stampListID(value: unknown, id: string | undefined): unknown {
   return freeze(Object.assign([...value], { ['__id']: id }));
 }
 
-/** `true` when a resolved link value is a record id, a record id array or `null`. */
-function isLinkValue(value: unknown): value is string | readonly string[] | null {
-  return (
-    typeof value === 'string' ||
-    value === null ||
-    (Array.isArray(value) && value.every((entry) => typeof entry === 'string'))
-  );
-}
-
-/** `Array.isArray` narrowed to a string array (the storage's link-array shape). */
-function isStringArray(value: unknown): value is readonly string[] {
-  return Array.isArray(value);
+/**
+ * `true` when a resolved link value is a record id or `null`.
+ *
+ * An array link value never reaches this test: {@link readField} reads a stored array element by
+ * element first, so a mixed or all-id array is hydrated rather than compared to a shape.
+ */
+function isLinkValue(value: unknown): value is string | null {
+  return typeof value === 'string' || value === null;
 }
 
 /** A `@list` field reads its membership array, not the payload's stale link array (§6.7). */

@@ -282,6 +282,26 @@ function fieldLit(spec: FieldSpec): Lit {
   if (spec.abstractHasRequired === true) {
     entries.push({ key: 'abstractHasRequired', value: bool(true) });
   }
+  // §9.2: an abstract field's concrete branch selections. The writer keys a composite payload by
+  // its concrete type, which it can only do with the branch map (`concreteType` in `write.ts`), so
+  // a companion rooted at an interface (`node(id:) { ... on User }`) without it writes the page
+  // under the interface's record and the fragment never sees it (`review-f7`).
+  const branches = spec.abstractFields;
+  if (spec.abstract === true && branches !== undefined && Object.keys(branches).length > 0) {
+    entries.push({ key: 'abstract', value: bool(true) });
+    entries.push({
+      key: 'abstractFields',
+      value: obj(
+        Object.entries(branches)
+          .toSorted(([a], [b]) => compareNames(a, b))
+          .map(([type, branch], index) =>
+            index === 0
+              ? { key: type, value: selectionLit(branch) }
+              : { key: type, value: selectionLit(branch), sep: true },
+          ),
+      ),
+    });
+  }
   const earlyLoading = spec.loading !== undefined && spec.loading.list !== undefined;
   if (spec.selection !== undefined && !earlyLoading) {
     entries.push({ key: 'selection', value: selectionLit(spec.selection), sep: true });

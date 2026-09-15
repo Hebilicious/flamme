@@ -144,8 +144,12 @@ impl Default for RustConfig {
             default_cache_policy: CachePolicy::CacheOrNetwork,
             default_partial: false,
             default_paginate_mode: "Infinite".into(),
-            default_list_position: "first".into(),
-            default_list_target: "all".into(),
+            // The resolved defaults (`packages/core/src/config.ts:352-357`): a test that builds a
+            // `RustConfig::default()` must see the config a project's `resolveConfig` produces, or
+            // an assertion about a defaulted position/target pins a config no project can have
+            // (`review-f5f`).
+            default_list_position: "last".into(),
+            default_list_target: "single".into(),
             default_fragment_masking: "enable".into(),
             log_level: "info".into(),
             routing: RoutingConfig::default(),

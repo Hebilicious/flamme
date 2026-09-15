@@ -261,8 +261,10 @@ export class ListManager {
           this.ids(name).filter((id) => id !== recordId),
           layer,
         );
-        this.#storage.deleteRecord(recordId, layer);
+        // the edge goes first: dropping it needs the node's record to resolve the edge that points
+        // at it, and `deleteRecord` removes it (a ghost row otherwise, §6.7)
         this.#onRemove(spec, recordId, layer, undefined);
+        this.#storage.deleteRecord(recordId, layer);
         this.#onRecordsChanged?.([recordId, listRecordId(name)]);
       },
       modify: (recordId, fields, options) => {
@@ -528,15 +530,18 @@ export class ListManager {
     }
   }
 
-  /** One delete: the member leaves every array, the record goes and the edges follow. */
+  /** One delete: the member leaves every array, the edges follow, then the record goes. */
   #delete(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
     this.#write(
       spec.name,
       this.ids(spec.name).filter((id) => id !== nodeId),
       layer,
     );
-    this.#storage.deleteRecord(nodeId, layer);
+    // the edge is dropped *before* the record: `#dropEdge` resolves the node's key fields off the
+    // edge it is looking at, and a deleted record leaves it looking at a dangling link, so the
+    // edge would survive the delete as a ghost row (`review-f2`, §6.7)
     this.#onRemove(spec, nodeId, layer, edge);
+    this.#storage.deleteRecord(nodeId, layer);
     this.#onRecordsChanged?.([nodeId, listRecordId(spec.name)]);
   }
 

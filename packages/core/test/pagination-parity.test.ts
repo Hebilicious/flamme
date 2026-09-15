@@ -149,6 +149,9 @@ describe.skipIf(IS_ORACLE)('@paginate(name:) and offset pagination (Rust backend
       'src/P.gql':
         'query P($limit: Int = 5) { paged(limit: $limit, offset: 0) @paginate(mode: Infinite, name: "Paged_Moves") { name } }',
     });
+    // FLM1048 is the TypeScript backend's own refusal of offset pagination; the Rust backend
+    // compiles it, so no such diagnostic may appear here (`review-f4b`, quiet path)
+    expect(compiled.diagnostics.map((entry) => entry.code)).not.toContain('FLM1048');
     expect(compiled.diagnostics).toEqual([]);
     const source = await compiled.artifact('P');
     expect(source).toContain('"method": "offset"');

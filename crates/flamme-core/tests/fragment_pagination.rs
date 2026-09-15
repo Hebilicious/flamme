@@ -272,6 +272,40 @@ fn the_fragment_module_carries_the_companion() {
     assert!(companion_module.contains("export default document"));
 }
 
+/// The companion's wrapper is an **abstract** field, and its emitted literal has to carry the
+/// concrete branch map.
+///
+/// The companion is `node(id: $id) { ... on User { ... } }`, so the writer keys the page payload by
+/// the payload's `__typename` (`concreteType`, `write.ts`). Without `abstractFields` in the literal
+/// the write used the wrapper's own type and the page landed on `Node:1` while the fragment read
+/// `User:1`, so the page never appeared (`review-f7`).
+#[test]
+fn the_companion_module_carries_the_abstract_branch_map() {
+    let response = compile(&project());
+    let module = file(&response, "artifacts/UserFriends_Pagination_Query.ts");
+    assert!(
+        module.contains("\"abstract\": true"),
+        "the wrapper is marked abstract: {module}"
+    );
+    assert!(
+        module.contains("\"abstractFields\": {"),
+        "the wrapper carries its concrete branches: {module}"
+    );
+    assert!(
+        module.contains("\"User\": {"),
+        "the `User` branch is the one the companion resolves: {module}"
+    );
+    // the branch is the concrete selection, not an empty placeholder: it holds the clone's spread
+    let branch = module
+        .split("\"abstractFields\": {")
+        .nth(1)
+        .expect("the branch map is present");
+    assert!(
+        branch.contains("\"fields\""),
+        "the branch carries a selection: {branch}"
+    );
+}
+
 #[test]
 fn the_fragment_ir_points_at_its_companion() {
     let response = compile(&project());
@@ -341,6 +375,12 @@ fn a_paginated_fragment_exposes_its_page_info() {
 
 /// The companion shares the fragment's cache key, which is what makes a page write
 /// land on the connection the fragment reads (`friends(...)::paginated`).
+///
+/// The companion wraps the fragment in `node(id: $id) { ... on User { … } }`, so its field lives
+/// in the `User` **branch** as well as in the flattened base selection, and the writer merges the
+/// branch over the base (`selectionForWrite`). Rewriting only the base left the branch with the
+/// clone's own argument spelling, and a page request wrote a second cache key on the same record
+/// that the fragment's masked read never saw (`review-f8`).
 #[test]
 fn the_companion_writes_the_fragments_cache_key() {
     let response = compile(&project());
@@ -353,20 +393,42 @@ fn the_companion_writes_the_fragments_cache_key() {
         .expect("fragment field")
         .key_raw
         .clone();
-    let companion_key = companion
-        .selection
-        .fields
-        .get("node")
-        .and_then(|spec| spec.selection.as_ref())
-        .and_then(|selection| selection.fields.get("friends"))
-        .expect("the companion selects the same field")
-        .key_raw
-        .clone();
     assert_eq!(
         fragment_key,
         "friends(first: 10, status: \"active\")::paginated"
     );
-    assert_eq!(companion_key, fragment_key);
+
+    let node = companion
+        .selection
+        .fields
+        .get("node")
+        .expect("the companion wraps the owner");
+    let base_key = node
+        .selection
+        .as_ref()
+        .and_then(|selection| selection.fields.get("friends"))
+        .expect("the companion selects the same field")
+        .key_raw
+        .clone();
+    assert_eq!(base_key, fragment_key, "the flattened base keeps the fragment's key");
+
+    let branch = node
+        .abstract_fields
+        .as_ref()
+        .and_then(|branches| branches.get("User"))
+        .expect("the wrapper's concrete branch");
+    let branch_key = branch
+        .fields
+        .get("friends")
+        .expect("the branch carries the fragment's connection")
+        .key_raw
+        .clone();
+    assert_eq!(
+        branch_key, fragment_key,
+        "the branch is what `selectionForWrite` merges over the base, so it carries the fragment's key"
+    );
+    // the branch is the selection the writer actually uses for a `User` payload
+    assert_eq!(merged_friends_key(&companion), fragment_key);
 }
 
 // ---------------------------------------------------------------------------
@@ -410,4 +472,26 @@ fn a_fragment_on_a_non_node_type_cannot_paginate() {
             .any(|entry| entry.name == "PlantLeaves_Pagination_Query"),
         "no companion for an unresolvable owner"
     );
+}
+
+
+/// The key the writer resolves for a `User` payload: `selectionForWrite` merges the concrete branch
+/// over the base selection, so the branch's spelling is the one a page write uses.
+fn merged_friends_key(document: &IrDocument) -> String {
+    let node = document.selection.fields.get("node").expect("node");
+    let base = node.selection.as_ref().expect("base selection");
+    let branch = node
+        .abstract_fields
+        .as_ref()
+        .and_then(|branches| branches.get("User"))
+        .expect("the User branch");
+    let mut fields = base.fields.clone();
+    for (name, spec) in branch.fields.iter() {
+        fields.insert(name.to_string(), spec.clone());
+    }
+    fields
+        .get("friends")
+        .expect("the merged selection carries the connection")
+        .key_raw
+        .clone()
 }

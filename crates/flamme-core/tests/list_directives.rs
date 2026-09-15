@@ -58,11 +58,9 @@ fn document(name: &str, kind: ArtifactKind, text: &str) -> RawDocument {
 
 /// Compiles a set of inline documents with the default config.
 fn compile(documents: Vec<RawDocument>) -> (Vec<IrDocument>, Vec<Diagnostic>) {
-    // the resolved config defaults to `single`, so `@allLists` is observable
-    let config = RustConfig {
-        default_list_target: "single".into(),
-        ..RustConfig::default()
-    };
+    // `RustConfig::default()` carries the resolved defaults (`single`), so `@allLists` is
+    // observable without an override
+    let config = RustConfig::default();
     let schema = build_schema_index(
         SCHEMA,
         &SchemaIndexOptions::from_config(&config),

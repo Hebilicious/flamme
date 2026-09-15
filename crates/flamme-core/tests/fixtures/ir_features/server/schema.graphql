@@ -64,6 +64,7 @@ union SearchResult = Post | User
 
 type PostConnection {
 	edges: [PostEdge!]!
+	nodes: [Post!]!
 	pageInfo: PageInfo!
 }
 

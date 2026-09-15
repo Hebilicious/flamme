@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   countPage,
   createClient,
+  createQueryLifecycle,
   offsetHandlers,
   type Artifact,
   type Client,
@@ -18,6 +19,7 @@ import {
   type FieldSpec,
   type InputObject,
   type SubscriptionSelection,
+  type Variables,
 } from '../../src/index.js';
 import { createMockTransport, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
 
@@ -191,5 +193,101 @@ describe('offset pagination', () => {
     void refetch;
     const pages = offsetHandlers(rest, client);
     expect(() => pages.offset({})).toThrow(/has no @paginate field/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The merge direction `fetchPage` passes (§6.8, `review-f5b`/`review-f5c`)
+// ---------------------------------------------------------------------------
+
+/**
+ * The `SinglePage` offset artifact: the field carries **no** `updates`, because a SinglePage page
+ * replaces its window instead of merging into it (Houdini emits no direction there).
+ */
+const PAGED_SINGLE: Artifact<'query', PagedData> = {
+  ...PAGED,
+  name: 'PagedSingle',
+  raw: 'query PagedSingle($limit: Int = 2, $offset: Int = 0) {\n    species(id: 1) {\n        moves(limit: $limit, offset: $offset) {\n            name\n        }\n    }\n}\n',
+  selection: {
+    fields: {
+      species: {
+        ...selection.fields!['species']!,
+        selection: {
+          fields: {
+            ...selection.fields!['species']!.selection!.fields,
+            moves: (({ updates: _updates, ...rest }) => rest)(movesField),
+          },
+        },
+      },
+    },
+  },
+  refetch: { ...PAGED.refetch!, mode: 'SinglePage' },
+};
+
+/** One page send: the options `fetchPage` handed to the lifecycle. */
+interface Send {
+  readonly sendOptions?: {
+    readonly cacheParams?: {
+      readonly applyUpdates?: readonly ('append' | 'prepend')[];
+    };
+  };
+}
+
+/** Builds a client whose lifecycle records what each page request asked the writer to merge. */
+function recording(): { client: Client; mock: MockTransport; sends: Send[] } {
+  const sends: Send[] = [];
+  const mock = createMockTransport();
+  const answer = (request: { readonly variables: Variables }): { readonly data: Readonly<Record<string, unknown>> } => {
+    const offset =
+      typeof request.variables['offset'] === 'number' ? request.variables['offset'] : 0;
+    const limit = typeof request.variables['limit'] === 'number' ? request.variables['limit'] : 2;
+    return {
+      data: {
+        species: {
+          __typename: 'Species',
+          id: '1',
+          moves: MOVES.slice(offset, offset + limit).map((name) => ({ __typename: 'Move', name })),
+        },
+      },
+    };
+  };
+  mock.respond('Paged', answer);
+  mock.respond('PagedSingle', answer);
+  const client = createClient({
+    fetch: mock.fetch,
+    keys: KEYS,
+    defaultKeys: DEFAULT_KEYS,
+    lifecycle: (options) => {
+      const base = createQueryLifecycle(options);
+      const original = base.fetch.bind(base);
+      return Object.assign(base, {
+        fetch: (variables: Variables, init?: Parameters<typeof original>[1]) => {
+          sends.push(
+            init?.sendOptions === undefined ? {} : { sendOptions: init.sendOptions },
+          );
+          return original(variables, init);
+        },
+      });
+    },
+  });
+  return { client, mock, sends };
+}
+
+describe('the page merge direction (§6.8)', () => {
+  it('passes no updates for an offset page in SinglePage mode', async () => {
+    const { client, sends } = recording();
+    await client.fetchNextPage(PAGED_SINGLE, { limit: 2, offset: 0 });
+    expect(sends).toHaveLength(1);
+    // a SinglePage offset page is the page's own record: there is nothing to merge into
+    expect(sends[0]?.sendOptions?.cacheParams?.applyUpdates).toBeUndefined();
+  });
+
+  it('appends for an offset page even when the request asks for the previous one', async () => {
+    const { client, sends } = recording();
+    await client.fetchPreviousPage(PAGED, { limit: 2, offset: 2 });
+    expect(sends).toHaveLength(1);
+    // `offset` pages are windows of one array, so the direction the caller asked for never turns
+    // the merge around: dropping this branch passes `prepend` and the page lands at the head
+    expect(sends[0]?.sendOptions?.cacheParams?.applyUpdates).toEqual(['append']);
   });
 });

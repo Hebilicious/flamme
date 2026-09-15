@@ -696,14 +696,15 @@ async function fetchPage(
   const mode = refetch.mode;
   const policy: CachePolicy =
     mode === 'Infinite' ? 'NetworkOnly' : (artifact.policy ?? client.config.cachePolicy);
-  // An offset page always appends: the pages are the field's own array entries, and Houdini's
-  // framework wiring passes `applyUpdates: ['append']` in both modes (`selection.go:1373-1394`).
+  // A SinglePage page replaces its window, so it never merges; an Infinite offset page always
+  // appends, because the pages are the field's own array entries whatever direction the caller
+  // asked for (`selection.go:1373-1394`); an Infinite cursor page follows the direction.
   const applyUpdates: readonly ('append' | 'prepend')[] =
-    refetch.method === 'offset'
-      ? ['append']
-      : mode === 'Infinite'
-        ? [direction === 'forward' ? 'append' : 'prepend']
-        : [];
+    mode !== 'Infinite'
+      ? []
+      : refetch.method === 'offset'
+        ? ['append']
+        : [direction === 'forward' ? 'append' : 'prepend'];
   const lifecycle = lifecycleFor(client, artifact, variables);
   try {
     await lifecycle.fetch(variables, {

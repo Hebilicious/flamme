@@ -965,6 +965,16 @@ function buildField(node: FieldNode, state: State, context: FieldContext): Field
       },
     };
   }
+  // A `@paginate` connection whose document selects only `nodes` still needs `edges`: the runtime
+  // hangs the edge a local insert synthesizes on it, and a page write has nowhere to land without
+  // it. The reference repairs the selection the same way (`lists/validate.go:953-1020`,
+  // `review-f3`).
+  if (child !== undefined && pagination?.paginated === true && child.fields?.['edges'] === undefined) {
+    const edges = injectedEdges(state, named.name, path, cascade);
+    if (edges !== undefined) {
+      child = { ...child, fields: { ...child.fields, edges } };
+    }
+  }
   // §7.10: `@paginate(name:)` enrols the connection in the list system, so the field
   // carries the same `list` spec `@list(name:)` would write. `@list` wins when both are
   // present, which validation rejects anyway.
@@ -1379,6 +1389,62 @@ function pageSizeOf(state: State, node: FieldNode): number {
   return 10;
 }
 
+/**
+ * The `edges { __typename node { __typename } }` selection a paginated connection needs when the
+ * document selects only `nodes`.
+ *
+ * The injection is the reference's repair of a connection without `edges { node }`
+ * (`lists/validate.go:953-1020`): the field is internal (`visible: false`, like the injected
+ * `pageInfo` cursors), and the node's `__typename` is what tells the writer which concrete type an
+ * edge's node has. A connection whose edge type declares no `node` gets no `node` selection, and a
+ * schema with no `edges` field on the connection gets no injection at all (`review-f3`).
+ */
+function injectedEdges(
+  state: State,
+  connectionType: string,
+  path: readonly string[],
+  cascade: boolean,
+): FieldSpec | undefined {
+  const edgesType = state.schema.fieldType(connectionType, 'edges');
+  if (edgesType === undefined) {
+    return undefined;
+  }
+  // the edge type: the element type of `[Edge!]!`
+  const edgeName = getNamedType(edgesType).name;
+  const fields: Record<string, FieldSpec> = { __typename: TYPENAME };
+  const nodeType = state.schema.fieldType(edgeName, 'node');
+  if (nodeType !== undefined) {
+    const nodeName = getNamedType(nodeType).name;
+    // The node's key fields go in beside `__typename`, exactly as they do for a node the user
+    // selected themselves (§3.5): the connection's membership ids are the node records the
+    // selection can compute, and a node without its keys would list as the connection record.
+    const nodeSelection = injectKeys(
+      { fields: { __typename: TYPENAME } },
+      state,
+      nodeName,
+      [...path, 'edges', 'node'],
+      cascade,
+    );
+    fields['node'] = {
+      type: nodeName,
+      modifiers: typeRefString(nodeType),
+      keyRaw: 'node',
+      ...(isNonNullType(nodeType) ? {} : { nullable: true }),
+      selection: nodeSelection,
+      visible: false,
+    };
+  }
+  return {
+    type: edgeName,
+    modifiers: typeRefString(edgesType),
+    keyRaw: 'edges',
+    ...(isNonNullType(edgesType) ? {} : { nullable: true }),
+    selection: { fields },
+    ...(cascade ? { loading: { kind: 'continue' as const } } : {}),
+    visible: false,
+  };
+}
+
 function refetchOf(state: State, paginated: PaginatedField): RefetchSpec {
   void state;
   return {
@@ -1564,9 +1630,11 @@ function updatesFor(
     return undefined;
   }
   // An offset-paginated field is its own merge target: pages are array elements of the
-  // field, so the `append` sits on the field (`selection.go:1373-1394`).
+  // field, so the `append` sits on the field (`selection.go:1373-1394`). A `SinglePage`
+  // offset list replaces its window, so it carries no direction at all, exactly like a
+  // `SinglePage` connection.
   if (pagination?.method === 'offset') {
-    return ['append'];
+    return pagination.mode === 'Infinite' ? ['append'] : undefined;
   }
   const parent = path.slice(0, -1);
   const infinite = state.paginated.some(
@@ -1817,6 +1885,34 @@ function printSelections(
     });
   }
 
+  if (paginatedHere && !present.has('edges')) {
+    // The document selected only `nodes`: the connection still has to carry `edges`, or the
+    // runtime has nowhere to write a locally inserted edge and no page snapshot to read
+    // (`review-f3`). Injected here rather than in the IR because `raw` is printed from the AST;
+    // the shape matches `injectedEdges`.
+    const edgesType = state.schema.fieldType(options.parentType, 'edges');
+    if (edgesType !== undefined) {
+      const one = '    '.repeat(options.depth + 1);
+      const two = '    '.repeat(options.depth + 2);
+      const nodeType = state.schema.fieldType(getNamedType(edgesType).name, 'node');
+      let node = '';
+      if (nodeType !== undefined) {
+        // the node's own key fields, which `injectedEdges` injects beside `__typename` so the
+        // connection's membership ids are node records
+        const nodeName = getNamedType(nodeType).name;
+        const keys = state.schema
+          .keyFieldsForType(nodeName)
+          .filter((name) => state.schema.fieldType(nodeName, name) !== undefined);
+        const body = ['__typename', ...keys].map((name) => `${two}${name}`).join('\n');
+        node = `\n${one}node {\n${body}\n${one}}`;
+      }
+      entries.push({
+        name: 'edges',
+        text: `edges {\n${one}__typename${node}\n${indent}}`,
+        spread: false,
+      });
+    }
+  }
   if (
     !present.has('__typename') &&
     (options.path.length > 0 || options.sourceOrder || options.fragmentDefinition === true)

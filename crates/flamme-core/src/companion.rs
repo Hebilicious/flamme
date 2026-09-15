@@ -495,6 +495,21 @@ pub fn set_paginated_field_key(
         if let Some(nested) = field.selection.as_mut() {
             descend(nested, rest, key);
         }
+        // A fragment on an interface is re-resolved through an **abstract** wrapper
+        // (`node(id: $id) { ... on User { … } }`), so the path continues inside every concrete
+        // branch. The branch is what the writer reads (`selectionForWrite` merges it over the
+        // base), so a branch left with the clone's spelling stores the page under a second key
+        // and the fragment's read never gains it (`review-f8`).
+        if let Some(branches) = field.abstract_fields.as_mut() {
+            // `keys()` borrows the map, so the names are collected before the rewrite
+            let names: Vec<String> =
+                branches.keys().into_iter().map(str::to_string).collect();
+            for branch_name in names {
+                let mut branch = branches.get(&branch_name).cloned().unwrap_or_default();
+                descend(&mut branch, rest, key);
+                branches.insert(branch_name, branch);
+            }
+        }
         selection.fields.insert(name.clone(), field);
     }
     descend(&mut document.selection, path, key);
