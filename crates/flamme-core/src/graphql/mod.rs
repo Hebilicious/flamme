@@ -51,6 +51,16 @@ pub fn parse_document(source: &str) -> Result<Document, SyntaxError> {
     parser::parse_document(source)
 }
 
+/// Parses an executable document from cooked UTF-16 code units.
+///
+/// The template cooker can produce a lone surrogate, which a Rust `String` cannot
+/// hold; the lexer reads code units anyway, so such a document is parsed from them
+/// and fails to lex exactly where the oracle's does. `text` is the lossy decode of
+/// `units`, used only for the parser's depth guard.
+pub fn parse_document_units(units: &[u16], text: &str) -> Result<Document, SyntaxError> {
+    parser::parse_document_units(units, text)
+}
+
 /// Parses a type system document (`parse` in graphql-js, used by `buildSchema`).
 pub fn parse_type_system_document(source: &str) -> Result<SchemaDocument, SyntaxError> {
     parser::parse_type_system_document(source)

@@ -6,22 +6,14 @@
  * catch. The compiler now refuses such a document with a diagnostic before any
  * recursive stage sees it, and every stage that can see an arbitrary document is
  * bounded by that limit or by the parser's own pre-parse ceiling.
- *
- * The Rust backend is the only one with a limit (the TypeScript oracle fails the
- * run with `FLM2005` when its own stack overflows), so the limit assertions skip
- * under `FLAMME_COMPILER=ts`; the "a deep document below the limit still compiles"
- * assertion runs on both backends, because it must hold for both.
  */
 
 import { describe, expect, it } from 'vitest';
 
 import { resolveConfig } from '../src/config.js';
 import { generate } from '../src/generate.js';
-import { nativeModuleBuilt } from '../src/native.js';
 import type { CompilerPlugin } from '../src/plugins/host.js';
 import { createFixtureProject } from './fixtures.js';
-
-const IS_ORACLE = process.env['FLAMME_COMPILER'] === 'ts';
 
 /** The depth limit the compiler documents (`crates/flamme-core/src/depth.rs`). */
 const LIMIT = 128;
@@ -94,8 +86,8 @@ async function chainProject(count: number): Promise<{
   return { root: project.root, config, dispose: async () => project.dispose() };
 }
 
-describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
-  'the document depth limit (Rust backend)',
+describe(
+  'the document depth limit',
   () => {
     it('reports a diagnostic for a 700-deep document on the full run', async () => {
       const project = await deepProject(700);
@@ -103,7 +95,6 @@ describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
         // The process must survive, which is the whole finding: a stack overflow is
         // not catchable, so the compiler has to stop before it recurses.
         const result = await generate(project.config);
-        expect(result.backend).toBe('rust');
         const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
         expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1049']);
         const [diagnostic] = errors;
@@ -133,7 +124,6 @@ describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
         // `files` selects the `compile` entry point (the caller walked and read the
         // project); `compileProject` is the walk. Both must be bounded.
         const result = await generate(project.config, { files: ['src/Deep.gql'] });
-        expect(result.backend).toBe('rust');
         expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['FLM1049']);
       } finally {
         await project.dispose();
@@ -144,7 +134,6 @@ describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
       const project = await deepProject(PARSE_CEILING + 500);
       try {
         const result = await generate(project.config);
-        expect(result.backend).toBe('rust');
         const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
         expect(errors.map((diagnostic) => diagnostic.code)).toEqual(['FLM1011']);
         expect(errors[0]?.message).toContain(`nests deeper than ${PARSE_CEILING} levels`);
@@ -161,7 +150,6 @@ describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
       const project = await chainProject(701);
       try {
         const result = await generate(project.config);
-        expect(result.backend).toBe('rust');
         const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
         const overDeep = errors.filter((diagnostic) => diagnostic.code === 'FLM1049');
         expect(overDeep.length).toBeGreaterThan(0);

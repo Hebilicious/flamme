@@ -1,26 +1,27 @@
 /**
  * The generation driver both the CLI and the Vite plugin call (`spec/spec.md`
- * §4, §10.1): extract → validate → IR → emit, deterministic, with stale-artifact
- * deletion and a check mode that writes nothing.
+ * §4, §10.1): compile, then write the tree the compiler returned, deterministic,
+ * with stale-artifact deletion and a check mode that writes nothing.
  *
- * The pipeline is fixed; what it produces is not. `run()` creates one compiler
- * plugin host (`./plugins/host.ts`), which composes `defaultPlugins()` with the
- * user's `config.plugins`, and every stage below calls the host rather than a
- * built-in emitter. The generated tree is the emit bag those plugins filled.
+ * One compiler: the Rust crate (`crates/flamme-core`) reached through the napi
+ * binding. This file is orchestration only: resolve the config, hand the native
+ * compiler one JSON request (plus the files a change set names), run the plugin
+ * host over the tree it returned and land it with the atomic writer. Discovery,
+ * reading, the incremental cache, schema indexing, extraction, validation, the IR
+ * and emit all happen inside Rust; a run without the built module is an `FLM2002`
+ * failure, not a different compiler.
  */
 
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import { Kind, OperationTypeNode, parse } from 'graphql';
-
 import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from './config.js';
-import { effectiveBackend, reportFallback } from './native.js';
 import {
-  needsTypeScriptPipeline,
   prepareNativeTree,
   rehydrateIrDocuments,
+  rehydrateSchemaIndex,
   runNative,
+  unsupportedPluginHook,
   type NativeArtifact,
   type RustRun,
 } from './rust-backend.js';
@@ -32,23 +33,12 @@ import {
   hasErrors,
   type Diagnostic,
 } from './diagnostics.js';
-import {
-  extractProject,
-  type ExtractResult,
-  type PhaseObserver,
-  type RawDocument,
-} from './extract.js';
-import { buildIr, transitiveSpreads, type IrDocument } from './ir.js';
+import { type ExtractResult, type PhaseObserver } from './extract.js';
+import { type IrDocument } from './ir.js';
 import { artifactModulePath, compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
-import {
-  createCompilerHost,
-  type CompilerHost,
-  type RouteDocument,
-  type RouteDocumentResult,
-} from './plugins/host.js';
-import { loadSchema, type SchemaIndex } from './schema.js';
-import { prepareProject, validateProject, type DocumentIndex } from './validate.js';
+import { type CompilerHost, type RouteDocument } from './plugins/host.js';
+import { type SchemaIndex } from './schema.js';
 
 /** One compiled artifact, as `manifest.json` and the drivers see it. */
 export interface CompiledArtifact {
@@ -68,8 +58,6 @@ export interface CompiledArtifact {
 
 /** What `compileProject` and `generate` return. */
 export interface CodegenResult {
-  /** Which backend compiled this run; `rust` unless the native module is missing. */
-  readonly backend: 'rust' | 'ts';
   readonly artifacts: readonly CompiledArtifact[];
   readonly diagnostics: readonly Diagnostic[];
   /** Files written by this run, relative to `runtimeDir`; empty in check mode. */
@@ -235,13 +223,7 @@ function commitCache(cache: GenerateCache | undefined, state: CacheState | undef
 
 interface RunResult {
   readonly config: ResolvedConfig;
-  readonly schema: SchemaIndex | undefined;
   readonly extracted: ExtractResult | undefined;
-  /**
-   * The IR of this run, on the TypeScript pipeline. A native run leaves it empty:
-   * the IR lives in Rust and crosses the boundary only as `artifacts`.
-   */
-  readonly documents: readonly IrDocument[];
   /**
    * Every document this run describes, after `transformDocument`. It is what the
    * stale sweep must keep in `artifacts/`, and what {@link emitSet} walks.
@@ -253,9 +235,10 @@ interface RunResult {
    */
   readonly emittable: boolean;
   /**
-   * The artifacts this run re-serializes, when the caller already computed them (the
-   * native path computes them before it fills the emit bag). `undefined` lets
-   * {@link emitProject} compute them from the fields below.
+   * The artifacts this run re-serializes: the compiler computes them before the emit
+   * bag is filled, because the native response leaves out the documents it re-used
+   * whose module is already on disk. `undefined` means "every artifact", which is
+   * what a caller with no cache gets.
    */
   readonly emitArtifacts?: ReadonlySet<string> | undefined;
   /** Names of the documents this run built, rather than reused from the cache. */
@@ -278,63 +261,8 @@ interface RunResult {
   readonly host: CompilerHost;
 }
 
-function toArtifact(document: IrDocument): CompiledArtifact {
-  return {
-    name: document.name,
-    kind: document.kind,
-    hash: document.hash,
-    raw: document.raw,
-    file: document.file,
-    source: document.source,
-    artifactFile: `artifacts/${document.name}.ts`,
-    paginated: document.paginated,
-    lists: document.lists,
-  };
-}
-
 /**
- * The synthetic documents of one composition, in the shape extraction produces.
- *
- * The composed text is parsed here, on both backends: it is a real GraphQL document, so it must be
- * named, kinded and AST'd like any other before validation and the IR see it. The offsets are the
- * document's own (`source` is the composed text), so a diagnostic about a composed document points
- * inside the synthetic file, and the composer never reports one that way: its own findings are
- * re-located at the participant that carries the offending declaration.
- */
-function composedRawDocuments(sources: readonly RouteDocument[]): RawDocument[] {
-  return sources.map((source) => {
-    const ast = parse(source.raw);
-    const definition = ast.definitions.find(
-      (entry): entry is Extract<typeof entry, { readonly kind: 'OperationDefinition' }> =>
-        entry.kind === Kind.OPERATION_DEFINITION,
-    );
-    // The composer prints a query, and this is what makes an operation that is not one (a hand-built
-    // caller) fail at validation rather than silently compile as a query.
-    const operation: OperationTypeNode | undefined = definition?.operation;
-    const kind: RawDocument['kind'] =
-      operation === OperationTypeNode.MUTATION || operation === OperationTypeNode.SUBSCRIPTION
-        ? operation
-        : 'query';
-    const length = source.raw.length;
-    return {
-      name: definition?.name?.value ?? source.name,
-      kind,
-      raw: source.raw,
-      file: source.absolute,
-      relativePath: source.relativePath,
-      surface: 'composed',
-      offset: 0,
-      start: 0,
-      end: length,
-      sourceOffsets: Array.from({ length: length + 1 }, (_, index) => index),
-      ast,
-      source: source.raw,
-    };
-  });
-}
-
-/**
- * Re-locates the diagnostics of the synthetic composed documents, in both backends.
+ * Re-locates the diagnostics of the synthetic composed documents.
  *
  * A composed document has no file on disk, so a diagnostic that points into one sends the reader to
  * a path they cannot open. Two things can be said about such a finding, and this is where the run
@@ -343,7 +271,7 @@ function composedRawDocuments(sources: readonly RouteDocument[]): RawDocument[] 
  * - the **same** finding already exists for a participant (the composed document spreads the same
  *   fragment, selects the same field), so it is the participant's own warning re-reported once per
  *   composition: it is dropped, which is what keeps a three-record chain from printing the same
- *   sentence three times and what keeps the two backends' diagnostic lists equal;
+ *   sentence three times;
  * - the finding exists **only** in the union (a rule the composer did not model), so it is kept and
  *   moved to the record's own file with the composed document named in the message. Failing loudly
  *   is deliberate: the composed document is real, and a project must not ship one the compiler
@@ -400,323 +328,6 @@ async function timed<T>(
     observe({ phase, ms: performance.now() - started });
   }
 }
-
-/** The fragment names a document inlines, read off its own AST and the index. */
-function spreadClosure(document: RawDocument, index: DocumentIndex): readonly string[] {
-  const definition = document.ast.definitions[0];
-  if (
-    definition === undefined ||
-    (definition.kind !== Kind.OPERATION_DEFINITION && definition.kind !== Kind.FRAGMENT_DEFINITION)
-  ) {
-    return [];
-  }
-  return transitiveSpreads(definition, index);
-}
-
-/**
- * A fingerprint of the project's `@list` registrations. They are the one piece
- * of the index that crosses documents: a registration changes how *another*
- * document's fragments are printed, so a change invalidates every document.
- */
-function listFingerprint(index: DocumentIndex): string {
-  return [...index.lists]
-    .map(([name, list]) => `${name}:${list.type}:${String(list.connection)}`)
-    .toSorted()
-    .join('|');
-}
-
-/**
- * True when `cached` still describes `document`: same text, and every fragment the
- * document inlines (before or after this run) has the same bytes. A fragment edit
- * changes the second half for every parent, which is what rebuilds them.
- */
-function canReuse(
-  document: RawDocument,
-  index: DocumentIndex,
-  cached: IrDocument | undefined,
-  previousFragments: ReadonlyMap<string, string> | undefined,
-  currentFragments: ReadonlyMap<string, string>,
-): cached is IrDocument {
-  if (cached === undefined || cached.document.raw !== document.raw) {
-    return false;
-  }
-  const used = new Set([...cached.fragmentSelections.keys(), ...spreadClosure(document, index)]);
-  for (const name of used) {
-    if ((previousFragments?.get(name) ?? '') !== (currentFragments.get(name) ?? '')) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/**
- * The composed route documents of this run: the caller's, or a plugin's.
- *
- * A caller that already extracted and planned (`@flamme/vite`'s codegen driver) passes them, and
- * they are compiled in the same pass as every discovered document. Otherwise the run asks the
- * plugin host after extraction, which is what lets `flamme generate` - where `generate()` is the
- * only driver - produce the same tree with no second pass over the project: the composed documents
- * are plain documents to the compiler, so one extra IR/emit of a handful of small queries is the
- * whole cost.
- */
-async function routeDocumentsOf(
-  options: GenerateOptions,
-  host: CompilerHost,
-  documents: readonly RawDocument[],
-): Promise<readonly RouteDocument[]> {
-  if (options.routeDocuments !== undefined) {
-    return options.routeDocuments;
-  }
-  const result: RouteDocumentResult | undefined = await host.routeDocuments(documents);
-  return result?.documents ?? [];
-}
-
-/** Runs extraction, validation and IR building; never writes anything. */
-async function run(
-  config: ResolvedConfig,
-  options: GenerateOptions = {},
-  diagnostics: Diagnostic[] = [],
-): Promise<RunResult> {
-  const observe = options.onPhase;
-  const cache = options.cache;
-  // One host per run. It composes `defaultPlugins({ persisted })` with the user's
-  // plugins, and every stage below is a host call, so no built-in output is
-  // produced by this file.
-  const host = createCompilerHost(config, {
-    run: {
-      check: options.check === true || options.update === false,
-      persisted: options.persisted === true,
-      ...(options.files === undefined ? {} : { files: options.files }),
-    },
-    diagnostics,
-  });
-  await host.resolveConfig();
-  let schema: SchemaIndex;
-  try {
-    schema = await timed(observe, 'schema', () =>
-      loadSchema(config, {
-        scalars: config.scalars,
-        types: config.types,
-        defaultKeys: config.defaultKeys,
-      }),
-    );
-  } catch (error) {
-    diagnostics.push(
-      createDiagnostic({
-        code: 'FLM2002',
-        severity: 'error',
-        message: errorMessage(error),
-        location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
-      }),
-    );
-    return {
-      config,
-      schema: undefined,
-      extracted: undefined,
-      documents: [],
-      documentNames: [],
-      emittable: false,
-      compiled: [],
-      compiledArtifacts: new Set(),
-      cacheState: undefined,
-      diagnostics,
-      host,
-    };
-  }
-  diagnostics.push(...schema.diagnostics);
-  await host.schemaReady(schema);
-  await host.beforeExtract();
-
-  // A partial run (`files:`) must still resolve the **complete** document set: the
-  // generated tree is one index/barrel/manifest over every document, so compiling a
-  // batch alone would rewrite those files from the batch and delete every other
-  // artifact. `files` therefore names the sources that triggered this run: the
-  // extraction reuses every other file from `cache`, and the tree still describes
-  // the whole project (a file that disappeared from disk is not discovered and its
-  // artifact is stale, which is the only deletion). Without a cache there is
-  // nothing to complete a change set with, so the run is full.
-  const extracted =
-    options.extraction ??
-    (await timed(observe, 'extract', () =>
-      extractProject(config, {
-        ...(options.files === undefined || cache?.extraction === undefined
-          ? {}
-          : { files: options.files }),
-        ...(cache?.extraction === undefined ? {} : { previous: cache.extraction }),
-        ...(observe === undefined ? {} : { onPhase: observe }),
-      }),
-    ));
-  diagnostics.push(...extracted.diagnostics);
-  const rawDocuments: RawDocument[] = [...extracted.documents];
-  // The composed route documents are compiled by this pass, so they join the set before
-  // `afterExtract` runs: a plugin that observes the documents sees the whole input of the run.
-  const composed = await timed(observe, 'compose', () =>
-    routeDocumentsOf(options, host, rawDocuments),
-  );
-  const synthetic = composedRawDocuments(composed);
-  rawDocuments.push(...synthetic);
-  if (synthetic.length > 0) {
-    // Both backends hand validation, the IR and the artifact list the same document order: the Rust
-    // extraction sorts by `(relativePath, offset)`, so the synthetic documents go where their path
-    // puts them (the generated directory, ahead of `src/`) rather than at the end.
-    rawDocuments.sort(
-      (a, b) => compareNames(a.relativePath, b.relativePath) || a.offset - b.offset,
-    );
-  }
-  await host.afterExtract(rawDocuments);
-
-  const prepared = await timed(observe, 'prepare', async () =>
-    prepareProject({ config, schema, documents: rawDocuments }),
-  );
-  diagnostics.push(...prepared.diagnostics);
-  const validation = await timed(observe, 'validate', async () =>
-    validateProject({
-      config,
-      schema,
-      documents: rawDocuments,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-      index: prepared.index,
-    }),
-  );
-  diagnostics.push(...validation);
-
-  let documents: readonly IrDocument[] = [];
-  // The composed documents' own findings are re-located or dropped here, before the error check, so
-  // both the failure decision and what the user reads are about the participants.
-  if (composed.length > 0) {
-    const relocated = relocateComposedDiagnostics(diagnostics, composed);
-    diagnostics.splice(0, diagnostics.length, ...relocated);
-  }
-  let cacheState: CacheState | undefined;
-  const compiled: string[] = [];
-  const compiledArtifacts = new Set<string>();
-  if (!hasErrors(diagnostics)) {
-    const index = prepared.index;
-    const currentFragments = new Map(
-      [...index.fragments].map(([name, definition]) => [name, definition.document.raw] as const),
-    );
-    // A changed schema or a changed `@list` registration can reach every
-    // document, and neither is derivable from one document's own text.
-    const stale =
-      cache === undefined ||
-      cache.schemaHash !== schema.hash ||
-      cache.lists !== listFingerprint(index);
-    const built: IrDocument[] = [];
-    for (const document of rawDocuments) {
-      const cached = stale ? undefined : cache?.documents?.get(document.name);
-      if (canReuse(document, index, cached, cache?.fragmentRaws, currentFragments)) {
-        built.push(cached);
-      } else {
-        compiled.push(document.name);
-        built.push(buildIr(document, index, schema, config));
-      }
-    }
-    const rebuilt = new Set(compiled);
-    // `transformDocument` runs for every document, reused or rebuilt, so a plugin
-    // always sees the whole set. The cache keeps the compiler's own IR: the
-    // transform runs once per run, on the way into the tree.
-    documents = await timed(observe, 'ir', async () => {
-      for (const document of built) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- document order is the run's order
-        const transformed = await host.transformDocument(document);
-        // The bag is keyed by the transformed name, so the incremental re-serialize
-        // set has to be too; a rename hook would otherwise hide the artifact it renamed.
-        if (rebuilt.has(document.name)) {
-          compiledArtifacts.add(transformed.name);
-        }
-      }
-      return host.context.documents;
-    });
-    await host.validate(documents);
-    // Recorded, not installed: `emitProject` commits this only after the tree is on disk.
-    cacheState =
-      cache === undefined
-        ? undefined
-        : {
-            extraction: extracted,
-            documents: new Map(built.map((document) => [document.name, document])),
-            fragmentRaws: currentFragments,
-            schemaHash: schema.hash,
-            lists: listFingerprint(index),
-          };
-  }
-  return {
-    config,
-    schema,
-    extracted,
-    documents,
-    documentNames: documents.map((document) => document.name),
-    emittable: true,
-    compiled,
-    compiledArtifacts,
-    cacheState,
-    diagnostics,
-    host,
-  };
-}
-
-/**
- * Compiles a resolved config without writing: extraction, validation and IR,
- * throwing `CompileError` when an error diagnostic exists (§4.9). A `cache` passed
- * here is read but never advanced: it describes the tree a previous write left.
- */
-export async function compileProject(
-  config: ResolvedConfig,
-  options: GenerateOptions = {},
-): Promise<CodegenResult> {
-  if (useRustBackend(config)) {
-    return compileProjectWithRust(config, options);
-  }
-  const result = await run(config, options);
-  if (hasErrors(result.diagnostics)) {
-    throw new CompileError(result.diagnostics);
-  }
-  return {
-    backend: 'ts',
-    artifacts: result.documents.map(toArtifact),
-    diagnostics: result.diagnostics,
-    written: [],
-    compiled: result.compiled,
-    extraction: result.extracted,
-  };
-}
-
-/**
- * True when this run goes to the native compiler: the config asked for it, the
- * native module is built, and no plugin needs the TypeScript pipeline's IR hooks.
- * A project that asked for `rust` but cannot have it prints the reason once and
- * runs the TypeScript compiler, which is the parity oracle and always available.
- */
-function useRustBackend(config: ResolvedConfig): boolean {
-  if (config.compiler !== 'rust') {
-    return false;
-  }
-  const unsupported = needsTypeScriptPipeline(config.plugins);
-  if (unsupported !== undefined) {
-    reportOnce(
-      `flamme: the Rust compiler cannot run ${unsupported} yet; using the TypeScript compiler for this project.`,
-    );
-    return false;
-  }
-  if (effectiveBackend('rust') !== 'rust') {
-    reportFallback('rust');
-    return false;
-  }
-  return true;
-}
-
-const reported = new Set<string>();
-
-/** Reports a fallback reason once per process, so a watch loop is not noisy. */
-function reportOnce(message: string): void {
-  if (reported.has(message)) {
-    return;
-  }
-  reported.add(message);
-  console.warn(message);
-}
-
 
 /**
  * Runs one native compile, composing the route documents when a plugin plans them.
@@ -780,15 +391,64 @@ async function runNativeComposed(
   // serializes `compiled` (the incremental emit set) sees the same documents the single-pass
   // pipeline would have rebuilt.
   const rebuilt = new Set([...first.response.compiled, ...second.response.compiled]);
+  // The tree is the union of both passes', the second winning a path it also carries. The second
+  // pass re-uses the first pass's cache, so it *omits* the artifact of a document the first pass
+  // rebuilt whose module is already on disk - and that module holds the bytes from before the
+  // edit. Landing only the second pass's tree would leave the changed document's artifact stale
+  // (the composed route's own artifact would move while its participant stayed behind), so the
+  // first pass's artifacts travel with it. A path both passes carry is the second pass's: only it
+  // compiled the composed documents the aggregate members describe.
+  const files = new Map(first.response.files.map((file) => [file.path, file]));
+  for (const file of second.response.files) {
+    files.set(file.path, file);
+  }
   return {
     ...second,
     response: {
       ...second.response,
+      files: [...files.values()],
       compiled: second.response.artifacts
         .map((artifact) => artifact.name)
         .filter((name) => rebuilt.has(name)),
     },
   };
+}
+
+/**
+ * Compiles a resolved config without writing, throwing `CompileError` when an error
+ * diagnostic exists (§4.9). A `cache` passed here is read but never advanced: it
+ * describes the tree a previous write left.
+ */
+export async function compileProject(
+  config: ResolvedConfig,
+  options: GenerateOptions = {},
+): Promise<CodegenResult> {
+  const unsupported = unsupportedPluginDiagnostic(config);
+  if (unsupported !== undefined) {
+    throw new CompileError([unsupported]);
+  }
+  return compileProjectWithRust(config, options);
+}
+
+/**
+ * The diagnostic for a plugin hook the Rust compiler cannot honour, or `undefined`.
+ *
+ * There is no fallback compiler: a project whose plugin needs the compiler's own IR
+ * in TypeScript fails with `FLM2005` naming the plugin and the hook, rather than
+ * compiling a document the hook never saw.
+ */
+function unsupportedPluginDiagnostic(config: ResolvedConfig): Diagnostic | undefined {
+  const unsupported = unsupportedPluginHook(config.plugins ?? []);
+  if (unsupported === undefined) {
+    return undefined;
+  }
+  return createDiagnostic({
+    code: 'FLM2005',
+    severity: 'error',
+    message: `${unsupported}, which the Rust compiler cannot run: the IR lives in Rust and is not handed back to a hook that would change it.`,
+    hint: 'remove the hook, or report the finding without changing the documents',
+    location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+  });
 }
 
 /** The native compile without a write, for `compileProject`. */
@@ -810,7 +470,6 @@ async function compileProjectWithRust(
     throw new CompileError(diagnostics);
   }
   return {
-    backend: 'rust',
     artifacts: nativeRun.response.artifacts.map(toCompiledArtifact),
     diagnostics,
     written: [],
@@ -857,7 +516,6 @@ async function generateWithRust(
     // The schema source could not be read: no tree, no write, nothing deleted.
     await nativeRun.host.resolveConfig();
     return {
-      backend: 'rust',
       artifacts,
       diagnostics,
       written: [],
@@ -880,9 +538,7 @@ async function generateWithRust(
   const { host } = await prepareNativeTree(nativeRun, config.plugins, emitArtifacts);
   const result: RunResult = {
     config,
-    schema: undefined,
     extracted: nativeRun.extraction,
-    documents: [],
     documentNames,
     emittable: !hasErrors(diagnostics),
     emitArtifacts,
@@ -901,7 +557,6 @@ async function generateWithRust(
     // what check mode reports, and the bag it fills is discarded.
     await host.beforeEmit();
     return {
-      backend: 'rust',
       artifacts,
       diagnostics,
       written: [],
@@ -917,8 +572,7 @@ async function generateWithRust(
   } catch (error) {
     const code = error instanceof EmitError ? error.code : 'FLM2003';
     return {
-      backend: 'rust',
-      artifacts,
+        artifacts,
       diagnostics: [
         ...diagnostics,
         createDiagnostic({
@@ -934,7 +588,6 @@ async function generateWithRust(
     };
   }
   return {
-    backend: 'rust',
     artifacts,
     diagnostics,
     written,
@@ -943,44 +596,47 @@ async function generateWithRust(
   };
 }
 
+
 /**
  * Compiles a resolved config and returns the full IR (documents, their
  * selections and the schema index) plus every diagnostic; writes nothing and
  * never throws, so a read-only driver can report the same diagnostics `check`
  * does. This is the seam `flamme explain` and `flamme refs` read.
  *
- * The backend selection is `generate`'s (`useRustBackend`): a project on the Rust
- * backend is inspected through the Rust compiler, so the two commands cannot
- * contradict `generate`/`check`. They used to run the TypeScript pipeline
- * directly, which reported `FLM1007` for overlapping aliases on a project whose
- * own `generate` reported nothing (`OverlappingFieldsCanBeMergedRule` is the
- * unported rule).
+ * The Rust compiler compiles the project, so `explain`/`refs` and `generate`/`check`
+ * cannot contradict each other: they are the same compiler over the same documents.
+ *
+ * `options` carries what a caller needs beyond the config: `routeDocuments` for a
+ * project whose records compose (the composed documents are compiled in the same
+ * pass and come back with the rest), `files` for a change set, and a `cache` a
+ * previous run left.
  */
-export async function compileDocuments(config: ResolvedConfig): Promise<CompiledProject> {
-  if (useRustBackend(config)) {
-    return compileDocumentsWithRust(config);
+export async function compileDocuments(
+  config: ResolvedConfig,
+  options: GenerateOptions = {},
+): Promise<CompiledProject> {
+  const unsupported = unsupportedPluginDiagnostic(config);
+  if (unsupported !== undefined) {
+    return { documents: [], diagnostics: [unsupported], schema: undefined };
   }
-  const result = await run(config);
-  return { documents: result.documents, diagnostics: result.diagnostics, schema: result.schema };
+  return compileDocumentsWithRust(config, options);
 }
 
 /**
- * The read-only inspection on the native backend: one compile that asks for the
- * IR, plus the schema index the explanation reads. Nothing is written and no
- * plugin hook runs.
- *
- * The schema index is built here rather than sent back by the native module, which
- * has no JavaScript object to send, and the SDL is the same source on both sides.
+ * The read-only inspection: one compile that asks for the IR and the schema surface
+ * it was built against. Nothing is written and no plugin hook runs.
  */
-async function compileDocumentsWithRust(config: ResolvedConfig): Promise<CompiledProject> {
+async function compileDocumentsWithRust(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+): Promise<CompiledProject> {
   const diagnostics: Diagnostic[] = [];
-  const nativeRun = await runNative(
+  const nativeRun = await runNativeComposed(
     config,
     // Check mode is read-only and irrelevant to the native request: the walk is all
     // this path does. `includeIr` is what makes it return the compiler's documents.
-    { check: true },
+    { ...options, check: true },
     diagnostics,
-    [],
     { includeIr: true },
   );
   if (!nativeRun.prepared) {
@@ -989,22 +645,11 @@ async function compileDocumentsWithRust(config: ResolvedConfig): Promise<Compile
     await nativeRun.host.resolveConfig();
     return { documents: [], diagnostics, schema: undefined };
   }
-  let schema: SchemaIndex | undefined;
-  try {
-    schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-  } catch {
-    // The native response already reported the schema failure; this index is only
-    // what `explainDocument` reads key fields from, and there is nothing to explain
-    // without it.
-    schema = undefined;
-  }
+  // The index comes back with the IR: the read-only inspectors read key fields from
+  // it, and the SDL was the native pass's own input.
+  const schema: SchemaIndex | undefined = rehydrateSchemaIndex(nativeRun.response);
   return {
-    documents:
-      schema === undefined ? [] : rehydrateIrDocuments(nativeRun.response, nativeRun.extraction),
+    documents: rehydrateIrDocuments(nativeRun.response, nativeRun.extraction),
     diagnostics,
     schema,
   };
@@ -1260,66 +905,18 @@ export async function generate(
         ? projectDirOrConfig
         : resolveConfig(projectDirOrConfig, projectDirOrConfig.projectDir ?? process.cwd());
 
-  if (useRustBackend(config)) {
-    return generateWithRust(config, options, diagnostics);
-  }
-  const result = await run(config, options, diagnostics);
-  const check = options.check === true || options.update === false;
-  if (hasErrors(result.diagnostics) || check) {
-    // Check mode is read-only: `beforeEmit` still runs, because a plugin decides
-    // what check mode reports (the persisted plugin compares the committed
-    // manifest with what a generate would write, which is the `--persisted` CI
-    // gate), and the bag it fills is discarded. A project that does not compile
-    // keeps its ordinary diagnostics only, and nothing was written, so the cache
-    // is left alone either way.
-    await result.host.beforeEmit();
+  const unsupported = unsupportedPluginDiagnostic(config);
+  if (unsupported !== undefined) {
+    diagnostics.push(unsupported);
     return {
-      backend: 'ts',
-      artifacts: result.documents.map(toArtifact),
-      diagnostics: result.diagnostics,
+      artifacts: [],
+      diagnostics,
       written: [],
-      compiled: result.compiled,
-      extraction: result.extracted,
+      compiled: [],
+      extraction: undefined,
     };
   }
-
-  let written: readonly string[];
-  try {
-    // `emitProject` runs `beforeEmit`, writes the bag and then runs `afterEmit`.
-    written = await emitProject(result, options);
-  } catch (error) {
-    // A write failure is a diagnostic, not an unhandled rejection with a raw Node
-    // stack, and `emitProject` has already rolled back what it wrote (A23). The
-    // cache keeps the previous run's state, so the next run rebuilds and lands the
-    // documents this one did not.
-    const code = error instanceof EmitError ? error.code : 'FLM2003';
-    return {
-      backend: 'ts',
-      artifacts: result.documents.map(toArtifact),
-      diagnostics: [
-        ...result.diagnostics,
-        createDiagnostic({
-          code,
-          severity: 'error',
-          message: errorMessage(error),
-          location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
-        }),
-      ],
-      written: [],
-      compiled: result.compiled,
-      extraction: result.extracted,
-    };
-  }
-  // The tree is on disk (an `afterEmit` failure reports after the write and does
-  // not undo it), so `emitProject` has already handed the new state to the cache.
-  return {
-    backend: 'ts',
-    artifacts: result.documents.map(toArtifact),
-    diagnostics: result.diagnostics,
-    written,
-    compiled: result.compiled,
-    extraction: result.extracted,
-  };
+  return generateWithRust(config, options, diagnostics);
 }
 
 /** True when a config object has already been through `resolveConfig`. */

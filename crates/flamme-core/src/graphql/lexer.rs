@@ -230,7 +230,16 @@ pub(crate) struct Lexer {
 impl Lexer {
     /// `new Lexer(source)`.
     pub(crate) fn new(source: &str) -> Self {
-        let body: Vec<u16> = source.encode_utf16().collect();
+        Self::from_units(source.encode_utf16().collect())
+    }
+
+    /// `new Lexer(source)` over code units the caller already holds.
+    ///
+    /// A cooked template can hold a lone surrogate (`\uD83D`), which no Rust `String`
+    /// can represent. The lexer reads its body as code units only, so such a document
+    /// is lexed from its units and reported the way JavaScript reports it
+    /// (`Invalid character within String: U+D83D.`).
+    pub(crate) fn from_units(body: Vec<u16>) -> Self {
         // `new Token(TokenKind.SOF, 0, 0, 0, 0)`: the start-of-file token has line
         // and column 0, because it is not derived from a character.
         let start_of_file =

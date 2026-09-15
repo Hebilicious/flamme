@@ -8,14 +8,11 @@
 import { Cache } from '@flamme/runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
+import { type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import type { SchemaIndex } from '../src/schema.js';
+import { compileFixture } from './harness.js';
 
 const SCHEMA = `type Query {
   species(id: Int!): Species
@@ -40,6 +37,8 @@ interface Compiled {
   readonly diagnostics: readonly Diagnostic[];
   readonly schema: SchemaIndex;
   readonly config: ResolvedConfig;
+  /** One generated artifact module's bytes (`Q` → `artifacts/Q.ts`). */
+  artifact(name: string): string;
   dispose(): Promise<void>;
 }
 
@@ -48,42 +47,48 @@ async function compile(
   extra: FlammeConfig = {},
   fragmentName = 'SpeciesInfo',
 ): Promise<Compiled> {
-  const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
-  open.push(fixture);
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'], ...extra },
-    fixture.root,
+  const compiled = await compileFixture(
+    { 'schema.graphql': SCHEMA, ...files },
+    { include: ['src/**/*.{gql,ts,vue}'], ...extra },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({ config, schema, documents: extracted.documents }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  const artifacts = extracted.documents.map((document) => buildIr(document, index, schema, config));
-  const fragment = artifacts.find((artifact) => artifact.name === fragmentName);
-  if (fragment === undefined) {
-    throw new Error(`missing fragment ${fragmentName}`);
+  open.push(compiled);
+  const schema = compiled.schema;
+  if (schema === undefined) {
+    throw new Error('the fixture schema did not index');
   }
   return {
-    artifacts,
-    fragment,
-    diagnostics,
+    artifacts: compiled.documents,
+    fragment: compiled.document(fragmentName),
+    diagnostics: compiled.diagnostics,
     schema,
-    config,
-    dispose: () => fixture.dispose(),
+    config: compiled.config,
+    artifact: (name: string): string => compiled.artifact(name),
+    dispose: () => compiled.dispose(),
   };
+}
+
+/**
+ * Compiles a fixture that declares no fragment document, so no document is resolved by name.
+ */
+async function compileOperations(
+  files: Readonly<Record<string, string>>,
+  extra: FlammeConfig = {},
+): Promise<{ readonly artifacts: readonly IrDocument[]; readonly diagnostics: readonly Diagnostic[] }> {
+  const compiled = await compileFixture(
+    { 'schema.graphql': SCHEMA, ...files },
+    { include: ['src/**/*.{gql,ts,vue}'], ...extra },
+  );
+  open.push(compiled);
+  return { artifacts: compiled.documents, diagnostics: compiled.diagnostics };
 }
 
 const SPECIES_INFO = 'fragment SpeciesInfo on Species { name sprites { front } }';
 
 /** The operation artifact named `Q` (artifact order is by source path). */
-function queryArtifact(result: Compiled, name = 'Q'): IrDocument {
+function queryArtifact(
+  result: { readonly artifacts: readonly IrDocument[] },
+  name = 'Q',
+): IrDocument {
   const artifact = result.artifacts.find((entry) => entry.name === name);
   if (artifact === undefined) {
     throw new Error(`missing artifact ${name}`);
@@ -193,7 +198,7 @@ describe('fragment field inlining', () => {
       'src/Q.gql': 'query Q { species(id: 1) { id ...SpeciesInfo } }',
       'src/F.gql': SPECIES_INFO,
     });
-    const source = emitArtifact(queryArtifact(result), result.schema, result.config);
+    const source = result.artifact('Q');
     const masked = source.slice(
       source.indexOf('export type Q$result'),
       source.indexOf('export type Q$input'),
@@ -209,9 +214,8 @@ describe('fragment field inlining', () => {
   });
 
   it('marks a user-selected pageInfo visible and an injected one invisible', async () => {
-    const user = await compile({
+    const user = await compileOperations({
       'src/Q.gql': `query Q { species(id: 1) { id moves(first: 1) @paginate(name: "Paged_fragment_inlining_test") { edges { node { learned_at } } pageInfo { hasNextPage hasPreviousPage } } } }`,
-      'src/F.gql': SPECIES_INFO,
     });
     const moves = speciesField(queryArtifact(user)).selection?.fields?.['moves'];
     expect(moves?.selection?.fields?.['pageInfo']).toMatchObject({ visible: true });
@@ -225,10 +229,9 @@ describe('fragment field inlining', () => {
       visible: false,
     });
 
-    const injected = await compile({
+    const injected = await compileOperations({
       'src/Q2.gql':
         'query Q2 { species(id: 1) { id moves(first: 1) @paginate(name: "Paged_fragment_inlining_test") { edges { node { learned_at } } } } }',
-      'src/F2.gql': SPECIES_INFO,
     });
     const injectedMoves = speciesField(queryArtifact(injected, 'Q2')).selection?.fields?.['moves'];
     expect(injectedMoves?.selection?.fields?.['pageInfo']).toMatchObject({ visible: false });

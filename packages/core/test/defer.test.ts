@@ -5,55 +5,22 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { resolveConfig, type ResolvedConfig } from '../src/config.js';
+import type { FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact, emitTree } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema } from '../src/schema.js';
-import { indexProject, validateProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 /** Compiles `documents` (path → text) and returns the artifacts plus diagnostics. */
 async function compile(
   documents: Readonly<Record<string, string>>,
-  extra: Readonly<Record<string, unknown>> = {},
-): Promise<{
-  readonly artifacts: readonly IrDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: Awaited<ReturnType<typeof loadSchema>>;
-  readonly config: ResolvedConfig;
-  dispose(): Promise<void>;
-}> {
-  const fixture = await createFixtureProject({
-    'schema.graphql': await readFixtureSchema(),
-    ...documents,
-  });
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'], ...extra },
-    fixture.root,
+  extra: FlammeConfig = {},
+): Promise<Omit<CompiledFixture, 'artifacts'> & { readonly artifacts: readonly IrDocument[] }> {
+  const compiled = await compileFixture(
+    { 'schema.graphql': await readFixtureSchema(), ...documents },
+    { include: ['src/**/*.{gql,ts,vue}'], ...extra },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = indexProject(extracted.documents, schema, []);
-  const artifacts = extracted.documents.map((document) =>
-    buildIr(document, index, schema, config),
-  );
-  return { artifacts, diagnostics, schema, config, dispose: () => fixture.dispose() };
+  return { ...compiled, artifacts: compiled.documents };
 }
 
 /** The one artifact a single-document fixture produced. */
@@ -117,7 +84,7 @@ describe('@defer on a fragment spread', () => {
 `,
     });
     const artifact = artifactOf(result);
-    const module = emitArtifact(artifact, result.schema, result.config);
+    const module = result.artifact(artifact.name);
     expect(module).not.toContain('readonly name: string;');
     expect(module).toContain('readonly name?: string;');
     expect(module).toContain('export function isPreviewReady(result: QueryResult<Page$result>): boolean');
@@ -165,7 +132,7 @@ describe('@defer on an inline fragment', () => {
     expect(artifact.selection.fields?.['species']?.selection?.fields?.['flavor_text']?.defer).toEqual(
       artifact.deferred?.[0],
     );
-    const module = emitArtifact(artifact, result.schema, result.config);
+    const module = result.artifact(artifact.name);
     expect(module).toContain('readonly flavor_text?: string;');
     // The value predicate proves the fields on the object at the defer's path, and narrows the
     // optional view to a present one. This inline fragment carries a type condition, so the object
@@ -220,7 +187,7 @@ describe('@stream', () => {
     expect(
       artifact.selection.fields?.['species']?.selection?.fields?.['evolution_chain']?.defer?.kind,
     ).toBe('list');
-    const module = emitArtifact(artifact, result.schema, result.config);
+    const module = result.artifact(artifact.name);
     // A streamed list is present from the first payload (with initialCount items), so its own type
     // is not optional; only the length is not final.
     expect(module).toContain('"defer": {');
@@ -349,13 +316,7 @@ describe('the generated tree', () => {
     expect(errors(result.diagnostics)).toEqual([]);
     const [artifact] = result.artifacts;
     expect(artifact).toBeDefined();
-    const files = emitTree(
-      result.artifacts,
-      result.schema,
-      result.config,
-    );
-    const page = files.get('artifacts/Page.ts');
-    expect(page).toBeDefined();
+    const page = result.artifact('Page');
     expect(page).toContain('"deferred": [');
     // the status predicate reads the result contract directly: an artifact module stays pure data
     // plus types, with no runtime value import

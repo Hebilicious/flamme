@@ -1,12 +1,11 @@
 /**
- * The native backend's TypeScript half: backend selection, the fallback contract,
- * the request it builds and the way the tree it returns lands.
+ * The native backend's TypeScript half: the request it builds, the way the tree it
+ * returns lands, and what a run does when the compiler is not there.
  *
- * Everything here runs without the Rust module. The real binding is exercised by
- * `native-parity.test.ts`, which skips when it is not built; these tests use a fake
- * module behind `FLAMME_NATIVE_PATH`, which is the same seam the loader uses in
- * production, so the driver's request shape, rehydration, emit-bag handling and
- * write path are covered in a checkout that has no Rust toolchain at all.
+ * These tests use a fake module behind `FLAMME_NATIVE_PATH`, which is the same seam
+ * the loader uses in production, so the driver's request shape, rehydration,
+ * emit-bag handling and write path are covered without invoking the real compiler,
+ * and a checkout whose module is missing exercises the failure path.
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -22,22 +21,19 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import type { RawDocument } from '../src/extract.js';
 import { compileProject, generate } from '../src/generate.js';
 import {
-  COMPILER_ENV,
-  effectiveBackend,
-  fallbackMessage,
   loadNativeModule,
+  missingCompilerMessage,
   nativeLoadFailure,
   nativeModuleBuilt,
   nativeModulePath,
-  reportFallback,
   resetNativeModule,
 } from '../src/native.js';
 import { createCompilerHost, definePlugin } from '../src/plugins/host.js';
 import {
   absoluteSchemaPath,
-  needsTypeScriptPipeline,
   prepareNativeTree,
   runNative,
+  unsupportedPluginHook,
 } from '../src/rust-backend.js';
 
 const POC = fileURLToPath(
@@ -46,7 +42,6 @@ const POC = fileURLToPath(
 const temporary: string[] = [];
 
 beforeEach(() => {
-  delete process.env[COMPILER_ENV];
   // A path that cannot exist: the loader's missing-module contract is the default
   // state of every test in this file.
   process.env['FLAMME_NATIVE_PATH'] = join(tmpdir(), `flamme-missing-${process.pid}.node`);
@@ -214,24 +209,11 @@ module.exports = {
 }
 
 describe('native module loading', () => {
-  it('reports the module as missing and falls back to the TypeScript backend', () => {
+  it('reports the module as missing, with the build command', () => {
     expect(nativeModuleBuilt()).toBe(false);
     expect(loadNativeModule()).toBeUndefined();
     expect(nativeLoadFailure()?.path).toContain('flamme-missing');
-    expect(effectiveBackend('rust')).toBe('ts');
-    expect(effectiveBackend('ts')).toBe('ts');
-    expect(fallbackMessage('ts')).toBeUndefined();
-    expect(fallbackMessage('rust')).toContain('pnpm build:native');
-  });
-
-  it('prints the fallback message once per process', () => {
-    const log = vi.fn<(message: string) => void>();
-    reportFallback('rust', log);
-    reportFallback('rust', log);
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(String(log.mock.calls[0]?.[0])).toContain('using the TypeScript compiler');
-    reportFallback('ts', log);
-    expect(log).toHaveBeenCalledTimes(1);
+    expect(missingCompilerMessage()).toContain('pnpm build:native');
   });
 
   it('honours FLAMME_NATIVE_PATH and the packaged module path', () => {
@@ -241,19 +223,19 @@ describe('native module loading', () => {
   });
 });
 
-describe('backend selection', () => {
-  it('falls back to the TypeScript compiler when the module is not built', async () => {
-    const runtimeDir = await scratch('flamme-fallback-');
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+describe('a run without the compiler', () => {
+  it('fails with FLM2002 instead of compiling with something else', async () => {
+    const runtimeDir = await scratch('flamme-missing-compiler-');
     const result = await generate(await pocConfig(runtimeDir), { update: false });
-    expect(result.backend).toBe('ts');
-    expect(warn.mock.calls.flat().join(' ')).toContain('the Rust compiler is not available');
+    const errors = result.diagnostics.filter((entry) => entry.severity === 'error');
+    expect(errors.map((entry) => entry.code)).toEqual(['FLM2002']);
+    expect(errors[0]?.message).toContain('the Rust compiler is not available');
+    expect(result.written).toEqual([]);
   });
 
-  it('falls back when a plugin needs the TypeScript pipeline', async () => {
-    const runtimeDir = await scratch('flamme-plugin-fallback-');
+  it('refuses a plugin hook whose document changes the compiler would ignore', async () => {
+    const runtimeDir = await scratch('flamme-plugin-gap-');
     const config = await pocConfig(runtimeDir);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const result = await generate(
       {
         ...config,
@@ -263,40 +245,22 @@ describe('backend selection', () => {
       },
       { update: false },
     );
-    expect(result.backend).toBe('ts');
-    expect(warn.mock.calls.flat().join(' ')).toContain('transformDocument');
+    const errors = result.diagnostics.filter((entry) => entry.severity === 'error');
+    expect(errors.map((entry) => entry.code)).toEqual(['FLM2005']);
+    expect(errors[0]?.message).toContain('transformDocument');
+    expect(result.written).toEqual([]);
   });
 
-  it('honours the compiler option and the environment override', async () => {
-    const runtimeDir = await scratch('flamme-compiler-option-');
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fixture config is JSON by construction
-    const raw = JSON.parse(await readFile(join(POC, 'flamme.config.json'), 'utf8')) as Record<
-      string,
-      unknown
-    >;
-    expect((await pocConfig(runtimeDir)).compiler).toBe('rust');
-    expect(resolveConfig({ ...raw, compiler: 'ts' }, POC).compiler).toBe('ts');
-    process.env[COMPILER_ENV] = 'ts';
-    expect(resolveConfig({ ...raw, compiler: 'rust' }, POC).compiler).toBe('ts');
-    process.env[COMPILER_ENV] = 'rust';
-    expect(resolveConfig({ ...raw, compiler: 'ts' }, POC).compiler).toBe('rust');
-  });
-
-  it('names every plugin hook the native backend cannot honour', () => {
-    expect(needsTypeScriptPipeline([])).toBeUndefined();
+  it('names every plugin hook the compiler cannot honour', () => {
+    expect(unsupportedPluginHook([])).toBeUndefined();
     expect(
-      needsTypeScriptPipeline([definePlugin({ name: 'a', validate: () => undefined })]),
+      unsupportedPluginHook([definePlugin({ name: 'a', validate: () => undefined })]),
     ).toContain('validate');
-    // The schema index lives in Rust on this backend, so a `schema` hook has nothing
-    // to observe: the project runs on the TypeScript compiler, with a message.
     expect(
-      needsTypeScriptPipeline([definePlugin({ name: 'd', schema: () => undefined })]),
-    ).toContain('schema');
-    expect(
-      needsTypeScriptPipeline([definePlugin({ name: 'b', afterExtract: () => undefined })]),
+      unsupportedPluginHook([definePlugin({ name: 'b', afterExtract: () => undefined })]),
     ).toContain('afterExtract');
     expect(
-      needsTypeScriptPipeline([definePlugin({ name: 'c', beforeEmit: () => undefined })]),
+      unsupportedPluginHook([definePlugin({ name: 'c', beforeEmit: () => undefined })]),
     ).toBeUndefined();
   });
 });
@@ -430,7 +394,6 @@ describe('the native tree', () => {
       },
     });
     const result = await generate({ ...config, plugins: [plugin] }, { update: true });
-    expect(result.backend).toBe('rust');
     expect(result.written.toSorted()).toEqual(['artifacts/Fake.ts', 'custom.ts', 'manifest.json']);
     expect(await readFile(join(runtimeDir, 'custom.ts'), 'utf8')).toBe('// custom\n');
     expect(await readFile(join(runtimeDir, 'artifacts/Fake.ts'), 'utf8')).toBe('// artifact\n');
@@ -453,10 +416,9 @@ describe('the native tree', () => {
       diagnostics: [diagnostic],
     });
     const result = await generate(
-      { ...config, compiler: 'rust' },
+      config,
       { check: true, persisted: true },
     );
-    expect(result.backend).toBe('rust');
     expect(result.written).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1025');
     // Check mode writes nothing, so the file the response described is absent.
@@ -467,8 +429,7 @@ describe('the native tree', () => {
     const runtimeDir = await scratch('flamme-compile-project-');
     const config = await pocConfig(runtimeDir);
     await installFakeNative([{ path: 'index.ts', contents: '// index\n' }]);
-    const result = await compileProject({ ...config, compiler: 'rust' });
-    expect(result.backend).toBe('rust');
+    const result = await compileProject(config);
     expect(result.written).toEqual([]);
     expect(result.artifacts.map((artifact) => artifact.artifactFile)).toEqual([
       'artifacts/Fake.ts',
@@ -481,7 +442,7 @@ describe('the native tree', () => {
     await mkdir(join(runtimeDir, 'artifacts'), { recursive: true });
     await writeFile(join(runtimeDir, 'artifacts/Old.ts'), '// old\n');
     await installFakeNative([{ path: 'artifacts/Fake.ts', contents: '// artifact\n' }]);
-    await generate({ ...config, compiler: 'rust' }, { update: true });
+    await generate(config, { update: true });
     // The sweep removed the artifact the native tree no longer names.
     await expect(readFile(join(runtimeDir, 'artifacts/Old.ts'), 'utf8')).rejects.toThrow(/ENOENT/);
     expect(absoluteSchemaPath(config, './server/schema.graphql')).toBe(

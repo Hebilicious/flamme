@@ -1,19 +1,18 @@
 /**
- * The codegen pass the Vite plugin runs, on the backend the product defaults to
- * (`compiler: 'rust'`), against a project built from scratch.
+ * The codegen pass the Vite plugin runs, against a project built from scratch.
  *
  * Why this suite exists: `apps/docs/flamme.config.ts` carried a `compiler: 'ts'` pin
  * on the claim that the plugin's codegen pass fails against the native backend with
  * `invalid compile request: missing field \`size\`` while the CLI succeeds. The pin is
- * gone, and this is the regression net under the claim. It drives what the plugin
- * drives - `runCodegen` from `../src/codegen.js`, once without a change set and once
- * with one plus the cache the first pass returned - and inspects the request the
- * driver hands the native module, because the change-set request is the only one that
- * carries a `files` array, and therefore the only shape in which a missing per-file
- * `size` could appear at all.
+ * gone and the native compiler is the only one there is, so this is the regression net
+ * under the claim. It drives what the plugin drives - `runCodegen` from
+ * `../src/codegen.js`, once without a change set and once with one plus the cache the
+ * first pass returned - and inspects the request the driver hands the native module,
+ * because the change-set request is the only one that carries a `files` array, and
+ * therefore the only shape in which a missing per-file `size` could appear at all.
  *
- * The native module is optional (`@flamme/core` falls back to the TypeScript compiler
- * with a message), so the test skips when it is not built.
+ * The native module is the only compiler, so the test skips (with a message) when it
+ * is not built.
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
@@ -41,14 +40,6 @@ if (!NATIVE_BUILT) {
     `the Rust compiler is not built at ${NATIVE_MODULE}, skipping the plugin codegen test. Run \`pnpm build:native\` and re-run.`,
   );
 }
-
-/**
- * True under `moon run <project>:test-oracle`, which sets `FLAMME_COMPILER=ts`: the
- * fixture pins no backend so that the default is what runs, and an oracle run switches
- * that default on purpose. The suite is about the Rust default, so it skips there, the
- * same way the Rust-only assertions in `packages/core/test` do.
- */
-const IS_ORACLE = process.env['FLAMME_COMPILER'] === 'ts';
 
 /** One file of the fixture project. */
 const FIXTURE_CONFIG = [
@@ -174,7 +165,7 @@ async function createProject(): Promise<TempProject> {
   ]);
 }
 
-describe.skipIf(IS_ORACLE)('the plugin codegen pass on the Rust backend', () => {
+describe('the plugin codegen pass on the native compiler', () => {
   it.skipIf(!NATIVE_BUILT)(
     'compiles a fresh project, then a change set with the cache, over a real native request',
     async () => {
@@ -183,15 +174,10 @@ describe.skipIf(IS_ORACLE)('the plugin codegen pass on the Rust backend', () => 
         const log = await interpose(project);
         const config = await loadConfig(project.dir);
 
-        // The fixture pins no backend and the test sets no FLAMME_COMPILER: this is the
-        // default the plugin gets in an app that configures nothing.
-        expect(config.compiler).toBe('rust');
-
         // The plugin's full pass (`prepare` in `../src/actions.js`).
         const cache: GenerateCache = {};
         const first = await runCodegen({ config, cache });
 
-        expect(first.result.backend).toBe('rust');
         expect(first.result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
         expect(first.result.artifacts.map((artifact) => artifact.name)).toContain('Home');
         expect(first.result.written.length).toBeGreaterThan(0);
@@ -217,7 +203,6 @@ describe.skipIf(IS_ORACLE)('the plugin codegen pass on the Rust backend', () => 
           cache,
         });
 
-        expect(second.result.backend).toBe('rust');
         expect(second.result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
         expect(second.result.written.length).toBeGreaterThan(0);
         expect(second.result.compiled).toContain('Home');

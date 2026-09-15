@@ -85,7 +85,7 @@ describe('generate', () => {
     expect(await readFile(join(config.runtimeDir, 'index.ts'), 'utf8')).toBe(barrel);
   });
 
-  it('runs every plugin hook in order, including emit hooks', async () => {
+  it('runs every plugin hook the compiler serves, in order, including emit hooks', async () => {
     const calls: string[] = [];
     const config = await makeProject({}, {
       plugins: [
@@ -95,22 +95,47 @@ describe('generate', () => {
             calls.push('config');
             return current;
           },
-          schema: () => calls.push('schema'),
-          afterExtract: (documents) => calls.push(`afterExtract:${documents.length}`),
-          validate: () => calls.push('validate'),
+          configResolved: () => calls.push('configResolved'),
+          beforeExtract: () => calls.push('beforeExtract'),
           beforeEmit: (context) => calls.push(`beforeEmit:${context.written.length}`),
           afterEmit: (context) => calls.push(`afterEmit:${context.written.length > 0}`),
         },
       ],
     });
     await generate(config);
+    // `generate(config)` takes the already-resolved config, so the `config` hook
+    // (which `loadConfig` runs) is declared but never called.
     expect(calls).toEqual([
-      'schema',
-      'afterExtract:1',
-      'validate',
+      'configResolved',
+      'beforeExtract',
       'beforeEmit:0',
       'afterEmit:true',
     ]);
+  });
+
+  it('reports FLM2005 for a plugin hook the Rust compiler cannot run', async () => {
+    // The deleted TypeScript compiler served these hooks from its own IR; there is no
+    // fallback compiler, so a run whose plugin declares one fails naming the plugin
+    // and the hook instead of compiling documents the hook never saw.
+    const cases = [
+      { hook: 'transformDocument', plugin: { name: 'legacy', transformDocument: () => undefined } },
+      { hook: 'validate', plugin: { name: 'legacy', validate: () => undefined } },
+      { hook: 'afterExtract', plugin: { name: 'legacy', afterExtract: () => undefined } },
+    ] as const;
+    const outcomes = await Promise.all(
+      cases.map(async (entry) => {
+        const config = await makeProject({}, { plugins: [entry.plugin] });
+        const result = await generate(config);
+        return { hook: entry.hook, written: result.written, diagnostics: result.diagnostics };
+      }),
+    );
+    for (const outcome of outcomes) {
+      expect(outcome.written).toEqual([]);
+      expect(outcome.diagnostics.map((entry) => entry.code)).toEqual(['FLM2005']);
+      const message = outcome.diagnostics[0]?.message ?? '';
+      expect(message).toContain('"legacy"');
+      expect(message).toContain(outcome.hook);
+    }
   });
 
   it('reports diagnostics and writes nothing when a document is invalid', async () => {

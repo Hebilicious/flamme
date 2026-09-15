@@ -4,7 +4,7 @@
  *
  * Run by `native-bench.mjs`; not useful on its own except for debugging:
  *
- *   node packages/core/bench/native-bench-runner.mjs '{"project":{"root":"apps/pokedex"},"backend":"rust","mode":"full"}'
+ *   node packages/core/bench/native-bench-runner.mjs '{"project":{"root":"apps/pokedex"},"mode":"full"}'
  *
  * A one-edit run warms the runtime directory and the incremental cache with an
  * untimed full run first, because that is the state the edit run actually starts
@@ -28,11 +28,11 @@ const config = spec.project.configFile
   ? await loadConfig(root)
   : resolveConfig(JSON.parse(await readFile(join(root, 'flamme.config.json'), 'utf8')), root);
 
-// A scratch generated directory per backend and corpus: gitignored, on the same
-// filesystem as the checkout, and identical for the two backends being compared.
-const runtimeDir = join(REPO, 'target/bench-runtime', `${spec.corpus}-${spec.backend}`);
+// A scratch generated directory per corpus: gitignored, and on the same filesystem
+// as the checkout so the write numbers are not a network mount's.
+const runtimeDir = join(REPO, 'target/bench-runtime', `${spec.corpus}-${spec.mode}`);
 const cache = spec.cache === true ? {} : undefined;
-const resolved = { ...config, runtimeDir, compiler: spec.backend };
+const resolved = { ...config, runtimeDir };
 
 // `--edit` makes the scenario a real edit. The source is restored before this child
 // exits, so a benchmark never leaves a checked-in document modified.
@@ -40,7 +40,7 @@ let restore;
 if (spec.mode === 'one-edit') {
   await generate(resolved, { update: true, ...(cache === undefined ? {} : { cache }) });
   if (spec.edit === true) {
-    // A comment line in the changed source moves its document text. Both backends
+    // A comment line in the changed source moves its document text. Both modes
     // then have to recompile exactly that one document (and leave the other 399
     // alone). Without `edit` the change set names an unedited file and the measured
     // run rebuilds nothing, which the table now shows as `compiled 0, written 0`.
@@ -50,7 +50,7 @@ if (spec.mode === 'one-edit') {
     await writeFile(target, `${original}\n# edited\n`, 'utf8');
   }
 } else {
-  // A full run starts from an empty generated directory: both backends then pay
+  // A full run starts from an empty generated directory: the run then pays
   // the same write cost and the comparison is not about what is already on disk.
   await rm(runtimeDir, { recursive: true, force: true });
 }

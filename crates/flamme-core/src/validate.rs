@@ -298,6 +298,10 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
     register_lists(documents, schema, &mut index, &mut diagnostics);
 
     let view = SchemaView::build(schema);
+    // `validate()` asserts the schema is valid before it runs any rule; the oracle
+    // reports the thrown message once per document (FLM2002), so the check is
+    // computed once and handed to every document.
+    let schema_errors = schema_validation_errors(&view);
     let mut cycles: HashSet<String> = HashSet::new();
     for document in documents {
         validate_document(
@@ -305,6 +309,7 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
             documents,
             &index,
             &view,
+            &schema_errors,
             options.config,
             &mut diagnostics,
             &mut cycles,
@@ -867,6 +872,7 @@ fn validate_document(
     documents: &[RawDocument],
     index: &DocumentIndex,
     view: &SchemaView,
+    schema_errors: &[String],
     config: &RustConfig,
     diagnostics: &mut Vec<Diagnostic>,
     cycles: &mut HashSet<String>,
@@ -911,6 +917,18 @@ fn validate_document(
                 where_,
             ).build());
         }
+    }
+
+    // FLM2002: `graphql.validate` runs `assertValidSchema` first and throws when the
+    // schema is invalid, so the oracle reports the thrown message at the document's
+    // definition and skips every rule (and the deprecation pass) for that document.
+    if !schema_errors.is_empty() {
+        diagnostics.push(DiagnosticInput::error(
+            "FLM2002",
+            format!("Invalid schema: {}", schema_errors.join("\n\n")),
+            document_location(document, definition.loc()),
+        ).build());
+        return;
     }
 
     // FLM1007: the reference implementation's own rules, run against the document
@@ -3870,6 +3888,8 @@ struct Validator<'a> {
     spread_path_index: HashMap<String, usize>,
     known_names: HashMap<String, NodeSite>,
     known_name_stack: Vec<HashMap<String, NodeSite>>,
+    /// `OverlappingFieldsCanBeMergedRule`'s memoization and field-map cache.
+    overlap: OverlapState<'a>,
 }
 
 impl<'a> Validator<'a> {
@@ -3924,6 +3944,7 @@ impl<'a> Validator<'a> {
             spread_path_index: HashMap::new(),
             known_names: HashMap::new(),
             known_name_stack: Vec::new(),
+            overlap: OverlapState::default(),
         }
     }
 
@@ -4158,6 +4179,9 @@ impl<'a> Validator<'a> {
     /// Walks one selection set.
     fn walk_selection_set(&mut self, set: &'a SelectionSet, prune: Prune) -> Result<(), String> {
         self.ti.enter(self.view, TiNode::SelectionSet);
+        if self.mode == Pass::Rules {
+            self.overlapping_fields(set);
+        }
         for selection in &set.selections {
             if self.aborted {
                 break;
@@ -4234,20 +4258,47 @@ impl<'a> Validator<'a> {
         self.ti.leave(TiKind::InlineFragment);
         Ok(())
     }
+
+    /// Rule: `OverlappingFieldsCanBeMerged`, at the `SelectionSet` enter event.
+    fn overlapping_fields(&mut self, set: &'a SelectionSet) {
+        let parent_type = self.ti.parent_type();
+        let source = self.current_source;
+        let conflicts = {
+            let view = self.view;
+            let fragments = &self.fragments;
+            self.overlap.find_conflicts_within_selection_set(
+                view, fragments, parent_type, set, source,
+            )
+        };
+        for conflict in conflicts {
+            let message = format!(
+                "Fields \"{}\" conflict because {}. Use different aliases on the fields to fetch both if this was intentional.",
+                conflict.response_name,
+                overlap_reason_message(&conflict.reason)
+            );
+            // The node may live in a fragment's file, and `error.locations[0]` is
+            // resolved against the source the node was parsed from.
+            let site = conflict
+                .node
+                .loc
+                .map(|loc| NodeSite { source: conflict.source, offset: loc.start });
+            if !self.report_sites(message, &[site]) {
+                break;
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
 // The rules themselves, in `specifiedRules` order
 // ---------------------------------------------------------------------------
 
-// TODO(OverlappingFieldsCanBeMergedRule): **not ported**. `specifiedRules` in the
-// oracle's graphql 16.14 does include `OverlappingFieldsCanBeMergedRule`, so a
-// document whose selections conflict (`{ name name: id }`) gets an FLM1007 from the
-// oracle that this port does not produce. The rule is a field-pair can-merge
-// analysis (about 900 lines in `graphql/validation/rules`) and is the one rule the
-// port leaves out; `crates/flamme-core/tests/validate_parity.rs` names it in
-// `UNPORTED_GRAPHQL_RULES`, keeps it out of `COVERED_GRAPHQL_RULES` and carries an
-// ignored test for it, so no parity assertion here claims it.
+// `OverlappingFieldsCanBeMergedRule` is ported below as [`OverlapState`]: the
+// `SelectionSet` enter handler at the position the rule holds in `specifiedRules`
+// (after `VariablesInAllowedPosition`, before `UniqueInputFieldNames`). It is the
+// only `specifiedRules` member that visits a `SelectionSet`, so it reports before
+// any error the fields of that set produce, exactly like the oracle's single
+// `visitInParallel` traversal.
 
 impl<'a> Validator<'a> {
     /// The node site of a location in the current definition.
@@ -5839,6 +5890,968 @@ fn directive_if(directive: &Directive) -> Result<Option<bool>, String> {
             "Argument \"if\" has invalid value {}.",
             print_literal(other)
         )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `OverlappingFieldsCanBeMergedRule`
+// ---------------------------------------------------------------------------
+
+/// One `[parentType, node, fieldDef]` entry of the rule's field map.
+#[derive(Clone)]
+struct OverlapField<'a> {
+    /// The index of the document the field node was parsed from, so a conflict that
+    /// crosses files still reports its own `loc.source`.
+    source: usize,
+    /// The composite type the field was collected under, when the rule knows one.
+    parent_type: Option<String>,
+    /// The field node.
+    node: &'a Field,
+    /// `parentType.getFields()[fieldName]`, absent for `__typename`, an unknown
+    /// field and any parent the rule cannot resolve to an object or interface.
+    def: Option<FieldDef>,
+}
+
+/// The fields and fragment names one selection set collects.
+///
+/// `order` is `Object.entries`' order: GraphQL names are never integer-like, so
+/// JavaScript enumerates them in insertion order and the conflict order (and so the
+/// diagnostic order) follows the source.
+#[derive(Default)]
+struct OverlapFieldMap<'a> {
+    /// The response names, in first-seen order.
+    order: Vec<String>,
+    /// Response name to the fields that provide it, in source order.
+    fields: HashMap<String, Vec<OverlapField<'a>>>,
+    /// The fragment names spread in the set, in first-seen order.
+    fragment_names: Vec<String>,
+}
+
+/// A conflict's reason: a message, or the subfield conflicts that produced it
+/// (`reasonMessage`).
+enum OverlapReason {
+    /// A leaf message.
+    Simple(String),
+    /// `(response name, sub-reason)` pairs, in the order they were found.
+    Subfields(Vec<(String, OverlapReason)>),
+}
+
+/// One conflict, with the first node it reported: `error.locations[0]` is always
+/// `fields1[0]`, because every node in the list carries a location.
+struct OverlapConflict<'a> {
+    /// The response name the fields share.
+    response_name: String,
+    /// Why they conflict.
+    reason: OverlapReason,
+    /// The first field of the comparison.
+    node: &'a Field,
+    /// The document the first field was parsed from.
+    source: usize,
+}
+
+/// `OverlappingFieldsCanBeMergedRule`'s state for one document: the field/fragment
+/// cache (`cachedFieldsAndFragmentNames`) plus the two pair memos that make the
+/// pairwise walk terminate on fragment cycles.
+#[derive(Default)]
+struct OverlapState<'a> {
+    /// Selection set address to its index in `field_maps`.
+    cached: HashMap<usize, usize>,
+    /// The cached field maps, in creation order.
+    field_maps: Vec<OverlapFieldMap<'a>>,
+    /// `(field map, fragment name)` to the exclusivity it was compared with.
+    compared_fields_and_fragment: HashMap<(usize, String), bool>,
+    /// `(fragment name, fragment name)`, ordered, to the exclusivity it was
+    /// compared with.
+    compared_fragments: HashMap<(String, String), bool>,
+}
+
+impl<'a> OverlapState<'a> {
+    /// `findConflictsWithinSelectionSet`: every conflict of one selection set,
+    /// including the ones reached through its spread fragments.
+    fn find_conflicts_within_selection_set(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        parent_type: Option<String>,
+        set: &'a SelectionSet,
+        source: usize,
+    ) -> Vec<OverlapConflict<'a>> {
+        let mut conflicts = Vec::new();
+        let field_map = self.get_fields_and_fragment_names(view, parent_type, set, source);
+        self.collect_conflicts_within(view, fragments, field_map, &mut conflicts);
+
+        let names = self.field_maps[field_map].fragment_names.clone();
+        if !names.is_empty() {
+            for i in 0..names.len() {
+                let name = names[i].clone();
+                self.collect_conflicts_between_fields_and_fragment(
+                    view,
+                    fragments,
+                    false,
+                    field_map,
+                    &name,
+                    &mut conflicts,
+                );
+                for other in names.iter().skip(i + 1) {
+                    self.collect_conflicts_between_fragments(
+                        view,
+                        fragments,
+                        false,
+                        &name,
+                        other,
+                        &mut conflicts,
+                    );
+                }
+            }
+        }
+        conflicts
+    }
+
+    /// `collectConflictsBetweenFieldsAndFragment`.
+    fn collect_conflicts_between_fields_and_fragment(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        exclusive: bool,
+        field_map: usize,
+        fragment_name: &str,
+        conflicts: &mut Vec<OverlapConflict<'a>>,
+    ) {
+        if self.fields_and_fragment_compared(field_map, fragment_name, exclusive) {
+            return;
+        }
+        self.compared_fields_and_fragment
+            .insert((field_map, fragment_name.to_string()), exclusive);
+        let Some((fragment, source)) = fragments.get(fragment_name).copied() else {
+            return;
+        };
+        let other = self.get_referenced_fields_and_fragment_names(view, fragment, source);
+        // Do not compare a fragment's field map to itself.
+        if field_map == other {
+            return;
+        }
+        self.collect_conflicts_between(view, fragments, exclusive, field_map, other, conflicts);
+        let names = self.field_maps[other].fragment_names.clone();
+        for name in names {
+            self.collect_conflicts_between_fields_and_fragment(
+                view,
+                fragments,
+                exclusive,
+                field_map,
+                &name,
+                conflicts,
+            );
+        }
+    }
+
+    /// `collectConflictsBetweenFragments`.
+    fn collect_conflicts_between_fragments(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        exclusive: bool,
+        name1: &str,
+        name2: &str,
+        conflicts: &mut Vec<OverlapConflict<'a>>,
+    ) {
+        if name1 == name2 {
+            return;
+        }
+        let key = if name1 < name2 {
+            (name1.to_string(), name2.to_string())
+        } else {
+            (name2.to_string(), name1.to_string())
+        };
+        match self.compared_fragments.get(&key).copied() {
+            Some(stored) if exclusive || !stored => return,
+            _ => {}
+        }
+        self.compared_fragments.insert(key, exclusive);
+        let Some((fragment1, source1)) = fragments.get(name1).copied() else {
+            return;
+        };
+        let Some((fragment2, source2)) = fragments.get(name2).copied() else {
+            return;
+        };
+        let map1 = self.get_referenced_fields_and_fragment_names(view, fragment1, source1);
+        let map2 = self.get_referenced_fields_and_fragment_names(view, fragment2, source2);
+        self.collect_conflicts_between(view, fragments, exclusive, map1, map2, conflicts);
+
+        let names2 = self.field_maps[map2].fragment_names.clone();
+        for name in names2 {
+            self.collect_conflicts_between_fragments(view, fragments, exclusive, name1, &name, conflicts);
+        }
+        let names1 = self.field_maps[map1].fragment_names.clone();
+        for name in names1 {
+            self.collect_conflicts_between_fragments(view, fragments, exclusive, &name, name2, conflicts);
+        }
+    }
+
+    /// `findConflictsBetweenSubSelectionSets`: the comparison of two overlapping
+    /// fields' own selection sets.
+    #[allow(clippy::too_many_arguments)]
+    fn find_conflicts_between_sub_selection_sets(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        exclusive: bool,
+        parent1: Option<String>,
+        set1: &'a SelectionSet,
+        source1: usize,
+        parent2: Option<String>,
+        set2: &'a SelectionSet,
+        source2: usize,
+    ) -> Vec<OverlapConflict<'a>> {
+        let mut conflicts = Vec::new();
+        let map1 = self.get_fields_and_fragment_names(view, parent1, set1, source1);
+        let map2 = self.get_fields_and_fragment_names(view, parent2, set2, source2);
+        self.collect_conflicts_between(view, fragments, exclusive, map1, map2, &mut conflicts);
+
+        let names2 = self.field_maps[map2].fragment_names.clone();
+        for name in &names2 {
+            self.collect_conflicts_between_fields_and_fragment(
+                view,
+                fragments,
+                exclusive,
+                map1,
+                name,
+                &mut conflicts,
+            );
+        }
+        let names1 = self.field_maps[map1].fragment_names.clone();
+        for name in &names1 {
+            self.collect_conflicts_between_fields_and_fragment(
+                view,
+                fragments,
+                exclusive,
+                map2,
+                name,
+                &mut conflicts,
+            );
+        }
+        for name1 in &names1 {
+            for name2 in &names2 {
+                self.collect_conflicts_between_fragments(
+                    view,
+                    fragments,
+                    exclusive,
+                    name1,
+                    name2,
+                    &mut conflicts,
+                );
+            }
+        }
+        conflicts
+    }
+
+    /// `collectConflictsWithin`: every pair of fields that share a response name.
+    fn collect_conflicts_within(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        field_map: usize,
+        conflicts: &mut Vec<OverlapConflict<'a>>,
+    ) {
+        for response in self.field_maps[field_map].order.clone() {
+            let fields = self.field_maps[field_map].fields.get(&response).cloned().unwrap_or_default();
+            if fields.len() <= 1 {
+                continue;
+            }
+            for i in 0..fields.len() {
+                for j in (i + 1)..fields.len() {
+                    if let Some(conflict) =
+                        self.find_conflict(view, fragments, false, &response, &fields[i], &fields[j])
+                    {
+                        conflicts.push(conflict);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `collectConflictsBetween`: the same comparison across two field maps.
+    fn collect_conflicts_between(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        exclusive: bool,
+        map1: usize,
+        map2: usize,
+        conflicts: &mut Vec<OverlapConflict<'a>>,
+    ) {
+        for response in self.field_maps[map1].order.clone() {
+            let fields1 = self.field_maps[map1].fields.get(&response).cloned().unwrap_or_default();
+            let Some(fields2) = self.field_maps[map2].fields.get(&response).cloned() else {
+                continue;
+            };
+            for field1 in &fields1 {
+                for field2 in &fields2 {
+                    if let Some(conflict) =
+                        self.find_conflict(view, fragments, exclusive, &response, field1, field2)
+                    {
+                        conflicts.push(conflict);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `findConflict`: whether two fields that share a response name conflict.
+    #[allow(clippy::too_many_arguments)]
+    fn find_conflict(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragments: &HashMap<String, (&'a FragmentNode, usize)>,
+        parent_exclusive: bool,
+        response: &str,
+        field1: &OverlapField<'a>,
+        field2: &OverlapField<'a>,
+    ) -> Option<OverlapConflict<'a>> {
+        // Two parent types that can never apply at the same time may diverge in
+        // field and arguments. Only two *object* types are known to be disjoint:
+        // interfaces and unions may overlap in a future schema version.
+        let exclusive = parent_exclusive
+            || (field1.parent_type != field2.parent_type
+                && field1
+                    .parent_type
+                    .as_deref()
+                    .is_some_and(|name| view.kind(name) == Some(SchemaTypeKind::Object))
+                && field2
+                    .parent_type
+                    .as_deref()
+                    .is_some_and(|name| view.kind(name) == Some(SchemaTypeKind::Object)));
+
+        if !exclusive {
+            let name1 = &field1.node.name.value;
+            let name2 = &field2.node.name.value;
+            if name1 != name2 {
+                return Some(OverlapConflict {
+                    response_name: response.to_string(),
+                    reason: OverlapReason::Simple(format!(
+                        "\"{name1}\" and \"{name2}\" are different fields"
+                    )),
+                    node: field1.node,
+                    source: field1.source,
+                });
+            }
+            if !same_arguments(field1.node, field2.node) {
+                return Some(OverlapConflict {
+                    response_name: response.to_string(),
+                    reason: OverlapReason::Simple("they have differing arguments".to_string()),
+                    node: field1.node,
+                    source: field1.source,
+                });
+            }
+        }
+
+        let type1 = field1.def.as_ref().map(|def| def.type_node.clone());
+        let type2 = field2.def.as_ref().map(|def| def.type_node.clone());
+        if let (Some(type1), Some(type2)) = (&type1, &type2) {
+            if overlap_types_conflict(view, type1, type2) {
+                return Some(OverlapConflict {
+                    response_name: response.to_string(),
+                    reason: OverlapReason::Simple(format!(
+                        "they return conflicting types \"{}\" and \"{}\"",
+                        type1.to_type_string(),
+                        type2.to_type_string()
+                    )),
+                    node: field1.node,
+                    source: field1.source,
+                });
+            }
+        }
+
+        let (Some(set1), Some(set2)) =
+            (field1.node.selection_set.as_ref(), field2.node.selection_set.as_ref())
+        else {
+            return None;
+        };
+        let parent1 = type1.as_ref().map(|node| node.named_type().name.value.clone());
+        let parent2 = type2.as_ref().map(|node| node.named_type().name.value.clone());
+        let conflicts = self.find_conflicts_between_sub_selection_sets(
+            view,
+            fragments,
+            exclusive,
+            parent1,
+            set1,
+            field1.source,
+            parent2,
+            set2,
+            field2.source,
+        );
+        subfield_conflicts(conflicts, response, field1.node, field1.source)
+    }
+
+    /// `getFieldsAndFragmentNames`, cached by selection set identity.
+    fn get_fields_and_fragment_names(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        parent_type: Option<String>,
+        set: &'a SelectionSet,
+        source: usize,
+    ) -> usize {
+        let key = std::ptr::from_ref(set) as usize;
+        if let Some(index) = self.cached.get(&key).copied() {
+            return index;
+        }
+        let mut map = OverlapFieldMap::default();
+        collect_overlap_fields(view, source, parent_type.as_deref(), set, &mut map);
+        let index = self.field_maps.len();
+        self.field_maps.push(map);
+        self.cached.insert(key, index);
+        index
+    }
+
+    /// `getReferencedFieldsAndFragmentNames`, cached by the fragment's selection set.
+    fn get_referenced_fields_and_fragment_names(
+        &mut self,
+        view: &'a SchemaView<'a>,
+        fragment: &'a FragmentNode,
+        source: usize,
+    ) -> usize {
+        let key = std::ptr::from_ref(&fragment.selection_set) as usize;
+        if let Some(index) = self.cached.get(&key).copied() {
+            return index;
+        }
+        let parent_type = type_from_ast(view, &TypeNode::Named(fragment.type_condition.clone()))
+            .map(|node| node.named_type().name.value.clone());
+        self.get_fields_and_fragment_names(view, parent_type, &fragment.selection_set, source)
+    }
+
+    /// `OrderedPairSet.has(fieldMap, fragmentName, weaklyPresent)`.
+    fn fields_and_fragment_compared(&self, field_map: usize, fragment: &str, weak: bool) -> bool {
+        match self.compared_fields_and_fragment.get(&(field_map, fragment.to_string())) {
+            None => false,
+            Some(&stored) => weak || !stored,
+        }
+    }
+}
+
+/// `_collectFieldsAndFragmentNames`: the fields of a selection set, inline fragments
+/// flattened into it, plus the fragment names it spreads.
+fn collect_overlap_fields<'a>(
+    view: &SchemaView<'_>,
+    source: usize,
+    parent_type: Option<&str>,
+    set: &'a SelectionSet,
+    map: &mut OverlapFieldMap<'a>,
+) {
+    for selection in &set.selections {
+        match selection {
+            Selection::Field(node) => {
+                let def = parent_type
+                    .filter(|name| {
+                        matches!(
+                            view.kind(name),
+                            Some(SchemaTypeKind::Object | SchemaTypeKind::Interface)
+                        )
+                    })
+                    .and_then(|name| view.field_def(name, &node.name.value).cloned());
+                let response = node.response_key().to_string();
+                if !map.fields.contains_key(&response) {
+                    map.order.push(response.clone());
+                }
+                map.fields.entry(response).or_default().push(OverlapField {
+                    source,
+                    parent_type: parent_type.map(str::to_string),
+                    node,
+                    def,
+                });
+            }
+            Selection::FragmentSpread(node) => {
+                if !map.fragment_names.iter().any(|name| name == &node.name.value) {
+                    map.fragment_names.push(node.name.value.clone());
+                }
+            }
+            Selection::InlineFragment(node) => {
+                let condition = match &node.type_condition {
+                    Some(condition) => type_from_ast(view, &TypeNode::Named(condition.clone()))
+                        .map(|node| node.named_type().name.value.clone()),
+                    None => parent_type.map(str::to_string),
+                };
+                collect_overlap_fields(view, source, condition.as_deref(), &node.selection_set, map);
+            }
+        }
+    }
+}
+
+/// `subfieldConflicts`.
+fn subfield_conflicts<'a>(
+    conflicts: Vec<OverlapConflict<'a>>,
+    response: &str,
+    node: &'a Field,
+    source: usize,
+) -> Option<OverlapConflict<'a>> {
+    if conflicts.is_empty() {
+        return None;
+    }
+    Some(OverlapConflict {
+        response_name: response.to_string(),
+        reason: OverlapReason::Subfields(
+            conflicts.into_iter().map(|conflict| (conflict.response_name, conflict.reason)).collect(),
+        ),
+        node,
+        source,
+    })
+}
+
+/// `reasonMessage`.
+fn overlap_reason_message(reason: &OverlapReason) -> String {
+    match reason {
+        OverlapReason::Simple(message) => message.clone(),
+        OverlapReason::Subfields(entries) => entries
+            .iter()
+            .map(|(response, sub)| {
+                format!("subfields \"{response}\" conflict because {}", overlap_reason_message(sub))
+            })
+            .collect::<Vec<String>>()
+            .join(" and "),
+    }
+}
+
+/// `sameArguments`: the two fields carry the same arguments, compared by their
+/// sorted printed values (`sortValueNode` + `print`).
+fn same_arguments(node1: &Field, node2: &Field) -> bool {
+    let args1 = &node1.arguments;
+    let args2 = &node2.arguments;
+    if args1.is_empty() {
+        return args2.is_empty();
+    }
+    if args2.is_empty() || args1.len() != args2.len() {
+        return false;
+    }
+    // `new Map(args2.map(…))`: a duplicated argument name keeps its *last* value.
+    let mut values2: HashMap<&str, &Value> = HashMap::new();
+    for arg2 in args2 {
+        values2.insert(arg2.name.value.as_str(), &arg2.value);
+    }
+    for arg1 in args1 {
+        let Some(value2) = values2.get(arg1.name.value.as_str()) else {
+            return false;
+        };
+        if stringify_value(&arg1.value) != stringify_value(value2) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `stringifyValue`: `print(sortValueNode(value))`.
+fn stringify_value(value: &Value) -> String {
+    print_literal(&sort_value_node(value))
+}
+
+/// `sortValueNode`: object fields sorted by name (`naturalCompare`), recursively.
+fn sort_value_node(value: &Value) -> Value {
+    match value {
+        Value::ObjectValue { fields, loc } => {
+            let mut sorted: Vec<ObjectField> = fields
+                .iter()
+                .map(|field| ObjectField {
+                    name: field.name.clone(),
+                    value: sort_value_node(&field.value),
+                    loc: field.loc,
+                })
+                .collect();
+            sorted.sort_by(|left, right| natural_compare(&left.name.value, &right.name.value));
+            Value::ObjectValue { fields: sorted, loc: *loc }
+        }
+        Value::ListValue { values, loc } => Value::ListValue {
+            values: values.iter().map(sort_value_node).collect(),
+            loc: *loc,
+        },
+        other => other.clone(),
+    }
+}
+
+/// `doTypesConflict`: two types that cannot both apply to one value. Composite
+/// types never conflict here; their fields are compared recursively instead.
+fn overlap_types_conflict(view: &SchemaView<'_>, type1: &TypeNode, type2: &TypeNode) -> bool {
+    match (type1, type2) {
+        (TypeNode::List(inner1), TypeNode::List(inner2)) => {
+            overlap_types_conflict(view, &inner1.type_node, &inner2.type_node)
+        }
+        (TypeNode::List(_), _) | (_, TypeNode::List(_)) => true,
+        (TypeNode::NonNull(inner1), TypeNode::NonNull(inner2)) => {
+            overlap_types_conflict(view, &inner1.type_node, &inner2.type_node)
+        }
+        (TypeNode::NonNull(_), _) | (_, TypeNode::NonNull(_)) => true,
+        (TypeNode::Named(named1), TypeNode::Named(named2)) => {
+            (view.is_leaf(&named1.name.value) || view.is_leaf(&named2.name.value))
+                && named1.name.value != named2.name.value
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `assertValidSchema` (`graphql/type/validate.js`)
+// ---------------------------------------------------------------------------
+
+/// `Name "…" must not begin with "__", which is reserved by GraphQL introspection.`
+fn reserved_name_message(name: &str) -> String {
+    format!("Name \"{name}\" must not begin with \"__\", which is reserved by GraphQL introspection.")
+}
+
+/// `validateSchema(schema)`, as the list of messages `assertValidSchema` joins with
+/// `\n\n` and throws.
+///
+/// `validate()` runs this before the rules, once per document; the oracle catches the
+/// throw and reports `FLM2002 Invalid schema: <messages>` at the document's
+/// definition. Only the messages are needed, so no node locations are tracked.
+///
+/// The type walk follows `getTypeMap()`'s order. Every SDL type is in the type map
+/// and `collectReferencedTypes` never moves a type that is already collected, so
+/// that order is the document's own type-definition order; the built-in scalars and
+/// the introspection types are the only additions, and neither can produce an error.
+fn schema_validation_errors(view: &SchemaView<'_>) -> Vec<String> {
+    let mut errors: Vec<String> = Vec::new();
+    validate_root_types(view, &mut errors);
+    validate_directive_definitions(view, &mut errors);
+    validate_schema_types(view, &mut errors);
+    errors
+}
+
+/// `validateRootTypes`.
+fn validate_root_types(view: &SchemaView<'_>, errors: &mut Vec<String>) {
+    match &view.query_type {
+        None => errors.push("Query root type must be provided.".to_string()),
+        Some(name) if view.kind(name) != Some(SchemaTypeKind::Object) => errors.push(format!(
+            "Query root type must be Object type, it cannot be {name}."
+        )),
+        Some(_) => {}
+    }
+    if let Some(name) = &view.mutation_type {
+        if view.kind(name) != Some(SchemaTypeKind::Object) {
+            errors.push(format!(
+                "Mutation root type must be Object type if provided, it cannot be {name}."
+            ));
+        }
+    }
+    if let Some(name) = &view.subscription_type {
+        if view.kind(name) != Some(SchemaTypeKind::Object) {
+            errors.push(format!(
+                "Subscription root type must be Object type if provided, it cannot be {name}."
+            ));
+        }
+    }
+}
+
+/// `validateDirectives`, over the SDL's own directive definitions in document order
+/// (the compiler's merged and specified directives cannot fail these checks, and
+/// graphql-js keeps a user redefinition in place of a specified one).
+fn validate_directive_definitions(view: &SchemaView<'_>, errors: &mut Vec<String>) {
+    for definition in &view.schema.document.definitions {
+        let crate::graphql::ast::TypeSystemDefinition::Directive(node) = definition else {
+            continue;
+        };
+        if node.is_extension {
+            continue;
+        }
+        let name = node.name.value.clone();
+        if name.starts_with("__") {
+            errors.push(reserved_name_message(&name));
+        }
+        let definition = directive_def(node);
+        if definition.locations.is_empty() {
+            errors.push(format!("Directive @{name} must include 1 or more locations."));
+        }
+        for arg in &definition.args {
+            if arg.name.starts_with("__") {
+                errors.push(reserved_name_message(&arg.name));
+            }
+            if !view.is_input_type(&arg.type_node) {
+                errors.push(format!(
+                    "The type of @{name}({}:) must be Input Type but got: {}.",
+                    arg.name,
+                    arg.type_node.to_type_string()
+                ));
+            }
+            if is_required_argument(arg) && arg.deprecated.is_some() {
+                errors.push(format!("Required argument @{name}({}:) cannot be deprecated.", arg.name));
+            }
+        }
+    }
+}
+
+/// `validateTypes`, in type-map order.
+fn validate_schema_types(view: &SchemaView<'_>, errors: &mut Vec<String>) {
+    let mut circular = InputObjectCircularRefs::default();
+    for definition in &view.schema.document.definitions {
+        let crate::graphql::ast::TypeSystemDefinition::Type(node) = definition else {
+            continue;
+        };
+        if node.is_extension() {
+            continue;
+        }
+        let name = node.name().to_string();
+        // A name `extendSchema` resolves through its `stdTypeMap` never becomes the
+        // user's type, and introspection types opt out of `validateName`.
+        if is_specified_scalar(&name) || introspection_kind(&name).is_some() {
+            continue;
+        }
+        if name.starts_with("__") {
+            errors.push(reserved_name_message(&name));
+        }
+        match view.kind(&name) {
+            Some(SchemaTypeKind::Object | SchemaTypeKind::Interface) => {
+                validate_fields(view, &name, errors);
+                validate_interfaces(view, &name, errors);
+            }
+            Some(SchemaTypeKind::Union) => validate_union_members(view, &name, errors),
+            Some(SchemaTypeKind::Enum) => validate_enum_values(view, &name, errors),
+            Some(SchemaTypeKind::InputObject) => {
+                validate_input_fields(view, &name, errors);
+                circular.detect(view, &name, errors);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `validateFields`: objects and interfaces must define fields, and every field and
+/// argument must be named and typed correctly.
+fn validate_fields(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
+    let fields = view.fields.get(name).cloned().unwrap_or_default();
+    if fields.is_empty() {
+        errors.push(format!("Type {name} must define one or more fields."));
+    }
+    for field in &fields {
+        if field.name.starts_with("__") {
+            errors.push(reserved_name_message(&field.name));
+        }
+        if !view.is_output_type(&field.type_node) {
+            errors.push(format!(
+                "The type of {name}.{} must be Output Type but got: {}.",
+                field.name,
+                field.type_node.to_type_string()
+            ));
+        }
+        for arg in &field.args {
+            if arg.name.starts_with("__") {
+                errors.push(reserved_name_message(&arg.name));
+            }
+            if !view.is_input_type(&arg.type_node) {
+                errors.push(format!(
+                    "The type of {name}.{}({}:) must be Input Type but got: {}.",
+                    field.name,
+                    arg.name,
+                    arg.type_node.to_type_string()
+                ));
+            }
+            if is_required_argument(arg) && arg.deprecated.is_some() {
+                errors.push(format!(
+                    "Required argument {name}.{}({}:) cannot be deprecated.",
+                    field.name, arg.name
+                ));
+            }
+        }
+    }
+}
+
+/// `validateInterfaces`: an object or interface may only implement interfaces, once
+/// each, with the ancestors and the fields the interface declares.
+fn validate_interfaces(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
+    let interfaces = view.interfaces.get(name).cloned().unwrap_or_default();
+    let mut seen: HashSet<String> = HashSet::new();
+    for iface in &interfaces {
+        if view.kind(iface) != Some(SchemaTypeKind::Interface) {
+            errors.push(format!(
+                "Type {name} must only implement Interface types, it cannot implement {iface}."
+            ));
+            continue;
+        }
+        if iface == name {
+            errors.push(format!(
+                "Type {name} cannot implement itself because it would create a circular reference."
+            ));
+            continue;
+        }
+        if !seen.insert(iface.clone()) {
+            errors.push(format!("Type {name} can only implement {iface} once."));
+            continue;
+        }
+        // `validateTypeImplementsAncestors`.
+        for transitive in view.interfaces.get(iface).cloned().unwrap_or_default() {
+            if interfaces.contains(&transitive) {
+                continue;
+            }
+            if transitive == name {
+                errors.push(format!(
+                    "Type {name} cannot implement {iface} because it would create a circular reference."
+                ));
+            } else {
+                errors.push(format!(
+                    "Type {name} must implement {transitive} because it is implemented by {iface}."
+                ));
+            }
+        }
+        validate_type_implements_interface(view, name, iface, errors);
+    }
+}
+
+/// `validateTypeImplementsInterface`: field presence, covariant field types, argument
+/// presence and invariant argument types, and no extra required arguments.
+fn validate_type_implements_interface(
+    view: &SchemaView<'_>,
+    name: &str,
+    iface: &str,
+    errors: &mut Vec<String>,
+) {
+    let type_fields = view.fields.get(name).cloned().unwrap_or_default();
+    let iface_fields = view.fields.get(iface).cloned().unwrap_or_default();
+    for iface_field in &iface_fields {
+        let field_name = &iface_field.name;
+        let Some(type_field) = type_fields.iter().find(|field| &field.name == field_name) else {
+            errors.push(format!(
+                "Interface field {iface}.{field_name} expected but {name} does not provide it."
+            ));
+            continue;
+        };
+        if !is_type_sub_type_of(view, &type_field.type_node, &iface_field.type_node) {
+            errors.push(format!(
+                "Interface field {iface}.{field_name} expects type {} but {name}.{field_name} is type {}.",
+                iface_field.type_node.to_type_string(),
+                type_field.type_node.to_type_string()
+            ));
+        }
+        for iface_arg in &iface_field.args {
+            let arg_name = &iface_arg.name;
+            let Some(type_arg) = type_field.args.iter().find(|arg| &arg.name == arg_name) else {
+                errors.push(format!(
+                    "Interface field argument {iface}.{field_name}({arg_name}:) expected but {name}.{field_name} does not provide it."
+                ));
+                continue;
+            };
+            if !same_type_ref(&iface_arg.type_node, &type_arg.type_node) {
+                errors.push(format!(
+                    "Interface field argument {iface}.{field_name}({arg_name}:) expects type {} but {name}.{field_name}({arg_name}:) is type {}.",
+                    iface_arg.type_node.to_type_string(),
+                    type_arg.type_node.to_type_string()
+                ));
+            }
+        }
+        for type_arg in &type_field.args {
+            let arg_name = &type_arg.name;
+            let iface_arg = iface_field.args.iter().find(|arg| &arg.name == arg_name);
+            if iface_arg.is_none() && is_required_argument(type_arg) {
+                errors.push(format!(
+                    "Object field {name}.{field_name} includes required argument {arg_name} that is missing from the Interface field {iface}.{field_name}."
+                ));
+            }
+        }
+    }
+}
+
+/// `validateUnionMembers`.
+fn validate_union_members(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
+    let members = view.unions.get(name).cloned().unwrap_or_default();
+    if members.is_empty() {
+        errors.push(format!("Union type {name} must define one or more member types."));
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    for member in &members {
+        if !seen.insert(member.clone()) {
+            errors.push(format!("Union type {name} can only include type {member} once."));
+            continue;
+        }
+        if view.kind(member) != Some(SchemaTypeKind::Object) {
+            errors.push(format!(
+                "Union type {name} can only include Object types, it cannot include {member}."
+            ));
+        }
+    }
+}
+
+/// `validateEnumValues`.
+fn validate_enum_values(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
+    let values = view.enum_values.get(name).cloned().unwrap_or_default();
+    if values.is_empty() {
+        errors.push(format!("Enum type {name} must define one or more values."));
+    }
+    for value in &values {
+        if value.starts_with("__") {
+            errors.push(reserved_name_message(value));
+        }
+    }
+}
+
+/// `validateInputFields`, including the `@oneOf` rules.
+fn validate_input_fields(view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
+    let fields = view.input_fields.get(name).cloned().unwrap_or_default();
+    if fields.is_empty() {
+        errors.push(format!("Input Object type {name} must define one or more fields."));
+    }
+    let one_of = view.one_of.contains(name);
+    for field in &fields {
+        if field.name.starts_with("__") {
+            errors.push(reserved_name_message(&field.name));
+        }
+        if !view.is_input_type(&field.type_node) {
+            errors.push(format!(
+                "The type of {name}.{} must be Input Type but got: {}.",
+                field.name,
+                field.type_node.to_type_string()
+            ));
+        }
+        if is_required_input_field(field) && field.deprecated.is_some() {
+            errors.push(format!("Required input field {name}.{} cannot be deprecated.", field.name));
+        }
+        if one_of && matches!(field.type_node, TypeNode::NonNull(_)) {
+            errors.push(format!("OneOf input field {name}.{} must be nullable.", field.name));
+        }
+        if one_of && field.default_value.is_some() {
+            errors.push(format!(
+                "OneOf input field {name}.{} cannot have a default value.",
+                field.name
+            ));
+        }
+    }
+}
+
+/// `createInputObjectCircularRefsValidator`: input objects that reach themselves
+/// through a series of non-null fields. The state is shared across the whole type
+/// walk, so a cycle is reported once, from the first member visited.
+#[derive(Default)]
+struct InputObjectCircularRefs {
+    /// The input objects already walked.
+    visited: HashSet<String>,
+    /// The non-null field names on the current path.
+    field_path: Vec<String>,
+    /// The path position each input object on the path was entered at.
+    path_index: HashMap<String, usize>,
+}
+
+impl InputObjectCircularRefs {
+    /// `detectCycleRecursive`.
+    fn detect(&mut self, view: &SchemaView<'_>, name: &str, errors: &mut Vec<String>) {
+        if self.visited.contains(name) {
+            return;
+        }
+        self.visited.insert(name.to_string());
+        let index = self.field_path.len();
+        self.path_index.insert(name.to_string(), index);
+        for field in view.input_fields.get(name).cloned().unwrap_or_default() {
+            let TypeNode::NonNull(inner) = &field.type_node else {
+                continue;
+            };
+            let field_type = inner.type_node.named_type().name.value.clone();
+            if view.kind(&field_type) != Some(SchemaTypeKind::InputObject) {
+                continue;
+            }
+            let cycle_index = self.path_index.get(&field_type).copied();
+            self.field_path.push(field.name.clone());
+            match cycle_index {
+                None => self.detect(view, &field_type, errors),
+                Some(cycle_index) => {
+                    let path = self.field_path[cycle_index..].join(".");
+                    errors.push(format!(
+                        "Cannot reference Input Object \"{field_type}\" within itself through a series of non-null fields: \"{path}\"."
+                    ));
+                }
+            }
+            self.field_path.pop();
+        }
+        self.path_index.remove(name);
     }
 }
 

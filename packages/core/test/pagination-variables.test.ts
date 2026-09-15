@@ -8,19 +8,19 @@
  * same document is sent with the page's cursors. This test drives the compiled artifact
  * through the real `cursorHandlers` with a fake transport and asserts the second
  * request carries a non-null `after` in the document it sends.
+ *
+ * The deleted `src/paginate.ts` helper's own return shape is gone with it; every fact
+ * those unit tests pinned is asserted here through the compiled document (`raw`, the
+ * evaluated `keyRaw`, `input.fields`/`input.defaults`) and the compiler's `FLM1024`
+ * diagnostics, which is where a project can still see it.
  */
-import { Kind } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
 import { Client, cursorHandlers, type Artifact, type TransportRequest } from '@flamme/runtime';
 
-import { resolveConfig } from '../src/config.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { CURSOR_ARGUMENTS, cursorArgumentPlan, cursorTypeCompatible } from '../src/paginate.js';
-import { loadSchema } from '../src/schema.js';
-import { prepareProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const PAGED = `query Paged($id: Int!) {
 	species(id: $id) {
@@ -33,33 +33,53 @@ const PAGED = `query Paged($id: Int!) {
 }
 `;
 
-/** Compiles one document against the PoC schema and returns its IR. */
-async function compilePaged(
-  text = PAGED,
-  name = 'Paged',
-): Promise<{ readonly artifact: IrDocument; dispose(): Promise<void> }> {
-  const project = await createFixtureProject({
-    'schema.graphql': await readFixtureSchema(),
-    'src/Paged.gql': text,
-  });
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-    project.root,
+/** A field with no arguments at all: every cursor argument has to be injected. */
+const BARE = `query Paged($id: Int!) {
+	species(id: $id) {
+		moves @paginate(mode: SinglePage, name: "Paged_pagination_variables_test") {
+			edges { node { learned_at } }
+			pageInfo { hasNextPage }
+		}
+	}
+}
+`;
+
+/** A schema whose paginated field also takes a non-cursor argument. */
+const FILTERED_SCHEMA = `type Query {
+	moves(filter: String, first: Int, after: String, last: Int, before: String): MoveConnection!
+}
+type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
+type MoveEdge { cursor: String node: Move! }
+type Move { id: ID! learned_at: Int }
+type PageInfo { endCursor: String hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String }
+`;
+
+/** Compiles one query against `schema`, through the one compiler there is. */
+async function compile(schema: string, text: string): Promise<CompiledFixture> {
+  return compileFixture(
+    { 'schema.graphql': schema, 'src/Paged.gql': text },
+    { include: ['src/**/*.gql'] },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  const artifact = extracted.documents
-    .map((document) => buildIr(document, index, schema, config))
-    .find((entry) => entry.name === name);
-  if (artifact === undefined || artifact.kind !== 'query') {
-    throw new Error(`the ${name} query did not compile`);
+}
+
+/** The same, against the PoC schema. */
+async function compilePaged(text = PAGED): Promise<CompiledFixture> {
+  return compile(await readFixtureSchema(), text);
+}
+
+/** The compiled query `name`, failing with the run's diagnostics when it did not compile. */
+function query(compiled: CompiledFixture, name = 'Paged'): IrDocument {
+  const document = compiled.documents.find((entry) => entry.name === name);
+  if (document === undefined) {
+    const reported = compiled.diagnostics
+      .map((entry) => `${entry.code}: ${entry.message}`)
+      .join('; ');
+    throw new Error(`the "${name}" document did not compile (diagnostics: ${reported})`);
   }
-  return { artifact, dispose: () => project.dispose() };
+  if (document.kind !== 'query') {
+    throw new Error(`the "${name}" document compiled as a ${document.kind}, not a query`);
+  }
+  return document;
 }
 
 /** The runtime artifact the emitter would write for `document`, as plain data. */
@@ -107,60 +127,138 @@ function pagePayload(move: number, cursor: string, hasNextPage: boolean): Record
   };
 }
 
+const declaredQuery = (type: string): string => `query Paged($id: Int!, $after: ${type}) {
+	species(id: $id) {
+		moves @paginate(mode: SinglePage, name: "Paged_pagination_variables_test") {
+			edges { node { learned_at } }
+			pageInfo { hasNextPage }
+		}
+	}
+	pokemon(first: 1, after: $after) {
+		edges { node { id } }
+	}
+}
+`;
+
 describe('item 2 — @paginate cursors are per-request variables', () => {
-  it('plans all four cursor arguments for a field with no arguments at all', () => {
-    const plan = cursorArgumentPlan({ kind: Kind.FIELD, name: { kind: Kind.NAME, value: 'moves' } });
-    expect(plan.args).toEqual(['first: $first', 'after: $after', 'last: $last', 'before: $before']);
-    expect(plan.variables.map((entry) => entry.name)).toEqual([...CURSOR_ARGUMENTS]);
-    expect(plan.variables.every((entry) => entry.defaultValue === undefined)).toBe(true);
+  it('binds all four cursor arguments for a field with no arguments at all', async () => {
+    const compiled = await compilePaged(BARE);
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const document = query(compiled);
+      // every cursor argument is bound to the variable of the same name, in canonical order
+      expect(document.raw).toContain('moves(first: $first, after: $after, last: $last, before: $before)');
+      expect(document.raw).toContain(
+        'query Paged($id: Int!, $first: Int, $after: String, $last: Int, $before: String)',
+      );
+      // the evaluated cache key carries the same binding
+      expect(document.selection.fields?.['species']?.selection?.fields?.['moves']?.keyRaw).toBe(
+        'moves(first: $first, after: $after, last: $last, before: $before)',
+      );
+      // nothing was written as a literal, so no injected variable has a default
+      expect(document.raw).not.toContain('$first: Int =');
+      expect(document.input.defaults).toEqual({});
+      expect(document.input.fields).toMatchObject({
+        id: 'Int!',
+        first: 'Int',
+        after: 'String',
+        last: 'Int',
+        before: 'String',
+      });
+    } finally {
+      await compiled.dispose();
+    }
   });
 
-  it('keeps a user-written cursor variable and binds only the missing arguments', () => {
-    const plan = cursorArgumentPlan({
-      kind: Kind.FIELD,
-      name: { kind: Kind.NAME, value: 'moves' },
-      arguments: [
-        {
-          kind: Kind.ARGUMENT,
-          name: { kind: Kind.NAME, value: 'filter' },
-          value: { kind: Kind.STRING, value: 'x' },
-        },
-        {
-          kind: Kind.ARGUMENT,
-          name: { kind: Kind.NAME, value: 'first' },
-          value: { kind: Kind.VARIABLE, name: { kind: Kind.NAME, value: 'limit' } },
-        },
-      ],
-    });
-    expect(plan.args).toEqual([
-      'filter: "x"',
-      'first: $limit',
-      'after: $after',
-      'last: $last',
-      'before: $before',
-    ]);
-    expect(plan.variables.map((entry) => entry.name)).toEqual(['after', 'last', 'before']);
-    expect(cursorTypeCompatible('String', 'String')).toBe(true);
-    expect(cursorTypeCompatible('String!', 'String')).toBe(true);
-    expect(cursorTypeCompatible('Int', 'String')).toBe(false);
+  it('keeps a user-written binding and a literal, and binds only the missing arguments', async () => {
+    const compiled = await compile(
+      FILTERED_SCHEMA,
+      `query Paged($limit: Int) {
+	moves(filter: "x", first: $limit) @paginate(mode: SinglePage, name: "Filtered_pagination_variables_test") {
+		edges { node { id } }
+		pageInfo { hasNextPage }
+	}
+}
+`,
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const document = query(compiled);
+      // the user's unrelated literal and own `$limit` binding are kept; only the absent
+      // cursor arguments are bound
+      expect(document.raw).toContain(
+        'moves(filter: "x", first: $limit, after: $after, last: $last, before: $before)',
+      );
+      expect(document.raw).toContain(
+        'query Paged($limit: Int, $after: String, $last: Int, $before: String)',
+      );
+      expect(document.raw).not.toContain('$first');
+      expect(document.input.defaults).toEqual({});
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('reuses a declared cursor variable of a compatible type and rejects an incompatible one', async () => {
+    // `$after` is used by another field, so the document itself is legal and the only
+    // question left is whether the cursor binding may reuse the declared type. `String`
+    // and the non-null `String!` are both what `after: String` accepts.
+    for (const type of ['String', 'String!']) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one fixture per declared type
+      const compatible = await compilePaged(declaredQuery(type));
+      try {
+        expect(compatible.diagnostics).toEqual([]);
+        // the user's declaration is reused rather than shadowed by an injected one
+        expect(query(compatible).raw).toContain(`query Paged($id: Int!, $after: ${type},`);
+        expect(query(compatible).raw).toContain(
+          'moves(first: $first, after: $after, last: $last, before: $before)',
+        );
+      } finally {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one fixture per declared type
+        await compatible.dispose();
+      }
+    }
+
+    // `Int` where the cursor sends a `String` is an error, not a silently rebound variable
+    const conflict = await compilePaged(`query Paged($after: Int) {
+	species(id: 1) {
+		moves @paginate(mode: SinglePage, name: "Paged_pagination_variables_test") {
+			edges { node { learned_at } }
+			pageInfo { hasNextPage }
+		}
+	}
+	speciesList(limit: $after) { id }
+}
+`);
+    try {
+      const found = conflict.diagnostics.filter((entry) => entry.code === 'FLM1024');
+      expect(found).toHaveLength(1);
+      expect(found[0]?.severity).toBe('error');
+      expect(found[0]?.message).toContain('Cannot bind the cursor variable "$after"');
+      expect(found[0]?.message).toContain('declares it as Int');
+      expect(found[0]?.message).toContain('@paginate sends String');
+      expect(found[0]?.location.file).toBe('src/Paged.gql');
+    } finally {
+      await conflict.dispose();
+    }
   });
 
   it('compiles the cursor arguments as variables with the literals as their defaults', async () => {
     const compiled = await compilePaged();
     try {
-      expect(compiled.artifact.raw).toContain(
+      expect(query(compiled).raw).toContain(
         'query Paged($id: Int!, $first: Int = 1, $after: String, $last: Int, $before: String)',
       );
-      expect(compiled.artifact.raw).toContain(
+      expect(query(compiled).raw).toContain(
         'moves(first: $first, after: $after, last: $last, before: $before)',
       );
-      expect(compiled.artifact.raw).not.toContain('after: null');
+      expect(query(compiled).raw).not.toContain('after: null');
       expect(
-        compiled.artifact.selection.fields?.['species']?.selection?.fields?.['moves']?.keyRaw,
+        query(compiled).selection.fields?.['species']?.selection?.fields?.['moves']?.keyRaw,
       ).toBe('moves(first: $first, after: $after, last: $last, before: $before)');
       // the evaluated cache key is unchanged: the literal survives as `$first`'s default
-      expect(compiled.artifact.input.defaults).toEqual({ first: 1 });
-      expect(compiled.artifact.input.fields).toMatchObject({
+      expect(query(compiled).input.defaults).toEqual({ first: 1 });
+      expect(query(compiled).input.fields).toMatchObject({
         id: 'Int!',
         first: 'Int',
         after: 'String',
@@ -185,11 +283,11 @@ describe('item 2 — @paginate cursors are per-request variables', () => {
     try {
       // `$limit` stays the user's binding; `after`/`last`/`before` are injected, so the
       // evaluated key still carries all four cursor arguments in canonical order (§7.3)
-      expect(compiled.artifact.raw).toContain(
+      expect(query(compiled).raw).toContain(
         'moves(first: $limit, after: $after, last: $last, before: $before)',
       );
-      expect(compiled.artifact.raw).toContain('query Paged($id: Int!, $limit: Int, $after: String');
-      expect(compiled.artifact.input.defaults).toEqual({});
+      expect(query(compiled).raw).toContain('query Paged($id: Int!, $limit: Int, $after: String');
+      expect(query(compiled).input.defaults).toEqual({});
     } finally {
       await compiled.dispose();
     }
@@ -211,7 +309,7 @@ describe('item 2 — @paginate cursors are per-request variables', () => {
       },
     });
     try {
-      const handle = runtimeArtifact(compiled.artifact);
+      const handle = runtimeArtifact(query(compiled));
       // page one: the document's own request, cursors absent so `$after`/`$last`/`$before` are null
       const first = await client.query(handle, { variables: { id: 1 }, policy: 'NetworkOnly' });
       expect(requests).toHaveLength(1);

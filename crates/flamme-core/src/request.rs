@@ -198,6 +198,12 @@ pub struct CompileResponse {
     /// order as `documents`; the caller reattaches the extracted document by name.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub ir_documents: Option<Vec<crate::contract::IrDocument>>,
+    /// The schema index's read-only surface, present only when the request asked for
+    /// the IR. The read-only inspectors (`flamme explain`, `flamme refs`) report key
+    /// fields from it, and it is what a caller gets instead of building a second,
+    /// TypeScript schema index.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub ir_schema: Option<IrSchema>,
     /// The names of the documents this run built, rather than re-used from the
     /// cache. Every other document's IR, artifact and diagnostics came from the
     /// cache, and the caller re-serializes only these.
@@ -211,6 +217,32 @@ pub struct CompileResponse {
     /// Every file the run compiled from, with its text, in walk order.
     #[serde(default)]
     pub sources: Vec<SourceFile>,
+}
+
+/// The schema index as the read-only inspectors read it.
+///
+/// The port builds the index inside Rust and never hands a JavaScript object back,
+/// so this is the subset a caller can act on: the key fields per composite type, the
+/// possible types, the enum and input-object maps, and the SDL hash. The members
+/// mirror `SchemaIndex` in `packages/core/src/schema.ts`, minus the graphql-js
+/// objects that only the deleted TypeScript emitter read.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IrSchema {
+    /// `possibleTypes` per composite type.
+    pub possible_types: crate::js::JsObject<Vec<String>>,
+    /// Key fields per composite type, before the `defaultKeys` fallback.
+    pub key_fields: crate::js::JsObject<Vec<String>>,
+    /// Enum name to its values.
+    pub enums: crate::js::JsObject<Vec<String>>,
+    /// Input object name to field name to type string.
+    pub input_types: crate::js::JsObject<crate::js::JsObject<String>>,
+    /// `sha256` of the SDL the index was built from.
+    pub hash: String,
+    /// The user's SDL, verbatim.
+    pub sdl: String,
+    /// The `defaultKeys` in effect, the last fallback of `keyFieldsForType`.
+    pub default_keys: Vec<String>,
 }
 
 /// The source file kind, derived from the path's extension.

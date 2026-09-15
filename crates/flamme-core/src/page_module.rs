@@ -99,14 +99,17 @@ impl Attempt {
 /// `source` is the module's text, `file` its absolute path and `relative_path` its
 /// project-relative posix path; `documents` is the extraction result, so the
 /// compiler and the route generator can never disagree about which document a page
-/// runs. The returned diagnostic is FLM1028 or FLM1029 when `Page` does not
-/// resolve, and `None` when the module does not parse (the scan's FLM1011 is the
-/// actionable diagnostic).
+/// runs. `document_extensions` is the project's `routing.documentExtensions`: an
+/// extensionless specifier has to be probed with the extensions the project declared,
+/// not only the built-in pair. The returned diagnostic is FLM1028 or FLM1029 when
+/// `Page` does not resolve, and `None` when the module does not parse (the scan's
+/// FLM1011 is the actionable diagnostic).
 pub(crate) fn resolve_page_module_source(
     source: &str,
     file: &str,
     relative_path: &str,
     documents: &[RawDocument],
+    document_extensions: &[String],
 ) -> crate::extract::PageModuleResolution {
     use crate::diagnostics::Severity;
 
@@ -132,7 +135,8 @@ pub(crate) fn resolve_page_module_source(
     let local = exported.local.clone();
     let offset = exported.offset;
     let mut seen = Vec::new();
-    let attempt = resolve_binding(&scanned, &local, file, documents, &mut seen, 0);
+    let attempt =
+        resolve_binding(&scanned, &local, file, documents, document_extensions, &mut seen, 0);
     if let Some(document) = attempt.document {
         return crate::extract::PageModuleResolution { document: Some(document), diagnostic: None };
     }
@@ -173,6 +177,7 @@ fn resolve_binding(
     name: &str,
     file: &str,
     documents: &[RawDocument],
+    document_extensions: &[String],
     seen: &mut Vec<String>,
     depth: usize,
 ) -> Attempt {
@@ -188,7 +193,7 @@ fn resolve_binding(
             let Some(candidate) = scanned.candidates.get(*index) else {
                 return Attempt::failure(format!("\"{name}\" names no document"));
             };
-            let document_name = document_name_of(&candidate.text);
+            let document_name = document_name_of(&candidate.units, &candidate.text);
             let document = documents
                 .iter()
                 .position(|entry| entry.name == document_name && entry.file == file)
@@ -202,10 +207,18 @@ fn resolve_binding(
         }
         ScanBinding::Alias(alias) => {
             let alias = alias.clone();
-            resolve_binding(scanned, &alias, file, documents, seen, depth + 1)
+            resolve_binding(
+                scanned,
+                &alias,
+                file,
+                documents,
+                document_extensions,
+                seen,
+                depth + 1,
+            )
         }
         ScanBinding::Import { specifier, imported, .. } => {
-            follow_import(specifier, imported, file, documents)
+            follow_import(specifier, imported, file, documents, document_extensions)
         }
         ScanBinding::Other => Attempt::failure(format!(
             "\"{name}\" is bound to a value that is not a document"
@@ -219,8 +232,9 @@ fn follow_import(
     imported: &str,
     file: &str,
     documents: &[RawDocument],
+    document_extensions: &[String],
 ) -> Attempt {
-    let candidates = specifier_candidates(file, specifier);
+    let candidates = specifier_candidates(file, specifier, document_extensions);
     let in_file: Vec<usize> = documents
         .iter()
         .enumerate()
@@ -260,7 +274,14 @@ fn follow_import(
 }
 
 /// Every absolute path one import specifier may resolve to, most specific first.
-fn specifier_candidates(file: &str, specifier: &str) -> Vec<String> {
+///
+/// The built-in module extensions come first and the project's document extensions
+/// follow, so `./Q` reaches `Q.gqlx` when `routing.documentExtensions` declares it.
+fn specifier_candidates(
+    file: &str,
+    specifier: &str,
+    document_extensions: &[String],
+) -> Vec<String> {
     if specifier.is_empty() {
         return Vec::new();
     }
@@ -277,11 +298,57 @@ fn specifier_candidates(file: &str, specifier: &str) -> Vec<String> {
     let stem =
         if extension.is_empty() { base.clone() } else { base[..base.len() - extension.len()].to_string() };
     let mut out = vec![base];
-    for candidate in MODULE_EXTENSIONS {
+    for candidate in MODULE_EXTENSIONS
+        .iter()
+        .copied()
+        .chain(document_extensions.iter().map(String::as_str))
+    {
         let path = format!("{stem}{candidate}");
         if !out.contains(&path) {
             out.push(path);
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The project extensions of a `.gqlx` project, as `resolveConfig` canonicalizes them.
+    fn gqlx() -> Vec<String> {
+        vec![".gql".into(), ".graphql".into(), ".gqlx".into()]
+    }
+
+    #[test]
+    fn an_extensionless_specifier_probes_the_configured_document_extensions() {
+        let candidates = specifier_candidates("/p/src/pages/index/+page.ts", "./Q", &gqlx());
+        assert!(candidates.contains(&"/p/src/pages/index/Q.gqlx".to_string()), "{candidates:?}");
+        // The built-in module extensions are still probed, and the written path first.
+        assert_eq!(candidates.first().map(String::as_str), Some("/p/src/pages/index/Q"));
+        assert!(candidates.contains(&"/p/src/pages/index/Q.ts".to_string()));
+        assert!(candidates.contains(&"/p/src/pages/index/Q.gql".to_string()));
+    }
+
+    #[test]
+    fn only_the_project_extensions_are_added() {
+        let candidates = specifier_candidates("/p/src/pages/a/+page.ts", "./Q", &[".gqlx".into()]);
+        assert!(candidates.contains(&"/p/src/pages/a/Q.gqlx".to_string()));
+        // `.gql` is not configured, so it is only there because the module list has it.
+        assert_eq!(candidates.iter().filter(|entry| entry.ends_with("Q.gql")).count(), 1);
+    }
+
+    #[test]
+    fn a_specifier_with_its_own_extension_is_not_re_probed() {
+        let candidates = specifier_candidates("/p/src/pages/a/+page.ts", "./Q.gqlx", &gqlx());
+        assert_eq!(candidates.first().map(String::as_str), Some("/p/src/pages/a/Q.gqlx"));
+        // The written path, the ten module extensions, and `.gqlx`: `.gql` and
+        // `.graphql` are in both lists, so each is probed once.
+        assert_eq!(candidates.len(), MODULE_EXTENSIONS.len() + 1, "one base plus every probe");
+        assert_eq!(
+            candidates.iter().filter(|entry| entry.as_str() == "/p/src/pages/a/Q.gqlx").count(),
+            1,
+            "the written path is not duplicated by the probe"
+        );
+    }
 }

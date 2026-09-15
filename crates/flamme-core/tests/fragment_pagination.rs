@@ -1,10 +1,10 @@
 //! Fragment-level `@paginate` (research §3): the companion query, the internal clone
 //! and the fragment artifact's embedded refetch spec.
 //!
-//! Rust-only: the TypeScript oracle does not generate companions, so no shared fixture
-//! may carry a paginated fragment. The pipeline runs end to end here (a
-//! `CompileRequest` with inline files), which is what makes it possible to assert the
-//! generated tree, not only one stage.
+//! The frozen snapshot corpus has no paginated fragment, so no shared fixture
+//! exercises one. The pipeline runs end to end here (a `CompileRequest` with inline
+//! files), which is what makes it possible to assert the generated tree, not only one
+//! stage.
 
 use flamme_core::config::RustConfig;
 use flamme_core::contract::{ArtifactKind, IrDocument};

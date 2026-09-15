@@ -630,6 +630,21 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             // plugin host keeps only the extracted documents (`rehydrateDocuments`),
             // while a caller that asked for the IR gets the whole artifact set.
             ir_documents: if request.options.include_ir { Some(documents) } else { None },
+            // The read-only inspectors get the schema surface from the same pass that
+            // built it, instead of indexing the SDL a second time.
+            ir_schema: if request.options.include_ir {
+                Some(crate::request::IrSchema {
+                    possible_types: schema.possible_types.clone(),
+                    key_fields: schema.key_fields.clone(),
+                    enums: schema.enums.clone(),
+                    input_types: schema.input_types.clone(),
+                    hash: schema.hash.clone(),
+                    sdl: schema.sdl.clone(),
+                    default_keys: index_options.default_keys.clone(),
+                })
+            } else {
+                None
+            },
             compiled,
             cache_state,
             sources,
@@ -650,6 +665,7 @@ pub(crate) fn failure_response(diagnostic: Diagnostic) -> CompileResponse {
         imports: Vec::new(),
         imported_names: Vec::new(),
         ir_documents: None,
+        ir_schema: None,
         compiled: Vec::new(),
         cache_state: None,
         sources: Vec::new(),

@@ -1,11 +1,13 @@
-//! IR parity (`spec/spec.md` §3, §4.6): the Rust IR builder against the
-//! TypeScript oracle, on a fixture project that covers what the PoC does not.
+//! IR tests (`spec/spec.md` §3, §4.6): the Rust IR builder against the frozen
+//! TypeScript IR, on a fixture project that covers what the PoC does not.
 //!
 //! The test deliberately does not go through extraction or emit, so it isolates
-//! `ir.rs`: it runs `tests/ir_oracle.mjs`, rebuilds every `RawDocument` from the
-//! oracle's own document list (parsing the document text with the Rust parser),
-//! indexes them with `validate::prepare_project`, and compares the canonical JSON of
-//! each `build_ir` result against the oracle's `IrDocument`.
+//! `ir.rs`: it reads `tests/fixtures/frozen/ir_parity.json` (the verbatim TypeScript
+//! IR output, captured before `packages/core/src` was deleted),
+//! rebuilds every `RawDocument` from the snapshot's own document list (parsing the
+//! document text with the Rust parser), indexes them with
+//! `validate::prepare_project`, and compares the canonical JSON of each `build_ir`
+//! result against the frozen `IrDocument`.
 //!
 //! The comparison is order-sensitive where order is behaviour: the order of a
 //! selection's `fields`/`fragments`/`abstractFields` (the generated types follow
@@ -13,9 +15,6 @@
 //! input record. Everything else is compared structurally.
 
 mod support;
-
-use std::path::Path;
-use std::process::Command;
 
 use flamme_core::config::RustConfig;
 use flamme_core::contract::{IrDocument, SubscriptionSelection};
@@ -28,29 +27,19 @@ use flamme_core::validate::prepare_project;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// Runs `tests/ir_oracle.mjs` over `project` and returns its JSON.
-fn run_ir_oracle(project: &Path) -> Value {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ir_oracle.mjs");
-    let output = Command::new("node")
-        .arg(&script)
-        .arg(project)
-        .output()
-        .expect("run the IR oracle: is node on PATH?");
-    if !output.status.success() {
-        panic!(
-            "ir_oracle failed: {}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    serde_json::from_slice(&output.stdout).expect("ir_oracle printed JSON")
+/// The frozen IR snapshot of one fixture project.
+fn ir_snapshot(project: &str) -> Value {
+    support::frozen("ir_parity")
+        .get(project)
+        .cloned()
+        .unwrap_or_else(|| panic!("the frozen IR snapshot has no {project} entry"))
 }
 
-/// One document the oracle's extraction produced, as a Rust [`RawDocument`].
+/// One document the frozen extraction produced, as a Rust [`RawDocument`].
 fn raw_document(entry: &Value) -> RawDocument {
     let text = entry["raw"].as_str().expect("raw").to_string();
     let ast = flamme_core::graphql::parse_document(&text)
-        .unwrap_or_else(|error| panic!("the oracle's document text parses: {error}\n{text}"));
+        .unwrap_or_else(|error| panic!("the snapshot's document text parses: {error}\n{text}"));
     let surface = match entry["surface"].as_str().expect("surface") {
         "file" => DocumentSurface::File,
         "tag" => DocumentSurface::Tag,
@@ -80,7 +69,7 @@ fn raw_document(entry: &Value) -> RawDocument {
     }
 }
 
-/// The IR of one document as the plain JSON the oracle prints.
+/// The IR of one document as the plain JSON the snapshot holds.
 fn ir_json(document: &IrDocument) -> Value {
     let mut out = Map::new();
     out.insert("name".into(), Value::String(document.name.clone()));
@@ -131,7 +120,7 @@ fn ir_json(document: &IrDocument) -> Value {
     Value::Object(out)
 }
 
-/// One selection as the oracle prints it: empty containers are omitted.
+/// One selection as the snapshot prints it: empty containers are omitted.
 fn selection_json(selection: &SubscriptionSelection) -> Value {
     let mut out = Map::new();
     if !selection.fields.is_empty() {
@@ -155,12 +144,12 @@ fn selection_json(selection: &SubscriptionSelection) -> Value {
 }
 
 /// An association list as a JavaScript object: index-like keys first.
-fn pairs_json<T: Serialize>(
+fn pairs_json<T>(
     pairs: &[(String, T)],
     convert: impl Fn(T) -> Value + Copy,
 ) -> Value
 where
-    T: Clone,
+    T: Serialize + Clone,
 {
     to_json(&JsObject::from_pairs(
         pairs.iter().map(|(name, value)| (name.clone(), convert(value.clone()))),
@@ -193,7 +182,7 @@ fn runtime_names(value: Value) -> Value {
     }
 }
 
-/// An optional member, absent in the oracle as `null` here.
+/// An optional member, absent in the snapshot as `null` here.
 fn optional_json<T: Serialize>(value: &Option<T>) -> Value {
     match value {
         Some(value) => to_json(value),
@@ -204,7 +193,7 @@ fn optional_json<T: Serialize>(value: &Option<T>) -> Value {
 /// The key order a JSON object is canonicalized with.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    /// An object whose keys are sorted: the oracle's property order inside a
+    /// An object whose keys are sorted: the snapshot's property order inside a
     /// spec/type object carries no meaning.
     Spec,
     /// A selection: `fields`, `fragments` and `abstractFields` keep their order.
@@ -270,18 +259,18 @@ fn canonical(value: &Value, mode: Mode) -> String {
 }
 
 /// Compiles the fixture's documents with the Rust IR builder.
-fn rust_documents(oracle: &Value) -> (Vec<String>, Vec<IrDocument>) {
-    let config: RustConfig =
-        serde_json::from_value(oracle["config"].clone()).expect("the resolved config deserializes");
-    let schema_input: SchemaInput = serde_json::from_value(oracle["schema"].clone())
+fn rust_documents(snapshot: &Value) -> (Vec<String>, Vec<IrDocument>) {
+    let config: RustConfig = serde_json::from_value(snapshot["config"].clone())
+        .expect("the resolved config deserializes");
+    let schema_input: SchemaInput = serde_json::from_value(snapshot["schema"].clone())
         .expect("the schema input deserializes");
     let schema = build_schema_index(
         &schema_input.sdl,
         &SchemaIndexOptions::from_config(&config),
         &schema_input.file,
     )
-    .expect("the oracle's SDL indexes");
-    let documents: Vec<RawDocument> = oracle["documents"]
+    .expect("the snapshot's SDL indexes");
+    let documents: Vec<RawDocument> = snapshot["documents"]
         .as_array()
         .expect("documents is an array")
         .iter()
@@ -298,12 +287,12 @@ fn rust_documents(oracle: &Value) -> (Vec<String>, Vec<IrDocument>) {
     (names, built)
 }
 
-/// Compares the Rust IR of one fixture project against the oracle's, document by
-/// document and member by member.
+/// Compares the Rust IR of one fixture project against the frozen snapshot,
+/// document by document and member by member.
 fn assert_ir_parity(name: &str) {
-    let oracle = run_ir_oracle(&support::fixture(name));
+    let snapshot = ir_snapshot(name);
 
-    let errors: Vec<String> = oracle["diagnostics"]
+    let errors: Vec<String> = snapshot["diagnostics"]
         .as_array()
         .expect("diagnostics")
         .iter()
@@ -312,24 +301,24 @@ fn assert_ir_parity(name: &str) {
         .collect();
     assert!(errors.is_empty(), "{name} must validate cleanly, got errors: {errors:?}");
 
-    let (names, built) = rust_documents(&oracle);
-    let expected = oracle["ir"].as_array().expect("ir is an array");
+    let (names, built) = rust_documents(&snapshot);
+    let expected = snapshot["ir"].as_array().expect("ir is an array");
     assert_eq!(names.len(), expected.len(), "{name}: document count");
 
     for (index, (name, document)) in names.iter().zip(built.iter()).enumerate() {
-        let oracle_document = &expected[index];
+        let frozen_document = &expected[index];
         assert_eq!(
-            oracle_document["name"].as_str().expect("name"),
+            frozen_document["name"].as_str().expect("name"),
             name,
             "{name}: document {index} order"
         );
-        let oracle_text = canonical(oracle_document, Mode::Spec);
+        let frozen_text = canonical(frozen_document, Mode::Spec);
         let rust_text = canonical(&ir_json(document), Mode::Spec);
-        if oracle_text != rust_text {
-            let at = first_difference(&oracle_text, &rust_text);
+        if frozen_text != rust_text {
+            let at = first_difference(&frozen_text, &rust_text);
             panic!(
-                "{name}: IR differs at canonical byte {at}\n  oracle: {}\n  rust:   {}",
-                snippet(&oracle_text, at),
+                "{name}: IR differs at canonical byte {at}\n  frozen: {}\n  rust:   {}",
+                snippet(&frozen_text, at),
                 snippet(&rust_text, at),
             );
         }
@@ -359,17 +348,22 @@ fn snippet(text: &str, at: usize) -> &str {
 }
 
 #[test]
-fn ir_features_match_the_typescript_oracle() {
+fn ir_features_match_the_frozen_expectation() {
     assert_ir_parity("ir_features");
 }
 
 /// The generated tree of the same fixture, which is where the IR's `raw` bytes,
 /// selection order and `deferred`/`lists` metadata end up: the full Rust pipeline
-/// against the TypeScript oracle, byte for byte. The fixture carries the two
+/// against the frozen snapshot, byte for byte. The fixture carries the two
 /// `@required`-on-a-non-null-field warnings and nothing else.
 #[test]
-fn ir_features_tree_matches_the_typescript_oracle() {
-    let (tree, diagnostics) = support::assert_parity(&support::fixture("ir_features"), &[]);
+fn ir_features_tree_matches_the_frozen_expectation() {
+    let snapshots = support::frozen("ir_parity");
+    let (tree, diagnostics) = support::assert_frozen(
+        &support::fixture("ir_features"),
+        &[],
+        &snapshots["ir_features_tree"],
+    );
     assert!(tree.contains_key("artifacts/PagedNull.ts"), "the tree has artifacts");
     assert_eq!(diagnostics.len(), 2, "the fixture's two @required warnings");
 }
@@ -378,6 +372,6 @@ fn ir_features_tree_matches_the_typescript_oracle() {
 /// `@defer` labels derived from a root path) have to follow the block, not the
 /// conventional `Query`/`Mutation` names.
 #[test]
-fn ir_roots_match_the_typescript_oracle() {
+fn ir_roots_match_the_frozen_expectation() {
     assert_ir_parity("ir_roots");
 }

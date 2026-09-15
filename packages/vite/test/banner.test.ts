@@ -4,15 +4,16 @@
  * The route modules (`routes.ts`, `auto-routes.ts`) are emitted by
  * `@flamme/router`, whose header predates the banner, and the plugin is what
  * writes them. This suite pins two things: the banner this package writes is
- * byte-identical to the one `@flamme/core`'s emitter writes, and the files the
- * plugin writes really carry it.
+ * byte-identical to the compiler's own, and the files the plugin writes really
+ * carry it. The compiler's half is asserted against its emitted tree, not only
+ * against the constant, because the Rust emitter has its own copy of the string.
  */
 
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { loadConfig, type ResolvedConfig } from '@flamme/core';
+import { generate, loadConfig, type ResolvedConfig } from '@flamme/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -23,8 +24,9 @@ import {
   withGeneratedBanner,
   writeRoutes,
 } from '../src/routes.js';
-// the emitter's own constant, read from source: `@flamme/core` does not re-export it by name
-import { GENERATED_BANNER as CORE_BANNER } from '../../core/src/emit.js';
+// the compiler's own constant, read from source: the pair is pinned byte for byte here and against
+// the emitted tree below, because the Rust emitter has its own copy of the string
+import { GENERATED_BANNER as CORE_BANNER } from '../../core/src/generated.js';
 
 const created: string[] = [];
 
@@ -42,7 +44,9 @@ type Species {
 }
 `;
 
-async function fixture(files: readonly { path: string; content: string }[]): Promise<ResolvedConfig> {
+async function fixture(
+  files: readonly { path: string; content: string }[],
+): Promise<ResolvedConfig> {
   const dir = await mkdtemp(join(tmpdir(), 'flamme-banner-'));
   created.push(dir);
   await Promise.all(
@@ -60,7 +64,7 @@ describe('the vite half of the banner convention', () => {
     expect(GENERATED_BANNER).toBe(CORE_BANNER);
   });
 
-  it('writes both route modules with the banner as their first line', async () => {
+  it('opens the compiler’s artifacts and both route modules with the banner', async () => {
     const config = await fixture([
       {
         path: 'src/pages/index.vue',
@@ -71,16 +75,29 @@ describe('the vite half of the banner convention', () => {
         content: 'query Home {\n\tspecies(id: 1) {\n\t\tid\n\t}\n}\n',
       },
     ]);
+    // the compiler's own tree: its artifacts open with exactly the banner this package writes
+    const compiled = await generate(config);
+    expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    const emitted = await Promise.all(
+      ['artifacts/Home.ts', 'index.ts'].map(async (file): Promise<readonly [string, string]> => [
+        file,
+        await readFile(join(config.runtimeDir, file), 'utf8'),
+      ]),
+    );
+    expect(
+      emitted
+        .filter(([, content]) => !content.startsWith(`${GENERATED_BANNER}\n`))
+        .map(([file]) => file),
+    ).toEqual([]);
+
     const run = await generateRoutes({ config, documents: [], artifacts: [] });
     await mkdir(config.runtimeDir, { recursive: true });
     await writeRoutes(run, config.runtimeDir);
     const written = await Promise.all(
-      [ROUTES_FILE, ROUTES_SHIM_FILE].map(
-        async (file): Promise<readonly [string, string]> => [
-          file,
-          await readFile(join(config.runtimeDir, file), 'utf8'),
-        ],
-      ),
+      [ROUTES_FILE, ROUTES_SHIM_FILE].map(async (file): Promise<readonly [string, string]> => [
+        file,
+        await readFile(join(config.runtimeDir, file), 'utf8'),
+      ]),
     );
     expect(
       written

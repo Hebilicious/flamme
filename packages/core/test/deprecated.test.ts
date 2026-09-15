@@ -5,20 +5,17 @@
  * (`@0no-co/graphqlsp` code `52004`), and a schema that merely declares a deprecated member must
  * never fail `flamme check`.
  *
- * The rule is graphql-js's own `NoDeprecatedCustomRule` over the same `validationDocument` the
- * `FLM1007` pass already builds, so the message is the rule's message verbatim. A deprecation
- * inside a transitively spread fragment is reported once, in the file that declares it: every
- * document is validated on its own pass, and this pass only reports the errors whose node belongs
- * to the document being validated.
+ * The rule is graphql-js's own `NoDeprecatedCustomRule`, which the compiler runs over the same
+ * document it validates, so the message is the rule's message verbatim. A deprecation inside a
+ * transitively spread fragment is reported once, in the file that declares it: every document is
+ * validated on its own pass, and this pass only reports the errors whose node belongs to the
+ * document being validated.
  */
 import { describe, expect, it } from 'vitest';
 
-import { type FlammeConfig, resolveConfig } from '../src/config.js';
+import { type FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { extractProject } from '../src/extract.js';
-import { loadSchema } from '../src/schema.js';
-import { validateProject } from '../src/validate.js';
-import { createFixtureProject } from './fixtures.js';
+import { compileFixture } from './harness.js';
 
 /** A schema whose only interesting property is that three of its members are deprecated. */
 const DEPRECATED_SDL = `type Query {
@@ -39,35 +36,19 @@ enum Form {
 }
 `;
 
-/** Extracts and validates one synthetic project against {@link DEPRECATED_SDL}. */
+/** Compiles one synthetic project against {@link DEPRECATED_SDL} and returns its diagnostics. */
 async function diagnose(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
 ): Promise<readonly Diagnostic[]> {
-  const project = await createFixtureProject({ 'schema.graphql': DEPRECATED_SDL, ...files });
+  const compiled = await compileFixture(
+    { 'schema.graphql': DEPRECATED_SDL, ...files },
+    { include: ['src/**/*.{gql,ts,vue}'], ...extra },
+  );
   try {
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'], ...extra },
-      project.root,
-    );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const extracted = await extractProject(config);
-    return [
-      ...extracted.diagnostics,
-      ...validateProject({
-        config,
-        schema,
-        documents: extracted.documents,
-        imports: extracted.imports,
-        importedNames: extracted.importedNames,
-      }),
-    ];
+    return compiled.diagnostics;
   } finally {
-    await project.dispose();
+    await compiled.dispose();
   }
 }
 
@@ -137,32 +118,18 @@ describe('FLM1031 — deprecated fields and enum values', () => {
   });
 
   it('does not warn when the schema declares no deprecation at all', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql':
-        'type Query { species(id: Int!): Species }\ntype Species { id: ID! name: String! }\n',
-      'src/Q.gql': 'query Q { species(id: 1) { id name } }\n',
-    });
+    const compiled = await compileFixture(
+      {
+        'schema.graphql':
+          'type Query { species(id: Int!): Species }\ntype Species { id: ID! name: String! }\n',
+        'src/Q.gql': 'query Q { species(id: 1) { id name } }\n',
+      },
+      { include: ['src/**/*.gql'] },
+    );
     try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-        project.root,
-      );
-      const schema = await loadSchema(config, {
-        scalars: config.scalars,
-        types: config.types,
-        defaultKeys: config.defaultKeys,
-      });
-      const extracted = await extractProject(config);
-      const diagnostics = validateProject({
-        config,
-        schema,
-        documents: extracted.documents,
-        imports: extracted.imports,
-        importedNames: extracted.importedNames,
-      });
-      expect(diagnostics).toEqual([]);
+      expect(compiled.diagnostics).toEqual([]);
     } finally {
-      await project.dispose();
+      await compiled.dispose();
     }
   });
 });

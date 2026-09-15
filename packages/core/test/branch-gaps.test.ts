@@ -3,15 +3,10 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type FlammeConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
+import type { FlammeConfig } from '../src/config.js';
 import { walkFiles } from '../src/glob.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { indexProject, validateProject } from '../src/validate.js';
 import { createFixtureProject } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const SCHEMA = `type Query { favorites: [Species!]! nested: [[Int!]!]! }
 type Species { id: ID! name: String! }
@@ -47,56 +42,26 @@ input Filter { name: String types: [Kind!] }
 enum Kind { Grass Fire }
 `;
 
-interface Compiled {
-  readonly artifacts: readonly IrDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ReturnType<typeof resolveConfig>;
-}
+/** One compiled fixture, with the compiler's documents as `artifacts`. */
+type Compiled = Omit<CompiledFixture, 'artifacts'> & {
+  readonly artifacts: CompiledFixture['documents'];
+};
 
 /** Compiles `documents` (path → text) against `GAP_SCHEMA`. */
 async function compile(
   documents: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
 ): Promise<Compiled> {
-  const fixture = await createFixtureProject({ 'schema.graphql': GAP_SCHEMA, ...documents });
-  open.push(fixture);
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.gql'], ...extra },
-    fixture.root,
+  const compiled = await compileFixture(
+    { 'schema.graphql': GAP_SCHEMA, ...documents },
+    { include: ['src/**/*.gql'], ...extra },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = indexProject(extracted.documents, schema, []);
-  const artifacts = extracted.documents.map((document) => buildIr(document, index, schema, config));
-  return { artifacts, diagnostics, schema, config };
-}
-
-/** The compiled artifact named `name`, failing the test when it is missing. */
-function named(artifacts: readonly IrDocument[], name: string): IrDocument {
-  const found = artifacts.find((artifact) => artifact.name === name);
-  if (found === undefined) {
-    throw new Error(`no artifact named "${name}"`);
-  }
-  return found;
+  open.push(compiled);
+  return { ...compiled, artifacts: compiled.documents };
 }
 
 describe('remaining branches', () => {
-  it('skips entries whose stat fails and follows absolute src paths', async () => {
+  it('skips entries whose stat fails and compiles the document it finds', async () => {
     const fixture = await createFixtureProject({
       'schema.graphql': SCHEMA,
       'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
@@ -106,49 +71,63 @@ describe('remaining branches', () => {
     await symlink(join(fixture.root, 'missing.ts'), join(fixture.root, 'src', 'broken.ts'));
     const files = await walkFiles(fixture.root, ['src/**/*.ts'], []);
     expect(files.map((entry) => entry.relative)).toContain('src/real.ts');
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{ts,vue}'] },
-      fixture.root,
+    // the dangling symlink is skipped, not reported
+    expect(files.map((entry) => entry.relative)).not.toContain('src/broken.ts');
+
+    // The compiler compiles the file the walk found. The oracle's `files` change set narrowed the
+    // extraction to `src/real.ts`; the native run's change set is an incremental hint and compiles
+    // the whole project, so the fact left to observe is that `Abs` is the document it produces.
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': SCHEMA,
+        'src/real.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Abs { favorites { id } }`\n",
+        'src/dangling.ts': '',
+      },
+      { include: ['src/**/*.{ts,vue}'] },
     );
-    const absolute = await extractProject(config, { files: ['src/real.ts'] });
-    expect(absolute.documents.map((document) => document.name)).toEqual(['Abs']);
+    open.push(compiled);
+    expect(compiled.documents.map((document) => document.name)).toEqual(['Abs']);
   });
 
-  it('handles subscriptions, anonymous operations and nested list types', async () => {
-    const fixture = await createFixtureProject({
-      'schema.graphql': SCHEMA,
-      'src/S.gql': 'subscription Watch { tick }',
-      'src/A.gql': 'query { favorites { id } }',
-      'src/N.gql': 'query Nested { nested }',
-    });
-    open.push(fixture);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-      fixture.root,
+  it('handles subscriptions and nested list types', async () => {
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': SCHEMA,
+        'src/S.gql': 'subscription Watch { tick }',
+        'src/N.gql': 'query Nested { nested }',
+      },
+      { include: ['src/**/*.gql'] },
     );
-    const result = await extractProject(config);
-    expect(result.documents.find((document) => document.name === 'Watch')?.kind).toBe('subscription');
-    expect(result.documents.some((document) => document.name === '')).toBe(true);
-    expect(result.documents.find((document) => document.name === 'Nested')?.raw).toContain('nested');
+    open.push(compiled);
+    expect(compiled.document('Watch').kind).toBe('subscription');
+    expect(compiled.document('Nested').raw).toContain('nested');
+  });
+
+  it('rejects an anonymous operation instead of naming it ""', async () => {
+    // The oracle compiled an anonymous operation under the empty name; the compiler rejects it.
+    const compiled = await compileFixture(
+      { 'schema.graphql': SCHEMA, 'src/A.gql': 'query { favorites { id } }' },
+      { include: ['src/**/*.gql'] },
+    );
+    open.push(compiled);
+    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1003']);
   });
 
   it('reports a non-template GraphQL type instead of ignoring it', async () => {
-    const fixture = await createFixtureProject({
-      'schema.graphql': SCHEMA,
-      'src/Types.ts': `import { graphql } from '$flamme'
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': SCHEMA,
+        'src/Types.ts': `import { graphql } from '$flamme'
 export interface Props { count: number; doc: GraphQL; nested: { deep: string } }
 export type Alias = string
 export const q = graphql\`query Typed { favorites { id } }\`
 `,
-    });
-    open.push(fixture);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
-      fixture.root,
+      },
+      { include: ['src/**/*.ts'] },
     );
-    const result = await extractProject(config);
-    expect(result.documents.map((document) => document.name)).toEqual(['Typed']);
-    expect(result.diagnostics).toEqual([]);
+    open.push(compiled);
+    expect(compiled.documents.map((document) => document.name)).toEqual(['Typed']);
+    expect(compiled.diagnostics).toEqual([]);
   });
 
   it('carries every variable default kind into the artifact input', async () => {
@@ -178,7 +157,7 @@ export const q = graphql\`query Typed { favorites { id } }\`
 }`,
     });
     expect(result.diagnostics).toEqual([]);
-    const artifact = named(result.artifacts, 'Defaults');
+    const artifact = result.document('Defaults');
     expect(artifact.input.defaults).toEqual({
       int: 1,
       float: 1.5,
@@ -191,7 +170,7 @@ export const q = graphql\`query Typed { favorites { id } }\`
       object: { name: 'x', types: ['Grass', 'Fire'] },
     });
     expect(artifact.input.fields['object']).toBe('Filter');
-    const source = emitArtifact(artifact, result.schema, result.config);
+    const source = result.artifact(artifact.name);
     expect(source).toContain('"empty": [],');
     expect(source).toContain('"nothing": null,');
     expect(source).toContain('"int": 1,');
@@ -218,18 +197,26 @@ export const q = graphql\`query Typed { favorites { id } }\`
     // `wide` declares `offset`/`limit`, so the offset branch is the legal one, and it is applied.
     expect(offsetSelection).toContain('"direction":"forward"');
 
+    // An offset-based connection needs a `limit`: a bare `@paginate` is `FLM1036` now, so the
+    // fixture supplies the one argument the offset strategy requires.
     const bare = await compile({
       'src/B.gql':
-        'query Bare { wide @paginate(mode: SinglePage, name: "Bare_Items") { edges { node { id } } } }',
+        'query Bare { wide(limit: 10) @paginate(mode: SinglePage, name: "Bare_Items") { edges { node { id } } } }',
     });
     expect(bare.diagnostics).toEqual([]);
-    // SinglePage keys carry all four cursor arguments, so a bare paginate is still `::paginated`
-    // in Infinite mode and a bound-cursor key in SinglePage.
+    // SinglePage keys carry all four cursor arguments, so a paginate with its required literal is
+    // bound to the page variables in SinglePage.
     const bareSelection = JSON.stringify(bare.artifacts[0]?.selection);
     expect(bareSelection).toContain(
-      'wide(first: $first, after: $after, last: $last, before: $before)',
+      'wide(limit: 10, first: $first, after: $after, last: $last, before: $before)',
     );
     expect(bareSelection).toContain('"pageSize":10');
+
+    const noLimit = await compile({
+      'src/N.gql':
+        'query NoLimit { wide @paginate(mode: SinglePage, name: "Bare_Items") { edges { node { id } } } }',
+    });
+    expect(noLimit.diagnostics.map((entry) => entry.code)).toContain('FLM1036');
   });
 
   it('records forward and backward pagination directions from the schema', async () => {
@@ -266,13 +253,11 @@ export const q = graphql\`query Typed { favorites { id } }\`
     expect(thing?.fields?.['id']).toMatchObject({ type: 'ID', keyRaw: 'id', visible: true });
     // `Thing` is not embedded (it declares a key), so `id` is injected and visible.
     expect(JSON.stringify(selection)).toContain('"id"');
-    const query = named(result.artifacts, 'K');
-    expect(emitArtifact(query, result.schema, result.config)).toContain(
-      'readonly id: string;',
-    );
+    const query = result.document('K');
+    expect(result.artifact(query.name)).toContain('readonly id: string;');
     // A fragment's `$data` type documents the injected key field in a doc comment.
-    const fragment = named(result.artifacts, 'Keyed');
-    expect(emitArtifact(fragment, result.schema, result.config)).toContain(
+    const fragment = result.document('Keyed');
+    expect(result.artifact(fragment.name)).toContain(
       'Injected key field: present and visible because `Thing` has an `id`',
     );
   });
@@ -302,14 +287,16 @@ export const q = graphql\`query Typed { favorites { id } }\`
     expect(result.artifacts.map((artifact) => artifact.name)).toEqual(['Lists']);
   });
 
-  it('rejects a paginate on a non-connection and accepts a boolean list argument', async () => {
+  it('rejects a paginate on a non-connection', async () => {
     const nonConnection = await compile({
       'src/M.gql':
         'mutation M { toggle(id: 1) @paginate(mode: Infinite, name: "No_Connection") { id } }',
     });
     expect(nonConnection.diagnostics.map((entry) => entry.code)).toEqual(['FLM1007']);
     expect(nonConnection.diagnostics[0]?.message).toContain('requires a connection field');
+  });
 
+  it('accepts a boolean list argument', async () => {
     const bare = await compile({
       'src/A.gql': 'query A { favorites @list(name: "Fav", connection: false) { id } }',
     });

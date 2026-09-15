@@ -2,26 +2,55 @@
  * Deliverable A3: the manifest, registered server-side, resolves a persisted
  * request end to end.
  *
- * The project under test is the PoC fixture (`packages/core/test/fixtures.ts`),
- * which writes the Pokedex schema and documents from `apps/**` **read-only**, so
- * nothing under `apps/` is touched. The fake endpoint is a real APQ server: it
- * registers operations by id from the committed manifest and, when a document
- * arrives, registers it by hashing the bytes it received. That is exactly the
- * server-side rule the chosen id rule has to agree with.
+ * The project under test is the PoC fixture (`packages/core/test/fixtures.ts`), compiled
+ * through the shared harness: its schema is the Pokedex SDL read from `apps/**` read-only,
+ * so nothing under `apps/` is touched. The fake endpoint is a real APQ server: it registers
+ * operations by id from the committed manifest and, when a document arrives, registers it by
+ * hashing the bytes it received. That is exactly the server-side rule the chosen id rule has
+ * to agree with.
  */
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Client, createFetchTransport, type Artifact, type FetchLike } from '@flamme/runtime';
 
-import { compileDocuments, generate } from '../src/generate.js';
 import { hashDocument } from '../src/hash.js';
-import { PERSISTED_MANIFEST_FILE } from '../src/persisted.js';
-import { createPocProject, type FixtureProject } from './fixtures.js';
-import type { ResolvedConfig } from '../src/config.js';
+import {
+  FAVORITES_QUERY,
+  FAVORITE_PREVIEW_FRAGMENT,
+  INFO_QUERY,
+  MOVE_DISPLAY_FRAGMENT,
+  SPECIES_PREVIEW_FRAGMENT,
+  SPRITE_INFO_FRAGMENT,
+  TOGGLE_FAVORITE_MUTATION,
+  readFixtureSchema,
+} from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
+import type { FlammeConfig } from '../src/config.js';
 import type { IrDocument } from '../src/ir.js';
+
+/** The committed manifest's file name, relative to the generated directory. */
+const PERSISTED_FILE = 'persisted.json';
+
+/** The PoC documents, as `createPocProject` writes them (the fragments as `.gql` files). */
+async function pocFiles(): Promise<Record<string, string>> {
+  return {
+    'schema.graphql': await readFixtureSchema(),
+    'src/routes/[[id]]/+page.gql': INFO_QUERY,
+    'src/routes/+layout.gql': FAVORITES_QUERY,
+    'src/mutations/ToggleFavorite.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql\`${TOGGLE_FAVORITE_MUTATION}\`\n`,
+    'src/components/SpriteInfo.gql': SPRITE_INFO_FRAGMENT,
+    'src/components/SpeciesPreview.gql': SPECIES_PREVIEW_FRAGMENT,
+    'src/components/MoveDisplay.gql': MOVE_DISPLAY_FRAGMENT,
+    'src/components/FavoritePreview.gql': FAVORITE_PREVIEW_FRAGMENT,
+  };
+}
+
+/** The PoC config: the one `createPocProject` resolves. */
+const POC_CONFIG: FlammeConfig = {
+  url: '/graphql',
+  include: ['src/**/*.{vue,ts,graphql,gql}'],
+  types: { SpeciesMove: { keys: ['name'] } },
+};
 
 /** The committed manifest, as the server reads it. */
 interface Manifest {
@@ -141,21 +170,20 @@ function runtimeArtifact(document: IrDocument): Artifact<'query', Record<string,
 }
 
 describe('a persisted request against a manifest-registered endpoint', () => {
-  let project: FixtureProject & { config: ResolvedConfig };
+  let compiled: CompiledFixture;
   let favorites: IrDocument;
   let manifest: Manifest;
 
   beforeAll(async () => {
-    project = await createPocProject();
-    const written = await generate(project.root, { persisted: true });
-    const errors = written.diagnostics.filter((entry) => entry.severity === 'error');
+    compiled = await compileFixture(await pocFiles(), POC_CONFIG, {
+      prefix: 'flamme-persisted-e2e-',
+      generate: { persisted: true },
+    });
+    const errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
     if (errors.length > 0) {
       throw new Error(`the fixture did not compile: ${JSON.stringify(errors)}`);
     }
-    manifest = jsonManifest(
-      await readFile(join(project.config.runtimeDir, PERSISTED_MANIFEST_FILE), 'utf8'),
-    );
-    const compiled = await compileDocuments(project.config);
+    manifest = jsonManifest(compiled.file(PERSISTED_FILE));
     const found = compiled.documents.find((entry) => entry.name === 'Favorites');
     if (found === undefined) {
       throw new Error(`the Favorites document did not compile: ${JSON.stringify(compiled.diagnostics)}`);
@@ -164,7 +192,7 @@ describe('a persisted request against a manifest-registered endpoint', () => {
   });
 
   afterAll(async () => {
-    await project.dispose();
+    await compiled.dispose();
   });
 
   it('resolves through the manifest id and the not-found retry', async () => {

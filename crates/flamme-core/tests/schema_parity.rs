@@ -1,15 +1,16 @@
-//! Schema-index parity against the TypeScript oracle.
+//! Schema-index tests against the frozen TypeScript snapshots.
 //!
-//! Runs `tests/oracle.mjs` over the `schema` fixture (a valid project that exercises
-//! the interface/union/enum/input-object/key-resolution paths) and over the
-//! `schema-keys` fixture (the two FLM1015 reports), then compares the Rust
-//! `SchemaIndex` and the four schema-derived emitted files with what the oracle
-//! produced: `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts` and
-//! `runtime/index.ts`, byte for byte.
+//! `tests/fixtures/frozen/schema_parity.json` holds one verbatim TypeScript run over
+//! the `schema` fixture (a valid project that exercises the
+//! interface/union/enum/input-object/key-resolution paths), over `poc`,
+//! `schema-declared` and `schema-keys` (the two FLM1015 reports), captured before
+//! `packages/core/src` was deleted. Each test compares the Rust `SchemaIndex` and the
+//! four schema-derived emitted files with what that run produced: `schema.graphql`,
+//! `graphql/enums.ts`, `graphql/inputs.ts` and `runtime/index.ts`, byte for byte.
 //!
 //! `index_the_fixture` degrades to a printed notice while the GraphQL parser is still
 //! a stub, so the parser-independent half (`mergeDirectiveDefinitions` against the
-//! oracle's own `schema.graphql`) always runs.
+//! snapshot's own `schema.graphql`) always runs.
 
 mod support;
 
@@ -20,70 +21,76 @@ use flamme_core::schema::{
     INDEX_KEY_DIRECTIVE, SchemaIndex, SchemaIndexOptions, build_schema_index,
     has_directive_definition, index_sdl_for, merge_directive_definitions, type_ref_string,
 };
-use support::{Oracle, diagnostic_key, diagnostic_keys, fixture, run_oracle};
+use support::{Frozen, diagnostic_key, diagnostic_keys, fixture, frozen};
+
+/// The suite's frozen snapshots, read once per test binary.
+fn snapshots() -> &'static serde_json::Value {
+    static SNAPSHOTS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    SNAPSHOTS.get_or_init(|| frozen("schema_parity"))
+}
 
 #[test]
-fn schema_index_matches_the_typescript_oracle() {
-    let oracle = run_oracle(&fixture("schema"), &[]);
-    assert!(oracle.diagnostics.is_empty(), "the fixture schema is valid: {:?}", oracle.diagnostics);
-    let schema_graphql = oracle
+fn schema_index_matches_the_frozen_expectation() {
+    let snapshot = Frozen::from_json(&fixture("schema"), &snapshots()["schema"]);
+    assert!(snapshot.diagnostics.is_empty(), "the fixture schema is valid: {:?}", snapshot.diagnostics);
+    let schema_graphql = snapshot
         .files
         .get("schema.graphql")
-        .expect("the oracle emitted schema.graphql");
+        .expect("the snapshot emitted schema.graphql");
 
     // Parser-independent: `mergeDirectiveDefinitions` is byte for byte the schema
-    // file the oracle emitted, and the fixture declares none of the compiler's
+    // file the snapshot emitted, and the fixture declares none of the compiler's
     // definitions, so `indexSdlFor` swaps in the repeatable `@key`.
-    assert_eq!(&merge_directive_definitions(&oracle.schema.sdl), schema_graphql);
-    assert!(!has_directive_definition(&oracle.schema.sdl, "key"));
-    let indexed_sdl = index_sdl_for(&oracle.schema.sdl);
+    assert_eq!(&merge_directive_definitions(&snapshot.schema.sdl), schema_graphql);
+    assert!(!has_directive_definition(&snapshot.schema.sdl, "key"));
+    let indexed_sdl = index_sdl_for(&snapshot.schema.sdl);
     assert!(indexed_sdl.contains(INDEX_KEY_DIRECTIVE));
 
-    let Some(index) = index_the_fixture(&oracle, "schema") else {
+    let Some(index) = index_the_fixture(&snapshot, "schema") else {
         return;
     };
 
-    assert_eq!(index.sdl, oracle.schema.sdl);
+    assert_eq!(index.sdl, snapshot.schema.sdl);
     assert_eq!(index.index_sdl, indexed_sdl);
-    assert_eq!(index.file, oracle.schema.file);
+    assert_eq!(index.file, snapshot.schema.file);
     assert!(!index.has_key_directive);
     assert!(index.diagnostics.is_empty(), "{:?}", index.diagnostics);
     // `manifest.json` carries `schemaHash`, which is `sha256` of the merged SDL.
-    assert_eq!(index.hash, oracle_schema_hash(text_of(&oracle, "manifest.json")));
+    assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
 
-    // The emitted files the index produces, byte for byte against the oracle's tree.
+    // The emitted files the index produces, byte for byte against the snapshot's tree.
     assert_eq!(&emit_schema_file(&index), schema_graphql);
     assert_eq!(
         &emit_enums(&index),
-        oracle.files.get("graphql/enums.ts").expect("the oracle emitted graphql/enums.ts")
+        snapshot.files.get("graphql/enums.ts").expect("the snapshot emitted graphql/enums.ts")
     );
     assert_eq!(
         &emit_inputs(&index),
-        oracle.files.get("graphql/inputs.ts").expect("the oracle emitted graphql/inputs.ts")
+        snapshot.files.get("graphql/inputs.ts").expect("the snapshot emitted graphql/inputs.ts")
     );
     assert_eq!(
-        &emit_runtime_index(&index, &oracle.config),
-        oracle.files.get("runtime/index.ts").expect("the oracle emitted runtime/index.ts")
+        &emit_runtime_index(&index, &snapshot.config),
+        snapshot.files.get("runtime/index.ts").expect("the snapshot emitted runtime/index.ts")
     );
 
-    // The index's own facts, read back out of the oracle's files rather than out of
+    // The index's own facts, read back out of the snapshot's files rather than out of
     // the emit port's rendering.
-    assert_eq!(oracle_cache_keys(text_of(&oracle, "runtime/index.ts")), string_map(&index.key_fields));
-    assert_eq!(oracle_enums(text_of(&oracle, "graphql/enums.ts")), string_map(&index.enums));
+    assert_eq!(frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")), string_map(&index.key_fields));
+    assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     assert_eq!(
-        oracle_inputs(text_of(&oracle, "graphql/inputs.ts")),
+        frozen_inputs(text_of(&snapshot, "graphql/inputs.ts")),
         input_shapes(&index)
     );
 
     // `possibleTypes` has no generated file; these are the fixture schema's static
-    // shape, which the oracle's own `possibleTypes` was read from by hand.
+    // shape, which the snapshot's own `possibleTypes` was read from by hand.
     assert_eq!(index.possible_types_of("Node"), ["Species", "Trainer", "Gym", "League"]);
     assert_eq!(index.possible_types_of("SearchResult"), ["Species", "Trainer", "Gym"]);
     assert_eq!(index.possible_types_of("Species"), ["Species"]);
     assert!(index.is_composite("SearchResult"));
     assert!(index.is_leaf("Region"));
     // `extend enum Region` merges into the base enum, `extend type Badge` into the
-    // base type, and the `@key` the extension carries is invisible (the oracle reads
+    // base type, and the `@key` the extension carries is invisible (the snapshot reads
     // `type.astNode.directives`, which is the base definition's list).
     assert_eq!(index.enum_values("Region"), ["Kanto", "Johto", "Hoenn", "Sinnoh"]);
     assert_eq!(
@@ -107,24 +114,24 @@ fn schema_index_matches_the_typescript_oracle() {
 }
 
 #[test]
-fn poc_schema_index_matches_the_oracle() {
-    let oracle = run_oracle(&fixture("poc"), &[]);
-    let schema_graphql = oracle
+fn poc_schema_index_matches_the_frozen_expectation() {
+    let snapshot = Frozen::from_json(&fixture("poc"), &snapshots()["poc"]);
+    let schema_graphql = snapshot
         .files
         .get("schema.graphql")
-        .expect("the oracle emitted schema.graphql");
-    assert_eq!(&merge_directive_definitions(&oracle.schema.sdl), schema_graphql);
+        .expect("the snapshot emitted schema.graphql");
+    assert_eq!(&merge_directive_definitions(&snapshot.schema.sdl), schema_graphql);
 
-    let Some(index) = index_the_fixture(&oracle, "poc") else {
+    let Some(index) = index_the_fixture(&snapshot, "poc") else {
         return;
     };
-    assert_eq!(index.hash, oracle_schema_hash(text_of(&oracle, "manifest.json")));
+    assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
     assert_eq!(
-        oracle_cache_keys(text_of(&oracle, "runtime/index.ts")),
+        frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")),
         string_map(&index.key_fields)
     );
-    assert_eq!(oracle_enums(text_of(&oracle, "graphql/enums.ts")), string_map(&index.enums));
-    assert_eq!(oracle_inputs(text_of(&oracle, "graphql/inputs.ts")), input_shapes(&index));
+    assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
+    assert_eq!(frozen_inputs(text_of(&snapshot, "graphql/inputs.ts")), input_shapes(&index));
     // `SpeciesMove: { keys: ['name'] }` names a field the type does not declare, so the
     // configured key is the verified no-op: the type stays embedded.
     assert!(index.is_embedded("SpeciesMove"));
@@ -133,34 +140,34 @@ fn poc_schema_index_matches_the_oracle() {
 }
 
 #[test]
-fn a_schema_that_declares_the_compiler_directives_matches_the_oracle() {
-    let oracle = run_oracle(&fixture("schema-declared"), &[]);
-    assert!(oracle.diagnostics.is_empty(), "the fixture schema is valid: {:?}", oracle.diagnostics);
-    let schema_graphql = text_of(&oracle, "schema.graphql");
+fn a_schema_that_declares_the_compiler_directives_matches_the_frozen_expectation() {
+    let snapshot = Frozen::from_json(&fixture("schema-declared"), &snapshots()["schema-declared"]);
+    assert!(snapshot.diagnostics.is_empty(), "the fixture schema is valid: {:?}", snapshot.diagnostics);
+    let schema_graphql = text_of(&snapshot, "schema.graphql");
 
     // `emitSchemaFile` returns the user's SDL verbatim once it declares `@key`; the
     // indexing merge still adds the definitions that are missing.
-    let mut base = oracle.schema.sdl.clone();
+    let mut base = snapshot.schema.sdl.clone();
     if !base.ends_with('\n') {
         base.push('\n');
     }
     assert_eq!(base, *schema_graphql);
-    let merged = merge_directive_definitions(&oracle.schema.sdl);
+    let merged = merge_directive_definitions(&snapshot.schema.sdl);
     assert_ne!(merged, *schema_graphql);
-    assert!(has_directive_definition(&oracle.schema.sdl, "key"));
-    assert!(has_directive_definition(&oracle.schema.sdl, "cache"));
-    assert_eq!(index_sdl_for(&oracle.schema.sdl), merged);
+    assert!(has_directive_definition(&snapshot.schema.sdl, "key"));
+    assert!(has_directive_definition(&snapshot.schema.sdl, "cache"));
+    assert_eq!(index_sdl_for(&snapshot.schema.sdl), merged);
 
-    let Some(index) = index_the_fixture(&oracle, "schema-declared") else {
+    let Some(index) = index_the_fixture(&snapshot, "schema-declared") else {
         return;
     };
     assert!(index.has_key_directive);
     assert_eq!(index.index_sdl, merged);
     // The user's non-repeatable `@key` stays, so no FLM1015 is possible.
     assert!(!index.index_sdl.contains(INDEX_KEY_DIRECTIVE));
-    assert_eq!(index.hash, oracle_schema_hash(text_of(&oracle, "manifest.json")));
-    assert_eq!(oracle_cache_keys(text_of(&oracle, "runtime/index.ts")), string_map(&index.key_fields));
-    assert_eq!(oracle_enums(text_of(&oracle, "graphql/enums.ts")), string_map(&index.enums));
+    assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
+    assert_eq!(frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")), string_map(&index.key_fields));
+    assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     // The merge keeps the user's enum declarations and adds only `DedupeMatchMode`.
     assert_eq!(
         index.enum_values("CachePolicy"),
@@ -172,25 +179,25 @@ fn a_schema_that_declares_the_compiler_directives_matches_the_oracle() {
 }
 
 #[test]
-fn schema_key_diagnostics_match_the_oracle() {
-    let oracle = run_oracle(&fixture("schema-keys"), &[]);
+fn schema_key_diagnostics_match_the_frozen_expectation() {
+    let snapshot = Frozen::from_json(&fixture("schema-keys"), &snapshots()["schema-keys"]);
     assert!(
-        oracle.files.is_empty(),
-        "the oracle refuses to emit a project whose schema reports FLM1015"
+        snapshot.files.is_empty(),
+        "the snapshot refuses to emit a project whose schema reports FLM1015"
     );
-    let expected: Vec<_> = oracle
+    let expected: Vec<_> = snapshot
         .diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.code == "FLM1015")
         .map(diagnostic_key)
         .collect();
-    assert_eq!(expected.len(), 2, "the fixture reports both FLM1015 rules: {:#?}", oracle.diagnostics);
+    assert_eq!(expected.len(), 2, "the fixture reports both FLM1015 rules: {:#?}", snapshot.diagnostics);
 
-    let Some(index) = index_the_fixture(&oracle, "schema-keys") else {
+    let Some(index) = index_the_fixture(&snapshot, "schema-keys") else {
         return;
     };
     assert_eq!(diagnostic_keys(&index.diagnostics), expected);
-    // The key lists themselves still resolve the way the oracle resolves them: the
+    // The key lists themselves still resolve the way the snapshot resolves them: the
     // duplicate directive is dropped, the composite name stays in `schemaKeyFields`
     // but not in the key fields, and the default key takes over.
     assert_eq!(index.schema_key_fields.get("Species").map(Vec::len), Some(0));
@@ -203,9 +210,9 @@ fn schema_key_diagnostics_match_the_oracle() {
 }
 
 /// Indexes a fixture, or returns `None` while the GraphQL parser is still a stub.
-fn index_the_fixture(oracle: &Oracle, name: &str) -> Option<SchemaIndex> {
-    let options = SchemaIndexOptions::from_config(&oracle.config);
-    match build_schema_index(&oracle.schema.sdl, &options, &oracle.schema.file) {
+fn index_the_fixture(snapshot: &Frozen, name: &str) -> Option<SchemaIndex> {
+    let options = SchemaIndexOptions::from_config(&snapshot.config);
+    match build_schema_index(&snapshot.schema.sdl, &options, &snapshot.schema.file) {
         Ok(index) => Some(index),
         Err(error) if error.message.contains("parser not ported") => {
             eprintln!(
@@ -219,8 +226,8 @@ fn index_the_fixture(oracle: &Oracle, name: &str) -> Option<SchemaIndex> {
 }
 
 /// One generated file's text.
-fn text_of<'a>(oracle: &'a Oracle, path: &str) -> &'a str {
-    oracle.files.get(path).unwrap_or_else(|| panic!("the oracle emitted {path}"))
+fn text_of<'a>(snapshot: &'a Frozen, path: &str) -> &'a str {
+    snapshot.files.get(path).unwrap_or_else(|| panic!("the snapshot emitted {path}"))
 }
 
 /// A `JsObject` record as a sorted map, for comparison with a parsed file.
@@ -243,8 +250,8 @@ fn input_shapes(index: &SchemaIndex) -> BTreeMap<String, BTreeMap<String, bool>>
         .collect()
 }
 
-/// The `schemaHash` the oracle's `manifest.json` records for the schema.
-fn oracle_schema_hash(text: &str) -> String {
+/// The `schemaHash` the snapshot's `manifest.json` records for the schema.
+fn frozen_schema_hash(text: &str) -> String {
     let line = text
         .lines()
         .find(|line| line.trim_start().starts_with("\"schemaHash\""))
@@ -254,7 +261,7 @@ fn oracle_schema_hash(text: &str) -> String {
 }
 
 /// `export const cacheKeys: … = { "Name": ["field"], … }` from `runtime/index.ts`.
-fn oracle_cache_keys(text: &str) -> BTreeMap<String, Vec<String>> {
+fn frozen_cache_keys(text: &str) -> BTreeMap<String, Vec<String>> {
     let mut keys = BTreeMap::new();
     let mut inside = false;
     for line in text.lines() {
@@ -275,16 +282,16 @@ fn oracle_cache_keys(text: &str) -> BTreeMap<String, Vec<String>> {
 }
 
 /// `export type Name$options = | "Value" …` blocks from `graphql/enums.ts`.
-fn oracle_enums(text: &str) -> BTreeMap<String, Vec<String>> {
+fn frozen_enums(text: &str) -> BTreeMap<String, Vec<String>> {
     let mut enums: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("export type ") {
-            if let Some(name) = rest.strip_suffix("$options =") {
-                enums.insert(name.to_string(), Vec::new());
-                current = Some(name.to_string());
-                continue;
-            }
+        if let Some(rest) = line.strip_prefix("export type ")
+            && let Some(name) = rest.strip_suffix("$options =")
+        {
+            enums.insert(name.to_string(), Vec::new());
+            current = Some(name.to_string());
+            continue;
         }
         if let Some(rest) = line.strip_prefix("  | ") {
             let name = current.clone().expect("an enum value follows its enum type");
@@ -296,16 +303,16 @@ fn oracle_enums(text: &str) -> BTreeMap<String, Vec<String>> {
 }
 
 /// `export interface Name { readonly field?: type; … }` blocks from `graphql/inputs.ts`.
-fn oracle_inputs(text: &str) -> BTreeMap<String, BTreeMap<String, bool>> {
+fn frozen_inputs(text: &str) -> BTreeMap<String, BTreeMap<String, bool>> {
     let mut inputs: BTreeMap<String, BTreeMap<String, bool>> = BTreeMap::new();
     let mut current: Option<String> = None;
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("export interface ") {
-            if let Some(name) = rest.strip_suffix(" {") {
-                inputs.insert(name.to_string(), BTreeMap::new());
-                current = Some(name.to_string());
-                continue;
-            }
+        if let Some(rest) = line.strip_prefix("export interface ")
+            && let Some(name) = rest.strip_suffix(" {")
+        {
+            inputs.insert(name.to_string(), BTreeMap::new());
+            current = Some(name.to_string());
+            continue;
         }
         if line == "}" {
             current = None;

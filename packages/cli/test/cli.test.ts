@@ -234,7 +234,7 @@ describe('exit codes', () => {
     const project = await fixture({
       'flamme.config.ts': `export default {
   schemaPath: './server/schema.graphql',
-  plugins: [{ name: 'boom', schema() { throw new Error('plugin exploded'); } }],
+  plugins: [{ name: 'boom', beforeEmit() { throw new Error('plugin exploded'); } }],
 };
 `,
     });

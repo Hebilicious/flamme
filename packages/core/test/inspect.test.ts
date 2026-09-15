@@ -11,7 +11,6 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { resolveConfig } from '../src/config.js';
 import { compileDocuments } from '../src/generate.js';
 import {
   explainDocument,
@@ -20,7 +19,8 @@ import {
   findReferences,
 } from '../src/inspect.js';
 import type { SchemaIndex } from '../src/schema.js';
-import { createFixtureProject, createPocProject, readFixtureSchema, type FixtureProject } from './fixtures.js';
+import { createPocProject, readFixtureSchema, type FixtureProject } from './fixtures.js';
+import { compileFixture } from './harness.js';
 import type { ResolvedConfig } from '../src/config.js';
 import type { IrDocument } from '../src/ir.js';
 
@@ -140,32 +140,29 @@ describe('explainDocument', () => {
   });
 
   it('keeps an inlined `@mask_disable` spread visible in the tree', async () => {
-    const fixtureProject = await createFixtureProject({
-      'schema.graphql': await readFixtureSchema(),
-      'src/Doc.gql': `query Unmasked {
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': await readFixtureSchema(),
+        'src/Doc.gql': `query Unmasked {
 \tspecies(id: 1) {
 \t\tid
 \t\t...Preview @mask_disable
 \t}
 }
 `,
-      'src/Preview.gql': `fragment Preview on Species {
+        'src/Preview.gql': `fragment Preview on Species {
 \tname
 }
 `,
-    });
+      },
+      { include: ['src/**/*.gql'] },
+    );
     try {
-      const compiled = await compileDocuments(
-        resolveConfig(
-          { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-          fixtureProject.root,
-        ),
-      );
       expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       if (compiled.schema === undefined) {
         throw new Error('the schema did not load');
       }
-      const doc = explainDocument(documentNamed(compiled.documents, 'Unmasked'), compiled.schema);
+      const doc = explainDocument(compiled.document('Unmasked'), compiled.schema);
       const species = doc.selection.find((entry) => entry.key === 'species');
       const spread = (species?.fields ?? []).find((entry) => entry.kind === 'fragment');
       expect(spread?.fragment).toBe('Preview');
@@ -176,13 +173,14 @@ describe('explainDocument', () => {
       // The fragment's field is the parent's own, so it is visible too.
       expect((species?.fields ?? []).find((entry) => entry.key === 'name')?.visible).toBe(true);
     } finally {
-      await fixtureProject.dispose();
+      await compiled.dispose();
     }
   });
 
   it('renders inline fragments on an abstract type at their own depth', async () => {
-    const inlineProject = await createFixtureProject({
-      'schema.graphql': `type Query {
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': `type Query {
   things: [Thing!]!
 }
 
@@ -200,7 +198,7 @@ type B implements Thing {
   b: String!
 }
 `,
-      'src/Doc.gql': `query Things {
+        'src/Doc.gql': `query Things {
 \tthings {
 \t\tid
 \t\t... on A {
@@ -212,19 +210,15 @@ type B implements Thing {
 \t}
 }
 `,
-    });
+      },
+      { include: ['src/**/*.gql'] },
+    );
     try {
-      const compiled = await compileDocuments(
-        resolveConfig(
-          { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-          inlineProject.root,
-        ),
-      );
       expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       if (compiled.schema === undefined) {
         throw new Error('the schema did not load');
       }
-      const doc = explainDocument(documentNamed(compiled.documents, 'Things'), compiled.schema);
+      const doc = explainDocument(compiled.document('Things'), compiled.schema);
       const things = doc.selection.find((entry) => entry.key === 'things');
       const inline = (things?.fields ?? []).filter((entry) => entry.kind === 'inline');
       // `%other` is the compiler's bucket for the fields no type condition claims.
@@ -236,7 +230,7 @@ type B implements Thing {
       );
       expect(doc.keys.some((entry) => entry.type === 'A')).toBe(true);
     } finally {
-      await inlineProject.dispose();
+      await compiled.dispose();
     }
   });
 

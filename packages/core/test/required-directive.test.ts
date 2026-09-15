@@ -5,13 +5,16 @@
  * exercised end to end against the emitted selection: a missing or null required field nulls the
  * enclosing object, reports `partial: true` and warns through the DEV diagnostic channel.
  *
+ * The documents are compiled by the one compiler there is, through the shared harness; the IR
+ * fields, the emitted artifact bytes and the diagnostics are read from that run.
+ *
  * The type-level pin for the same emitted lines is `required.test-d.ts`; this file's last test
  * compiles the emitted tree with `tsc`, where a null check on a required field must narrow to
  * `never` (and a `null` check on its nullable parent must not).
  */
 import { execFile } from 'node:child_process';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -19,14 +22,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Cache } from '@flamme/runtime';
 
-import { resolveConfig, type ResolvedConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact, emitTree } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, RESERVED_DIRECTIVES, SUPPORTED_DIRECTIVES, validateProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -52,51 +50,15 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value;
 }
 
-interface Compiled {
-  readonly artifacts: readonly IrDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ResolvedConfig;
-  dispose(): Promise<void>;
-}
-
 /** Compiles `documents` (posix path → text) against `sdl` (the PoC schema by default). */
 async function compile(
   documents: Readonly<Record<string, string>>,
   sdl?: string,
-): Promise<Compiled> {
-  const fixture = await createFixtureProject({
-    'schema.graphql': sdl ?? (await readFixtureSchema()),
-    ...documents,
-  });
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'] },
-    fixture.root,
+): Promise<CompiledFixture> {
+  return compileFixture(
+    { 'schema.graphql': sdl ?? (await readFixtureSchema()), ...documents },
+    { include: ['src/**/*.{gql,ts,vue}'] },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  return {
-    artifacts: extracted.documents.map((document) => buildIr(document, index, schema, config)),
-    diagnostics,
-    schema,
-    config,
-    dispose: () => fixture.dispose(),
-  };
 }
 
 /** A payload whose `Species` is complete and whose single edge is built from `edge`. */
@@ -108,15 +70,6 @@ function edgePayload(edge: Record<string, unknown>): Record<string, unknown> {
       edges: [{ __typename: 'SpeciesEdge', ...edge }],
     },
   };
-}
-
-/** The compiled artifact named `name`, or the only one. */
-function artifactOf(result: Compiled, name = 'Q'): IrDocument {
-  const found = result.artifacts.find((artifact) => artifact.name === name);
-  if (found === undefined) {
-    throw new Error(`no artifact named "${name}"`);
-  }
-  return found;
 }
 
 /** One `FieldSpec` by selection path, so a failure names the step that is missing. */
@@ -209,11 +162,12 @@ describe('@required — compiler', () => {
   it('is accepted, no longer reserved, and stripped from raw', async () => {
     const result = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      expect(SUPPORTED_DIRECTIVES).toContain('required');
-      expect(RESERVED_DIRECTIVES).not.toContain('required');
+      // The directive is accepted: no error, and no "reserved directive" finding either.
+      // (`SUPPORTED_DIRECTIVES`/`RESERVED_DIRECTIVES` were the deleted validator's own tables;
+      // what a project observes is the diagnostic list and the printed document.)
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       expect(result.diagnostics.map((entry) => entry.code)).not.toContain('FLM1008');
-      expect(artifactOf(result).raw).not.toContain('@required');
+      expect(result.document('Q').raw).not.toContain('@required');
     } finally {
       await result.dispose();
     }
@@ -222,7 +176,7 @@ describe('@required — compiler', () => {
   it('records `required: true` and drops the field nullability', async () => {
     const result = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      const artifact = artifactOf(result);
+      const artifact = result.document('Q');
       for (const name of ['cursor', 'node']) {
         const spec = specAt(artifact, 'pokemon', 'edges', name);
         expect(spec.required).toBe(true);
@@ -239,7 +193,7 @@ describe('@required — compiler', () => {
   it('makes the direct parent nullable so the null has somewhere to land', async () => {
     const result = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      const artifact = artifactOf(result);
+      const artifact = result.document('Q');
       // `edges: [SpeciesEdge!]!` is non-null in the schema; its direct children are required, so the
       // compiler marks the list nullable (`ReadonlyArray<…> | null`) and leaves `pokemon` (non-null,
       // no required direct child) alone.
@@ -247,7 +201,7 @@ describe('@required — compiler', () => {
       expect(edges.nullable).toBe(true);
       expect(edges.required).toBeUndefined();
       expect(specAt(artifact, 'pokemon').nullable).toBeUndefined();
-      const source = emitArtifact(artifact, result.schema, result.config);
+      const source = result.artifact(artifact.name);
       expect(source).toMatch(/readonly edges: ReadonlyArray<\{/);
       expect(source).toMatch(/readonly cursor: string;/);
     } finally {
@@ -261,7 +215,7 @@ describe('@required — compiler', () => {
       'src/E.gql': EDGE_FIELDS,
     });
     try {
-      const artifact = artifactOf(result);
+      const artifact = result.document('Q');
       for (const name of ['cursor', 'node']) {
         const spec = specAt(artifact, 'pokemon', 'edges', name);
         expect(spec.required).toBe(true);
@@ -271,7 +225,7 @@ describe('@required — compiler', () => {
       }
       // ...so the parent's list is nullable either way, and `$unmasked` shows the required shape
       expect(specAt(artifact, 'pokemon', 'edges').nullable).toBe(true);
-      const source = emitArtifact(artifact, result.schema, result.config);
+      const source = result.artifact(artifact.name);
       expect(source).toContain('readonly cursor: string;');
     } finally {
       await result.dispose();
@@ -281,12 +235,12 @@ describe('@required — compiler', () => {
   it('emits `abstractHasRequired` for an abstract parent with a required child', async () => {
     const result = await compile({ 'src/Q.gql': UNION_QUERY }, UNION_SDL);
     try {
-      const artifact = artifactOf(result, 'ItemQuery');
+      const artifact = result.document('ItemQuery');
       const item = specAt(artifact, 'item');
       expect(item.abstract).toBe(true);
       expect(item.abstractHasRequired).toBe(true);
       expect(item.nullable).toBe(true);
-      const source = emitArtifact(artifact, result.schema, result.config);
+      const source = result.artifact(artifact.name);
       // the required field renders non-null inside its branch
       expect(source).toMatch(/readonly title: string;/);
     } finally {
@@ -337,7 +291,7 @@ describe('@required — runtime', () => {
   ): Promise<{ cache: Cache; selection: IrDocument['selection'] }> {
     const result = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      const artifact = artifactOf(result);
+      const artifact = result.document('Q');
       const cache = new Cache({ defaultKeys: ['id'] });
       cache.write({ selection: artifact.selection, data: payload, variables: { id: 1, first: 1 } });
       return { cache, selection: artifact.selection };
@@ -387,7 +341,7 @@ describe('@required — runtime', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const result = await compile({ 'src/Q.gql': UNION_QUERY }, UNION_SDL);
     try {
-      const artifact = artifactOf(result, 'ItemQuery');
+      const artifact = result.document('ItemQuery');
       const cache = new Cache({ defaultKeys: ['id'] });
       cache.write({
         selection: artifact.selection,
@@ -407,34 +361,10 @@ describe('@required — runtime', () => {
 
 describe('@required — the generated type rejects a null check', () => {
   it('compiles an emitted tree where a required field narrows to `never` and its parent to null', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql': await readFixtureSchema(),
-      'src/Q.gql': REQUIRED_QUERY,
-    });
+    const compiled = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-        project.root,
-      );
-      const schema = await loadSchema(config, {
-        scalars: config.scalars,
-        types: config.types,
-        defaultKeys: config.defaultKeys,
-      });
-      const extracted = await extractProject(config);
-      const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-      const documents = extracted.documents.map((document) =>
-        buildIr(document, index, schema, config),
-      );
-      const files = emitTree(documents, schema, config);
-      const runtimeDir = join(project.root, '.flamme-check');
-      await Promise.all(
-        [...files].map(async ([relative, content]) => {
-          const target = join(runtimeDir, relative);
-          await mkdir(dirname(target), { recursive: true });
-          await writeFile(target, content, 'utf8');
-        }),
-      );
+      // The harness already wrote the generated tree at `config.runtimeDir`; the check file joins it.
+      const runtimeDir = compiled.config.runtimeDir;
       // TypeScript allows `=== null` on any type (it cannot know a server ignored `@required`), so
       // the assertion is the narrowing: a required field has no null branch, which makes the checked
       // value `never`, while the compiler-marked nullable parent narrows to `null` and stays
@@ -490,7 +420,7 @@ export const okNode: { readonly id: number } = node
 `,
         'utf8',
       );
-      const linkedModules = join(project.root, 'node_modules/@flamme');
+      const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme');
       await mkdir(linkedModules, { recursive: true });
       await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
         () => undefined,
@@ -527,7 +457,7 @@ export const okNode: { readonly id: number } = node
       const { stderr } = await execFileAsync('node', [TSC, '-p', join(runtimeDir, 'tsconfig.check.json')]);
       expect(stderr).toBe('');
     } finally {
-      await project.dispose();
+      await compiled.dispose();
     }
   });
 });

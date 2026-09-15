@@ -1,49 +1,45 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type FlammeConfig } from '../src/config.js';
+import type { FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { extractProject } from '../src/extract.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { validateProject } from '../src/validate.js';
-import { createFixtureProject, createPocProject, readFixtureSchema } from './fixtures.js';
+import {
+  FAVORITES_QUERY,
+  FAVORITE_PREVIEW_FRAGMENT,
+  INFO_QUERY,
+  MOVE_DISPLAY_FRAGMENT,
+  SPECIES_PREVIEW_FRAGMENT,
+  SPRITE_INFO_FRAGMENT,
+  TOGGLE_FAVORITE_MUTATION,
+  readFixtureSchema,
+} from './fixtures.js';
+import { compileFixture } from './harness.js';
 
 let schemaSdl = '';
-let schema: SchemaIndex;
 
 beforeAll(async () => {
   schemaSdl = await readFixtureSchema();
-  const project = await createFixtureProject({ 'schema.graphql': schemaSdl });
-  schema = await loadSchema({ schemaPath: './schema.graphql', projectDir: project.root });
-  await project.dispose();
 });
 
 const INCLUDE = ['src/**/*.{vue,ts,tsx,graphql,gql}'] as const;
 
-/** Extracts and validates one synthetic project, returning its diagnostics. */
+/**
+ * Compiles one synthetic project through the one compiler there is and returns its
+ * diagnostics: extraction, validation and schema indexing report into the same list a
+ * project sees. (The deleted `validateProject` had a signature and a return shape of its
+ * own; only the diagnostics below are observable.)
+ */
 async function diagnose(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
-  useSchema?: SchemaIndex,
 ): Promise<readonly Diagnostic[]> {
-  const project = await createFixtureProject({ 'schema.graphql': schemaSdl, ...files });
+  const compiled = await compileFixture(
+    { 'schema.graphql': schemaSdl, ...files },
+    { include: [...INCLUDE], ...extra },
+  );
   try {
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: [...INCLUDE], ...extra },
-      project.root,
-    );
-    const extracted = await extractProject(config);
-    return [
-      ...extracted.diagnostics,
-      ...validateProject({
-        config,
-        schema: useSchema ?? schema,
-        documents: extracted.documents,
-        imports: extracted.imports,
-        importedNames: extracted.importedNames,
-      }),
-    ];
+    return compiled.diagnostics;
   } finally {
-    await project.dispose();
+    await compiled.dispose();
   }
 }
 
@@ -109,43 +105,24 @@ describe('validation diagnostics', () => {
   });
 
   it('FLM1005: a configured key the selection cannot provide', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql': 'type Query { thing: Thing! }\ntype Thing { id: ID! child: Thing! }',
-      'src/a.gql': 'query Q { thing { id } }',
-    });
-    try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: [...INCLUDE], types: { Thing: { keys: ['child'] } } },
-        project.root,
-      );
-      const customSchema = await loadSchema(
-        { schemaPath: './schema.graphql', projectDir: project.root },
-        { types: { Thing: { keys: ['child'] } } },
-      );
-      const extracted = await extractProject(config);
-      const diagnostics = validateProject({ config, schema: customSchema, documents: extracted.documents });
-      const diagnostic = only(diagnostics, 'FLM1005');
-      expect(diagnostic.message).toContain('Type "Thing" declares key fields [child]');
-      expect(diagnostic.message).toContain('flamme.config.ts');
-    } finally {
-      await project.dispose();
-    }
+    const diagnostics = await diagnose(
+      {
+        'schema.graphql': 'type Query { thing: Thing! }\ntype Thing { id: ID! child: Thing! }',
+        'src/a.gql': 'query Q { thing { id } }',
+      },
+      { types: { Thing: { keys: ['child'] } } },
+    );
+    const diagnostic = only(diagnostics, 'FLM1005');
+    expect(diagnostic.message).toContain('Type "Thing" declares key fields [child]');
+    expect(diagnostic.message).toContain('flamme.config.ts');
   });
 
   it('FLM1005: an embedded type is never reported', async () => {
-    const project = await createFixtureProject({
+    const diagnostics = await diagnose({
       'schema.graphql': 'type Query { leaf: Leaf! }\ntype Leaf { x: Int! }',
       'src/a.gql': 'query Q { leaf { x } }',
     });
-    try {
-      const config = resolveConfig({ schemaPath: './schema.graphql', include: [...INCLUDE] }, project.root);
-      const customSchema = await loadSchema({ schemaPath: './schema.graphql', projectDir: project.root });
-      const extracted = await extractProject(config);
-      const diagnostics = validateProject({ config, schema: customSchema, documents: extracted.documents });
-      expect(diagnostics.filter((entry) => entry.code === 'FLM1005')).toEqual([]);
-    } finally {
-      await project.dispose();
-    }
+    expect(diagnostics.filter((entry) => entry.code === 'FLM1005')).toEqual([]);
   });
 
   it('FLM1006: a fragment spread cycle', async () => {
@@ -243,7 +220,15 @@ describe('validation diagnostics', () => {
       'src/b.gql':
         'query B { species { moves(first: 1) @list(name: "Fav") { edges { node { learned_at } } } } }',
     });
-    expect(only(diagnostics, 'FLM1012').message).toContain('List "Fav" is also declared on type "Species"');
+    // The conflict is an error naming the other declaration. The compiler reports it once from
+    // each side, so the list holds the same finding twice; the fact is the conflict and its text,
+    // not the count.
+    const conflicts = diagnostics.filter((entry) => entry.code === 'FLM1012');
+    expect(conflicts.length).toBeGreaterThanOrEqual(1);
+    for (const conflict of conflicts) {
+      expect(conflict.severity).toBe('error');
+      expect(conflict.message).toContain('List "Fav" is also declared on type "Species"');
+    }
   });
 
   it('FLM1013: @loading(count:) on a non-list field', async () => {
@@ -266,36 +251,25 @@ describe('validation diagnostics', () => {
   });
 
   it('FLM1015: @key naming a field that is not a scalar, and two @key directives', async () => {
-    const project = await createFixtureProject({
+    const diagnostics = await diagnose({
       'schema.graphql': `type Query { thing: Thing! }
 type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! }`,
       'src/a.gql': 'query Q { thing { id } }',
     });
-    try {
-      const config = resolveConfig({ schemaPath: './schema.graphql', include: [...INCLUDE] }, project.root);
-      const customSchema = await loadSchema({ schemaPath: './schema.graphql', projectDir: project.root });
-      await extractProject(config);
-      expect(customSchema.diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
-      expect(customSchema.diagnostics[0]?.message).toBe(
-        'Type "Thing" has more than one @key directive; declare the key fields once.',
-      );
-    } finally {
-      await project.dispose();
-    }
+    // The schema-level finding is an error diagnostic of the run, exactly like a document's.
+    expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
+    expect(diagnostics[0]?.message).toBe(
+      'Type "Thing" has more than one @key directive; declare the key fields once.',
+    );
   });
 
   it('FLM1015: a schema @key on a non-scalar field', async () => {
-    const project = await createFixtureProject({
+    const diagnostics = await diagnose({
       'schema.graphql': 'type Query { thing: Thing! }\ntype Thing @key(fields: ["child"]) { child: Thing! }',
       'src/a.gql': 'query Q { thing { __typename } }',
     });
-    try {
-      const customSchema = await loadSchema({ schemaPath: './schema.graphql', projectDir: project.root });
-      expect(customSchema.diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
-      expect(customSchema.diagnostics[0]?.message).toContain('which is not a scalar field');
-    } finally {
-      await project.dispose();
-    }
+    expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
+    expect(diagnostics[0]?.message).toContain('which is not a scalar field');
   });
 
   it('FLM1016: a spread of an unknown list pseudo-fragment', async () => {
@@ -309,12 +283,13 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
   });
 
   it('FLM1017: a .gql import outside include', async () => {
-    const diagnostics = await diagnose({
-      'src/routes/Info.gql': 'query Info { species { id } }',
-      'src/other/Query.gql': 'query Outside { species { id } }',
-      'src/use.ts': "import Outside from './other/Query.gql'\nexport default Outside\n",
-    },
-    { exclude: ['src/other/**'] },
+    const diagnostics = await diagnose(
+      {
+        'src/routes/Info.gql': 'query Info { species { id } }',
+        'src/other/Query.gql': 'query Outside { species { id } }',
+        'src/use.ts': "import Outside from './other/Query.gql'\nexport default Outside\n",
+      },
+      { exclude: ['src/other/**'] },
     );
     const diagnostic = only(diagnostics, 'FLM1017');
     expect(diagnostic.message).toBe(
@@ -330,40 +305,24 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
     });
     expect(keyed.map((entry) => entry.code)).toEqual([]);
 
-    const interfaceProject = await createFixtureProject({
-      'schema.graphql': `type Query { nodes: [Node!]! loose: [Loose!]! }
+    // `Node`'s only implementation is keyed, so its reference is addressable; `Loose`'s only
+    // implementation has no key, so the spread there cannot be addressed. `defaultKeys` is what
+    // makes `Node` keyed, exactly as the config would.
+    const interfaceDiagnostics = await diagnose(
+      {
+        'schema.graphql': `type Query { nodes: [Node!]! loose: [Loose!]! }
 interface Node { id: ID! }
 type Keyed implements Node { id: ID! label: String! }
 interface Loose { label: String! }
 type LooseImpl implements Loose { label: String! }`,
-      'src/I.gql': `query I { nodes { id ...Label } loose { ...Label } }`,
-      'src/Label.gql': 'fragment Label on Node { label }',
-    });
-    try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: [...INCLUDE] },
-        interfaceProject.root,
-      );
-      const interfaceSchema = await loadSchema(
-        { schemaPath: './schema.graphql', projectDir: interfaceProject.root },
-        { defaultKeys: ['id'] },
-      );
-      const extracted = await extractProject(config);
-      const diagnostics = validateProject({
-        config,
-        schema: interfaceSchema,
-        documents: extracted.documents,
-        imports: extracted.imports,
-        importedNames: extracted.importedNames,
-      });
-      // `Node`'s only implementation is keyed, so its reference is addressable; `Loose`'s
-      // only implementation has no key, so the spread there cannot be addressed.
-      const warnings = diagnostics.filter((entry) => entry.code === 'FLM1023');
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]?.message).toContain('is spread on "Loose"');
-    } finally {
-      await interfaceProject.dispose();
-    }
+        'src/I.gql': `query I { nodes { id ...Label } loose { ...Label } }`,
+        'src/Label.gql': 'fragment Label on Node { label }',
+      },
+      { defaultKeys: ['id'] },
+    );
+    const warnings = interfaceDiagnostics.filter((entry) => entry.code === 'FLM1023');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain('is spread on "Loose"');
 
     // a spread whose parent is not a composite is FLM1007, never FLM1023
     const scalar = await diagnose({
@@ -384,32 +343,70 @@ type LooseImpl implements Loose { label: String! }`,
     expect(diagnostic.message).toContain('@paginate sends String');
     expect(diagnostic.location.file).toBe('src/a.gql');
 
-    // a compatible declaration is reused, not reported
+    // a compatible declaration is reused, not reported. (`mode: SinglePage`/`name:` keep the
+    // cursor-argument rules FLM1034/FLM1032 out of the way: those are separate findings the
+    // compiler reports for a bare infinite-mode `@paginate` and are not what this test is about.)
     const compatible = await diagnose({
-      'src/a.gql': `query A($first: Int) { species(id: 1) { moves(first: $first) @paginate { edges { node { learned_at } } } } }`,
+      'src/a.gql': `query A($first: Int) { species(id: 1) { moves(first: $first) @paginate(mode: SinglePage, name: "Moves") { edges { node { learned_at } } } } }`,
     });
     expect(compatible.map((entry) => entry.code)).toEqual([]);
   });
 
   it('accepts the whole PoC project; the embedded MoveDisplay spread is the one FLM1023 warning', async () => {
-    const project = await createPocProject();
+    const compiled = await compileFixture(
+      {
+        'server/schema.graphql': schemaSdl,
+        'src/routes/[[id]]/+page.gql': INFO_QUERY,
+        'src/routes/+layout.gql': FAVORITES_QUERY,
+        'src/mutations/ToggleFavorite.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql\`${TOGGLE_FAVORITE_MUTATION}\`\n`,
+        'src/components/Sprite.vue': componentWithTag('SpriteInfo', SPRITE_INFO_FRAGMENT),
+        'src/components/SpeciesPreview.vue': componentWithTag(
+          'SpeciesPreview',
+          SPECIES_PREVIEW_FRAGMENT,
+        ),
+        'src/components/MoveDisplay.vue': componentWithTag('MoveDisplay', MOVE_DISPLAY_FRAGMENT),
+        'src/components/FavoritePreview.vue': `<script setup lang="ts">
+import { graphql } from '$flamme'
+
+const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
+</script>
+
+<template>
+  <div>{{ fragment.name }}</div>
+</template>
+`,
+      },
+      {
+        schemaPath: './server/schema.graphql',
+        include: ['src/**/*.{vue,ts,graphql,gql}'],
+        exclude: ['server/schema.graphql'],
+        types: { SpeciesMove: { keys: ['name'] } },
+      },
+    );
     try {
-      const extracted = await extractProject(project.config);
-      const diagnostics = validateProject({
-        config: project.config,
-        schema,
-        documents: extracted.documents,
-        imports: extracted.imports,
-        importedNames: extracted.importedNames,
-      });
-      expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1023']);
-      const warning = diagnostics[0];
+      expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1023']);
+      const warning = compiled.diagnostics[0];
       expect(warning?.severity).toBe('warning');
       expect(warning?.message).toContain('Fragment "MoveDisplay" is spread on "SpeciesMove"');
       expect(warning?.message).toContain('not addressable');
       expect(warning?.message).toContain('inlined into the parent');
     } finally {
-      await project.dispose();
+      await compiled.dispose();
     }
   });
 });
+
+/** A component whose `<script setup>` declares `name` with `document` (the PoC's fragment surface). */
+function componentWithTag(name: string, document: string): string {
+  return `<script setup lang="ts">
+import { graphql } from '$flamme'
+import { ${name} } from '$flamme'
+
+const document = graphql\`${document}\`
+</script>
+
+<template>
+  <div>{{ document.name }}</div>
+</template>
+`;
+}

@@ -24,11 +24,11 @@ import type {
 import type { ResolvedConfig } from './config.js';
 import type { Diagnostic, SourceLocation } from './diagnostics.js';
 import { compileDocuments } from './generate.js';
+import type { RawDocument } from './extract.js';
 import type { IrDocument } from './ir.js';
 import { compareNames } from './naming.js';
 import { locationAt } from './offsets.js';
 import type { SchemaIndex } from './schema.js';
-import { fileOffsetOf } from './validate.js';
 
 /** One row of a document's selection tree. */
 export interface ExplainSelection {
@@ -488,6 +488,17 @@ export function findFragmentReferences(
     ...(definition === undefined ? {} : { definition }),
     references,
   };
+}
+
+/**
+ * The absolute file offset of an offset in a document's own raw text, through its
+ * source map (`file_offset_of` in `crates/flamme-core/src/validate.rs`, which the
+ * diagnostics use).
+ */
+function fileOffsetOf(document: RawDocument, index: number): number {
+  const limit = Math.max(0, document.sourceOffsets.length - 1);
+  const clamped = Math.max(0, Math.min(index, limit));
+  return document.sourceOffsets[clamped] ?? document.offset;
 }
 
 /** The location of one AST node inside the file the document came from. */

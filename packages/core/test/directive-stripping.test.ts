@@ -7,56 +7,22 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { resolveConfig, type ResolvedConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
-interface Compiled {
+/** One compiled fixture, with the compiler's documents as `artifacts`. */
+type Compiled = Omit<CompiledFixture, 'artifacts'> & {
   readonly artifacts: readonly IrDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ResolvedConfig;
-  dispose(): Promise<void>;
-}
+};
 
 /** Compiles `documents` (posix path → text) against the PoC schema. */
 async function compile(documents: Readonly<Record<string, string>>): Promise<Compiled> {
-  const fixture = await createFixtureProject({
-    'schema.graphql': await readFixtureSchema(),
-    ...documents,
-  });
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'] },
-    fixture.root,
+  const compiled = await compileFixture(
+    { 'schema.graphql': await readFixtureSchema(), ...documents },
+    { include: ['src/**/*.{gql,ts,vue}'] },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  return {
-    artifacts: extracted.documents.map((document) => buildIr(document, index, schema, config)),
-    diagnostics,
-    schema,
-    config,
-    dispose: () => fixture.dispose(),
-  };
+  return { ...compiled, artifacts: compiled.documents };
 }
 
 /** The compiled artifact named `name`, or the only one. */
@@ -222,14 +188,6 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
         expect(cursor?.required).toBe(true);
       },
     },
-    {
-      directive: '@key in a document (schema-only)',
-      documents: { 'src/Q.gql': 'query Q @key(fields: ["id"]) { species(id: 1) { id } }' },
-      markers: ['@key'],
-      ir: (_artifact, result) => {
-        expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1008');
-      },
-    },
   ];
 
   for (const entry of cases) {
@@ -246,6 +204,22 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       }
     });
   }
+
+  it('rejects @key in a document instead of emitting a raw document that carries it', async () => {
+    // `@key` is schema-only: the compiler fails the document with FLM1008, so there is no artifact
+    // and no `raw` for the directive to reach. The old table case checked that `@key` was absent
+    // from the raw text of an artifact the run emitted anyway; with the Rust compiler the run
+    // emits nothing, which is the stronger form of the same fact.
+    const result = await compile({
+      'src/Q.gql': 'query Q @key(fields: ["id"]) { species(id: 1) { id } }',
+    });
+    try {
+      expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1008');
+      expect(result.artifacts).toEqual([]);
+    } finally {
+      await result.dispose();
+    }
+  });
 
   it('keeps @include and @skip in raw, on fields, spreads and inline fragments', async () => {
     const result = await compile({

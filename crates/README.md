@@ -1,8 +1,8 @@
 # The Rust compiler
 
-The Flamme compiler is written twice on purpose. `crates/flamme-core` is the
-implementation; `packages/core` keeps the TypeScript compiler as the **parity
-oracle** and selects between the two backends.
+The Flamme compiler is this crate. `packages/core` is the TypeScript driver that
+loads it, resolves the config, runs the plugin host and writes the tree; the
+TypeScript compiler it once mirrored no longer exists.
 
 ## Layout
 
@@ -25,18 +25,18 @@ artifact, not a source file. The build is reproducible from a clean checkout
 
 ### Why `oxc_parser` is pinned to 0.130
 
-The npm `oxc-parser` the TypeScript oracle uses is 0.149.0, but the Rust crates
+The npm `oxc-parser` the retired TypeScript compiler used is 0.149.0 (it was
+0.130.0 when the port was written), but the Rust crates
 (`oxc_allocator`, `oxc_ast`, `oxc_parser`, `oxc_span`) are pinned at 0.130.0: the
 later releases declare a `rust-version` this toolchain cannot satisfy
 (`0.140.0` and `0.145.0` require 1.95.0, `0.149.0` and `0.150.0` require 1.96.0,
 `0.130.0` requires 1.93.0), and `rust-toolchain.toml` pins **1.94.1**.
 
 What unblocks it: raise `rust-toolchain.toml` (and the CI image) to 1.96 or newer,
-then move all four oxc crates to 0.149.x in one step so the Rust parser is again
-the same parser the oracle uses, and re-run `cargo test -p flamme-core`,
-`moon run core:test` and `packages/core/test/native-parity.test.ts`: the AST shape
-is not guaranteed stable between oxc releases, so the extraction port is what has
-to be re-checked, not just the build.
+then move all four oxc crates to 0.149.x in one step and re-run
+`cargo test -p flamme-core` and `moon run core:test`: the AST shape is not
+guaranteed stable between oxc releases, and the frozen extraction snapshots are what
+catch a move.
 
 ## What runs where
 
@@ -75,7 +75,8 @@ module a failed run removed is still in the response the writer lands.
   name (directly or through a `<script src>`) while its size and modification time
   are unchanged, and a full run reads the project but still re-uses the IR of every
   document whose text, fragments, schema hash and `@list` fingerprint are unchanged.
-  The re-use rule is the oracle's (`canReuse` in `packages/core/src/generate.ts`),
+  The re-use rule is the retired TypeScript compiler's (`canReuse`, once in
+  `packages/core/src/generate.ts`),
   ported: a re-used residue replaces work, never a decision, so an incremental tree
   is byte-identical to a cold one.
 - **What it returns.** The tree the run has to land (the aggregate members over the
@@ -86,58 +87,46 @@ module a failed run removed is still in the response the writer lands.
 
 TypeScript keeps the writer, its rollback and tombstones, and it commits the state
 only after the tree is on disk (a run that failed to write may not tell the next run
-its documents are current). The native run goes through the same `emitProject`,
-`emitSet` and `landTree` the TypeScript backend uses, with `emitArtifacts`
-precomputed so the bag never re-serializes an artifact the cache serves.
+its documents are current). The native run goes through `emitProject`, `emitSet` and
+`landTree`, with `emitArtifacts` precomputed so the bag never re-serializes an
+artifact the cache serves.
 
-## Selecting a backend
+## One compiler
 
-`compiler: 'rust' | 'ts'` in `flamme.config.ts`; `FLAMME_COMPILER=ts|rust`
-overrides it for one process. `rust` is the default. When the native module is not
-built the run falls back to the TypeScript compiler with a message naming
-`pnpm build:native`; `@flamme/core` works without it.
+There is no backend to select: the Rust crate is the compiler, and the TS pipeline
+that used to mirror it is gone. A checkout without the built module fails the run
+with `FLM2002` and the build command (`pnpm build:native`), it does not compile with
+something else.
 
-A project whose plugins use `transformDocument`, `validate`, `afterExtract` or
-`schema` needs the compiler's IR or schema index in TypeScript, so it falls back to
-the TypeScript compiler with a message. Plugins that observe (`config`,
-`configResolved`, `beforeExtract`) or contribute files (`beforeEmit`, `afterEmit`)
-run unchanged on the Rust backend; the request asks for the full IR when a hook
-reads `context.documents`.
+Plugins that observe (`config`, `configResolved`, `beforeExtract`) or contribute
+files (`beforeEmit`, `afterEmit`) run unchanged; the request asks for the full IR
+when a hook reads `context.documents`. `transformDocument`, `validate` and
+`afterExtract` change what the compiler produces, and it produces it inside Rust, so
+a project with one of those hooks fails with `FLM2005` naming the plugin and the
+hook instead of compiling a document the hook never saw.
 
-## Tests: the default and the oracle
-
-Both run the same suites, and both must be green:
+## Tests
 
 ```sh
-pnpm test          # moon run :test          -> the product default (Rust)
-pnpm test:oracle   # moon run :test-oracle   -> FLAMME_COMPILER=ts, the oracle
+pnpm test          # moon run :test -> the compiler
 ```
 
-They are two tasks rather than one task with an environment variable because moon's
-hash does not see an ambient `FLAMME_COMPILER`: one shared task name would replay
-the other backend's cached run. `test-oracle` extends `test`, so it inherits every
-per-project override (its `--project`, its coverage scope) and differs only in the
-environment. Both depend on `core:native`, so `moon run :test` builds the module
-first and cannot silently test the oracle instead of the product default; without a
-Rust toolchain, run vitest directly (`pnpm exec vitest run --project core`), which
-falls back to the oracle with the message naming `pnpm build:native`.
+The suites depend on `core:native`, so `moon run :test` builds the module first and
+cannot test anything else.
 
-## Parity and benchmarks
+## Frozen expectations and benchmarks
 
-- `cargo test -p flamme-core` covers the port against fixtures; the integration
-  suites (`tests/oracle.mjs`) shell out to the TypeScript compiler and compare
-  byte for byte. `crates/flamme-core/tests/session_cache.rs` is the incremental
-  session's own suite: a scratch project, a cold run, an edit, a kept cache, and
-  the oracle's tree and diagnostics for every step.
-- `packages/core/test/native-parity.test.ts` compiles `apps/pokedex` and every
-  fixture project under `crates/flamme-core/tests/fixtures` with both backends and
-  asserts identical file maps and identical diagnostics, and its incremental case
-  asserts that both backends rebuild the same documents, write the same files and
-  leave the same tree after an edit.
+- `cargo test -p flamme-core` covers the compiler against fixtures. The integration
+  suites compare byte for byte against frozen snapshots of the retired TypeScript
+  compiler's output, committed under `crates/flamme-core/tests/fixtures/` (per-fixture
+  `expected.json`/`oracle.json` and `fixtures/frozen/*.json`), so a run needs no Node.
+  `crates/flamme-core/tests/session_cache.rs` is the incremental session's own suite:
+  a scratch project, a cold run, an edit, a kept cache, and the frozen tree and
+  diagnostics for every step.
 - `node packages/core/bench/native-bench.mjs` reports wall time and peak RSS for a
-  full run and a one-edit run, per backend, on the Pokédex and on a synthetic
-  ~400-document corpus. `--edit` makes the one-edit scenario rewrite the changed
-  source between the warm-up and the measured run.
+  full run and a one-edit run on the Pokédex and on a synthetic ~400-document
+  corpus. `--edit` makes the one-edit scenario rewrite the changed source between the
+  warm-up and the measured run.
 
 ### Numbers
 
@@ -177,7 +166,7 @@ project in 0.5 ms and compiles it in ~138 ms; the TypeScript writer lands 410 fi
 in ~111 ms. A one-edit run compiles 1 of 400 documents (`compiled: ['Species0']`),
 writes 1 file, and spends ~27 ms in the TypeScript walk (the watcher's change set),
 ~84 ms in the native call (about 50 ms of compiler, the rest JSON at the boundary)
-and 3 ms writing. The oracle's own one-edit run spends ~98 ms re-validating all
-400 documents, which is what keeps the two one-edit numbers close: the port removed
-the discovery, reading, extraction and IR work it was asked to remove, and the
-validation of unchanged documents is the cost both backends still pay.
+and 3 ms writing. The retired TypeScript compiler's own one-edit run spent ~98 ms
+re-validating all 400 documents, which is what kept the two numbers close: the port
+removed the discovery, reading, extraction and IR work it was asked to remove, and
+validation of unchanged documents is a cost the compiler still pays.

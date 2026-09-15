@@ -2,14 +2,11 @@
  * `explain` and `refs` read the same compiler `generate` and `check` run.
  *
  * Both commands used to call the TypeScript pipeline directly, whatever the config
- * asked for, so a project on the Rust backend could see `generate` write a tree with
- * no diagnostics while `explain` reported `FLM1007` for the same documents: the
- * unported `OverlappingFieldsCanBeMergedRule` is the one rule the two backends
- * disagree on, and overlapping aliases are what makes it visible.
+ * asked for, so a project could see `generate` write a tree with no diagnostics while
+ * `explain` reported `FLM1007` for the same documents.
  *
- * The invariant is backend agnostic: the diagnostics a read-only inspection reports
- * are the diagnostics the compiling command reports. It holds on the oracle too,
- * where both sides run the TypeScript pipeline.
+ * The invariant: the diagnostics a read-only inspection reports are the diagnostics
+ * the compiling command reports.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,8 +27,7 @@ type Species {
 
 /**
  * Two selections under one response key with different arguments. That is
- * `OverlappingFieldsCanBeMergedRule`'s canonical finding: the oracle reports
- * `FLM1007`, the Rust backend's port does not implement the rule.
+ * `OverlappingFieldsCanBeMergedRule`'s canonical finding: `FLM1007`.
  */
 const OVERLAP = `query Overlap {
 \ta: species(id: 1) { id ...Sp }
@@ -95,13 +91,12 @@ function codesOf(value: unknown): readonly (string | undefined)[] {
   return value.map((entry: unknown) => codeOf(entry));
 }
 
-describe('the inspection commands read the configured backend', () => {
+describe('the inspection commands read the same compiler as check', () => {
   it('reports exactly the diagnostics check reports', async () => {
     const project = await fixture();
-    // The exit code is part of the answer, and it is backend dependent on purpose:
-    // the Rust backend does not implement `OverlappingFieldsCanBeMergedRule`, so
-    // `check` is clean there and fails under the oracle. What must never differ is
-    // the two commands of one run.
+    // The exit code is part of the answer: the overlapping selections are
+    // `FLM1007`, so `check` fails. What must never differ is the two commands of one
+    // run.
     const checkedCode = await run(['check', '--json'], project.io);
     const checked = json(project);
     project.clear();
@@ -109,14 +104,8 @@ describe('the inspection commands read the configured backend', () => {
     const explainedCode = await run(['explain', 'Overlap', '--json'], project.io);
     expect(reportedDiagnostics(project)).toEqual(checked);
     expect(explainedCode).toBe(checkedCode);
-    // Agreement is not silence: a project that compiles is explained, and one that
-    // does not has no explanation to give, on either backend. The Rust backend does
-    // not implement the overlapping-fields rule, so which of the two this run is
-    // depends on the backend; that the two commands agree does not.
-    // A run that compiles explains the document; one that does not has no explanation
-    // to give. Which of the two this run is stays backend dependent (the Rust backend
-    // does not implement the overlapping-fields rule); that the two commands agree
-    // does not.
+    // Agreement is not silence: a run that compiles explains the document, and one
+    // that does not has no explanation to give.
     const document = member(json(project), 'document');
     expect(document === null).toBe(checkedCode !== 0);
   });
@@ -132,14 +121,19 @@ describe('the inspection commands read the configured backend', () => {
     expect(refsCode).toBe(checkedCode);
   });
 
-  it('does not report a rule the compiling command does not report', async () => {
+  it('reports the overlapping-fields rule through both commands', async () => {
     const project = await fixture();
     await run(['check', '--json'], project.io);
     const checked = codesOf(json(project));
+    // `OverlappingFieldsCanBeMergedRule` is ported, so the rule the two compilers
+    // used to disagree on is reported by the compiling command itself.
+    expect(checked).toContain('FLM1007');
     project.clear();
 
     await run(['explain', 'Overlap', '--json'], project.io);
-    for (const code of codesOf(reportedDiagnostics(project))) {
+    const explained = codesOf(reportedDiagnostics(project));
+    expect(explained).toContain('FLM1007');
+    for (const code of explained) {
       expect(checked).toContain(code);
     }
   });

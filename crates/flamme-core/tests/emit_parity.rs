@@ -1,15 +1,16 @@
-//! The emitter's parity tests, beyond the PoC acceptance run: enum unions, input
+//! The emitter's tests, beyond the PoC acceptance run: enum unions, input
 //! interfaces and scalar modules (`graphql/enums.ts`, `graphql/inputs.ts`),
 //! `props.ts` across root types, `ambient.d.ts`, `manifest.json` with lists,
 //! pagination and persisted ids, `persisted.json` and the `FLM1025` drift check.
 //!
-//! Every comparison is byte-exact against the TypeScript oracle; whenever two
-//! texts differ the assertion prints the first differing line and both variants.
+//! Every comparison is byte-exact against a frozen snapshot of the TypeScript
+//! compiler's output (`tests/fixtures/frozen/emit_parity.json`, one verbatim run per
+//! fixture); the compiler under test is the Rust port. Whenever two texts differ the
+//! assertion prints the first differing line and both variants.
 
 mod support;
 
 use std::collections::HashMap;
-use std::process::Command;
 
 use flamme_core::contract::{
     ArtifactKind, IrDocument, SubscriptionSelection,
@@ -21,17 +22,20 @@ use flamme_core::graphql::ast::Document;
 use flamme_core::js::JsObject;
 use flamme_core::offsets::SourceText;
 use flamme_core::persisted::persisted_manifest_diagnostic;
-use flamme_core::request::{CompileOptions, CompileRequest};
+use flamme_core::request::CompileOptions;
 use flamme_core::schema::SchemaIndex;
 use serde::Deserialize;
-use support::{assert_parity, compile_with, fixture, run_oracle};
+use support::{assert_frozen, compile_frozen, fixture, frozen, Frozen};
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// The first differing line of two texts, as `(line number, expected, actual)`.
-fn first_difference(expected: &str, actual: &str) -> (usize, String, String) {
+/// Asserts two texts are byte-identical, reporting the first differing line.
+fn assert_same_text(what: &str, expected: &str, actual: &str) {
+    if expected == actual {
+        return;
+    }
     let expected_lines: Vec<&str> = expected.lines().collect();
     let actual_lines: Vec<&str> = actual.lines().collect();
     let position = expected_lines
@@ -39,42 +43,14 @@ fn first_difference(expected: &str, actual: &str) -> (usize, String, String) {
         .zip(actual_lines.iter())
         .position(|(left, right)| left != right)
         .unwrap_or_else(|| expected_lines.len().min(actual_lines.len()));
-    (
-        position + 1,
-        expected_lines.get(position).copied().unwrap_or("<missing>").to_string(),
-        actual_lines.get(position).copied().unwrap_or("<missing>").to_string(),
-    )
-}
-
-/// Asserts two texts are byte-identical, reporting the first differing line.
-fn assert_same_text(what: &str, expected: &str, actual: &str) {
-    if expected == actual {
-        return;
-    }
-    let (line, expected_line, actual_line) = first_difference(expected, actual);
     let expected_len = expected.lines().count();
     let actual_len = actual.lines().count();
     panic!(
-        "{what} differs\n  first difference at line {line} (oracle {expected_len} lines, rust {actual_len} lines)\n  oracle: {expected_line:?}\n  rust:   {actual_line:?}"
+        "{what} differs\n  first difference at line {} (frozen {expected_len} lines, rust {actual_len} lines)\n  frozen: {:?}\n  rust:   {:?}",
+        position + 1,
+        expected_lines.get(position).copied().unwrap_or("<missing>"),
+        actual_lines.get(position).copied().unwrap_or("<missing>"),
     );
-}
-
-/// Runs a Node ESM script written to a scratch file, with `args` after the repo root.
-fn run_node(name: &str, source: &str, args: &[&str]) -> String {
-    let path = std::env::temp_dir()
-        .join(format!("flamme-parity-{}-{name}.mjs", std::process::id()));
-    std::fs::write(&path, source).expect("write the node script");
-    let output = Command::new("node")
-        .arg(&path)
-        .args(args)
-        .output()
-        .expect("run node: is it on PATH?");
-    assert!(
-        output.status.success(),
-        "node {name} failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).expect("node printed UTF-8")
 }
 
 /// A document with only the fields one emitter reads, for the direct comparisons.
@@ -122,12 +98,18 @@ fn stub_document(name: &str, kind: ArtifactKind, hash: &str, raw: &str) -> IrDoc
 }
 
 // ---------------------------------------------------------------------------
-// Fixture parity: the whole tree and the diagnostics, byte for byte
+// Frozen snapshots: the whole tree and the diagnostics, byte for byte
 // ---------------------------------------------------------------------------
 
+/// The suite's frozen snapshots, read once per test binary.
+fn snapshots() -> &'static serde_json::Value {
+    static SNAPSHOTS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    SNAPSHOTS.get_or_init(|| frozen("emit_parity"))
+}
+
 #[test]
-fn enums_inputs_and_scalar_modules_match_the_oracle() {
-    let (tree, diagnostics) = assert_parity(&fixture("emit_enums"), &[]);
+fn enums_inputs_and_scalar_modules_match_the_frozen_expectation() {
+    let (tree, diagnostics) = assert_frozen(&fixture("emit_enums"), &[], &snapshots()["emit_enums"]);
     assert_eq!(diagnostics.len(), 0);
     let enums = &tree["graphql/enums.ts"];
     assert!(enums.contains("export type Rarity$options ="), "the enum union is emitted");
@@ -160,8 +142,8 @@ fn enums_inputs_and_scalar_modules_match_the_oracle() {
 }
 
 #[test]
-fn props_across_root_types_matches_the_oracle() {
-    let (tree, _diagnostics) = assert_parity(&fixture("props_multi"), &[]);
+fn props_across_root_types_match_the_frozen_expectation() {
+    let (tree, _diagnostics) = assert_frozen(&fixture("props_multi"), &[], &snapshots()["props_multi"]);
     let props = &tree["props.ts"];
     for name in ["MoveA", "QueryFrag", "SpeciesA", "SpeciesB"] {
         assert!(props.contains(&format!("export const {name}Prop = {{")), "{name} descriptor");
@@ -173,8 +155,8 @@ fn props_across_root_types_matches_the_oracle() {
 }
 
 #[test]
-fn a_name_collision_between_an_operation_and_a_fragment_matches_the_oracle() {
-    let (tree, diagnostics) = assert_parity(&fixture("name_collision"), &[]);
+fn a_name_collision_between_an_operation_and_a_fragment_matches_the_frozen_expectation() {
+    let (tree, diagnostics) = assert_frozen(&fixture("name_collision"), &[], &snapshots()["name_collision"]);
     assert!(tree.is_empty(), "an error diagnostic emits no tree");
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, "FLM1020");
@@ -183,8 +165,8 @@ fn a_name_collision_between_an_operation_and_a_fragment_matches_the_oracle() {
 }
 
 #[test]
-fn an_unusable_document_name_matches_the_oracle() {
-    let (tree, diagnostics) = assert_parity(&fixture("unusable_name"), &[]);
+fn an_unusable_document_name_matches_the_frozen_expectation() {
+    let (tree, diagnostics) = assert_frozen(&fixture("unusable_name"), &[], &snapshots()["unusable_name"]);
     assert!(tree.is_empty(), "a rejected name emits no tree");
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, "FLM1019");
@@ -192,8 +174,12 @@ fn an_unusable_document_name_matches_the_oracle() {
 }
 
 #[test]
-fn lists_pagination_and_persisted_queries_match_the_oracle() {
-    let (tree, diagnostics) = assert_parity(&fixture("persisted_lists"), &["--persisted"]);
+fn lists_pagination_and_persisted_queries_match_the_frozen_expectation() {
+    let (tree, diagnostics) = assert_frozen(
+        &fixture("persisted_lists"),
+        &["--persisted"],
+        &snapshots()["persisted_lists_persisted"],
+    );
     assert_eq!(diagnostics.len(), 0);
     let manifest = &tree["manifest.json"];
     assert!(manifest.contains("\"lists\": {"), "the @list registration is in the manifest");
@@ -213,8 +199,8 @@ fn lists_pagination_and_persisted_queries_match_the_oracle() {
 }
 
 #[test]
-fn deferred_branches_and_optimistic_keys_match_the_oracle() {
-    let (tree, diagnostics) = assert_parity(&fixture("emit_branches"), &[]);
+fn deferred_branches_and_optimistic_keys_match_the_frozen_expectation() {
+    let (tree, diagnostics) = assert_frozen(&fixture("emit_branches"), &[], &snapshots()["emit_branches"]);
     assert_eq!(diagnostics.len(), 1, "@required on a non-null field warns");
     let deferred = &tree["artifacts/Deferred.ts"];
     assert!(deferred.contains("export function isPreviewReady(result: QueryResult<Deferred$result>)"));
@@ -249,19 +235,12 @@ fn deferred_branches_and_optimistic_keys_match_the_oracle() {
 #[test]
 fn emit_tree_contributes_files_in_plugin_order() {
     let project = fixture("poc");
-    let oracle = run_oracle(&project, &["--persisted"]);
-    let response = compile_with(
-        &oracle.inputs,
-        &oracle.config,
-        &oracle.schema,
-        CompileOptions {
-            check: false,
-            persisted: true,
-            files: None,
-            include_ir: false,
-            save_cache: false,
-        },
+    let (frozen_run, response) = compile_frozen(
+        &project,
+        &["--persisted"],
+        &snapshots()["poc_persisted"],
     );
+    support::assert_matches(&project, &frozen_run, &response);
     let paths: Vec<String> = response.files.iter().map(|file| file.path.clone()).collect();
     let first_aggregate = paths
         .iter()
@@ -295,17 +274,18 @@ fn emit_tree_contributes_files_in_plugin_order() {
 #[test]
 fn persisted_check_mode_reports_a_missing_manifest() {
     let project = fixture("persisted_lists");
-    let oracle = run_oracle(&project, &["--check", "--persisted"]);
-    assert!(oracle.files.is_empty(), "check mode writes no tree");
-    assert_eq!(oracle.diagnostics.len(), 1, "the committed manifest is missing");
-    // The oracle's manifest path is inside the throwaway runtime directory, so the
-    // drift check is handed the same path it reported.
-    let path = oracle.diagnostics[0].location.file.clone();
-    let response = flamme_core::compile(&CompileRequest {
+    let snapshot = &snapshots()["persisted_lists_check_persisted"];
+    let frozen_run = Frozen::from_json(&project, snapshot);
+    assert!(frozen_run.files.is_empty(), "check mode writes no tree");
+    assert_eq!(frozen_run.diagnostics.len(), 1, "the committed manifest is missing");
+    // The frozen run's manifest path is inside the throwaway runtime directory it was
+    // frozen with, so the drift check is handed the same path the snapshot reports.
+    let path = frozen_run.diagnostics[0].location.file.clone();
+    let response = flamme_core::compile(&flamme_core::request::CompileRequest {
         route_documents: None,
-        config: oracle.config.clone(),
-        schema: oracle.schema.clone(),
-        files: Some(oracle.inputs.clone()),
+        config: frozen_run.config.clone(),
+        schema: frozen_run.schema.clone(),
+        files: Some(frozen_run.inputs.clone()),
         options: CompileOptions {
             check: true,
             persisted: true,
@@ -321,9 +301,9 @@ fn persisted_check_mode_reports_a_missing_manifest() {
     assert_eq!(response.diagnostics.len(), 1);
     let diagnostic = &response.diagnostics[0];
     assert_eq!(diagnostic.code, "FLM1025");
-    assert_eq!(diagnostic.message, oracle.diagnostics[0].message);
-    assert_eq!(diagnostic.hint, oracle.diagnostics[0].hint);
-    assert_eq!(diagnostic.location, oracle.diagnostics[0].location);
+    assert_eq!(diagnostic.message, frozen_run.diagnostics[0].message);
+    assert_eq!(diagnostic.hint, frozen_run.diagnostics[0].hint);
+    assert_eq!(diagnostic.location, frozen_run.diagnostics[0].location);
     assert!(diagnostic.message.contains(&path), "the message names the manifest");
 }
 
@@ -349,58 +329,13 @@ struct PersistedDump {
     documents: Vec<CaseDocument>,
 }
 
-/// The TypeScript `persistedManifestDiagnostic` for a missing, current, stale,
-/// extended, dropped and unreadable committed manifest, at a fixed path.
-const PERSISTED_SCRIPT: &str = r#"
-const [repo, projectDir] = process.argv.slice(2);
-const { readFile } = await import('node:fs/promises');
-const { join } = await import('node:path');
-const { tmpdir } = await import('node:os');
-const core = await import(`${repo}/packages/core/dist/index.js`);
-const raw = JSON.parse(await readFile(join(projectDir, 'flamme.config.json'), 'utf8'));
-raw.runtimeDir = join(tmpdir(), 'flamme-parity-runtime');
-const config = core.resolveConfig(raw, projectDir);
-const { documents } = await core.compileDocuments(config);
-const manifest = JSON.parse(core.emitPersistedManifest(documents, '0.0.0'));
-const path = 'runtime/persisted.json';
-const cases = [];
-const add = (name, committed) => {
-  cases.push({
-    name,
-    path,
-    committed: committed ?? null,
-    diagnostic: core.persistedManifestDiagnostic(documents, path, committed) ?? null,
-  });
-};
-add('missing', undefined);
-add('current', core.emitPersistedManifest(documents, '0.0.0'));
-const stale = JSON.parse(JSON.stringify(manifest));
-stale.operations[0].id = 'f'.repeat(64);
-add('stale-id', JSON.stringify(stale));
-const extra = JSON.parse(JSON.stringify(manifest));
-extra.operations.push({ id: 'a'.repeat(64), name: 'Ghost', type: 'query', body: 'query Ghost {\n    __typename\n}\n' });
-add('extra-id', JSON.stringify(extra));
-const dropped = JSON.parse(JSON.stringify(manifest));
-dropped.operations.pop();
-add('dropped-id', JSON.stringify(dropped));
-add('unreadable', '{ not json');
-const operations = documents.filter((document) => document.kind !== 'fragment');
-process.stdout.write(JSON.stringify({
-  cases,
-  documents: operations.map((document) => ({
-    name: document.name, kind: document.kind, hash: document.hash, raw: document.raw,
-  })),
-}));
-"#;
-
+/// The persisted-manifest drift cases (`missing`, `current`, `stale-id`,
+/// `extra-id`, `dropped-id` and `unreadable`) and the PoC documents they run
+/// against, frozen from the TypeScript implementation at a fixed path.
 #[test]
-fn persisted_id_drift_matches_the_typescript_implementation() {
-    let project = fixture("poc");
-    let stdout = run_node("persisted", PERSISTED_SCRIPT, &[
-        &support::repo_root().to_string_lossy(),
-        &project.to_string_lossy(),
-    ]);
-    let dump: PersistedDump = serde_json::from_str(&stdout).expect("the script printed JSON");
+fn persisted_id_drift_matches_the_frozen_implementation() {
+    let dump: PersistedDump = serde_json::from_value(snapshots()["persisted_cases"].clone())
+        .expect("the frozen persisted cases deserialize");
     let documents: Vec<IrDocument> = dump
         .documents
         .into_iter()
@@ -432,30 +367,12 @@ fn persisted_id_drift_matches_the_typescript_implementation() {
 // Emitters the fixture tree does not reach
 // ---------------------------------------------------------------------------
 
-/// `withGeneratedBanner` on every shape it accepts.
-const BANNER_SCRIPT: &str = r#"
-const [repo] = process.argv.slice(2);
-const { withGeneratedBanner } = await import(`${repo}/packages/core/dist/emit.js`);
-const banner = '/** This file is automatically generated by Flamme. Do not edit. */';
-const inputs = [
-  `${banner}\nexport const a = 1\n`,
-  '// GENERATED by something, do not edit.\nexport const a = 1\n',
-  '// GENERATED by something, do not edit.\n//\nexport const a = 1\n',
-  '// GENERATED by something, do not edit.\n// a note\nexport const a = 1\n',
-  '// GENERATED by something else.\nexport const a = 1\n',
-  'export const a = 1\n',
-  '',
-  '// GENERATED by something, do not edit.',
-  '// GENERATED by something, do not edit.\r\nexport const a = 1\r\n',
-  `${banner}`,
-];
-process.stdout.write(JSON.stringify(inputs.map((text) => withGeneratedBanner(text))));
-"#;
-
+/// `withGeneratedBanner` on every shape it accepts, against the frozen output of the
+/// TypeScript implementation for the same ten inputs.
 #[test]
-fn with_generated_banner_matches_the_typescript_implementation() {
-    let stdout = run_node("banner", BANNER_SCRIPT, &[&support::repo_root().to_string_lossy()]);
-    let expected: Vec<String> = serde_json::from_str(&stdout).expect("the script printed JSON");
+fn with_generated_banner_matches_the_frozen_implementation() {
+    let expected: Vec<String> = serde_json::from_value(snapshots()["banner"].clone())
+        .expect("the frozen banner cases deserialize");
     let banner = emit::GENERATED_BANNER;
     let inputs = [
         format!("{banner}\nexport const a = 1\n"),
@@ -504,27 +421,11 @@ fn schema_with_sdl(sdl: &str, has_key_directive: bool) -> SchemaIndex {
 
 /// `emitSchemaFile` on schemas that declare some, none or all of the compiler's
 /// directives, including one written across two lines and one only mentioned in a
-/// comment.
-const SCHEMA_SCRIPT: &str = r#"
-const [repo] = process.argv.slice(2);
-const { emitSchemaFile } = await import(`${repo}/packages/core/dist/emit.js`);
-const cases = [
-  { sdl: 'type Query {\n  id: ID!\n}', hasKeyDirective: false },
-  { sdl: 'directive @key(fields: [String!]!) on OBJECT | INTERFACE\n\ntype Query {\n  id: ID!\n}\n', hasKeyDirective: true },
-  { sdl: 'enum PaginateMode {\n  SinglePage\n  Infinite\n}\n\ntype Query {\n  id: ID!\n}\n', hasKeyDirective: false },
-  { sdl: 'directive   @key(fields: [String!]!) on OBJECT | INTERFACE\n\ntype Query {\n  id: ID!\n}\n', hasKeyDirective: false },
-  { sdl: 'type Query {\n  id: ID!\n}\n\ndirective\n  @key(fields: [String!]!) on OBJECT | INTERFACE\n', hasKeyDirective: false },
-  { sdl: '# directive @key(fields: [String!]!) on OBJECT | INTERFACE\ntype Query {\n  id: ID!\n}\n', hasKeyDirective: false },
-  { sdl: 'directive @keyrings(x: Int) on OBJECT\n\ntype Query {\n  id: ID!\n}\n', hasKeyDirective: false },
-  { sdl: 'type Query { id: ID! }', hasKeyDirective: false },
-];
-process.stdout.write(JSON.stringify(cases.map((entry) => emitSchemaFile(entry))));
-"#;
-
+/// comment, against the frozen output of the TypeScript implementation.
 #[test]
-fn schema_file_directive_merging_matches_the_typescript_implementation() {
-    let stdout = run_node("schema", SCHEMA_SCRIPT, &[&support::repo_root().to_string_lossy()]);
-    let expected: Vec<String> = serde_json::from_str(&stdout).expect("the script printed JSON");
+fn schema_file_directive_merging_matches_the_frozen_implementation() {
+    let expected: Vec<String> = serde_json::from_value(snapshots()["schema_file"].clone())
+        .expect("the frozen schema cases deserialize");
     let plain = "type Query {\n  id: ID!\n}";
     let cases: [(String, bool); 8] = [
         (plain.to_string(), false),
@@ -614,35 +515,18 @@ fn schema_file_directive_merging_matches_the_typescript_implementation() {
     );
 }
 
-/// `emitAmbient` and `emitIndex` on documents that share a name, which no project
-/// can compile: the barrel keys its map by the raw text and dedupes it.
-const AMBIENT_SCRIPT: &str = r#"
-const [repo] = process.argv.slice(2);
-const { emitAmbient, emitIndex } = await import(`${repo}/packages/core/dist/emit.js`);
-const documents = [
-  { name: 'Info', kind: 'query', document: { raw: 'query Info {\n    __typename\n}\n' } },
-  { name: 'Info', kind: 'fragment', document: { raw: 'fragment Info on Species {\n    id\n}\n' } },
-  { name: 'Info', kind: 'query', document: { raw: 'query Info {\n    __typename\n}\n' } },
-  { name: 'Alpha', kind: 'fragment', document: { raw: 'fragment Alpha on Species {\n    id\n}\n' } },
-  { name: 'Beta', kind: 'query', document: { raw: 'query Beta {\n    __typename\n}\n' } },
-  { name: 'info', kind: 'query', document: { raw: 'query info {\n    __typename\n}\n' } },
-];
-process.stdout.write(JSON.stringify({
-  ambient: emitAmbient(documents, ['.gql', '.graphql']),
-  index: emitIndex(documents),
-}));
-"#;
-
 #[derive(Deserialize)]
 struct EmitterDump {
     ambient: String,
     index: String,
 }
 
+/// `emitAmbient` and `emitIndex` on documents that share a name, which no project
+/// can compile: the barrel keys its map by the raw text and dedupes it.
 #[test]
-fn ambient_and_index_match_the_typescript_for_same_named_documents() {
-    let stdout = run_node("ambient", AMBIENT_SCRIPT, &[&support::repo_root().to_string_lossy()]);
-    let dump: EmitterDump = serde_json::from_str(&stdout).expect("the script printed JSON");
+fn ambient_and_index_match_the_frozen_expectation_for_same_named_documents() {
+    let dump: EmitterDump = serde_json::from_value(snapshots()["ambient"].clone())
+        .expect("the frozen ambient dump deserializes");
     let documents = vec![
         stub_document("Info", ArtifactKind::Query, "", "query Info {\n    __typename\n}\n"),
         stub_document("Info", ArtifactKind::Fragment, "", "fragment Info on Species {\n    id\n}\n"),

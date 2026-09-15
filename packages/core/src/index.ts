@@ -28,21 +28,13 @@ export {
 } from './config.js';
 export {
   PLUGIN_ERROR_CODE,
-  artifactsPlugin,
   createCompilerHost,
-  defaultPlugins,
   definePlugin,
-  persistedPlugin,
-  propsPlugin,
-  runtimePlugin,
-  schemaPlugin,
-  tsconfigPlugin,
   type CompilerHook,
   type CompilerHost,
   type CompilerHostOptions,
   type CompilerPlugin,
   type CompilerRunOptions,
-  type DefaultPluginsOptions,
   type DiagnosticSink,
   type EmitBag,
   type EmitContext,
@@ -50,7 +42,6 @@ export {
   type RouteDocument,
   type RouteDocumentInput,
   type RouteDocumentResult,
-  type RuntimePluginOptions,
 } from './plugins/index.js';
 export {
   CompileError,
@@ -67,16 +58,8 @@ export {
   type SourceLocation,
 } from './diagnostics.js';
 export {
-  buildSchemaIndex,
-  hasDirectiveDefinition,
-  isNullableType,
-  listDepth,
-  loadSchema,
-  mergeDirectiveDefinitions,
-  namedTypeOf,
-  typeRefString,
   INTROSPECTION_QUERY,
-  SCHEMA_DIRECTIVE_DEFINITIONS,
+  readSchemaSourceForCompiler,
   type SchemaIndex,
   type SchemaIndexOptions,
   type SchemaSource,
@@ -116,44 +99,13 @@ export {
   type PageModuleResolution,
   type ResolvePageModuleInput,
 } from './page-module.js';
-export {
-  RESERVED_DIRECTIVES,
-  SUPPORTED_DIRECTIVES,
-  PASS_THROUGH_DIRECTIVES,
-  compilerVersionMajor,
-  directiveArguments,
-  directiveHasArgument,
-  directiveIntArgument,
-  directiveStringArgument,
-  documentWithFragments,
-  findDirective,
-  findFragmentCycle,
-  indexProject,
-  listElementType,
-  listFragmentAction,
-  validateProject,
-  valueNodeToGraphQLValue,
-  type DocumentIndex,
-  type FragmentDefinition,
-  type ListRegistration,
-  type ValidateOptions,
-} from './validate.js';
-export { buildIr, printRaw, transitiveSpreads, type IrDocument } from './ir.js';
+export { type IrDocument } from './ir.js';
 export {
   COMPILER_VERSION,
+  GENERATED_BANNER,
   RUNTIME_VERSION,
-  emitAmbient,
-  emitArtifact,
-  emitEnums,
-  emitIndex,
-  emitInputs,
-  emitManifest,
-  emitPropsFile,
-  emitRuntimeIndex,
-  emitSchemaFile,
-  emitTree,
   emitTsconfig,
-} from './emit.js';
+} from './generated.js';
 export {
   compileDocuments,
   compileProject,
@@ -165,12 +117,6 @@ export {
   type CompiledProject,
   type GenerateOptions,
 } from './generate.js';
-export {
-  emitPropsModule,
-  fragmentPropName,
-  type EmitPropsOptions,
-  type FragmentPropSpec,
-} from './props.js';
 export {
   artifactTypeNames,
   explainDocument,
@@ -197,18 +143,6 @@ export {
   isIdentifier,
 } from './naming.js';
 export { hashDocument } from './hash.js';
-export {
-  PERSISTED_ID_RULE,
-  PERSISTED_MANIFEST_FILE,
-  buildPersistedManifest,
-  emitPersistedManifest,
-  persistedIdDrift,
-  persistedIdMap,
-  persistedIdOf,
-  persistedManifestDiagnostic,
-  type PersistedManifest,
-  type PersistedOperation,
-} from './persisted.js';
 export { buildLineIndex, columnAt, lineAt, locationAt, nodeRange, toPosix } from './offsets.js';
 export {
   expandBraces,
@@ -234,14 +168,12 @@ export type {
   RefetchSpec,
   SubscriptionSelection,
 } from './contract.js';
-export { COMPILER_VERSION as version } from './emit.js';
+export { COMPILER_VERSION as version } from './generated.js';
 export {
-  COMPILER_ENV,
-  effectiveBackend,
   loadNativeModule,
+  missingCompilerMessage,
   nativeLoadFailure,
   nativeModuleBuilt,
   nativeModulePath,
-  type CompilerBackend,
   type NativeModule,
 } from './native.js';

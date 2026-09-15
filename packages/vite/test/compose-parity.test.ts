@@ -1,45 +1,30 @@
 /**
- * Composed route documents: backend parity and run-to-run stability
+ * Composed route documents: content and run-to-run stability
  * (`research/route-composition-design.md` §6, the golden parity test).
  *
  * One fixture route tree with a three-document chain (a root layout, a page and a route group),
  * holding every construct the composer's merge rules touch: a shared response key with identical
  * arguments, an aliased duplicate key, a shared variable with a default in one participant, an
  * unlabelled `@defer` in two participants, one `@include` and one `@list`. The composed artifacts
- * must be byte-identical between the Rust compiler and the TypeScript oracle - same `raw`, therefore
- * same `hash` - and every diagnostic must agree on code, severity, message and location. A second
- * run of the same backend must reproduce the first byte for byte.
+ * must be byte-stable - same `raw`, therefore same `hash`, in two independent projects and across
+ * two runs of the same project - and every diagnostic must agree on code, severity, message and
+ * location between the two projects.
  *
- * The property matters because `raw` is re-printed by each backend's IR: a divergence changes the
+ * The property matters because `raw` is re-printed by the compiler's IR: a divergence changes the
  * persisted operation id, splits the in-flight table key and breaks `flamme check --persisted`.
  *
- * The native module is optional, so the Rust half skips with a message when it is not built (and
- * under `moon run vite:test-oracle`, where the product default is switched to the oracle on purpose).
+ * The native module is the only compiler, so nothing here selects a backend any more.
  */
 
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import {
-  generate,
-  hasErrors,
-  loadConfig,
-  nativeModuleBuilt,
-  resolveConfig,
-  type ResolvedConfig,
-} from '@flamme/core';
+import { generate, hasErrors, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { composeRoutes, runCodegen } from '../src/codegen.js';
 import { writeRoutes } from '../src/routes.js';
 import { createTempProject, type TempProject } from './helpers/fixtures.js';
-
-/** The Rust binding, guarded exactly as the other backend-dependent suites guard it. */
-const NATIVE_BUILT = nativeModuleBuilt();
-const IS_ORACLE = process.env['FLAMME_COMPILER'] === 'ts';
-if (!NATIVE_BUILT) {
-  console.warn('the Rust compiler is not built, skipping the composed-document parity half.');
-}
 
 const SCHEMA = `type Query {
   site: Site!
@@ -125,9 +110,8 @@ afterEach(async () => {
   await Promise.all(projects.splice(0).map((project) => project.cleanup()));
 });
 
-/** One project with the fixture tree, and its config pinned to one backend. */
+/** One project with the fixture tree, its composition mode pinned when the test needs one. */
 async function projectWith(
-  compiler: 'rust' | 'ts',
   compose?: 'route' | 'document',
 ): Promise<{ readonly project: TempProject; readonly config: ResolvedConfig }> {
   const project = await createTempProject(FILES);
@@ -136,7 +120,6 @@ async function projectWith(
   const config = resolveConfig(
     {
       ...loaded,
-      compiler,
       ...(compose === undefined ? {} : { routing: { ...loaded.routing, compose } }),
     },
     project.dir,
@@ -209,34 +192,27 @@ function comparableDiagnostics(
     .toSorted();
 }
 
-describe('the composed document’s parity across backends', () => {
-  it('prints the same raw, the same hash and the same diagnostics on both compilers', async () => {
-    // The comparison needs two backends. Under the oracle (and in a checkout without the built
-    // native module) there is only one, so the other side is a second, independent TypeScript run:
-    // the assertions then pin determinism across two projects instead of across two compilers, and
-    // the same code paths stay covered.
-    const crossBackend = NATIVE_BUILT && !IS_ORACLE;
-    if (!crossBackend) {
-      console.warn(
-        'the Rust compiler is not the backend under test; comparing two TypeScript runs instead.',
-      );
-    }
-    const rust = await projectWith(crossBackend ? 'rust' : 'ts');
-    const ts = await projectWith('ts');
-    const rustRun = await codegen(rust.config);
-    const tsRun = await codegen(ts.config);
+describe('the composed document over the whole chain', () => {
+  it('prints the same raw, the same hash, the same diagnostics and the same tree twice', async () => {
+    // Two independent projects with the same sources: nothing in the composed text, the hash or
+    // the emitted tree may depend on where the project sits, so a local run and a CI run produce
+    // the same operation ids and the same files.
+    const first = await projectWith();
+    const second = await projectWith();
+    const firstRun = await codegen(first.config);
+    const secondRun = await codegen(second.config);
 
-    const rustComposed = composedArtifacts(rustRun.result.artifacts);
-    const tsComposed = composedArtifacts(tsRun.result.artifacts);
+    const firstComposed = composedArtifacts(firstRun.result.artifacts);
+    const secondComposed = composedArtifacts(secondRun.result.artifacts);
     // the fixture really composes: one document per record, the group's chain carrying all three
-    expect(rustComposed.size).toBeGreaterThanOrEqual(4);
-    expect([...tsComposed.keys()].toSorted()).toEqual([...rustComposed.keys()].toSorted());
-    for (const [name, artifact] of rustComposed) {
-      expect(tsComposed.get(name)?.raw).toBe(artifact.raw);
-      expect(tsComposed.get(name)?.hash).toBe(artifact.hash);
+    expect(firstComposed.size).toBeGreaterThanOrEqual(4);
+    expect([...secondComposed.keys()].toSorted()).toEqual([...firstComposed.keys()].toSorted());
+    for (const [name, artifact] of firstComposed) {
+      expect(secondComposed.get(name)?.raw).toBe(artifact.raw);
+      expect(secondComposed.get(name)?.hash).toBe(artifact.hash);
     }
     // the group's composed document carries both ancestor documents and its own
-    const group = [...rustComposed.entries()].find(([name]) =>
+    const group = [...firstComposed.entries()].find(([name]) =>
       name.startsWith('Route_slug___body__'),
     );
     expect(group?.[1].raw).toContain('site');
@@ -246,30 +222,30 @@ describe('the composed document’s parity across backends', () => {
     expect(group?.[1].raw).toContain('$slug: Int! = 1');
     // a `@list` registration travels in the composed source; the IR strips it from the artifact's
     // own `raw`, which is what every artifact does with the compiler's directives
-    const sources = await composeRoutes(rust.config, rustRun.result.extraction?.documents ?? []);
+    const sources = await composeRoutes(first.config, firstRun.result.extraction?.documents ?? []);
     const groupSource = sources.documents.find((document) => document.record === '[slug]/(body)');
     expect(groupSource?.raw).toContain('@list(name: "Favorites")');
     expect(groupSource?.participants).toEqual(['Chrome', 'DocPage', 'Body']);
     // the unlabelled @defer was rewritten to a participant-stable label
     expect(group?.[1].raw).toContain('label: "DocPage_1"');
 
-    expect(comparableDiagnostics(tsRun.result.diagnostics)).toEqual(
-      comparableDiagnostics(rustRun.result.diagnostics),
+    expect(comparableDiagnostics(secondRun.result.diagnostics)).toEqual(
+      comparableDiagnostics(firstRun.result.diagnostics),
     );
 
     // the whole generated tree agrees, not only the composed artifacts
-    const rustProject = await rust.project.tree();
-    const tsProject = await ts.project.tree();
-    expect([...relativeTree(tsProject).keys()].toSorted()).toEqual(
-      [...relativeTree(rustProject).keys()].toSorted(),
+    const firstProject = await first.project.tree();
+    const secondProject = await second.project.tree();
+    expect([...relativeTree(secondProject).keys()].toSorted()).toEqual(
+      [...relativeTree(firstProject).keys()].toSorted(),
     );
-    for (const [path, content] of relativeTree(rustProject)) {
-      expect(relativeTree(tsProject).get(path)).toBe(content);
+    for (const [path, content] of relativeTree(firstProject)) {
+      expect(relativeTree(secondProject).get(path)).toBe(content);
     }
   });
 
-  it('reproduces the same bytes on a second run of the same backend', async () => {
-    const first = await projectWith('ts');
+  it('reproduces the same bytes on a second run of the same project', async () => {
+    const first = await projectWith();
     const firstRun = await codegen(first.config);
     const firstComposed = composedArtifacts(firstRun.result.artifacts);
     const firstTree = await first.project.tree();
@@ -294,7 +270,7 @@ describe('the composed document’s parity across backends', () => {
   });
 
   it('writes a real artifact module and a manifest entry, and stays out of the app surface', async () => {
-    const { project, config } = await projectWith('ts');
+    const { project, config } = await projectWith();
     const run = await codegen(config);
     const composed = composedArtifacts(run.result.artifacts);
     const names = [...composed.keys()].toSorted();
@@ -347,8 +323,7 @@ describe('a response-key conflict', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     const run = await codegen(config);
 
     const warning = run.result.diagnostics.find((entry) => entry.code === 'FLM3013');
@@ -389,8 +364,7 @@ describe('a shared response key one participant selects conditionally', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     const run = await codegen(config);
 
     expect(hasErrors(run.result.diagnostics)).toBe(false);
@@ -438,8 +412,7 @@ describe('a derived @defer label that collides with an explicit one', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     const result = await generate(config);
     expect(hasErrors(result.diagnostics)).toBe(false);
     expect(result.diagnostics.filter((entry) => entry.code === 'FLM1026')).toEqual([]);
@@ -474,8 +447,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     const result = await generate(config);
     expect(hasErrors(result.diagnostics)).toBe(false);
     expect(result.artifacts.some((artifact) => artifact.name.startsWith('Route'))).toBe(true);
@@ -521,8 +493,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     await generate(config);
     expect(await project.exists('.flamme/records/about.ts')).toBe(true);
 
@@ -554,8 +525,7 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     const result = await generate(config);
     expect(hasErrors(result.diagnostics)).toBe(false);
     expect(await project.exists('.flamme/records')).toBe(false);
@@ -576,8 +546,7 @@ describe('a composed name that collides with a document', () => {
       },
     ]);
     projects.push(project);
-    const loaded = await loadConfig(project.dir);
-    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const config = await loadConfig(project.dir);
     await expect(runCodegen({ config })).rejects.toMatchObject({ name: 'CompileError' });
     await expect(runCodegen({ config })).rejects.toThrow(/FLM1032/u);
   });
@@ -585,7 +554,7 @@ describe('a composed name that collides with a document', () => {
 
 describe('routing.compose: document', () => {
   it('emits no composed document, no composed loader and no composed artifact', async () => {
-    const { project, config } = await projectWith('ts', 'document');
+    const { project, config } = await projectWith('document');
     const run = await codegen(config);
 
     expect(composedArtifacts(run.result.artifacts).size).toBe(0);
@@ -601,9 +570,9 @@ describe('routing.compose: document', () => {
   });
 
   it('keeps the per-document topology when composition is not requested', async () => {
-    const { config } = await projectWith('ts', 'route');
+    const { config } = await projectWith('route');
     const composed = await codegen(config);
-    const { config: off } = await projectWith('ts', 'document');
+    const { config: off } = await projectWith('document');
     const plain = await codegen(off);
     // the same documents are compiled either way: composition adds artifacts, it does not change one
     expect(participantNames(plain)).toEqual(participantNames(composed));

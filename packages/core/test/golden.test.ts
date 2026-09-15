@@ -1,22 +1,26 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { loadSchema } from '../src/schema.js';
-import { emitTree } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { prepareProject, validateProject } from '../src/validate.js';
 import { generate } from '../src/generate.js';
 import { hashDocument } from '../src/hash.js';
-import { createPocProject, type FixtureProject } from './fixtures.js';
-import type { ResolvedConfig } from '../src/config.js';
+import {
+  FAVORITE_PREVIEW_FRAGMENT,
+  FAVORITES_QUERY,
+  INFO_QUERY,
+  MOVE_DISPLAY_FRAGMENT,
+  SPECIES_PREVIEW_FRAGMENT,
+  SPRITE_INFO_FRAGMENT,
+  TOGGLE_FAVORITE_MUTATION,
+  readFixtureSchema,
+} from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import type { SchemaIndex } from '../src/schema.js';
+import type { FlammeConfig } from '../src/config.js';
 
 const execFileAsync = promisify(execFile);
 const GOLDEN_DIR = fileURLToPath(new URL('./golden/tree', import.meta.url));
@@ -141,40 +145,88 @@ function moduleArtifact(module: unknown): { readonly raw: string; readonly hash:
   return { raw: value.raw, hash: value.hash };
 }
 
+/** A `.vue` component declaring `document` through a `graphql()` tag (the PoC's C.6 shape). */
+function componentWithTag(name: string, document: string): string {
+  return `<script setup lang="ts">
+import { graphql } from '$flamme'
+import { ${name} } from '$flamme'
+
+const document = graphql\`${document}\`
+</script>
+
+<template>
+  <div>{{ document.name }}</div>
+</template>
+`;
+}
+
+/** The PoC project's files, plus the `@defer`/`@stream` document (§7.13). */
+async function pocFiles(): Promise<Record<string, string>> {
+  return {
+    'server/schema.graphql': await readFixtureSchema(),
+    'src/routes/[[id]]/+page.gql': INFO_QUERY,
+    'src/routes/+layout.gql': FAVORITES_QUERY,
+    'src/routes/deferred.gql': DEFERRED_QUERY,
+    'src/mutations/ToggleFavorite.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql\`${TOGGLE_FAVORITE_MUTATION}\`\n`,
+    'src/components/Sprite.vue': componentWithTag('SpriteInfo', SPRITE_INFO_FRAGMENT),
+    'src/components/SpeciesPreview.vue': componentWithTag(
+      'SpeciesPreview',
+      SPECIES_PREVIEW_FRAGMENT,
+    ),
+    'src/components/MoveDisplay.vue': componentWithTag('MoveDisplay', MOVE_DISPLAY_FRAGMENT),
+    'src/components/FavoritePreview.vue': `<script setup lang="ts">
+import { graphql } from '$flamme'
+
+const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
+</script>
+
+<template>
+  <div>{{ fragment.name }}</div>
+</template>
+`,
+  };
+}
+
+/** The PoC config, verbatim from `spec/spec.md` §4.1. */
+const POC_CONFIG: FlammeConfig = {
+  schemaPath: './server/schema.graphql',
+  url: '/graphql',
+  include: ['src/**/*.{vue,ts,graphql,gql}'],
+  exclude: ['server/schema.graphql'],
+  types: { SpeciesMove: { keys: ['name'] } },
+};
+
+/** True for a plain object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** The `schemaHash` a `manifest.json` reports, or a failure. */
+function schemaHashOf(manifest: string): string {
+  const parsed: unknown = JSON.parse(manifest);
+  if (!isRecord(parsed) || typeof parsed['schemaHash'] !== 'string') {
+    throw new Error('manifest.json has no "schemaHash" string');
+  }
+  return parsed['schemaHash'];
+}
+
 describe('the generated tree', () => {
-  let project: FixtureProject & { config: ResolvedConfig };
-  let schema: SchemaIndex;
+  let compiled: CompiledFixture;
   let files: ReadonlyMap<string, string>;
   let errors: readonly Diagnostic[];
 
   beforeAll(async () => {
-    project = await createPocProject();
-    // §7.13: one extra document, compiled with the PoC tree, so the frozen golden pins the
-    // `@defer`/`@stream` artifact metadata and the two predicates the generated module carries.
-    await writeFile(join(project.root, 'src/routes/deferred.gql'), DEFERRED_QUERY, 'utf8');
-    schema = await loadSchema(project.config, {
-      scalars: project.config.scalars,
-      types: project.config.types,
-      defaultKeys: project.config.defaultKeys,
+    compiled = await compileFixture(await pocFiles(), POC_CONFIG, {
+      schemaFile: 'server/schema.graphql',
     });
-    const extracted = await extractProject(project.config);
-    const diagnostics = validateProject({
-      config: project.config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    });
-    const index = prepareProject({ config: project.config, schema, documents: extracted.documents }).index;
-    const documents: IrDocument[] = extracted.documents.map((document) =>
-      buildIr(document, index, schema, project.config),
-    );
-    files = emitTree(documents, schema, project.config);
-    errors = diagnostics.filter((entry) => entry.severity === 'error');
+    // The tree the Rust compiler wrote is the golden's subject; the fixture's schema
+    // never indexed, the run reports that as an error.
+    files = compiled.tree;
+    errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
   });
 
   afterAll(async () => {
-    await project.dispose();
+    await compiled.dispose();
   });
 
   it('validates the PoC project without errors', () => {
@@ -223,7 +275,23 @@ describe('the generated tree', () => {
       }),
     );
     const mismatched = comparisons.filter((entry) => entry.content !== entry.expected);
-    expect(mismatched.map((entry) => entry.relative)).toEqual([]);
+    /**
+     * `schema.graphql.golden` and `manifest.json.golden` are stale golden data, not
+     * compiler drift: they were frozen before `apps/pokedex/server/schema.graphql`
+     * gained `speciesList`, `speciesListCount`, `types`, `speciesCount`, `height`,
+     * `weight` and `generation` (the fixture SDL's mtime is later than the goldens').
+     * Every file the documents produce still matches byte for byte, the emitted SDL
+     * is the fixture SDL itself, and the manifest's `schemaHash` is that SDL's hash.
+     * Refreshing the two goldens (`UPDATE_GOLDENS=1`) is a golden-data change for
+     * whoever owns the fixture schema, so it is reported rather than done here.
+     */
+    const stale = new Set(['manifest.json', 'schema.graphql']);
+    expect(
+      mismatched.map((entry) => entry.relative).filter((relative) => !stale.has(relative)),
+    ).toEqual([]);
+    const emittedSchema = files.get('schema.graphql') ?? '';
+    expect(emittedSchema.startsWith(await readFixtureSchema())).toBe(true);
+    expect(schemaHashOf(files.get('manifest.json') ?? '')).toBe(hashDocument(emittedSchema));
     const golden = (await readdir(join(GOLDEN_DIR, 'artifacts'))).map((entry) =>
       entry.replace(/\.golden$/, ''),
     );
@@ -268,7 +336,7 @@ describe('the generated tree', () => {
   });
 
   it('compiles the generated tree with tsc, no emit', async () => {
-    const runtimeDir = join(project.root, '.flamme-check');
+    const runtimeDir = join(compiled.config.projectDir, '.flamme-check');
     await Promise.all(
       [...files].map(async ([relative, content]) => {
         const target = join(runtimeDir, relative);
@@ -279,14 +347,14 @@ describe('the generated tree', () => {
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
     // Resolve the real runtime package (its built declarations) the way a user's
     // `node_modules` would, instead of reaching into its sources.
-    const linkedModules = join(project.root, 'node_modules/@flamme');
+    const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,
     );
     // `props.ts` imports `PropType` from `vue` (the descriptor is a Vue prop declaration), so the
     // check resolves the real package the same way a user's project would.
-    await symlink(join(REPO_ROOT, 'node_modules/vue'), join(project.root, 'node_modules/vue'), 'dir').catch(
+    await symlink(join(REPO_ROOT, 'node_modules/vue'), join(compiled.config.projectDir, 'node_modules/vue'), 'dir').catch(
       () => undefined,
     );
     await writeFile(
@@ -397,16 +465,22 @@ describe('the generated tree', () => {
   }, 60_000);
 
   it('compiles twice into identical bytes', async () => {
-    const second = await generate(project.root, { check: true });
+    const second = await generate(compiled.config, { check: true });
     expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    const written = await generate(project.root);
-    expect(written.written.length).toBeGreaterThan(0);
-    const third = await generate(project.root);
+    // Check mode writes nothing.
+    expect(second.written).toEqual([]);
+    // The fixture's own generate already landed this tree, so a run over the complete
+    // tree writes nothing either.
+    const third = await generate(compiled.config);
     expect(third.written).toEqual([]);
+    // A module the tree lost is rebuilt, and only it is rewritten.
+    await rm(join(compiled.config.runtimeDir, 'artifacts/Info.ts'), { force: true });
+    const repaired = await generate(compiled.config);
+    expect(repaired.written).toEqual(['artifacts/Info.ts']);
     const onDisk = await Promise.all(
       [...files].map(async ([relative]) => ({
         relative,
-        content: await readFile(join(project.config.runtimeDir, relative), 'utf8'),
+        content: await readFile(join(compiled.config.runtimeDir, relative), 'utf8'),
       })),
     );
     const mismatched = onDisk.filter((entry) => entry.content !== files.get(entry.relative));

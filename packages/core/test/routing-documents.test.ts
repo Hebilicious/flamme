@@ -15,7 +15,6 @@ import { describe, expect, it } from 'vitest';
 import { resolveConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
-import { nativeModuleBuilt } from '../src/native.js';
 import { createFixtureProject } from './fixtures.js';
 
 const SCHEMA = `type Query { species(id: Int!): Species }
@@ -29,15 +28,15 @@ const DOCUMENTS: Readonly<Record<string, string>> = {
   'src/pages/b/+page.graphql': 'query B { species(id: 2) { id } }\n',
 };
 
-/** Compiles the project with one backend and returns its diagnostics. */
-async function compileWith(compiler: 'rust' | 'ts'): Promise<readonly Diagnostic[]> {
+/** Compiles the project and returns its diagnostics. */
+async function compileProject(): Promise<readonly Diagnostic[]> {
   const project = await createFixtureProject({
     'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'] }\n`,
     ...DOCUMENTS,
   });
   try {
     const config = resolveConfig(
-      { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'], compiler },
+      { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'] },
       project.root,
     );
     const result = await generate(config, { check: true });
@@ -48,20 +47,11 @@ async function compileWith(compiler: 'rust' | 'ts'): Promise<readonly Diagnostic
 }
 
 describe('the routing document exemption', () => {
-  it('does not report FLM1010 for a +page.graphql in two directories (oracle)', async () => {
-    const diagnostics = await compileWith('ts');
+  it('does not report FLM1010 for a +page.graphql in two directories', async () => {
+    const diagnostics = await compileProject();
     expect(diagnostics.map((diagnostic) => diagnostic.code)).not.toContain('FLM1010');
     expect(diagnostics).toEqual([]);
   });
-
-  it.skipIf(!nativeModuleBuilt())(
-    'does not report FLM1010 for a +page.graphql in two directories (Rust)',
-    async () => {
-      const diagnostics = await compileWith('rust');
-      expect(diagnostics.map((diagnostic) => diagnostic.code)).not.toContain('FLM1010');
-      expect(diagnostics).toEqual([]);
-    },
-  );
 
   it('still reports FLM1010 for two hand-written documents of one basename', async () => {
     // The exemption is for the routing convention's own file names, not for a

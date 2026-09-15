@@ -1,114 +1,119 @@
 import { describe, expect, it } from 'vitest';
 
 import * as core from '../src/index.js';
+import { compileFixture } from './harness.js';
+
+/**
+ * Every **value** `../src/index.ts` exports, which is what `Object.keys` sees: a
+ * type-only export is erased before the module is loaded. The list is compared for
+ * equality, so an export added to the barrel has to be added here too, and an
+ * undocumented one fails the run.
+ */
+const VALUES = [
+  'BUILT_IN_SCALARS',
+  'COMPILER_VERSION',
+  'CONFIG_FILE_NAMES',
+  'DEFAULT_DOCUMENT_EXTENSIONS',
+  'DEFAULT_EXCLUDE',
+  'DEFAULT_INCLUDE',
+  'DEFAULT_LAYOUT_DOCUMENT_FILE',
+  'DEFAULT_PAGE_DOCUMENT_FILE',
+  'DEFAULT_RUNTIME_DIR',
+  'GENERATED_BANNER',
+  'INTROSPECTION_QUERY',
+  'LAYOUT_MODULE_FILE',
+  'PAGE_EXPORT_NAME',
+  'PAGE_MODULE_FILE',
+  'PLUGIN_ERROR_CODE',
+  'RUNTIME_VERSION',
+  'analyzeVueSfc',
+  'artifactModulePath',
+  'artifactTypeNames',
+  'base36',
+  'buildLineIndex',
+  'canonicalJson',
+  'cloneFragmentName',
+  'columnAt',
+  'compileDocuments',
+  'compileProject',
+  'createCompilerHost',
+  'createDiagnostic',
+  'createVueAnalyzer',
+  'defineConfig',
+  'definePlugin',
+  'documentExtensionsOf',
+  'documentFileNames',
+  'emitProject',
+  'emitTsconfig',
+  'expandBraces',
+  'explainDocument',
+  'explainDocumentOf',
+  'extractProject',
+  'findConfigFile',
+  'findFragmentReferences',
+  'findReferences',
+  'fnv1a32',
+  'formatDiagnostic',
+  'formatDiagnostics',
+  'generate',
+  'globToRegExp',
+  'hasDocumentExtension',
+  'hasErrors',
+  'hashDocument',
+  'isIdentifier',
+  'isIncluded',
+  'lineAt',
+  'loadConfig',
+  'loadNativeModule',
+  'locationAt',
+  'matchesAny',
+  'matchesGlob',
+  'missingCompilerMessage',
+  'nativeLoadFailure',
+  'nativeModuleBuilt',
+  'nativeModulePath',
+  'nodeRange',
+  'pageModuleRole',
+  'readSchemaSourceForCompiler',
+  'relativePath',
+  'resolveConfig',
+  'resolvePageModule',
+  'runtimeDirRelative',
+  'scanCode',
+  'sortDiagnostics',
+  'toPosix',
+  'unescapeTemplate',
+  'version',
+  'walkAst',
+  'walkFiles',
+] as const;
+
+/** The error classes, also values. */
+const CLASSES = ['CompileError', 'ConfigError', 'EmitError', 'SchemaError'] as const;
+
+/** One schema with an enum and an input object, so the generated modules have content. */
+const SPECIES_SCHEMA = `type Query {
+  species(id: Int!): Species
+  search(filter: SpeciesFilter): [Species!]!
+}
+type Species { id: Int! name: String! favorite: Boolean! sprites: SpeciesSprites! }
+type SpeciesSprites { front: String! back: String }
+type Mutation { toggle(id: Int!): Species }
+input SpeciesFilter { name: String types: [Type!] }
+enum Type { Grass Fire }
+`;
 
 describe('public API', () => {
-  it('exports the documented surface', () => {
-    const values = [
-      'BUILT_IN_SCALARS',
-      'COMPILER_VERSION',
-      'CONFIG_FILE_NAMES',
-      'DEFAULT_EXCLUDE',
-      'DEFAULT_INCLUDE',
-      'DEFAULT_LAYOUT_DOCUMENT_FILE',
-      'DEFAULT_PAGE_DOCUMENT_FILE',
-      'DEFAULT_RUNTIME_DIR',
-      'INTROSPECTION_QUERY',
-      'LAYOUT_MODULE_FILE',
-      'PAGE_EXPORT_NAME',
-      'PAGE_MODULE_FILE',
-      'PASS_THROUGH_DIRECTIVES',
-      'RESERVED_DIRECTIVES',
-      'RUNTIME_VERSION',
-      'SCHEMA_DIRECTIVE_DEFINITIONS',
-      'SUPPORTED_DIRECTIVES',
-      'artifactModulePath',
-      'analyzeVueSfc',
-      'base36',
-      'buildIr',
-      'buildLineIndex',
-      'buildSchemaIndex',
-      'canonicalJson',
-      'cloneFragmentName',
-      'columnAt',
-      'compileProject',
-      'compilerVersionMajor',
-      'createDiagnostic',
-      'createVueAnalyzer',
-      'defineConfig',
-      'directiveArguments',
-      'directiveHasArgument',
-      'directiveIntArgument',
-      'directiveStringArgument',
-      'documentWithFragments',
-      'emitAmbient',
-      'emitArtifact',
-      'emitEnums',
-      'emitIndex',
-      'emitInputs',
-      'emitManifest',
-      'emitProject',
-      'emitPropsModule',
-      'emitRuntimeIndex',
-      'emitSchemaFile',
-      'emitTree',
-      'emitTsconfig',
-      'expandBraces',
-      'extractProject',
-      'findConfigFile',
-      'findDirective',
-      'findFragmentCycle',
-      'formatDiagnostic',
-      'formatDiagnostics',
-      'fnv1a32',
-      'fragmentPropName',
-      'generate',
-      'globToRegExp',
-      'hasDirectiveDefinition',
-      'hasErrors',
-      'hashDocument',
-      'indexProject',
-      'isIdentifier',
-      'isIncluded',
-      'isNullableType',
-      'lineAt',
-      'listDepth',
-      'listElementType',
-      'listFragmentAction',
-      'loadConfig',
-      'loadSchema',
-      'locationAt',
-      'matchesAny',
-      'matchesGlob',
-      'mergeDirectiveDefinitions',
-      'namedTypeOf',
-      'nodeRange',
-      'pageModuleRole',
-      'printRaw',
-      'relativePath',
-      'resolveConfig',
-      'resolvePageModule',
-      'runtimeDirRelative',
-      'scanCode',
-      'sortDiagnostics',
-      'toPosix',
-      'transitiveSpreads',
-      'typeRefString',
-      'unescapeTemplate',
-      'validateProject',
-      'valueNodeToGraphQLValue',
-      'version',
-      'walkAst',
-      'walkFiles',
-    ] as const;
+  it('exports the documented surface, and nothing else', () => {
     const exported = Object.keys(core).toSorted();
-    for (const name of [...values].toSorted()) {
+    for (const name of VALUES) {
       expect(exported).toContain(name);
     }
-    const classes = ['CompileError', 'ConfigError', 'EmitError', 'SchemaError'] as const;
-    for (const name of classes) {
+    for (const name of CLASSES) {
       expect(exported).toContain(name);
     }
+    // no unexpected extra export: the list above is the whole runtime surface
+    expect(exported).toEqual([...VALUES, ...CLASSES].toSorted());
   });
 
   it('exposes working naming helpers', () => {
@@ -174,7 +179,7 @@ describe('public API', () => {
     expect(new core.EmitError('bad write').code).toBe('FLM2003');
   });
 
-  it('exposes working offset, glob and directive helpers', () => {
+  it('exposes working offset, glob and config helpers', () => {
     expect(core.toPosix('a\\b')).toBe('a/b');
     const index = core.buildLineIndex('a\nbb\nccc');
     expect(core.lineAt(index, 4)).toBe(2);
@@ -190,47 +195,50 @@ describe('public API', () => {
     expect(core.matchesGlob('**/*.gql', 'src/a.gql')).toBe(true);
     expect(core.globToRegExp('*.gql').test('a.gql')).toBe(true);
     expect(core.matchesAny(['**/*.gql', '!**/skip.gql'], 'skip.gql')).toBe(false);
-    expect(core.compilerVersionMajor()).toBe('0');
-    expect(core.SUPPORTED_DIRECTIVES).toContain('loading');
-    expect(core.RESERVED_DIRECTIVES).toContain('refetchable');
-    expect(core.PASS_THROUGH_DIRECTIVES).toEqual(['include', 'skip', 'defer', 'stream']);
     expect(core.BUILT_IN_SCALARS['Int']).toBe('number');
     expect(core.DEFAULT_INCLUDE[0]).toContain('src/**/*');
     expect(core.DEFAULT_EXCLUDE).toContain('<runtimeDir>/**');
     expect(core.CONFIG_FILE_NAMES).toEqual(['flamme.config.ts', 'graphql.config.ts']);
     expect(core.DEFAULT_RUNTIME_DIR).toBe('.flamme');
+    expect(core.DEFAULT_DOCUMENT_EXTENSIONS).toEqual(['.gql', '.graphql']);
+    expect(core.PLUGIN_ERROR_CODE).toBe('FLM2005');
+    expect(core.GENERATED_BANNER).toContain('automatically generated by Flamme');
     expect(core.version).toBe(core.COMPILER_VERSION);
     expect(core.RUNTIME_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    // Dropped: `compilerVersionMajor`, `SUPPORTED_DIRECTIVES`, `RESERVED_DIRECTIVES`
+    // and `PASS_THROUGH_DIRECTIVES` are no longer exported by anything in `src`: the
+    // directive tables live in the Rust compiler.
   });
 
-  it('exposes working schema helpers', () => {
-    const sdl = 'type Query { a: Int! }';
-    expect(core.mergeDirectiveDefinitions(sdl)).toContain('directive @loading');
-    const withKey = core.mergeDirectiveDefinitions('directive @key(fields: [String!]!) on OBJECT');
-    expect(withKey.match(/directive @key/g)).toHaveLength(1);
-    expect(withKey).toContain('directive @list');
-    expect(core.hasDirectiveDefinition('directive @key(fields: [String!]!) on OBJECT', 'key')).toBe(true);
-    expect(core.hasDirectiveDefinition(sdl, 'key')).toBe(false);
-    const index = core.buildSchemaIndex(sdl, {}, 'schema.graphql');
-    expect(index.hash).toHaveLength(64);
-    expect(index.possibleTypes['Query']).toEqual(['Query']);
-    expect(index.isEmbedded('Query')).toBe(true);
-    const keyed = core.buildSchemaIndex('type Query { t: Thing! }\ntype Thing { id: ID! }', {});
-    expect(keyed.isEmbedded('Thing')).toBe(false);
-    expect(keyed.keyFieldsForType('Thing')).toEqual(['id']);
-    expect(index.fieldType('Query', 'a')?.toString()).toBe('Int!');
-    expect(index.fieldType('Query', 'missing')).toBeUndefined();
-    expect(index.namedType('Query')?.name).toBe('Query');
-    const fieldType = index.fieldType('Query', 'a');
-    expect(fieldType === undefined ? 'missing' : core.typeRefString(fieldType)).toBe('Int!');
-    expect(fieldType === undefined ? -1 : core.listDepth(fieldType)).toBe(0);
-    expect(fieldType === undefined ? true : core.isNullableType(fieldType)).toBe(false);
-    expect(fieldType === undefined ? 'missing' : core.namedTypeOf(fieldType).name).toBe('Int');
-    // one banner convention: the generated modules open with the same line every other
-    // emitted file opens with (`packages/core/test/banner.test.ts` pins the exact text)
-    expect(core.emitEnums(index)).toContain('automatically generated by Flamme');
-    expect(core.emitInputs(index)).toContain('automatically generated by Flamme');
-    expect(core.emitTsconfig()).toContain('$flamme/*');
-    expect(core.emitSchemaFile(index)).toContain('directive @loading');
+  it('exposes the schema source and the generated schema modules', async () => {
+    const compiled = await compileFixture({
+      'schema.graphql': SPECIES_SCHEMA,
+      'src/T.gql': 'query T { species(id: 1) { id } }',
+    });
+    try {
+      // the compiler's schema surface, as the tree carries it
+      expect(compiled.file('graphql/enums.ts')).toContain('export type Type$options =');
+      expect(compiled.file('graphql/inputs.ts')).toContain('export interface SpeciesFilter');
+      expect(compiled.file('graphql/inputs.ts')).toContain(
+        'readonly types?: ReadonlyArray<Type$options> | null;',
+      );
+      // one banner convention: the generated modules open with the same line every other
+      // emitted file opens with (`packages/core/test/banner.test.ts` pins the exact text)
+      expect(compiled.file('graphql/enums.ts')).toContain('automatically generated by Flamme');
+      expect(compiled.file('graphql/inputs.ts')).toContain('automatically generated by Flamme');
+      expect(compiled.file('schema.graphql')).toContain('directive @loading');
+      expect(core.emitTsconfig()).toContain('$flamme/*');
+      expect(compiled.file('tsconfig.json')).toContain('$flamme/*');
+      // the sourcing half the TypeScript package still owns
+      expect(core.INTROSPECTION_QUERY).toContain('query IntrospectionQuery');
+      const source = await core.readSchemaSourceForCompiler({
+        projectDir: compiled.config.projectDir,
+        schemaPath: './schema.graphql',
+      });
+      expect(source.sdl).toContain('input SpeciesFilter');
+      expect(source.file.endsWith('/schema.graphql')).toBe(true);
+    } finally {
+      await compiled.dispose();
+    }
   });
 });

@@ -11,13 +11,8 @@ import { describe, expect, it } from 'vitest';
 
 import { Cache, isLoaded, isPending, PendingValue } from '@flamme/runtime';
 
-import { resolveConfig } from '../src/config.js';
-import { emitArtifact } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema } from '../src/schema.js';
-import { prepareProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const FRAMES = `query Frames($id: Int! = 1) @loading {
 	species(id: $id) {
@@ -38,6 +33,17 @@ const FRAMES = `query Frames($id: Int! = 1) @loading {
 	}
 }
 `;
+
+/** The one project every case compiles: the fixture schema plus the `Frames` query. */
+async function framesProject(): Promise<CompiledFixture> {
+  return compileFixture(
+    {
+      'schema.graphql': await readFixtureSchema(),
+      'src/Frames.gql': FRAMES,
+    },
+    { include: ['src/**/*.gql'] },
+  );
+}
 
 /** A plain-object view; throws when the value is not an object, so a failure names the shape. */
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,28 +68,10 @@ function frameBranch(source: string, name: string): string {
 
 describe('item 3 — a list without @loading(count:) is one Pending in the frame', () => {
   it('records kind `value` for the list and `continue` for the counted list', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql': await readFixtureSchema(),
-      'src/Frames.gql': FRAMES,
-    });
+    const compiled = await framesProject();
     try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-        project.root,
-      );
-      const schema = await loadSchema(config, {
-        scalars: config.scalars,
-        types: config.types,
-        defaultKeys: config.defaultKeys,
-      });
-      const extracted = await extractProject(config);
-      const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-      const artifact = extracted.documents
-        .map((document) => buildIr(document, index, schema, config))
-        .find((entry): entry is IrDocument => entry.name === 'Frames');
-      if (artifact === undefined) {
-        throw new Error('the Frames query did not compile');
-      }
+      expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      const artifact = compiled.document('Frames');
       const species = artifact.selection.fields?.['species']?.selection?.fields;
       expect(species?.['evolution_chain']?.loading).toEqual({ kind: 'value' });
       expect(species?.['moves']?.selection?.fields?.['edges']?.loading).toEqual({
@@ -91,7 +79,7 @@ describe('item 3 — a list without @loading(count:) is one Pending in the frame
         list: { depth: 1, count: 2 },
       });
 
-      const source = emitArtifact(artifact, schema, config);
+      const source = compiled.artifact('Frames');
       const frame = frameBranch(source, 'Frames');
       expect(frame).toContain('readonly evolution_chain: LoadingType;');
       expect(frame).not.toContain('evolution_chain: ReadonlyArray');
@@ -105,33 +93,15 @@ describe('item 3 — a list without @loading(count:) is one Pending in the frame
       );
       expect(result).toContain('readonly evolution_chain: ReadonlyArray<{');
     } finally {
-      await project.dispose();
+      await compiled.dispose();
     }
   });
 
   it('delivers a single Pending the generated type describes, and frames for the counted list', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql': await readFixtureSchema(),
-      'src/Frames.gql': FRAMES,
-    });
+    const compiled = await framesProject();
     try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-        project.root,
-      );
-      const schema = await loadSchema(config, {
-        scalars: config.scalars,
-        types: config.types,
-        defaultKeys: config.defaultKeys,
-      });
-      const extracted = await extractProject(config);
-      const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-      const artifact = extracted.documents
-        .map((document) => buildIr(document, index, schema, config))
-        .find((entry) => entry.name === 'Frames');
-      if (artifact === undefined) {
-        throw new Error('the Frames query did not compile');
-      }
+      expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      const artifact = compiled.document('Frames');
       const cache = new Cache({ defaultKeys: ['id'] });
       const read = cache.read<Record<string, unknown>>({
         selection: artifact.selection,
@@ -152,7 +122,7 @@ describe('item 3 — a list without @loading(count:) is one Pending in the frame
       expect(isPending(edges)).toBe(true);
       expect(isPending(moves['pageInfo'])).toBe(true);
     } finally {
-      await project.dispose();
+      await compiled.dispose();
     }
   });
 });

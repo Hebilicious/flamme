@@ -1,6 +1,11 @@
 /**
- * The compiler plugin surface (`apps/docs/content/plugins.md`): the host, the authoring
- * helper, the default plugin list and the built-in plugins themselves.
+ * The compiler plugin surface (`apps/docs/content/plugins.md`): the host and the
+ * authoring helper.
+ *
+ * The built-in emitters that used to live here are gone with the TypeScript
+ * compiler: the Rust compiler owns the generated tree, and the host is what a user
+ * plugin attaches to (`configResolved`, `beforeExtract`, `routeDocuments`,
+ * `beforeEmit`, `afterEmit`).
  */
 
 export {
@@ -20,10 +25,3 @@ export {
   type RouteDocumentInput,
   type RouteDocumentResult,
 } from './host.js';
-export { defaultPlugins, type DefaultPluginsOptions } from './defaults.js';
-export { artifactsPlugin } from './artifacts.js';
-export { propsPlugin } from './props.js';
-export { schemaPlugin } from './schema.js';
-export { tsconfigPlugin } from './tsconfig.js';
-export { runtimePlugin, type RuntimePluginOptions } from './runtime.js';
-export { persistedPlugin } from './persisted.js';

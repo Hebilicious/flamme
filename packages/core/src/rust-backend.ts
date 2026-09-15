@@ -52,7 +52,7 @@ import {
 import { type GenerateOptions } from './generate.js';
 import { walkFiles, type DiscoveredFile } from './glob.js';
 import type { IrDocument } from './ir.js';
-import { loadNativeModule, type NativeModule } from './native.js';
+import { loadNativeModule, missingCompilerMessage, type NativeModule } from './native.js';
 import { toPosix } from './offsets.js';
 import {
   createCompilerHost,
@@ -60,7 +60,7 @@ import {
   type CompilerPlugin,
   type RouteDocument,
 } from './plugins/host.js';
-import { readSchemaSourceForCompiler } from './schema.js';
+import { readSchemaSourceForCompiler, type SchemaIndex } from './schema.js';
 import type { SubscriptionSelection } from './contract.js';
 
 /** One artifact of a native compile, as the native module reports it. */
@@ -123,12 +123,29 @@ export interface NativeResponse {
   readonly imports: readonly NativeImport[];
   readonly importedNames: readonly string[];
   readonly irDocuments?: readonly NativeIrDocument[] | undefined;
+  /**
+   * The schema surface, present with `irDocuments` when the request asked for the
+   * IR. The read-only inspectors (`flamme explain`, `flamme refs`) read key fields
+   * from it; there is no second, TypeScript schema index.
+   */
+  readonly irSchema?: NativeIrSchema | undefined;
   /** The documents this run built, rather than re-used from the cache. */
   readonly compiled: readonly string[];
   /** The state the next run continues from; opaque, kept only after the write. */
   readonly cacheState?: string | undefined;
   /** Every file the run compiled from, with its text, in walk order. */
   readonly sources: readonly NativeSource[];
+}
+
+/** The schema surface a native run reports when the caller asked for the IR. */
+export interface NativeIrSchema {
+  readonly possibleTypes: Readonly<Record<string, readonly string[]>>;
+  readonly keyFields: Readonly<Record<string, readonly string[]>>;
+  readonly enums: Readonly<Record<string, readonly string[]>>;
+  readonly inputTypes: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly hash: string;
+  readonly sdl: string;
+  readonly defaultKeys: readonly string[];
 }
 
 /** One file the native compiler compiled from. */
@@ -160,14 +177,20 @@ export interface RustRun {
 }
 
 /**
- * True when a plugin needs something a single native pass cannot provide.
+ * The first plugin hook the Rust compiler cannot honour, or `undefined`.
  *
- * `transformDocument`, `validate` and `afterExtract` need the compiler's IR in
- * TypeScript; `schema` and `beforeEmit`-with-`context.schema` need the schema index
- * there, which the native backend builds inside Rust and never sends back. A project
- * with one of those hooks runs on the TypeScript compiler instead, with a message.
+ * `transformDocument`, `validate` and `afterExtract` change what the compiler
+ * produces, and the compiler produces it inside Rust: the native pass compiles the
+ * project before any TypeScript hook can see the IR, so a hook that would edit a
+ * document or report on it would be silently ignored. There is one compiler and no
+ * fallback, so a project with one of those hooks fails with an `FLM2005` diagnostic
+ * that names the plugin and the hook instead of compiling something the plugin did
+ * not ask for.
+ *
+ * `beforeEmit` and `afterEmit` are supported: they contribute files to the tree the
+ * native pass returned, and `context.documents` is the rehydrated IR.
  */
-export function needsTypeScriptPipeline(plugins: readonly CompilerPlugin[]): string | undefined {
+export function unsupportedPluginHook(plugins: readonly CompilerPlugin[]): string | undefined {
   for (const plugin of plugins) {
     if (plugin.transformDocument !== undefined) {
       return `plugin "${plugin.name}" defines transformDocument`;
@@ -177,9 +200,6 @@ export function needsTypeScriptPipeline(plugins: readonly CompilerPlugin[]): str
     }
     if (plugin.afterExtract !== undefined) {
       return `plugin "${plugin.name}" defines afterExtract`;
-    }
-    if (plugin.schema !== undefined) {
-      return `plugin "${plugin.name}" defines schema`;
     }
   }
   return undefined;
@@ -294,14 +314,24 @@ export async function runNative(
 ): Promise<RustRun> {
   const native = loadNativeModule();
   if (native === undefined) {
-    throw new CompileError([
+    // There is one compiler, so a missing binding is a failed run: the diagnostic
+    // names the build command, and `generate` reports it like a schema failure
+    // (nothing is written, nothing is deleted).
+    diagnostics.push(
       createDiagnostic({
         code: 'FLM2002',
         severity: 'error',
-        message: 'the Rust compiler is not available',
+        message: missingCompilerMessage(),
         location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
       }),
-    ]);
+    );
+    const host = createCompilerHost(config, {
+      plugins,
+      defaults: [],
+      run: { check: options.check === true || options.update === false, persisted: false },
+      diagnostics,
+    });
+    return { host, response: emptyResponse(), extraction: emptyExtraction(), discovered: [], prepared: false };
   }
 
   const inputsStarted = performance.now();
@@ -527,6 +557,32 @@ export function rehydrateIrDocuments(
     documents.push(rehydrateDocument(withoutAbsentNulls(document), raw));
   }
   return documents;
+}
+
+/**
+ * The schema surface the inspectors read, rebuilt from the native response.
+ *
+ * The native compiler indexes the SDL inside Rust; the response carries the subset a
+ * read-only driver acts on (key fields, possible types, enums, inputs, hash, SDL).
+ * `undefined` when the response has none, which is a schema that never indexed: the
+ * caller then has no documents either.
+ */
+export function rehydrateSchemaIndex(response: NativeResponse): SchemaIndex | undefined {
+  const schema = response.irSchema;
+  if (schema === undefined) {
+    return undefined;
+  }
+  const keyFields = schema.keyFields;
+  return {
+    possibleTypes: schema.possibleTypes,
+    keyFields,
+    keyFieldsForType: (type: string): readonly string[] => keyFields[type] ?? [],
+    isEmbedded: (type: string): boolean => (keyFields[type] ?? []).length === 0,
+    enums: schema.enums,
+    inputTypes: schema.inputTypes,
+    hash: schema.hash,
+    sdl: schema.sdl,
+  };
 }
 
 /**

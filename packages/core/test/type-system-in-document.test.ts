@@ -20,10 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
-import { nativeModuleBuilt } from '../src/native.js';
 import { createFixtureProject } from './fixtures.js';
-
-const IS_ORACLE = process.env['FLAMME_COMPILER'] === 'ts';
 
 const SCHEMA = `type Query { species(id: Int!): Species }
 type Species { id: ID! name: String! }
@@ -80,8 +77,8 @@ function sorted(diagnostics: readonly Diagnostic[]): readonly Diagnostic[] {
     );
 }
 
-/** Runs the project with one backend and returns its error diagnostics. */
-async function diagnosticsWith(compiler: 'rust' | 'ts'): Promise<readonly Diagnostic[]> {
+/** Runs the project and returns its error diagnostics. */
+async function diagnosticsWith(): Promise<readonly Diagnostic[]> {
   const project = await createFixtureProject({
     'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] }\n`,
     'server/schema.graphql': SCHEMA,
@@ -89,7 +86,7 @@ async function diagnosticsWith(compiler: 'rust' | 'ts'): Promise<readonly Diagno
   });
   try {
     const config = resolveConfig(
-      { schemaPath: './server/schema.graphql', include: ['src/**/*.gql'], compiler },
+      { schemaPath: './server/schema.graphql', include: ['src/**/*.gql'] },
       project.root,
     );
     const result = await generate(config);
@@ -99,17 +96,8 @@ async function diagnosticsWith(compiler: 'rust' | 'ts'): Promise<readonly Diagno
   }
 }
 
-describe('the oracle reports a type system definition in a document at extraction', () => {
+describe('a type system definition in a document is reported at extraction', () => {
   it('names each shape at the top of its document', async () => {
-    expect(await diagnosticsWith('ts')).toEqual(EXPECTED);
+    expect(await diagnosticsWith()).toEqual(EXPECTED);
   });
 });
-
-describe.skipIf(IS_ORACLE || !nativeModuleBuilt())(
-  'the Rust backend reports the same diagnostics',
-  () => {
-    it('names each shape at the top of its document', async () => {
-      expect(await diagnosticsWith('rust')).toEqual(EXPECTED);
-    });
-  },
-);

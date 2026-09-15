@@ -1,6 +1,6 @@
 /**
- * Backend benchmarks: full run and one-edit run, wall time and peak RSS, for the
- * Rust compiler and the TypeScript compiler.
+ * Compiler benchmarks: full run and one-edit run, wall time and peak RSS, for the
+ * Rust compiler.
  *
  *   node packages/core/bench/native-bench.mjs [--runs 3] [--corpus pokedex,synthetic] [--no-edit]
  *
@@ -11,26 +11,24 @@
  * and the loaded native module), plus `CodegenResult.compiled` and
  * `CodegenResult.written`, which the table prints as counts so a row can be audited.
  *
- * One-edit runs: both backends take the incremental path the Vite plugin uses, with
- * a warm `GenerateCache` and `files: [<one changed source>]`. The TypeScript walk
- * names the changed file (the watcher's own list); the compiler re-uses every other
- * file and every unchanged document from the cache, so only the documents the change
- * set can affect are rebuilt. `ts full` and `rust full` are there so the reader can
- * separate "faster at compiling" from "skips more work".
+ * One-edit runs take the incremental path the Vite plugin uses, with a warm
+ * `GenerateCache` and `files: [<one changed source>]`: the caller names the changed
+ * file (the watcher's own list) and the compiler re-uses every other file and every
+ * unchanged document from the cache, so only the documents the change set can affect
+ * are rebuilt. The full row is there so the reader can separate the compiler's own
+ * cost from the work the change set skips.
  *
  * The default one-edit run rewrites the changed source between the warm-up and the
  * measured run, so the change set names a file with a real edit and the row measures
  * one document rebuilt (`compiled 1`). Without the edit the change set is a cache
  * hit: `compiled 0`, `written 0`, a row that times the walk and reports nothing about
  * incremental rebuild cost, which is how an earlier revision produced a default
- * "one edit" number that did not reproduce under `--edit`. Flipping the default was
- * the smaller honest fix; replacing the default row with a full run would have cost
- * the incremental comparison the Rust port was measured with. `--edit` still means
- * the default, and `--no-edit` restores the old no-op change set on purpose.
+ * "one edit" number that did not reproduce under `--edit`. `--edit` is the default,
+ * and `--no-edit` restores the old no-op change set on purpose.
  *
- * A full run also goes through the cache when one is supplied, so the `rust full` row
- * shows the native walk, read and emit; `rust one edit (incremental)` is the same
- * pipeline with a change set, which is where the skipped work shows up.
+ * A full run also goes through the cache when one is supplied, so the `full` row
+ * shows the walk, read and emit; `one edit (incremental)` is the same pipeline with a
+ * change set, which is where the skipped work shows up.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -166,10 +164,8 @@ for (const corpus of corpora) {
       : // oxlint-disable-next-line eslint/no-await-in-loop -- the synthetic corpus is built once per corpus
         { ...(await syntheticProject()), configFile: false };
   const scenarios = [
-    ['ts full', { backend: 'ts', mode: 'full' }],
-    ['ts one edit (incremental)', { backend: 'ts', mode: 'one-edit', cache: true }],
-    ['rust full', { backend: 'rust', mode: 'full' }],
-    ['rust one edit (incremental)', { backend: 'rust', mode: 'one-edit', cache: true }],
+    ['full', { mode: 'full' }],
+    ['one edit (incremental)', { mode: 'one-edit', cache: true }],
   ];
   for (const [label, options] of scenarios) {
     results.push({ corpus, ...measure(label, project, { ...options, corpus, edit }) });

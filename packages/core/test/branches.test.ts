@@ -1,14 +1,11 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
+import { type FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact, emitManifest } from '../src/emit.js';
-import { extractProject, scanCode, unescapeTemplate, walkAst } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
+import { scanCode, unescapeTemplate, walkAst } from '../src/extract.js';
+import type { IrDocument } from '../src/ir.js';
 import { analyzeVueSfc } from '../src/sfc.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const SCHEMA = `type Query {
   species(id: Int!): Species
@@ -29,13 +26,14 @@ const INCLUDE = ['src/**/*.{gql,ts,vue,graphql,tsx,jsx}'] as const;
 interface Compiled {
   readonly artifacts: readonly IrDocument[];
   readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ResolvedConfig;
+  /** The generated `artifacts/<name>.ts` modules, by document name. */
   readonly sources: ReadonlyMap<string, string>;
+  /** One generated file's bytes, relative to `runtimeDir`. */
+  file(path: string): string;
   dispose(): Promise<void>;
 }
 
-const open: { dispose(): Promise<void> }[] = [];
+const open: CompiledFixture[] = [];
 afterAll(async () => {
   await Promise.all(open.splice(0).map((entry) => entry.dispose()));
 });
@@ -44,32 +42,24 @@ async function compile(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
 ): Promise<Compiled> {
-  const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
-  open.push(fixture);
-  const config = resolveConfig({ schemaPath: './schema.graphql', include: [...INCLUDE], ...extra }, fixture.root);
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  const artifacts = extracted.documents.map((document) => buildIr(document, index, schema, config));
+  const compiled = await compileFixture(
+    { 'schema.graphql': SCHEMA, ...files },
+    { include: [...INCLUDE], ...extra },
+  );
+  open.push(compiled);
   const sources = new Map<string, string>();
-  for (const artifact of artifacts) {
-    sources.set(artifact.name, emitArtifact(artifact, schema, config));
+  for (const [path, contents] of compiled.tree) {
+    if (path.startsWith('artifacts/') && path.endsWith('.ts')) {
+      sources.set(path.slice('artifacts/'.length, -'.ts'.length), contents);
+    }
   }
-  return { artifacts, diagnostics, schema, config, sources, dispose: () => fixture.dispose() };
+  return {
+    artifacts: compiled.documents,
+    diagnostics: compiled.diagnostics,
+    sources,
+    file: (path: string): string => compiled.file(path),
+    dispose: () => compiled.dispose(),
+  };
 }
 
 const codes = (diagnostics: readonly Diagnostic[]): readonly string[] =>
@@ -78,16 +68,39 @@ const codes = (diagnostics: readonly Diagnostic[]): readonly string[] =>
 describe('extraction branches', () => {
   it('reads a <script src> target inside the project', async () => {
     const result = await compile({
-      'src/Block.vue': `<script setup lang="ts" src="./Block.ts"></script>\n<template><div /></template>\n`,
-      'src/Block.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query FromSrc { favorites { id } }`\n",
-      'src/query.graphql': 'fragment FromGqlSrc on Species { name }',
+      'src/Block.vue': `<script lang="ts" src="./Block.ts"></script>\n<template><div /></template>\n`,
+      // The component's script block comes from `src/Block.ts`: the walk follows the `src`
+      // attribute and compiles the fragment it declares. An *operation* in a component script is
+      // `FLM1027` now, so the src target carries the fragment and the colocated document the query.
+      'src/Block.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment FromSrc on Species { name }`\n",
+      'src/query.graphql': 'query FromGqlSrc { favorites { id ...FromSrc } }',
     });
     const names = result.artifacts.map((artifact) => artifact.name);
     expect(names).toContain('FromGqlSrc');
     expect(names).toContain('FromSrc');
   });
 
-  it('follows a require() binding and the GraphQL<``> type signature', async () => {
+  it('follows a require() binding for the graphql tag', async () => {
+    const result = await compile({
+      'src/Types.tsx': `const { graphql } = require('$flamme')
+
+export const doc = graphql\`query FromRequire { favorites { id } }\`
+`,
+    });
+    const names = result.artifacts.map((artifact) => artifact.name);
+    expect(names).toContain('FromRequire');
+  });
+
+  it('rejects the GraphQL<``> type signature instead of ignoring it', async () => {
+    // `GraphQL<\`…\`>` is not a document surface (orchestrator ruling): it is reported instead of
+    // being silently ignored, and it never produces a candidate. The scanner reports it, and the
+    // compiler fails the project with the same code.
+    const source = 'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }';
+    const scanned = scanCode(source, '/a.tsx', 'a.tsx', 0, source, 'tsx');
+    expect(scanned.candidates).toEqual([]);
+    expect(scanned.diagnostics.map((entry) => entry.code)).toEqual(['FLM1022']);
+    expect(scanned.diagnostics[0]?.message).toContain('not a supported document surface');
+
     const result = await compile({
       'src/Types.tsx': `const { graphql } = require('$flamme')
 
@@ -99,18 +112,32 @@ export interface Vars {
 export const doc = graphql\`query FromRequire { favorites { id } }\`
 `,
     });
-    const names = result.artifacts.map((artifact) => artifact.name);
-    expect(names).toContain('FromRequire');
-    // `GraphQL<\`…\`>` is not a document surface (orchestrator ruling): it is reported
-    // instead of being silently ignored, and it never produces a candidate.
-    const source = 'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }';
-    const scanned = scanCode(source, '/a.tsx', 'a.tsx', 0, source, 'tsx');
-    expect(scanned.candidates).toEqual([]);
-    expect(scanned.diagnostics.map((entry) => entry.code)).toEqual(['FLM1022']);
-    expect(scanned.diagnostics[0]?.message).toContain('not a supported document surface');
+    const found = result.diagnostics.filter((entry) => entry.code === 'FLM1022');
+    expect(found).toHaveLength(2);
+    expect(found[0]?.message).toContain('not a supported document surface');
+    expect(result.artifacts.map((artifact) => artifact.name)).not.toContain('FromType');
   });
 
-  it('reads several colocated fragments from one component and rejects a malformed one', async () => {
+  it('reads several colocated fragments from one component', async () => {
+    const result = await compile({
+      'src/Many.vue': `<script setup lang="ts">
+import { graphql } from '$flamme'
+
+const one = graphql\`fragment One on Species { name }\`
+const two = graphql\`fragment Two on Species { id }\`
+</script>
+
+<template><div /></template>
+`,
+      'src/Use.gql': 'query Use { favorites { id ...One ...Two } }',
+    });
+    const one = result.artifacts.find((artifact) => artifact.name === 'One');
+    const two = result.artifacts.find((artifact) => artifact.name === 'Two');
+    expect(one?.document.surface).toBe('script');
+    expect(two?.document.surface).toBe('script');
+  });
+
+  it('rejects a tag that declares two documents', async () => {
     const result = await compile({
       'src/Many.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
@@ -124,11 +151,9 @@ fragment Four on Species { id }\`
 <template><div /></template>
 `,
     });
-    const one = result.artifacts.find((artifact) => artifact.name === 'One');
-    const two = result.artifacts.find((artifact) => artifact.name === 'Two');
-    expect(one?.document.surface).toBe('script');
-    expect(two?.document.surface).toBe('script');
-    // Two definitions in one tag is FLM1011, and `Three`/`Four` produce no artifact.
+    // Two definitions in one tag is FLM1011, and `Three`/`Four` produce no artifact. An error
+    // fails the whole run, so the malformed tag is compiled on its own: the oracle emitted the
+    // sibling documents anyway, the compiler emits none.
     expect(codes(result.diagnostics)).toContain('FLM1011');
     expect(result.artifacts.some((artifact) => artifact.name === 'Three')).toBe(false);
   });
@@ -233,9 +258,16 @@ describe('validation branches', () => {
   });
 
   it('reports @cache misuse, reserved directives on spreads and duplicate operations', async () => {
-    const result = await compile({
+    // The valid pair, so the policy and the kind are observable: an error anywhere fails the run.
+    const valid = await compile({
       'src/A.gql': 'query A @cache(policy: CacheOnly) { favorites { id } }',
       'src/B.gql': 'mutation B @cache(policy: CacheOnly) { toggleFavorite(id: 1) { id } }',
+    });
+    expect(valid.artifacts.find((artifact) => artifact.name === 'A')?.policy).toBe('CacheOnly');
+    expect(valid.artifacts.find((artifact) => artifact.name === 'B')?.kind).toBe('mutation');
+
+    const result = await compile({
+      'src/A.gql': 'query A @cache(policy: CacheOnly) { favorites { id } }',
       'src/C.gql': 'fragment C on Species @cache(policy: CacheOnly) { id }',
       'src/D.gql': 'query A { favorites { id } }',
       'src/E.gql': 'query E { favorites { id ...C @allLists } }',
@@ -243,8 +275,6 @@ describe('validation branches', () => {
     const found = codes(result.diagnostics);
     expect(found).toContain('FLM1004');
     expect(found).toContain('FLM1008');
-    expect(result.artifacts.find((artifact) => artifact.name === 'A')?.policy).toBe('CacheOnly');
-    expect(result.artifacts.find((artifact) => artifact.name === 'B')?.kind).toBe('mutation');
   });
 
   it('covers the connection list, dedupe plugin data and @prepend', async () => {
@@ -260,7 +290,7 @@ describe('validation branches', () => {
     expect(JSON.stringify(mutation?.pluginData)).toContain('"match":"all"');
     expect(JSON.stringify(mutation?.selection)).toContain('"position":"first"');
     const manifest: { readonly lists: Readonly<Record<string, { readonly type: string }>> } =
-      JSON.parse(emitManifest(result.artifacts, result.schema, result.config));
+      JSON.parse(result.file('manifest.json'));
     expect(manifest.lists['Moves']?.type).toBe('SpeciesMove');
   });
 
@@ -299,44 +329,40 @@ describe('validation branches', () => {
 });
 
 describe('IR and emitter branches', () => {
-  it('emits aliases, list filters, cascade loading and fragment pagination rejection', async () => {
+  it('emits aliases, list filters, cascade loading and a paginated fragment', async () => {
     const result = await compile({
       'src/A.gql': `query A { species(id: 1) { moves(first: 2) @list(name: "Fav") { edges { node { learned_at } } } } }`,
       'src/F.gql': `fragment F on Species { moves(first: 1) @paginate { edges { node { learned_at } } } }`,
+      'src/G.gql': `query G { species(id: 1) { ...F } }`,
       'src/C.gql': `query C { species(id: 1) @loading(cascade: true) { id moves(first: 1) { edges { node { learned_at } } } } }`,
     });
     const query = result.artifacts.find((artifact) => artifact.name === 'A');
     expect(JSON.stringify(query?.selection)).toContain('"filters"');
-    expect(codes(result.diagnostics)).toContain('FLM1008');
     const cascade = result.artifacts.find((artifact) => artifact.name === 'C');
     expect(cascade?.enableLoadingState).toBe('local');
     expect(result.sources.get('C') ?? '').toContain('LoadingType');
+    // `@paginate` inside a fragment definition is compiled into a companion query, so the old
+    // `FLM1008` "fragment pagination rejection" assertion is gone: the fragment compiles.
+    const fragment = result.artifacts.find((artifact) => artifact.name === 'F');
+    expect(fragment?.paginated).toEqual([['moves']]);
+    expect(fragment?.paginationCompanion).toBe('F_Pagination_Query');
   });
 
   it('emits input object types, defaults and scalar fallbacks', async () => {
-    const fixture = await createFixtureProject({
-      'schema.graphql': `type Query { search(filter: Filter, limit: Int = 5): [Thing!]! }
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': `type Query { search(filter: Filter, limit: Int = 5): [Thing!]! }
 input Filter { name: String nested: Nest }
 input Nest { deep: Boolean! }
 type Thing { id: ID! when: Date! }
 scalar Date`,
-      'src/Q.gql': `query Q($filter: Filter, $limit: Int = 5) { search(filter: $filter, limit: $limit) { id when } }`,
-    });
-    open.push(fixture);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: [...INCLUDE] },
-      fixture.root,
+        'src/Q.gql': `query Q($filter: Filter, $limit: Int = 5) { search(filter: $filter, limit: $limit) { id when } }`,
+      },
+      { include: [...INCLUDE] },
     );
-    const schema = await loadSchema(config, { scalars: config.scalars, types: config.types, defaultKeys: config.defaultKeys });
-    const extracted = await extractProject(config);
-    const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-    const document = extracted.documents[0];
-    expect(document).toBeDefined();
-    if (document === undefined) {
-      throw new Error('the extraction produced no document');
-    }
-    const artifact = buildIr(document, index, schema, config);
-    const source = emitArtifact(artifact, schema, config);
+    open.push(compiled);
+    const artifact = compiled.document('Q');
+    const source = compiled.artifact('Q');
     expect(source).toContain('readonly filter?:');
     expect(source).toContain('readonly limit?:');
     expect(source).toContain('readonly when: unknown;');

@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 
+import { loadConfig } from '@flamme/core';
 import { describe, expect, it } from 'vitest';
 
+import { runCodegen, type GenerateCache } from '../src/codegen.js';
 import {
   ARTIFACT_UPDATE_EVENT,
   CODEGEN_PLUGIN_NAME,
@@ -309,29 +311,21 @@ describe('the hotUpdate hook', () => {
   });
 
   it('recompiles only the changed document on an edit, reusing the rest', async () => {
-    // The dev loop's whole cost model: one edit re-parses one file and rebuilds
-    // one document. The IR objects are the observable: an unchanged document must
-    // come back as the very same object the previous pass cached.
-    //
-    // `compiler: 'ts'` because this asserts the TypeScript compiler's own cache
-    // (`GenerateCache.documents`, the parity oracle's IR objects); the product
-    // default, the Rust backend, keeps its session state opaque in
-    // `GenerateCache.native` and re-uses documents there, which
-    // `packages/core/test/native-parity.test.ts` covers backend against backend.
+    // The dev loop's whole cost model: one edit re-parses one file, rebuilds one
+    // document and re-serializes one artifact module. The native compiler keeps its
+    // per-file and per-document state opaque in `GenerateCache.native`, so the
+    // observables are the payload the batcher sends and the run's own report
+    // (`compiled` / `written`); the incremental contract itself is covered from the
+    // compiler's side by `packages/core/test/incremental.test.ts` and the Rust session
+    // tests.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      {
-        path: 'flamme.config.ts',
-        content: `export default {\n  schema: './schema.graphql',\n  compiler: 'ts',\n}\n`,
-      },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       { path: 'src/Info.gql', content: 'query Info { species(id: 1) { id } }\n' },
       { path: 'src/Other.gql', content: 'query Other { species(id: 1) { name } }\n' },
     ]);
     try {
       const { state, sent } = await prepareServer(project);
-      const before = state.cache.documents;
-      expect(before?.size).toBe(2);
-      const otherBefore = before?.get('Other');
 
       await project.write('src/Info.gql', 'query Info { species(id: 1) { id name } }\n');
       await runHotUpdate(state, {
@@ -342,28 +336,38 @@ describe('the hotUpdate hook', () => {
       });
       await state.runner?.flush();
 
-      // Info was rebuilt; Other was not even re-parsed.
-      expect(state.cache.documents?.get('Info')).not.toBe(before?.get('Info'));
-      expect(state.cache.documents?.get('Other')).toBe(otherBefore);
-      // and the payload still names exactly the artifact whose bytes changed
+      // the payload names exactly the artifact whose bytes changed
       expect(sent[1]).toMatchObject({
         event: ARTIFACT_UPDATE_EVENT,
         data: { artifacts: [{ name: 'Info' }] },
       });
+      // and the batch kept the artifact it did not mention
+      await expect(project.exists('.flamme/artifacts/Other.ts')).resolves.toBe(true);
+
+      // the same edit through the driver the plugin runs: a full pass builds both
+      // documents, and a change-set pass rebuilds and re-serializes only the edited one
+      const config = await loadConfig(project.dir);
+      const cache: GenerateCache = {};
+      const first = await runCodegen({ config, cache });
+      expect(first.result.compiled.toSorted()).toEqual(['Info', 'Other']);
+
+      await project.write('src/Info.gql', 'query Info { species(id: 1) { id name flavorText } }\n');
+      const second = await runCodegen({ config, files: ['src/Info.gql'], cache });
+      expect(second.result.compiled).toEqual(['Info']);
+      expect(second.result.written).toContain('artifacts/Info.ts');
+      expect(second.result.written).not.toContain('artifacts/Other.ts');
     } finally {
       await project.cleanup();
     }
   });
 
   it('recompiles the parents of an edited fragment', async () => {
-    // `compiler: 'ts'` for the same reason as the test above: the observable is the
-    // oracle's own IR cache.
+    // A fragment edit rebuilds the fragment and every document that inlines it, and
+    // nothing else. The native session state is opaque, so the observable is the
+    // payload the batcher sends.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
-      {
-        path: 'flamme.config.ts',
-        content: `export default {\n  schema: './schema.graphql',\n  compiler: 'ts',\n}\n`,
-      },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
       {
         path: 'src/Child.vue',
         content:
@@ -377,8 +381,6 @@ describe('the hotUpdate hook', () => {
     ]);
     try {
       const { state, sent } = await prepareServer(project);
-      const before = state.cache.documents;
-      const otherBefore = before?.get('Other');
 
       await project.write(
         'src/Child.vue',
@@ -393,13 +395,11 @@ describe('the hotUpdate hook', () => {
       await state.runner?.flush();
 
       // the fragment and every document that inlines it, and nothing else
-      expect(state.cache.documents?.get('Child')).not.toBe(before?.get('Child'));
-      expect(state.cache.documents?.get('Parent')).not.toBe(before?.get('Parent'));
-      expect(state.cache.documents?.get('Other')).toBe(otherBefore);
       expect(sent[1]).toMatchObject({
         event: ARTIFACT_UPDATE_EVENT,
         data: { artifacts: [{ name: 'Child' }, { name: 'Parent' }] },
       });
+      await expect(project.exists('.flamme/artifacts/Other.ts')).resolves.toBe(true);
     } finally {
       await project.cleanup();
     }
