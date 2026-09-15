@@ -17,8 +17,9 @@ An error reaches a reader in one of three ways:
    rejects the promise a send returns; a GraphQL error payload is data and does not.
 
 `FLM1xxx` and `FLM2xxx` are compiler codes. `FLM3xxx` and `FLM4xxx` are runtime error classes, not
-diagnostics, and the `FLM3xxx` block is shared: `@flamme/runtime`'s error classes and the route
-generator's route-tree findings both number from 3001, and `FLM3004` is also the Vue development warning
+diagnostics, and the `FLM3xxx` block is shared: `@flamme/runtime`'s error classes, the route
+generator's route-tree findings (`FLM3001`-`FLM3010`, `FLM3016`) and its composition findings
+(`FLM3011`-`FLM3015`) all number from 3001, and `FLM3004` is also the Vue development warning
 for a client with no subscribe transport. `FLM2004` doubles as the Vite seam error code.
 
 A broken document is reported before it can reach a browser:
@@ -109,13 +110,15 @@ through its exit code.
 | `FLM1029` | error | `"<path>" exports "Page" but it does not resolve to a document: <detail>.` | A `Page` export that resolves to neither a `graphql()` tag in the module nor an import that names exactly one document. |
 | `FLM1030` | error | `<path>: this directory declares both "+page.gql" and "+page.ts"; "+page.gql" is the page's loader. Delete one of them.` | A directory that declares both surfaces for one role. The document file is the loader. |
 | `FLM1031` | warning | The `graphql-js` `NoDeprecatedCustomRule` message, verbatim: a use of a deprecated field, argument, input field or enum value. | Any selection of a schema element marked `@deprecated`. |
+| `FLM1032` | error, or warning | `The composed document name "<name>" collides with the document "<file>"; rename that document (FLM1032).` (error). `@paginate on "<key>" has no "name"; without one a mutation cannot insert into it.` Hint: `add name: "Moves" to @paginate and spread ...Moves_insert in the mutation` (warning). | A composed route document's generated name already belongs to a user document, which fails the run (`routing.compose: 'route'`), or a `@paginate` field with no `name`. |
+| `FLM1049` | error | `<file>:<line>:<col> the document "<name>" nests <n> selection sets deep; the compiler's limit is <limit>.` Also `… reaches <n> selection sets deep once its fragment spreads are expanded; …`. Hint: `split the chain across fragments so no definition nests deeper than <limit> selection sets.` (or `shorten the fragment chain…`). | A document, or the expansion of its fragment spreads, exceeds the compiler's selection-depth limit. The document is dropped and the rest of the project still compiles. |
 | `FLM2001` | error (thrown `ConfigError`, or a diagnostic from discovery) | Config messages, for example `"<option>" must be one of <set>.`, `No schema source: set one of "schemaPath", "schema" or "url" in flamme.config.ts.`, `"runtimeDir" (<dir>) is inside "include"; move it outside the sources or fix the include globs.` Also `Cannot read directory "<dir>": <message>`. | An invalid config option, no schema source, `runtimeDir` inside `include`, or an unreadable directory during discovery. |
 | `FLM2002` | error (thrown `SchemaError`, or a diagnostic) | Schema messages, for example `Cannot read schema file "<path>": <message>`, `Cannot parse "<file>" as JSON: <message>`, `Introspection payload from "<file>" has no __schema field.`, `Cannot introspect "<url>": HTTP <status>.`, `No schema source configured.` Also `Invalid schema: <message>`. | The schema cannot be loaded, parsed or indexed, or `graphql.validate` throws on an invalid schema. |
 | `FLM2003` | error (thrown `EmitError`, or a diagnostic) | `cannot write <file>: <message>`, or the thrown message. | The generated tree cannot be written. |
 | `FLM2004` | error (thrown `ConfigError`) | `"<file>" exports a Promise; export the config object itself (an async config is not awaited, so every option would silently fall back to its default).`, `"<file>" has no default export.`, `Cannot load "<file>": <message>`, `No flamme.config.ts or graphql.config.ts found in "<root>".` | The config module is missing or malformed, or the Vite plugin cannot load a config. |
 | `FLM2005` | error | `Compiler plugin "<name>" failed in <hook>: <message>` Hint: `fix or remove the plugin in flamme.config.ts; a plugin that throws fails the run`. | A compiler plugin hook throws, or its returned promise rejects. The run writes nothing, so the previous tree stays intact. The location is `flamme.config.ts:1:1` for a run-level hook and the document's source for `transformDocument`/`validate`. |
 
-## Route-table findings (`FLM3001`-`FLM3010`)
+## Route-table findings (`FLM3001`-`FLM3010`, `FLM3016`)
 
 `@flamme/router`'s planner (`planRoutes`) reports a finding about the route tree through
 `flammeRoutesPlugin({ onError })`. The tree is still written, and the record the finding is about is left
@@ -143,6 +146,23 @@ report, so a project that never registers the plugin still sees them as warnings
 | `FLM3008` | `"<file>" is inside the route group "<dir>", which declares only "+page.vue", "+page.gql" (or "+page.ts" exporting "Page") and an optional "+layout.vue"; move the file out of the group.` | A file in a group's directory that the convention does not use, including a file below a group's directory. |
 | `FLM3009` | `"<group dir>" is a route group at the pages root, but no "index.vue" page renders there; add "<pagesDir>/index.vue" and put "<RouterView />" where the group's section goes, or move the group into the directory of the route it belongs to. The group plans no record.` Or, in a directory no record covers: `"<group dir>" is a route group in "<dir>", which declares no page, index page or layout record; add "<dir>/index.vue" or "<dir>/+layout.vue", …`. Or, inside a group that plans no record: `"<group dir>" is a route group inside "<group>", which plans no record of its own; …` | A group whose enclosing directory has no route record to nest under: a top-level group with no root `index.vue`, or a group in a directory no page, index page or layout declares. |
 | `FLM3010` | `"<dir>/404.vue" (or "<dir>/[...notFound].vue") sits in a directory no route record covers; add "<dir>/index.vue" or "<dir>/+layout.vue" so the catch-all has a record to nest under, or move it into the directory of the route it belongs to. The catch-all plans no record, because a top-level one would match the whole app rather than this subtree.` | A catch-all file whose directory declares no page, index page or layout, so no record covers the URL it catches. |
+| `FLM3016` | `"<file>" is a <role> document by convention, but the project's "routing.documentExtensions" is <extensions>, so "<extension>" is not accepted and the file is ignored. Add "<extension>" to the list, or rename the file to "<accepted>"`. | A file the convention names as a page or layout document (`+page.graphql` beside `+page.gql`) whose extension is not in `routing.documentExtensions`. The file plans no loader. |
+
+## Route composition findings (`FLM3011`-`FLM3015`)
+
+`@flamme/router`'s composer (`planComposition`) reports these through the same plugin, once per route
+record whose chain of documents it merged. Every one of them is a **warning**: each participant is
+valid on its own, and a project that compiled before composition must keep compiling. Most of them fall
+the record back to one request per document; the two `FLM3014` meanings and the `FLM3013` variable
+default do not, and their messages say so.
+
+| Code | Message (template) | Raised when |
+| --- | --- | --- |
+| `FLM3011` | `The route "<record>" composes "<a>" and "<b>", which declare $<name> as <T1> and <T2>; the route keeps one request per document (FLM3011). Rename one variable or give the two documents the same type.` | The same variable name is declared with two printed types across participants. Falls back. |
+| `FLM3012` | `The route "<record>" composes "<a>" and "<b>", which both use the @<directive> label "<label>"; the route keeps one request per document (FLM3012). Rename one label, or drop the explicit label so the compiler derives one.` Related entry: the other declaration site. | Two participants declare the same explicit `@defer`/`@stream` label. Falls back. |
+| `FLM3013` | `The route "<record>" composes "<a>" and "<b>", which both select the response key "<key>" for different fields or arguments ("<left>" and "<right>"); the route keeps one request per document (FLM3013). Alias one of the two selections.` Related entry: the other declaration site. Also `… which give $<name> the different defaults <d1> and <d2>; the route keeps the first declaration (FLM3013). Give the two documents one default.` | A response-key conflict (different field or arguments under one key), which falls back, or two conflicting defaults on one variable, which keeps the first default and still composes. Two occurrences of one key with different `@include`/`@skip` conditions are **not** a conflict: both print. |
+| `FLM3014` | `The route "<record>" composes "<doc>", whose @cache policy is <policy>; a component-level read of it after the navigation issues its own request (FLM3014). Change the document to CacheOrNetwork, or read it through the route loader.` Also `… which declare different @dedupe values; the composed request carries none and uses the runtime default (FLM3014). Match the two directives, or drop one.` | A participant's effective policy is `NetworkOnly`/`CacheAndNetwork`, or two participants declare different `@dedupe` values. The composition runs in both cases; the `@dedupe` conflict drops the directive. |
+| `FLM3015` | `The route "<record>" composes "<a>" and "<b>", which each paginate a field; a document paginates one field, so the route keeps one request per document (FLM3015). Keep one @paginate in the chain, or move the other document into a route group.` Related entry: the other `@paginate` field. | Two participants paginate a field. Falls back. |
 
 ## Runtime error classes (`FLM3xxx`, `FLM4xxx`)
 
@@ -176,7 +196,7 @@ none is a case an `Effect` program has to handle.
 | Code | Thrown by | When |
 | --- | --- | --- |
 | `FLM4009` | `useRouteLoaders()` (`@flamme/router`) | No loaders map was provided: `app.provide(routeLoadersKey(), loaders)` did not run before the mount. |
-| `FLM4010` | `usePageQuery()` (`@flamme/router`) | The deepest matched page record carries no loader, or the route matches no page record. A record whose own loader is missing falls back to an ancestor page record before it reports. |
+| `FLM4010` | `usePageQuery()` (`@flamme/router`) | The deepest matched page record carries no loader, or the route matches no page record. A record whose own loader is missing falls back to an ancestor page record before it reports. A **carrier** page (a page record with no document of its own, whose composed chain is its ancestors') reports here too rather than reading the composed artifact: a page reads its own document, and it has none. |
 | `FLM4011` | `createFlammeRouter()` (`@flamme/router/auto`) | The `$flamme/auto-routes` shim could not be resolved, threw while it evaluated, or loaded without a route table. Pass `routes` explicitly outside a generated build. A project with no `src/pages` is exempt when it passes `handwritten` records **and the shim is missing**: they compose onto an empty base instead of reporting `FLM4011`. A shim that exists and throws is always reported, with the original error as the cause. |
 | `FLM4012` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A generated record names a `parent` no record declares: the generated tree is stale or hand-edited. |
 | `FLM4013` | `useFlammeAtoms()` (`@flamme/effect/vue`) | No atom client was provided: `app.use(flammeAtomsPlugin(atoms))` did not run before the mount. |

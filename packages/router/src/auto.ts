@@ -282,11 +282,14 @@ function ownRecord(): RouteRecordNormalized | undefined {
 
 /**
  * The record's own loader: `pageLoaders` first (the record's own document, which is what masking
- * needs), then `loaders` (the guard's list, which holds the composed loader on a composed record).
+ * needs), then `loaders` (the guard's list) when the record has no composed request.
  *
  * On a composed record `meta.loaders[0]` is the composed loader and `pageLoaders[0]` is the
  * record's own document, so the read handle is the document and the composed loader rides along as
- * the record's failure surface.
+ * the record's failure surface. A **carrier** - a page record with no document of its own, whose
+ * composed chain is its ancestors' - has no `pageLoaders` and only the composed loader in
+ * `meta.loaders`; returning that would hand the page every ancestor field, which is exactly what
+ * masking forbids. Its read is `FLM4010`, as it was before composition.
  */
 function loaderOfRecord(meta: unknown): ResolvedPageLoader | undefined {
   if (typeof meta !== 'object' || meta === null || Reflect.get(meta, 'flamme') !== 'page') {
@@ -297,6 +300,9 @@ function loaderOfRecord(meta: unknown): ResolvedPageLoader | undefined {
   if (own !== undefined) {
     const composed = Reflect.get(meta, 'composed') === true && guard !== own ? guard : undefined;
     return { loader: own, composed };
+  }
+  if (Reflect.get(meta, 'composed') === true) {
+    return undefined;
   }
   return guard === undefined ? undefined : { loader: guard, composed: undefined };
 }

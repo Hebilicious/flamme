@@ -49,6 +49,13 @@ interface MountQueryOptions {
   readonly variables?: (route: RouteLocationNormalizedLoaded) => { readonly id: number };
   readonly policy?: CachePolicy;
   readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean;
+  /** The handle's own `enabled`, as `useRouteQuery`'s options take it. */
+  readonly readEnabled?: () => boolean;
+  /**
+   * `true` to put the loader only in `meta.pageLoaders`: the shape a composed record has, where no
+   * navigation guard runs it and the component's `loader()` call is what starts its request.
+   */
+  readonly unattached?: boolean;
   readonly fetchOnMount?: boolean;
   readonly withPlugin?: boolean;
   readonly provideLoaders?: boolean;
@@ -63,7 +70,9 @@ interface MountQueryOptions {
 async function mountQuery(options: MountQueryOptions): Promise<MountedQuery> {
   const requests: TransportRequest[] = [];
   const respond =
-    options.respond ?? ((): Promise<{ data: Record<string, unknown> }> => Promise.resolve({ data: helloPayload('hi') }));
+    options.respond ??
+    ((): Promise<{ data: Record<string, unknown> }> =>
+      Promise.resolve({ data: helloPayload('hi') }));
   const client = createClient({
     fetch: (request, signal) => {
       requests.push(request);
@@ -82,16 +91,25 @@ async function mountQuery(options: MountQueryOptions): Promise<MountedQuery> {
   const page = defineComponent({
     name: 'CapturingPage',
     setup() {
-      captured =
-        options.fetchOnMount === undefined
-          ? useRouteQuery(loader)
-          : useRouteQuery(loader, { fetchOnMount: options.fetchOnMount });
+      captured = useRouteQuery(loader, {
+        ...(options.fetchOnMount === undefined ? {} : { fetchOnMount: options.fetchOnMount }),
+        ...(options.readEnabled === undefined ? {} : { enabled: options.readEnabled }),
+      });
       return () => h('div', { 'data-testid': 'page' });
     },
   });
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/hello/:id', component: page, meta: { loaders: [loader] } }],
+    routes: [
+      {
+        path: '/hello/:id',
+        component: page,
+        meta:
+          options.unattached === true
+            ? { loaders: [], pageLoaders: [loader] }
+            : { loaders: [loader] },
+      },
+    ],
   });
   const app = createApp({ render: () => h(RouterView) });
   app.use(FlammePlugin, { client });
@@ -229,6 +247,32 @@ describe('useRouteQuery', () => {
 
     expect(mounted.requests).toHaveLength(0);
     expect(mounted.handle().data.value).toBeNull();
+    mounted.dispose();
+  });
+
+  it('starts a loader that lives only in meta.pageLoaders', async () => {
+    // the composed-record shape: no guard runs the record's own loader, so the handle's `loader()`
+    // call in setup is what starts it (and `useQuery`'s own fetch joins that one request)
+    const mounted = await mountQuery({ path: '/hello/1', unattached: true });
+    await settle();
+
+    expect(mounted.requests).toHaveLength(1);
+    expect(mounted.handle().data.value).toEqual({ message: 'hi' });
+    mounted.dispose();
+  });
+
+  it('does not send when the handle is disabled and the loader lives only in meta.pageLoaders', async () => {
+    // `enabled: () => false` must suppress the request the handle's own `loader()` call would start
+    const mounted = await mountQuery({
+      path: '/hello/1',
+      unattached: true,
+      readEnabled: () => false,
+    });
+    await settle();
+
+    expect(mounted.requests).toHaveLength(0);
+    expect(mounted.handle().data.value).toBeNull();
+    expect(mounted.handle().loaderError.value).toBeNull();
     mounted.dispose();
   });
 

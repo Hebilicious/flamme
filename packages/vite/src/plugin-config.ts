@@ -49,6 +49,7 @@ import {
 import {
   planComposition,
   planRoutes,
+  RECORDS_DIRECTORY,
   type RouteComposition,
   type RouteWarning,
 } from '@flamme/router/codegen';
@@ -111,10 +112,7 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
       for (const error of composition.errors) {
         context.report(error);
       }
-      if (
-        (onError === 'fail' && plan.warnings.length > 0) ||
-        composition.errors.length > 0
-      ) {
+      if ((onError === 'fail' && plan.warnings.length > 0) || composition.errors.length > 0) {
         // The error diagnostics already stop the write in `emitProject`; contributing the files
         // anyway would only describe a tree that is not written.
         return;
@@ -125,8 +123,40 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
       for (const [file, content] of routeModuleFiles(plan, composition)) {
         context.emit.set(file, content);
       }
+      pruneRecordModules(context);
     },
   };
+}
+
+/**
+ * Tombstones the record modules a previous run left behind.
+ *
+ * `records/` is this driver's own directory: its modules are named after the records the plan
+ * declares, so a file the current run did not emit is stale by construction. Without the tombstone a
+ * pure `flamme generate` left `records/<old>.ts` on disk, importing an artifact the same run had
+ * swept, and the tree stopped type-checking (`TS2307`) until something called `writeRoutes`. The
+ * Vite driver's `writeRoutes` prunes the same set for its own runs.
+ */
+function pruneRecordModules(context: PluginContext): void {
+  const prefix = `${RECORDS_DIRECTORY}/`;
+  const keep = new Set<string>();
+  for (const file of context.emit.paths()) {
+    if (file.startsWith(prefix)) {
+      keep.add(file.slice(prefix.length));
+    }
+  }
+  let entries: readonly string[];
+  try {
+    entries = readdirSync(join(context.runtimeDir, RECORDS_DIRECTORY));
+  } catch {
+    // no `records/` directory: a project with no page records has nothing to prune
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.endsWith('.ts') && !keep.has(entry)) {
+      context.emit.delete(`${prefix}${entry}`);
+    }
+  }
 }
 
 /**

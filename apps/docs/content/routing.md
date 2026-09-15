@@ -94,9 +94,12 @@ chain win and the navigation issues exactly one request.
 A record whose participants cannot be merged falls back to one loader per document, with a warning
 that names both files and both declarations. The cases are a response key that resolves to a
 different field or different arguments (`FLM3013`), one variable with two printed types (`FLM3011`),
-two explicit `@defer` labels with one name (`FLM3012`), a `@dedupe` the participants disagree about
-(`FLM3014`), and two `@paginate` fields in one composition (`FLM3015`). A composed name that collides
-with a document is `FLM1032` and fails the build.
+two explicit `@defer` labels with one name (`FLM3012`), and two `@paginate` fields in one composition
+(`FLM3015`). Two participants that disagree about `@dedupe` keep their one request (`FLM3014`): the
+composed operation carries no `@dedupe` and the runtime default applies. Two occurrences of one
+response key with different `@include`/`@skip` conditions compose as well, because both occurrences
+print and the server applies each one's own condition. A composed name that collides with a document
+is `FLM1032` and fails the build.
 
 ```proof
 id: one-composed-request-per-navigation
@@ -106,11 +109,32 @@ expected: The navigation answers one request, named `Route<record>_<hash>`, no p
 ```
 
 A project with a frozen server-side operation allowlist sets `routing.compose: 'document'` and keeps
-one loader per document byte for byte.
+one loader per document byte for byte; [what composition costs](#what-composition-costs) has the
+measurements and the trade-off.
 
 The composed artifact is a build artifact and is not part of the API surface: it is in
 `.flamme/manifest.json` and at `.flamme/artifacts/Route*.ts`, and it is excluded from the `$flamme`
 barrel and from `ambient.d.ts`, so nothing imports it by hand.
+
+### What composition costs
+
+Measured on a 402-record project with the Rust compiler, one document per record:
+
+| | `routing.compose: 'document'` | `routing.compose: 'route'` (the default) |
+| --- | --- | --- |
+| compile time | 288 ms | 660 ms |
+| artifact modules | 1.0 MB | 2.6 MB |
+
+Composition adds **one artifact module per record**, the merged operation
+`Route<record>_<hash>`, and every one of them goes through the ordinary compile pipeline, so compile
+time and the generated tree roughly double. The participant artifacts stay: the composed module is
+what the navigation requests, and the participant ones are what components read.
+
+`routing.compose: 'document'` buys back the pre-composition shape exactly: one loader per document,
+no `Route*.ts` artifact, no composition diagnostics, and an emitted tree that is byte for byte what it
+was before composition existed. Set it when the extra operations cannot ship (a frozen server-side
+operation allowlist, a persisted-query manifest that has to stay unchanged) or when the size of the
+generated tree matters more than the request count.
 
 ## `usePageQuery()` reads the record that renders the component
 
