@@ -1,8 +1,9 @@
-//! The GraphQL front end against the graphql-js oracle.
+//! The GraphQL front end against graphql-js.
 //!
-//! `graphql_frontend.mjs` runs the repository's installed `graphql` package over the
-//! fixtures in `tests/fixtures/graphql/`; this test runs the Rust port over the same
-//! fixtures and compares:
+//! `tests/fixtures/frozen/graphql_frontend.json` is the verbatim report the
+//! repository's installed `graphql` package produced over the fixtures in
+//! `tests/fixtures/graphql/`, captured before `packages/core/src` was deleted; this
+//! test runs the Rust port over the same fixtures and compares:
 //!
 //!   1. `print_document(&parse_document(text)?)` with `print(parse(text))`, byte for
 //!      byte, plus the round trip `print(parse(print(parse(text))))`.
@@ -10,10 +11,9 @@
 //!      `print_type_node(&parse_type(text)?)` with `print(parseType(text))`.
 //!   3. `SyntaxError.message`/`line`/`column` with `error.message` and
 //!      `error.locations[0]` for documents both sides reject.
-//!   4. every node location the oracle reports, which is where UTF-16 offsets show.
+//!   4. every node location the report carries, which is where UTF-16 offsets show.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 
 use flamme_core::graphql::ast;
@@ -22,18 +22,6 @@ use flamme_core::graphql::{
     print_value, Definition,
 };
 use serde_json::{json, Value};
-
-/// The repository root: the closest ancestor of the crate that holds the oracle
-/// script, so the test can find the fixtures and the installed `graphql` package.
-fn repo_root() -> PathBuf {
-    let mut directory = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-    loop {
-        if directory.join("crates/flamme-core/tests/graphql_frontend.mjs").is_file() {
-            return directory;
-        }
-        assert!(directory.pop(), "no repository root above {}", env!("CARGO_MANIFEST_DIR"));
-    }
-}
 
 /// The fixture directory.
 fn fixtures() -> PathBuf {
@@ -46,7 +34,7 @@ struct Fixture {
     text: String,
 }
 
-/// Reads one fixture directory, sorted by file name, the way the oracle does.
+/// Reads one fixture directory, sorted by file name, the way the report does.
 fn fixture_dir(directory: &str) -> Vec<Fixture> {
     let path = fixtures().join(directory);
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&path)
@@ -64,46 +52,38 @@ fn fixture_dir(directory: &str) -> Vec<Fixture> {
         .collect()
 }
 
-/// The oracle's report, run once per test binary.
-fn oracle() -> &'static Value {
+/// The frozen graphql-js report, read once per test binary.
+fn report() -> &'static Value {
     static REPORT: OnceLock<Value> = OnceLock::new();
     REPORT.get_or_init(|| {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/graphql_frontend.mjs");
-        let output = Command::new("node")
-            .arg(&script)
-            .current_dir(repo_root())
-            .output()
-            .expect("run the oracle: is node on PATH?");
-        assert!(
-            output.status.success(),
-            "oracle failed: {}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        serde_json::from_slice(&output.stdout).expect("the oracle printed JSON")
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frozen/graphql_frontend.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} is missing: {error}", path.display()));
+        serde_json::from_str(&text).expect("the frozen report is JSON")
     })
 }
 
-/// One oracle section, keyed by fixture name.
+/// One report section, keyed by fixture name.
 fn section(name: &str) -> &'static serde_json::Map<String, Value> {
-    oracle().get(name).and_then(Value::as_object).unwrap_or_else(|| panic!("oracle section {name}"))
+    report().get(name).and_then(Value::as_object).unwrap_or_else(|| panic!("report section {name}"))
 }
 
 /// The section's entry for a fixture, failing loudly when the names disagree.
 fn entry(section_name: &str, fixture: &Fixture) -> &'static Value {
     section(section_name).get(&fixture.name).unwrap_or_else(|| {
-        panic!("the oracle has no {section_name} entry for {}", fixture.name)
+        panic!("the frozen report has no {section_name} entry for {}", fixture.name)
     })
 }
 
-/// The fixtures of one directory paired with their oracle entry. The counts have to
-/// agree, so a fixture the oracle stopped reporting cannot silently go unchecked.
+/// The fixtures of one directory paired with their frozen entry. The counts have to
+/// agree, so a fixture the report stopped covering cannot silently go unchecked.
 fn fixture_entries(section_name: &str, directory: &str) -> Vec<(Fixture, &'static Value)> {
     let fixtures = fixture_dir(directory);
     assert_eq!(
         fixtures.len(),
         section(section_name).len(),
-        "{section_name}: the oracle reported a different number of fixtures"
+        "{section_name}: the frozen report covers a different number of fixtures"
     );
     assert!(!fixtures.is_empty(), "{section_name}: no fixtures");
     fixtures
@@ -115,10 +95,10 @@ fn fixture_entries(section_name: &str, directory: &str) -> Vec<(Fixture, &'stati
         .collect()
 }
 
-/// `{ message, line, column }` of an oracle-reported syntax error.
-fn oracle_error(value: &Value) -> (String, i64, i64) {
+/// `{ message, line, column }` of a frozen syntax error.
+fn frozen_error(value: &Value) -> (String, i64, i64) {
     let error = value.get("error").expect("an error field");
-    assert!(!error.is_null(), "the oracle accepted a fixture this test expects it to reject");
+    assert!(!error.is_null(), "graphql-js accepted a fixture this test expects it to reject");
     (
         error["message"].as_str().expect("message").to_string(),
         error["line"].as_i64().expect("line"),
@@ -135,7 +115,7 @@ fn valid_documents_print_like_graphql_js() {
     for (fixture, expected) in fixture_entries("valid", "valid") {
         assert!(
             expected["error"].is_null(),
-            "{}: the oracle rejected the fixture: {}",
+            "{}: graphql-js rejected the fixture: {}",
             fixture.name,
             expected["error"]
         );
@@ -176,11 +156,11 @@ fn printed_documents_round_trip() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn type_system_documents_match_the_oracle() {
+fn type_system_documents_match_the_frozen_report() {
     for (fixture, expected) in fixture_entries("sdl", "sdl") {
         assert!(
             expected["error"].is_null(),
-            "{}: the oracle rejected the fixture: {}",
+            "{}: graphql-js rejected the fixture: {}",
             fixture.name,
             expected["error"]
         );
@@ -201,7 +181,7 @@ fn type_references_print_like_graphql_js() {
     for (fixture, expected) in fixture_entries("types", "types") {
         assert!(
             expected["error"].is_null(),
-            "{}: the oracle rejected the fixture: {}",
+            "{}: graphql-js rejected the fixture: {}",
             fixture.name,
             expected["error"]
         );
@@ -418,9 +398,9 @@ enum FieldList<'a> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn invalid_documents_report_the_oracle_error() {
+fn invalid_documents_report_the_frozen_error() {
     for (fixture, value) in fixture_entries("invalid", "invalid") {
-        let expected = oracle_error(value);
+        let expected = frozen_error(value);
         let error = parse_document(&fixture.text)
             .err()
             .unwrap_or_else(|| panic!("{}: the port accepted an invalid document", fixture.name));
@@ -431,9 +411,9 @@ fn invalid_documents_report_the_oracle_error() {
 }
 
 #[test]
-fn invalid_type_system_documents_report_the_oracle_error() {
+fn invalid_type_system_documents_report_the_frozen_error() {
     for (fixture, value) in fixture_entries("invalidSdl", "invalid-sdl") {
-        let expected = oracle_error(value);
+        let expected = frozen_error(value);
         let error = parse_type_system_document(&fixture.text)
             .err()
             .unwrap_or_else(|| panic!("{}: the port accepted an invalid document", fixture.name));
@@ -448,11 +428,11 @@ fn invalid_type_system_documents_report_the_oracle_error() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn locations_match_the_oracle_in_utf16_units() {
+fn locations_match_the_frozen_report_in_utf16_units() {
     for (fixture, expected) in fixture_entries("offsets", "offsets") {
         assert!(
             expected["error"].is_null(),
-            "{}: the oracle rejected the fixture: {}",
+            "{}: graphql-js rejected the fixture: {}",
             fixture.name,
             expected["error"]
         );
@@ -469,8 +449,8 @@ fn locations_match_the_oracle_in_utf16_units() {
     }
 }
 
-/// The walker `collectLocs` in the oracle script mirrors: every node's kind, its
-/// label and its UTF-16 range, in depth-first source order.
+/// The walker `collectLocs` that produced the frozen report mirrors: every node's
+/// kind, its label and its UTF-16 range, in depth-first source order.
 fn collect_locs(document: &ast::Document) -> Vec<Value> {
     let mut out = Vec::new();
     for definition in &document.definitions {
@@ -504,7 +484,7 @@ fn collect_locs(document: &ast::Document) -> Vec<Value> {
                 collect_selection_set(&node.selection_set, &mut out);
             }
             // A type system definition is not part of any corpus fixture: the pipeline
-            // rejects such a document at extraction, so the oracle's walker and this one
+            // rejects such a document at extraction, so the report's walker and this one
             // never see the same one. `the_executable_entry_point_parses_what_the_pipeline_rejects`
             // covers the parse, and the node is named rather than skipped so a fixture
             // added later fails loudly here instead of silently comparing less.
@@ -611,7 +591,7 @@ fn push_loc(out: &mut Vec<Value>, kind: &str, label: String, loc: Option<ast::Lo
 
 /// graphql-js 16 has a single `parse`, so the executable entry point accepts a type
 /// system definition and the pipeline rejects the document at extraction with the
-/// oracle's `FLM1011`. `SchemaDocument` is a different type that cannot hold an
+/// frozen compiler's `FLM1011`. `SchemaDocument` is a different type that cannot hold an
 /// executable definition, so the type system entry point still rejects one with the
 /// message `parseDefinition` gives an unknown keyword.
 #[test]
@@ -666,7 +646,7 @@ fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
 #[test]
 fn descriptions_on_executable_definitions_round_trip() {
     // graphql-js 16 parses a description on an operation, a fragment and a variable
-    // definition, and `print` emits it; the oracle's bytes (and therefore the
+    // definition, and `print` emits it; the frozen bytes (and therefore the
     // document hash) depend on keeping it.
     // The expected strings are graphql-js 16.14.2 `print(parse(source))` output.
     let source = "\"a described query\" query Q { a }";

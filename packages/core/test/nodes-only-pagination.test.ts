@@ -12,13 +12,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Cache, type Artifact, type RecordId, type Variables } from '@flamme/runtime';
 
-import { resolveConfig, type FlammeConfig } from '../src/config.js';
+import type { FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { indexProject, validateProject } from '../src/validate.js';
-import { createFixtureProject } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { compileFixture } from './harness.js';
 
 const SCHEMA = `type Query {
   moves(first: Int, after: String, last: Int, before: String): MoveConnection!
@@ -45,47 +42,20 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((entry) => entry.dispose()));
 });
 
-/** One compiled document plus the config it was built with. */
+/** One compiled document plus the compiler's diagnostics. */
 interface Compiled {
   readonly document: IrDocument;
   readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
 }
 
-/** Compiles one document against {@link SCHEMA} with the real extractor, indexer and IR builder. */
+/** Compiles one document against {@link SCHEMA} with the one compiler there is. */
 async function compile(text: string, extra: FlammeConfig = {}): Promise<Compiled> {
-  const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, 'src/Q.gql': text });
-  open.push(fixture);
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.gql'], ...extra },
-    fixture.root,
+  const compiled = await compileFixture(
+    { 'schema.graphql': SCHEMA, 'src/Q.gql': text },
+    { include: ['src/**/*.gql'], ...extra },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  // the index first: `validateProject` registers every `@list`/`@paginate(name:)` on the index it
-  // is given, and the IR builder reads those registrations back
-  const index = indexProject(extracted.documents, schema, []);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-      index,
-    }),
-  ];
-  const documents = extracted.documents.map((document) => buildIr(document, index, schema, config));
-  const document = documents.find((entry) => entry.name === 'Moves');
-  if (document === undefined) {
-    throw new Error('fixture: the compiled document is missing');
-  }
-  return { document, diagnostics, schema };
+  open.push(compiled);
+  return { document: compiled.document('Moves'), diagnostics: compiled.diagnostics };
 }
 
 /** The compiled document as the artifact the runtime reads: the IR *is* the artifact's shape. */

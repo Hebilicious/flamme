@@ -1,10 +1,10 @@
 //! Pagination and list-operation rules (`spec/spec.md` §6.7, §6.8, §7.3).
 //!
-//! Rust-only on purpose: these are the surfaces the TypeScript oracle does **not** carry
+//! These surfaces have no counterpart in the frozen snapshot corpus
 //! (`@paginate(name:)`'s list registration, the four argument-shape diagnostics, the offset
-//! argument plan and the `_upsert` spread). Everything the two backends share is pinned by the
-//! parity suites; this file pins what only the Rust compiler does, with inline projects so no
-//! shared fixture has to exercise it.
+//! argument plan and the `_upsert` spread). Everything the shared corpus covers is pinned by the
+//! frozen snapshots; this file pins the rest, with inline projects so no shared fixture has to
+//! exercise it.
 
 use flamme_core::config::RustConfig;
 use flamme_core::contract::{ArtifactKind, IrDocument};

@@ -17,12 +17,8 @@
  * | --- | --- | --- |
  * | `config` | in `loadConfig`, before resolution | return a replacement config |
  * | `configResolved` | once per run, before the schema loads | observe the resolved config |
- * | `schema` | after the schema index is built, before extraction | observe the index |
  * | `beforeExtract` | after the schema, before discovery | observe; read the config |
- * | `afterExtract` | once, after discovery and parsing | add a raw document |
  * | `routeDocuments` | once, after discovery and parsing | return the synthetic composed documents |
- * | `transformDocument` | per compiled document, after the IR exists | return a replacement document |
- * | `validate` | per document, after every transform | report diagnostics |
  * | `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
  * | `afterEmit` | once, after the tree is on disk (not in check mode) | observe `ctx.written` |
  */
@@ -39,8 +35,6 @@ import {
 } from '../diagnostics.js';
 import type { RawDocument } from '../extract.js';
 import type { IrDocument } from '../ir.js';
-import type { SchemaIndex } from '../schema.js';
-import { defaultPlugins } from './defaults.js';
 
 /** The diagnostic code a plugin failure reports (`apps/docs/content/errors.md`). */
 export const PLUGIN_ERROR_CODE = 'FLM2005' as const;
@@ -118,8 +112,6 @@ export interface PluginContext extends EmitContext {
   readonly documents: readonly IrDocument[];
   /** Every extracted document. Set by the host before `afterExtract` runs. */
   readonly rawDocuments: readonly RawDocument[];
-  /** The schema index, or `undefined` when the schema failed to load. */
-  readonly schema: SchemaIndex | undefined;
   /** The project root. */
   readonly projectDir: string;
   /** The run's options. */
@@ -201,8 +193,6 @@ export interface CompilerPlugin {
   config?(config: FlammeConfig): FlammeConfig | undefined | Promise<FlammeConfig | undefined>;
   /** Runs once per run on the resolved config. Observe only: use `config` to change it. */
   configResolved?(config: ResolvedConfig): unknown;
-  /** Observes the schema index before compilation. */
-  schema?(schema: SchemaIndex, projectDir: string): void;
   /** Runs before extraction discovers anything. A returned promise is awaited. */
   beforeExtract?(context: PluginContext): unknown;
   /** Observes or replaces one compiled document; `undefined` keeps it. */
@@ -237,7 +227,6 @@ export interface CompilerPlugin {
 export type CompilerHook =
   | 'config'
   | 'configResolved'
-  | 'schema'
   | 'beforeExtract'
   | 'transformDocument'
   | 'afterExtract'
@@ -255,7 +244,7 @@ export function definePlugin(plugin: CompilerPlugin): CompilerPlugin {
 export interface CompilerHostOptions {
   /** The user's plugins. Default `config.plugins`. */
   readonly plugins?: readonly CompilerPlugin[];
-  /** The built-ins to compose with them. Default `defaultPlugins({ persisted })`. */
+  /** Plugins composed before the user's, when a caller has built-ins of its own. */
   readonly defaults?: readonly CompilerPlugin[];
   /** The run options the context exposes. Missing fields default to a full, non-persisted run. */
   readonly run?: Partial<CompilerRunOptions>;
@@ -273,8 +262,6 @@ export interface CompilerHost {
   readonly emit: EmitBag;
   /** Runs `configResolved` over every plugin. */
   resolveConfig(): Promise<void>;
-  /** Records the schema index and runs the `schema` hook. */
-  schemaReady(schema: SchemaIndex): Promise<void>;
   /** Runs `beforeExtract`. */
   beforeExtract(): Promise<void>;
   /** Records the raw documents and runs `afterExtract`. */
@@ -434,8 +421,11 @@ function createEmitBag(): EmitBag {
 }
 
 /**
- * Creates the host of one run. `config.plugins` are the user's plugins; the built-ins come from
- * `defaultPlugins({ persisted })` unless a caller supplies its own list.
+ * Creates the host of one run over `config.plugins`.
+ *
+ * The run options are the native request's (`check`, `persisted`, `files`); the
+ * compiler's own tree is already in the emit bag when `beforeEmit` runs, and a
+ * plugin contributes to it.
  */
 export function createCompilerHost(
   config: ResolvedConfig,
@@ -452,17 +442,13 @@ export function createCompilerHost(
     persisted: options.run?.persisted ?? false,
     ...(options.run?.files === undefined ? {} : { files: options.run.files }),
   };
-  const plugins = orderPlugins(
-    options.plugins ?? config.plugins,
-    options.defaults ?? defaultPlugins({ persisted: run.persisted }),
-  );
+  const plugins = orderPlugins(options.plugins ?? config.plugins, options.defaults ?? []);
   const emit = createEmitBag();
   const state: {
-    schema: SchemaIndex | undefined;
     rawDocuments: readonly RawDocument[];
     documents: readonly IrDocument[];
     written: readonly string[];
-  } = { schema: undefined, rawDocuments: [], documents: [], written: [] };
+  } = { rawDocuments: [], documents: [], written: [] };
 
   const context: PluginContext = {
     config,
@@ -471,9 +457,6 @@ export function createCompilerHost(
     },
     get rawDocuments(): readonly RawDocument[] {
       return state.rawDocuments;
-    },
-    get schema(): SchemaIndex | undefined {
-      return state.schema;
     },
     projectDir: config.projectDir,
     runtimeDir: config.runtimeDir,
@@ -521,15 +504,6 @@ export function createCompilerHost(
         // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
         await invoke(plugin, 'configResolved', CONFIG_LOCATION, () =>
           plugin.configResolved?.(config),
-        );
-      }
-    },
-    async schemaReady(schema: SchemaIndex): Promise<void> {
-      state.schema = schema;
-      for (const plugin of plugins) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
-        await invoke(plugin, 'schema', CONFIG_LOCATION, () =>
-          plugin.schema?.(schema, config.projectDir),
         );
       }
     },

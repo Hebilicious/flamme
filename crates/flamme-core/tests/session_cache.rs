@@ -1,22 +1,27 @@
 //! The incremental session (`crates/flamme-core/src/session.rs`): a Rust walk, a
-//! Rust read and a Rust cache must reproduce what the TypeScript compiler produces,
-//! on a cold run and after an edit.
+//! Rust read and a Rust cache must reproduce the TypeScript compiler's tree and
+//! diagnostics on a cold run and after an edit.
 //!
-//! Every test builds a scratch project on disk, runs the TypeScript oracle over it
-//! (`tests/oracle.mjs`) and compares the tree and the diagnostics byte for byte, so
-//! the session's cache can never silently change what the compiler emits.
+//! Every test builds a scratch project on disk, compiles it with `compile_project`
+//! (a walk, a read and a cache of its own) and compares the tree and the diagnostics
+//! byte for byte against `tests/fixtures/frozen/session_cache.json`: the verbatim
+//! TypeScript runs over the same scratch project in its cold, edited, re-read and
+//! deleted states, captured before `packages/core/src` was deleted. The session's
+//! cache can never silently change what the compiler emits.
 
 mod support;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use flamme_core::config::RustConfig;
+use flamme_core::diagnostics::Diagnostic;
 use flamme_core::request::{CompileOptions, CompileRequest, CompileResponse, SchemaInput};
 use flamme_core::session::{SessionCache, SessionOutcome};
-use support::{diagnostic_keys, run_oracle, tree_of, write_tree};
+use support::{diagnostic_keys, tree_of, write_tree};
 
 /// The project every test compiles: one fragment, one operation that spreads it and
 /// one that does not, so a fragment edit has exactly one parent to rebuild.
@@ -24,6 +29,63 @@ const SCHEMA: &str = "type Query {\n  species(id: Int!): Species\n}\n\ntype Spec
 const FRAGMENT: &str = "fragment SpeciesFields on Species {\n  id\n  name\n}\n";
 const PARENT: &str = "query Parent {\n  species(id: 1) {\n    ...SpeciesFields\n  }\n}\n";
 const SIBLING: &str = "query Sibling {\n  species(id: 2) {\n    id\n  }\n}\n";
+
+/// What the TypeScript compiler produced for the scratch project in each state.
+struct Expectations {
+    /// The resolved config of the frozen run, with its `projectDir`/`runtimeDir`
+    /// replaced per test.
+    config: RustConfig,
+    /// The schema SDL of the frozen run.
+    schema: SchemaInput,
+    /// The cold project's tree.
+    cold_files: BTreeMap<String, String>,
+    /// The cold project's diagnostics.
+    cold_diagnostics: Vec<Diagnostic>,
+    /// The tree after the fragment edit.
+    edited_files: BTreeMap<String, String>,
+    /// The diagnostics after the fragment edit.
+    edited_diagnostics: Vec<Diagnostic>,
+    /// The diagnostics after an unannounced rewrite of `src/Sibling.gql`.
+    sibling_added_diagnostics: Vec<Diagnostic>,
+    /// The diagnostics after `src/Sibling.gql` is deleted.
+    sibling_deleted_diagnostics: Vec<Diagnostic>,
+}
+
+/// The frozen expectations, read once per test binary.
+fn expectations() -> &'static Expectations {
+    static EXPECTATIONS: OnceLock<Expectations> = OnceLock::new();
+    EXPECTATIONS.get_or_init(|| {
+        let snapshot = support::frozen("session_cache");
+        let config: RustConfig = serde_json::from_value(snapshot["config"].clone())
+            .expect("the frozen config deserializes");
+        let schema: SchemaInput = serde_json::from_value(snapshot["schema"].clone())
+            .expect("the frozen schema deserializes");
+        let files = |state: &str| -> BTreeMap<String, String> {
+            snapshot[state]["files"]
+                .as_object()
+                .expect("the state has a file map")
+                .iter()
+                .map(|(path, contents)| {
+                    (path.clone(), contents.as_str().expect("contents").to_string())
+                })
+                .collect()
+        };
+        let diagnostics = |state: &str| -> Vec<Diagnostic> {
+            serde_json::from_value(snapshot[state]["diagnostics"].clone())
+                .expect("the state's diagnostics deserialize")
+        };
+        Expectations {
+            config,
+            schema,
+            cold_files: files("cold"),
+            cold_diagnostics: diagnostics("cold"),
+            edited_files: files("edited"),
+            edited_diagnostics: diagnostics("edited"),
+            sibling_added_diagnostics: diagnostics("sibling_added"),
+            sibling_deleted_diagnostics: diagnostics("sibling_deleted"),
+        }
+    })
+}
 
 /// A scratch project with the three documents, removed and rebuilt per test.
 fn scratch(name: &str) -> PathBuf {
@@ -48,16 +110,18 @@ fn dispose(root: &Path) {
     let _ = fs::remove_dir_all(root);
 }
 
-/// The request one test runs: the oracle's resolved config, pointed at the scratch
-/// project and a runtime directory outside it.
+/// The request one test runs: the frozen run's resolved config and schema, pointed
+/// at the scratch project and a runtime directory outside it.
 fn request(
     config: &RustConfig,
     schema: &SchemaInput,
+    project: &Path,
     runtime: &Path,
     cache: Option<&str>,
     files: Option<Vec<String>>,
 ) -> CompileRequest {
     let mut config = config.clone();
+    config.project_dir = project.to_string_lossy().to_string();
     config.runtime_dir = runtime.to_string_lossy().to_string();
     CompileRequest {
         route_documents: None,
@@ -81,37 +145,31 @@ fn runtime_of(root: &Path) -> PathBuf {
     root.join("generated")
 }
 
-/// Everything the oracle reports for `root`, with the paths of that project.
-fn oracle_of(root: &Path) -> support::Oracle {
-    run_oracle(root, &[])
-}
-
-/// The scratch project of one test, the oracle over it and the first (cold) run.
+/// The scratch project of one test and the first (cold) run over it.
 struct Session {
     root: PathBuf,
     runtime: PathBuf,
-    oracle: support::Oracle,
     first: CompileResponse,
 }
 
-/// Runs the cold half of a test: the project on disk, the oracle over it and one
-/// `compile_project` that walks the tree itself.
+/// Runs the cold half of a test: the project on disk and one `compile_project` that
+/// walks the tree itself.
 fn cold(name: &str) -> Session {
     let root = scratch(name);
     let runtime = runtime_of(&root);
-    let oracle = oracle_of(&root);
     let first = flamme_core::compile_project(&request(
-        &oracle.config,
-        &oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &root,
         &runtime,
         None,
         None,
     ));
-    Session { root, runtime, oracle, first }
+    Session { root, runtime, first }
 }
 
 #[test]
-fn a_walked_run_matches_the_typescript_tree_and_diagnostics() {
+fn a_walked_run_matches_the_frozen_tree_and_diagnostics() {
     let session = cold("cold");
     assert_eq!(session.first.compiled.len(), session.first.artifacts.len());
     assert_eq!(
@@ -119,10 +177,10 @@ fn a_walked_run_matches_the_typescript_tree_and_diagnostics() {
         vec!["SpeciesFields", "Parent", "Sibling"],
         "a cold run compiles every document, in extraction order"
     );
-    assert_eq!(tree_of(&session.first), session.oracle.files, "cold tree");
+    assert_eq!(tree_of(&session.first), expectations().cold_files, "cold tree");
     assert_eq!(
         diagnostic_keys(&session.first.diagnostics),
-        diagnostic_keys(&session.oracle.diagnostics),
+        diagnostic_keys(&expectations().cold_diagnostics),
         "cold diagnostics"
     );
     let sources: Vec<&str> =
@@ -143,14 +201,18 @@ fn a_second_run_with_the_cache_rebuilds_nothing_and_emits_nothing_new() {
     // from: only the aggregates are left to emit.
     write_tree(&session.runtime, &tree_of(&session.first));
     let second = flamme_core::compile_project(&request(
-        &session.oracle.config,
-        &session.oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &session.root,
         &session.runtime,
         Some(&cache),
         Some(Vec::new()),
     ));
     assert!(second.compiled.is_empty(), "nothing changed, so nothing is rebuilt");
-    assert_eq!(diagnostic_keys(&second.diagnostics), diagnostic_keys(&session.oracle.diagnostics));
+    assert_eq!(
+        diagnostic_keys(&second.diagnostics),
+        diagnostic_keys(&expectations().cold_diagnostics)
+    );
     for file in &second.files {
         let on_disk = fs::read_to_string(session.runtime.join(&file.path)).expect("on disk");
         assert_eq!(on_disk, file.contents, "a re-emitted file keeps its bytes: {}", file.path);
@@ -168,21 +230,22 @@ fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
     let session = cold("edit");
     let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
-    let edited = format!("fragment SpeciesFields on Species {{\n  id\n  name\n  flavor\n}}\n");
+    let edited = "fragment SpeciesFields on Species {\n  id\n  name\n  flavor\n}\n".to_string();
     fs::write(session.root.join("src/Frag.gql"), &edited).expect("write edit");
     let second = flamme_core::compile_project(&request(
-        &session.oracle.config,
-        &session.oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &session.root,
         &session.runtime,
         Some(&cache),
         Some(vec!["src/Frag.gql".to_string()]),
     ));
     assert_eq!(second.compiled, vec!["SpeciesFields", "Parent"], "the fragment and its parent");
-    // The same edit compiled by the oracle from scratch: the incremental tree has to
-    // describe the same project, whichever documents a run happened to rebuild. The
-    // artifacts the run re-used are the ones already on disk; the ones it rebuilt
-    // come from the response.
-    let fresh = oracle_of(&session.root);
+    // The same edit compiled from scratch by the TypeScript compiler, frozen: the
+    // incremental tree has to describe the same project, whichever documents a run
+    // happened to rebuild. The artifacts the run re-used are the ones already on
+    // disk; the ones it rebuilt come from the response.
+    let fresh = &expectations().edited_files;
     let mut incremental: BTreeMap<String, String> = fs::read_dir(session.runtime.join("artifacts"))
         .expect("artifacts")
         .filter_map(|entry| entry.ok())
@@ -195,10 +258,13 @@ fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
     for file in &second.files {
         incremental.insert(file.path.clone(), file.contents.clone());
     }
-    for (path, expected) in &fresh.files {
+    for (path, expected) in fresh {
         assert_eq!(incremental.get(path), Some(expected), "incremental tree: {path}");
     }
-    assert_eq!(diagnostic_keys(&second.diagnostics), diagnostic_keys(&fresh.diagnostics));
+    assert_eq!(
+        diagnostic_keys(&second.diagnostics),
+        diagnostic_keys(&expectations().edited_diagnostics)
+    );
     dispose(&session.root);
 }
 
@@ -229,8 +295,9 @@ fn an_unchanged_file_is_never_read_again() {
     )
     .expect("write edit");
     let second = flamme_core::compile_project(&request(
-        &session.oracle.config,
-        &session.oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &session.root,
         &session.runtime,
         Some(&cache),
         Some(vec!["src/Frag.gql".to_string()]),
@@ -269,18 +336,18 @@ fn a_rewrite_the_change_set_misses_is_still_re_read() {
     fs::write(&target, SIBLING.replace("    id\n", "    id\n    name\n")).expect("write");
     // `files: []` claims nothing changed; the stamp says otherwise, and the stamp wins.
     let second = flamme_core::compile_project(&request(
-        &session.oracle.config,
-        &session.oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &session.root,
         &session.runtime,
         Some(&cache),
         Some(Vec::new()),
     ));
     assert_eq!(second.compiled, vec!["Sibling"]);
-    let fresh = oracle_of(&session.root);
     assert_eq!(
         diagnostic_keys(&second.diagnostics),
-        diagnostic_keys(&fresh.diagnostics),
-        "the re-read file's project still matches the oracle"
+        diagnostic_keys(&expectations().sibling_added_diagnostics),
+        "the re-read file's project still matches the frozen expectation"
     );
     dispose(&session.root);
 }
@@ -292,8 +359,9 @@ fn a_deleted_file_drops_its_document() {
     write_tree(&session.runtime, &tree_of(&session.first));
     fs::remove_file(session.root.join("src/Sibling.gql")).expect("remove");
     let second = flamme_core::compile_project(&request(
-        &session.oracle.config,
-        &session.oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &session.root,
         &session.runtime,
         Some(&cache),
         Some(vec!["src/Sibling.gql".to_string()]),
@@ -304,8 +372,10 @@ fn a_deleted_file_drops_its_document() {
         second.files.iter().all(|file| file.path != "artifacts/Sibling.ts"),
         "its artifact is not re-emitted"
     );
-    let fresh = oracle_of(&session.root);
-    assert_eq!(diagnostic_keys(&second.diagnostics), diagnostic_keys(&fresh.diagnostics));
+    assert_eq!(
+        diagnostic_keys(&second.diagnostics),
+        diagnostic_keys(&expectations().sibling_deleted_diagnostics)
+    );
     let cache: SessionCache = serde_json::from_str(&second.cache_state.expect("cache")).expect("json");
     assert_eq!(cache.files.len(), 2, "the deleted file left the cache");
     dispose(&session.root);
@@ -324,8 +394,9 @@ fn a_non_utf8_file_is_read_the_way_node_reads_it() {
     )
     .expect("write");
     let second = flamme_core::compile_project(&request(
-        &session.oracle.config,
-        &session.oracle.schema,
+        &expectations().config,
+        &expectations().schema,
+        &session.root,
         &session.runtime,
         Some(&cache),
         Some(vec!["src/Sibling.gql".to_string()]),
@@ -350,11 +421,17 @@ fn the_filesystem_reports_a_settable_modification_time() {
 
 /// One `compile_session` over the standard scratch project with `save_cache` as
 /// written, for the two tests below.
-fn session_with(name: &str, save_cache: bool) -> (PathBuf, support::Oracle, SessionOutcome) {
+fn session_with(name: &str, save_cache: bool) -> (PathBuf, SessionOutcome) {
     let root = scratch(name);
     let runtime = runtime_of(&root);
-    let oracle = oracle_of(&root);
-    let mut request = request(&oracle.config, &oracle.schema, &runtime, None, None);
+    let mut request = request(
+        &expectations().config,
+        &expectations().schema,
+        &root,
+        &runtime,
+        None,
+        None,
+    );
     request.options.save_cache = save_cache;
     let outcome = flamme_core::compile_session(flamme_core::SessionRequest {
         config: &request.config,
@@ -367,7 +444,7 @@ fn session_with(name: &str, save_cache: bool) -> (PathBuf, support::Oracle, Sess
         persisted_path: None,
         route_documents: None,
     });
-    (root, oracle, outcome)
+    (root, outcome)
 }
 
 /// `save_cache: false` is honoured: the CLI and a one-off `check` have no cache to
@@ -375,16 +452,20 @@ fn session_with(name: &str, save_cache: bool) -> (PathBuf, support::Oracle, Sess
 /// carries the IR of every document, which is most of the response's bytes.
 #[test]
 fn save_cache_false_builds_and_serializes_no_state() {
-    let (root, oracle, outcome) = session_with("save-cache-off", false);
+    let (root, outcome) = session_with("save-cache-off", false);
     assert!(outcome.cache.is_none(), "no state is built");
     assert!(outcome.response.cache_state.is_none(), "and none is serialized");
     let json = serde_json::to_string(&outcome.response).expect("serialize the response");
     assert!(!json.contains("cacheState"), "the response carries no cache key at all");
     // Only the state is skipped: the compile itself is unchanged.
-    assert_eq!(tree_of(&outcome.response), oracle.files, "the tree is still the oracle's");
+    assert_eq!(
+        tree_of(&outcome.response),
+        expectations().cold_files,
+        "the tree is still the frozen one"
+    );
     assert_eq!(
         diagnostic_keys(&outcome.response.diagnostics),
-        diagnostic_keys(&oracle.diagnostics)
+        diagnostic_keys(&expectations().cold_diagnostics)
     );
     dispose(&root);
 }
@@ -392,7 +473,7 @@ fn save_cache_false_builds_and_serializes_no_state() {
 /// `save_cache: true` still reports the state the next run continues from.
 #[test]
 fn save_cache_true_still_reports_the_state() {
-    let (root, _oracle, outcome) = session_with("save-cache-on", true);
+    let (root, outcome) = session_with("save-cache-on", true);
     assert!(outcome.cache.is_some(), "the state is built");
     let state = outcome.response.cache_state.as_deref().expect("the state is serialized");
     let parsed: SessionCache = serde_json::from_str(state).expect("the state parses back");

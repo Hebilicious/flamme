@@ -1,5 +1,13 @@
-//! Shared helpers for the parity tests: run the TypeScript oracle, compile the same
-//! inputs with the Rust compiler and compare the two.
+//! Shared helpers for the integration suites: the fixture tree, the frozen compiler
+//! snapshots under `tests/fixtures/frozen/` and the comparisons that run the Rust
+//! compiler against them.
+//!
+//! A *frozen snapshot* is one verbatim run of the TypeScript compiler over a fixture
+//! project, captured before `packages/core/src` was deleted. The Rust compiler is the
+//! only compiler now, so a snapshot is the contract: each suite compiles the fixture
+//! afresh and compares the generated tree and the diagnostics against the frozen
+//! bytes, exactly as the parity suites compared them against the TypeScript compiler
+//! before it was deleted.
 //!
 //! `#![allow(dead_code)]` because every integration test binary includes this module
 //! and uses a subset of it.
@@ -8,7 +16,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use flamme_core::config::RustConfig;
 use flamme_core::diagnostics::Diagnostic;
@@ -25,13 +32,25 @@ pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
 
-/// Everything one oracle run prints.
-pub struct Oracle {
-    /// The resolved config, as TypeScript resolved it.
+/// The frozen snapshots of one suite, from `tests/fixtures/frozen/<suite>.json`.
+///
+/// Each suite assembles its own file out of the TypeScript runs it needs; the keys name
+/// the fixture and the mode, so a test reads the snapshot it compares against.
+pub fn frozen(suite: &str) -> serde_json::Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frozen").join(format!("{suite}.json"));
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{} is missing: {error}", path.display()));
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{} is not JSON: {error}", path.display()))
+}
+
+/// One frozen compiler run: the resolved config, the schema, the inputs it compiled,
+/// the tree it emitted and the diagnostics it reported.
+pub struct Frozen {
+    /// The resolved config, as the compiler under test resolved it.
     pub config: RustConfig,
-    /// The schema the oracle compiled against.
+    /// The schema the frozen run compiled against.
     pub schema: SchemaInput,
-    /// Every discovered input file, with its text.
+    /// Every input file of the run, with its text.
     pub inputs: Vec<SourceFile>,
     /// The generated tree, keyed by path relative to `runtimeDir`.
     pub files: BTreeMap<String, String>,
@@ -39,48 +58,48 @@ pub struct Oracle {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// Runs `crates/flamme-core/tests/oracle.mjs` over `project`.
-pub fn run_oracle(project: &Path, extra_args: &[&str]) -> Oracle {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/oracle.mjs");
-    let output = Command::new("node")
-        .arg(&script)
-        .arg(project)
-        .args(extra_args)
-        .output()
-        .expect("run the oracle: is node on PATH?");
-    if !output.status.success() {
-        panic!(
-            "oracle failed: {}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
+impl Frozen {
+    /// Builds the [`Frozen`] view of one snapshot document.
+    ///
+    /// The inputs' `absolute` paths are re-anchored at `project`, so a snapshot taken
+    /// in one checkout still resolves its files in another; their text is the frozen
+    /// text, which is what the run under test has to compile.
+    pub fn from_json(project: &Path, value: &serde_json::Value) -> Frozen {
+        let mut config_value = value["config"].clone();
+        config_value["projectDir"] = serde_json::Value::String(
+            project.to_string_lossy().replace('\\', "/"),
         );
+        let config: RustConfig =
+            serde_json::from_value(config_value).expect("resolved config deserializes");
+        // An extraction-only snapshot carries no schema; nothing in it is compiled.
+        let schema: SchemaInput = if value["schema"].is_object() {
+            serde_json::from_value(value["schema"].clone()).expect("schema deserializes")
+        } else {
+            SchemaInput { sdl: String::new(), file: String::new() }
+        };
+        let mut inputs_value = value["inputs"].clone();
+        for input in inputs_value.as_array_mut().expect("inputs is an array") {
+            let relative = input["relative"].as_str().expect("relative").to_string();
+            input["absolute"] = serde_json::Value::String(
+                project.join(&relative).to_string_lossy().replace('\\', "/"),
+            );
+        }
+        let inputs: Vec<SourceFile> =
+            serde_json::from_value(inputs_value).expect("inputs deserialize");
+        let mut files = BTreeMap::new();
+        for file in value["files"].as_array().cloned().unwrap_or_default() {
+            files.insert(
+                file["path"].as_str().expect("path").to_string(),
+                file["contents"].as_str().expect("contents").to_string(),
+            );
+        }
+        let diagnostics: Vec<Diagnostic> =
+            serde_json::from_value(value["diagnostics"].clone()).expect("diagnostics deserialize");
+        Frozen { config, schema, inputs, files, diagnostics }
     }
-    let value: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("oracle printed JSON");
-    oracle_from_json(&value)
 }
 
-/// Builds the [`Oracle`] view of a parsed oracle document.
-pub fn oracle_from_json(value: &serde_json::Value) -> Oracle {
-    let config: RustConfig =
-        serde_json::from_value(value["config"].clone()).expect("resolved config deserializes");
-    let schema: SchemaInput =
-        serde_json::from_value(value["schema"].clone()).expect("schema deserializes");
-    let inputs: Vec<SourceFile> =
-        serde_json::from_value(value["inputs"].clone()).expect("inputs deserialize");
-    let mut files = BTreeMap::new();
-    for file in value["files"].as_array().expect("files is an array") {
-        files.insert(
-            file["path"].as_str().expect("path").to_string(),
-            file["contents"].as_str().expect("contents").to_string(),
-        );
-    }
-    let diagnostics: Vec<Diagnostic> =
-        serde_json::from_value(value["diagnostics"].clone()).expect("diagnostics deserialize");
-    Oracle { config, schema, inputs, files, diagnostics }
-}
-
-/// Compiles a fixture with the Rust compiler, from the oracle's own inputs.
+/// Compiles a fixture with the Rust compiler, from the frozen run's own inputs.
 pub fn compile_with(inputs: &[SourceFile], config: &RustConfig, schema: &SchemaInput, options: CompileOptions) -> CompileResponse {
     flamme_core::compile(&CompileRequest {
         route_documents: None,
@@ -117,30 +136,44 @@ pub fn diagnostic_keys(diagnostics: &[Diagnostic]) -> Vec<(String, String, Strin
     diagnostics.iter().map(diagnostic_key).collect()
 }
 
-/// Asserts that a Rust compile of `project` reproduces the oracle byte for byte.
+/// Compiles `project` from one frozen run's inputs, in the run's mode.
 ///
-/// Returns `(tree, diagnostics)` for tests that want to assert more.
-pub fn assert_parity(project: &Path, extra_args: &[&str]) -> (BTreeMap<String, String>, Vec<Diagnostic>) {
-    let oracle = run_oracle(project, extra_args);
-    let check = extra_args.contains(&"--check");
+/// `extra_args` carries the mode (`--check`, `--persisted`) exactly as the frozen
+/// snapshot was taken with it.
+pub fn compile_frozen(project: &Path, extra_args: &[&str], expected: &serde_json::Value) -> (Frozen, CompileResponse) {
+    let frozen = Frozen::from_json(project, expected);
     let options = CompileOptions {
-        check,
+        check: extra_args.contains(&"--check"),
         persisted: extra_args.contains(&"--persisted"),
         files: None,
         include_ir: false,
         save_cache: false,
     };
-    let response = compile_with(&oracle.inputs, &oracle.config, &oracle.schema, options);
-    let tree = tree_of(&response);
+    let response = compile_with(&frozen.inputs, &frozen.config, &frozen.schema, options);
+    (frozen, response)
+}
 
-    let oracle_paths: Vec<&String> = oracle.files.keys().collect();
+/// Asserts that a fresh Rust compile of `project` reproduces one frozen run.
+///
+/// Returns `(tree, diagnostics)` for tests that want to assert more.
+pub fn assert_frozen(project: &Path, extra_args: &[&str], expected: &serde_json::Value) -> (BTreeMap<String, String>, Vec<Diagnostic>) {
+    let (frozen, response) = compile_frozen(project, extra_args, expected);
+    assert_matches(project, &frozen, &response);
+    (tree_of(&response), response.diagnostics)
+}
+
+/// Asserts one already-compiled response reproduces the frozen tree and diagnostics.
+pub fn assert_matches(project: &Path, frozen: &Frozen, response: &CompileResponse) {
+    let tree = tree_of(response);
+
+    let expected_paths: Vec<&String> = frozen.files.keys().collect();
     let rust_paths: Vec<&String> = tree.keys().collect();
     assert_eq!(
-        oracle_paths, rust_paths,
+        expected_paths, rust_paths,
         "generated tree paths differ for {}",
         project.display()
     );
-    for (path, expected) in &oracle.files {
+    for (path, expected) in &frozen.files {
         let actual = tree.get(path).expect("path present");
         if actual != expected {
             let expected_lines: Vec<&str> = expected.lines().collect();
@@ -151,7 +184,7 @@ pub fn assert_parity(project: &Path, extra_args: &[&str]) -> (BTreeMap<String, S
                 .position(|(a, b)| a != b)
                 .unwrap_or_else(|| expected_lines.len().min(actual_lines.len()));
             panic!(
-                "{} differs for {}\n  first difference at line {}\n  oracle: {:?}\n  rust:   {:?}",
+                "{} differs for {}\n  first difference at line {}\n  frozen: {:?}\n  rust:   {:?}",
                 path,
                 project.display(),
                 first + 1,
@@ -161,7 +194,7 @@ pub fn assert_parity(project: &Path, extra_args: &[&str]) -> (BTreeMap<String, S
         }
     }
 
-    let expected_diagnostics = diagnostic_keys(&oracle.diagnostics);
+    let expected_diagnostics = diagnostic_keys(&frozen.diagnostics);
     let actual_diagnostics = diagnostic_keys(&response.diagnostics);
     assert_eq!(
         expected_diagnostics,
@@ -169,7 +202,6 @@ pub fn assert_parity(project: &Path, extra_args: &[&str]) -> (BTreeMap<String, S
         "diagnostics differ for {}",
         project.display()
     );
-    (tree, response.diagnostics)
 }
 
 /// Writes a file into a scratch directory (for tests that need a project on disk).

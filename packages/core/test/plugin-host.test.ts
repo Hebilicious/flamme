@@ -5,6 +5,12 @@
  *
  * Every import below comes from the package root, because a plugin author is a
  * consumer of `@flamme/core`, not of its internals.
+ *
+ * The compiler is Rust, so the hooks that would change the compiler's own documents
+ * (`transformDocument`, `validate`, `afterExtract`) fail the run with an `FLM2005`
+ * diagnostic instead of falling back to a second compiler. The observing hooks
+ * (`config`, `configResolved`, `beforeExtract`), the composer (`routeDocuments`) and
+ * the emit hooks (`beforeEmit`, `afterEmit`) run unchanged.
  */
 
 import { chmod, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -14,7 +20,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
 import { CompileError, createDiagnostic } from '../src/diagnostics.js';
-import { emitTree } from '../src/emit.js';
 import {
   compileDocuments,
   compileProject,
@@ -24,11 +29,9 @@ import {
 } from '../src/generate.js';
 import {
   createCompilerHost,
-  defaultPlugins,
   definePlugin,
   type CompilerPlugin,
   type PluginContext,
-  type SchemaIndex,
 } from '../src/index.js';
 import { createFixtureProject, createPocProject, readFixtureSchema } from './fixtures.js';
 
@@ -55,14 +58,6 @@ async function makeProject(
   );
 }
 
-/** The fixture schema; a project that failed to load one cannot build the reference tree. */
-function requireSchema(schema: SchemaIndex | undefined): SchemaIndex {
-  if (schema === undefined) {
-    throw new Error('the fixture project has a schema');
-  }
-  return schema;
-}
-
 /** One plugin of a given enforce position, for the ordering test. */
 function withEnforce(name: string, enforce?: 'pre' | 'post'): CompilerPlugin {
   return enforce === undefined ? { name } : { name, enforce };
@@ -82,53 +77,55 @@ async function treeOf(config: ResolvedConfig): Promise<Record<string, string>> {
   return Object.fromEntries(pairs);
 }
 
-describe('the built-in plugins', () => {
-  it('lists one plugin per default output, and gates the persisted plugin', () => {
-    expect(defaultPlugins().map((plugin) => plugin.name)).toEqual([
-      'flamme:artifacts',
-      'flamme:props',
-      'flamme:schema',
-      'flamme:tsconfig',
-      'flamme:runtime',
-    ]);
-    expect(defaultPlugins({ persisted: true }).map((plugin) => plugin.name)).toEqual([
-      'flamme:artifacts',
-      'flamme:props',
-      'flamme:schema',
-      'flamme:tsconfig',
-      'flamme:runtime',
-      'flamme:persisted',
-    ]);
-  });
-
-  it('produces exactly the tree emitTree describes, byte for byte', async () => {
+describe('the compiler’s tree', () => {
+  // Dropped: "lists one plugin per default output, and gates the persisted plugin".
+  // `defaultPlugins()` is gone: the generated tree is the compiler's own response, so
+  // there is no plugin per output member to list or to gate.
+  it('writes exactly the tree the compiler describes, byte for byte', async () => {
     const project = await createPocProject();
-    await generate(project.config);
+    projects.push(project);
+    const first = await generate(project.config);
+    expect(first.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const compiled = await compileDocuments(project.config);
-    const schema = requireSchema(compiled.schema);
-    const expected = emitTree(compiled.documents, schema, project.config);
+    const documents = compiled.documents.map((document) => document.name).toSorted();
     const tree = await treeOf(project.config);
-    expect(Object.keys(tree).toSorted()).toEqual([...expected.keys()].toSorted());
-    for (const [file, content] of expected) {
-      expect(tree[file]).toBe(content);
-    }
+    expect(Object.keys(tree).toSorted()).toEqual(
+      [
+        'ambient.d.ts',
+        'graphql/enums.ts',
+        'graphql/inputs.ts',
+        'index.ts',
+        'manifest.json',
+        'props.ts',
+        'runtime/index.ts',
+        'schema.graphql',
+        'tsconfig.json',
+        ...documents.map((name) => `artifacts/${name}.ts`),
+      ].toSorted(),
+    );
+    // a second run rewrites nothing: every file on disk already carries the compiler's bytes
+    const second = await generate(project.config);
+    expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    expect(second.written).toEqual([]);
   });
 
-  it('produces the same persisted tree emitTree describes', async () => {
+  it('writes the persisted member the compiler describes, and nothing on a second run', async () => {
     const project = await createPocProject();
+    projects.push(project);
     await generate(project.config, { persisted: true });
-    const compiled = await compileDocuments(project.config);
-    const schema = requireSchema(compiled.schema);
-    const expected = emitTree(compiled.documents, schema, project.config, { persisted: true });
     const tree = await treeOf(project.config);
-    expect(Object.keys(tree).toSorted()).toEqual([...expected.keys()].toSorted());
-    for (const [file, content] of expected) {
-      expect(tree[file]).toBe(content);
-    }
+    expect(Object.keys(tree)).toContain('persisted.json');
+    const manifest: { readonly persisted?: { readonly file: string } } = JSON.parse(
+      tree['manifest.json'] ?? '{}',
+    );
+    expect(manifest.persisted?.file).toBe('persisted.json');
+    const second = await generate(project.config, { persisted: true });
+    expect(second.written).toEqual([]);
   });
 
-  it('reports stale persisted ids from the persisted plugin in check mode', async () => {
+  it('reports a missing persisted manifest in check mode, and none once it is current', async () => {
     const project = await createPocProject();
+    projects.push(project);
     const missing = await generate(project.config, { check: true, persisted: true });
     expect(missing.diagnostics.map((entry) => entry.code)).toContain('FLM1025');
     await generate(project.config, { persisted: true });
@@ -138,63 +135,73 @@ describe('the built-in plugins', () => {
 });
 
 describe('the plugin host', () => {
-  it('orders pre plugins before the built-ins and post plugins after the rest', () => {
-    const config = resolveConfig(
-      {
-        schemaPath: './schema.graphql',
-        plugins: [withEnforce('plain'), withEnforce('pre', 'pre'), withEnforce('post', 'post')],
-      },
-      '/tmp/flamme-plugin-order',
-    );
-    const host = createCompilerHost(config);
-    expect(host.plugins.map((entry) => entry.name)).toEqual([
-      'pre',
-      'flamme:artifacts',
-      'flamme:props',
-      'flamme:schema',
-      'flamme:tsconfig',
-      'flamme:runtime',
-      'plain',
-      'post',
-    ]);
-  });
-
-  it('runs transformDocument over the documents in plugin order', async () => {
-    const seen: string[] = [];
+  it('orders pre plugins before the unordered ones and post plugins after them', async () => {
+    const calls: string[] = [];
     const config = await makeProject(
       {},
       {
         plugins: [
-          {
-            name: 'second',
-            transformDocument: (document) => {
-              seen.push(`second:${document.name}`);
-              return { ...document, name: `${document.name}Two` };
-            },
-          },
-          {
-            name: 'first',
-            enforce: 'pre',
-            transformDocument: (document) => {
-              seen.push(`first:${document.name}`);
-              return { ...document, name: `${document.name}One` };
-            },
-          },
+          { ...withEnforce('plain'), configResolved: () => calls.push('plain') },
+          { ...withEnforce('pre', 'pre'), configResolved: () => calls.push('pre') },
+          { ...withEnforce('post', 'post'), configResolved: () => calls.push('post') },
         ],
       },
     );
-    const result = await generate(config);
-    expect(result.diagnostics).toEqual([]);
-    expect(seen).toEqual(['first:Info', 'second:InfoOne']);
-    expect(result.artifacts.map((artifact) => artifact.name)).toEqual(['InfoOneTwo']);
-    expect(result.written).toContain('artifacts/InfoOneTwo.ts');
-    const manifest: { readonly documents: readonly { readonly name: string }[] } = JSON.parse(
-      await readFile(join(config.runtimeDir, 'manifest.json'), 'utf8'),
-    );
-    expect(manifest.documents.map((entry) => entry.name)).toEqual(['InfoOneTwo']);
+    const host = createCompilerHost(config);
+    expect(host.plugins.map((entry) => entry.name)).toEqual(['pre', 'plain', 'post']);
+    await generate(config);
+    expect(calls).toEqual(['pre', 'plain', 'post']);
   });
 
-  it('gives every hook the run context, and keeps a hook async-safe', async () => {
+  it('refuses every hook that would change the compiler’s own documents', async () => {
+    // none of these hooks may run: the compiler built the documents before a
+    // TypeScript hook could see them, and there is no fallback compiler
+    const calls: string[] = [];
+    const cases: readonly (readonly [string, CompilerPlugin])[] = [
+      [
+        'transformDocument',
+        {
+          name: 'renames',
+          transformDocument: (document) => {
+            calls.push('transformDocument');
+            return { ...document, name: `${document.name}X` };
+          },
+        },
+      ],
+      [
+        'validate',
+        {
+          name: 'checks',
+          validate: () => {
+            calls.push('validate');
+          },
+        },
+      ],
+      [
+        'afterExtract',
+        {
+          name: 'adds',
+          afterExtract: () => {
+            calls.push('afterExtract');
+          },
+        },
+      ],
+    ];
+    for (const [hook, plugin] of cases) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one fixture per hook
+      const config = await makeProject({}, { plugins: [plugin] });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one run per hook
+      const result = await generate(config);
+      const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
+      expect(diagnostic?.message).toContain(plugin.name);
+      expect(diagnostic?.message).toContain(hook);
+      expect(result.written).toEqual([]);
+      expect(result.compiled).toEqual([]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('gives every supported hook the run context, and keeps a hook async-safe', async () => {
     const calls: string[] = [];
     const config = await makeProject(
       {},
@@ -207,9 +214,6 @@ describe('the plugin host', () => {
               await Promise.resolve();
               calls.push(`beforeExtract:${context.rawDocuments.length}`);
             },
-            afterExtract: (documents, context) =>
-              calls.push(`afterExtract:${documents.length}:${context.projectDir.length > 0}`),
-            validate: (document) => calls.push(`validate:${document.name}`),
             beforeEmit: (context) => calls.push(`beforeEmit:${context.options.check}`),
             afterEmit: (context) => calls.push(`afterEmit:${context.written.length > 0}`),
           },
@@ -220,14 +224,12 @@ describe('the plugin host', () => {
     expect(calls).toEqual([
       'configResolved:1',
       'beforeExtract:0',
-      'afterExtract:1:true',
-      'validate:Info',
       'beforeEmit:false',
       'afterEmit:true',
     ]);
   });
 
-  it('fails the run with a diagnostic that names the plugin and the hook', async () => {
+  it('fails a project whose plugin needs the compiler IR, naming the plugin and the hook', async () => {
     const config = await makeProject(
       {},
       {
@@ -247,8 +249,10 @@ describe('the plugin host', () => {
     const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM2005');
     expect(diagnostic?.message).toContain('broken');
     expect(diagnostic?.message).toContain('afterExtract');
-    expect(diagnostic?.message).toContain('kaboom');
     expect(diagnostic?.severity).toBe('error');
+    // the hook never ran, so its own error is not what is reported: there is no
+    // fallback compiler that could have run it
+    expect(diagnostic?.message).not.toContain('kaboom');
     await expect(readdir(config.runtimeDir)).rejects.toThrow(Error);
     await expect(compileProject(config)).rejects.toThrow(CompileError);
   });
@@ -331,7 +335,7 @@ describe('the plugin host', () => {
 });
 
 describe('an additive plugin needs no core change', () => {
-  it('adds a generated file, transforms a document and reads the built-in output in post', async () => {
+  it('adds a generated file, replaces a built-in output and reads the compiler’s output in post', async () => {
     const contexts: PluginContext[] = [];
     const config = await makeProject(
       {},
@@ -345,10 +349,6 @@ describe('an additive plugin needs no core change', () => {
                 `export const count = ${context.documents.length}\n`,
               );
             },
-          }),
-          definePlugin({
-            name: 'custom:rename',
-            transformDocument: (document) => ({ ...document, name: `${document.name}X` }),
           }),
           definePlugin({
             name: 'custom:post',
@@ -367,16 +367,18 @@ describe('an additive plugin needs no core change', () => {
       'export const count = 1\n',
     );
     expect(result.written).toContain('custom/documents.ts');
-    expect(await readFile(join(config.runtimeDir, 'artifacts/InfoX.ts'), 'utf8')).toContain(
-      'export type InfoX',
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toContain(
+      'export type Info',
     );
     expect(await readFile(join(config.runtimeDir, 'props.ts'), 'utf8')).toBe(
       '/** replaced by custom:post */\n',
     );
     const seen = contexts[0];
     expect(seen?.emit.has('manifest.json')).toBe(true);
-    expect(seen?.emit.get('artifacts/InfoX.ts')).toContain('InfoX');
-    expect(seen?.emit.has('artifacts/Info.ts')).toBe(false);
+    // the compiler's own tree is in the bag before `beforeEmit` runs, under the
+    // artifact's own name
+    expect(seen?.emit.get('artifacts/Info.ts')).toContain('Info');
+    expect(seen?.emit.has('artifacts/Info.ts')).toBe(true);
   });
 
   it('deletes a built-in output an earlier run wrote', async () => {
@@ -475,39 +477,27 @@ describe('an additive plugin needs no core change', () => {
             beforeEmit: () => {
               calls.push('after');
             },
-            validate: (document) => {
-              calls.push(`validate:${document.name}`);
-            },
           }),
         ],
       },
     );
     const result = await generate(config);
-    // validation runs before the emit stage, and the failure does not stop the next plugin
-    expect(calls).toEqual(['validate:Info', 'broken', 'after']);
+    // the failure does not stop the next plugin's hook
+    expect(calls).toEqual(['broken', 'after']);
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2005');
     expect(result.written).toEqual([]);
   });
 
-  it('re-serializes a renamed document on an incremental run', async () => {
-    const config = await makeProject(
-      { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
-      {
-        plugins: [
-          definePlugin({
-            name: 'custom:rename',
-            transformDocument: (document) => ({ ...document, name: `${document.name}X` }),
-          }),
-        ],
-      },
-    );
+  it('re-serializes only the edited document on an incremental run', async () => {
+    const config = await makeProject({
+      'src/Other.gql': 'query Other { species(id: 2) { id name } }',
+    });
     const cache: GenerateCache = {};
     const first = await generate(config, { cache });
-    expect(first.written).toContain('artifacts/InfoX.ts');
-    expect(first.written).toContain('artifacts/OtherX.ts');
+    expect(first.written).toContain('artifacts/Info.ts');
+    expect(first.written).toContain('artifacts/Other.ts');
 
-    // one edit of one source: the incremental run rebuilds `Info` alone, whose
-    // transformed name is `InfoX`, so that is the artifact the bag must carry
+    // one edit of one source: the incremental run rebuilds `Info` alone
     await writeFile(
       join(config.projectDir, 'src/Info.gql'),
       'query Info { species(id: 1) { id name pokedexNumber } }',
@@ -516,9 +506,9 @@ describe('an additive plugin needs no core change', () => {
     const second = await generate(config, { files: ['src/Info.gql'], cache });
     expect(second.diagnostics).toEqual([]);
     expect(second.compiled).toEqual(['Info']);
-    expect(second.written).toContain('artifacts/InfoX.ts');
-    expect(second.written).not.toContain('artifacts/OtherX.ts');
-    expect(await readFile(join(config.runtimeDir, 'artifacts/InfoX.ts'), 'utf8')).toContain(
+    expect(second.written).toContain('artifacts/Info.ts');
+    expect(second.written).not.toContain('artifacts/Other.ts');
+    expect(await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toContain(
       'pokedexNumber',
     );
   });

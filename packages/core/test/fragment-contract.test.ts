@@ -12,22 +12,12 @@
  * - an unmasked read inlines the spread's fields and carries no marker (`$unmasked` declares none);
  * - the elements of an `@loading(count: n)` list are frames, and the generated element type says so.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { Cache, isFragmentRef, isLoaded } from '@flamme/runtime';
 
-import { resolveConfig, type FlammeConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject, type FixtureProject } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 /** The review's schema §1.2: every embedded type has no key field, as in the PoC. */
 const SCHEMA = `type Query {
@@ -146,49 +136,6 @@ function payload(): Record<string, unknown> {
   };
 }
 
-interface Compiled {
-  readonly artifacts: readonly IrDocument[];
-  readonly schema: SchemaIndex;
-  readonly config: ReturnType<typeof resolveConfig>;
-  readonly diagnostics: readonly Diagnostic[];
-}
-
-async function compile(files: Readonly<Record<string, string>>, extra: FlammeConfig = {}): Promise<Compiled> {
-  const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
-  open.push(fixture);
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'], ...extra },
-    fixture.root,
-  );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  const artifacts = extracted.documents.map((document) => buildIr(document, index, schema, config));
-  return { artifacts, schema, config, diagnostics };
-}
-
-function artifactOf(result: Compiled, name: string): IrDocument {
-  const artifact = result.artifacts.find((entry) => entry.name === name);
-  if (artifact === undefined) {
-    throw new Error(`missing artifact ${name}`);
-  }
-  return artifact;
-}
-
 /** The emitted source between one `export type` block and the next. */
 function block(source: string, start: string): string {
   const from = source.indexOf(start);
@@ -196,35 +143,39 @@ function block(source: string, start: string): string {
   return source.slice(from, to < 0 ? undefined : to);
 }
 
-const open: FixtureProject[] = [];
+const open: CompiledFixture[] = [];
 let cache: Cache;
 let info: IrDocument;
 let source: string;
 
 beforeAll(async () => {
-  const result = await compile({
-    'src/Info.gql': INFO,
-    'src/MoveDisplay.gql': MOVE_DISPLAY,
-    'src/SpeciesInfo.gql': SPECIES_INFO,
-    'src/StatsInfo.gql': STATS_INFO,
-  });
-  const errors = result.diagnostics.filter((entry) => entry.severity === 'error');
+  const compiled = await compileFixture(
+    {
+      'schema.graphql': SCHEMA,
+      'src/Info.gql': INFO,
+      'src/MoveDisplay.gql': MOVE_DISPLAY,
+      'src/SpeciesInfo.gql': SPECIES_INFO,
+      'src/StatsInfo.gql': STATS_INFO,
+    },
+    { include: ['src/**/*.{gql,ts,vue}'] },
+  );
+  open.push(compiled);
+  const errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
   if (errors.length > 0) {
     throw new Error(`unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`);
   }
-  info = artifactOf(result, 'Info');
-  source = emitArtifact(info, result.schema, result.config);
+  info = compiled.document('Info');
+  source = compiled.artifact('Info');
 
   cache = new Cache({ defaultKeys: ['id'] });
   for (const name of ['MoveDisplay', 'SpeciesInfo', 'StatsInfo']) {
-    cache.registerFragment(name, artifactOf(result, name).selection);
+    cache.registerFragment(name, compiled.document(name).selection);
   }
   cache.write({ selection: info.selection, data: payload(), variables: VARIABLES });
 });
 
 afterAll(async () => {
   await Promise.all(open.map(async (fixture) => fixture.dispose()));
-  await rm(await mkdtemp(join(tmpdir(), 'flamme-contract-')), { recursive: true, force: true });
 });
 
 /** A plain-object view; throws when the value is not an object, so a failure names the shape. */

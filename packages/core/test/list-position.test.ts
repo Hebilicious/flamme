@@ -12,66 +12,24 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import type { FlammeConfig } from '../src/config.js';
+import type { IrDocument } from '../src/ir.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
-interface Compiled {
-  readonly artifacts: readonly IrDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ResolvedConfig;
-  dispose(): Promise<void>;
-}
-
+/** Compiles a fixture project: the PoC schema plus `documents`, with `overrides` config. */
 async function compile(
   documents: Readonly<Record<string, string>>,
   overrides: Partial<FlammeConfig> = {},
-): Promise<Compiled> {
-  const fixture = await createFixtureProject({
-    'schema.graphql': await readFixtureSchema(),
-    ...documents,
-  });
-  const config = resolveConfig(
+): Promise<CompiledFixture> {
+  return compileFixture(
+    { 'schema.graphql': await readFixtureSchema(), ...documents },
     { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'], ...overrides },
-    fixture.root,
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  return {
-    artifacts: extracted.documents.map((document) => buildIr(document, index, schema, config)),
-    diagnostics,
-    schema,
-    config,
-    dispose: () => fixture.dispose(),
-  };
 }
 
-function artifactOf(result: Compiled, name: string): IrDocument {
-  const found = result.artifacts.find((artifact) => artifact.name === name);
-  if (found === undefined) {
-    throw new Error(`no artifact named "${name}"`);
-  }
-  return found;
+function artifactOf(result: CompiledFixture, name: string): IrDocument {
+  return result.document(name);
 }
 
 interface Operation {
@@ -82,7 +40,7 @@ interface Operation {
 }
 
 /** The list operations recorded on the `species` field of the `toggleFavorite` payload. */
-function operationsOf(result: Compiled, name: string): readonly Operation[] {
+function operationsOf(result: CompiledFixture, name: string): readonly Operation[] {
   const payload = artifactOf(result, name).selection.fields?.['toggleFavorite'];
   const species = payload?.selection?.fields?.['species'];
   if (species === undefined) {
@@ -93,7 +51,7 @@ function operationsOf(result: Compiled, name: string): readonly Operation[] {
   return species.operations ?? [];
 }
 
-function messages(result: Compiled): readonly string[] {
+function messages(result: CompiledFixture): readonly string[] {
   return result.diagnostics.map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`);
 }
 

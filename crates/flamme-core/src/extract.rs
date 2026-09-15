@@ -404,7 +404,14 @@ impl Utf16Map {
 #[derive(Clone, Debug)]
 pub(crate) struct Candidate {
     /// The document text, with JavaScript escape sequences resolved.
+    ///
+    /// `String::from_utf16_lossy` of [`Candidate::units`]: identical unless the
+    /// template cooked a lone surrogate, which a `String` cannot hold.
     pub(crate) text: String,
+    /// The cooked document as UTF-16 code units, the sequence the oracle's `parse`
+    /// reads. A lone surrogate escape survives here, so the document still fails to
+    /// lex exactly where the oracle's does.
+    pub(crate) units: Vec<u16>,
     /// Absolute offset of the text's first character in the file.
     pub(crate) offset: Offset,
     /// `source_offsets[i]` is the absolute file offset of `text[i]`; the last entry is `end`.
@@ -413,8 +420,18 @@ pub(crate) struct Candidate {
 
 /// The cooked text of a template quasi (or string literal) plus the per-character map.
 struct Cooked {
+    /// `String::from_utf16_lossy` of `units`.
     text: String,
+    /// The cooked text as UTF-16 code units.
+    units: Vec<u16>,
     source_offsets: Vec<Offset>,
+}
+
+impl Cooked {
+    /// The candidate this cooked text makes, at `offset`.
+    fn into_candidate(self, offset: Offset) -> Candidate {
+        Candidate { text: self.text, units: self.units, offset, source_offsets: self.source_offsets }
+    }
 }
 
 /// The text a simple `\x` escape stands for, in JavaScript's semantics.
@@ -437,7 +454,13 @@ fn simple_escape(unit: u16) -> Option<&'static str> {
 }
 
 /// `Number.parseInt(raw, 16)`: leading whitespace and sign, then hex digits.
-fn parse_int_hex(raw: &str) -> Option<u32> {
+///
+/// The value is wider than a code point on purpose: a `\u{…}` escape past U+10FFFF
+/// is one the oracle throws on, and a negative or oversized value has to be told
+/// apart from a malformed one (`\u{ZZ}` parses to `NaN` there and cooks to `u{ZZ}`).
+/// A digit run past `i64` saturates, because all that matters about it is that it is
+/// larger than any code point.
+fn parse_int_hex(raw: &str) -> Option<i64> {
     let bytes = raw.as_bytes();
     let mut index = 0usize;
     while index < bytes.len() && bytes[index].is_ascii_whitespace() {
@@ -455,65 +478,82 @@ fn parse_int_hex(raw: &str) -> Option<u32> {
     if start == index {
         return None;
     }
-    let value = u32::from_str_radix(&raw[start..index], 16).ok()?;
-    Some(if negative { value.wrapping_neg() } else { value })
+    let magnitude = u64::from_str_radix(&raw[start..index], 16)
+        .unwrap_or(u64::MAX)
+        .min(i64::MAX as u64) as i64;
+    Some(if negative { -magnitude } else { magnitude })
 }
 
-/// Appends one scalar value, recording the offset it came from.
-fn push_scalar(text: &mut String, offsets: &mut Vec<Offset>, value: &str, at: Offset) {
-    text.push_str(value);
-    offsets.push(at);
-}
-
-/// Appends the text of the UTF-16 unit at `index`, returning the next index.
+/// The UTF-16 code units one code point encodes to, a surrogate included.
 ///
-/// A surrogate pair is appended as one character but keeps one offset per code
-/// unit, exactly like `text += slice[index]` does in JavaScript; a lone surrogate
-/// becomes the replacement character (`String` cannot hold one).
-fn push_unit(text: &mut String, offsets: &mut Vec<Offset>, units: &[u16], index: usize, start: Offset) -> usize {
-    let unit = units[index];
-    let at = start + index as u32;
-    if (0xd800..0xdc00).contains(&unit) {
-        if let Some(low) = units.get(index + 1).copied().filter(|low| (0xdc00..0xe000).contains(low))
-        {
-            let code = 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
-            text.push(char::from_u32(code).unwrap_or('\u{fffd}'));
-            offsets.push(at);
-            offsets.push(at + 1);
-            return index + 2;
-        }
+/// `String.fromCodePoint` accepts a surrogate code point and produces the lone
+/// surrogate unit; `char::from_u32` refuses it, which is why this exists.
+fn code_point_units(code: u32) -> Vec<u16> {
+    match char::from_u32(code) {
+        Some(character) => character.to_string().encode_utf16().collect(),
+        None => vec![code as u16],
     }
-    match char::from_u32(u32::from(unit)) {
-        Some(character) => text.push(character),
-        None => text.push('\u{fffd}'),
+}
+
+/// One escape sequence as written, for the escapes `String.fromCodePoint` refuses.
+fn escape_units(braced: bool, raw: &str) -> Vec<u16> {
+    let mut out: Vec<u16> = vec![u16::from(b'\\'), u16::from(b'u')];
+    if braced {
+        out.push(u16::from(b'{'));
     }
+    out.extend(raw.encode_utf16());
+    if braced {
+        out.push(u16::from(b'}'));
+    }
+    out
+}
+
+/// Appends the code units of one cooked value, recording the offset it came from.
+///
+/// Mirrors `push(value, at)` in the oracle: `text += value` records **one** offset
+/// per call, even when the value is an astral character that contributes two units
+/// (`\u{1F600}`). A literal character is pushed one unit at a time instead, so its
+/// two units keep two offsets, as `text += slice[index]` does in JavaScript.
+fn push_units(units: &mut Vec<u16>, offsets: &mut Vec<Offset>, value: &[u16], at: Offset) {
+    units.extend_from_slice(value);
     offsets.push(at);
-    index + 1
+}
+
+/// The code units one `String` value contributes.
+fn units_of(value: &str) -> Vec<u16> {
+    value.encode_utf16().collect()
 }
 
 /// Resolves the JavaScript escape sequences of a template quasi, mapping each
 /// produced character back to the file offset it came from (`cookTemplate`).
+///
+/// The result is kept as UTF-16 code units, because a `\uD83D` escape cooks to a
+/// lone surrogate: JavaScript holds it, a Rust `String` cannot, and the GraphQL
+/// lexer reads code units. `text` is the lossy decode, used as the document's `raw`
+/// (a document that contains a lone surrogate never parses, so it never gets one).
 fn cook_template(slice: &str, start: Offset) -> Cooked {
-    let units: Vec<u16> = slice.encode_utf16().collect();
-    let mut text = String::new();
+    let source: Vec<u16> = slice.encode_utf16().collect();
+    let mut units: Vec<u16> = Vec::new();
     let mut offsets: Vec<Offset> = Vec::new();
     let mut index = 0usize;
-    while index < units.len() {
-        let unit = units[index];
+    while index < source.len() {
+        let unit = source[index];
         if unit != u16::from(b'\\') {
             // A line terminator cooks to LF: CRLF, and a lone CR as well.
             if unit == u16::from(b'\r') {
-                let crlf = units.get(index + 1) == Some(&u16::from(b'\n'));
+                let crlf = source.get(index + 1) == Some(&u16::from(b'\n'));
                 let at = start + if crlf { index as u32 + 1 } else { index as u32 };
-                push_scalar(&mut text, &mut offsets, "\n", at);
+                push_units(&mut units, &mut offsets, &[u16::from(b'\n')], at);
                 index += if crlf { 2 } else { 1 };
                 continue;
             }
-            index = push_unit(&mut text, &mut offsets, &units, index, start);
+            // One unit per push: a surrogate pair is two pushes, one offset each.
+            push_units(&mut units, &mut offsets, &[unit], start + index as u32);
+            index += 1;
             continue;
         }
         let at = start + index as u32;
-        let Some(next) = units.get(index + 1).copied() else {
+        let Some(next) = source.get(index + 1).copied() else {
             index += 1;
             continue;
         };
@@ -522,50 +562,61 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
             index += 2;
             continue;
         }
-        if next == u16::from(b'\r') && units.get(index + 2) == Some(&u16::from(b'\n')) {
+        if next == u16::from(b'\r') && source.get(index + 2) == Some(&u16::from(b'\n')) {
             index += 3;
             continue;
         }
         if let Some(replacement) = simple_escape(next) {
-            push_scalar(&mut text, &mut offsets, replacement, at);
+            push_units(&mut units, &mut offsets, &units_of(replacement), at);
             index += 2;
             continue;
         }
         if next == u16::from(b'x') || next == u16::from(b'u') {
-            let braced = next == u16::from(b'u') && units.get(index + 2) == Some(&u16::from(b'{'));
+            let braced = next == u16::from(b'u') && source.get(index + 2) == Some(&u16::from(b'{'));
             let raw: String = if braced {
-                units[index + 3..]
+                source[index + 3..]
                     .iter()
                     .take_while(|unit| **unit != u16::from(b'}'))
                     .map(|unit| char::from_u32(u32::from(*unit)).unwrap_or('\u{fffd}'))
                     .collect()
             } else {
                 let length = if next == u16::from(b'x') { 2 } else { 4 };
-                let from = (index + 2).min(units.len());
-                let to = (index + 2 + length).min(units.len());
-                units[from..to]
+                let from = (index + 2).min(source.len());
+                let to = (index + 2 + length).min(source.len());
+                source[from..to]
                     .iter()
                     .map(|unit| char::from_u32(u32::from(*unit)).unwrap_or('\u{fffd}'))
                     .collect()
             };
-            if !raw.is_empty() {
-                if let Some(code) = parse_int_hex(&raw) {
-                    // `String.fromCodePoint` throws outside the Unicode range there;
-                    // the port keeps the escape rather than aborting the run.
-                    if let Some(character) = char::from_u32(code) {
-                        push_scalar(&mut text, &mut offsets, &character.to_string(), at);
-                        index += if braced { 4 + raw.len() } else { 2 + raw.len() };
-                        continue;
+            if !raw.is_empty()
+                && let Some(code) = parse_int_hex(&raw)
+            {
+                let width = if braced { 4 + raw.len() } else { 2 + raw.len() };
+                let value = u32::try_from(code).ok().filter(|code| *code <= 0x10ffff);
+                match value {
+                    Some(code) => {
+                        push_units(&mut units, &mut offsets, &code_point_units(code), at);
+                    }
+                    None => {
+                        // `String.fromCodePoint` throws past U+10FFFF (and for a
+                        // negative value); the port keeps the escape as written
+                        // instead of aborting the run, so the document fails to lex
+                        // rather than silently compiling to a different document.
+                        for (step, unit) in escape_units(braced, &raw).iter().enumerate() {
+                            push_units(&mut units, &mut offsets, &[*unit], at + step as u32);
+                        }
                     }
                 }
+                index += width;
+                continue;
             }
         }
         // An unrecognised escape is the escaped character itself.
-        push_unit(&mut text, &mut offsets, &[next], 0, at);
+        push_units(&mut units, &mut offsets, &[next], at);
         index += 2;
     }
-    offsets.push(start + units.len() as u32);
-    Cooked { text, source_offsets: offsets }
+    offsets.push(start + source.len() as u32);
+    Cooked { text: String::from_utf16_lossy(&units), units, source_offsets: offsets }
 }
 
 /// Unescapes a template quasi the way the reference implementation does.
@@ -1256,11 +1307,7 @@ impl<'a> CodeScanner<'a> {
                     );
                     let at = self.start_of(node);
                     self.candidate_at.insert(at, self.result.candidates.len());
-                    self.result.candidates.push(Candidate {
-                        text: cooked.text,
-                        offset: start,
-                        source_offsets: cooked.source_offsets,
-                    });
+                    self.result.candidates.push(cooked.into_candidate(start));
                     return;
                 }
                 _ => {}
@@ -1293,7 +1340,7 @@ impl<'a> CodeScanner<'a> {
         let end = self.at(quasi.span.end) - 1;
         let cooked =
             cook_template(&self.source_map.slice(self.source.as_str(), start, end), start);
-        Some(Candidate { text: cooked.text, offset: start, source_offsets: cooked.source_offsets })
+        Some(cooked.into_candidate(start))
     }
 
     fn visit_graphql_type_alias(&mut self, node: &TSTypeAliasDeclaration<'_>) {
@@ -2051,7 +2098,24 @@ pub(crate) fn scan_code_with_extensions(
     let parsed = Parser::new(&allocator, code, source_type)
         .with_options(ParseOptions { preserve_parens: false, ..ParseOptions::default() })
         .parse();
-    if let Some(failure) = parsed.errors.iter().find(|entry| is_error_severity(&entry.severity)) {
+    // Oxc's parser does not perform the early-error checks Babel did while parsing
+    // (duplicate lexical declarations, `break` outside a loop, …), so the oracle turns
+    // `showSemanticErrors` on and oxc's semantic pass reports them. The parser's own
+    // errors come first; the semantic ones are the tail of the same list there.
+    let failure = parsed
+        .errors
+        .iter()
+        .find(|entry| is_error_severity(&entry.severity))
+        .cloned()
+        .or_else(|| {
+            oxc_semantic::SemanticBuilder::new()
+                .with_check_syntax_error(true)
+                .build(&parsed.program)
+                .errors
+                .into_iter()
+                .find(|entry| is_error_severity(&entry.severity))
+        });
+    if let Some(failure) = failure {
         let message = match failure.labels.as_ref().and_then(|labels| labels.first()) {
             Some(label) => {
                 let code_map = Utf16Map::new(code);
@@ -2102,14 +2166,15 @@ pub(crate) fn scan_code_with_extensions(
 
 /// A candidate whose text is already the source text (a `.gql` file).
 fn plain_candidate(text: &str, start: Offset) -> Candidate {
-    let length = SourceText::new(text).utf16_len();
-    let source_offsets = (0..=length).map(|index| start + index).collect();
-    Candidate { text: text.to_string(), offset: start, source_offsets }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let source_offsets = (0..=units.len() as u32).map(|index| start + index).collect();
+    Candidate { text: text.to_string(), units, offset: start, source_offsets }
 }
 
-/// The document name of one candidate's text, or the empty string when it does not parse.
-pub(crate) fn document_name_of(text: &str) -> String {
-    match crate::graphql::parse_document(text) {
+/// The document name of one candidate's cooked code units, or the empty string when
+/// it does not parse. A lone surrogate never parses, so it has no name.
+pub(crate) fn document_name_of(units: &[u16], text: &str) -> String {
+    match crate::graphql::parse_document_units(units, text) {
         Ok(document) => match document.definitions.first() {
             Some(Definition::Operation(operation)) => {
                 operation.name.as_ref().map(|name| name.value.clone()).unwrap_or_default()
@@ -2151,25 +2216,27 @@ fn name_of(definition: &Definition) -> String {
 }
 
 /// The file offset of the character at `line`/`column` (1-based) of a document.
+///
+/// Positions are counted in UTF-16 code units, which is what the parser reports and
+/// what a lone surrogate occupies exactly one of.
 fn local_index(candidate: &Candidate, line: u32, column: u32) -> u32 {
-    let units: Vec<u16> = candidate.text.encode_utf16().collect();
     let mut current_line = 1u32;
     let mut index = 0usize;
-    while index < units.len() {
+    while index < candidate.units.len() {
         if current_line == line {
             break;
         }
-        if units[index] == u16::from(b'\n') {
+        if candidate.units[index] == u16::from(b'\n') {
             current_line += 1;
         }
         index += 1;
     }
-    (index as u32 + column.saturating_sub(1)).min(units.len() as u32)
+    (index as u32 + column.saturating_sub(1)).min(candidate.units.len() as u32)
 }
 
 /// The absolute file offset of the document's character at `index`.
 fn absolute_at(candidate: &Candidate, index: u32) -> Offset {
-    let clamped = index.min(candidate.text.encode_utf16().count() as u32) as usize;
+    let clamped = index.min(candidate.units.len() as u32) as usize;
     match candidate.source_offsets.get(clamped) {
         Some(offset) => *offset,
         None => candidate.offset,
@@ -2185,7 +2252,9 @@ fn document_from_candidate(
     surface: DocumentSurface,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<RawDocument> {
-    let ast = match crate::graphql::parse_document(&candidate.text) {
+    // The code units, not `candidate.text`: a cooked lone surrogate has to reach the
+    // lexer to produce the error the oracle produces.
+    let ast = match crate::graphql::parse_document_units(&candidate.units, &candidate.text) {
         Ok(ast) => ast,
         Err(error) => {
             // The parser's own position is the offending character, so map it back
@@ -2515,6 +2584,23 @@ fn resolve_script_target(
     Some((absolute, relative))
 }
 
+/// The message Node's `fs.readFile` reports for this error, as closely as Rust can.
+///
+/// The oracle prints `errorMessage(error)` from `node:fs`, whose text starts with the
+/// errno symbol; the port writes the same shape for the two failures a `<script src>`
+/// target really produces, and falls back to Rust's own text for anything else.
+fn read_error_message(error: &std::io::Error, absolute: &str) -> String {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            format!("ENOENT: no such file or directory, open '{absolute}'")
+        }
+        std::io::ErrorKind::PermissionDenied => {
+            format!("EACCES: permission denied, open '{absolute}'")
+        }
+        _ => error.to_string(),
+    }
+}
+
 /// Extracts one prepared file: the per-file half of extraction.
 fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -> FileResidue {
     let mut residue = FileResidue {
@@ -2586,22 +2672,39 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 let Some((absolute, relative)) = resolved else {
                     continue;
                 };
-                // The native pass never reads the filesystem: a `<script src>`
-                // target is one of the files the walk handed over.
-                let Some(prepared) = files.iter().find(|file| file.relative == relative) else {
-                    residue.diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                        "FLM1011",
-                        format!("{}: cannot read <script src=\"{src}\">: unresolved", entry.relative),
-                        location_at(&source, &entry.relative, block.offset, 1),
-                    )));
-                    continue;
+                // The oracle reads every `<script src>` target from disk, whether or
+                // not the walk discovered it: a target the project's `include` globs
+                // exclude still compiles. The walk's own text wins when it has the
+                // file, so a caller's view of it is not read twice.
+                let read = match files.iter().find(|file| file.relative == relative) {
+                    Some(prepared) => Ok(prepared.text.clone()),
+                    // `readFile(_, 'utf8')`: an invalid sequence is replaced, so only a
+                    // real I/O failure is an error.
+                    None => std::fs::read(&absolute)
+                        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                        .map_err(|error| read_error_message(&error, &absolute)),
+                };
+                let text = match read {
+                    Ok(text) => text,
+                    Err(message) => {
+                        residue.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                            "FLM1011",
+                            format!(
+                                "{}: cannot read <script src=\"{src}\">: {message}",
+                                entry.relative
+                            ),
+                            location_at(&source, &entry.relative, block.offset, 1),
+                        )));
+                        continue;
+                    }
                 };
                 target_file = absolute;
                 target_relative = relative;
-                content = prepared.text.clone();
-                target_source = SourceText::new(&prepared.text);
+                content = text.clone();
+                target_source = SourceText::new(&text);
                 target_offset = 0;
                 // The incremental cache re-extracts this file when its target changed.
+                // The oracle records the target even when the read failed.
                 residue.dependencies.push(target_relative.clone());
             }
             let scanned = scan_code_with_extensions(
@@ -2823,7 +2926,7 @@ pub fn extract_project_cached(
                 continue;
             }
         }
-        let resolution = resolve_page_module(entry, &documents);
+        let resolution = resolve_page_module(config, entry, &documents);
         if let Some(diagnostic) = resolution.diagnostic {
             diagnostics.push(diagnostic);
         }
@@ -2897,16 +3000,313 @@ pub struct PageModuleResolution {
 }
 
 /// Resolves the `Page` export of one `+page.ts`/`+layout.ts` module.
-pub fn resolve_page_module(file: &SourceFile, documents: &[RawDocument]) -> PageModuleResolution {
+///
+/// `config` is the resolved project config: `routing.documentExtensions` decides
+/// which extensions an extensionless import specifier is probed with.
+pub fn resolve_page_module(
+    config: &RustConfig,
+    file: &SourceFile,
+    documents: &[RawDocument],
+) -> PageModuleResolution {
     crate::page_module::resolve_page_module_source(
         &file.text,
         &file.absolute,
         &file.relative,
         documents,
+        &config.routing.document_extensions(),
     )
 }
 
 /// True when `path` is matched by `include` and not by `exclude`.
 pub fn is_included(config: &RustConfig, path: &str) -> bool {
     crate::config::is_included(config, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One input file, as the TypeScript side hands it over.
+    fn input(root: &std::path::Path, relative: &str, text: &str) -> SourceFile {
+        let absolute = root.join(relative);
+        if let Some(parent) = absolute.parent() {
+            std::fs::create_dir_all(parent).expect("create the fixture directory");
+        }
+        std::fs::write(&absolute, text).expect("write the fixture file");
+        SourceFile {
+            relative: relative.to_string(),
+            absolute: to_posix(&absolute.to_string_lossy()),
+            text: text.to_string(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        }
+    }
+
+    /// A project directory under the system temp dir, unique per test.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("flamme-gap-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create the fixture root");
+        root
+    }
+
+    /// The config `resolveConfig` would produce for one of these projects.
+    fn config(root: &std::path::Path, include: &[&str]) -> RustConfig {
+        RustConfig {
+            project_dir: to_posix(&root.to_string_lossy()),
+            include: include.iter().map(|entry| (*entry).to_string()).collect(),
+            ..RustConfig::default()
+        }
+    }
+
+    /// The cooked code units of one template body, read back as a `String` where the
+    /// decode is lossless.
+    fn cooked(body: &str) -> Cooked {
+        cook_template(body, 0)
+    }
+
+    /// A code-unit slice as text, for assertions (U+FFFD stands in for a lone surrogate).
+    fn text_of(units: &[u16]) -> String {
+        String::from_utf16_lossy(units)
+    }
+
+    #[test]
+    fn a_lone_surrogate_escape_cooks_to_its_code_unit() {
+        let body = "query A { species(id: 1) { name(arg: \"\\uD83D\") } }";
+        let result = cooked(body);
+        // The cooked sequence is the oracle's `String`, unit for unit: the escape is
+        // one lone surrogate, and `text` (which cannot hold one) decodes it lossily.
+        assert_eq!(result.units.len(), body.encode_utf16().count() - 5);
+        assert!(result.units.contains(&0xd83d), "the lone surrogate survives as a unit");
+        assert_eq!(result.text, text_of(&result.units));
+        assert_eq!(result.text.matches('\u{fffd}').count(), 1);
+        // One offset per cooked unit, plus the end of the span.
+        assert_eq!(result.source_offsets.len(), result.units.len() + 1);
+        // The document reaches the lexer and fails exactly where the oracle's does.
+        let error = crate::graphql::parse_document_units(&result.units, &result.text)
+            .expect_err("a lone surrogate cannot lex");
+        assert_eq!(error.message, "Syntax Error: Invalid character within String: U+D83D.");
+        assert_eq!((error.line, error.column), (1, 39), "the lexer reports the surrogate's own position");
+        // A lone *trailing* surrogate cooks the same way and is reported by name too.
+        let trailing = cooked("query A { f(arg: \"\\uDE00\") }");
+        let error = crate::graphql::parse_document_units(&trailing.units, &trailing.text)
+            .expect_err("a lone trailing surrogate cannot lex");
+        assert_eq!(error.message, "Syntax Error: Invalid character within String: U+DE00.");
+    }
+
+    #[test]
+    fn a_surrogate_pair_written_as_two_escapes_cooks_to_one_character() {
+        let result = cooked("query A { f(arg: \"\\uD83D\\uDE00\") }");
+        assert_eq!(result.text, "query A { f(arg: \"😀\") }");
+        assert_eq!(result.units.len(), result.text.encode_utf16().count());
+        assert!(crate::graphql::parse_document_units(&result.units, &result.text).is_ok());
+    }
+
+    #[test]
+    fn a_braced_surrogate_escape_cooks_to_its_code_unit() {
+        let result = cooked("query A { f(arg: \"\\u{D83D}\") }");
+        assert_eq!(result.units.iter().filter(|unit| **unit == 0xd83d).count(), 1);
+        assert_eq!(result.text.matches('\u{fffd}').count(), 1);
+        let error = crate::graphql::parse_document_units(&result.units, &result.text)
+            .expect_err("a lone surrogate cannot lex");
+        assert_eq!(error.message, "Syntax Error: Invalid character within String: U+D83D.");
+    }
+
+    #[test]
+    fn an_escape_past_the_unicode_range_keeps_its_backslash() {
+        // `String.fromCodePoint` throws for each of these, so the oracle aborts the
+        // whole compilation; the port keeps the escape as written, which makes the
+        // document fail to lex instead of compiling to a different document.
+        // The lexer quotes the escape it read, which is not the whole written sequence
+        // for a value it stops on (`-`, or a digit run past its own ceiling).
+        let cases = [
+            ("\\u{110000}", "Syntax Error: Invalid Unicode escape sequence: \"\\u{110000}\"."),
+            ("\\u{-1}", "Syntax Error: Invalid Unicode escape sequence: \"\\u{-\"."),
+            (
+                "\\u{FFFFFFFFFF}",
+                "Syntax Error: Invalid Unicode escape sequence: \"\\u{FFFFFFFF\".",
+            ),
+        ];
+        for (body, message) in cases {
+            let result = cooked(&format!("query A {{ f(arg: \"{body}\") }}"));
+            assert_eq!(result.text, format!("query A {{ f(arg: \"{body}\") }}"));
+            assert_eq!(result.units.len(), result.text.encode_utf16().count());
+            let error = crate::graphql::parse_document_units(&result.units, &result.text)
+                .expect_err("the preserved escape cannot lex");
+            assert_eq!(error.message, message);
+        }
+    }
+
+    #[test]
+    fn a_malformed_braced_escape_still_cooks_the_way_javascript_does() {
+        // `Number.parseInt('', 16)` and `Number.parseInt('ZZ', 16)` are `NaN`, so the
+        // oracle falls through to its unrecognised-escape case: the backslash is
+        // dropped. That is what the port does too, and it is not the range case above.
+        assert_eq!(cooked("\\u{}").text, "u{}");
+        assert_eq!(cooked("\\u{ZZ}").text, "u{ZZ}");
+    }
+
+    #[test]
+    fn the_semantic_pass_reports_a_duplicate_declaration() {
+        let code = "import { graphql } from '$flamme'\nconst a = 1;\nconst a = 2;\n";
+        let result = scan_code(code, "/p/src/A.ts", "src/A.ts", 0, &SourceText::new(code), "ts");
+        assert_eq!(result.diagnostics.len(), 1);
+        let diagnostic = &result.diagnostics[0];
+        assert_eq!(diagnostic.code, "FLM1011");
+        assert_eq!(
+            diagnostic.message,
+            "src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)"
+        );
+        // The label is at the *first* declaration, and the diagnostic itself is the
+        // block's own location, which is what the oracle reports.
+        assert_eq!((diagnostic.location.line, diagnostic.location.column), (1, 1));
+    }
+
+    #[test]
+    fn the_semantic_pass_reports_a_top_level_break() {
+        let code = "break;\n";
+        let result = scan_code(code, "/p/src/A.ts", "src/A.ts", 0, &SourceText::new(code), "ts");
+        assert_eq!(result.diagnostics.len(), 1);
+        assert_eq!(
+            result.diagnostics[0].message,
+            "src/A.ts: cannot parse the script block: Illegal break statement (1:1)"
+        );
+    }
+
+    #[test]
+    fn a_script_block_that_only_the_semantic_pass_can_reject_extracts_nothing() {
+        let root = scratch("semantic");
+        let file = input(
+            &root,
+            "src/A.ts",
+            "import { graphql } from '$flamme'\nconst a = 1;\nconst a = 2;\nexport const q = graphql`query A { a }`\n",
+        );
+        let result = extract_project(&config(&root, &["src/**/*.ts"]), &[file]);
+        assert!(result.documents.is_empty(), "the document must not be extracted");
+        assert_eq!(
+            result.diagnostics.first().map(|entry| entry.message.as_str()),
+            Some("src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_lone_surrogate_in_a_template_is_reported_where_the_lexer_fails() {
+        let root = scratch("lone");
+        let text = "import { graphql } from '$flamme'\nexport const q = graphql`query A { species(id: 1) { name(arg: \"\\uD83D\") } }`\n";
+        let file = input(&root, "src/A.ts", text);
+        let result = extract_project(&config(&root, &["src/**/*.ts"]), &[file]);
+        assert!(result.documents.is_empty());
+        let diagnostic = result.diagnostics.first().expect("one diagnostic");
+        assert_eq!(
+            diagnostic.message,
+            "src/A.ts:2:64 cannot parse the document: Syntax Error: Invalid character within String: U+D83D."
+        );
+        assert_eq!((diagnostic.location.line, diagnostic.location.column), (2, 64));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_escape_past_the_unicode_range_is_reported_instead_of_compiling() {
+        let root = scratch("beyond");
+        let text = "import { graphql } from '$flamme'\nexport const q = graphql`query A { species(id: 1) { name(arg: \"\\u{110000}\") } }`\n";
+        let file = input(&root, "src/A.ts", text);
+        let result = extract_project(&config(&root, &["src/**/*.ts"]), &[file]);
+        assert!(result.documents.is_empty());
+        let diagnostic = result.diagnostics.first().expect("one diagnostic");
+        assert_eq!(
+            diagnostic.message,
+            "src/A.ts:2:64 cannot parse the document: Syntax Error: Invalid Unicode escape sequence: \"\\u{110000}\"."
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_script_src_target_outside_the_walk_is_read_from_disk() {
+        let root = scratch("script-src");
+        // `src/Comp.ts` is not matched by `include`, so the walk never discovers it.
+        let vue = input(
+            &root,
+            "src/Comp.vue",
+            "<script lang=\"ts\" src=\"./Comp.ts\"></script>\n<template><div /></template>\n",
+        );
+        input(
+            &root,
+            "src/Comp.ts",
+            "import { graphql } from '$flamme'\nexport const frag = graphql`fragment CompFields on Species { id }`\n",
+        );
+        let config = config(&root, &["src/**/*.vue"]);
+        let result = extract_project(&config, &[vue]);
+        assert_eq!(
+            result.documents.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(),
+            vec!["CompFields"]
+        );
+        assert_eq!(
+            result.documents[0].relative_path, "src/Comp.ts",
+            "the document belongs to the target file"
+        );
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        // The target is a dependency of the component, so an incremental run re-reads it.
+        assert!(result.files.is_empty() || result.files[0].relative == "src/Comp.vue");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_script_src_target_is_read_the_way_node_reads_it() {
+        let root = scratch("script-src-bytes");
+        let vue = input(
+            &root,
+            "src/Comp.vue",
+            "<script lang=\"ts\" src=\"./Comp.ts\"></script>\n<template><div /></template>\n",
+        );
+        // One invalid byte, as `readFile(_, 'utf8')` reads it: replaced, not an error.
+        let source = b"import { graphql } from '$flamme'\nexport const frag = graphql`fragment CompFields on Species { id }`\n// \x80\n";
+        std::fs::write(root.join("src/Comp.ts"), source).expect("write the target");
+        let result = extract_project(&config(&root, &["src/**/*.vue"]), &[vue]);
+        assert_eq!(
+            result.documents.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(),
+            vec!["CompFields"]
+        );
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_script_src_target_is_reported_the_way_node_reports_it() {
+        let root = scratch("script-src-missing");
+        let vue = input(
+            &root,
+            "src/Comp.vue",
+            "<script lang=\"ts\" src=\"./Nope.ts\"></script>\n<template><div /></template>\n",
+        );
+        let result = extract_project(&config(&root, &["src/**/*.vue"]), &[vue]);
+        let diagnostic = result.diagnostics.first().expect("one diagnostic");
+        assert_eq!(
+            diagnostic.message,
+            format!(
+                "src/Comp.vue: cannot read <script src=\"./Nope.ts\">: ENOENT: no such file or directory, open '{}/src/Nope.ts'",
+                to_posix(&root.to_string_lossy())
+            )
+        );
+        assert_eq!((diagnostic.location.line, diagnostic.location.column), (1, 35));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_page_module_import_reaches_a_configured_document_extension() {
+        let root = scratch("page-extension");
+        let module = input(
+            &root,
+            "src/pages/index/+page.ts",
+            "import Q from './Q'\nexport const Page = Q\n",
+        );
+        let document = input(&root, "src/pages/index/Q.gqlx", "query Index { species(id: 1) { id } }\n");
+        let mut config = config(&root, &["src/**/*.{ts,gqlx}"]);
+        config.routing.document_extensions = vec![".gql".into(), ".graphql".into(), ".gqlx".into()];
+        let result = extract_project(&config, &[module, document]);
+        assert_eq!(result.documents.len(), 1);
+        assert_eq!(result.documents[0].name, "Index");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

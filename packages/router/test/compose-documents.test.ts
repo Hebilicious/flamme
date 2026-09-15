@@ -6,9 +6,22 @@
  * nested route group), so the chain arithmetic, the participant order and the naming are the
  * planner's own and not restated here. Each merge rule is asserted on the printed document, and a
  * rule that cannot merge asserts both the diagnostic and the absence of a composed document: the
- * record then keeps one request per document.
+ * record then keeps one request per document. The one case that needs the compiled artifact (the
+ * conditional selection a cache write and read exercise) compiles the project plus the composed
+ * synthetic document through `compileDocuments`, so it reads the compiler's own IR.
  */
-import { buildIr, indexProject, loadSchema, resolveConfig, type RawDocument } from '@flamme/core';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import {
+  compileDocuments,
+  extractProject,
+  resolveConfig,
+  toPosix,
+  type IrDocument,
+  type RawDocument,
+} from '@flamme/core';
 import type { Artifact } from '@flamme/runtime';
 import { createClient } from '@flamme/runtime';
 import { parse } from 'graphql';
@@ -27,6 +40,39 @@ const SCHEMA = [
   'type Site { name: String tagline: String }',
   'type Species { id: ID name: String }',
 ].join(' ');
+
+/** One throwaway project on disk: what the compiler reads, and the page tree the planner reads. */
+interface TempProject {
+  /** The project root, absolute. */
+  readonly dir: string;
+  /** Every file, as absolute posix path -> its text, the shape `planRoutes` takes. */
+  readonly files: Readonly<Record<string, string>>;
+  dispose(): Promise<void>;
+}
+
+/** Writes one temp project from posix relative path -> text. */
+async function createTempProject(files: Readonly<Record<string, string>>): Promise<TempProject> {
+  const dir = await mkdtemp(join(tmpdir(), 'flamme-compose-documents-'));
+  const absolute: Record<string, string> = {};
+  await Promise.all(
+    Object.entries(files).map(async ([path, content]) => {
+      const target = join(dir, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, 'utf8');
+      absolute[toPosix(target)] = content;
+    }),
+  );
+  return { dir, files: absolute, dispose: () => rm(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * The emitted artifact module of one compiled document: the compiler's IR plus the emitter's own
+ * literal members, which is the one boundary a test that needs the runtime handle restates.
+ */
+function artifactOf(document: IrDocument): Artifact<'query'> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the artifact module is the IR document plus the emitter's literals
+  return { ...document, stripVariables: [] } as unknown as Artifact<'query'>;
+}
 
 /** Builds one `RawDocument` the way `extractProject` would. */
 function extractedDocument(name: string, raw: string, relativePath: string): RawDocument {
@@ -462,53 +508,61 @@ describe('a conditional selection on a shared response key', () => {
    * The compiled composed artifact and the layout's own read handle, for the reviewer's repro: a
    * layout that selects `site { id name }` unconditionally and a page that selects `name` under
    * `@include(if: $x)`.
+   *
+   * The composed document is the composer's own (`planComposition` over the compiler's extraction)
+   * and it is compiled by the real compiler through `compileDocuments(config, { routeDocuments })`,
+   * so the selection the cache writes and the layout reads is the IR the product ships.
    */
   async function artifacts(): Promise<{
-    readonly composed: ReturnType<typeof buildIr>;
+    readonly composed: Artifact<'query'>;
     readonly chrome: Artifact<'query'>;
   }> {
-    const config = resolveConfig({ schema: CONDITIONAL_SCHEMA, include: ['src/**/*'] }, '/app');
-    const docs = [
-      extractedDocument('Chrome', 'query Chrome { site { id name } }', 'src/pages/+layout.gql'),
-      extractedDocument(
-        'DocPage',
-        'query DocPage($x: Boolean!) { site { name @include(if: $x) } }',
-        'src/pages/[slug]/+page.gql',
-      ),
-    ];
-    const plan = planRoutes({
-      config,
-      projectDir: '/app',
-      runtimeDir: '/app/.flamme',
-      files: {
-        '/app/src/pages/index.vue': '',
-        '/app/src/pages/+layout.vue': '',
-        '/app/src/pages/+layout.gql': '',
-        '/app/src/pages/[slug].vue': '',
-        '/app/src/pages/[slug]/+page.gql': '',
-      },
-      documents: docs,
+    const project = await createTempProject({
+      'src/pages/index.vue': '<template><RouterView /></template>\n',
+      'src/pages/+layout.vue': '<template><RouterView /></template>\n',
+      'src/pages/+layout.gql': 'query Chrome { site { id name } }\n',
+      'src/pages/[slug].vue': '<template><RouterView /></template>\n',
+      'src/pages/[slug]/+page.gql':
+        'query DocPage($x: Boolean!) { site { name @include(if: $x) } }\n',
     });
-    const composition = planComposition({ plan, documents: docs, config });
-    const source = composition.documents.find((entry) => entry.record === '[slug]');
-    if (source === undefined) {
-      throw new Error('the conditional fixture did not compose');
+    try {
+      const config = resolveConfig(
+        { schema: CONDITIONAL_SCHEMA, include: ['src/**/*'] },
+        project.dir,
+      );
+      const extraction = await extractProject(config, {});
+      const plan = planRoutes({
+        config,
+        projectDir: toPosix(config.projectDir),
+        runtimeDir: toPosix(config.runtimeDir),
+        files: project.files,
+        documents: extraction.documents,
+      });
+      const composition = planComposition({ plan, documents: extraction.documents, config });
+      const source = composition.documents.find((entry) => entry.record === '[slug]');
+      if (source === undefined) {
+        throw new Error('the conditional fixture did not compose');
+      }
+      const compiled = await compileDocuments(config, { routeDocuments: [source] });
+      // the composed document's own duplicate response key is legal: the real compiler has to
+      // validate and emit it, which is what the whole test is about
+      const failed = compiled.diagnostics.filter((entry) => entry.severity === 'error');
+      if (failed.length > 0) {
+        throw new Error(
+          `the conditional fixture did not compile: ${failed.map((entry) => `${entry.code} ${entry.message}`).join('; ')}`,
+        );
+      }
+      const composedDocument = compiled.documents.find((document) => document.name === source.name);
+      const chrome = compiled.documents.find((document) => document.name === 'Chrome');
+      if (composedDocument === undefined || chrome === undefined) {
+        throw new Error(
+          `the compiler returned no "${composedDocument === undefined ? source.name : 'Chrome'}" document`,
+        );
+      }
+      return { composed: artifactOf(composedDocument), chrome: artifactOf(chrome) };
+    } finally {
+      await project.dispose();
     }
-    const composedRaw = extractedDocument(source.name, source.raw, source.relativePath);
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const index = indexProject([...docs, composedRaw], schema, [], []);
-    const artifact = (document: RawDocument): Artifact<'query'> =>
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the emitted artifact module is the IR document plus two literal members
-      ({
-        ...buildIr(document, index, schema, config),
-        stripVariables: [],
-        enableLoadingState: undefined,
-      }) as unknown as Artifact<'query'>;
-    return { composed: buildIr(composedRaw, index, schema, config), chrome: artifact(docs[0]!) };
   }
 
   it('lets the unconditional participant read its field after the composed write', async () => {

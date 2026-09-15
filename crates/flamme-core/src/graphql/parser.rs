@@ -46,7 +46,22 @@ enum AnyDefinition {
 /// Parses an executable document (`parse` in graphql-js, executable definitions only).
 pub fn parse_document(source: &str) -> Result<Document, SyntaxError> {
     guard_nesting(source)?;
-    let mut parser = Parser::new(source, Mode::Executable);
+    parse_executable(Parser::new(source, Mode::Executable))
+}
+
+/// Parses an executable document from cooked UTF-16 code units.
+///
+/// A `graphql` template that escapes a lone surrogate (`\uD83D`) cooks to a code unit
+/// no Rust `String` can hold, and the oracle's `parse` sees that unit. `text` is the
+/// same sequence decoded lossily, used only by the depth guard, which looks for
+/// nesting outside strings and comments (a replacement character is neither).
+pub fn parse_document_units(units: &[u16], text: &str) -> Result<Document, SyntaxError> {
+    guard_nesting(text)?;
+    parse_executable(Parser::new_units(units, Mode::Executable))
+}
+
+/// The `parse` loop shared by both entry points: definitions until end of file.
+fn parse_executable(mut parser: Parser) -> Result<Document, SyntaxError> {
     parser.expect_token(TokenKind::Sof)?;
     let mut definitions: Vec<Definition> = Vec::new();
     loop {
@@ -131,6 +146,12 @@ impl Parser {
     /// `new Parser(source)`; the options object is always empty in this port.
     fn new(source: &str, mode: Mode) -> Self {
         Self { lexer: Lexer::new(source), mode }
+    }
+
+    /// `new Parser(source)` over code units the caller already holds (see
+    /// [`parse_document_units`]).
+    fn new_units(units: &[u16], mode: Mode) -> Self {
+        Self { lexer: Lexer::from_units(units.to_vec()), mode }
     }
 
     /// `syntaxError(this._lexer.source, position, description)`.

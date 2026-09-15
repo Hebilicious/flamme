@@ -16,20 +16,15 @@
  */
 import { execFile } from 'node:child_process';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { resolveConfig, type ResolvedConfig } from '../src/config.js';
+import type { IrDocument } from '../src/ir.js';
 import type { Diagnostic } from '../src/diagnostics.js';
-import { emitTree } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject, type FixtureProject } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -206,53 +201,31 @@ export const rawKey: HumanFriends$key = optionalMarker
 `;
 
 interface Corpus {
-  readonly project: FixtureProject & { config: ResolvedConfig };
-  readonly schema: SchemaIndex;
+  readonly compiled: CompiledFixture;
   readonly documents: readonly IrDocument[];
   readonly diagnostics: readonly Diagnostic[];
   readonly files: ReadonlyMap<string, string>;
 }
 
-/** Compiles the fixture project: schema, documents, validation, IR and the emitted tree. */
+/** Compiles the fixture project: the compiler's documents, diagnostics and generated tree. */
 async function compileCorpus(): Promise<Corpus> {
-  const project = await createFixtureProject({
-    'schema.graphql': SDL,
-    'src/Search.gql': SEARCH,
-    'src/HumanFriends.gql': HUMAN_FRIENDS,
-    'src/HumanExtra.gql': HUMAN_EXTRA,
-  });
-  const config = resolveConfig(
+  const compiled = await compileFixture(
     {
-      schemaPath: './schema.graphql',
+      'schema.graphql': SDL,
+      'src/Search.gql': SEARCH,
+      'src/HumanFriends.gql': HUMAN_FRIENDS,
+      'src/HumanExtra.gql': HUMAN_EXTRA,
+    },
+    {
       include: ['src/**/*.gql'],
       scalars: { DateTime: { type: 'Date' } },
     },
-    project.root,
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  const documents = extracted.documents.map((document) => buildIr(document, index, schema, config));
   return {
-    project: { ...project, config },
-    schema,
-    documents,
-    diagnostics,
-    files: emitTree(documents, schema, config),
+    compiled,
+    documents: compiled.documents,
+    diagnostics: compiled.diagnostics,
+    files: compiled.tree,
   };
 }
 
@@ -264,7 +237,7 @@ describe('the generated type surface', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await corpus.project.dispose();
+    await corpus.compiled.dispose();
   });
 
   /** One generated file's text, with a failure that names the file when it is missing. */
@@ -426,20 +399,14 @@ describe('the generated type surface', () => {
   });
 
   it('compiles a hand-written check file over the generated tree', async () => {
-    const runtimeDir = join(corpus.project.root, '.flamme-types');
-    await Promise.all(
-      [...corpus.files].map(async ([relative, content]) => {
-        const target = join(runtimeDir, relative);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, content, 'utf8');
-      }),
-    );
+    // The harness already wrote the generated tree at `config.runtimeDir`.
+    const runtimeDir = corpus.compiled.config.runtimeDir;
     // The check file is loaded from the generated directory, as an application module live in the
     // same program as the tree would be (the generated `tsconfig.json` includes `../src/**`).
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
     // Resolve the real runtime package (its built declarations) the way a user's `node_modules`
     // would, instead of reaching into its sources.
-    const linkedModules = join(corpus.project.root, 'node_modules/@flamme');
+    const linkedModules = join(corpus.compiled.config.projectDir, 'node_modules/@flamme');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,

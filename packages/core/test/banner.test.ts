@@ -15,15 +15,18 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { GENERATED_BANNER } from '../src/generated.js';
 import {
-  GENERATED_BANNER,
-  emitManifest,
-  emitTree,
-  withGeneratedBanner,
-} from '../src/emit.js';
-import { emitPersistedManifest } from '../src/persisted.js';
-import { loadSchema } from '../src/schema.js';
-import { createPocProject } from './fixtures.js';
+  FAVORITES_QUERY,
+  FAVORITE_PREVIEW_FRAGMENT,
+  INFO_QUERY,
+  MOVE_DISPLAY_FRAGMENT,
+  SPECIES_PREVIEW_FRAGMENT,
+  SPRITE_INFO_FRAGMENT,
+  TOGGLE_FAVORITE_MUTATION,
+  readFixtureSchema,
+} from './fixtures.js';
+import { compileFixture } from './harness.js';
 
 const GOLDEN_DIR = fileURLToPath(new URL('./golden/tree', import.meta.url));
 
@@ -45,6 +48,47 @@ const WITHOUT_BANNER: Readonly<Record<string, string>> = {
   'persisted.json': 'JSON: names `compiler` and `format`, member of the Apollo manifest layout',
   'schema.graphql': "the project's SDL, passed through byte for byte",
 };
+
+/**
+ * The `@defer`/`@stream` document the golden tree also carries (§7.13). It is in
+ * the fixture so the compiler produces exactly the document set the golden tree
+ * covers.
+ */
+const DEFERRED_QUERY = `query Deferred($id: Int! = 1) {
+\tspecies(id: $id) {
+\t\tid
+\t\tname
+\t\t...SpeciesPreview @defer(label: "preview")
+\t\t... @defer(label: "flavor") {
+\t\t\tflavor_text
+\t\t}
+\t\tevolution_chain @stream(initialCount: 1, label: "chain") {
+\t\t\tid
+\t\t}
+\t}
+}
+`;
+
+/** The PoC project (`research/pokedex-example-spec.md` C) plus the deferred document. */
+async function pocFiles(): Promise<Record<string, string>> {
+  return {
+    'server/schema.graphql': await readFixtureSchema(),
+    'src/routes/[[id]]/+page.gql': INFO_QUERY,
+    'src/routes/+layout.gql': FAVORITES_QUERY,
+    'src/routes/deferred.gql': DEFERRED_QUERY,
+    'src/mutations/ToggleFavorite.gql': TOGGLE_FAVORITE_MUTATION,
+    'src/components/SpriteInfo.gql': SPRITE_INFO_FRAGMENT,
+    'src/components/SpeciesPreview.gql': SPECIES_PREVIEW_FRAGMENT,
+    'src/components/MoveDisplay.gql': MOVE_DISPLAY_FRAGMENT,
+    'src/components/FavoritePreview.gql': FAVORITE_PREVIEW_FRAGMENT,
+  };
+}
+
+/** The PoC config's own options (`spec/spec.md` §4.1), minus the include the harness sets. */
+const POC_EXTRA = {
+  exclude: ['server/schema.graphql'],
+  types: { SpeciesMove: { keys: ['name'] } },
+} as const;
 
 /** One directory of the golden tree, as `relative path -> content` pairs. */
 async function visitGolden(
@@ -103,40 +147,36 @@ describe('the generated-file banner', () => {
     expect(unparsable).toEqual([]);
   });
 
-  it('covers every file the emitter produces, so a new one cannot skip the decision', async () => {
-    const project = await createPocProject();
+  it('covers every file the compiler produces, so a new one cannot skip the decision', async () => {
+    const compiled = await compileFixture(await pocFiles(), POC_EXTRA, {
+      schemaFile: 'server/schema.graphql',
+      generate: { persisted: true },
+    });
     try {
-      const schema = await loadSchema(project.config, {
-        scalars: project.config.scalars,
-        types: project.config.types,
-        defaultKeys: project.config.defaultKeys,
-      });
-      const emitted = emitTree([], schema, project.config, { persisted: true });
       const tree = await goldenTree();
-      // `emitTree` with no documents emits the same members as the golden tree,
-      // plus the persisted manifest the golden tree does not carry.
-      const extra = [...emitted.keys()].filter((file) => tree[file] === undefined).toSorted();
+      // the compiler emits the same members as the golden tree, plus the persisted
+      // manifest the golden tree does not carry
+      const extra = [...compiled.tree.keys()].filter((file) => tree[file] === undefined).toSorted();
       expect(extra).toEqual(['persisted.json']);
-      expect(
-        emitPersistedManifest([], '0.0.0').startsWith(GENERATED_BANNER),
-      ).toBe(false);
+      // every file of the run is either bannered or in the documented set
+      const without = [...compiled.tree]
+        .filter(([, content]) => !content.startsWith(`${GENERATED_BANNER}\n`))
+        .map(([file]) => file)
+        .toSorted();
+      expect(without.filter((file) => WITHOUT_BANNER[file] === undefined)).toEqual([]);
+      expect(without).toContain('persisted.json');
+      expect(compiled.file('persisted.json').startsWith(GENERATED_BANNER)).toBe(false);
       expect(Object.keys(WITHOUT_BANNER)).toContain('persisted.json');
       // `manifest.json` is JSON whatever the document set is
-      expect(() => JSON.parse(emitManifest([], schema, project.config))).not.toThrow();
+      expect(() => JSON.parse(compiled.file('manifest.json'))).not.toThrow();
     } finally {
-      await project.dispose();
+      await compiled.dispose();
     }
   });
 
-  it('normalizes an emitter’s older header instead of stacking two of them', () => {
-    const legacy = '// GENERATED by @flamme/core — do not edit.\n\nexport const x = 1\n';
-    expect(withGeneratedBanner(legacy)).toBe(`${GENERATED_BANNER}\n\nexport const x = 1\n`);
-    const routeShaped = '// GENERATED by @flamme/vite — do not edit.\n//\n// prose\n\nimport x from "y"\n';
-    expect(withGeneratedBanner(routeShaped)).toBe(`${GENERATED_BANNER}\n// prose\n\nimport x from "y"\n`);
-    // idempotent: a file that already carries it is returned untouched
-    const banner = `${GENERATED_BANNER}\nexport const x = 1\n`;
-    expect(withGeneratedBanner(banner)).toBe(banner);
-    // a module with no header at all still gets one, as its first line
-    expect(withGeneratedBanner('export const x = 1\n')).toBe(banner);
-  });
+  // Dropped: "normalizes an emitter's older header instead of stacking two of them".
+  // `withGeneratedBanner` was an internal string helper of the deleted TypeScript
+  // emitter. The Rust compiler normalizes its own headers before it returns a tree
+  // and a plugin's `emit.set` bytes are written verbatim, so a legacy `// GENERATED
+  // by …` header is not a surface a project can observe.
 });

@@ -4,10 +4,11 @@
  * (`research/route-composition-design.md` §3.2, §3.4).
  *
  * The three records are the fixture chain - a layout, a page and a route group - and the composed
- * artifacts are the compiler's own: `planComposition` merges the participant documents, `buildIr`
- * turns each composed text into the selection the cache reads and writes, and the transport counts
- * every wire request. Nothing here is a stub of the composed artifact, so the counts below are
- * counts of real `client.query` calls over a real cache.
+ * artifacts are the compiler's own: `planComposition` merges the participant documents,
+ * `compileDocuments(config, { routeDocuments })` compiles the project plus those composed documents
+ * and returns the compiler's IR, and the transport counts every wire request. Nothing here is a
+ * stub of the composed artifact, so the counts below are counts of real `client.query` calls over a
+ * real cache.
  *
  * The claims:
  *
@@ -18,14 +19,27 @@
  * 4. a route whose composition fell back keeps the per-document topology: one request per document,
  *    issued concurrently.
  */
-import { buildIr, indexProject, loadSchema, resolveConfig, type RawDocument } from '@flamme/core';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  compileDocuments,
+  formatDiagnostics,
+  hasErrors,
+  resolveConfig,
+  toPosix,
+  type IrDocument,
+  type RawDocument,
+} from '@flamme/core';
 import type { Artifact, Client, IncrementalPatch, TransportFn } from '@flamme/runtime';
 import { createFlamme } from '@flamme/vue';
 import { DataLoaderPlugin } from '@flamme/router';
 import { parse } from 'graphql';
 import { createApp, defineComponent, h, nextTick, type App } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createFlammeRouter, usePageQuery } from '../src/auto.js';
 import type { RouteQueryHandle } from '../src/query.js';
@@ -45,7 +59,65 @@ const SCHEMA = [
   'type Species { id: ID name: String }',
 ].join(' ');
 
-const CONFIG = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, '/app');
+const CHROME = 'query Chrome { site { name } }';
+const SPECIES = 'query Species($id: Int!) { species(id: $id) { id name } }';
+// no variables: the compiler rejects an operation that declares one it never uses (FLM1007)
+const BODY = 'query Body { site { tagline } }';
+
+/**
+ * The throwaway project the compiler reads: one file per page surface of the fixture tree. It is
+ * written once, at collection, because `planRoutes` and `compileDocuments` describe one project
+ * (a compile reads what the planner planned, not a restatement of it).
+ */
+const PROJECT_DIR = mkdtempSync(join(tmpdir(), 'flamme-composed-requests-'));
+
+/** One page component; the compiler parses it as an SFC, so it needs a block. */
+const PAGE_COMPONENT = '<template><RouterView /></template>\n';
+
+/** The pages tree the planner reads: a root layout, a page and a route group under the page. */
+const PAGE_FILES: Readonly<Record<string, string>> = {
+  'src/pages/index.vue': PAGE_COMPONENT,
+  'src/pages/+layout.vue': PAGE_COMPONENT,
+  'src/pages/+layout.gql': CHROME,
+  'src/pages/[id].vue': PAGE_COMPONENT,
+  'src/pages/[id]/+page.gql': SPECIES,
+  'src/pages/[id]/(body)/+page.vue': PAGE_COMPONENT,
+  'src/pages/[id]/(body)/+page.gql': BODY,
+};
+
+for (const [path, content] of Object.entries(PAGE_FILES)) {
+  const target = join(PROJECT_DIR, path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content, 'utf8');
+}
+
+/**
+ * jsdom installs its own `URL`, bound to the document's `http://localhost` base, so a relative
+ * resolution against a module's `file:` URL yields an http URL and `@flamme/core`'s own
+ * `nativeModulePath()` cannot find the built binding in this environment. `FLAMME_NATIVE_PATH` is
+ * the loader's documented seam for exactly that; the path is built with node's `fileURLToPath` on
+ * this file's URL string, never through jsdom's `URL`.
+ */
+const NATIVE_MODULE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../core/native/flamme.node',
+);
+
+beforeAll(() => {
+  process.env['FLAMME_NATIVE_PATH'] = NATIVE_MODULE;
+});
+
+afterAll(() => {
+  delete process.env['FLAMME_NATIVE_PATH'];
+  rmSync(PROJECT_DIR, { recursive: true, force: true });
+});
+
+const CONFIG = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, PROJECT_DIR);
+
+/** The pages tree as `planRoutes` takes it: absolute posix path -> the file's text. */
+const FILES: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PAGE_FILES).map(([path, content]) => [toPosix(join(PROJECT_DIR, path)), content]),
+);
 
 /** One participant document, as the compiler extracts it. */
 function rawDocument(name: string, raw: string, relativePath: string): RawDocument {
@@ -54,7 +126,7 @@ function rawDocument(name: string, raw: string, relativePath: string): RawDocume
     name,
     kind: 'query',
     raw,
-    file: `/app/${relativePath}`,
+    file: toPosix(join(PROJECT_DIR, relativePath)),
     relativePath,
     surface: 'file',
     offset: 0,
@@ -66,21 +138,6 @@ function rawDocument(name: string, raw: string, relativePath: string): RawDocume
   };
 }
 
-const CHROME = 'query Chrome { site { name } }';
-const SPECIES = 'query Species($id: Int!) { species(id: $id) { id name } }';
-const BODY = 'query Body($id: Int!) { site { tagline } }';
-
-/** The pages tree the planner reads: a root layout, a page and a route group under the page. */
-const FILES: Readonly<Record<string, string>> = {
-  '/app/src/pages/index.vue': '',
-  '/app/src/pages/+layout.vue': '',
-  '/app/src/pages/+layout.gql': '',
-  '/app/src/pages/[id].vue': '',
-  '/app/src/pages/[id]/+page.gql': '',
-  '/app/src/pages/[id]/(body)/+page.vue': '',
-  '/app/src/pages/[id]/(body)/+page.gql': '',
-};
-
 const DOCUMENTS: readonly RawDocument[] = [
   rawDocument('Chrome', CHROME, 'src/pages/+layout.gql'),
   rawDocument('Species', SPECIES, 'src/pages/[id]/+page.gql'),
@@ -89,55 +146,59 @@ const DOCUMENTS: readonly RawDocument[] = [
 
 const PLAN = planRoutes({
   config: CONFIG,
-  projectDir: '/app',
-  runtimeDir: '/app/.flamme',
+  projectDir: toPosix(PROJECT_DIR),
+  runtimeDir: toPosix(CONFIG.runtimeDir),
   files: FILES,
   documents: DOCUMENTS,
 });
 
 const COMPOSITION = planComposition({ plan: PLAN, documents: DOCUMENTS, config: CONFIG });
 
-/** The composed documents as `RawDocument`s, the way the compiler receives them. */
-const COMPOSED_RAW: readonly RawDocument[] = COMPOSITION.documents.map((source) =>
-  rawDocument(source.name, source.raw, source.relativePath),
-);
-
 /**
- * The compiler's own artifact of one document: the emitted artifact module is the IR document plus
- * the emitter's own literal members, which is the one boundary the test restates here.
+ * The emitted artifact module of one compiled document: the compiler's IR plus the emitter's own
+ * literal members, which is the one boundary the test restates here.
  */
-async function artifactOfRaw(raw: RawDocument): Promise<Artifact<'query'>> {
-  const schema = await loadSchema(CONFIG, {
-    scalars: CONFIG.scalars,
-    types: CONFIG.types,
-    defaultKeys: CONFIG.defaultKeys,
-  });
-  const index = indexProject([...DOCUMENTS, ...COMPOSED_RAW], schema, [], []);
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the artifact module's shape
-  return {
-    ...buildIr(raw, index, schema, CONFIG),
-    stripVariables: [],
-    enableLoadingState: undefined,
-  } as unknown as Artifact<'query'>;
+function artifactOf(document: IrDocument): Artifact<'query'> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the artifact module is the IR document plus the emitter's literals
+  return { ...document, stripVariables: [] } as unknown as Artifact<'query'>;
+}
+
+/** Every compiled document of the fixture, keyed by name: one compile serves every test. */
+let compiled: Promise<ReadonlyMap<string, Artifact<'query'>>> | undefined;
+
+function compiledArtifacts(): Promise<ReadonlyMap<string, Artifact<'query'>>> {
+  compiled ??= (async () => {
+    const result = await compileDocuments(CONFIG, { routeDocuments: COMPOSITION.documents });
+    if (hasErrors(result.diagnostics)) {
+      throw new Error(
+        `the fixture project did not compile:\n${formatDiagnostics(result.diagnostics)}`,
+      );
+    }
+    return new Map(result.documents.map((document) => [document.name, artifactOf(document)]));
+  })();
+  return compiled;
 }
 
 /** The composed artifact of one record: the document its composed loader runs. */
 async function composedArtifactOf(record: string): Promise<Artifact<'query'>> {
   const composed = COMPOSITION.records.get(record);
-  const source = COMPOSITION.documents.find((entry) => entry.name === composed?.name);
-  if (composed === undefined || source === undefined) {
+  if (composed === undefined) {
     throw new Error(`the fixture composition lost the record "${record}"`);
   }
-  return artifactOfRaw(rawDocument(composed.name, source.raw, source.relativePath));
+  const artifact = (await compiledArtifacts()).get(composed.name);
+  if (artifact === undefined) {
+    throw new Error(`the compiler returned no artifact "${composed.name}"`);
+  }
+  return artifact;
 }
 
 /** The artifact of one participant document: what `routing.compose: 'document'` would load. */
 async function participantArtifactOf(name: string): Promise<Artifact<'query'>> {
-  const found = DOCUMENTS.find((entry) => entry.name === name);
-  if (found === undefined) {
-    throw new Error(`the fixture has no document "${name}"`);
+  const artifact = (await compiledArtifacts()).get(name);
+  if (artifact === undefined) {
+    throw new Error(`the compiler returned no artifact "${name}"`);
   }
-  return artifactOfRaw(found);
+  return artifact;
 }
 
 /** A loader definition for one document, the way the generated module writes it. */

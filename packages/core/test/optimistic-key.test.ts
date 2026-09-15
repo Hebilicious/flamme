@@ -6,68 +6,24 @@
  * compiler records `FieldSpec.optimisticKey` on the marked field and `IrDocument.optimisticKeys` on
  * the document; the directive is a compiler directive, so it is stripped from `raw`.
  *
+ * The document is compiled by the one compiler there is, through the shared harness, so the
+ * IR fields and the diagnostics below are the ones a project sees.
+ *
  * The runtime half is in `@flamme/runtime`'s `client/optimistic-key.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 
-import { resolveConfig, type ResolvedConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { extractProject } from '../src/extract.js';
 import type { FieldSpec } from '../src/contract.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
-import { prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject, readFixtureSchema } from './fixtures.js';
+import type { IrDocument } from '../src/ir.js';
+import { readFixtureSchema } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
-interface Compiled {
-  readonly artifacts: readonly IrDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ResolvedConfig;
-  dispose(): Promise<void>;
-}
-
-async function compile(documents: Readonly<Record<string, string>>): Promise<Compiled> {
-  const fixture = await createFixtureProject({
-    'schema.graphql': await readFixtureSchema(),
-    ...documents,
-  });
-  const config = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'] },
-    fixture.root,
+/** Compiles `documents` (posix path → text) against the PoC schema. */
+async function compile(documents: Readonly<Record<string, string>>): Promise<CompiledFixture> {
+  return compileFixture(
+    { 'schema.graphql': await readFixtureSchema(), ...documents },
+    { include: ['src/**/*.{gql,ts,vue}'] },
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  return {
-    artifacts: extracted.documents.map((document) => buildIr(document, index, schema, config)),
-    diagnostics,
-    schema,
-    config,
-    dispose: () => fixture.dispose(),
-  };
-}
-
-function artifactOf(result: Compiled, name: string): IrDocument {
-  const found = result.artifacts.find((artifact) => artifact.name === name);
-  if (found === undefined) {
-    throw new Error(`no artifact named "${name}"`);
-  }
-  return found;
 }
 
 /** The `species` field spec inside `toggleFavorite`, or a failure naming the gap. */
@@ -88,7 +44,7 @@ function speciesFields(artifact: IrDocument): Readonly<Record<string, FieldSpec>
   return fields;
 }
 
-function messages(result: Compiled): readonly string[] {
+function messages(result: CompiledFixture): readonly string[] {
   return result.diagnostics.map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`);
 }
 
@@ -107,7 +63,7 @@ describe('@optimisticKey', () => {
     const result = await compile({ 'src/Add.gql': ADD_SPECIES });
 
     expect(messages(result)).toEqual([]);
-    const artifact = artifactOf(result, 'AddSpecies');
+    const artifact = result.document('AddSpecies');
     expect(speciesFields(artifact)['id']?.optimisticKey).toBe(true);
     // only the marked field is a key candidate; its sibling is not
     expect(speciesFields(artifact)['name']?.optimisticKey).toBeUndefined();
@@ -130,7 +86,7 @@ describe('@optimisticKey', () => {
     });
 
     expect(messages(result)).toEqual([]);
-    const artifact = artifactOf(result, 'Plain');
+    const artifact = result.document('Plain');
     expect(artifact.optimisticKeys).toBeUndefined();
     expect(speciesFields(artifact)['id']?.optimisticKey).toBeUndefined();
     await result.dispose();

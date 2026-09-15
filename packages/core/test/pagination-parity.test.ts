@@ -2,12 +2,8 @@
  * `@paginate(name:)`, the four argument-shape diagnostics and offset pagination, through the real
  * compiler driver.
  *
- * **Rust only.** These are the surfaces the TypeScript oracle does not carry (the name's list
- * registration, the argument-shape diagnostics, the offset argument plan), so the suite is skipped
- * under `FLAMME_COMPILER=ts` (`moon run core:test-oracle`) and pins `compiler: 'rust'` so the normal
- * run never falls back to the oracle either. The IR itself is pinned by
- * `crates/flamme-core/tests/pagination.rs`; this suite proves the diagnostics and the emitted
- * artifact a project actually gets.
+ * The IR itself is pinned by `crates/flamme-core/tests/pagination.rs`; this suite
+ * proves the diagnostics and the emitted artifact a project actually gets.
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,8 +15,6 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
 import { createFixtureProject, type FixtureProject } from './fixtures.js';
 
-/** `core:test-oracle` runs the TypeScript compiler; this surface is Rust-only. */
-const IS_ORACLE = process.env['FLAMME_COMPILER'] === 'ts';
 
 const SCHEMA = `type Query {
   moves(first: Int, after: String, last: Int, before: String): MoveConnection!
@@ -48,7 +42,7 @@ interface Compiled {
   readonly artifact: (name: string) => Promise<string>;
 }
 
-/** Compiles one synthetic project with the Rust backend. */
+/** Compiles one synthetic project. */
 async function compile(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
@@ -60,7 +54,6 @@ async function compile(
       schemaPath: './server/schema.graphql',
       include: [...INCLUDE],
       // pinned: the oracle raises no diagnostic for a missing `name` and does not plan offset pages
-      compiler: 'rust',
       ...extra,
     },
     project.root,
@@ -73,7 +66,7 @@ async function compile(
   };
 }
 
-describe.skipIf(IS_ORACLE)('@paginate(name:) and offset pagination (Rust backend)', () => {
+describe('@paginate(name:) and offset pagination', () => {
   it('enrols a named connection in the list system', async () => {
     const compiled = await compile({
       'src/Q.gql':
@@ -149,9 +142,6 @@ describe.skipIf(IS_ORACLE)('@paginate(name:) and offset pagination (Rust backend
       'src/P.gql':
         'query P($limit: Int = 5) { paged(limit: $limit, offset: 0) @paginate(mode: Infinite, name: "Paged_Moves") { name } }',
     });
-    // FLM1048 is the TypeScript backend's own refusal of offset pagination; the Rust backend
-    // compiles it, so no such diagnostic may appear here (`review-f4b`, quiet path)
-    expect(compiled.diagnostics.map((entry) => entry.code)).not.toContain('FLM1048');
     expect(compiled.diagnostics).toEqual([]);
     const source = await compiled.artifact('P');
     expect(source).toContain('"method": "offset"');

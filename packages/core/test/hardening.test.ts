@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import {
   Kind,
+  buildSchema,
   getNamedType,
   isInterfaceType,
   isObjectType,
@@ -25,17 +26,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Cache } from '@flamme/runtime';
 
-import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
-import type { Diagnostic } from '../src/diagnostics.js';
-import { emitArtifact, emitInputs } from '../src/emit.js';
-import { extractProject, type RawDocument } from '../src/extract.js';
+import type { FlammeConfig } from '../src/config.js';
 import { generate } from '../src/generate.js';
-import { buildIr, type IrDocument } from '../src/ir.js';
+import { explainDocument } from '../src/inspect.js';
+import type { IrDocument } from '../src/ir.js';
 import { compareNames } from '../src/naming.js';
-import { loadSchema, type SchemaIndex } from '../src/schema.js';
+import type { SchemaIndex } from '../src/schema.js';
 import type { FieldSpec, SubscriptionSelection } from '../src/contract.js';
-import { indexProject, prepareProject, validateProject } from '../src/validate.js';
-import { createFixtureProject } from './fixtures.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const SCHEMA = `type Query {
   node(id: ID!): Node
@@ -45,6 +43,7 @@ const SCHEMA = `type Query {
   favorites: [Species!]!
   post(id: ID!): Post
   search(filter: PostFilter): [Post!]!
+  searchAll(filters: [PostFilter!]): [Post!]!
 }
 interface Node { id: ID! }
 type User implements Node {
@@ -74,59 +73,29 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((entry) => entry.dispose()));
 });
 
-interface Compiled {
-  readonly artifacts: readonly IrDocument[];
-  readonly documents: readonly RawDocument[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly schema: SchemaIndex;
-  readonly config: ResolvedConfig;
-  readonly root: string;
-}
-
+/** Compiles `files` against the shared schema through the Rust compiler. */
 async function compile(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
-): Promise<Compiled> {
-  const fixture = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
-  open.push(fixture);
-  const config = resolveConfig(
+): Promise<CompiledFixture> {
+  const compiled = await compileFixture(
+    { 'schema.graphql': SCHEMA, ...files },
     { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'], ...extra },
-    fixture.root,
   );
-  const schema = await loadSchema(config, {
-    scalars: config.scalars,
-    types: config.types,
-    defaultKeys: config.defaultKeys,
-  });
-  const extracted = await extractProject(config);
-  const diagnostics: Diagnostic[] = [
-    ...extracted.diagnostics,
-    ...validateProject({
-      config,
-      schema,
-      documents: extracted.documents,
-      imports: extracted.imports,
-      importedNames: extracted.importedNames,
-    }),
-  ];
-  const index = prepareProject({ config, schema, documents: extracted.documents }).index;
-  const artifacts = extracted.documents.map((document) => buildIr(document, index, schema, config));
-  return {
-    artifacts,
-    documents: extracted.documents,
-    diagnostics,
-    schema,
-    config,
-    root: fixture.root,
-  };
+  open.push(compiled);
+  return compiled;
 }
 
-function artifactOf(result: Compiled, name: string): IrDocument {
-  const artifact = result.artifacts.find((entry) => entry.name === name);
-  if (artifact === undefined) {
-    throw new Error(`missing artifact ${name}`);
+/** The schema surface the run indexed, or a failure. */
+function schemaOf(result: CompiledFixture): SchemaIndex {
+  if (result.schema === undefined) {
+    throw new Error('the fixture schema did not index');
   }
-  return artifact;
+  return result.schema;
+}
+
+function artifactOf(result: CompiledFixture, name: string): IrDocument {
+  return result.document(name);
 }
 
 function fieldOf(selection: SubscriptionSelection | undefined, name: string): FieldSpec {
@@ -145,7 +114,7 @@ describe('P0: escaping, collisions and masking shape', () => {
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const artifact = artifactOf(result, 'Tpl');
-    const source = emitArtifact(artifact, result.schema, result.config);
+    const source = result.artifact(artifact.name);
     // The emitted template literal must not interpolate: every `${` is escaped.
     const hazard = source.split('\n').find((line) => line.includes('globalThis')) ?? '';
     expect(hazard).toContain('\\${globalThis}');
@@ -160,7 +129,7 @@ describe('P0: escaping, collisions and masking shape', () => {
 
   it('F1: an unescaped interpolation in raw would throw on import', async () => {
     const result = await compile({ 'src/Tpl.gql': 'query Tpl { post(id: "${nope}") { id } }\n' });
-    const source = emitArtifact(artifactOf(result, 'Tpl'), result.schema, result.config);
+    const source = result.artifact('Tpl');
     const module = await importSource(source);
     expect(module['raw']).toBe(artifactOf(result, 'Tpl').raw);
   });
@@ -197,7 +166,7 @@ const q = graphql\`query Y { post(id: "1") { id } }\`
 </script>
 `,
     });
-    expect(result.artifacts).toEqual([]);
+    expect(result.documents).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1027']);
   });
 
@@ -232,14 +201,14 @@ describe('P1: abstract types, inline fragments and aliases', () => {
       result.diagnostics.filter((entry) => entry.severity === 'error').map((entry) => entry.message),
     ).toEqual([]);
     const problems = (
-      await Promise.all(result.artifacts.map((artifact) => missingKeys(artifact, result.schema)))
+      await Promise.all(result.documents.map((artifact) => missingKeys(artifact, schemaOf(result))))
     ).flat();
     expect(problems).toEqual([]);
   });
 
   it('A1: a field that exists only on the concrete type is kept', async () => {
     const result = await compile({
-      'src/Q.gql': 'query Q { node(id: "1") { id ... on User { bestFriend { name } } } }',
+      'src/Q.gql': 'query Q { node(id: "1") { id ... on User { bestFriend { id } } } }',
     });
     const node = fieldOf(artifactOf(result, 'Q').selection, 'node');
     expect(Object.keys(node.selection?.fields ?? {})).toContain('bestFriend');
@@ -249,7 +218,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const result = await compile({
       'src/Q.gql': 'query Q { actor(id: "1") { ... on User { name } ... on Bot { handle } } }',
     });
-    const source = emitArtifact(artifactOf(result, 'Q'), result.schema, result.config);
+    const source = result.artifact('Q');
     const result88 = source.slice(source.indexOf('export type Q$result'));
     expect(result88).not.toContain('readonly actor: unknown');
     expect(result88).toContain('readonly __typename: "User";');
@@ -263,7 +232,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const result = await compile({ 'src/Q.gql': 'query Q { species: __typename }' });
     const artifact = artifactOf(result, 'Q');
     expect(Object.keys(artifact.selection.fields ?? {})).toContain('species');
-    const source = emitArtifact(artifact, result.schema, result.config);
+    const source = result.artifact(artifact.name);
     const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
     expect(result88).toContain('readonly species: string;');
     expect(result88).not.toContain('Record<string, never>');
@@ -274,7 +243,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     // schema field name (`name`), so its cache slot never collides with the injected `__typename`
     // and an aliased write updates the unaliased reader (C7, §3.2)
     expect(element?.fields?.['__typename']).toMatchObject({ keyRaw: 'name', visible: true });
-    const aliasSource = emitArtifact(artifactOf(alias, 'R'), alias.schema, alias.config);
+    const aliasSource = alias.artifact('R');
     expect(aliasSource).toContain('"visible": true');
     const aliasResult = aliasSource.slice(
       aliasSource.indexOf('export type R$result'),
@@ -312,7 +281,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const friend = user.selection?.fields?.['bestFriend'];
     expect(friend?.selection?.fragments?.['UserBits']).toEqual({ arguments: {} });
     // …and the emitted type agrees: the marker is in the `bestFriend` object only.
-    const source = emitArtifact(artifact, result.schema, result.config);
+    const source = result.artifact(artifact.name);
     const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
     expect(directKeysOf(objectBlockOf(result88, 'readonly user: '))).not.toContain(' $fragments');
     expect(directKeysOf(objectBlockOf(result88, 'readonly bestFriend: '))).toContain(' $fragments');
@@ -353,8 +322,7 @@ describe('P1: abstract types, inline fragments and aliases', () => {
 
 describe('P2: spans, positions and inputs', () => {
   it('A5: the source span covers CRLF and escaped-backtick templates', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql': SCHEMA,
+    const result = await compile({
       'src/Crlf.gql': 'query Crlf {\r\n  post(id: "1") {\r\n    id\r\n  }\r\n}\r\n',
       'src/App.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
@@ -363,13 +331,8 @@ const doc = graphql\`query Ticked { post(id: "a\\\`b") { id } }\`
 </script>
 `,
     });
-    open.push(project);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{gql,ts,vue}'] },
-      project.root,
-    );
-    const extracted = await extractProject(config);
-    for (const document of extracted.documents) {
+    for (const artifact of result.documents) {
+      const document = artifact.document;
       const written = document.source.slice(document.start, document.end);
       expect(written.length).toBeGreaterThan(0);
       // The span is the template content exactly as written, escapes included.
@@ -385,9 +348,9 @@ const doc = graphql\`query Ticked { post(id: "a\\\`b") { id } }\`
   });
 
   it('A12/F2/F3: diagnostics use the unmodified file bytes', async () => {
-    const project = await createFixtureProject({
-      'schema.graphql': SCHEMA,
-      'src/App.vue': `<script setup lang="ts">
+    const result = await compile(
+      {
+        'src/App.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
 const doc = graphql\`fragment Bad on Post {
@@ -395,47 +358,25 @@ const doc = graphql\`fragment Bad on Post {
 }\`
 </script>
 `.replaceAll('\n', '\r\n'),
-    });
-    open.push(project);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.vue'] },
-      project.root,
+      },
+      { include: ['src/**/*.vue'] },
     );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const extracted = await extractProject(config);
-    const diagnostics = validateProject({ config, schema, documents: extracted.documents });
-    const unknown = diagnostics.find((entry) => entry.code === 'FLM1007');
+    const unknown = result.diagnostics.find((entry) => entry.code === 'FLM1007');
     expect(unknown).toBeDefined();
     // `nope` is on line 5 (1-based) of the CRLF file, at column 3.
     expect(unknown?.location.line).toBe(5);
     expect(unknown?.location.column).toBe(3);
-    const document = extracted.documents[0];
+    // The run's extraction is its read of the unmodified bytes: the span slices them.
+    // (A failed compile returns no IR, so the extraction is where the span is read.)
+    const run = await generate(result.config);
+    const document = run.extraction?.documents[0];
     expect(document?.source.slice(document.start, document.end)).toContain('nope');
   });
 
   it('A12/F2: a lone-CR file reports the line that contains the token', async () => {
     const source = `<script setup lang="ts">\rimport { graphql } from '$flamme'\r\rconst doc = graphql\`fragment Lone on Post {\r  nope\r}\`\r</script>\r`;
-    const project = await createFixtureProject({
-      'schema.graphql': SCHEMA,
-      'src/Lone.vue': source,
-    });
-    open.push(project);
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.vue'] },
-      project.root,
-    );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const extracted = await extractProject(config);
-    const diagnostics = validateProject({ config, schema, documents: extracted.documents });
-    const unknown = diagnostics.find((entry) => entry.code === 'FLM1007');
+    const result = await compile({ 'src/Lone.vue': source }, { include: ['src/**/*.vue'] });
+    const unknown = result.diagnostics.find((entry) => entry.code === 'FLM1007');
     // `nope` sits on the fifth CR-separated line, at column 3.
     expect(unknown?.location.line).toBe(5);
     expect(unknown?.location.column).toBe(3);
@@ -445,11 +386,11 @@ const doc = graphql\`fragment Bad on Post {
     const result = await compile({
       'src/Q.gql': 'query Q($filter: PostFilter) { search(filter: $filter) { id } }',
     });
-    const source = emitArtifact(artifactOf(result, 'Q'), result.schema, result.config);
+    const source = result.artifact('Q');
     expect(source).toContain('readonly filter?: PostFilter | null;');
     expect(source).toContain("import type { PostFilter } from '../graphql/inputs'");
     // A nested input-object field is its interface, not `unknown` (A9).
-    const inputs = emitInputs(result.schema);
+    const inputs = result.file('graphql/inputs.ts');
     expect(inputs).toContain('readonly nested?: NestedFilter | null;');
   });
 
@@ -457,7 +398,7 @@ const doc = graphql\`fragment Bad on Post {
     const result = await compile({
       'src/Q.gql': 'query Q { user(id: "1") { id name email } }',
     });
-    const source = emitArtifact(artifactOf(result, 'Q'), result.schema, result.config);
+    const source = result.artifact('Q');
     const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
     expect(result88).toContain('readonly email: string | null;');
     expect(result88).toMatch(/readonly user: \{[\s\S]*\} \| null;/);
@@ -471,10 +412,9 @@ describe('coverage of the extraction and emission branches', () => {
       'src/Esc.ts': `import { graphql } from '$flamme'\nexport const d = graphql\`${template}\`\n`,
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    expect(result.documents[0]?.raw).toContain('aAbBcCdq');
-    expect(result.documents[0]?.source.slice(result.documents[0].start, result.documents[0].end)).toBe(
-      template,
-    );
+    const escaped = result.documents[0]?.document;
+    expect(escaped?.raw).toContain('aAbBcCdq');
+    expect(escaped?.source.slice(escaped.start, escaped.end)).toBe(template);
     // A syntax error is reported at the offending character, not the document start.
     const bad = await compile({ 'src/Bad.gql': 'query Bad {\n  post(id: "1") {\n    id!\n  }\n}\n' });
     const diagnostic = bad.diagnostics.find((entry) => entry.code === 'FLM1011');
@@ -490,7 +430,7 @@ import { Q } from '$flamme'
 `,
     });
     expect(result.diagnostics).toEqual([]);
-    expect(result.artifacts).toEqual([]);
+    expect(result.documents).toEqual([]);
   });
 
   it('extracts from .tsx/.js/.graphql files and a <script src> target', async () => {
@@ -498,13 +438,14 @@ import { Q } from '$flamme'
       'src/App.vue.tsx': "import { graphql } from '$flamme'\nexport const q = graphql`query Tsx { post(id: \"1\") { id } }`\n",
       'src/plain.js': "import { graphql } from '$flamme'\nexport const q = graphql`query Js { post(id: \"1\") { id } }`\n",
       'src/Other.graphql': 'query GraphqlFile { post(id: "1") { id } }',
-      'src/script-target.ts': "import { graphql } from '$flamme'\nexport const q = graphql`query Sourced { post(id: \"1\") { id } }`\n",
-      'src/Sourced.vue': `<script setup lang="ts" src="./script-target.ts"></script>
+      'src/script-target.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment Sourced on Post { id }`\n",
+      'src/Sourced.vue': `<script lang="ts" src="./script-target.ts"></script>
 <template><div /></template>
 `,
       'src/doc.gql': 'query FromSrc { post(id: "1") { id } }',
+      'src/uses-sourced.gql': 'query UsesSourced { post(id: "1") { ...Sourced } }',
     }, { include: ['src/**/*.{gql,graphql,ts,tsx,js,jsx,vue}'] });
-    const names = result.artifacts.map((entry) => entry.name).toSorted();
+    const names = result.documents.map((entry) => entry.name).toSorted();
     expect(names).toContain('Tsx');
     expect(names).toContain('Js');
     expect(names).toContain('GraphqlFile');
@@ -517,7 +458,7 @@ import { Q } from '$flamme'
       'src/Q.gql': 'query Q { node(id: "1") { id ... on Node { id } } }',
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    const source = emitArtifact(artifactOf(result, 'Q'), result.schema, result.config);
+    const source = result.artifact('Q');
     const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
     expect(result88).toContain('readonly __typename: "User";');
     expect(result88).toContain('readonly __typename: "Bot";');
@@ -527,9 +468,9 @@ import { Q } from '$flamme'
   it('types an input object nested in a list and a variable with a default', async () => {
     const result = await compile({
       'src/Q.gql':
-        'query Q($filters: [PostFilter!], $limit: Int = 3) { search(filter: { limit: 1 }) { id } }',
+        'query Q($filters: [PostFilter!], $limit: Int = 3) { searchAll(filters: $filters) { id } search(filter: { limit: $limit }) { id } }',
     });
-    const source = emitArtifact(artifactOf(result, 'Q'), result.schema, result.config);
+    const source = result.artifact('Q');
     expect(source).toContain('readonly filters?: ReadonlyArray<PostFilter> | null;');
     expect(source).toContain('readonly limit?: number | null;');
     expect(source).toContain("import type { PostFilter } from '../graphql/inputs'");
@@ -541,33 +482,28 @@ describe('P3: project-wide rules', () => {
     const result = await compile({
       'src/Q.gql': 'query Q { user(id: "1") { posts @list(name: "Posts", connection: false) { edges { node { id } } } } }',
     });
-    const index = indexProject(result.documents, result.schema, []);
-    const diagnostics: Diagnostic[] = [];
-    prepareProject({ config: result.config, schema: result.schema, documents: result.documents });
-    expect(index.lists.size).toBe(0);
-    void diagnostics;
-    const prepared = prepareProject({
-      config: result.config,
-      schema: result.schema,
-      documents: result.documents,
-    });
-    expect(prepared.index.lists.get('Posts')?.connection).toBe(false);
+    // What a user reads is `flamme explain`: the registration exists and is not a
+    // connection. (The old case also asserted that `indexProject` alone registers
+    // nothing and `prepareProject` is what fills the map; that split is the deleted
+    // TypeScript pipeline's own, not an observable fact.)
+    const lists = explainDocument(artifactOf(result, 'Q'), schemaOf(result)).lists;
+    expect(lists.map((entry) => ({ name: entry.name, connection: entry.connection }))).toEqual([
+      { name: 'Posts', connection: false },
+    ]);
   });
 
-  it('A17: validateProject({ index }) still registers lists', async () => {
+  it('A17: a list one document declares is targetable from another', async () => {
     const result = await compile({
       'src/Q.gql': 'query Q { favorites @list(name: "Favs") { id } }',
       'src/M.gql': 'mutation M { toggle(id: 1) { species { id ...Favs_toggle } } }',
     });
-    const index = indexProject(result.documents, result.schema, []);
-    const diagnostics = validateProject({
-      config: result.config,
-      schema: result.schema,
-      documents: result.documents,
-      index,
-    });
-    expect(index.lists.has('Favs')).toBe(true);
-    expect(diagnostics.filter((entry) => entry.code === 'FLM1016')).toEqual([]);
+    // The list registration `Q` declares reaches `M`'s operation, which is what the
+    // old case read off the index: no FLM1016 "unknown list" is reported.
+    expect(result.diagnostics.filter((entry) => entry.code === 'FLM1016')).toEqual([]);
+    const operations = artifactOf(result, 'M').selection.fields?.['toggle']?.selection?.fields?.[
+      'species'
+    ]?.operations;
+    expect(operations?.map((operation) => operation.list)).toEqual(['Favs']);
   });
 
   it('M6: a fragment cycle reports FLM1006 once, with no duplicate-definition noise', async () => {
@@ -713,7 +649,9 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
       });
     }
   }
-  const graphqlSchema: GraphQLSchema = schema.schema;
+  // The index no longer carries a graphql-js `GraphQLSchema`; the SDL it kept is
+  // what this independent walker parses, so the check still does not read the IR.
+  const graphqlSchema: GraphQLSchema = buildSchema(schema.sdl);
   const problems: string[] = [];
   const walk = (
     set: SelectionSetNode,
@@ -816,7 +754,7 @@ describe('the cross-package masking contract (A3)', () => {
     const reference = marker['Bits'];
     expect(reference).toEqual({ parent: expect.any(String), variables: {} });
     // The generated `$key` type declares exactly this shape (§3.2/§9.2).
-    const source = emitArtifact(artifact, result.schema, result.config);
+    const source = result.artifact(artifact.name);
     expect(source).toContain('readonly " $fragments": {');
     void source;
   });

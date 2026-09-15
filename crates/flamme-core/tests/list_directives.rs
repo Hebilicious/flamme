@@ -2,10 +2,9 @@
 //! `@includeListID` and `@listID` (research §4, §5, §6 and §8 of
 //! `research/houdini-lists-and-pagination.md`).
 //!
-//! Rust-only on purpose: these are surfaces the TypeScript oracle does not carry, so
-//! no shared fixture may exercise them. Everything here has inline documents and an
-//! inline schema, and each rule is asserted on the artifact the compiler actually
-//! produces.
+//! These surfaces have no counterpart in the frozen snapshot corpus, so no shared
+//! fixture exercises them. Everything here has inline documents and an inline schema,
+//! and each rule is asserted on the artifact the compiler actually produces.
 
 use flamme_core::config::RustConfig;
 use flamme_core::contract::{ArtifactKind, GraphQLValue, IrDocument, ListWhen};

@@ -2,12 +2,8 @@
  * The list-operation directives, through the real compiler driver: `@when`/`@when_not`
  * filters, `@allLists`, `@includeListID` and `@listID`.
  *
- * **Rust only.** The TypeScript oracle still carries the retired
- * `@when(argument: "x")` boolean gate, so every case here is skipped under
- * `FLAMME_COMPILER=ts` (`moon run core:test-oracle`) and pins `compiler: 'rust'` so the
- * normal run never falls back either. The IR is pinned directly by
- * `crates/flamme-core/tests/list_directives.rs`; this suite proves the diagnostics and
- * the emitted artifact a project actually gets.
+ * The IR is pinned directly by `crates/flamme-core/tests/list_directives.rs`; this
+ * suite proves the diagnostics and the emitted artifact a project actually gets.
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,8 +15,6 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
 import { createFixtureProject, type FixtureProject } from './fixtures.js';
 
-/** `core:test-oracle` runs the TypeScript compiler; this surface is Rust-only. */
-const IS_ORACLE = process.env['FLAMME_COMPILER'] === 'ts';
 
 const SCHEMA = `type Query {
   items(status: String, limit: Int): [Item!]!
@@ -50,7 +44,7 @@ interface Compiled {
   readonly artifact: (name: string) => Promise<string>;
 }
 
-/** Compiles one synthetic project with the Rust backend. */
+/** Compiles one synthetic project. */
 async function compile(
   files: Readonly<Record<string, string>>,
   extra: FlammeConfig = {},
@@ -61,7 +55,6 @@ async function compile(
     {
       schemaPath: './server/schema.graphql',
       include: [...INCLUDE],
-      compiler: 'rust',
       ...extra,
     },
     project.root,
@@ -91,7 +84,7 @@ function diagnostic(compiled: Compiled, code: string): Diagnostic {
 /** The list-declaring document every case uses. */
 const INBOX = 'query Inbox { items(status: "active") @list(name: "All_Items") { id } }';
 
-describe.skipIf(IS_ORACLE)('list operation directives (Rust backend)', () => {
+describe('list operation directives', () => {
   it('records @when/@when_not filters on the operation', async () => {
     const compiled = await compile({
       'src/Inbox.gql': INBOX,

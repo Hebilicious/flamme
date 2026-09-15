@@ -114,6 +114,52 @@ fn is_end_of_tag_section(byte: u8) -> bool {
     byte == b'/' || byte == b'>' || is_whitespace(byte)
 }
 
+/// One open element of a root `<template>`, as the tokenizer tracks it.
+struct OpenElement {
+    /// The tag name as written.
+    tag: String,
+    /// Byte offset of the element's `<`, for `Element is missing end tag.`.
+    start: usize,
+    /// `@vue/compiler-dom`'s `getNamespace`: 0 HTML, 1 SVG, 2 MathML.
+    ns: u8,
+    /// `encoding="text/html"`/`"application/xhtml+xml"` on the element, which
+    /// `getNamespace` reads back for an `<annotation-xml>` parent.
+    html_encoding: bool,
+}
+
+/// `@vue/compiler-dom`'s `getNamespace(tag, parent, 0)`.
+fn get_namespace(tag: &str, parent: &OpenElement) -> u8 {
+    let mut ns = parent.ns;
+    if parent.ns == 2 {
+        if parent.tag == "annotation-xml" {
+            if tag == "svg" {
+                return 1;
+            }
+            if parent.html_encoding {
+                ns = 0;
+            }
+        } else if matches!(parent.tag.as_str(), "mi" | "mo" | "mn" | "ms" | "mtext")
+            && tag != "mglyph"
+            && tag != "malignmark"
+        {
+            ns = 0;
+        }
+    } else if parent.ns == 1
+        && matches!(parent.tag.as_str(), "foreignObject" | "desc" | "title")
+    {
+        ns = 0;
+    }
+    if ns == 0 {
+        if tag == "svg" {
+            return 1;
+        }
+        if tag == "math" {
+            return 2;
+        }
+    }
+    ns
+}
+
 /// A byte search from `from` (inclusive).
 fn find_byte(bytes: &[u8], needle: u8, from: usize) -> Option<usize> {
     if from >= bytes.len() {
@@ -172,6 +218,19 @@ impl<'a> Scanner<'a> {
         self.map.to_utf16(byte_offset)
     }
 
+    /// The tokenizer's CDATA error, when `<![CDATA[` starts here in an HTML namespace.
+    ///
+    /// `@vue/compiler-core` reads `<![CDATA[` in a text state and reports error 1 at
+    /// the `<` unless the enclosing namespace is SVG or MathML (`oncdata`). The
+    /// sequence is case-sensitive and must be complete: `<![CDATA` falls back to a
+    /// declaration, which the caller skips to `>`.
+    fn cdata_error(&self, lt: usize, ns: u8) -> Option<SfcParseError> {
+        if ns == 0 && self.bytes[lt..].starts_with(b"<![CDATA[") {
+            return Some(self.error("CDATA section is allowed only in XML context.", lt));
+        }
+        None
+    }
+
     /// Scans the root-level elements of the SFC, in source order.
     fn scan_root(&self) -> Result<Vec<Element>, SfcParseError> {
         let mut elements = Vec::new();
@@ -183,6 +242,10 @@ impl<'a> Scanner<'a> {
                     None => return Err(self.error("Unexpected EOF in comment.", self.bytes.len())),
                 }
                 continue;
+            }
+            // The SFC root is the HTML namespace, so a CDATA section is reported here.
+            if let Some(error) = self.cdata_error(lt, 0) {
+                return Err(error);
             }
             if self.bytes[lt..].starts_with(b"<!") {
                 match find_byte(self.bytes, b'>', lt + 2) {
@@ -302,7 +365,12 @@ impl<'a> Scanner<'a> {
         template_start: usize,
         content_start: usize,
     ) -> Result<(usize, usize), SfcParseError> {
-        let mut stack: Vec<(String, usize)> = vec![("template".to_string(), template_start)];
+        let mut stack: Vec<OpenElement> = vec![OpenElement {
+            tag: "template".to_string(),
+            start: template_start,
+            ns: 0,
+            html_encoding: false,
+        }];
         let mut pos = content_start;
         while let Some(lt) = find_byte(self.bytes, b'<', pos) {
             if self.bytes[lt..].starts_with(b"<!--") {
@@ -311,6 +379,11 @@ impl<'a> Scanner<'a> {
                     None => return Err(self.error("Unexpected EOF in comment.", self.bytes.len())),
                 }
                 continue;
+            }
+            // SVG and MathML content is an XML context, where the tokenizer accepts a
+            // CDATA section instead of reporting it.
+            if let Some(error) = self.cdata_error(lt, stack[0].ns) {
+                return Err(error);
             }
             if self.bytes[lt..].starts_with(b"<!") {
                 match find_byte(self.bytes, b'>', lt + 2) {
@@ -332,12 +405,12 @@ impl<'a> Scanner<'a> {
                 }
                 let name = self.source[name_start..end].to_ascii_lowercase();
                 let Some(index) =
-                    stack.iter().position(|(open, _)| open.to_ascii_lowercase() == name)
+                    stack.iter().position(|open| open.tag.to_ascii_lowercase() == name)
                 else {
                     return Err(self.error("Invalid end tag.", lt));
                 };
                 if index > 0 {
-                    return Err(self.error("Element is missing end tag.", stack[0].1));
+                    return Err(self.error("Element is missing end tag.", stack[0].start));
                 }
                 if stack.len() == 1 {
                     let next = find_byte(self.bytes, b'>', end)
@@ -364,11 +437,18 @@ impl<'a> Scanner<'a> {
                 pos = self.scan_rcdata(&tag.name, tag.next, lt)?.1;
                 continue;
             }
-            stack.insert(0, (tag.name, lt));
+            let ns = get_namespace(&tag.name, &stack[0]);
+            let html_encoding = tag.attrs.iter().any(|attr| {
+                attr.name == "encoding"
+                    && attr.value.as_deref().is_some_and(|value| {
+                        value == "text/html" || value == "application/xhtml+xml"
+                    })
+            });
+            stack.insert(0, OpenElement { tag: tag.name, start: lt, ns, html_encoding });
             pos = tag.next;
         }
         // EOF with an open element: the parser reports the innermost one.
-        Err(self.error("Element is missing end tag.", stack[0].1))
+        Err(self.error("Element is missing end tag.", stack[0].start))
     }
 
     /// Parses one opening tag, returning `None` when the file ends inside the tag name.
@@ -597,4 +677,124 @@ pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcP
         });
     }
     Ok(SfcAnalysis { scripts })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The error one SFC reports, if it reports one.
+    fn error_of(source: &str) -> Option<SfcParseError> {
+        analyze_vue_sfc(source, "src/Comp.vue").err()
+    }
+
+    /// The SFC a case compiles, with the script block the compiler needs.
+    fn with_script(body: &str) -> String {
+        format!(
+            "<script setup lang=\"ts\">\nimport {{ graphql }} from '$flamme'\nconst frag = graphql`fragment C on Species {{ id }}`\n</script>\n{body}"
+        )
+    }
+
+    #[test]
+    fn cdata_in_template_content_is_reported_at_its_angle_bracket() {
+        let error = error_of("<template>\n  <![CDATA[ x ]]>\n</template>\n").expect("an error");
+        assert_eq!(error.message, "CDATA section is allowed only in XML context.");
+        assert_eq!((error.line, error.column), (2, 3));
+    }
+
+    #[test]
+    fn cdata_outside_a_template_is_reported() {
+        let error = error_of(&with_script("<![CDATA[ y ]]>\n")).expect("an error");
+        assert_eq!(error.message, "CDATA section is allowed only in XML context.");
+        assert_eq!((error.line, error.column), (5, 1));
+    }
+
+    #[test]
+    fn cdata_at_the_very_start_of_the_file_is_reported() {
+        let error = error_of("<![CDATA[ z ]]>\n<script setup lang=\"ts\"></script>\n")
+            .expect("an error");
+        assert_eq!((error.line, error.column), (1, 1));
+    }
+
+    #[test]
+    fn cdata_inside_rcdata_is_raw_text() {
+        // `<script>`, `<style>`, `<title>` and `<textarea>` content is never scanned
+        // for elements, so a CDATA sequence in it is text, exactly as in the oracle.
+        let script = with_script("");
+        assert!(analyze_vue_sfc(&script, "src/Comp.vue").is_ok());
+        let title = "<script setup lang=\"ts\"></script>\n<template>\n<title><![CDATA[ x ]]></title>\n</template>\n";
+        assert!(analyze_vue_sfc(title, "src/Comp.vue").is_ok());
+        let style = "<template>\n<style><![CDATA[ x ]]></style>\n</template>\n";
+        assert!(analyze_vue_sfc(style, "src/Comp.vue").is_ok());
+    }
+
+    #[test]
+    fn cdata_that_is_not_closed_is_reported_at_the_sequence() {
+        let error = error_of("<template>\n  <![CDATA[ x\n</template>\n").expect("an error");
+        assert_eq!(error.message, "CDATA section is allowed only in XML context.");
+        assert_eq!((error.line, error.column), (2, 3));
+    }
+
+    #[test]
+    fn a_partial_or_lowercase_sequence_is_a_declaration() {
+        // The tokenizer compares the sequence case-sensitively and only after the `[`.
+        assert!(analyze_vue_sfc("<template>\n  <![cdata[ x ]]>\n</template>\n", "C.vue").is_ok());
+        assert!(analyze_vue_sfc("<template>\n  <![CDATA x ]]>\n</template>\n", "C.vue").is_ok());
+        assert!(analyze_vue_sfc("<template>\n  <![CDATAx]]>\n</template>\n", "C.vue").is_ok());
+    }
+
+    #[test]
+    fn cdata_is_accepted_in_an_xml_namespace() {
+        let ok = [
+            "<svg><![CDATA[ x ]]></svg>",
+            "<div><svg><![CDATA[ x ]]></svg></div>",
+            "<svg><desc><![CDATA[ x ]]></desc></svg>",
+            "<svg><title><![CDATA[ x ]]></title></svg>",
+            "<svg><foreignObject><![CDATA[ x ]]></foreignObject></svg>",
+            "<math><![CDATA[ x ]]></math>",
+            "<math><mtext><![CDATA[ x ]]></mtext></math>",
+            "<math><annotation-xml><![CDATA[ x ]]></annotation-xml></math>",
+            "<math><annotation-xml><div><![CDATA[ x ]]></div></annotation-xml></math>",
+            "<math><annotation-xml><svg><![CDATA[ x ]]></svg></annotation-xml></math>",
+        ];
+        for body in ok {
+            let source = format!("<template>\n  {body}\n</template>\n");
+            assert!(
+                analyze_vue_sfc(&source, "src/Comp.vue").is_ok(),
+                "{body} is an XML context"
+            );
+        }
+    }
+
+    #[test]
+    fn cdata_is_reported_where_the_namespace_returns_to_html() {
+        let failing = [
+            "<foreignObject><![CDATA[ x ]]></foreignObject>",
+            "<svg><foreignObject><div><![CDATA[ x ]]></div></foreignObject></svg>",
+            "<svg><desc><div><![CDATA[ x ]]></div></desc></svg>",
+            "<math><mtext><div><![CDATA[ x ]]></div></mtext></math>",
+            "<math><annotation-xml encoding=\"text/html\"><div><![CDATA[ x ]]></div></annotation-xml></math>",
+        ];
+        for body in failing {
+            let source = format!("<template>\n  {body}\n</template>\n");
+            let error = analyze_vue_sfc(&source, "src/Comp.vue")
+                .err()
+                .unwrap_or_else(|| panic!("{body} is an HTML context"));
+            assert_eq!(error.message, "CDATA section is allowed only in XML context.", "{body}");
+        }
+    }
+
+    #[test]
+    fn cdata_inside_a_comment_or_an_attribute_is_not_reported() {
+        assert!(
+            analyze_vue_sfc("<template><!-- <![CDATA[ --></template>\n", "C.vue").is_ok()
+        );
+        assert!(
+            analyze_vue_sfc(
+                "<template><div title=\"<![CDATA[\">ok</div></template>\n",
+                "C.vue"
+            )
+            .is_ok()
+        );
+    }
 }

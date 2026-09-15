@@ -8,47 +8,54 @@
  * an inline query, and the page-module resolution with FLM1028/FLM1029/FLM1030.
  */
 
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveConfig } from '../src/config.js';
-import { extractProject } from '../src/extract.js';
+import { parse } from 'graphql';
+
+import { resolveConfig, type FlammeConfig, type ResolvedConfig } from '../src/config.js';
+import type { RawDocument } from '../src/extract.js';
 import {
   resolvePageModule,
   routingDocumentName,
   routingPagesPrefix,
 } from '../src/page-module.js';
-import { parse } from 'graphql';
-
-import { loadSchema } from '../src/schema.js';
-import { validateProject } from '../src/validate.js';
-import { createFixtureProject } from './fixtures.js';
-import type { ResolvedConfig } from '../src/config.js';
-import type { RawDocument } from '../src/extract.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
 
 const SCHEMA = 'type Query { post(id: ID!): Post } type Post { id: ID! }';
 
-const openProjects: { dispose(): Promise<void> }[] = [];
+const openProjects: CompiledFixture[] = [];
 afterEach(async () => {
   await Promise.all(openProjects.splice(0).map((entry) => entry.dispose()));
 });
 
-/** Writes one small project and returns its extraction. */
+/**
+ * Compiles one small project through the Rust compiler: the diagnostic a page module
+ * reports and the documents it resolves against are the compiler's own.
+ */
 async function extract(
   files: Readonly<Record<string, string>>,
-  config: Partial<ResolvedConfig> = {},
-): Promise<{ readonly result: Awaited<ReturnType<typeof extractProject>>; readonly root: string }> {
-  const project = await createFixtureProject({ 'schema.graphql': SCHEMA, ...files });
-  openProjects.push(project);
-  const resolved = resolveConfig(
-    { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'], ...config },
-    project.root,
-  );
-  return { result: await extractProject(resolved), root: project.root };
+  config: FlammeConfig = {},
+): Promise<CompiledFixture> {
+  const compiled = await compileFixture({ 'schema.graphql': SCHEMA, ...files }, config);
+  openProjects.push(compiled);
+  return compiled;
+}
+
+/** The documents the compiler extracted, as the page-module resolver reads them. */
+function documentsOf(compiled: CompiledFixture): readonly RawDocument[] {
+  return compiled.documents.map((document) => document.document);
+}
+
+/** The absolute path of one fixture file. */
+function fileOf(compiled: CompiledFixture, relativePath: string): string {
+  return join(compiled.config.projectDir, relativePath);
 }
 
 describe('FLM1027: an inline query in a component', () => {
   it('is an error naming the file, the document and the operation', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/components/Panel.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
@@ -56,8 +63,8 @@ const panel = graphql\`query Panel { post(id: "1") { id } }\`
 </script>
 `,
     });
-    expect(result.documents.map((document) => document.name)).toEqual([]);
-    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM1027');
+    expect(compiled.artifacts.map((artifact) => artifact.name)).toEqual([]);
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1027');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.severity).toBe('error');
     expect(diagnostic?.location.file).toBe('src/components/Panel.vue');
@@ -68,20 +75,26 @@ const panel = graphql\`query Panel { post(id: "1") { id } }\`
   });
 
   it('leaves a fragment colocated in a component alone', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/components/Panel.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
 const panel = graphql\`fragment Panel on Post { id }\`
 </script>
 `,
+      // A fragment-only project is FLM1002 (never spread), so the page document
+      // spreads it: the fragment itself is a document, whatever surface declared it.
+      'src/pages/+page.gql': 'query PanelPage { post(id: "1") { ...Panel } }',
     });
-    expect(result.diagnostics).toEqual([]);
-    expect(result.documents.map((document) => document.name)).toEqual(['Panel']);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.documents.map((document) => document.name).toSorted()).toEqual([
+      'Panel',
+      'PanelPage',
+    ]);
   });
 
   it('leaves a mutation and a subscription colocated in a component alone', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/components/Panel.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
@@ -90,8 +103,11 @@ const watch = graphql\`subscription Watch { post(id: "1") { id } }\`
 </script>
 `,
     });
-    expect(result.diagnostics).toEqual([]);
-    expect(result.documents.map((document) => document.kind)).toEqual(['mutation', 'subscription']);
+    expect(compiled.diagnostics).toEqual([]);
+    expect(compiled.documents.map((document) => document.kind)).toEqual([
+      'mutation',
+      'subscription',
+    ]);
   });
 });
 
@@ -101,13 +117,13 @@ describe('the Page export of a page module', () => {
 
 export const Page = graphql\`query Info { post(id: "1") { id } }\`
 `;
-    const { result, root } = await extract({ 'src/pages/+page.ts': source });
-    expect(result.diagnostics).toEqual([]);
+    const compiled = await extract({ 'src/pages/+page.ts': source });
+    expect(compiled.diagnostics).toEqual([]);
     const resolution = resolvePageModule({
-      file: `${root}/src/pages/+page.ts`,
+      file: fileOf(compiled, 'src/pages/+page.ts'),
       relativePath: 'src/pages/+page.ts',
       source,
-      documents: result.documents,
+      documents: documentsOf(compiled),
     });
     expect(resolution.diagnostic).toBeUndefined();
     expect(resolution.document?.name).toBe('Info');
@@ -122,16 +138,16 @@ export const SpeciesDocument = graphql\`query Species { post(id: "1") { id } }\`
 
 export const Page = SpeciesDocument
 `;
-    const { result, root } = await extract({
+    const compiled = await extract({
       'src/documents/species.ts': shared,
       'src/pages/+page.ts': page,
     });
-    expect(result.diagnostics).toEqual([]);
+    expect(compiled.diagnostics).toEqual([]);
     const resolution = resolvePageModule({
-      file: `${root}/src/pages/+page.ts`,
+      file: fileOf(compiled, 'src/pages/+page.ts'),
       relativePath: 'src/pages/+page.ts',
       source: page,
-      documents: result.documents,
+      documents: documentsOf(compiled),
     });
     expect(resolution.diagnostic).toBeUndefined();
     expect(resolution.document?.name).toBe('Species');
@@ -143,28 +159,28 @@ export const Page = SpeciesDocument
 
 export const Page = Info
 `;
-    const { result, root } = await extract({
+    const compiled = await extract({
       'src/documents/Info.gql': 'query Info { post(id: "1") { id } }',
       'src/pages/+page.ts': page,
     });
-    expect(result.diagnostics).toEqual([]);
+    expect(compiled.diagnostics).toEqual([]);
     const resolution = resolvePageModule({
-      file: `${root}/src/pages/+page.ts`,
+      file: fileOf(compiled, 'src/pages/+page.ts'),
       relativePath: 'src/pages/+page.ts',
       source: page,
-      documents: result.documents,
+      documents: documentsOf(compiled),
     });
     expect(resolution.document?.name).toBe('Info');
   });
 
   it('FLM1028: reports a page module with no Page export', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/pages/+page.ts': `import { graphql } from '$flamme'
 
 export const Other = graphql\`query Other { post(id: "1") { id } }\`
 `,
     });
-    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM1028');
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1028');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.severity).toBe('error');
     expect(diagnostic?.location.file).toBe('src/pages/+page.ts');
@@ -172,34 +188,34 @@ export const Other = graphql\`query Other { post(id: "1") { id } }\`
   });
 
   it('FLM1029: reports a Page export that is not a document', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/pages/+page.ts': 'export const Page = 42\n',
     });
-    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM1029');
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1029');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.severity).toBe('error');
     expect(diagnostic?.message).toContain('"Page"');
   });
 
   it('FLM1029: reports a Page import that names no document', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/documents/empty.ts': 'export const Nothing = 1\n',
       'src/pages/+page.ts': "import { Nothing } from '../documents/empty.js'\n\nexport const Page = Nothing\n",
     });
-    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM1029');
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1029');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.message).toContain('empty');
   });
 
   it('FLM1030: reports a directory that declares both +page.gql and +page.ts', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/pages/+page.gql': 'query Info { post(id: "1") { id } }',
       'src/pages/+page.ts': `import { graphql } from '$flamme'
 
 export const Page = graphql\`query Shadow { post(id: "2") { id } }\`
 `,
     });
-    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM1030');
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1030');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.severity).toBe('error');
     expect(diagnostic?.message).toContain('+page.gql');
@@ -207,16 +223,37 @@ export const Page = graphql\`query Shadow { post(id: "2") { id } }\`
   });
 
   it('FLM1030: reports +layout.ts beside +layout.gql the same way', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/pages/+layout.gql': 'query Favorites { post(id: "1") { id } }',
       'src/pages/+layout.ts': `import { graphql } from '$flamme'
 
 export const Page = graphql\`query Shadow { post(id: "2") { id } }\`
 `,
     });
-    const diagnostic = result.diagnostics.find((entry) => entry.code === 'FLM1030');
+    const diagnostic = compiled.diagnostics.find((entry) => entry.code === 'FLM1030');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.message).toContain('+layout.gql');
+  });
+});
+
+describe('the extensionless import probe of the compiler', () => {
+  it('reaches a document with a configured routing.documentExtensions entry', async () => {
+    // The specifier names a stem only. The compiler probes its built-in module
+    // extensions and then the project's own document extensions, so `../documents/Info`
+    // finds `Info.gqlx` because the config declares that extension.
+    const page = "import Info from '../documents/Info'\n\nexport const Page = Info\n";
+    const compiled = await extract(
+      {
+        'src/documents/Info.gqlx': 'query Info { post(id: "1") { id } }',
+        'src/pages/+page.ts': page,
+      },
+      {
+        include: ['src/**/*.{ts,gqlx,gql,graphql}'],
+        routing: { documentExtensions: ['.gqlx', '.gql', '.graphql'] },
+      },
+    );
+    expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    expect(compiled.documents.map((document) => document.name)).toContain('Info');
   });
 });
 
@@ -237,90 +274,50 @@ describe('resolvePageModule', () => {
 
 describe('the pages-directory scope of the Page export', () => {
   it('ignores a +page.ts outside routing.pagesDir', async () => {
-    const { result } = await extract({
+    const compiled = await extract({
       'src/routes/+page.ts': 'export const unrelated = 1\n',
     });
-    expect(result.diagnostics).toEqual([]);
+    expect(compiled.diagnostics).toEqual([]);
   });
 });
 
 describe('two pages with a colocated document file', () => {
-  it('does not report FLM1010 for the routing convention\'s own documents', async () => {
-    const { result, root } = await extract({
+  it("does not report FLM1010 for the routing convention's own documents", async () => {
+    const compiled = await extract({
       'src/pages/a/+page.gql': 'query A { post(id: "1") { id } }',
       'src/pages/b/+page.gql': 'query B { post(id: "2") { id } }',
     });
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'] },
-      root,
-    );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const diagnostics = validateProject({ config, schema, documents: result.documents });
-    expect(diagnostics.map((entry) => entry.code)).toEqual([]);
+    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual([]);
   });
 
   it('still reports FLM1010 for two documents a .gql import could not tell apart', async () => {
-    const { result, root } = await extract({
+    const compiled = await extract({
       'src/one/Info.gql': 'query One { post(id: "1") { id } }',
       'src/two/Info.gql': 'query Two { post(id: "2") { id } }',
     });
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'] },
-      root,
-    );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const diagnostics = validateProject({ config, schema, documents: result.documents });
-    expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
+    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
   });
 
   it('does not report FLM1010 for two pages declaring the same document handle', async () => {
     // `+page.<handle>.gql` is scoped to its own directory (the router reads it by handle), so two
     // routes may each declare `types` — the exemption is the documentFile's *pattern*, not one name
-    const { result, root } = await extract({
+    const compiled = await extract({
       'src/pages/a/+page.gql': 'query A { post(id: "1") { id } }',
       'src/pages/a/+page.types.gql': 'query ATypes { post(id: "1") { id } }',
       'src/pages/b/+page.gql': 'query B { post(id: "2") { id } }',
       'src/pages/b/+page.types.gql': 'query BTypes { post(id: "2") { id } }',
     });
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'] },
-      root,
-    );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const diagnostics = validateProject({ config, schema, documents: result.documents });
-    expect(diagnostics.map((entry) => entry.code)).toEqual([]);
+    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual([]);
   });
 
   it('does not exempt a name the documentFile pattern does not match', async () => {
     // a file that only looks like a named document (`+pagefoo.gql` has no `.handle` infix, and a
     // handle is `[A-Za-z0-9_]+`) is still imported by path, so FLM1010 keeps reporting it
-    const { result, root } = await extract({
+    const compiled = await extract({
       'src/pages/a/+pagefoo.gql': 'query A { post(id: "1") { id } }',
       'src/pages/b/+pagefoo.gql': 'query B { post(id: "2") { id } }',
     });
-    const config = resolveConfig(
-      { schemaPath: './schema.graphql', include: ['src/**/*.{vue,ts,tsx,graphql,gql}'] },
-      root,
-    );
-    const schema = await loadSchema(config, {
-      scalars: config.scalars,
-      types: config.types,
-      defaultKeys: config.defaultKeys,
-    });
-    const diagnostics = validateProject({ config, schema, documents: result.documents });
-    expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
+    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
   });
 });
 

@@ -4,12 +4,17 @@
  *
  * The contract a driver relies on:
  *
- * - a change set names the files that changed; every other file is reused, so the
- *   extraction does not read or parse it again;
+ * - a change set names the files that changed; every other file is reused from the
+ *   native session's cache, so it is not read or parsed again;
  * - `CodegenResult.compiled` names exactly the documents the run rebuilt, which is
  *   the edit's document plus the parents of a fragment it declares;
  * - the emitted artifacts of every other document are left alone, and the whole
  *   tree is byte-identical to what a cold run produces.
+ *
+ * `GenerateCache.native` is the session state a run hands the next one, opaque to
+ * TypeScript; the TypeScript extraction no longer keeps a cache of its own. What a
+ * run re-read is asserted through what it extracted and what it rebuilt, which is
+ * what a driver observes.
  */
 
 import { readFile, writeFile } from 'node:fs/promises';
@@ -17,12 +22,12 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { emitTree } from '../src/emit.js';
-import { extractProject } from '../src/extract.js';
-import { buildIr } from '../src/ir.js';
-import { generate, type GenerateCache } from '../src/generate.js';
-import { loadSchema } from '../src/schema.js';
-import { prepareProject } from '../src/validate.js';
+import {
+  generate,
+  type CodegenResult,
+  type CompiledArtifact,
+  type GenerateCache,
+} from '../src/generate.js';
 import { createPocProject, type FixtureProject } from './fixtures.js';
 import type { ResolvedConfig } from '../src/config.js';
 
@@ -49,49 +54,100 @@ async function readTree(runtimeDir: string, files: readonly string[]): Promise<R
   return Object.fromEntries(entries);
 }
 
+/** One compiled artifact by name, or a failure. */
+function artifactNamed(artifacts: readonly CompiledArtifact[], name: string): CompiledArtifact {
+  const found = artifacts.find((artifact) => artifact.name === name);
+  if (found === undefined) {
+    throw new Error(`the run compiled no artifact named "${name}"`);
+  }
+  return found;
+}
+
+/** True for a plain object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** The document names a `manifest.json` reports, or a failure. */
+function manifestNames(text: string): readonly string[] {
+  const parsed: unknown = JSON.parse(text);
+  if (!isRecord(parsed) || !Array.isArray(parsed['documents'])) {
+    throw new Error('manifest.json has no "documents" array');
+  }
+  return parsed['documents'].map((entry) =>
+    isRecord(entry) && typeof entry['name'] === 'string' ? entry['name'] : '',
+  );
+}
+
+/** `document name -> the source text the run extracted`, for every document. */
+function extracted(run: CodegenResult): Record<string, string> {
+  return Object.fromEntries(
+    (run.extraction?.documents ?? []).map((document) => [document.name, document.raw]),
+  );
+}
+
+/** One document's extracted source text, or a failure. */
+function sourceOf(run: CodegenResult, name: string): string {
+  const found = run.extraction?.documents.find((document) => document.name === name);
+  if (found === undefined) {
+    throw new Error(
+      `the run extracted no document named "${name}"; it extracted: ${(run.extraction?.documents ?? [])
+        .map((document) => document.name)
+        .join(', ')}`,
+    );
+  }
+  return found.raw;
+}
+
+/** A fragment whose changes reach the SFC that points at it through `<script src>`. */
+const EXTERNAL = (fields: string): string =>
+  `import { graphql } from '$flamme'\n\nexport const fragment = graphql(\`fragment External on Species {\n${fields}\n}\n\`)\n`;
+
+/** The `Favorites` query with `name` added to its list selection. */
+const FAVORITES_WITH_NAME = `query Favorites @loading {
+	favorites @list(name: "FavoriteSpecies") {
+		id
+		name
+		...FavoritePreview
+	}
+}
+`;
+
 describe('incremental extraction', () => {
   it('reuses every file the change set does not name, byte for byte', async () => {
     const project = await pocProject();
-    const first = await extractProject(project.config);
-    const second = await extractProject(project.config, {
-      files: ['src/components/Sprite.vue'],
-      previous: first,
-    });
+    const cache: GenerateCache = {};
+    const first = await generate(project.config, { cache });
+    const files = first.artifacts.map((artifact) => artifact.artifactFile);
+    const before = await readTree(project.config.runtimeDir, files);
 
-    // the same documents, in the same order, with the same diagnostics
-    expect(second.documents.map((document) => document.name)).toEqual(
-      first.documents.map((document) => document.name),
-    );
-    expect(second.documents.map((document) => document.raw)).toEqual(
-      first.documents.map((document) => document.raw),
-    );
+    // The change set names a file whose bytes did not change: every other file is
+    // reused from the cache, and nothing is rebuilt or rewritten.
+    const second = await generate(project.config, {
+      files: ['src/components/Sprite.vue'],
+      cache,
+    });
+    expect(extracted(second)).toEqual(extracted(first));
     expect(second.diagnostics).toEqual(first.diagnostics);
-    expect(second.imports).toEqual(first.imports);
-    expect(second.importedNames).toEqual(first.importedNames);
-    // the reused documents are literally the previous objects: nothing re-parsed them
-    const reused = second.documents.find((document) => document.name === 'Info');
-    expect(reused).toBe(first.documents.find((document) => document.name === 'Info'));
+    expect(second.compiled).toEqual([]);
+    expect(second.written).toEqual([]);
+    expect(await readTree(project.config.runtimeDir, files)).toEqual(before);
   });
 
   it('extracts a changed document without touching the others', async () => {
     const project = await pocProject();
-    const first = await extractProject(project.config);
-    await writeFile(
-      join(project.root, 'src/routes/+layout.gql'),
-      'query Favorites @loading {\n\tfavorites @list(name: "FavoriteSpecies") {\n\t\tid\n\t\tname\n\t\t...FavoritePreview\n\t}\n}\n',
-      'utf8',
-    );
-    const second = await extractProject(project.config, {
+    const cache: GenerateCache = {};
+    const first = await generate(project.config, { cache });
+    await writeFile(join(project.root, 'src/routes/+layout.gql'), FAVORITES_WITH_NAME, 'utf8');
+    const second = await generate(project.config, {
       files: ['src/routes/+layout.gql'],
-      previous: first,
+      cache,
     });
 
-    const favorites = second.documents.find((document) => document.name === 'Favorites');
-    expect(favorites?.raw).toContain('\t\tname\n');
-    expect(favorites).not.toBe(first.documents.find((document) => document.name === 'Favorites'));
-    expect(second.documents.find((document) => document.name === 'Info')).toBe(
-      first.documents.find((document) => document.name === 'Info'),
-    );
+    // The edit is in the operation alone, so every other document's extracted text is
+    // the text the previous run read.
+    expect(sourceOf(second, 'Favorites')).toContain('\t\tname\n');
+    expect(sourceOf(second, 'Info')).toBe(sourceOf(first, 'Info'));
   });
 
   it('re-extracts a file whose <script src> target changed', async () => {
@@ -103,40 +159,44 @@ describe('incremental extraction', () => {
     );
     await writeFile(
       join(project.root, 'src/components/externals.ts'),
-      "import { graphql } from '$flamme'\n\nexport const fragment = graphql(`fragment External on Species {\n\tname\n}\n`)\n",
+      EXTERNAL('\tname\n'),
       'utf8',
     );
-    const first = await extractProject(project.config);
-    expect(first.documents.map((document) => document.name)).toContain('External');
+    await writeFile(
+      join(project.root, 'src/routes/external.gql'),
+      'query UsesExternal { species(id: 1) { ...External } }\n',
+      'utf8',
+    );
+    const cache: GenerateCache = {};
+    const first = await generate(project.config, { cache });
+    expect(Object.keys(extracted(first))).toContain('External');
 
     await writeFile(
       join(project.root, 'src/components/externals.ts'),
-      "import { graphql } from '$flamme'\n\nexport const fragment = graphql(`fragment External on Species {\n\tname\n\tid\n}\n`)\n",
+      EXTERNAL('\tname\n\tid\n'),
       'utf8',
     );
     // only the target changed; the SFC that points at it must be re-read anyway
-    const second = await extractProject(project.config, {
+    const second = await generate(project.config, {
       files: ['src/components/externals.ts'],
-      previous: first,
+      cache,
     });
-    const external = second.documents.find((document) => document.name === 'External');
-    expect(external?.raw).toContain('\tid\n');
+    expect(sourceOf(second, 'External')).toContain('\tid\n');
   });
 
   it('honours a missed watcher event: a rewritten file is re-read even when the change set is empty', async () => {
     const project = await pocProject();
-    const first = await extractProject(project.config);
+    const cache: GenerateCache = {};
+    const first = await generate(project.config, { cache });
     const target = join(project.root, 'src/components/MoveDisplay.vue');
     const original = await readFile(target, 'utf8');
     await writeFile(target, original.replace('\tlearned_at\n\tmethod\n', '\tmethod\n\tlearned_at\n'), 'utf8');
 
-    // `files: []` claims nothing changed; the mtime stamp says otherwise
-    const second = await extractProject(project.config, { files: [], previous: first });
-    const move = second.documents.find((document) => document.name === 'MoveDisplay');
-    const before = first.documents.find((document) => document.name === 'MoveDisplay');
-    expect(move).not.toBe(before);
-    expect(move?.raw).not.toBe(before?.raw);
-    expect(move?.raw.indexOf('method')).toBeLessThan(move?.raw.indexOf('learned_at') ?? -1);
+    // `files: []` claims nothing changed; the file's stamp says otherwise
+    const second = await generate(project.config, { files: [], cache });
+    const move = sourceOf(second, 'MoveDisplay');
+    expect(move).not.toBe(sourceOf(first, 'MoveDisplay'));
+    expect(move.indexOf('method')).toBeLessThan(move.indexOf('learned_at'));
   });
 });
 
@@ -147,11 +207,7 @@ describe('incremental compilation', () => {
     const first = await generate(project.config, { cache });
     expect(first.compiled.length).toBe(first.artifacts.length);
 
-    await writeFile(
-      join(project.root, 'src/routes/+layout.gql'),
-      'query Favorites @loading {\n\tfavorites @list(name: "FavoriteSpecies") {\n\t\tid\n\t\tname\n\t\t...FavoritePreview\n\t}\n}\n',
-      'utf8',
-    );
+    await writeFile(join(project.root, 'src/routes/+layout.gql'), FAVORITES_WITH_NAME, 'utf8');
     const second = await generate(project.config, {
       files: ['src/routes/+layout.gql'],
       cache,
@@ -159,6 +215,10 @@ describe('incremental compilation', () => {
 
     expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(second.compiled).toEqual(['Favorites']);
+    // the artifact the edit reaches carries new bytes: its hash moved
+    expect(artifactNamed(second.artifacts, 'Favorites').hash).not.toBe(
+      artifactNamed(first.artifacts, 'Favorites').hash,
+    );
     // the artifact, the barrel (its `DocumentMap` key carries the document text) and the manifest
     expect(second.written).toEqual(['artifacts/Favorites.ts', 'index.ts', 'manifest.json']);
   });
@@ -241,34 +301,31 @@ describe('incremental compilation', () => {
 });
 
 describe('incremental emission', () => {
-  it('serializes only the artifacts a run rebuilt', async () => {
+  it('rewrites the aggregate members and leaves the un-rebuilt artifact modules alone', async () => {
     const project = await pocProject();
-    const schema = await loadSchema(project.config, {
-      scalars: project.config.scalars,
-      types: project.config.types,
-      defaultKeys: project.config.defaultKeys,
-    });
-    const first = await extractProject(project.config);
-    const index = prepareProject({
-      config: project.config,
-      schema,
-      documents: first.documents,
-    }).index;
-    const documents = first.documents.map((document) =>
-      buildIr(document, index, schema, project.config),
+    const cache: GenerateCache = {};
+    const first = await generate(project.config, { cache });
+    const names = first.artifacts.map((artifact) => artifact.name).toSorted();
+    const infoBefore = await readFile(
+      join(project.config.runtimeDir, 'artifacts/Info.ts'),
+      'utf8',
     );
-
-    const all = emitTree(documents, schema, project.config);
-    expect([...all.keys()]).toContain('artifacts/Info.ts');
-
-    const partial = emitTree(documents, schema, project.config, {
-      artifacts: new Set(['Info']),
+    await writeFile(join(project.root, 'src/routes/+layout.gql'), FAVORITES_WITH_NAME, 'utf8');    const second = await generate(project.config, {
+      files: ['src/routes/+layout.gql'],
+      cache,
     });
-    expect([...partial.keys()].filter((file) => file.startsWith('artifacts/'))).toEqual([
-      'artifacts/Info.ts',
-    ]);
-    // the aggregate members still describe the whole project
-    expect(partial.get('manifest.json')).toBe(all.get('manifest.json'));
-    expect(partial.get('index.ts')).toBe(all.get('index.ts'));
+
+    // Only the edited document's module is re-serialized; the aggregate members still
+    // describe the whole project and are written with it.
+    expect(second.written).toContain('artifacts/Favorites.ts');
+    expect(second.written).toContain('index.ts');
+    expect(second.written).toContain('manifest.json');
+    expect(second.written).not.toContain('artifacts/Info.ts');
+    const manifest = await readFile(join(project.config.runtimeDir, 'manifest.json'), 'utf8');
+    expect(manifestNames(manifest).toSorted()).toEqual(names);
+    // A module the run did not rebuild keeps the bytes the previous run wrote.
+    expect(await readFile(join(project.config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toBe(
+      infoBefore,
+    );
   });
 });
