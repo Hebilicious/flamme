@@ -79,7 +79,7 @@ Out of v1 (declared and rejected with a clear compile error rather than silently
 fragment-level pagination (§14.3), persisted-query manifests, subscriptions over `graphql-ws` beyond a
 pluggable `subscribe` transport, an editor language-service plugin (D7 forbids it as the primary mechanism
 because `vue-tsc` ignores `compilerOptions.plugins` `[extraction-and-vite.md D.2]`), and a second cache
-backend. Each of these is listed in `docs/limitations.md` (§13.8).
+backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 
 ---
 
@@ -4909,12 +4909,16 @@ regresses again.
 
 ### 13.8 Documentation deliverables (REQ-5.3)
 
-Docs live in `docs/`: `getting-started.md`, `fragments-and-colocation.md`, `cache-and-directives.md`,
-`ssr-and-loaders.md`, `api.md`, and `limitations.md` — the last one states the v1 limitations of §14.3
-verbatim (fragment-level pagination rejected with FLM1008, the reserved directive list, no
-`@defer`/`@stream`, no persisted-query manifest, no editor language-service plugin) so a reader never has to infer them from an error message. Every code block that is claimed to run is extracted from a file under
+The documentation is the Flamme app in `apps/docs`, not a VitePress site. Its pages are the markdown
+under `apps/docs/content/` (`getting-started.md`, `fragments.md`, `cache.md`, `ssr.md`,
+`api-reference.md` and `limitations.md`), read through the app's own compiler, routes and cache.
+`limitations.md` states the v1 limitations of §14.3 verbatim (fragment-level pagination rejected with
+FLM1008, the reserved directive list, no `@defer`/`@stream`, no persisted-query manifest, no editor
+language-service plugin) so a reader never has to infer them from an error message. The app builds and
+checks itself through its own moon tasks (`docs-app:content`, `docs-app:typecheck`, `docs-app:test`,
+`docs-app:build`), and `pnpm docs:serve` serves the built site. Every code block that is claimed to run is extracted from a file under
 `apps/pokedex/src` or `apps/pokedex/test` and is compiled by `moon run pokedex:typecheck` and exercised by the
-tests in §13.3; a code block that cannot be traced to a test file is not allowed in `docs/`. This is the
+tests in §13.3; a code block that cannot be traced to a test file is not allowed in the documentation. This is the
 mechanical half of REQ-5.3 ("runnable examples that are executed by tests").
 
 ---
@@ -4976,7 +4980,7 @@ where Houdini's runtime and type generator disagree.
 ### 14.3 v1 limitations (declared, user-visible)
 
 These are accepted gaps, not oversights. Each one is either a compile error with its own code or a warning,
-and each is restated in `docs/limitations.md` (§13.8) so users meet them in prose before they meet them in an
+and each is restated in `apps/docs/content/limitations.md` (§13.8) so users meet them in prose before they meet them in an
 error message.
 
 | Limitation | Behaviour in v1 | Why, and what it would take |
@@ -5025,7 +5029,7 @@ numbered behaviours in `requirements.md`'s acceptance test.
 | REQ-4.4 gql.tada / codegen fragment ideas evaluated | §8.9 (required brand, concrete key), §14 rows 25–26 | vue, core |
 | REQ-5.1 `spec/spec.md` | this document | n/a |
 | REQ-5.2 `spec/decisions.md` | `decisions.md` (D1–D11) | n/a |
-| REQ-5.3 documentation with runnable examples | §13.8 | docs/ + pokedex |
+| REQ-5.3 documentation with runnable examples | §13.8 | apps/docs + pokedex |
 | REQ-5.4 working PoC at `apps/pokedex` | §11.1, §14.1, §13.3 | pokedex |
 | REQ-5.5 PoC verified end to end (dev, build, browser) | §13.4 | pokedex, vite |
 | REQ-6.1–REQ-6.3 process | not a design concern; gates in §10.6 and §13 | n/a |

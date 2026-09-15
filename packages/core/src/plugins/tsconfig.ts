@@ -1,5 +1,5 @@
 /**
- * The tsconfig plugin (`docs/plugins.md`): the generated `tsconfig.json` the app
+ * The tsconfig plugin (`apps/docs/content/plugins.md`): the generated `tsconfig.json` the app
  * extends, which is what makes `$flamme` resolve for `vue-tsc` and what lists
  * the generated declarations explicitly, because a generated file is only
  * visible to `tsc` when `include` reaches it or something imports it.

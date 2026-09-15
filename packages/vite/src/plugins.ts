@@ -1,5 +1,5 @@
 /**
- * The `flamme()` plugin host (`docs/plugins.md`).
+ * The `flamme()` plugin host (`apps/docs/content/plugins.md`).
  *
  * `flamme()` is a host, not a fixed pair of plugins. A plugin registered with
  * `flamme({ plugins: [...] })` may contribute a compiler plugin, a Vite plugin, or

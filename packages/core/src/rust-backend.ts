@@ -1,5 +1,5 @@
 /**
- * The Rust backend driver (`docs/architecture.md`).
+ * The Rust backend driver (`apps/docs/content/architecture.md`).
  *
  * What stays here is orchestration: resolve the config (already done by the
  * caller), read the SDL and the committed persisted manifest, hand the native

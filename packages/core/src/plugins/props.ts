@@ -1,5 +1,5 @@
 /**
- * The props plugin (`docs/plugins.md`): `props.ts`, one runtime prop descriptor
+ * The props plugin (`apps/docs/content/plugins.md`): `props.ts`, one runtime prop descriptor
  * per fragment document, which is the second way a component can declare a
  * fragment prop beside `defineProps<{ … }>()` (§8.9).
  */

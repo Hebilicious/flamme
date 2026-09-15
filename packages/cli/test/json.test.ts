@@ -1,8 +1,8 @@
 /**
- * The machine-readable contract (`docs/agents-and-ci.md`): the exact keys of a `--json` record, the
- * exit codes a caller may conclude from, and the location every diagnostic carries. These tests are
- * the stability guarantee: a key that moves, a record that stops carrying a location, or a warning
- * that starts failing the run has to break one of them.
+ * The machine-readable contract (`apps/docs/content/agents-and-ci.md`): the exact keys of a `--json`
+ * record, the exit codes a caller may conclude from, and the location every diagnostic carries. These
+ * tests are the stability guarantee: a key that moves, a record that stops carrying a location, or a
+ * warning that starts failing the run has to break one of them.
  *
  * `check --json` is the gating channel; `explain --json` and `refs --json` are the two read-only
  * reports, and they print one JSON object on stdout and nothing else, so a caller parses one value
@@ -128,7 +128,7 @@ describe('check --json', () => {
       'src/Info.gql': DEPRECATED_QUERY,
     });
     // A deprecation is a warning: `flamme check` exits 0, so CI cannot be broken by a schema that
-    // merely declares a deprecated field (docs/types.md).
+    // merely declares a deprecated field (apps/docs/content/types.md).
     expect(await run(['check', '--json'], project.io)).toBe(0);
     const records = recordsOf(project);
     expect(records).toHaveLength(1);
@@ -245,7 +245,8 @@ describe('the JSON error value of an exit-2 run', () => {
   it('leaves stdout empty when the line is malformed before --json is recognised', async () => {
     const project = await fixture();
     // The parser stops at the first malformed token, so a `--json` that follows it is never seen;
-    // that is the one exit-2 shape `docs/agents-and-ci.md` excludes from the JSON promise.
+    // that is the one exit-2 shape `apps/docs/content/agents-and-ci.md` excludes from the JSON
+    // promise.
     expect(await run(['check', '--bogus', '--json'], project.io)).toBe(2);
     expect(project.out).toEqual([]);
     expect(project.err.join('\n')).toContain('Usage:');

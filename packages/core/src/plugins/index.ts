@@ -1,5 +1,5 @@
 /**
- * The compiler plugin surface (`docs/plugins.md`): the host, the authoring
+ * The compiler plugin surface (`apps/docs/content/plugins.md`): the host, the authoring
  * helper, the default plugin list and the built-in plugins themselves.
  */
 

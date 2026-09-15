@@ -1,5 +1,5 @@
 /**
- * The `flamme()` host seam (`docs/plugins.md`).
+ * The `flamme()` host seam (`apps/docs/content/plugins.md`).
  *
  * `flamme()` is not a fixed pair of plugins: anything registered through
  * `options.plugins` may contribute a compiler plugin, a Vite plugin, or both. The

@@ -1,5 +1,5 @@
 /**
- * The schema plugin (`docs/plugins.md`): the schema the run compiled against,
+ * The schema plugin (`apps/docs/content/plugins.md`): the schema the run compiled against,
  * copied for the server and for the runtime, plus its two TypeScript
  * projections, the enum unions and the input-object interfaces.
  */

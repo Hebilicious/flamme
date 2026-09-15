@@ -1,5 +1,5 @@
 /**
- * A user client plugin composes with the defaults (`docs/plugins.md`).
+ * A user client plugin composes with the defaults (`apps/docs/content/plugins.md`).
  *
  * `ClientConfig.plugins` is the whole user-side surface: the client slots the list between the
  * artifact kind's plugin and `throwOnError`, so a user plugin sees the request the defaults built

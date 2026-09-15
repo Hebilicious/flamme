@@ -12,7 +12,8 @@ The Effect v4 seam for [Flamme](../../README.md), in two directions:
 `effect` is a peer dependency. This package adds nothing to `@flamme/runtime`, and nothing to
 `@flamme/local`: the queue enters through one interface that package's store satisfies structurally.
 
-The full page is [docs/effect.md](../../docs/effect.md), and the worked app is [`example/`](./example).
+The full page is [apps/docs/content/effect.md](../../apps/docs/content/effect.md), and the worked app is
+[`example/`](./example).
 
 ## A query, as an Effect
 
@@ -84,7 +85,8 @@ const [outcome, toggle] = useAtom(() => atoms.mutate(ToggleFavorite), { mode: 'p
 `FlammeTransportError`, `FlammeHttpError`, `FlammeGraphQLHttpError`, `FlammeGraphQLError`,
 `FlammeCacheMissError`, `FlammeDisposedError`, `FlammeSubscriptionError`, `FlammeParkedError`,
 `FlammeFragmentError`, `FlammeRuntimeFailure` and `FlammeUnknownError`: all `Data.TaggedError`s, all
-selectable with `Effect.catchTag`, all documented in [docs/effect.md](../../docs/effect.md).
+selectable with `Effect.catchTag`, all documented in
+[apps/docs/content/effect.md](../../apps/docs/content/effect.md).
 
 ## Server
 

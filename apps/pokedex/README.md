@@ -83,7 +83,8 @@ Everything else is unchanged: the favourites bar re-renders from the cache the m
 (the mutation's `...FavoriteSpecies_toggle` operation lands in the same layer), online or offline, and
 the loader still issues exactly one request per document on a cold cache.
 
-Queue rules, conflict policy and the API surface: [docs/local-first.md](../../docs/local-first.md).
+Queue rules, conflict policy and the API surface:
+[apps/docs/content/local-first.md](../../apps/docs/content/local-first.md).
 `test/local-first.test.ts` is the acceptance suite: a warm cache paints with **zero** requests, an
 offline favourite is visible, queued and still there after a reload, reconnecting replays exactly one
 mutation, and the banner reflects each state. It runs the real client, the real generated routes and a
@@ -116,8 +117,8 @@ One route is hand-written, because a redirect is not something a page file can e
 page, which loads the species. That is the whole record: no component, no document, no loader. The
 composition rules (a matching `name` replaces a record, a `parent` nests under one, `path: ''` is a
 pathless child, a path collision is `FLM4017`) are on
-[router.md](../docs/router.md#hand-written-routes-beside-the-generated-table), and
-`test/handwritten-route.test.ts` drives the redirect through the app's own router and asserts the
+[apps/docs/content/router.md](../docs/content/router.md#hand-written-routes-beside-the-generated-table),
+and `test/handwritten-route.test.ts` drives the redirect through the app's own router and asserts the
 composed table.
 
 `src/pages/[[id]].vue` renders that read through `usePageQuery()` with **no argument**: it reads the

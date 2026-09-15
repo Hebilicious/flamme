@@ -1,5 +1,5 @@
 /**
- * The persisted plugin (`docs/plugins.md`): `persisted.json`, the Apollo-shaped
+ * The persisted plugin (`apps/docs/content/plugins.md`): `persisted.json`, the Apollo-shaped
  * manifest of `sha256(raw)` ids, and the CI check that a committed manifest is
  * still current (`FLM1025`).
  *

@@ -159,7 +159,7 @@ export interface FlammeConfig {
   /** Verbosity of the compiler's own reporting. */
   readonly logLevel?: 'error' | 'warn' | 'info' | 'debug';
   /**
-   * Which compiler backend runs (`docs/architecture.md`). `rust` is the default: the
+   * Which compiler backend runs (`apps/docs/content/architecture.md`). `rust` is the default: the
    * native module owns schema indexing, extraction, validation, the IR and emit,
    * while TypeScript keeps config loading, discovery, the plugin host, the writer
    * and route planning. `ts` selects the TypeScript compiler, which stays as the
