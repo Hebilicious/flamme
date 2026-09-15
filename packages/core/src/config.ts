@@ -94,6 +94,20 @@ export interface RoutingConfig {
    */
   readonly document?: 'auto' | 'colocated' | 'page-module';
   /**
+   * Whether a navigation issues one composed request or one request per document
+   * (`research/route-composition-design.md`).
+   *
+   * - `route` (the default) merges each route record's own primary query with every ancestor
+   *   record's into one composed operation, so a layout, a page and a route group cost one request.
+   * - `document` keeps one loader per document, byte for byte, which is the escape hatch for a
+   *   project with a frozen server-side operation allowlist.
+   *
+   * A record whose participants cannot be merged (a response-key clash, a variable type clash, a
+   * duplicate `@defer` label, a conflicting `@dedupe`) falls back to the per-document topology with
+   * a warning whatever this option says.
+   */
+  readonly compose?: 'route' | 'document';
+  /**
    * Per-route param renames, keyed by the route's path pattern: `{ '/pokemon/:id': { pokemonId:
    * 'id' } }` reads `params.pokemonId` into `$id`. The convention (a param named like the variable)
    * covers everything else.
@@ -494,6 +508,10 @@ function assertRouting(value: unknown): void {
   if (document !== undefined) {
     assertOneOf(document, 'routing.document', ['auto', 'colocated', 'page-module']);
   }
+  const compose = Reflect.get(value, 'compose');
+  if (compose !== undefined) {
+    assertOneOf(compose, 'routing.compose', ['route', 'document']);
+  }
   const extensions = Reflect.get(value, 'documentExtensions');
   if (extensions !== undefined) {
     if (!Array.isArray(extensions) || extensions.length === 0) {
@@ -552,6 +570,7 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
     layoutDocumentFile: configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
     documentExtensions: documentExtensionsOf(configured),
     document: configured.document ?? 'auto',
+    compose: configured.compose ?? 'route',
     params: configured.params ?? {},
   };
 }

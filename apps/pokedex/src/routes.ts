@@ -86,11 +86,18 @@ export async function createAppRouter(
  * The generated records with their loaders moved out of the navigation guard's list, for the
  * pending-paint case: the page still renders the same generated read through `usePageQuery()`, but
  * the request is the page's own, so the first paint is the loading state.
+ *
+ * A **composed** record already carries its own document loaders in `unattachedLoaders` (what
+ * `defineFlammeRoutes` materialises into `meta.pageLoaders`, the list `usePageQuery()` reads
+ * first): clearing `loaders` is enough, and moving the composed loader in instead would replace the
+ * page's own read with the whole chain, so one record would read another record's document.
  */
 export function stripLoaders(generated: readonly FlammeRoute[]): readonly FlammeRoute[] {
   return generated.map((route) => ({
     ...route,
     loaders: [],
-    ...(route.loaders === undefined ? {} : { unattachedLoaders: route.loaders }),
+    ...(route.loaders === undefined || route.unattachedLoaders !== undefined
+      ? {}
+      : { unattachedLoaders: route.loaders }),
   }));
 }

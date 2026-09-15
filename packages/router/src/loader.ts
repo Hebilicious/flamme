@@ -94,6 +94,16 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
   readonly policy?: CachePolicy;
   /** Skip the request for routes that cannot satisfy a precondition. */
   readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean;
+  /**
+   * Decides whether this loader issues the request, after the cache subscription is attached and
+   * before anything is sent. Returning `false` makes the loader resolve with its own cache view and
+   * send nothing.
+   *
+   * A composed route loader uses it for the longest-chain arbitration
+   * (`research/route-composition-design.md` §3.2): vue-router unions the loader sets of every matched
+   * record, so without it a layout and a page would each issue their own composed request.
+   */
+  readonly claim?: (route: RouteLocationNormalizedLoaded) => boolean | Promise<boolean>;
 }
 
 /** The typed error a failed query surfaces through the loader's `error` ref and `router.onError`. */
@@ -155,6 +165,15 @@ export function queryLoader<A extends Artifact<'query'>>(
   let settleFirstPayload: (() => void) | null = null;
   /** `true` once this request's own response announced more payloads (`hasNext: true`). */
   let streaming = false;
+  /**
+   * The errors the first payload carried, when it announced more.
+   *
+   * A streaming response can fail while it still has patches to send (`data: { species: null }` with
+   * an error and `hasNext: true`): the loader settles on that first payload, so the settled result
+   * `failuresOf` inspects never arrives and the failure would be dropped. The errors are read off the
+   * response here and re-checked in the first-payload branch.
+   */
+  let firstPayloadErrors: readonly GraphQLResponseError[] | null = null;
 
   /** Resolves when the current request's first streaming payload has reached the cache. */
   function nextPayload(): Promise<void> {
@@ -174,6 +193,7 @@ export function queryLoader<A extends Artifact<'query'>>(
     const response = await client.config.fetch(request, signal);
     if (response.hasNext === true && settleFirstPayload !== null) {
       streaming = true;
+      firstPayloadErrors = response.errors ?? null;
     }
     return response;
   };
@@ -222,6 +242,11 @@ export function queryLoader<A extends Artifact<'query'>>(
     if (options.enabled !== undefined && !options.enabled(route)) {
       return view.value;
     }
+    if (options.claim !== undefined && !(await options.claim(route))) {
+      // A longer chain in this navigation owns the request: its composed document is a superset of
+      // this one's, and the read above has already subscribed this loader's own view to the cache.
+      return view.value;
+    }
     const signal = context.signal;
     const pending = nextPayload();
     try {
@@ -239,6 +264,15 @@ export function queryLoader<A extends Artifact<'query'>>(
         // Nothing may throw after the navigation settled: the page's own read of this document
         // joined the request and carries whatever it reports next.
         void request.catch(() => undefined);
+        // The same rule `failuresOf` applies, over the errors the first payload carried: a cache
+        // miss is not a failure, and a partial read reports through `partial`.
+        const firstPayloadFailures =
+          firstPayloadErrors === null || query.partial === true
+            ? []
+            : firstPayloadErrors.filter((error) => !isCacheMiss(error));
+        if (firstPayloadFailures.length > 0) {
+          throw new QueryLoaderError(firstPayloadFailures);
+        }
         return view.value;
       }
       const failures = failuresOf(settled, query.partial === true);

@@ -25,6 +25,16 @@ export interface UseRouteQueryOptions {
   readonly fetchOnMount?: boolean;
   /** Keep the previous data visible while a variable change is in flight. Default `true`. */
   readonly keepPreviousData?: boolean;
+  /**
+   * Pauses this handle's own request while it returns `false`, without unsubscribing: the data stays
+   * and keeps following the cache.
+   *
+   * `usePageQuery()` sets it for a **composed** record while the record's composed request is still
+   * open (`research/route-composition-design.md` §3.3): the composed write carries the record's own
+   * fields, so a read of its participant document during the stream is a second request for data
+   * already on its way, and it is the read that paints the deferred boundary meanwhile.
+   */
+  readonly enabled?: () => boolean;
 }
 
 /**
@@ -63,10 +73,15 @@ export function useRouteQuery<TData>(
   const route = useRoute();
   const state = loaderState(loader);
   const policy = loader.policy;
-  const enabled = loader.enabled;
+  const loaderEnabled = loader.enabled;
+  const handleEnabled = options.enabled;
+  const enabled =
+    loaderEnabled === undefined && handleEnabled === undefined
+      ? undefined
+      : (): boolean => (loaderEnabled?.(route) ?? true) && (handleEnabled?.() ?? true);
   const query = useQuery(loader.artifact, () => loader.variables(route), {
     ...(policy === undefined ? {} : { policy }),
-    ...(enabled === undefined ? {} : { enabled: () => enabled(route) }),
+    ...(enabled === undefined ? {} : { enabled }),
     ...(options.fetchOnMount === undefined ? {} : { fetchOnMount: options.fetchOnMount }),
     ...(options.keepPreviousData === undefined
       ? {}

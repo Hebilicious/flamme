@@ -2163,7 +2163,13 @@ pub fn emit_tsconfig() -> String {
 
 /// The barrel users import documents from (§4.7).
 pub fn emit_index(documents: &[IrDocument]) -> String {
-    let mut sorted: Vec<&IrDocument> = documents.iter().collect();
+    // A composed route document is not app API: it is a real operation on the wire and a real
+    // artifact, but nothing imports it by name, so it stays out of the barrel
+    // (`research/route-composition-design.md` §1.5).
+    let mut sorted: Vec<&IrDocument> = documents
+        .iter()
+        .filter(|document| document.document.surface != crate::extract::DocumentSurface::Composed)
+        .collect();
     sorted.sort_by(|a, b| compare_names(&a.name, &b.name));
     let mut lines: Vec<String> = vec![
         GENERATED_BANNER.to_string(),
@@ -2437,7 +2443,10 @@ fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
 /// is byte-identical to `emitAmbient` in `packages/core/src/emit.ts`.
 pub fn emit_ambient(documents: &[IrDocument], extensions: &[String]) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
-    let mut sorted: Vec<&IrDocument> = documents.iter().collect();
+    let mut sorted: Vec<&IrDocument> = documents
+        .iter()
+        .filter(|document| document.document.surface != crate::extract::DocumentSurface::Composed)
+        .collect();
     sorted.sort_by(|a, b| compare_names(&a.name, &b.name));
     let mut seen: Vec<&str> = Vec::new();
     for document in sorted {

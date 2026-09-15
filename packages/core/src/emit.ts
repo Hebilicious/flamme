@@ -1512,7 +1512,11 @@ export function emitTsconfig(): string {
 
 /** The barrel users import documents from (§4.7). */
 export function emitIndex(documents: readonly IrDocument[]): string {
-  const sorted = [...documents].toSorted((a, b) => compareNames(a.name, b.name));
+  // A composed route document is not app API: it is an operation on the wire and a real artifact,
+  // but nothing imports it by name, so it stays out of the barrel (`research/route-composition-design.md` §1.5).
+  const sorted = [...documents]
+    .filter((document) => document.document.surface !== 'composed')
+    .toSorted((a, b) => compareNames(a.name, b.name));
   const lines: string[] = [GENERATED_BANNER, '', "export * from './runtime/index'", ''];
   const keys: string[] = [];
   for (const document of sorted) {
@@ -1665,7 +1669,9 @@ export function emitAmbient(
 ): string {
   const lines = [GENERATED_BANNER, ''];
   const seen = new Set<string>();
-  for (const document of [...documents].toSorted((a, b) => compareNames(a.name, b.name))) {
+  for (const document of [...documents]
+    .filter((entry) => entry.document.surface !== 'composed')
+    .toSorted((a, b) => compareNames(a.name, b.name))) {
     if (document.kind === 'fragment' || seen.has(document.name)) {
       continue;
     }

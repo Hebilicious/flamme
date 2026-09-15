@@ -18,6 +18,7 @@ import type { IncrementalPatch, TransportFn, TransportRequest } from '@flamme/ru
 import { createTransport } from '../src/client.js';
 import { createGraphqlHandler, type GraphQLHandler } from '../server/handler.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
+import { COMPOSED_PAGE_OPERATION } from './helpers/mock-transport.js';
 
 /** One HTTP request, as the recording transport saw it. */
 interface Recorded {
@@ -122,10 +123,16 @@ describe('the deferred chain over HTTP', () => {
       8000,
     );
 
-    // The navigation resolved on the first payload: the species is painted while the response is
-    // still streaming its chain patch over the same request.
-    expect(fixture.count('Info')).toBe(1);
-    expect(fixture.streaming('Info')).toBe(1);
+    // The navigation's one request is the deepest matched record's composed document (`Info` plus
+    // the `(types)` group's `SpeciesTypes`), and it is still streaming its chain patch when the
+    // navigation settles at the first payload: the species is painted while the response is still
+    // on the wire.
+    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(fixture.streaming(COMPOSED_PAGE_OPERATION)).toBe(1);
+    // the components' own document reads are cache reads: `Info` and `SpeciesTypes` are not
+    // requested at all, not even by a read that starts while the composed response is streaming
+    expect(fixture.count('Info')).toBe(0);
+    expect(fixture.count('SpeciesTypes')).toBe(0);
     expect(chainLinks(app)).toHaveLength(0);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
 
@@ -139,7 +146,8 @@ describe('the deferred chain over HTTP', () => {
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     // one request carried both payloads; nothing was re-fetched to fill the boundary
-    expect(fixture.count('Info')).toBe(1);
+    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(fixture.count('Info')).toBe(0);
     app.dispose();
   });
 
@@ -157,7 +165,9 @@ describe('the deferred chain over HTTP', () => {
 
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the second chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
-    expect(fixture.count('Info')).toBe(2);
+    // one composed request per navigation, both of them the group's chain, and no participant read
+    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(2);
+    expect(fixture.count('Info')).toBe(0);
     app.dispose();
   });
 });

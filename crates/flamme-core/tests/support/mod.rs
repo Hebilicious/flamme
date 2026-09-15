@@ -83,6 +83,7 @@ pub fn oracle_from_json(value: &serde_json::Value) -> Oracle {
 /// Compiles a fixture with the Rust compiler, from the oracle's own inputs.
 pub fn compile_with(inputs: &[SourceFile], config: &RustConfig, schema: &SchemaInput, options: CompileOptions) -> CompileResponse {
     flamme_core::compile(&CompileRequest {
+        route_documents: None,
         config: config.clone(),
         schema: schema.clone(),
         files: Some(inputs.to_vec()),

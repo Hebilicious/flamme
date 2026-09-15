@@ -54,7 +54,12 @@ import { walkFiles, type DiscoveredFile } from './glob.js';
 import type { IrDocument } from './ir.js';
 import { loadNativeModule, type NativeModule } from './native.js';
 import { toPosix } from './offsets.js';
-import { createCompilerHost, type CompilerHost, type CompilerPlugin } from './plugins/host.js';
+import {
+  createCompilerHost,
+  type CompilerHost,
+  type CompilerPlugin,
+  type RouteDocument,
+} from './plugins/host.js';
 import { readSchemaSourceForCompiler } from './schema.js';
 import type { SubscriptionSelection } from './contract.js';
 
@@ -264,7 +269,28 @@ export async function runNative(
   options: GenerateOptions,
   diagnostics: Diagnostic[],
   plugins: readonly CompilerPlugin[],
-  extra: { readonly includeIr?: boolean } = {},
+  extra: {
+    readonly includeIr?: boolean;
+    /**
+     * The composed route documents of this run, when the caller planned them (`options.routeDocuments`
+     * is the same input through the driver, and this member is how the two-pass path hands them to
+     * its second native call).
+     */
+    readonly routeDocuments?: readonly RouteDocument[];
+    /** The native cache state a previous call of this same run returned, so the second call reuses it. */
+    readonly previousCache?: string | undefined;
+    /** Forces the request to carry a cache state, even when the caller keeps none. */
+    readonly saveCache?: boolean;
+    /**
+     * The change set this request carries, overriding `options.files`.
+     *
+     * The two-pass composition path uses it to make its second call a change-set run (`[]`, an
+     * empty change set) whose cache the first call filled: every file is re-used and only the
+     * composed documents are extracted, while the request's `files` still has to list the whole
+     * project, which is what the walk below produces.
+     */
+    readonly changeSet?: readonly string[] | undefined;
+  } = {},
 ): Promise<RustRun> {
   const native = loadNativeModule();
   if (native === undefined) {
@@ -279,13 +305,14 @@ export async function runNative(
   }
 
   const inputsStarted = performance.now();
+  const files = extra.changeSet ?? options.files;
   // A full run lets the native side own discovery and reading; a change-set run
   // keeps the TypeScript walk (the watcher's list) and reads the files it names.
   const discovered =
-    options.files === undefined
+    files === undefined
       ? []
       : await walkFiles(config.projectDir, config.include, config.exclude, diagnostics);
-  const sources = options.files === undefined ? [] : await readSources(discovered, options.files);
+  const sources = files === undefined ? [] : await readSources(discovered, files);
   let schema: Awaited<ReturnType<typeof readSchemaSourceForCompiler>> | undefined;
   let failure: string | undefined;
   try {
@@ -323,23 +350,35 @@ export async function runNative(
     };
   }
 
+  // The synthetic composed route documents of the run: they have no file on disk, so they travel
+  // in the request and the session appends them to its source list after the walk.
+  const routeDocuments = (extra.routeDocuments ?? options.routeDocuments ?? []).map((document) => ({
+    name: document.name,
+    relative: document.relativePath,
+    absolute: document.absolute,
+    text: document.raw,
+    size: 0,
+    mtimeMs: 0,
+  }));
+
   const request = {
     config: nativeConfig(config),
     schema: { sdl: schema.sdl, file: schema.file },
-    ...(options.files === undefined ? {} : { files: sources, sources: options.files }),
+    ...(files === undefined ? {} : { files: sources, sources: files }),
     options: {
       check,
       persisted,
-      ...(options.files === undefined ? {} : { files: options.files }),
+      ...(files === undefined ? {} : { files }),
       includeIr: extra.includeIr === true || needsIr(plugins),
       // Only a caller with a cache to keep pays for one: the state carries the IR of
       // every document, and the CLI (which passes no cache) would serialize it into
       // a value it drops.
-      saveCache: options.cache !== undefined,
+      saveCache: options.cache !== undefined || extra.saveCache === true,
     },
     persistedCommitted: committed ?? null,
     persistedPath,
-    cache: options.cache?.native ?? null,
+    cache: extra.previousCache ?? options.cache?.native ?? null,
+    ...(routeDocuments.length === 0 ? {} : { routeDocuments }),
   };
 
   const nativeStarted = performance.now();
@@ -348,9 +387,7 @@ export async function runNative(
     const requestJson = JSON.stringify(request);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the native module's own contract
     response = JSON.parse(
-      options.files === undefined
-        ? native.compileProject(requestJson)
-        : native.compile(requestJson),
+      files === undefined ? native.compileProject(requestJson) : native.compile(requestJson),
     ) as NativeResponse;
   } catch (error) {
     throw new CompileError([
@@ -403,7 +440,10 @@ function emptyExtraction(): ExtractResult {
 
 /** The surface spelling the extraction reports, as the TypeScript union. */
 function surfaceOf(value: string): DocumentSurface {
-  return value === 'tag' ? 'tag' : value === 'script' ? 'script' : 'file';
+  if (value === 'tag' || value === 'script' || value === 'composed') {
+    return value;
+  }
+  return 'file';
 }
 
 /** Rebuilds the `ExtractResult` the Vite route pass and the plugin context read. */

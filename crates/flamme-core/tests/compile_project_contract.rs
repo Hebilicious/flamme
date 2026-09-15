@@ -40,6 +40,7 @@ fn dispose(root: &Path) {
 /// The request one test runs, with the file list the test wants the request to carry.
 fn request(root: &Path, files: Option<Vec<SourceFile>>) -> CompileRequest {
     CompileRequest {
+        route_documents: None,
         config: RustConfig {
             project_dir: to_posix(&root.to_string_lossy()),
             runtime_dir: to_posix(&root.join("generated").to_string_lossy()),

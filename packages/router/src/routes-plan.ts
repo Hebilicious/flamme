@@ -117,6 +117,12 @@ export interface ResolvedRoutingConfig {
   readonly layoutDocumentFiles: readonly string[];
   /** Every extension the compiler treats as a document (`routing.documentExtensions`). */
   readonly documentExtensions: readonly string[];
+  /**
+   * `route` composes each record's own query with its ancestors' into one request;
+   * `document` keeps one loader per document. Default `route`
+   * (`research/route-composition-design.md`).
+   */
+  readonly compose: 'route' | 'document';
   /** Per-route param renames, keyed by route path pattern. */
   readonly params: RouteParamOverrides;
 }
@@ -349,8 +355,20 @@ export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingCon
     documentFiles,
     layoutDocumentFiles,
     documentExtensions: documentExtensionsOf(record),
+    compose: composeOption(record),
     params: paramsOption(record),
   };
+}
+
+/**
+ * The `routing.compose` option, defaulting to `'route'`.
+ *
+ * Anything that is not `'document'` composes: the compiler validates the option at config load
+ * (`assertRouting`), and a hand-built config object that reaches the planner without validation
+ * should get the product default rather than silently falling back to the per-document topology.
+ */
+function composeOption(record: object): 'route' | 'document' {
+  return Reflect.get(record, 'compose') === 'document' ? 'document' : 'route';
 }
 
 /** One string option of `config.routing`, or its default. */

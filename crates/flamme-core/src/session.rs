@@ -129,6 +129,10 @@ pub struct SessionRequest<'a> {
     pub persisted_committed: Option<&'a str>,
     /// The `persisted.json` path relative to `projectDir`, for `FLM1025`.
     pub persisted_path: Option<&'a str>,
+    /// The synthetic composed route documents, appended to `sources` after the walk (or after the
+    /// caller's file list), so one pass compiles them with everything else
+    /// (`research/route-composition-design.md` §4.1).
+    pub route_documents: Option<&'a [SourceFile]>,
 }
 
 /// What one session produced.
@@ -279,6 +283,16 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         })
         .collect();
 
+    // The composed route documents join the source list here, after the walk and after the cache
+    // decision, so they are always extracted from the text the request carries: they have no file
+    // on disk, and a previous run's residue describes an older composed text.
+    let mut sources = sources;
+    if let Some(composed) = request.route_documents {
+        for document in composed {
+            stale.insert(document.relative.clone());
+            sources.push(document.clone());
+        }
+    }
     let cached_residues: HashMap<String, CachedFileResidue> = previous
         .as_ref()
         .map(|previous| {
@@ -291,6 +305,19 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         .unwrap_or_default();
     let (mut extracted, records) =
         extract_project_cached(config, &sources, &stale, &cached_residues);
+    // The composed route documents are synthetic: extraction sees them as ordinary `.gql` files
+    // (that is what makes them real artifacts), and the surface is what tells the barrel, the
+    // ambient declarations and the TypeScript route planner that they are not app API
+    // (`research/route-composition-design.md` §1.5).
+    if let Some(composed) = request.route_documents {
+        let composed_paths: HashSet<&str> =
+            composed.iter().map(|document| document.relative.as_str()).collect();
+        for document in &mut extracted.documents {
+            if composed_paths.contains(document.relative_path.as_str()) {
+                document.surface = crate::extract::DocumentSurface::Composed;
+            }
+        }
+    }
     extraction_diagnostics.extend(extracted.diagnostics.iter().cloned());
     diagnostics.extend(extraction_diagnostics.iter().cloned());
 
@@ -625,6 +652,7 @@ fn surface_name(document: &RawDocument) -> String {
         crate::extract::DocumentSurface::Tag => "tag".into(),
         crate::extract::DocumentSurface::Script => "script".into(),
         crate::extract::DocumentSurface::Module => "module".into(),
+        crate::extract::DocumentSurface::Composed => "composed".into(),
     }
 }
 

@@ -47,6 +47,9 @@ export {
   type EmitBag,
   type EmitContext,
   type PluginContext,
+  type RouteDocument,
+  type RouteDocumentInput,
+  type RouteDocumentResult,
   type RuntimePluginOptions,
 } from './plugins/index.js';
 export {

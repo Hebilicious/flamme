@@ -30,12 +30,17 @@
  * from.
  */
 
-import { inject } from 'vue';
+import { computed, inject } from 'vue';
 
-import type { Artifact, ArtifactData, Client } from '@flamme/runtime';
-import type { RouteRecordNormalized, Router, RouterHistory } from 'vue-router';
+import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme/runtime';
+import type {
+  RouteLocationNormalizedLoaded,
+  RouteRecordNormalized,
+  Router,
+  RouterHistory,
+} from 'vue-router';
 
-import { defineFlammeRoutes, type FlammeRoute } from './define.js';
+import { composedRequestInFlight, defineFlammeRoutes, type FlammeRoute } from './define.js';
 import { composeFlammeRoutes } from './compose.js';
 import { GENERATED_SHIM_ID, importGeneratedShim } from './auto-shim.js';
 import { QueryLoaderError, type RouteQueryLoader } from './loader.js';
@@ -50,8 +55,8 @@ import {
 
 export { DataLoaderPlugin, QueryLoaderError, reroute } from './loader.js';
 export type { RouteQueryDefinition, RouteQueryLoader } from './loader.js';
-export { createPageLoader, defineFlammeRoutes } from './define.js';
-export type { FlammeLoaderDefinition, FlammeRoute, PageLoader } from './define.js';
+export { createComposedPageLoader, createPageLoader, defineFlammeRoutes } from './define.js';
+export type { FlammeLoaderDefinition, FlammeRoute, FlammeRouteMeta, PageLoader } from './define.js';
 export { composeFlammeRoutes } from './compose.js';
 export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
 
@@ -145,8 +150,70 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
   // vue-router's `meta` is untyped, so the loader is re-typed once here: the overload above is the
   // assertion that the record's loader carries this data (its default is the generated registry's
   // union, and the generated `pageQueries` map performs the same narrow at its own boundary).
-  const loader: RouteQueryLoader<unknown> = pageLoader(options);
-  return useRouteQuery(loader, options ?? {});
+  const resolved = pageLoader(options);
+  const route = useRoute();
+  const handle = useRouteQuery(
+    resolved.loader,
+    resolved.composed === undefined
+      ? (options ?? {})
+      : {
+          ...options,
+          enabled: () => (options?.enabled?.() ?? true) && !composedRequestInFlight(route),
+        },
+  );
+  return withComposedFailure(handle, route);
+}
+
+/**
+ * The record's own read with the navigation's composed failure merged into `errors`.
+ *
+ * A composed record runs the composed loader in the navigation guard and keeps its own document
+ * loader for reads (masking). When the composed request fails, the failure lives on the **guard's**
+ * loader, which no component reads: without this merge a page would render an empty read and no
+ * error at all, where before composition the guard's loader was the very loader the page read.
+ *
+ * The failure is looked up on every composed loader the navigation ran, not only on the record's
+ * own: the request belongs to the longest chain, so on a nested route (`page` and a route group
+ * below it) it is the **group's** loader that fails while the page's own composed loader lost the
+ * arbitration and holds no error. Every matched record's composed loader is *called* for its refs,
+ * which vue-router answers from the navigation's own entry, so reading the failure costs no request.
+ */
+function withComposedFailure<TData>(
+  handle: RouteQueryHandle<TData>,
+  route: RouteLocationNormalizedLoaded,
+): RouteQueryHandle<TData> {
+  const states: ReturnType<RouteQueryLoader<unknown>>[] = [];
+  for (const record of route.matched) {
+    const meta = record.meta;
+    if (Reflect.get(meta, 'composed') !== true) {
+      continue;
+    }
+    const loader = firstLoader(meta, 'loaders');
+    if (loader !== undefined) {
+      states.push(loader());
+    }
+  }
+  if (states.length === 0) {
+    return handle;
+  }
+  const errors = computed<readonly GraphQLResponseError[] | null>(() => {
+    const merged = [...(handle.errors.value ?? [])];
+    const seen = new Set(merged.map((error) => error.message));
+    for (const state of states) {
+      const error: unknown = state.error.value;
+      if (!(error instanceof QueryLoaderError)) {
+        continue;
+      }
+      for (const failure of error.errors) {
+        if (!seen.has(failure.message)) {
+          seen.add(failure.message);
+          merged.push(failure);
+        }
+      }
+    }
+    return merged.length === 0 ? null : merged;
+  });
+  return { ...handle, errors };
 }
 
 /**
@@ -162,23 +229,23 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
  * the page currently rendering. Layout records are skipped deliberately, so a page and its layout
  * may each declare a query and neither call site has to say which one it means.
  */
-function pageLoader(options?: UseRouteQueryOptions): RouteQueryLoader<unknown> {
+function pageLoader(options?: UseRouteQueryOptions): ResolvedPageLoader {
   rejectDocumentOption(options);
   const route = useRoute();
   const own = ownRecord();
   if (own !== undefined) {
-    const loader = loaderOfRecord(own.meta);
-    if (loader !== undefined) {
-      return loader;
+    const resolved = loaderOfRecord(own.meta);
+    if (resolved !== undefined) {
+      return resolved;
     }
   }
   for (const record of [...route.matched].toReversed()) {
     if (Reflect.get(record.meta, 'flamme') !== 'page') {
       continue;
     }
-    const loader = loaderOfRecord(record.meta);
-    if (loader !== undefined) {
-      return loader;
+    const resolved = loaderOfRecord(record.meta);
+    if (resolved !== undefined) {
+      return resolved;
     }
     throw new Error(
       `The route "${record.path}" is a page but carries no loader (FLM4010). A page ` +
@@ -193,6 +260,14 @@ function pageLoader(options?: UseRouteQueryOptions): RouteQueryLoader<unknown> {
   );
 }
 
+/** The record's read handle, and the composed loader the navigation ran for it when it composes. */
+interface ResolvedPageLoader {
+  /** The component-level read handle: the record's own document, or the composed loader. */
+  readonly loader: RouteQueryLoader<unknown>;
+  /** The composed loader, when the record composes. `undefined` for a per-document record. */
+  readonly composed: RouteQueryLoader<unknown> | undefined;
+}
+
 /**
  * The route record that renders the calling component, or `undefined` outside a `<RouterView>`.
  *
@@ -205,19 +280,32 @@ function ownRecord(): RouteRecordNormalized | undefined {
   return record?.value;
 }
 
-/** The record's own loader: the guard's list first, then the one a test kept out of it. */
-function loaderOfRecord(meta: unknown): RouteQueryLoader<unknown> | undefined {
+/**
+ * The record's own loader: `pageLoaders` first (the record's own document, which is what masking
+ * needs), then `loaders` (the guard's list, which holds the composed loader on a composed record).
+ *
+ * On a composed record `meta.loaders[0]` is the composed loader and `pageLoaders[0]` is the
+ * record's own document, so the read handle is the document and the composed loader rides along as
+ * the record's failure surface.
+ */
+function loaderOfRecord(meta: unknown): ResolvedPageLoader | undefined {
   if (typeof meta !== 'object' || meta === null || Reflect.get(meta, 'flamme') !== 'page') {
     return undefined;
   }
-  for (const member of ['pageLoaders', 'loaders'] as const) {
-    const value: unknown = Reflect.get(meta, member);
-    const first = Array.isArray(value) ? value[0] : undefined;
-    if (isRouteLoader(first)) {
-      return first;
-    }
+  const own = firstLoader(meta, 'pageLoaders');
+  const guard = firstLoader(meta, 'loaders');
+  if (own !== undefined) {
+    const composed = Reflect.get(meta, 'composed') === true && guard !== own ? guard : undefined;
+    return { loader: own, composed };
   }
-  return undefined;
+  return guard === undefined ? undefined : { loader: guard, composed: undefined };
+}
+
+/** The first loader of one `meta` member, or `undefined` when it holds none. */
+function firstLoader(meta: object, member: string): RouteQueryLoader<unknown> | undefined {
+  const value: unknown = Reflect.get(meta, member);
+  const first = Array.isArray(value) ? value[0] : undefined;
+  return isRouteLoader(first) ? first : undefined;
 }
 
 /**

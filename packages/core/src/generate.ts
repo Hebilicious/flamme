@@ -12,7 +12,7 @@
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import { Kind } from 'graphql';
+import { Kind, OperationTypeNode, parse } from 'graphql';
 
 import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from './config.js';
 import { effectiveBackend, reportFallback } from './native.js';
@@ -22,6 +22,7 @@ import {
   rehydrateIrDocuments,
   runNative,
   type NativeArtifact,
+  type RustRun,
 } from './rust-backend.js';
 import {
   CompileError,
@@ -40,7 +41,12 @@ import {
 import { buildIr, transitiveSpreads, type IrDocument } from './ir.js';
 import { artifactModulePath, compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
-import { createCompilerHost, type CompilerHost } from './plugins/host.js';
+import {
+  createCompilerHost,
+  type CompilerHost,
+  type RouteDocument,
+  type RouteDocumentResult,
+} from './plugins/host.js';
 import { loadSchema, type SchemaIndex } from './schema.js';
 import { prepareProject, validateProject, type DocumentIndex } from './validate.js';
 
@@ -119,6 +125,25 @@ export interface GenerateOptions {
    * `files`; a cache without a change set still re-reads and re-parses the project.
    */
   readonly cache?: GenerateCache;
+  /**
+   * An extraction the caller already performed, reused instead of walking the project again.
+   *
+   * The Vite codegen driver extracts once, plans the route composition from that extraction and
+   * hands both back here, so one pass reads and parses the project once. The extraction must have
+   * been made with the same config (and, for a change-set run, the same `files`/`previous`) the run
+   * would have used; `@flamme/vite` builds it exactly that way.
+   */
+  readonly extraction?: ExtractResult;
+  /**
+   * Synthetic route documents to compile in this run
+   * (`research/route-composition-design.md` §4.1).
+   *
+   * The Vite codegen driver plans them before the compile (it needs the extraction, which it
+   * already has) and hands them over here, so they are validated, IR'd, emitted and manifested
+   * exactly like discovered documents in one pass. When this is absent, a plugin that implements
+   * `routeDocuments` supplies them instead (the CLI path, where `generate()` is the only driver).
+   */
+  readonly routeDocuments?: readonly RouteDocument[];
 }
 
 /**
@@ -267,6 +292,98 @@ function toArtifact(document: IrDocument): CompiledArtifact {
   };
 }
 
+/**
+ * The synthetic documents of one composition, in the shape extraction produces.
+ *
+ * The composed text is parsed here, on both backends: it is a real GraphQL document, so it must be
+ * named, kinded and AST'd like any other before validation and the IR see it. The offsets are the
+ * document's own (`source` is the composed text), so a diagnostic about a composed document points
+ * inside the synthetic file, and the composer never reports one that way: its own findings are
+ * re-located at the participant that carries the offending declaration.
+ */
+function composedRawDocuments(sources: readonly RouteDocument[]): RawDocument[] {
+  return sources.map((source) => {
+    const ast = parse(source.raw);
+    const definition = ast.definitions.find(
+      (entry): entry is Extract<typeof entry, { readonly kind: 'OperationDefinition' }> =>
+        entry.kind === Kind.OPERATION_DEFINITION,
+    );
+    // The composer prints a query, and this is what makes an operation that is not one (a hand-built
+    // caller) fail at validation rather than silently compile as a query.
+    const operation: OperationTypeNode | undefined = definition?.operation;
+    const kind: RawDocument['kind'] =
+      operation === OperationTypeNode.MUTATION || operation === OperationTypeNode.SUBSCRIPTION
+        ? operation
+        : 'query';
+    const length = source.raw.length;
+    return {
+      name: definition?.name?.value ?? source.name,
+      kind,
+      raw: source.raw,
+      file: source.absolute,
+      relativePath: source.relativePath,
+      surface: 'composed',
+      offset: 0,
+      start: 0,
+      end: length,
+      sourceOffsets: Array.from({ length: length + 1 }, (_, index) => index),
+      ast,
+      source: source.raw,
+    };
+  });
+}
+
+/**
+ * Re-locates the diagnostics of the synthetic composed documents, in both backends.
+ *
+ * A composed document has no file on disk, so a diagnostic that points into one sends the reader to
+ * a path they cannot open. Two things can be said about such a finding, and this is where the run
+ * decides which it is:
+ *
+ * - the **same** finding already exists for a participant (the composed document spreads the same
+ *   fragment, selects the same field), so it is the participant's own warning re-reported once per
+ *   composition: it is dropped, which is what keeps a three-record chain from printing the same
+ *   sentence three times and what keeps the two backends' diagnostic lists equal;
+ * - the finding exists **only** in the union (a rule the composer did not model), so it is kept and
+ *   moved to the record's own file with the composed document named in the message. Failing loudly
+ *   is deliberate: the composed document is real, and a project must not ship one the compiler
+ *   rejected.
+ */
+function relocateComposedDiagnostics(
+  diagnostics: readonly Diagnostic[],
+  sources: readonly RouteDocument[],
+): readonly Diagnostic[] {
+  if (sources.length === 0) {
+    return diagnostics;
+  }
+  const byPath = new Map(sources.map((source) => [source.relativePath, source]));
+  const kept: Diagnostic[] = [];
+  const located = new Set<string>();
+  const pending: { readonly diagnostic: Diagnostic; readonly source: RouteDocument }[] = [];
+  for (const diagnostic of diagnostics) {
+    const source = byPath.get(diagnostic.location.file);
+    if (source === undefined) {
+      kept.push(diagnostic);
+      located.add(`${diagnostic.code}|${diagnostic.message}`);
+      continue;
+    }
+    pending.push({ diagnostic, source });
+  }
+  for (const { diagnostic, source } of pending) {
+    if (located.has(`${diagnostic.code}|${diagnostic.message}`)) {
+      continue;
+    }
+    kept.push({
+      ...diagnostic,
+      message:
+        `${diagnostic.message} (this finding is in the composed document "${source.name}" of the ` +
+        `route "${source.record}", which merges ${source.participants.map((name) => `"${name}"`).join(', ')})`,
+      location: { file: source.file, line: 1, column: 1, length: 1 },
+    });
+  }
+  return kept;
+}
+
 /** Runs `body`, reporting its wall-clock time to `observe` under `phase`. */
 async function timed<T>(
   observe: PhaseObserver | undefined,
@@ -330,6 +447,28 @@ function canReuse(
     }
   }
   return true;
+}
+
+/**
+ * The composed route documents of this run: the caller's, or a plugin's.
+ *
+ * A caller that already extracted and planned (`@flamme/vite`'s codegen driver) passes them, and
+ * they are compiled in the same pass as every discovered document. Otherwise the run asks the
+ * plugin host after extraction, which is what lets `flamme generate` - where `generate()` is the
+ * only driver - produce the same tree with no second pass over the project: the composed documents
+ * are plain documents to the compiler, so one extra IR/emit of a handful of small queries is the
+ * whole cost.
+ */
+async function routeDocumentsOf(
+  options: GenerateOptions,
+  host: CompilerHost,
+  documents: readonly RawDocument[],
+): Promise<readonly RouteDocument[]> {
+  if (options.routeDocuments !== undefined) {
+    return options.routeDocuments;
+  }
+  const result: RouteDocumentResult | undefined = await host.routeDocuments(documents);
+  return result?.documents ?? [];
 }
 
 /** Runs extraction, validation and IR building; never writes anything. */
@@ -396,17 +535,34 @@ async function run(
   // the whole project (a file that disappeared from disk is not discovered and its
   // artifact is stale, which is the only deletion). Without a cache there is
   // nothing to complete a change set with, so the run is full.
-  const extracted = await timed(observe, 'extract', () =>
-    extractProject(config, {
-      ...(options.files === undefined || cache?.extraction === undefined
-        ? {}
-        : { files: options.files }),
-      ...(cache?.extraction === undefined ? {} : { previous: cache.extraction }),
-      ...(observe === undefined ? {} : { onPhase: observe }),
-    }),
-  );
+  const extracted =
+    options.extraction ??
+    (await timed(observe, 'extract', () =>
+      extractProject(config, {
+        ...(options.files === undefined || cache?.extraction === undefined
+          ? {}
+          : { files: options.files }),
+        ...(cache?.extraction === undefined ? {} : { previous: cache.extraction }),
+        ...(observe === undefined ? {} : { onPhase: observe }),
+      }),
+    ));
   diagnostics.push(...extracted.diagnostics);
   const rawDocuments: RawDocument[] = [...extracted.documents];
+  // The composed route documents are compiled by this pass, so they join the set before
+  // `afterExtract` runs: a plugin that observes the documents sees the whole input of the run.
+  const composed = await timed(observe, 'compose', () =>
+    routeDocumentsOf(options, host, rawDocuments),
+  );
+  const synthetic = composedRawDocuments(composed);
+  rawDocuments.push(...synthetic);
+  if (synthetic.length > 0) {
+    // Both backends hand validation, the IR and the artifact list the same document order: the Rust
+    // extraction sorts by `(relativePath, offset)`, so the synthetic documents go where their path
+    // puts them (the generated directory, ahead of `src/`) rather than at the end.
+    rawDocuments.sort(
+      (a, b) => compareNames(a.relativePath, b.relativePath) || a.offset - b.offset,
+    );
+  }
   await host.afterExtract(rawDocuments);
 
   const prepared = await timed(observe, 'prepare', async () =>
@@ -426,6 +582,12 @@ async function run(
   diagnostics.push(...validation);
 
   let documents: readonly IrDocument[] = [];
+  // The composed documents' own findings are re-located or dropped here, before the error check, so
+  // both the failure decision and what the user reads are about the participants.
+  if (composed.length > 0) {
+    const relocated = relocateComposedDiagnostics(diagnostics, composed);
+    diagnostics.splice(0, diagnostics.length, ...relocated);
+  }
   let cacheState: CacheState | undefined;
   const compiled: string[] = [];
   const compiledArtifacts = new Set<string>();
@@ -555,13 +717,87 @@ function reportOnce(message: string): void {
   console.warn(message);
 }
 
+
+/**
+ * Runs one native compile, composing the route documents when a plugin plans them.
+ *
+ * A caller that already extracted and planned (`@flamme/vite`'s codegen driver) passes
+ * `routeDocuments`, and the run is a single native call whose request carries them. A caller that
+ * did not - `flamme generate`, where `generate()` is the only driver - has no extraction in
+ * TypeScript, so this runs the native compiler twice: the first call compiles the project and
+ * returns what it extracted, the plugin host plans the composition from that, and the second call
+ * carries the composed documents and the first call's cache state. The second call is a change-set
+ * run with an empty change set, so it re-uses every file the first call read and extracts only the
+ * composed documents, which are a handful of small queries.
+ */
+async function runNativeComposed(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+  diagnostics: Diagnostic[],
+  extra: { readonly includeIr?: boolean } = {},
+): Promise<RustRun> {
+  const plugins = config.plugins ?? [];
+  const composes = plugins.some((plugin) => plugin.routeDocuments !== undefined);
+  if (options.routeDocuments !== undefined || !composes) {
+    const direct = await runNative(config, options, diagnostics, plugins, extra);
+    const sources = options.routeDocuments ?? [];
+    if (sources.length > 0) {
+      const relocated = relocateComposedDiagnostics(diagnostics, sources);
+      diagnostics.splice(0, diagnostics.length, ...relocated);
+    }
+    return direct;
+  }
+  const before = diagnostics.length;
+  const first = await runNative(config, options, diagnostics, plugins, {
+    ...extra,
+    saveCache: true,
+  });
+  if (!first.prepared) {
+    // The schema source could not be read: there is no extraction to plan a composition from.
+    return first;
+  }
+  const afterFirst = diagnostics.length;
+  const composed = await first.host.routeDocuments(first.extraction.documents);
+  // The composer's own findings, kept aside: the first pass's list is superseded by the second
+  // pass's (which compiles the same project plus the composed documents) and is dropped below.
+  const composedDiagnostics = diagnostics.splice(afterFirst);
+  if (composed === undefined || composed.documents.length === 0) {
+    diagnostics.push(...composedDiagnostics);
+    return first;
+  }
+  diagnostics.length = before;
+  const second = await runNative(config, options, diagnostics, plugins, {
+    ...extra,
+    routeDocuments: composed.documents,
+    previousCache: first.response.cacheState,
+    ...(options.files === undefined ? { changeSet: [] } : {}),
+  });
+  diagnostics.push(...composedDiagnostics);
+  const relocated = relocateComposedDiagnostics(diagnostics, composed.documents);
+  diagnostics.splice(0, diagnostics.length, ...relocated);
+  // The run rebuilt what its two passes rebuilt, and it reports that as one list in document order:
+  // the first pass compiled everything the second one re-used from its cache, so a caller that
+  // serializes `compiled` (the incremental emit set) sees the same documents the single-pass
+  // pipeline would have rebuilt.
+  const rebuilt = new Set([...first.response.compiled, ...second.response.compiled]);
+  return {
+    ...second,
+    response: {
+      ...second.response,
+      compiled: second.response.artifacts
+        .map((artifact) => artifact.name)
+        .filter((name) => rebuilt.has(name)),
+    },
+  };
+}
+
 /** The native compile without a write, for `compileProject`. */
 async function compileProjectWithRust(
   config: ResolvedConfig,
   options: GenerateOptions,
 ): Promise<CodegenResult> {
   const diagnostics: Diagnostic[] = [];
-  const nativeRun = await runNative(config, options, diagnostics, config.plugins);
+  const nativeRun = await runNativeComposed(config, options, diagnostics);
   if (!nativeRun.prepared) {
     // The schema source could not be read: the TypeScript pipeline stops before
     // `beforeExtract`, and so does this one.
@@ -614,7 +850,7 @@ async function generateWithRust(
   options: GenerateOptions,
   diagnostics: Diagnostic[],
 ): Promise<CodegenResult> {
-  const nativeRun = await runNative(config, options, diagnostics, config.plugins);
+  const nativeRun = await runNativeComposed(config, options, diagnostics);
   const artifacts = nativeRun.response.artifacts.map(toCompiledArtifact);
   const compiled = nativeRun.response.compiled;
   if (!nativeRun.prepared) {

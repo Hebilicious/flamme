@@ -627,7 +627,10 @@ fn index_project(
     // FLM1010: two standalone documents share a basename.
     let mut by_basename: HashMap<String, usize> = HashMap::new();
     for (position, document) in documents.iter().enumerate() {
+        // A composed document is synthetic: its name is unique by construction and it is never
+        // imported as `./<basename>`, so the basename rule has nothing to say about it.
         if document.surface != DocumentSurface::File
+            || document.surface == DocumentSurface::Composed
             || is_routing_document(document, exempt_documents)
         {
             continue;
@@ -872,8 +875,12 @@ fn validate_document(
         return;
     };
 
-    // FLM1019: a document name that cannot be a TypeScript type alias or a barrel binding.
-    if !document.name.is_empty() && !is_usable_document_name(&document.name) {
+    // FLM1019: a document name that cannot be a TypeScript type alias or a barrel binding. A
+    // composed name is `Route<...>_<hash>` by construction, so the check cannot fire for it.
+    if document.surface != DocumentSurface::Composed
+        && !document.name.is_empty()
+        && !is_usable_document_name(&document.name)
+    {
         let where_ = document_location(document, definition.loc());
         diagnostics.push(
             DiagnosticInput::error(

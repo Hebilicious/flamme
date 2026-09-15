@@ -77,6 +77,15 @@ pub struct CompileRequest {
     /// [`crate::session::SessionCache`] JSON. `null` (or absent) compiles everything.
     #[serde(default)]
     pub cache: Option<String>,
+    /// The synthetic composed route documents of this run
+    /// (`research/route-composition-design.md` §4.1).
+    ///
+    /// They have no file on disk: the session appends them to its source list after the walk (or
+    /// after the caller's file list), so they are extracted, validated, IR'd, emitted and
+    /// manifested exactly like discovered documents, in one pass. Absent means the caller composes
+    /// nothing.
+    #[serde(default)]
+    pub route_documents: Option<Vec<SourceFile>>,
     /// The project-relative paths whose `text` the caller read and stands behind.
     /// `null` (or absent) means every entry of `files` was read. Any other entry is
     /// served from the cache, or read from disk when the cache cannot describe it.

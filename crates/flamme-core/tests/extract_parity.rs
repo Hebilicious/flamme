@@ -80,6 +80,7 @@ fn document_facts(document: &RawDocument) -> serde_json::Value {
             DocumentSurface::Tag => "tag",
             DocumentSurface::Script => "script",
             DocumentSurface::Module => "module",
+            DocumentSurface::Composed => "composed",
         },
         "offset": document.offset,
         "start": document.start,
