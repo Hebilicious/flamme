@@ -8,9 +8,9 @@ import { docsContent } from './scripts/content-plugin.js';
 /**
  * The documentation app's Vite config.
  *
- * `docsContent()` is the markdown pipeline: it turns `docs/**\/*.md` and this app's own
- * `content/**\/*.md` into the typed content module `src/content.ts` re-exports, and regenerates it
- * when either directory changes during `vite dev`.
+ * `docsContent()` is the markdown pipeline: it turns this app's own `content/**\/*.md` into the typed
+ * content module `src/content.ts` re-exports, and regenerates it when a page changes during
+ * `vite dev`.
  *
  * `flamme()` must precede the Vue compiler (its `transform` plugin is `enforce: 'pre'`, spec §10.1).
  * It injects the `$flamme` alias and writes `.flamme/` (artifacts, route table, cache keys) in

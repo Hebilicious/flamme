@@ -1,10 +1,10 @@
 /**
  * The typed content module, as the app sees it.
  *
- * `scripts/build-content.ts` writes `.content/content.ts` from the markdown in `docs/**` and
- * `content/**`; this module is the one import every consumer uses, so nothing in `src/` names the
- * generated path and `src/content-model.ts` owns the shape. The `content` moon task and the `vite
- * dev` content plugin keep the generated file current, and it is gitignored.
+ * `scripts/build-content.ts` writes `.content/content.ts` from the markdown in `content/**`; this
+ * module is the one import every consumer uses, so nothing in `src/` names the generated path and
+ * `src/content-model.ts` owns the shape. The `content` moon task and the `vite dev` content plugin
+ * keep the generated file current, and it is gitignored.
  */
 import { content } from '../.content/content.js';
 import type {

@@ -6,14 +6,15 @@ language: 'typescript'
 stack: 'frontend'
 tags: ['typescript', 'application', 'vue']
 
-# The markdown sources live outside this project (`/docs/**`), which is why they are named in the
-# content task's inputs rather than in a file group. `fixtures/**` is the proof project the checks
-# compile: its documents and schema decide the bytes of `src/proofs/fixtures/**`, so a change there is
-# a change to the app's sources.
+# Every markdown source lives inside this project (`content/**`), so a content change can never be
+# invisible to the hasher. `fixtures/**` is the proof project the checks compile: its documents and
+# schema decide the bytes of `src/proofs/fixtures/**`, so a change there is a change to the app's
+# sources.
 fileGroups:
   sources:
     - 'src/**/*'
     - 'content/**/*'
+    - 'content-source/**/*'
     - 'scripts/**/*'
     - 'fixtures/**/*'
     - 'schema.graphql'
@@ -28,10 +29,9 @@ fileGroups:
 
 tasks:
   content:
-    # The markdown pipeline: `docs/**/*.md` (read-only, migrated) plus this app's own `content/**`
-    # become `.content/content.ts`, the module `src/content.ts` re-exports and the local transport
-    # resolves documents against. The figures module and the page table are imported from the
-    # VitePress site, not copied, so the two sites cannot disagree about what a page is.
+    # The markdown pipeline: this app's `content/**/*.md` becomes `.content/content.ts`, the module
+    # `src/content.ts` re-exports and the local transport resolves documents against. The figures
+    # (`scripts/figures.mjs`) and the site facts (`content-source/site.mjs`) are this project's own.
     command: 'node'
     args:
       - '--experimental-strip-types'
@@ -39,10 +39,9 @@ tasks:
     inputs:
       - 'scripts/build-content.ts'
       - 'scripts/content-plugin.ts'
+      - 'scripts/figures.mjs'
+      - 'content-source/**/*'
       - 'content/**/*'
-      - '/docs/**/*.md'
-      - '/docs/.vitepress/site.mjs'
-      - '/docs/site/figures.mjs'
     outputs:
       - '.content/**'
       - 'public/search-index.json'
@@ -64,8 +63,8 @@ tasks:
     # The reference page is generated from the packages' entry points, so it cannot drift from them
     # while this task is green: `test` depends on it, which is what makes a stale page a failed suite
     # rather than a note in a report. The generator reads `packages/*/src/**` to transcribe each
-    # declaration, and that tree lives outside this project, so those files are inputs of their own in
-    # the same way `/docs/**` is for the content task.
+    # declaration, and that tree lives outside this project, which is why those files are named as
+    # inputs of their own.
     command: 'node'
     args:
       - 'scripts/api-rows.mjs'
@@ -117,7 +116,6 @@ tasks:
       - 'index.html'
       - 'vite.config.ts'
       - '@group(sources)'
-      - 'content/**/*'
     outputs:
       - 'dist'
   lint:

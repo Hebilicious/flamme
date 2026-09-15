@@ -8,7 +8,7 @@
  *   - Shiki's dual-theme output: every token carries `--shiki-light` and `--shiki-dark`, and the
  *     stylesheet picks one per theme, so a code block ships no highlighting runtime;
  *   - the figure classes (`figure-svg`, `fig-ink`, `fig-box--accent`, ...), which the inline SVGs from
- *     `docs/site/figures.mjs` are drawn against: the SVG has no literal colour, so a figure follows
+ *     `scripts/figures.mjs` are drawn against: the SVG has no literal colour, so a figure follows
  *     the theme exactly as a code block does;
  *   - the syntax switch's markup (`.style-switch`, `.style-switch-tab`, `.style-switch-panel`), which
  *     is a run of `{style=...}` fences rendered as one control.

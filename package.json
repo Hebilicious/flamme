@@ -24,13 +24,13 @@
     "format:check": "prettier --check .",
     "check": "moon run :lint :typecheck :test :build --concurrency 1",
     "graph": "moon query projects",
-    "docs:site": "node docs/site/api-rows.mjs --check && vitepress build docs && node docs/site/checks.mjs",
-    "docs:checks": "node docs/site/checks.mjs",
-    "docs:api": "node docs/site/api-rows.mjs --write",
+    "docs:build": "pnpm --filter @flamme/docs run build",
+    "docs:serve": "pnpm --filter @flamme/docs run serve",
+    "docs:dev": "pnpm --filter @flamme/docs run dev",
+    "docs:checks": "pnpm --filter @flamme/docs run checks",
+    "docs:api": "pnpm --filter @flamme/docs run api-reference",
     "check:all": "moon run :lint :typecheck :test :build",
-    "check:fast": "moon run :lint :typecheck :test :build --concurrency 2",
-    "docs:dev": "vitepress dev docs",
-    "docs:serve": "node docs/site/serve.mjs docs/site/dist 4178"
+    "check:fast": "moon run :lint :typecheck :test :build --concurrency 2"
   },
   "devDependencies": {
     "@types/node": "22.20.2",

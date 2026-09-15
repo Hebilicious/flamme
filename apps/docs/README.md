@@ -5,17 +5,31 @@ fragments, cache, local-first store and service worker are the framework's own, 
 is. Every claim a reader can act on is written next to a check they can press, and the same check runs
 in CI.
 
-The VitePress site still exists and still builds. This app owns its own pages in `content/**` and
-**shadows** the `docs/**` page with the same slug, so a migrated subject has one page, not two; the
-`content` task prints how many `docs/**` files are shadowed, which is the list the cutover deletes.
+This app is the documentation. The retired VitePress site was deleted at the cutover, and with it the
+last thing outside this project that the build read: every page is authored here, in `content/**`, and
+the figures and site facts moved in beside it (`scripts/figures.mjs`, `content-source/site.mjs`). The
+one page the retired site carried and this app does not is `switch-demo`, which documented that site's
+own syntax switch rather than Flamme.
 
 ## Commands
+
+From the repository root:
+
+```bash
+pnpm docs:build    # content + client + SSR + prerender + service worker
+pnpm docs:serve    # the built app on http://127.0.0.1:4179
+pnpm docs:dev      # vite dev (content regenerated on a markdown change)
+pnpm docs:checks   # the proofs alone (test/checks.test.ts)
+pnpm docs:api      # regenerate content/api-reference.md
+```
+
+The same work through the app package, which is what the root scripts call:
 
 ```bash
 pnpm --filter @flamme/docs run dev          # vite dev (content regenerated on a markdown change)
 pnpm --filter @flamme/docs run build        # content + client + SSR + prerender + service worker
 pnpm --filter @flamme/docs run serve        # the built app on http://127.0.0.1:4179
-pnpm --filter @flamme/docs run test         # the whole check suite (96 tests)
+pnpm --filter @flamme/docs run test         # the whole check suite
 pnpm --filter @flamme/docs run checks       # the proofs alone (test/checks.test.ts)
 pnpm --filter @flamme/docs run api-reference # regenerate content/api-reference.md
 pnpm --filter @flamme/docs run typecheck    # vue-tsc
@@ -32,34 +46,44 @@ moon run docs-app:lint docs-app:typecheck docs-app:test docs-app:build --force
 `offline:check` is an app script rather than a moon task on purpose: it starts a server, drives a
 browser and must be run against a build that exists, not against a task graph.
 
+## Serving the built site
+
+`pnpm docs:build` writes `apps/docs/dist`: every route is a directory with an `index.html`, so any
+static host serves it. `pnpm docs:serve` starts `scripts/serve.ts` on
+`http://127.0.0.1:4179`, which resolves a directory route such as `/proofs` to its `index.html` and
+sends JavaScript with the content type the service worker needs; a production host has to do both.
+The service worker needs HTTPS, or `localhost` for a local check.
+
 ## Layout
 
-| Path | What it is |
-| --- | --- |
-| `content/*.md` | The documentation, one file per page. Front matter carries `title`, `group`, `order` and `slug`. |
-| `AUTHORING.md` | The brief for a page: front matter, the `proof` fence, the voice, what stays out. |
-| `src/pages/+layout.vue`, `+layout.gql` | The chrome (header, search, sidebar, footer, update prompt) and its `Chrome` document. |
-| `src/pages/index.vue`, `index/+page.gql` | The landing page (`/`) and its `Home` document. |
-| `src/pages/[slug].vue`, `[slug]/+page.gql` | One documentation page and its `DocPage` document (title, group, prev/next). |
-| `src/pages/[slug]/(body)/…` | The prose **route group**: `DocBody`, rendered by `PageArticle`, plus its own `<RouterView />`. |
-| `src/pages/[slug]/(body)/(proofs)/…` | The proofs **route group** nested in the body section: `DocProofs`, one `ProofCard` per proof. |
-| `src/components/**` | `SiteHeader`, `SiteSearch`, `SiteNav`, `SiteFooter`, `SyncBadge`, `UpdatePrompt`, `PageArticle`, `ProofCard`. Each declares its own fragment. |
-| `src/transport.ts` | The local transport: executes a compiled selection against the content module. |
-| `src/client.ts` | `createDocsClient`: `createFlamme({ fetch, subscribe, plugins, keys, local, hydrate })`. |
-| `src/proofs/**` | The harness: types, host, registry, one check per claim, the probe components, the proof documents. |
-| `src/proofs/fixtures/**` | Generated: the proof project compiled by the real compiler. Pinned byte for byte by the checks. |
-| `src/proofs/fixtures/extensions/**` | Generated: the same documents as `.graphql`, emitted by the same compiler and compared with the `.gql` tree. |
-| `fixtures/proof-project/**` | The proof project's sources: a schema and four documents that use the list and pagination surface. |
-| `fixtures/extensions-project/**` | The same schema and documents under the `.graphql` extension: the subject of the extension proof. |
-| `src/sw.ts` | Registration and the update path. |
-| `scripts/service-worker.ts` | The worker itself, as a template the build renders. |
-| `scripts/build-content.ts` | The markdown pipeline and the search index. |
-| `scripts/api-rows.mjs` | Generates `content/api-reference.md` from the packages' export maps, and fails when the page is stale. |
-| `scripts/proof-fixtures.ts` | Compiles `fixtures/proof-project` and `fixtures/extensions-project` with the published CLI and writes both trees. |
-| `scripts/build.ts`, `scripts/prerender.ts` | The build and the prerender pass. |
-| `scripts/serve.ts`, `scripts/offline-check.ts` | The static server and the browser check. |
-| `.content/content.ts`, `.content/search-index.json` | Generated: the typed content module and the search index. Gitignored. |
-| `.flamme/**` | Generated: artifacts, route table, cache keys. Gitignored. |
+| Path                                                | What it is                                                                                                                                    |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `content/*.md`                                      | The documentation, one file per page. Front matter carries `title`, `group`, `order` and `slug`.                                              |
+| `content-source/site.mjs`                           | The site facts: name, version, tagline, description, repository.                                                                              |
+| `AUTHORING.md`                                      | The brief for a page: front matter, the `proof` fence, the voice, what stays out.                                                             |
+| `src/pages/+layout.vue`, `+layout.gql`              | The chrome (header, search, sidebar, footer, update prompt) and its `Chrome` document.                                                        |
+| `src/pages/index.vue`, `index/+page.gql`            | The landing page (`/`) and its `Home` document.                                                                                               |
+| `src/pages/[slug].vue`, `[slug]/+page.gql`          | One documentation page and its `DocPage` document (title, group, prev/next).                                                                  |
+| `src/pages/[slug]/(body)/…`                         | The prose **route group**: `DocBody`, rendered by `PageArticle`, plus its own `<RouterView />`.                                               |
+| `src/pages/[slug]/(body)/(proofs)/…`                | The proofs **route group** nested in the body section: `DocProofs`, one `ProofCard` per proof.                                                |
+| `src/components/**`                                 | `SiteHeader`, `SiteSearch`, `SiteNav`, `SiteFooter`, `SyncBadge`, `UpdatePrompt`, `PageArticle`, `ProofCard`. Each declares its own fragment. |
+| `src/transport.ts`                                  | The local transport: executes a compiled selection against the content module.                                                                |
+| `src/client.ts`                                     | `createDocsClient`: `createFlamme({ fetch, subscribe, plugins, keys, local, hydrate })`.                                                      |
+| `src/proofs/**`                                     | The harness: types, host, registry, one check per claim, the probe components, the proof documents.                                           |
+| `src/proofs/fixtures/**`                            | Generated: the proof project compiled by the real compiler. Pinned byte for byte by the checks.                                               |
+| `src/proofs/fixtures/extensions/**`                 | Generated: the same documents as `.graphql`, emitted by the same compiler and compared with the `.gql` tree.                                  |
+| `fixtures/proof-project/**`                         | The proof project's sources: a schema and four documents that use the list and pagination surface.                                            |
+| `fixtures/extensions-project/**`                    | The same schema and documents under the `.graphql` extension: the subject of the extension proof.                                             |
+| `src/sw.ts`                                         | Registration and the update path.                                                                                                             |
+| `scripts/service-worker.ts`                         | The worker itself, as a template the build renders.                                                                                           |
+| `scripts/build-content.ts`                          | The markdown pipeline and the search index.                                                                                                   |
+| `scripts/figures.mjs`                               | The hand-written inline SVG sources a `::: diagram` block names.                                                                              |
+| `scripts/api-rows.mjs`                              | Generates `content/api-reference.md` from the packages' export maps, and fails when the page is stale.                                        |
+| `scripts/proof-fixtures.ts`                         | Compiles `fixtures/proof-project` and `fixtures/extensions-project` with the published CLI and writes both trees.                             |
+| `scripts/build.ts`, `scripts/prerender.ts`          | The build and the prerender pass.                                                                                                             |
+| `scripts/serve.ts`, `scripts/offline-check.ts`      | The static server and the browser check.                                                                                                      |
+| `.content/content.ts`, `.content/search-index.json` | Generated: the typed content module and the search index. Gitignored.                                                                         |
+| `.flamme/**`                                        | Generated: artifacts, route table, cache keys. Gitignored.                                                                                    |
 
 ## Proofs
 
@@ -95,46 +119,46 @@ than proving an older compiler's behaviour.
 Regenerate with `pnpm --filter @flamme/docs run fixtures` after any change to the fixture sources, the
 schema or the emitter.
 
-| Proof | What it measures |
-| --- | --- |
-| `warm-cache-paints` | A cold read costs one request; a second client hydrated from its `serialize()` output answers with the same title and **0** requests. |
-| `fragment-sees-cache-write` | A mounted fragment child reports a value delivered by a second response, and the child's re-render adds no request. |
-| `partial-read-reports-partial` | A record with some of a document's fields reports `partial` rather than pretending to be complete. |
-| `masked-read-hides-parent-fields` | The parent document sees `title`; the child fragment sees `slug` and cannot see `title`. |
-| `masked-read-is-compile-error` | The compiled selections show which fields the child may not read; `vue-tsc` checks the `@ts-expect-error` read in `test/types.test-d.ts`. |
-| `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the gated read costs no second request. |
-| `defer-renders-fallback-first` | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch. |
-| `when-filter-mismatch-keeps-list` | A list written with `items(status: "active")` keeps its members when a mutation's `@when(status: $status)` resolves to `"archived"`, and gains the new one when it resolves to `"active"`. |
-| `fragment-page-joins-the-read` | A mounted `usePaginatedFragment` holds the parent's page, sends the companion query for the next one, and the same masked read then holds both. |
-| `offline-write-replays-once` | Offline: the write is queued with its optimistic note and no request is sent. After a reload: 1 pending. On reconnect: exactly 1 server write. |
-| `optimistic-write-visible-first` | The optimistic note is readable from the cache while the transport is still holding the response, and the server's value replaces it. |
-| `subscription-receives-frame` | Two frames go through the client's own `subscribe` seam, the handle's data is the last one, and the record is in the cache. |
-| `subscription-runs-over-graphql-sse` | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache. |
-| `persisted-query-sends-id-first` | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document. |
-| `one-request-per-navigation` | A navigation to a page and its route group issues one request per document, and a return navigation issues none. |
-| `composition-one-request` | A navigation that matches a layout, a page and two nested route groups issues **one** request, named after the deepest record's composed artifact, and no participant document is requested. |
-| `graphql-document-is-typed` | The `.graphql` copy of the proof project compiles to the same modules as the `.gql` one, differing only in the `// source:` line. |
-| `ssr-renders-a-route` | The render entry produces the route's markup, and a client hydrated from its payload reads the document with a transport that throws. |
-| `hydration-keeps-the-cache` | The payload the server serialized is the cache the second client starts from. |
-| `client-plugin-sees-request` | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit. |
-| `transport-failure-is-network-error` | A rejecting transport becomes a `NetworkError` with `FLM3001` and the original failure as its `cause`. |
-| `flamme-check-reports-error` | A broken document fails the check with its code, its file, its line and its column. |
-| `flamme-check-exit-code` | `flamme check` exits 1 on a project with a broken document and 0 on a clean one, run through the published binary. |
-| `flamme-check-json-diagnostic` | `flamme check --json` prints one record per diagnostic with a code, a severity, a file, a line and a column. |
-| `effect-program-runs-a-query` | A query as an Effect program answers with the data a direct read of the same document sees. |
-| `every-registered-check-passes` | Every check above, in one verdict, for the proofs page's own button. |
+| Proof                                   | What it measures                                                                                                                                                                             |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `warm-cache-paints`                     | A cold read costs one request; a second client hydrated from its `serialize()` output answers with the same title and **0** requests.                                                        |
+| `fragment-sees-cache-write`             | A mounted fragment child reports a value delivered by a second response, and the child's re-render adds no request.                                                                          |
+| `partial-read-reports-partial`          | A record with some of a document's fields reports `partial` rather than pretending to be complete.                                                                                           |
+| `masked-read-hides-parent-fields`       | The parent document sees `title`; the child fragment sees `slug` and cannot see `title`.                                                                                                     |
+| `masked-read-is-compile-error`          | The compiled selections show which fields the child may not read; `vue-tsc` checks the `@ts-expect-error` read in `test/types.test-d.ts`.                                                    |
+| `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the gated read costs no second request.                                                                                                     |
+| `defer-renders-fallback-first`          | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch.                                                           |
+| `when-filter-mismatch-keeps-list`       | A list written with `items(status: "active")` keeps its members when a mutation's `@when(status: $status)` resolves to `"archived"`, and gains the new one when it resolves to `"active"`.   |
+| `fragment-page-joins-the-read`          | A mounted `usePaginatedFragment` holds the parent's page, sends the companion query for the next one, and the same masked read then holds both.                                              |
+| `offline-write-replays-once`            | Offline: the write is queued with its optimistic note and no request is sent. After a reload: 1 pending. On reconnect: exactly 1 server write.                                               |
+| `optimistic-write-visible-first`        | The optimistic note is readable from the cache while the transport is still holding the response, and the server's value replaces it.                                                        |
+| `subscription-receives-frame`           | Two frames go through the client's own `subscribe` seam, the handle's data is the last one, and the record is in the cache.                                                                  |
+| `subscription-runs-over-graphql-sse`    | One `POST` asks for an event stream, the streamed frame is the handle's data, and the record is in the cache.                                                                                |
+| `persisted-query-sends-id-first`        | A persisted read sends the artifact's own `sha256` id alone first, then retries once with the document.                                                                                      |
+| `one-request-per-navigation`            | A navigation to a page and its route group issues one request per document, and a return navigation issues none.                                                                             |
+| `composition-one-request`               | A navigation that matches a layout, a page and two nested route groups issues **one** request, named after the deepest record's composed artifact, and no participant document is requested. |
+| `graphql-document-is-typed`             | The `.graphql` copy of the proof project compiles to the same modules as the `.gql` one, differing only in the `// source:` line.                                                            |
+| `ssr-renders-a-route`                   | The render entry produces the route's markup, and a client hydrated from its payload reads the document with a transport that throws.                                                        |
+| `hydration-keeps-the-cache`             | The payload the server serialized is the cache the second client starts from.                                                                                                                |
+| `client-plugin-sees-request`            | A client plugin sees a real request's `start` and `end`, and sees nothing for a cache hit.                                                                                                   |
+| `transport-failure-is-network-error`    | A rejecting transport becomes a `NetworkError` with `FLM3001` and the original failure as its `cause`.                                                                                       |
+| `flamme-check-reports-error`            | A broken document fails the check with its code, its file, its line and its column.                                                                                                          |
+| `flamme-check-exit-code`                | `flamme check` exits 1 on a project with a broken document and 0 on a clean one, run through the published binary.                                                                           |
+| `flamme-check-json-diagnostic`          | `flamme check --json` prints one record per diagnostic with a code, a severity, a file, a line and a column.                                                                                 |
+| `effect-program-runs-a-query`           | A query as an Effect program answers with the data a direct read of the same document sees.                                                                                                  |
+| `every-registered-check-passes`         | Every check above, in one verdict, for the proofs page's own button.                                                                                                                         |
 
 ## The check suite
 
-| File | What it checks |
-| --- | --- |
-| `test/checks.test.ts` | Every proof, in CI, plus the registry invariants. |
-| `test/api-reference.test.ts` | The API reference: the page is what the packages generate, every package and subpath entry has its own section, and no symbol carries two rows. |
-| `test/content.test.ts` | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs. |
-| `test/docs.test.ts` | The content-level half of the retired site checks: every page exists, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
-| `test/transport.test.ts` | The local transport: arguments, fragments, the unknown-root-field error. |
-| `test/service-worker.test.ts` | The worker's four promises, against the exact string `dist/sw.js` is made of. |
-| `test/types.test-d.ts` | The compile-time half of the masking proof, checked by `vue-tsc`. |
+| File                          | What it checks                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/checks.test.ts`         | Every proof, in CI, plus the registry invariants.                                                                                                                                                                                                                                                   |
+| `test/api-reference.test.ts`  | The API reference: the page is what the packages generate, every package and subpath entry has its own section, and no symbol carries two rows.                                                                                                                                                     |
+| `test/content.test.ts`        | The pipeline: the shipped module is coherent and `renderMarkdown` still renders callouts, figures, style switches and proofs.                                                                                                                                                                       |
+| `test/docs.test.ts`           | The content-level rules: every page exists and every retired route but the syntax-switch one resolves, every proof names a registered check, no page names internal process, the generated banner rule, the offline guarantee, the search index, and every documented API name exists in a package. |
+| `test/transport.test.ts`      | The local transport: arguments, fragments, the unknown-root-field error.                                                                                                                                                                                                                            |
+| `test/service-worker.test.ts` | The worker's four promises, against the exact string `dist/sw.js` is made of.                                                                                                                                                                                                                       |
+| `test/types.test-d.ts`        | The compile-time half of the masking proof, checked by `vue-tsc`.                                                                                                                                                                                                                                   |
 
 ## The offline mechanism
 
@@ -203,55 +227,40 @@ body, and a whole word over a prefix. No service, no dependency: the index is 46
 
 ## The content pipeline
 
-`scripts/build-content.ts` reads this app's `content/**/*.md` first and the migrated `docs/**/*.md`
-after it, skipping a `docs/**` page whose slug this app owns, and writes `.content/content.ts` (a
-typed `ContentModule`, `src/content-model.ts`) plus `.content/search-index.json`:
+`scripts/build-content.ts` reads `content/**/*.md`, one page per file, and writes `.content/content.ts`
+(a typed `ContentModule`, `src/content-model.ts`) plus `.content/search-index.json`:
 
 - `marked` lexes the markdown; the pipeline renders it token by token, so it can group things markdown
   alone cannot express;
 - every fence is highlighted with **Shiki at build time**, both themes on every token
   (`--shiki-light` / `--shiki-dark`), so the reader's browser loads no highlighter and no CDN;
-- `::: note|tip|warning|danger` callouts and `::: diagram <figure>` figures keep working;
+- `::: note|tip|warning|danger` callouts and `::: diagram <figure>` figures (drawn by
+  `scripts/figures.mjs`) keep working;
 - a ```proof block becomes a `Proof` in the page's content;
 - relative `*.md` links are rewritten to the app's routes;
-- headings get VitePress-compatible anchors, and every heading becomes an outline entry.
+- headings get anchors matching the retired site's rules, so an in-page link that resolved there still
+  resolves, and every heading becomes an outline entry.
 
 An unknown fence language, an unknown figure or a malformed proof block fails the build. The app then
 reads the content **through Flamme**: `schema.graphql` describes it, `src/pages/**` declares documents
 against it, and `src/transport.ts` resolves each compiled selection against the module. There is no
 endpoint, no `/graphql`, and nothing to fetch.
 
-## The cutover
+## The cutover that produced this app
 
-Six steps remain. None of them is blocked; each is a command.
+The retired VitePress site is gone, and so is every path that named it:
 
-1. **Publish the build.** `pnpm --filter @flamme/docs run build`, then serve `apps/docs/dist` at the
-   documentation URL. Every route the app has is a directory with an `index.html`, so any static host
-   works, and the service worker needs the origin to be HTTPS (or `localhost`).
-2. **Check the old URLs need no redirect.** The retired site serves 22 routes and the app carries 21 of
-   them at the same paths: the syntax-switch page is dropped rather than migrated, because it
-   documents the retired site's own control (`DROPPED_SLUGS` in `scripts/build-content.ts`), and the
-   app adds its own `/proofs` and `/offline`. A reader's bookmark therefore already resolves. Compare
-   the two lists before publishing; a route that appears on one side only is the one to redirect:
-   `node -e "import('./docs/.vitepress/site.mjs').then((m) => console.log(m.PAGES.map((p) => p.file)))"`
-   against `node --experimental-strip-types -e "import('./apps/docs/.content/content.ts').then((m) => console.log(m.pages.map((p) => p.slug)))"`.
-3. **Delete the retired site.** `rm -rf docs/.vitepress docs/site` and move the prose that is still
-   only in `docs/**` into `apps/docs/content/**` (the `content` task prints which files those are).
-4. **Drop the last dependency on `docs/`.** `test/docs.test.ts` imports `PAGES` from
-   `docs/.vitepress/site.mjs` to tell a page this app owns from one it has shadowed. After step 3 that
-   import has to go, and the shadowing test with it: every page is the app's own, so the migrated list
-   is empty and the check that the two agree has nothing left to compare.
-5. **Drop the five root scripts.** `package.json` carries `docs:site`, `docs:checks`, `docs:api`,
-   `docs:dev` and `docs:serve`, and every one of them names something under `docs/` that step 3
-   deleted. Remove them, re-run `moon run docs-app:test docs-app:build`, and confirm nothing else in
-   the workspace names one. `docs:api` is already replaced: `scripts/api-rows.mjs` and the
-   `api-reference` task are this app's own, and `docs/site/api-rows.mjs` is the retired copy. There is
-   no `docs` moon project to free: `.moon/workspace.yml` discovers `packages/*` and `apps/*`, so
-   `docs/` was only ever a directory of scripts and prose.
-6. **Per-page content chunks.** The content module is 1.3 MB of source in the main chunk, because every
-   page's HTML is in the bundle the transport resolves against. A per-page dynamic import in
-   `src/transport.ts`, or a static per-page JSON asset fetched through the service worker, is the next
-   step, and it should land before the app carries more prose than it does today.
+- the site facts and the figures moved in: `content-source/site.mjs` and `scripts/figures.mjs`, both
+  this project's own, named as inputs of the `content` task. The retired page table was dropped rather
+  than moved: every page's front matter already carried the title, the group, the order and the slug;
+- every page was already authored under `content/**`, so the cutover added no prose; the retired
+  `switch-demo` page was dropped, because it documented that site's own syntax switch;
+- `DROPPED_SLUGS` and the shadowed-source report went with the second page table they existed for;
+- `docs/` was deleted, and the five root `docs:*` scripts became the app's own commands
+  (`docs:build`, `docs:serve`, `docs:dev`, `docs:checks`, `docs:api`).
+
+A reader's bookmark keeps resolving: the retired site served 22 routes, this app serves 21 of them at
+the same paths plus its own `/proofs` and `/offline`. `test/docs.test.ts` pins that list.
 
 ## Notes and limitations
 
@@ -269,3 +278,10 @@ Six steps remain. None of them is blocked; each is a command.
   temporary directory. In a browser they report that the claim is CI's to hold rather than failing.
 - **The service worker is production-only** (`import.meta.env.PROD`): `vite dev` has no `dist/sw.js`.
   The content pipeline runs in dev through `scripts/content-plugin.ts`.
+- **Per-page content chunks are the next step.** The content module is 1.3 MB of source in the main
+  chunk, because every page's HTML is in the bundle the transport resolves against. A per-page dynamic
+  import in `src/transport.ts`, or a static per-page JSON asset fetched through the service worker,
+  should land before the app carries more prose than it does today.
+- **Some root dependencies are now unused.** `vitepress`, `marked` and `shiki` were the retired site's
+  build; nothing at the root imports them. Removing them means a lockfile change, so it waits for a
+  dedicated dependency pass.

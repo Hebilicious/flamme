@@ -84,9 +84,17 @@ goes red on `routes.test.ts` and nothing else, re-run it before investigating.
 
 ## Documentation site
 
-The markdown in `docs/` renders to a static, offline site (`docs/site/dist`, gitignored):
+The documentation is the app in `apps/docs`: Flamme-powered, read through the framework's
+own routes, fragments and cache, and offline through a service worker. Its pages are the markdown
+in `apps/docs/content/`, built into `apps/docs/dist` by `pnpm docs:build`:
 
 ```sh
-pnpm docs:site                 # regenerate docs/site/dist from docs/*.md
-node docs/site/serve.mjs 4178  # serve it at http://127.0.0.1:4178/
+pnpm docs:build    # content + client + SSR + prerender + service worker
+pnpm docs:serve    # serve the build at http://127.0.0.1:4179/
+pnpm docs:dev      # vite dev, content regenerated on a markdown change
+pnpm docs:checks   # the proofs alone, in CI
 ```
+
+`pnpm docs:serve` serves `apps/docs/dist` with the app's own static server, so the service worker
+registers and a directory route such as `/proofs` resolves. `apps/docs/README.md` has the layout,
+the proof rules and the offline evidence.

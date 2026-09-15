@@ -2,7 +2,7 @@
  * The documentation, checked at the content level.
  *
  * The retired VitePress suite (`docs/site/checks/**`) asserted over built HTML: a class name, a
- * section's markup, an asset on disk. This file is the half of it that survives once the docs are
+ * section's markup, an asset on disk. This file is the half of it that survives now that the docs are
  * read through the content module instead: which pages exist, what the proofs promise, what the prose
  * is allowed to say, which examples are marked as generated, what the service worker may fetch, what
  * the search index carries, and which API names a page is allowed to use. Nothing here asserts a DOM
@@ -15,7 +15,7 @@
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 import * as cli from '@flamme/cli';
 import * as core from '@flamme/core';
@@ -30,12 +30,10 @@ import * as vite from '@flamme/vite';
 import * as vue from '@flamme/vue';
 import { describe, expect, it } from 'vitest';
 
-import { PAGES } from '../../../docs/.vitepress/site.mjs';
 import {
   appDir,
   buildSearchIndex,
   contentModulePath,
-  DROPPED_SLUGS,
   searchIndexPath,
   type SearchEntry,
   type SearchIndex,
@@ -63,7 +61,7 @@ function decodeEntities(text: string): string {
  * One page's text as a reader reads it as prose.
  *
  * A fenced block leaves its caption and its language badge in the page, an inline span carries an
- * identifier, and a figure is inline SVG written by `docs/site/figures.mjs`; none of the three is a
+ * identifier, and a figure is inline SVG written by `scripts/figures.mjs`; none of the three is a
  * sentence of this app's prose, so a rule about the prose reads past all of them. Everything else is
  * the page's text, including a callout and a table cell.
  */
@@ -87,18 +85,6 @@ function proseOf(html: string): string {
 const prosePages: readonly { readonly slug: string; readonly prose: string }[] = docs.pages.map(
   (page) => ({ slug: page.slug, prose: proseOf(page.html) }),
 );
-
-/**
- * The prose this app authors: `apps/docs/content/**`.
- *
- * While the retired site still builds, a handful of pages it owns are read through the same pipeline.
- * A style rule applies to what this app writes; the migrated copy is deleted at the cutover, so a page
- * under `docs/**` is reported by the cutover, not failed here. The shadowed sources are named in the
- * `content` task's own output.
- */
-const ownedProse: readonly { readonly slug: string; readonly prose: string }[] = docs.pages
-  .filter((page) => page.source.startsWith('apps/docs/content/'))
-  .map((page) => ({ slug: page.slug, prose: proseOf(page.html) }));
 
 /** A window of prose around a match, so a failure names the sentence and not only the page. */
 function excerptAt(text: string, at: number, width = 60): string {
@@ -343,37 +329,48 @@ describe('the pages the content ships', () => {
     const slugs = docs.pages.map((page) => page.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
 
-    // The sources are the app's own `content/**` plus the `docs/**` pages it has not shadowed with a
-    // page of its own, which is the rule `readSourcePages` applies. A dropped page is neither: it is
-    // the retired site's own machinery, so the app serves no route and no source for it. A page here
-    // with no source, or a source with no page, is a page a reader cannot reach or prose the build
-    // silently dropped. A failure right after a markdown edit means `.content` is stale: run the
-    // app's `content` task.
+    // Every page is this app's own `content/**`, one page per file. A page here with no source, or a
+    // source with no page, is a page a reader cannot reach or prose the build silently dropped. A
+    // failure right after a markdown edit means `.content` is stale: run the app's `content` task.
     const appFiles = readdirSync(resolve(appDir, 'content'))
       .filter((file) => file.endsWith('.md'))
       .toSorted();
     const appSources = appFiles.map((file) => `apps/docs/content/${file}`);
-    const owned = new Set(appFiles.map((file) => basename(file, '.md')));
-    const migrated = PAGES.filter((page) => {
-      const slug = page.file.replace(/\.md$/, '');
-      return !owned.has(slug) && !DROPPED_SLUGS.has(slug);
-    }).map((page) => `docs/${page.file}`);
-    expect(docs.pages.map((page) => page.source).toSorted()).toEqual(
-      [...appSources, ...migrated].toSorted(),
-    );
+    expect(docs.pages.map((page) => page.source).toSorted()).toEqual(appSources.toSorted());
   });
 
-  it('drops a retired page whose subject is the old site rather than Flamme', () => {
-    // The syntax-switch page documents the retired site's own control, its markup and its storage
-    // key. It is not migrated, nothing links to it, and no page of this app may name it.
-    expect([...DROPPED_SLUGS].length).toBeGreaterThan(0);
-    for (const slug of DROPPED_SLUGS) {
-      labeled(slug, () => {
-        expect(docs.pages.some((page) => page.slug === slug)).toBe(false);
-      });
-    }
-    const named = prosePages.filter(({ prose }) => prose.includes('syntax switch'));
-    expect(named.map(({ slug }) => slug)).toEqual([]);
+  it('serves every retired route but the syntax-switch page', () => {
+    // The retired site's page list, by slug, kept here rather than derived from the content it
+    // checks: a reader's bookmark has to keep resolving after the cutover. `switch-demo` is the one
+    // page the app deliberately does not carry, because it documented the retired site's own syntax
+    // switch rather than Flamme; nothing links to it and no page may name it.
+    const retired = [
+      'index',
+      'getting-started',
+      'architecture',
+      'parity',
+      'concepts',
+      'fragments',
+      'types',
+      'cache',
+      'local-first',
+      'directives',
+      'tutorial-pokedex',
+      'routing',
+      'router',
+      'ssr',
+      'effect',
+      'errors',
+      'agents-and-ci',
+      'plugins',
+      'persisted-queries',
+      'api-reference',
+      'limitations',
+    ];
+    const slugs = new Set(docs.pages.map((page) => page.slug));
+    expect(retired.filter((slug) => !slugs.has(slug))).toEqual([]);
+    expect(slugs.has('switch-demo')).toBe(false);
+    expect(prosePages.filter(({ prose }) => prose.includes('syntax switch'))).toEqual([]);
   });
 
   it('gives every page a title, a group, an order and rendered HTML', () => {
@@ -458,8 +455,9 @@ describe('the proofs the content declares', () => {
 
 describe('the prose a reader reads', () => {
   it('keeps the build machinery of this repository out of the prose', () => {
-    // A reader of the published site cannot run `pnpm docs:` or edit `docs/site/`: naming this
-    // repository's own tooling in the prose sends them to a command that does not exist for them.
+    // A reader of the published site cannot run this repository's scripts or edit its scripts tree:
+    // naming the repository's own tooling in the prose sends them to a command that does not exist
+    // for them.
     const machinery = [
       'VitePress',
       'vitepress',
@@ -484,20 +482,7 @@ describe('the prose a reader reads', () => {
 
   it('writes the prose without an em dash', () => {
     // House style: a comma, a colon or a parenthesis carries the same contrast without the dash.
-    expect(proseHits(/\u2014/g, ownedProse)).toEqual([]);
-  });
-
-  it('leaves only the migrated pages an em dash to carry', () => {
-    // The rule above is about what this app writes. A `docs/**` page is the retired site's copy, which
-    // this app reads read-only and deletes at the cutover, so its remaining em dashes are pinned
-    // rather than failed: the count is printed, and every one has to stay on `routing` until the page
-    // is migrated. Figure labels are outside the prose and are not counted here.
-    const migrated = proseHits(
-      /\u2014/g,
-      prosePages.filter(({ slug }) => !ownedProse.some((page) => page.slug === slug)),
-    );
-    console.log(`      ${migrated.length} em dash(es) remain in the migrated pages`);
-    expect(migrated.every((entry) => entry.startsWith('routing:'))).toBe(true);
+    expect(proseHits(/\u2014/g)).toEqual([]);
   });
 
   it('writes the prose in the third person', () => {

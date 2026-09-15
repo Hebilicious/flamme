@@ -7,12 +7,12 @@
  * `localStorage` key, and a click handler. The attribute is also what the stylesheet reads, so the
  * switch costs no render.
  *
- * The key and the attribute are the VitePress site's (`flamme-doc-style`, `html[data-flamme-style]`),
- * so a reader who set the preference on the old site keeps it here. `index.html` reads the key before
- * the first paint, which is why the panels do not flash.
+ * The key and the attribute are the retired VitePress site's (`flamme-doc-style`,
+ * `html[data-flamme-style]`), kept so a reader who set the preference on that site still has it here.
+ * `index.html` reads the key before the first paint, which is why the panels do not flash.
  */
 
-/** The storage key and the attribute, shared with the VitePress site on purpose. */
+/** The storage key and the attribute the retired site used, kept on purpose. */
 export const STYLE_KEY = 'flamme-doc-style';
 export const STYLE_ATTRIBUTE = 'flammeStyle';
 
