@@ -1,5 +1,5 @@
 /**
- * The artifacts plugin (`docs/plugins.md`): one module per document, the barrel
+ * The artifacts plugin (`apps/docs/content/plugins.md`): one module per document, the barrel
  * users import documents from, and the ambient declarations that type a `.gql`
  * import.
  *

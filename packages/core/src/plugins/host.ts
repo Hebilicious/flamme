@@ -1,5 +1,5 @@
 /**
- * The compiler plugin host (`docs/plugins.md`).
+ * The compiler plugin host (`apps/docs/content/plugins.md`).
  *
  * One host function, `createCompilerHost`, owns the lifecycle. `generate()` creates it once per run
  * and calls its stage methods in order; every hook runs through one executor, so the error contract
@@ -42,7 +42,7 @@ import type { IrDocument } from '../ir.js';
 import type { SchemaIndex } from '../schema.js';
 import { defaultPlugins } from './defaults.js';
 
-/** The diagnostic code a plugin failure reports (`docs/errors.md`). */
+/** The diagnostic code a plugin failure reports (`apps/docs/content/errors.md`). */
 export const PLUGIN_ERROR_CODE = 'FLM2005' as const;
 
 /** Where a plugin reports a diagnostic. Implemented by the pipeline; a plugin never throws one. */

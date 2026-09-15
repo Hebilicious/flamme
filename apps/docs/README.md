@@ -282,6 +282,6 @@ the same paths plus its own `/proofs` and `/offline`. `test/docs.test.ts` pins t
   chunk, because every page's HTML is in the bundle the transport resolves against. A per-page dynamic
   import in `src/transport.ts`, or a static per-page JSON asset fetched through the service worker,
   should land before the app carries more prose than it does today.
-- **Some root dependencies are now unused.** `vitepress`, `marked` and `shiki` were the retired site's
-  build; nothing at the root imports them. Removing them means a lockfile change, so it waits for a
-  dedicated dependency pass.
+- **The retired site's dependencies are gone.** `vitepress` was removed outright, and `marked`
+  (`18.0.12`) and `shiki` (`1.29.2`) are this app's own devDependencies: the content pipeline
+  (`scripts/build-content.ts`) and `test/content.test.ts` are the only importers.

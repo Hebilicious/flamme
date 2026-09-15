@@ -371,9 +371,10 @@ function emitRecordModules(plan: RoutePlan): {
   )) {
     // **Page records only.** `usePageQuery()` resolves the loader of the record that is a *page*
     // (a layout record's own loader runs in the navigation guard, but the composable deliberately
-    // skips layout records; `packages/router/src/auto.ts` and `docs/concepts.md`). A module typed to
-    // a layout's document would describe a value the composable never returns, so a layout component
-    // keeps the untyped `@flamme/router/auto` import and reads the page's query, exactly as before.
+    // skips layout records; `packages/router/src/auto.ts` and `apps/docs/content/concepts.md`). A
+    // module typed to a layout's document would describe a value the composable never returns, so a
+    // layout component keeps the untyped `@flamme/router/auto` import and reads the page's query,
+    // exactly as before.
     if (route.kind !== 'page') {
       continue;
     }

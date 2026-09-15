@@ -1,5 +1,5 @@
 /**
- * The default compiler plugin list (`docs/plugins.md`).
+ * The default compiler plugin list (`apps/docs/content/plugins.md`).
  *
  * `generate()` composes this list with the user's `plugins`, so every default
  * output is a plugin and nothing in the fixed path of `generate()` decides what

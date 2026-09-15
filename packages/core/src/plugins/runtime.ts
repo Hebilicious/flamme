@@ -1,5 +1,5 @@
 /**
- * The runtime plugin (`docs/plugins.md`): the generated `runtime/index.ts`
+ * The runtime plugin (`apps/docs/content/plugins.md`): the generated `runtime/index.ts`
  * re-export, which carries the runtime version, the resolved cache keys and the
  * default keys, and `manifest.json`, the machine-readable index the runtime,
  * HMR, the route planner and the CLI read.

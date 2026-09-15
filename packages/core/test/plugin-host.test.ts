@@ -1,5 +1,5 @@
 /**
- * The compiler plugin host (`docs/plugins.md`): the lifecycle and its ordering,
+ * The compiler plugin host (`apps/docs/content/plugins.md`): the lifecycle and its ordering,
  * the emit bag, the error contract, and the evidence that a new feature is an
  * additive plugin rather than a change to `generate()`'s fixed path.
  *
@@ -639,7 +639,7 @@ describe('an additive plugin needs no core change', () => {
               context.emit.add('artifacts/./Dotted.ts', 'export const dotted = true\n');
               context.emit.add('artifacts//Doubled.ts', 'export const doubled = true\n');
               // A backslash is a separator before normalization, as documented in
-              // docs/plugins.md: the key is stored (and written) as a nested path.
+              // apps/docs/content/plugins.md: the key is stored (and written) as a nested path.
               context.emit.add('custom\\Backslash.ts', 'export const backslash = true\n');
             },
           }),

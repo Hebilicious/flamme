@@ -13,7 +13,7 @@ Pokedex example. All implementation and review work is delegated to subagents.
 | 2   | Synthesis                    | `spec/spec.md`, `spec/decisions.md`            | reviewed by 1 adversarial reviewer          |
 | 3   | Slices (1 branch each)       | code + tests per slice                         | lint + typecheck + test + 2 reviewers clean |
 | 4   | PoC app                      | `apps/pokedex` replicating the Houdini example | runs, builds, e2e smoke test                |
-| 5   | Documentation                | `docs/`                                        | reviewer clean                              |
+| 5   | Documentation                | `apps/docs` (a Flamme app)                     | `docs-app:*` gates clean                    |
 | 6   | Final audit                  | whole-repo adversarial review                  | no open findings                            |
 
 ## Branch strategy
@@ -60,7 +60,7 @@ moon run :build
 
 ## Delegation rules
 
-- The orchestrator (me) writes only: this plan, `spec/*`, `docs/*`, review dispatches, and
+- The orchestrator (me) writes only: this plan, `spec/*`, `apps/docs/*`, review dispatches, and
   integration/merge actions. All code, tests, research and review text come from subagents.
 - No subagent may review its own work.
 - Every subagent must run the gates it can run and paste real output.

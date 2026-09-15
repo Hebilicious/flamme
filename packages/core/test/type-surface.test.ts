@@ -1,6 +1,6 @@
 /**
- * The type surface of a compiled document and a fragment (`docs/types.md`): one fixture that
- * exercises variables and their optionality, custom scalars, `@include`/`@skip` optionality,
+ * The type surface of a compiled document and a fragment (`apps/docs/content/types.md`): one fixture
+ * that exercises variables and their optionality, custom scalars, `@include`/`@skip` optionality,
  * unions, interfaces and inline fragments, aliases, `@defer` readiness types, `@required`,
  * fragment references and `$unmasked`.
  *
