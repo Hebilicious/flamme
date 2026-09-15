@@ -68,7 +68,7 @@ describe('the generated content module', () => {
     expect(page?.html).toContain('--shiki-dark');
   });
 
-  it('renders the figures the VitePress site draws', () => {
+  it('renders the figures scripts/figures.mjs draws', () => {
     const withFigure = docs.pages.find((candidate) => candidate.html.includes('<figure class="diagram"'));
     expect(withFigure).toBeDefined();
     expect(withFigure?.html).toContain('figure-svg');

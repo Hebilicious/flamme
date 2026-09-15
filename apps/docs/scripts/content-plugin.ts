@@ -19,10 +19,10 @@ import {
   writeSearchIndex,
 } from './build-content.ts';
 
-/** `apps/docs/docs` and `apps/docs/content`; the two markdown directories the pipeline reads. */
-const WATCHED = [resolve(appDir, '../../docs'), resolve(appDir, 'content')];
+/** The one markdown directory the pipeline reads: `apps/docs/content`. */
+const WATCHED = [resolve(appDir, 'content')];
 
-/** `true` for a markdown file under either directory. */
+/** `true` for a markdown file under that directory. */
 function isSourceMarkdown(file: string): boolean {
   return file.endsWith('.md') && WATCHED.some((dir) => file.startsWith(dir));
 }

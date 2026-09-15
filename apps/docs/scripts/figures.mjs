@@ -1,18 +1,17 @@
-#!/usr/bin/env node
 /**
  * The hand-written sources of the documentation's figures.
  *
- * Every `::: diagram` block in `docs/` names one figure here; the build renders that figure to
- * inline SVG and wraps it in the numbered `<figure class="diagram">` frame. The drawing is
- * therefore real HTML: boxes with rounded corners, directional arrows with arrowheads, nested
- * groupings, real `<text>` nodes (selectable and searchable) and a `<title>`/`<desc>` pair per
+ * Every `::: diagram` block in `content/**` names one figure here; `scripts/build-content.ts` renders
+ * that figure to inline SVG and wraps it in the numbered `<figure class="diagram">` frame. The
+ * drawing is therefore real HTML: boxes with rounded corners, directional arrows with arrowheads,
+ * nested groupings, real `<text>` nodes (selectable and searchable) and a `<title>`/`<desc>` pair per
  * figure. No client JavaScript and no image file is involved.
  *
  * Theme: every fill, stroke and text colour is one of the site's CSS custom properties, applied
- * through a class (`fig-box--accent`, `fig-t.fig-accent-2`, ...). The stylesheet in
- * `docs/site/assets/style.css` owns those classes, so a figure inherits `[data-theme]` the same
- * way the Shiki token colours and the callout colours do. Nothing here knows which theme is
- * active, and there is no second palette to keep in sync.
+ * through a class (`fig-box--accent`, `fig-t.fig-accent-2`, ...). `src/styles.css` owns those
+ * classes, so a figure inherits `[data-theme]` the same way the Shiki token colours and the callout
+ * colours do. Nothing here knows which theme is active, and there is no second palette to keep in
+ * sync.
  *
  * Layout: each figure is authored against a fixed viewBox with explicit coordinates. The
  * primitive set is deliberately small (rect, text, straight arrow, filleted polyline, framed
@@ -67,8 +66,6 @@ export const FIGURE_NAMES = [
 
 const escapeText = (value) =>
   String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-const escapeAttr = (value) => escapeText(value).replace(/"/g, '&quot;');
 
 /**
  * A rough advance width, used only to catch a label that would run off the canvas. It is not
@@ -455,7 +452,7 @@ function fragmentMasking() {
     tone: 'accent',
   });
 
-  const read = f.box({ x: 30, y: 250, w: 600, h: 230, tone: 'accent-2' });
+  f.box({ x: 30, y: 250, w: 600, h: 230, tone: 'accent-2' });
   f.text(46, 274, "THE PARENT'S READ · data.species", { header: true, size: 10.5, tone: 'accent-2' });
   f.lines(
     50,
@@ -483,7 +480,7 @@ function fragmentMasking() {
   f.text(600, 436, 'cut from the read by the mask', { anchor: 'end', size: 11, tone: 'danger' });
   f.link('M44 448 L616 414', { tone: 'danger', dash: true, head: false, width: 1.4 });
 
-  const typed = f.box({ x: 660, y: 250, w: 310, h: 104, tone: 'sunken' });
+  f.box({ x: 660, y: 250, w: 310, h: 104, tone: 'sunken' });
   f.text(676, 274, 'TYPED', { header: true, size: 10.5, tone: 'accent-2' });
   f.lines(676, 298, ["Info$result['species']", '= { id, name } & SpriteInfo$key'], {
     mono: true,
@@ -492,7 +489,7 @@ function fragmentMasking() {
     tone: 'ink',
   });
 
-  const runtime = f.box({ x: 660, y: 370, w: 310, h: 110, tone: 'sunken' });
+  f.box({ x: 660, y: 370, w: 310, h: 110, tone: 'sunken' });
   f.text(676, 394, 'RUNTIME', { header: true, size: 10.5, tone: 'danger' });
   f.lines(
     676,
@@ -630,7 +627,7 @@ function runtimeFlow() {
     f.text(box.right + 30, 92, between[index], { anchor: 'middle', size: 10.5, tone: 'soft' });
   });
 
-  const notes = f.box({ x: 30, y: 250, w: 216, h: 100, tone: 'accent', dash: true });
+  f.box({ x: 30, y: 250, w: 216, h: 100, tone: 'accent', dash: true });
   f.text(46, 274, 'ON A MISS ONLY', { header: true, size: 10.5, tone: 'accent' });
   f.lines(46, 296, ['The client checks the', 'cache for the selection', 'first and sends when', 'nothing answers.'], {
     size: 11,
@@ -1043,7 +1040,7 @@ const BUILDERS = new Map([
  * Renders one figure to inline SVG.
  *
  * Throws on an unknown name rather than emitting an empty figure, so a typo in a `::: diagram`
- * body fails `pnpm docs:site` with the list of names that do exist.
+ * body fails the app's `content` task with the list of names that do exist.
  */
 export function renderFigure(name) {
   const build = BUILDERS.get(name);

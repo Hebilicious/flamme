@@ -1,5 +1,5 @@
 /**
- * The markdown pipeline: `docs/**` and `content/**` in, one typed content module out.
+ * The markdown pipeline: `content/**` in, one typed content module out.
  *
  * The documentation app has no server, so the content is compiled at build time into
  * `.content/content.ts`, whose value is a `ContentModule` (`src/content-model.ts`). The app reads it
@@ -12,18 +12,18 @@
  *   - highlights every fenced block with Shiki, **at build time**, both themes in one pass
  *     (`--shiki-light` / `--shiki-dark` on every token), so a page ships no highlighter;
  *   - renders the site's three authoring conventions that are not markdown: `::: note|tip|warning|
- *     danger` callouts, `::: diagram <figure>` figures (the SVG comes from `docs/site/figures.mjs`,
- *     the same module the VitePress build uses) and a run of `{style=gql}` / `{style=ts}` fences,
- *     which becomes one panel group;
+ *     danger` callouts, `::: diagram <figure>` figures (the SVG comes from `scripts/figures.mjs`) and
+ *     a run of `{style=gql}` / `{style=ts}` fences, which becomes one panel group;
  *   - extracts ```proof blocks into the page's `proofs`, which is what the proof harness renders;
- *   - rewrites relative `*.md` links to the app's routes, so a migrated page links to a route
- *     instead of to a file the browser cannot open.
+ *   - rewrites relative `*.md` links to the app's routes, so a page links to a route instead of to a
+ *     file the browser cannot open.
  *
  * An unknown fence language, an unknown figure or a malformed `proof` block fails the build, which is
  * what keeps a typo from shipping as a silently plain code block.
  *
- * The page table (`PAGES`) and the site facts come from `docs/.vitepress/site.mjs` by import, not by
- * copy: while both sites exist they must agree about what a page is and what order it is read in.
+ * Every page is this app's own: the markdown in `content`, whose front matter carries the title, the
+ * group, the order and the slug. The site facts come from `content-source/site.mjs`. The retired
+ * VitePress site was deleted at the cutover, so there is no second page table to agree with.
  */
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -42,8 +42,8 @@ import {
 import { format } from 'prettier';
 import { createHighlighter, type Highlighter } from 'shiki';
 
-import { PAGES, SITE } from '../../../docs/.vitepress/site.mjs';
-import { renderFigure } from '../../../docs/site/figures.mjs';
+import { SITE } from '../content-source/site.mjs';
+import { renderFigure } from './figures.mjs';
 import type {
   ContentModule,
   HeadingContent,
@@ -57,9 +57,8 @@ import type {
 const here = dirname(fileURLToPath(import.meta.url));
 /** `apps/docs`. */
 export const appDir = resolve(here, '..');
-/** The repository root, where `docs/` lives. */
+/** The repository root. */
 export const repoRoot = resolve(appDir, '../..');
-const docsDir = resolve(repoRoot, 'docs');
 const appContentDir = resolve(appDir, 'content');
 /** Where the generated module is written; gitignored, and the `content` moon task's output. */
 export const contentModulePath = resolve(appDir, '.content/content.ts');
@@ -96,13 +95,13 @@ const LANG_ALIASES = new Map<string, string>([
   ['jsonc', 'json'],
 ]);
 
-/** The two syntax-switch styles, with the site's own labels so both sites name them the same way. */
+/** The two syntax-switch styles, with the labels a reader saw on the retired site. */
 const STYLE_LABELS = new Map<string, string>([
   ['gql', 'Document file'],
   ['ts', 'TypeScript module'],
 ]);
 
-/** The long form, for a button's `title` (the site's `STYLE_TITLES`). */
+/** The long form, for a button's `title` (the retired site's `STYLE_TITLES`). */
 const STYLE_TITLES = new Map<string, string>([
   ['gql', 'Document file (+page.gql or +layout.gql)'],
   ['ts', 'TypeScript module (+page.ts exporting Page)'],
@@ -136,8 +135,8 @@ function escapeAttr(value: string): string {
 }
 
 /**
- * The anchor id a heading gets, using VitePress's rules so an in-page link written for the
- * VitePress site keeps working: lowercase, `_` becomes `-`, spaces become `-`, everything that is
+ * The anchor id a heading gets, using the retired VitePress site's rules so an in-page link that
+ * resolved there keeps working: lowercase, `_` becomes `-`, spaces become `-`, everything that is
  * not a word character or `-` is dropped, and a leading digit is prefixed with `_`.
  */
 export function anchorId(text: string): string {
@@ -446,7 +445,7 @@ function rewriteHref(href: string, linkFor: (slug: string) => string | null): st
  * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts and the `diagram` figures.
  *
  * The body of a callout is markdown and is lexed as such, so a callout can hold a list or a fenced
- * block. A figure's body is one name from `docs/site/figures.mjs`, which throws on an unknown name.
+ * block. A figure's body is one name from `scripts/figures.mjs`, which throws on an unknown name.
  */
 function calloutExtension(page: PageRender): TokenizerAndRendererExtension {
   return {
@@ -495,7 +494,7 @@ function calloutExtension(page: PageRender): TokenizerAndRendererExtension {
   };
 }
 
-/** The front matter of an app-owned page (`content/*.md`): four flat keys. */
+/** The front matter of a content page (`content/*.md`): four flat keys. */
 interface AppPageMeta {
   readonly title: string;
   readonly group: string;
@@ -526,7 +525,7 @@ function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; bo
   };
 }
 
-/** One page of `docs/` as the site table describes it. */
+/** One page of `content/`, as its front matter describes it. */
 interface SourcePage {
   readonly slug: string;
   readonly title: string;
@@ -566,31 +565,17 @@ function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
 }
 
 /**
- * The `docs/**` pages this app deliberately does not carry.
+ * Reads every content page: the markdown files in `content`, one page per file, in file-name order.
  *
- * `switch-demo` documents the retired site's own syntax switch: how a run of tagged fences becomes one
- * control, the markup it emits and the storage key it writes. That is the site's machinery rather than
- * Flamme's, so the page is dropped instead of migrated, nothing links to it, and the app serves no
- * route for it. Every other `docs/**` page is read until its subject is authored under `content/`.
+ * The order here is only a stable starting point: the front matter's `order` and `group` are what the
+ * sidebar and the pager sort by, and the file name order keeps two runs of the same tree identical.
  */
-export const DROPPED_SLUGS: ReadonlySet<string> = new Set(['switch-demo']);
-
-/**
- * Reads every source page: this app's own `content/**`, then `docs/**` from the site table.
- *
- * A page this app has authored **shadows** the migrated one: while both trees exist, the same slug
- * would otherwise produce two pages and a navigation entry for each. The app's page wins, the VitePress
- * copy is left in place (this module reads `docs/**` and never writes it), and the shadowed file is
- * reported so the cutover has a list of what is left to delete. A slug in {@link DROPPED_SLUGS} is
- * skipped outright: it is neither read nor reported. After the cutover `docs/**` is gone and the filter
- * has nothing to do.
- */
-async function readSourcePages(): Promise<{ pages: SourcePage[]; shadowed: string[] }> {
-  const appFiles = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
+async function readSourcePages(): Promise<SourcePage[]> {
+  const files = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
     left.localeCompare(right),
   );
-  const appPages = await Promise.all(
-    appFiles.map(async (file): Promise<SourcePage> => {
+  return Promise.all(
+    files.map(async (file): Promise<SourcePage> => {
       const raw = await readFile(resolve(appContentDir, file), 'utf8');
       const { meta, body } = parseFrontMatter(raw, file);
       return {
@@ -603,36 +588,6 @@ async function readSourcePages(): Promise<{ pages: SourcePage[]; shadowed: strin
       };
     }),
   );
-  const owned = new Set(appPages.map((page) => page.slug));
-  const shadowed: string[] = [];
-
-  const migrated = (
-    await Promise.all(
-      PAGES.map(async (entry) => {
-        const slug = entry.file.replace(/\.md$/, '');
-        if (DROPPED_SLUGS.has(slug)) {
-          return null;
-        }
-        if (owned.has(slug)) {
-          shadowed.push(`docs/${entry.file}`);
-          return null;
-        }
-        const markdown = await readFile(resolve(docsDir, entry.file), 'utf8');
-        return {
-          slug,
-          title: entry.nav,
-          group: entry.group,
-          order: entry.order,
-          file: `docs/${entry.file}`,
-          markdown,
-        } satisfies SourcePage;
-      }),
-    )
-  ).filter((page): page is SourcePage => page !== null);
-
-  // Reading order: the pages this app owns first, then the ones still living in `docs/**`, so the
-  // sidebar and the pager walk the site the reader gets rather than the site that was.
-  return { pages: [...appPages, ...migrated], shadowed: shadowed.toSorted() };
 }
 
 async function readDirMarkdown(dir: string): Promise<string[]> {
@@ -652,10 +607,8 @@ async function readDirMarkdown(dir: string): Promise<string[]> {
 export async function buildContent(): Promise<{
   content: ContentModule;
   warnings: readonly string[];
-  /** The `docs/**` files this app has authored its own page for. Empty after the cutover. */
-  shadowed: readonly string[];
 }> {
-  const { pages: sourcePages, shadowed } = await readSourcePages();
+  const sourcePages = await readSourcePages();
   const slugs = new Set(sourcePages.map((page) => page.slug));
   const highlighter = await createHighlighter({
     themes: ['github-light', 'github-dark'],
@@ -687,8 +640,8 @@ export async function buildContent(): Promise<{
     }),
   );
 
-  // The reading order is this app's pages first (the ones it owns), then the migrated `docs/**` ones,
-  // so the sidebar and the pager walk the site the reader gets rather than the site that was.
+  // The pager walks the pages in the order `readSourcePages` returned them: file-name order, with
+  // the sidebar and the search index reading the same list.
   const items = rendered.map((page) => navItemOf(page));
   for (const [index, page] of rendered.entries()) {
     const prev = items[index - 1] ?? null;
@@ -706,7 +659,7 @@ export async function buildContent(): Promise<{
   };
 
   highlighter.dispose();
-  return { content: { site, pages: rendered }, warnings, shadowed };
+  return { content: { site, pages: rendered }, warnings };
 }
 
 /**
@@ -790,7 +743,7 @@ export const pages = content.pages;
 
 /** The CLI the `content` moon task runs. */
 async function main(): Promise<void> {
-  const { content, warnings, shadowed } = await buildContent();
+  const { content, warnings } = await buildContent();
   await writeContentModule(content);
   const index = buildSearchIndex(content);
   await writeSearchIndex(index);
@@ -803,14 +756,6 @@ async function main(): Promise<void> {
   );
   for (const warning of warnings) {
     console.warn(`content: warning: ${warning}`);
-  }
-  if (shadowed.length > 0) {
-    console.log(`content: ${shadowed.length} docs/ page(s) shadowed by apps/docs/content/`);
-  }
-  if (DROPPED_SLUGS.size > 0) {
-    console.log(
-      `content: ${DROPPED_SLUGS.size} docs/ page(s) dropped, not migrated: ${[...DROPPED_SLUGS].toSorted().join(', ')}`,
-    );
   }
 }
 
