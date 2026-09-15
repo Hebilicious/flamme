@@ -26,9 +26,8 @@ type Page {
 }
 `;
 
-/** The config both projects use. `compiler: 'ts'` keeps the run independent of the native backend. */
+/** The config both projects use. */
 const CONFIG = `export default {
-  compiler: 'ts',
   schemaPath: './schema.graphql',
   include: ['src/**/*.gql'],
 };

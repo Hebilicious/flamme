@@ -8,11 +8,12 @@ slug: "plugins"
 # Plugins
 
 Flamme is a core plus three plugin hosts. The compiler, the client and the Vite integration each
-define a hook interface, run every built-in feature through it, and take your plugins the same way.
+define a hook interface and take your plugins the same way; the client and the Vite integration also
+run every built-in feature through theirs.
 
 | Host | Interface | Registered with | Built-ins |
 | --- | --- | --- | --- |
-| Compiler | `CompilerPlugin` from `@flamme/core` | `plugins` in `flamme.config.ts`, and `plugins` on `flamme()` for the Vite-driven passes | `flamme:artifacts`, `flamme:props`, `flamme:schema`, `flamme:tsconfig`, `flamme:runtime` and, under `--persisted`, `flamme:persisted` |
+| Compiler | `CompilerPlugin` from `@flamme/core` | `plugins` in `flamme.config.ts`, and `plugins` on `flamme()` for the Vite-driven passes | none: the compiler owns the generated tree, and `flammeRoutesPlugin()` is the one compiler plugin the apps register |
 | Client | `ClientPlugin` from `@flamme/runtime` | `plugins` on `createFlamme()`, `createClient()` or `flammeLayer()` | `cachePlugin`, `fetchPlugin`, the artifact-kind plugin, `throwOnError` |
 | Vite | `FlammeVitePlugin` from `@flamme/vite` | `plugins` on `flamme()` | `vite:flamme:transform` and `vite:flamme` |
 
@@ -42,9 +43,8 @@ export default defineConfig({
 });
 ```
 
-`beforeEmit` is where a compiler plugin contributes files. `defaultPlugins()` is the list
-`generate()` composes with your plugins, so a plugin runs after the built-ins have filled the bag
-unless it declares `enforce: 'pre'`.
+`beforeEmit` is where a compiler plugin contributes files. The compiler has already filled the bag with
+the tree it compiled, so a plugin adds to or replaces that tree.
 
 ### The lifecycle
 
@@ -54,34 +54,30 @@ Every hook is optional.
 | --- | --- | --- |
 | `config` | In `loadConfig`, before the config is resolved. | Return a replacement `FlammeConfig` (or a promise for one); `undefined` keeps the current one. |
 | `configResolved` | Once per run, after resolution, before the schema loads. | Observe the `ResolvedConfig`. |
-| `schema` | After the schema index is built, before extraction. | Observe the index and the project directory. |
 | `beforeExtract` | After the schema, before any file is discovered. | Observe the config and the run options. |
-| `afterExtract` | Once, after discovery and parsing. | Add a raw document to the array it receives. |
-| `transformDocument` | Once per compiled document, after the IR exists. | Return a replacement document; `undefined` keeps the current one. |
-| `validate` | Once per document, after every transform. | Report diagnostics through the sink it receives. |
+| `afterExtract` | Once, after discovery and parsing. | Refused: the compiler has already compiled the documents (`FLM2005`). |
+| `transformDocument` | Once per compiled document, after the IR exists. | Refused (`FLM2005`). |
+| `validate` | Once per document, after every transform. | Refused (`FLM2005`). |
 | `beforeEmit` | Once, before anything is written, in check mode too. | Add, replace or delete files in `context.emit`. |
 | `afterEmit` | Once, after the tree is on disk; not in check mode, and not when an earlier failure stopped the write. | Observe `context.written`. |
 
 A hook that returns a promise is awaited before the next plugin's hook starts; `config` is the one
 hook that runs before the plugin host exists, and it is awaited and ordered by `enforce` the same
-way. `transformDocument` chains: each plugin receives the document the previous plugin returned.
-`context.documents` holds the compiled documents and grows while `transformDocument` runs;
-`context.rawDocuments` holds every extracted document from `afterExtract` on.
+way. `context.documents` holds the compiled documents the request asked for; `context.rawDocuments`
+holds every extracted document.
 
 ### Ordering
 
-Four positions, in this order:
+Three positions, in this order:
 
 1. your plugins with `enforce: 'pre'`;
-2. the built-ins, from `defaultPlugins()`;
-3. your plugins without `enforce`, in the order the config file lists them;
-4. your plugins with `enforce: 'post'`.
+2. your plugins without `enforce`, in the order the config file lists them;
+3. your plugins with `enforce: 'post'`.
 
-`pre` prepares input: a `beforeExtract` or `transformDocument` hook that must run before the artifacts
-are built. `post` reads the finished tree: its `beforeEmit` sees every file the built-ins and the
-unordered plugins contributed. Files are written in sorted path order, so a plugin's position never
-changes a file's bytes. `config` hooks follow the same order with the built-ins left out, since no
-built-in declares one.
+`pre` prepares input: a `beforeExtract` hook that must run before the compiler compiles. `post` reads
+the finished tree: its `beforeEmit` sees every file the compiler and the unordered plugins contributed.
+Files are written in sorted path order, so a plugin's position never changes a file's bytes. `config`
+hooks follow the same order.
 
 ### The emit bag
 
@@ -111,7 +107,7 @@ The check is lexical: it compares path text, so a symlink inside the generated d
 elsewhere is not caught, and a plugin that writes through one writes outside the directory.
 
 `delete` is a tombstone, not only a removal from this run's writes: after a successful write the
-compiler deletes that path from the generated directory, so a built-in output an earlier run left there
+compiler deletes that path from the generated directory, so a generated file an earlier run left there
 is gone. A later plugin that `set`s the same path clears the tombstone and wins. In check mode nothing
 is written or deleted, so a delete takes effect only on a real run and the bag is discarded;
 `beforeEmit` still runs there, because a plugin decides what check mode reports.
@@ -134,18 +130,18 @@ What the failure does to the tree depends on where it happened:
 - `afterEmit` runs after the tree is on disk, so its failure is reported once the write has already
   happened. Nothing is rolled back at that point, and the next successful run repairs the tree.
 
-To report a problem without failing the run, a plugin calls `context.report()`, or
-`diagnostics.report()` inside `validate`, with a `Diagnostic` of its own. A failed `config` hook is
-reported the same way, `FLM2005` naming the plugin and the `config` hook; the config it returned is
-discarded, the remaining hooks still run, and the run fails before anything is written. Both drivers
+To report a problem without failing the run, a plugin calls `context.report()` with a `Diagnostic` of
+its own. A failed `config` hook is reported the same way, `FLM2005` naming the plugin and the `config`
+hook; the config it returned is discarded, the remaining hooks still run, and the run fails before
+anything is written. Both drivers
 keep that diagnostic rather than recoding it as a config-file error, because the file itself loaded:
 `flamme generate` and `flamme check` print the `FLM2005` line and exit `1`, not the `FLM2001`/exit `2`
 of an unreadable config, and `flamme()` throws the same diagnostic while resolving the config.
 
 ### The route plugin
 
-The one built-in exception is the route plugin. The route planner's findings (`FLM3001`-`FLM3009`)
-are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:
+The route plugin is the one compiler plugin the apps register. Its planner's findings
+(`FLM3001`-`FLM3009`) are warnings, and `flammeRoutesPlugin({ onError })` decides what they do:
 
 | `onError` | What happens | `flamme generate` | `flamme check` |
 | --- | --- | --- | --- |
@@ -269,34 +265,23 @@ A Vite plugin contributed this way is an ordinary Vite plugin: it sees every mod
 listed in the same array as the Vue compiler plugin. Its name appears in Vite's own plugin list and in
 the ordering warning.
 
-## Replacing a built-in
+## Replacing a generated file
 
-The built-ins are ordinary plugins, so the same seams apply.
+The compiler's tree is in the bag before `beforeEmit` runs, so a plugin changes it through the same
+three seams.
 
 | Goal | How |
 | --- | --- |
-| Change what a built-in writes | Run after it and replace the file: `context.emit.set('props.ts', myProps(context))`. An unordered plugin and a `post` plugin both see the built-ins' files. |
-| Drop a built-in output | Delete it: `context.emit.delete('graphql/inputs.ts')`. Any key can be deleted, including a built-in's, and the file is removed from disk after a successful write. A later plugin that re-adds the path wins; in check mode nothing is deleted. |
-| Add to a built-in's output | Read it, extend it, write it back: `context.emit.set(file, `${context.emit.get(file) ?? ''}${extra}`)`. |
+| Change a generated file | Replace it: `context.emit.set('props.ts', myProps(context))`. |
+| Drop a generated file | Delete it: `context.emit.delete('graphql/inputs.ts')`. The path is removed from disk after a successful write, and nothing is deleted in check mode. A later plugin that re-adds the path wins. |
+| Add to a generated file | Read it, extend it, write it back: `context.emit.set(file, `${context.emit.get(file) ?? ''}${extra}`)`. |
 
-`generate()` always composes `defaultPlugins()`, and it takes no option that changes that list, so a
-config file cannot remove a built-in by listing plugins. Replacing or deleting a built-in's output is
-the supported seam. `createCompilerHost` is exported because it is the lifecycle `generate()` drives,
-and a host that owns the whole pipeline can call its stage methods in order; it is not a way to make
-`generate()` use a different default set.
+The compiler contributes `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts`, `props.ts`,
+`schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts`, `tsconfig.json`, `runtime/index.ts`,
+`manifest.json` and, under `--persisted`, `persisted.json`; `flammeRoutesPlugin()` contributes
+`routes.ts`, `auto-routes.ts` and `records/*`.
 
-The built-ins, and the files each one contributes:
-
-| Plugin | Files | Registered by |
-| --- | --- | --- |
-| `flamme:artifacts` | `artifacts/<Name>.ts`, `index.ts`, `ambient.d.ts` | always |
-| `flamme:props` | `props.ts` | always |
-| `flamme:schema` | `schema.graphql`, `graphql/enums.ts`, `graphql/inputs.ts` | always |
-| `flamme:tsconfig` | `tsconfig.json` | always |
-| `flamme:runtime` | `runtime/index.ts`, `manifest.json` | always |
-| `flamme:persisted` | `persisted.json`; in check mode, the `FLM1025` drift report | `persisted: true`, which `flamme generate --persisted` sets |
-
-`defaultPlugins()` and `defaultPlugins({ persisted: true })` return those lists, and the plugin
-factories (`artifactsPlugin()`, `propsPlugin()`, `schemaPlugin()`, `tsconfigPlugin()`,
-`runtimePlugin()`, `persistedPlugin()`) are exported from `@flamme/core` so a host can compose its
-own.
+`defaultPlugins()` and the plugin factories (`artifactsPlugin()`, `propsPlugin()`, `schemaPlugin()`,
+`tsconfigPlugin()`, `runtimePlugin()`, `persistedPlugin()`) no longer exist. `createCompilerHost` is
+still exported because it is the lifecycle `generate()` drives, and a host that owns the whole pipeline
+can call its stage methods in order.

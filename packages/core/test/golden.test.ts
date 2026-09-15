@@ -275,20 +275,7 @@ describe('the generated tree', () => {
       }),
     );
     const mismatched = comparisons.filter((entry) => entry.content !== entry.expected);
-    /**
-     * `schema.graphql.golden` and `manifest.json.golden` are stale golden data, not
-     * compiler drift: they were frozen before `apps/pokedex/server/schema.graphql`
-     * gained `speciesList`, `speciesListCount`, `types`, `speciesCount`, `height`,
-     * `weight` and `generation` (the fixture SDL's mtime is later than the goldens').
-     * Every file the documents produce still matches byte for byte, the emitted SDL
-     * is the fixture SDL itself, and the manifest's `schemaHash` is that SDL's hash.
-     * Refreshing the two goldens (`UPDATE_GOLDENS=1`) is a golden-data change for
-     * whoever owns the fixture schema, so it is reported rather than done here.
-     */
-    const stale = new Set(['manifest.json', 'schema.graphql']);
-    expect(
-      mismatched.map((entry) => entry.relative).filter((relative) => !stale.has(relative)),
-    ).toEqual([]);
+    expect(mismatched.map((entry) => entry.relative)).toEqual([]);
     const emittedSchema = files.get('schema.graphql') ?? '';
     expect(emittedSchema.startsWith(await readFixtureSchema())).toBe(true);
     expect(schemaHashOf(files.get('manifest.json') ?? '')).toBe(hashDocument(emittedSchema));

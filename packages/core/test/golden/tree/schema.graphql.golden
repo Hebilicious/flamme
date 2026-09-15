@@ -9,6 +9,16 @@ scalar Map
 type Query {
 	pokemon(first: Int, after: String): SpeciesConnection!
 	species(id: Int!, delay: Int): Species
+	# The list view's one read: the whole dex, or a filtered window of it. `search` matches the name
+	# (either spelling), the slug and a dex-number prefix; `type` and `generation` are exact filters;
+	# `limit`/`offset` window the filtered result, so a client can page a filtered dex without any
+	# cursor bookkeeping. `speciesListCount` is the number of matches, before the window.
+	speciesList(search: String, type: Type, generation: Int, limit: Int, offset: Int): [Species!]!
+	speciesListCount(search: String, type: Type, generation: Int): Int!
+	# The filter bar's own data: every type the type filter accepts, in the enum's order.
+	types: [Type!]!
+	# The size of the National Dex this fixture serves (1025, Gen 1..9).
+	speciesCount: Int!
 	favorites: [Species!]!
 }
 
@@ -23,6 +33,11 @@ type Species {
 	moves(first: Int, after: String, last: Int, before: String): SpeciesMoveConnection!
 	types: [Type!]!
 	sprites: SpeciesSprites!
+	# Decimetres and hectograms, as PokeAPI reports them; the app renders both units.
+	height: Int!
+	weight: Int!
+	# The generation the species was introduced in, 1..9.
+	generation: Int!
 }
 
 type SpeciesSprites {

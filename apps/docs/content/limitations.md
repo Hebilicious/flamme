@@ -17,9 +17,7 @@ preset and gql.tada, so a gap reads as a difference rather than an absolute.
 
 | Limitation | What happens today | What it would take |
 | --- | --- | --- |
-| The TypeScript backend is a parity oracle, not a second product | The shipped backend is the Rust compiler (`compiler: 'rust'`, the default). `compiler: 'ts'` (or `FLAMME_COMPILER=ts`) selects the TypeScript compiler, which is developed to agree with Rust on the corpus and does not implement the newest surface: a fragment `@paginate` is `FLM1008` there, an offset-paginated list field is rejected, and `@listID`, `@includeListID` and `@allLists` are refused as reserved. A project that needs those stays on the default. | Porting each surface to TypeScript, or dropping the oracle. A project that a plugin forces onto the TypeScript pipeline prints `flamme: the Rust compiler cannot run plugin "<name>" defines transformDocument yet; using the TypeScript compiler for this project.` (or the same sentence naming `validate`, `afterExtract` or `schema`), because the Rust backend builds the IR inside Rust and those hooks read it in TypeScript. |
-| `OverlappingFieldsCanBeMergedRule` is not ported | The Rust backend does not implement it, so a document whose selections conflict (`{ name, name: id }`) compiles, and a generated artifact is emitted for a query a GraphQL server rejects. The TypeScript oracle does implement it and reports `FLM1007`, so `flamme check` on the two backends disagrees on that document. | Porting the rule, a field-pair can-merge analysis of roughly 900 lines in `graphql/validation/rules`. Until then, a conflicting selection is caught by the server rather than by the compiler. |
-| The plugin `validate` hook sees one document at a time | It runs once per compiled document, and only when no earlier error diagnostic exists. A plugin cannot inspect a project that failed extraction or validation, and cannot make a decision that depends on another document's diagnostics. | A project-level validation pass after every document's own, with its own hook name. |
+| A plugin hook that changes documents cannot run | `transformDocument`, `validate` and `afterExtract` change what the compiler produces, and it produces it inside Rust, so a project with one of those hooks fails with `FLM2005` naming the plugin and the hook rather than compiling a document the hook never saw. Observe-only hooks and file contributors run unchanged. | Handing the IR back mid-compile. |
 
 ## Fragments and pagination
 
@@ -53,8 +51,7 @@ preset and gql.tada, so a gap reads as a difference rather than an absolute.
 ## Related pages
 
 - [parity.md](/parity) for the same gaps measured against other clients.
-- [errors.md](/errors) for the codes named here: `FLM1007`, `FLM1008`, `FLM1022`, `FLM1047`,
-  `FLM3001`.
+- [errors.md](/errors) for the codes named here: `FLM1022`, `FLM1047`, `FLM2005`, `FLM3001`.
 - [routing.md](/routing) for the conventions a route follows.
 - [persisted-queries.md](/persisted-queries) for the server half of the persisted-query contract,
   the piece a client library cannot ship.

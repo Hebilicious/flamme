@@ -140,11 +140,10 @@ connection in the same system, so a mutation can insert into it. The scoping dir
 instance that id names. `@when` and `@when_not` on a list-operation spread are key/value filters
 compared by deep equality with the arguments the list field was written with, so an operation can be
 scoped to the lists whose own arguments match; `@parentID` stays reserved, because `@listTarget` and
-`@listID` split what it did in Houdini. One rough edge and one backend limit apply. The
-generated type does not declare the `__id` the read stamps, so a component narrows the value first. And
-the TypeScript oracle is behind the Rust backend on this surface: a project pinned to `compiler: 'ts'`
-has no `_upsert`, no scoping directives and no filters, and gets `FLM1008` for them (the retired
-`@when(argument: "x")` gate is `FLM1039`). The Rust backend is the default. **Relay** ships
+`@listID` split what it did in Houdini. One rough edge applies. The generated type does not declare the
+`__id` the read stamps, so a component narrows the value first. The retired TypeScript compiler was
+behind on this surface (`_upsert`, the scoping directives and the filters were `FLM1008` there); the
+compiler implements them, and the retired `@when(argument: "x")` gate is `FLM1039`. **Relay** ships
 `@connection(key:, filters:)` and
 `@stream_connection(key:, initial_count:)`, the imperative `ConnectionHandler` API, and the
 declarative `@appendNode`, `@prependNode`, `@appendEdge`, `@prependEdge`, `@deleteEdge` and
@@ -183,9 +182,8 @@ handle plus `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadNextPage()`, `loa
 child already reads. Two named limits: the fragment's type condition must be a type the runtime can
 re-resolve (a single `id` key field, implementing `Node`, with a `node` field on the query root), so a
 fragment on any other type is `FLM1047`; and a paginated field cannot sit inside a `@list` field, which
-is `FLM1046`. One backend limit: the TypeScript
-oracle plans no pages for a fragment, so a project on that backend is rejected with `FLM1008` instead.
-**Relay** is Partial, and
+is `FLM1046`. The compiler plans a fragment's pages through the `<FragmentName>_Pagination_Query`
+companion it generates. **Relay** is Partial, and
 fragment level is the only level it supports: `usePaginationFragment(fragment, ref)` returns `data`,
 `loadNext`, `loadPrevious`, `hasNext`, `hasPrevious`, `isLoadingNext`, `isLoadingPrevious` and
 `refetch`, but the field needs `@connection`, the fragment needs `@refetchable(queryName:)`, and that
@@ -199,12 +197,11 @@ preset** and **gql.tada** are No.
 whose type is a list rather than a connection, binds them to the page variables the runtime sends,
 requires a `limit` argument
 (`FLM1036`), and reports a field with neither strategy as `FLM1037`. End to end: the field records
-`updates: ['append']`, so every page appends into the list itself; no `pageInfo` is injected, so the
-handle has no `pageInfo`, no `hasNextPage` and no `loadPreviousPage`; and `loadNextPage()` sends
+`updates: ['append']`, so every page appends into the list itself, and `loadNextPage()` sends
 `{ offset, limit }` with the offset taken from how many entries are already loaded, in both modes. The
-TypeScript oracle plans cursors only, so a project that selects that backend gets no page surface for a
-list field. **Relay**
-is No: an offset list is a plain field merged by an updater. **Houdini** is Yes, with `'cursor'` and
+compiler plans `limit`/`offset` for a list field; no `pageInfo` is injected, so the handle has no
+`hasNextPage` and no `loadPreviousPage`. **Relay** is No: an offset list is a plain field merged by an
+updater. **Houdini** is Yes, with `'cursor'` and
 `'offset'` handlers. **urql** is Partial: `simplePagination()` handles offset and limit under the same
 field-level limits named above. The **client preset** and **gql.tada** are No.
 
@@ -369,8 +366,6 @@ measured: an entry re-exporting `{ graphql, readFragment }` from 1.11.3 is 2,761
 
 | Item | Today | Landing |
 | --- | --- | --- |
-| One composed request per navigation | One request per document, issued together. | A navigation's documents composed into a single request. |
-| The native compiler in the Vite plugin | The plugin's codegen pass selects the TypeScript backend; `flamme generate` runs the Rust backend. | The plugin driving the Rust backend with the same request the CLI sends. |
 
 ## Reuse or reimplementation
 

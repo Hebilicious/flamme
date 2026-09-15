@@ -193,13 +193,13 @@ export interface RustRun {
 export function unsupportedPluginHook(plugins: readonly CompilerPlugin[]): string | undefined {
   for (const plugin of plugins) {
     if (plugin.transformDocument !== undefined) {
-      return `plugin "${plugin.name}" defines transformDocument`;
+      return `Compiler plugin "${plugin.name}" defines transformDocument`;
     }
     if (plugin.validate !== undefined) {
-      return `plugin "${plugin.name}" defines validate`;
+      return `Compiler plugin "${plugin.name}" defines validate`;
     }
     if (plugin.afterExtract !== undefined) {
-      return `plugin "${plugin.name}" defines afterExtract`;
+      return `Compiler plugin "${plugin.name}" defines afterExtract`;
     }
   }
   return undefined;
