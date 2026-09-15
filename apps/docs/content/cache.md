@@ -100,11 +100,12 @@ when the node itself is embedded.
 
 `@list(name: "FavoriteSpecies")` registers a named ordered list. Membership is an ordered id array
 stored as a link array under the synthetic record `` `List:<name>` ``, so a list lives in the same
-store as the records it points at.
+store as the records it points at. `@paginate(name:)` enrols a connection in the same system, which is
+how a mutation can target a paginated connection.
 
 ```gql:src/pages/favorites/+page.gql
 query Favorites {
-  favorites @list(name: "FavoriteSpecies") {
+  favorites(status: "active") @list(name: "FavoriteSpecies") {
     id
     ...FavoritePreview
   }
@@ -126,17 +127,27 @@ mutation ToggleFavorite($id: Int!) {
 }
 ```
 
-`@list(name: X)` generates `X_insert`, `X_remove` and `X_toggle`. A spread named `X_<action>` for a
-list that is not registered is `FLM1016`, two lists with one name on different element types is
-`FLM1012`, and `@list` on a field that is neither a list nor a connection is `FLM1007`.
+`@list(name: X)` and `@paginate(name: X)` generate four spreads: `X_insert`, `X_remove`, `X_toggle`
+and `X_upsert`. A spread named `X_<action>` for a list that is not registered is `FLM1016`, two lists
+with one name on different element types is `FLM1012`, and `@list` on a field that is neither a list nor
+a connection is `FLM1007`.
 
-The first write of a list field seeds membership from the payload. After that only explicit
-operations change it, through the `ListHandle` of `cache.list(name)`:
+The four operations differ in one place each:
+
+| Operation | What the reader sees |
+| --- | --- |
+| `...X_insert` | The record joins the list, at the position `@append`, `@prepend` or `defaultListPosition` asks for. An id already present moves to that position. |
+| `...X_upsert` | A record that is already a member keeps its place and nothing moves; a record that is not joins. |
+| `...X_toggle` | A member leaves, a non-member joins at the end. |
+| `...X_remove` | The record leaves the list and stays in the cache. |
+
+The first write of a list field seeds membership from the payload. After that only explicit operations
+change it, through the `ListHandle` of `cache.list(name)`:
 
 | Method | What the reader sees |
 | --- | --- |
 | `insert(recordId, position, options?)` | The record joins the list at the front or the back; an id already present moves instead of repeating. |
-| `upsert(recordId, position, options?)` | The record joins the list or moves to the given position. |
+| `upsert(recordId, position, options?)` | The record joins the list, unless it is already a member, in which case nothing changes. |
 | `remove(recordId, options?)` | The record leaves the list and stays in the cache. |
 | `toggle(recordId, options?)` | The record joins when absent and leaves when present. |
 | `delete(recordId, options?)` | The record leaves the list and is deleted from the cache. |
@@ -146,6 +157,78 @@ operations change it, through the `ListHandle` of `cache.list(name)`:
 Every mutating call writes a copy of the membership array into a layer (`options.layer` or the top
 layer), so an optimistic list change rolls back with its layer. `cache.list(name)` throws
 `UnknownListError` (`FLM4003`) for an unregistered name.
+
+### Which instance an operation reaches
+
+A list name has one membership array, but a **connection** of that name can live in more than one place:
+every `(record, field)` pair a document wrote it under is a site the cache remembers, most recent first.
+Three directives decide the target, and the operation carries the answer:
+
+| Written on the spread | What the operation records | What it reaches |
+| --- | --- | --- |
+| nothing | `target: 'single'` | the most recently written site, or the list itself for a plain list |
+| `@allLists` | `target: 'all'` | every remembered site of the name |
+| `@listID(value: $id)` | the resolved opaque id | the site that id encodes |
+
+An opaque list id is `<parentRecordId>::<listName>`, and a field marked `@includeListID` puts it on the
+value its read returns, as `__id`. A component passes that string back as a mutation variable. An id the
+cache does not hold falls back to the site the list name resolves to and warns in development, because
+dropping the operation would be worse than applying it to the wrong instance of the right list.
+
+`@listTarget(name: "…")` is the fourth way: it retargets the operation to a different **list**, and its
+target is `'single'`. It cannot sit beside `@allLists` (`FLM1042`).
+
+### The filters an operation applies under
+
+When a list field has arguments, the write that seeds it stores them, resolved, with the membership:
+`favorites(status: "active")` stores `{ status: 'active' }`. A list-operation spread's `@when` and
+`@when_not` are compared against those stored values by deep equality, so a mutation applies its
+operation to the list whose own arguments match and skips it everywhere else. A skipped operation
+writes no membership and no edge; the payload the mutation returned is still written. The compiler side
+of this is in [Directives](/directives#when-and-when-not).
+
+## Pagination
+
+A paginated field keeps its pages in the cache, not in a component. Where they land depends on the mode
+the compiler recorded:
+
+| Mode | Where a page goes | What a second visit costs |
+| --- | --- | --- |
+| `SinglePage` | a record keyed by the page's own cursor arguments | nothing: the page is adopted from the cache |
+| `Infinite` | one `::paginated` record, pages appended or prepended | one request per page, and the pages accumulate |
+
+The field key ends in `::paginated` and keeps the arguments the document wrote, so every page of one
+document merges into the same slot: `friends(first: 2)::paginated`. In `Infinite` mode the compiler also
+writes `updates: ['append']` on the connection's `edges`, or on the field itself for an offset list,
+which is what makes the second page merge instead of replacing the first; `SinglePage` writes no merge
+direction, because it replaces its window. A page request for an `Infinite` document is `NetworkOnly`; a
+`SinglePage` document follows its own policy.
+
+`useQuery` and `usePaginatedFragment` own the arithmetic: `loadNextPage()` reads the cursor out of the
+connection's `pageInfo` and sends `first`/`after` (or `last`/`before` going back), with `last: null` and
+`before: null` in the forward direction so the page variables are always all four. An **offset** list
+has no cursors: its pages are appended to the field's own array, `loadNextPage()` sends `{ offset, limit }`
+with the offset taken from how many entries are already loaded, and there is no `pageInfo` and no
+backward page.
+
+An offset field is its own array, so `countPage` is its length; a connection's pages live in the
+`::paginated` record, and `Client.connection(artifact)` returns the snapshot a handle reads: the ids, the
+edges with their cursors, the `pageInfo` and whether the read was complete.
+
+### The edge an insert synthesizes
+
+A connection membership change has to reach the `edges` array before any refetch, so the cache writes the
+edge the server would have sent:
+
+```ts
+{ __typename: 'SpeciesEdge', node: { /* the record the payload wrote */ } }
+```
+
+There is **no cursor** on that edge, because the server has not issued one. The read path knows the
+shape: a missing `cursor` at the edge position is the synthesized-edge marker rather than partial data,
+so the edge is readable, `edges` reflects the insert immediately, and the next real page request replaces
+it with the server's own edge. A remove drops the edge that points at the node, and a plain list has no
+edges to synthesize at all.
 
 ## The layer stack
 

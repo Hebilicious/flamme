@@ -9,6 +9,7 @@
     "dev": "vite",
     "content": "node --experimental-strip-types scripts/build-content.ts",
     "codegen": "flamme generate",
+    "fixtures": "node --experimental-strip-types scripts/proof-fixtures.ts",
     "build": "node --experimental-strip-types scripts/build.ts",
     "prerender": "node --experimental-strip-types scripts/prerender.ts",
     "serve": "node --experimental-strip-types scripts/serve.ts",

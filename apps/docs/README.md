@@ -15,9 +15,10 @@ The VitePress site still exists and still builds. This app owns its own pages in
 pnpm --filter @flamme/docs run dev          # vite dev (content regenerated on a markdown change)
 pnpm --filter @flamme/docs run build        # content + client + SSR + prerender + service worker
 pnpm --filter @flamme/docs run serve        # the built app on http://127.0.0.1:4179
-pnpm --filter @flamme/docs run test         # the whole check suite (85 tests)
+pnpm --filter @flamme/docs run test         # the whole check suite (87 tests)
 pnpm --filter @flamme/docs run checks       # the proofs alone (test/checks.test.ts)
 pnpm --filter @flamme/docs run typecheck    # vue-tsc
+pnpm --filter @flamme/docs run fixtures     # recompile the proof project into src/proofs/fixtures/
 pnpm --filter @flamme/docs run offline:check # the browser evidence (needs a build)
 ```
 
@@ -45,9 +46,12 @@ browser and must be run against a build that exists, not against a task graph.
 | `src/transport.ts` | The local transport: executes a compiled selection against the content module. |
 | `src/client.ts` | `createDocsClient`: `createFlamme({ fetch, subscribe, plugins, keys, local, hydrate })`. |
 | `src/proofs/**` | The harness: types, host, registry, one check per claim, the probe components, the proof documents. |
+| `src/proofs/fixtures/**` | Generated: the proof project compiled by the real compiler. Pinned byte for byte by the checks. |
+| `fixtures/proof-project/**` | The proof project's sources: a schema and four documents that use the list and pagination surface. |
 | `src/sw.ts` | Registration and the update path. |
 | `scripts/service-worker.ts` | The worker itself, as a template the build renders. |
 | `scripts/build-content.ts` | The markdown pipeline and the search index. |
+| `scripts/proof-fixtures.ts` | Compiles `fixtures/proof-project` with the published CLI and writes `src/proofs/fixtures/`. |
 | `scripts/build.ts`, `scripts/prerender.ts` | The build and the prerender pass. |
 | `scripts/serve.ts`, `scripts/offline-check.ts` | The static server and the browser check. |
 | `.content/content.ts`, `.content/search-index.json` | Generated: the typed content module and the search index. Gitignored. |
@@ -73,8 +77,16 @@ with a **Run check** button.
 
 `test/checks.test.ts` runs every proof the content declares against a CI host and fails when the claim
 does not hold, printing what the check observed. It also asserts that every proof names a registered
-check and that no registered check is unnamed, so neither side can drift. 22 checks back 23 proof
+check and that no registered check is unnamed, so neither side can drift. 24 checks back 25 proof
 blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments.md`.
+
+Two of the checks are about the list and pagination surface, whose compiler half only exists in Node:
+the fixture project under `fixtures/proof-project/` is compiled by the **published CLI** into
+`src/proofs/fixtures/`, and the checks import those modules. The browser drives the same compiled
+artifacts. CI additionally recompiles the project and compares every module byte for byte, so a fixture
+that no longer matches the compiler fails the suite rather than proving an older compiler's behaviour.
+Regenerate with `pnpm --filter @flamme/docs run fixtures` after any change to the fixture sources, the
+schema or the emitter.
 
 | Proof | What it measures |
 | --- | --- |
@@ -85,6 +97,8 @@ blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments
 | `masked-read-is-compile-error` | The compiled selections show which fields the child may not read; `vue-tsc` checks the `@ts-expect-error` read in `test/types.test-d.ts`. |
 | `direct-selection-drops-optional-field` | A field gated on a false variable is absent, and the gated read costs no second request. |
 | `defer-renders-fallback-first` | The first payload reports the label `pending` and the boundary renders its fallback; the patch fills the record without a refetch. |
+| `when-filter-mismatch-keeps-list` | A list written with `items(status: "active")` keeps its members when a mutation's `@when(status: $status)` resolves to `"archived"`, and gains the new one when it resolves to `"active"`. |
+| `fragment-page-joins-the-read` | A mounted `usePaginatedFragment` holds the parent's page, sends the companion query for the next one, and the same masked read then holds both. |
 | `offline-write-replays-once` | Offline: the write is queued with its optimistic note and no request is sent. After a reload: 1 pending. On reconnect: exactly 1 server write. |
 | `optimistic-write-visible-first` | The optimistic note is readable from the cache while the transport is still holding the response, and the server's value replaces it. |
 | `subscription-receives-frame` | Two frames go through the client's own `subscribe` seam, the handle's data is the last one, and the record is in the cache. |
@@ -146,17 +160,24 @@ PASS offline: the warm-cache-paints proof passes in the browser: "yes"
       observed: Passed cold read: 1 request(s), title "Proofs"; warm read from the serialized cache: 0 request(s), title "Proofs" 3 ms
 PASS offline: the persisted-query-sends-id-first proof is on the page: "yes"
 PASS offline: the persisted-query-sends-id-first proof passes in the browser: "yes"
-      observed: Passed 2 attempt(s); the first sent the id da3f11c811d073bc… alone (true); the retry sent the document (true); the id is the artifact's own hash and sha256(raw) is true; the read answered with title "Proofs" 36 ms
+      observed: Passed 2 attempt(s); the first sent the id da3f11c811d073bc… alone (true); the retry sent the document (true); the id is the artifact's own hash and sha256(raw) is true; the read answered with title "Proofs" 3 ms
 PASS offline: the subscription-runs-over-graphql-sse proof is on the page: "yes"
 PASS offline: the subscription-runs-over-graphql-sse proof passes in the browser: "yes"
-      observed: Passed 1 request(s): POST accept="text/event-stream" carrying "ProofFrames"; the handle reported frame={"proofFrame":{"sequence":11,"title":"sse frame"}}; the cache holds {"sequence":11,"title":"sse frame"}; the transport is idle=true 3 ms
+      observed: Passed 1 request(s): POST accept="text/event-stream" carrying "ProofFrames"; the handle reported frame={"proofFrame":{"sequence":11,"title":"sse frame"}}; the cache holds {"sequence":11,"title":"sse frame"}; the transport is idle=true 6 ms
+PASS offline: the when-filter-mismatch-keeps-list proof is on the page: "yes"
+PASS offline: the when-filter-mismatch-keeps-list proof passes in the browser: "yes"
+      observed: Passed the mutation artifact records @when(status: $status)={"kind":"Variable","name":"status"}; the list held ["Item:1","Item:2"] after the query, ["Item:1","Item:2"] after the mutation whose $status was "archived", and ["Item:1","Item:2","Item:3"] after the one whose $status was "active"; the transport answered 3 request(s) 4 ms
+PASS offline: the fragment-page-joins-the-read proof is on the page: "yes"
+PASS offline: the fragment-page-joins-the-read proof passes in the browser: "yes"
+      observed: Passed the fragment module is wired to UserFriends_Pagination_Query (true); the child read ["Bo","Cy"] (endCursor "c2", hasNextPage true, partial false) after the parent document, loadingNextPage was true while the page request waited, and the same read then held ["Bo","Cy","Dev","Eve"] (endCursor "c4", hasNextPage false, partial false); the transport answered 2 request(s), of which the page request carried {"first":2,"id":"1","after":"c2","last":null,"before":null} 4 ms
 PASS offline: another route is served from the precache: "yes"
 PASS offline: no console errors after hydration: "0"
 ```
 
-The three proof runs are the harness in a real browser, with the network off: the warm-cache check,
-the persisted-query check (WebCrypto on the page's own origin) and the graphql-sse check (a synthetic
-`text/event-stream` body read through the platform's `ReadableStream`).
+Five proof runs are the harness in a real browser, with the network off: the warm-cache check,
+the persisted-query check (WebCrypto on the page's own origin), the graphql-sse check (a synthetic
+`text/event-stream` body read through the platform's `ReadableStream`), and the two list and pagination
+checks, which drive the compiled proof project the bundle carries.
 
 ## Search
 

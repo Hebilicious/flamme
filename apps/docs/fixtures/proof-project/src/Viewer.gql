@@ -1,0 +1,9 @@
+# The parent document of the paginated fragment: the page it reads carries the reference a child
+# hands to `usePaginatedFragment`.
+query Viewer {
+	viewer(id: "1") {
+		id
+		name
+		...UserFriends
+	}
+}

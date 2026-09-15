@@ -1,0 +1,12 @@
+# The mutation the filter proof sends twice: once with a `status` the list's arguments do not match,
+# and once with the value they do.
+mutation AddItem($status: String!, $name: String!) {
+	addItem(status: $status, name: $name) {
+		item {
+			id
+			name
+			status
+			...Fixture_Items_insert @when(status: $status)
+		}
+	}
+}

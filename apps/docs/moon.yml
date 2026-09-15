@@ -7,12 +7,15 @@ stack: 'frontend'
 tags: ['typescript', 'application', 'vue']
 
 # The markdown sources live outside this project (`/docs/**`), which is why they are named in the
-# content task's inputs rather than in a file group.
+# content task's inputs rather than in a file group. `fixtures/**` is the proof project the checks
+# compile: its documents and schema decide the bytes of `src/proofs/fixtures/**`, so a change there is
+# a change to the app's sources.
 fileGroups:
   sources:
     - 'src/**/*'
     - 'content/**/*'
     - 'scripts/**/*'
+    - 'fixtures/**/*'
     - 'schema.graphql'
   tests:
     - 'test/**/*'
@@ -100,4 +103,9 @@ tasks:
     args:
       - '--type-aware'
       - '--deny-warnings'
+      # `src/proofs/fixtures/**` is compiler output, pinned byte for byte by the checks
+      # (`scripts/proof-fixtures.ts` regenerates it). Linting a generated artifact would either fail a
+      # rule the emitter has no opinion about or invite an edit the next regeneration discards, which is
+      # the same reason the root config ignores `**/.flamme/**`.
+      - '--ignore-pattern=src/proofs/fixtures/**'
       - '.'

@@ -172,6 +172,93 @@ Four behaviours are worth knowing before you rely on the handle:
 
 `useFragment` also works outside a component scope, which is what a route loader or a test needs. The subscription is then retained by the client and disposed with it, after one `detached-use` warning.
 
+## Pagination
+
+A fragment can own the connection it pages. The parent document spreads the fragment as usual, the child
+calls `usePaginatedFragment` instead of `useFragment`, and the page request is sent by the child's own
+handle:
+
+```vue:src/components/Friends.vue
+<script setup lang="ts">
+import { usePaginatedFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { UserFriends$key } from '$flamme';
+
+// The connection belongs to this component, so the button that loads the next page does too.
+const UserFriends = graphql(`
+  fragment UserFriends on User {
+    friends(first: 10) @paginate(name: "User_Friends") {
+      edges {
+        node {
+          id
+          name
+        }
+      }
+    }
+  }
+`);
+
+const props = defineProps<{ readonly user: UserFriends$key }>();
+const { data, pageInfo, hasNextPage, loadNextPage, loadingNextPage, partial } =
+  usePaginatedFragment(() => props.user, UserFriends);
+</script>
+```
+
+| Member | What it is |
+| --- | --- |
+| `data` | The fragment's masked selection, pages included. |
+| `pending` | The parent's frame is a placeholder, or the read produced a loading frame. |
+| `partial` | Some of the fragment's fields are absent from the cache. |
+| `pageInfo` | The connection's `pageInfo`, read out of the fragment's own data. `null` for an offset list. |
+| `hasNextPage`, `hasPreviousPage` | The flags under a cursor guard: a server that reports `hasNextPage: true` with a null `endCursor` reads as `false`, so an arrow is never enabled with nothing to ask for. |
+| `loadNextPage()`, `loadPreviousPage()` | One page request. An offset list has `loadNextPage()` only. |
+| `loadingNextPage`, `loadingPreviousPage` | True while that request is in flight. |
+
+The compiler turns the fragment's `@paginate` into three things:
+
+- the fragment's own artifact, whose `refetch` spec carries the connection's path, the mode, the method,
+  the page size and the type condition, marked `embedded: true` because the paginated field is inside the
+  fragment rather than at the root of a request;
+- an internal clone, `<FragmentName>_paginated`, which binds the page arguments to the canonical page
+  variables. It is internal: it gets no artifact module of its own, and its text is folded into the
+  document below;
+- a companion query, `<FragmentName>_Pagination_Query`, which re-resolves the owner record by key and
+  spreads the clone. The fragment's generated module imports it and exposes it as `paginationArtifact`.
+
+Paging runs through `Client.fetchFragmentPage(companion, reference, direction, pageVariables)`. It builds
+the request variables from four sources, each layer winning over the one before it: the companion's own
+variable defaults, the owner record's key fields read off the record the reference points at, the
+fragment's own variables, and the page's cursor variables. The response is then written to the **owner**
+record, so the new edges arrive through the subscription `useFragment` already holds, and the handle
+keeps no store of its own. The injected `pageInfo` is visible inside a fragment for the same reason:
+`pageInfo` is what the page surface reads, and a visible flag of `false` would hide it from the masked
+read.
+
+The operation that spreads a paginated fragment carries the pagination spec too, with the path from the
+operation's own root and `embedded: false`, so the parent document's own query handle exposes the same
+page surface; both handles page the same `::paginated` record, and a page either one loads is visible in
+both.
+
+```proof
+id: fragment-page-joins-the-read
+claim: The second page of a paginated fragment appears in the same masked read the child already made.
+check: fragment-page-joins-the-read
+expected: The child read holds the parent's two edges, the page request carries the fragment's own cursor variables, and after it resolves the same read holds four edges with the transport answering two requests.
+```
+
+Four limits are worth knowing before you build on it:
+
+- **The type condition has to be re-resolvable.** The owner must be a type with a single `id` key field
+  that implements an interface named `Node`, and the query root must have a `node` field. Anything else is
+  `FLM1047`, and no companion is generated.
+- **A paginated field cannot sit inside a `@list` field**, directly or through a fragment the list
+  spreads: a page request needs one owner record, and a list element is not addressable that way. That is
+  `FLM1046`, with Houdini's own wording.
+- **The companion is per fragment name**, so several spreads of one fragment share one document, and the
+  fragment's own module is where it lives.
+- **Flamme names the companion itself.** There is no `@refetchable(queryName:)` to write; it stays
+  reserved, and the name is always `<FragmentName>_Pagination_Query`.
+
 ## The prop: type-only or a runtime check
 
 A type argument alone cannot carry a runtime validator. `defineProps<{ species: SpriteInfo$key }>()` is compiled by the SFC compiler without the type being evaluated, so the component's only runtime check is Vue's inferred `{ type: Object }`. That is a Vue compiler property, and the same call is still type-checked by `vue-tsc`. It is also why `$key` is a plain object shape rather than a conditional type: a top-level conditional in `defineProps` either hard-fails or degrades to `{ type: null }`.
@@ -265,7 +352,8 @@ nested-fragments
 | A fragment spread under `@include(if: false)` | The field is optional in the generated type, and the mask behaves the same: a field that was not selected reads as absent. |
 | A mutation payload spreading a list fragment | The list operation runs against the cache, which is how a list updates with no refetch. |
 | A fragment on an embedded type | There is no record id to use as `parent`, so a spread on an embedded selection cannot produce a marker. |
-| `@paginate` inside a fragment definition | Rejected with `FLM1008`. |
+| `@paginate` inside a fragment definition | The fragment pages: the compiler generates its companion query and `usePaginatedFragment` drives it. See [Pagination](#pagination). |
+| `@paginate` on a field inside a `@list` field | `FLM1046`, directly or through a spread fragment. |
 | Fragment arguments | Not implemented: `@arguments` and `@with` are reserved (`FLM1008`), and a fragment spec's `arguments` is always `{}`. |
 
 ## Where to read next
