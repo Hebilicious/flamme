@@ -1,0 +1,12 @@
+# The paginated fragment: the companion query the compiler generates for it is what a page request
+# sends, and both page into the same `::paginated` record the fragment reads.
+fragment UserFriends on User {
+	friends(first: 2, status: "active") @paginate(name: "Fixture_Friends") {
+		edges {
+			node {
+				id
+				name
+			}
+		}
+	}
+}

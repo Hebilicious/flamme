@@ -18,7 +18,9 @@ import { clientPluginSeesRequests } from './checks/client-plugin.js';
 import { deferRendersFallbackFirst } from './checks/defer.js';
 import { directSelectionDropsOptionalField } from './checks/direct-selection.js';
 import { effectProgramRunsQuery } from './checks/effect-program.js';
+import { fragmentPageJoinsTheRead } from './checks/fragment-pagination.js';
 import { fragmentSeesCacheWrite } from './checks/fragment-cache-write.js';
+import { whenFilterMismatchKeepsList } from './checks/list-filters.js';
 import { maskedReadHidesParentFields } from './checks/masked-read.js';
 import { maskedReadIsCompileError } from './checks/masked-read-type.js';
 import { offlineWriteReplaysOnce } from './checks/offline-write.js';
@@ -45,6 +47,9 @@ export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofChec
   // Directives.
   ['direct-selection-drops-optional-field', directSelectionDropsOptionalField],
   ['defer-renders-fallback-first', deferRendersFallbackFirst],
+  // The list surface: the filters a list operation applies under, and the page surface a fragment owns.
+  ['when-filter-mismatch-keeps-list', whenFilterMismatchKeepsList],
+  ['fragment-page-joins-the-read', fragmentPageJoinsTheRead],
   // Local-first writes.
   ['offline-write-replays-once', offlineWriteReplaysOnce],
   ['optimistic-write-visible-first', optimisticWriteVisibleFirst],

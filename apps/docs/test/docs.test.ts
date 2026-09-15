@@ -266,6 +266,7 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'useQuery', owner: '@flamme/vue' },
   { name: 'usePageQuery', owner: '@flamme/router/auto' },
   { name: 'useFragment', owner: '@flamme/vue' },
+  { name: 'usePaginatedFragment', owner: '@flamme/vue' },
   { name: 'useMutation', owner: '@flamme/vue' },
   { name: 'useSubscription', owner: '@flamme/vue' },
   { name: 'useSyncStatus', owner: '@flamme/vue' },
@@ -296,6 +297,7 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'localFirstPlugin', owner: '@flamme/local/vue' },
   // The runtime: the client, the transports and the errors a read can fail with.
   { name: 'createClient', owner: '@flamme/runtime' },
+  { name: 'countPage', owner: '@flamme/runtime' },
   { name: 'createFetchTransport', owner: '@flamme/runtime' },
   { name: 'createSseTransport', owner: '@flamme/runtime' },
   { name: 'createWebSocketTransport', owner: '@flamme/runtime' },

@@ -231,6 +231,19 @@ async function main(): Promise<void> {
       await runProofInBrowser('subscription-runs-over-graphql-sse'),
     );
 
+    // The list and pagination surface, in a real browser: both checks drive the compiled proof project
+    // the app bundles, so this is the same code path CI runs, without the recompile CI adds.
+    await cli(['goto', `${ORIGIN}/directives`]);
+    checkProofInBrowser(
+      'when-filter-mismatch-keeps-list',
+      await runProofInBrowser('when-filter-mismatch-keeps-list'),
+    );
+    await cli(['goto', `${ORIGIN}/fragments`]);
+    checkProofInBrowser(
+      'fragment-page-joins-the-read',
+      await runProofInBrowser('fragment-page-joins-the-read'),
+    );
+
     // A full navigation while still offline: the worker answers this route from the precache.
     await cli(['goto', `${ORIGIN}/offline`]);
     check(

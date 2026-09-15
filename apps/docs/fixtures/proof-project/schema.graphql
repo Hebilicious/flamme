@@ -1,0 +1,62 @@
+# The proof fixture's schema.
+#
+# These types exist so the documentation's proofs can compile a project that uses the list and
+# pagination surface (fragment `@paginate`, `@when` filters, `@includeListID` and `@listID`) with the
+# real compiler, and then drive the real runtime against the artifacts it emits. Nothing here is
+# served: the proof checks answer the documents from their own transport.
+
+type Query {
+	"""The listed items: the `@when` filter proof's list."""
+	items(status: String, limit: Int): [Item!]!
+	"""The viewer, whose friends connection is the fragment pagination proof's page source."""
+	viewer(id: ID!): User!
+	"""
+	The wrapper the pagination companion resolves its owner record through.
+
+	It returns the interface, which is the shape the generated companion is written for: the page
+	request reads `node(id: $id) { ... on User { ... } }`, and the runtime keys the record from the
+	payload's `__typename` through the branch map the artifact carries.
+	"""
+	node(id: ID!): Node
+}
+
+interface Node {
+	id: ID!
+}
+
+type User implements Node {
+	id: ID!
+	name: String!
+	friends(first: Int, after: String, status: String): UserConnection!
+}
+
+type UserConnection {
+	edges: [UserEdge!]!
+	pageInfo: PageInfo!
+}
+
+type UserEdge {
+	cursor: String
+	node: User!
+}
+
+type PageInfo {
+	endCursor: String
+	hasNextPage: Boolean!
+	hasPreviousPage: Boolean!
+	startCursor: String
+}
+
+type Item {
+	id: ID!
+	name: String!
+	status: String!
+}
+
+type Mutation {
+	addItem(status: String!, name: String!): ItemPayload!
+}
+
+type ItemPayload {
+	item: Item!
+}

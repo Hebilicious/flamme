@@ -102,10 +102,10 @@ degrades to `unknown` rather than to a precise error. **gql.tada** derives types
 | --- | --- | --- | --- | --- | --- | --- |
 | Normalized cache | Yes | Yes | Yes | Partial | No | No |
 | Key configuration | Yes | Yes | Yes | Yes | No | No |
-| Lists and connections | Partial | Yes | Yes | Partial | No | No |
+| Lists and connections | Yes | Yes | Yes | Partial | No | No |
 | Query-level cursor pagination | Yes | No | Yes | Partial | No | No |
 | Fragment-level cursor pagination | Partial | Partial | Partial | No | No | No |
-| Offset pagination | Partial | No | Yes | Partial | No | No |
+| Offset pagination | Yes | No | Yes | Partial | No | No |
 | Optimistic updates and rollback | Yes | Partial | Partial | Yes | No | No |
 | Optimistic temporary ids | Yes | Partial | Yes | Unverified | No | No |
 | Subscriptions | Yes | Partial | Partial | Partial | No | No |
@@ -130,19 +130,29 @@ environment with `getDataID`; Houdini uses `types[<Type>].keys`, falling back to
 **client preset** and **gql.tada** are No: key configuration belongs to the cache, which neither
 ships.
 
-**Lists and connections.** Flamme is Partial. `@list(name:)` ships with the generated list
-pseudo-fragments `<Name>_insert`, `<Name>_remove` and `<Name>_toggle`, the `@append` and `@prepend`
-positions, `@listTarget(name:)`, and the `defaultListPosition` and `defaultListTarget` fallbacks. The
-rest of the list surface is landing in the native compiler: the `_upsert` list fragment and the
-list-scoping directives (`@parentID`, `@listID`, `@includeListID`, `@allLists`). The TypeScript oracle
-accepts less of that surface than the Rust backend does while the work is in flight. **Relay** ships
+**Lists and connections.** Flamme is Yes. `@list(name:)` ships the generated list fragments
+`<Name>_insert`, `<Name>_remove`, `<Name>_toggle` and `<Name>_upsert`, with `@append` and `@prepend`
+choosing a position, `@listTarget(name:)` retargeting an operation to another list, and the
+`defaultListPosition` and `defaultListTarget` fallbacks. `@paginate(name:)` enrols a paginated
+connection in the same system, so a mutation can insert into it. The scoping directives ship with it:
+`@allLists` applies an operation to every cached instance, `@includeListID` stamps an opaque
+`<parentRecordId>::<listName>` on the value the read returns, and `@listID(value:)` targets the one
+instance that id names. `@when` and `@when_not` on a list-operation spread are key/value filters
+compared by deep equality with the arguments the list field was written with, so an operation can be
+scoped to the lists whose own arguments match; `@parentID` stays reserved, because `@listTarget` and
+`@listID` split what it did in Houdini. One rough edge and one backend limit are worth naming. The
+generated type does not declare the `__id` the read stamps, so a component narrows the value first. And
+the TypeScript oracle is behind the Rust backend on this surface: a project pinned to `compiler: 'ts'`
+has no `_upsert`, no scoping directives and no filters, and gets `FLM1008` for them (the retired
+`@when(argument: "x")` gate is `FLM1039`). The Rust backend is the default. **Relay** ships
 `@connection(key:, filters:)` and
 `@stream_connection(key:, initial_count:)`, the imperative `ConnectionHandler` API, and the
 declarative `@appendNode`, `@prependNode`, `@appendEdge`, `@prependEdge`, `@deleteEdge` and
 `@deleteRecord` directives. **Houdini** ships the generated list fragments with `_upsert`, `_update`
-and `_delete` beside the three Flamme generates, and its directive set adds `@parentID`, `@listID`,
+and `_delete` beside the four Flamme generates, and its directive set adds `@parentID`, `@listID`,
 `@includeListID` and `@allLists` to the `@prepend`, `@append`, `@when`, `@when_not` and `@dedupe`
-both tools have. **urql** is Partial: none of
+both tools have, with `@when`/`@when_not` as boolean-variable gates rather than as filters. **urql** is
+Partial: none of
 Relay's list directives exist, graphcache's own local directives are `@_optional` and `@_required`,
 and edits are imperative API calls. The **client preset** and **gql.tada** are No: neither has a
 connection helper.
@@ -162,13 +172,20 @@ implement infinite pagination for any app", deleting old pages selectively is di
 paginated type must consistently return nodes or edges), and there is no component-owned pagination
 API. The **client preset** and **gql.tada** are No.
 
-**Fragment-level cursor pagination.** Flamme is Partial. `@paginate` inside a fragment definition is
-planned by the native compiler: it emits the companion document
-`<FragmentName>_Pagination_Query` into `.flamme/artifacts/` and attaches it to the fragment artifact
-as `paginationArtifact`, and the Vue binding pages the fragment with `usePaginatedFragment`. Two named
-limits: the fragment's type condition must be a type the runtime can re-resolve, so a fragment on any
-other type is `FLM1047`; and the TypeScript oracle plans no pages for a fragment, so a project on that
-backend is rejected with `FLM1008` instead. **Relay** is Partial, and
+**Fragment-level cursor pagination.** Flamme is Partial. `@paginate` inside a fragment definition
+generates the companion document `<FragmentName>_Pagination_Query` and the internal clone
+`<FragmentName>_paginated` (which gets no artifact of its own), attaches the companion to the fragment's
+generated module as `paginationArtifact`, and marks the fragment's own `refetch` spec `embedded: true`
+with the type condition it pages under. `usePaginatedFragment(reference, artifact)` returns the fragment
+handle plus `pageInfo`, `hasNextPage`, `hasPreviousPage`, `loadNextPage()`, `loadPreviousPage()`,
+`loadingNextPage`, `loadingPreviousPage` and `partial`; the page request goes through
+`Client.fetchFragmentPage`, which roots it at the owner record so the response lands on the record the
+child already reads. Two named limits: the fragment's type condition must be a type the runtime can
+re-resolve (a single `id` key field, implementing `Node`, with a `node` field on the query root), so a
+fragment on any other type is `FLM1047`; and a paginated field cannot sit inside a `@list` field, which
+is `FLM1046`. One backend limit: the TypeScript
+oracle plans no pages for a fragment, so a project on that backend is rejected with `FLM1008` instead.
+**Relay** is Partial, and
 fragment level is the only level it supports: `usePaginationFragment(fragment, ref)` returns `data`,
 `loadNext`, `loadPrevious`, `hasNext`, `hasPrevious`, `isLoadingNext`, `isLoadingPrevious` and
 `refetch`, but the field needs `@connection`, the fragment needs `@refetchable(queryName:)`, and that
@@ -178,12 +195,15 @@ fragment must be on a type Houdini can re-resolve, `@refetchable` and `@paginate
 compile error, and a paginated field cannot sit inside a `@list` field. **urql**, the **client
 preset** and **gql.tada** are No.
 
-**Offset pagination.** Flamme is Partial. The Rust compiler plans `limit` and `offset` for a
-`@paginate` field whose type is a list rather than a connection, binds them to variables the same way
-cursor arguments are bound, requires a `limit` argument (`FLM1036`), and reports a field with neither
-strategy as `FLM1037`. The runtime's offset handle is `loadNextPage()`: an offset list has no cursors
-and no `pageInfo`, so there is no `hasNextPage` and no `loadPreviousPage`. The TypeScript oracle plans
-cursors only, so a project that selects that backend gets no page surface for a list field. **Relay**
+**Offset pagination.** Flamme is Yes. The compiler plans `limit` and `offset` for a `@paginate` field
+whose type is a list rather than a connection, binds them to the page variables the runtime sends,
+requires a `limit` argument
+(`FLM1036`), and reports a field with neither strategy as `FLM1037`. End to end: the field records
+`updates: ['append']`, so every page appends into the list itself; no `pageInfo` is injected, so the
+handle has no `pageInfo`, no `hasNextPage` and no `loadPreviousPage`; and `loadNextPage()` sends
+`{ offset, limit }` with the offset taken from how many entries are already loaded, in both modes. The
+TypeScript oracle plans cursors only, so a project that selects that backend gets no page surface for a
+list field. **Relay**
 is No: an offset list is a plain field merged by an updater. **Houdini** is Yes, with `'cursor'` and
 `'offset'` handlers. **urql** is Partial: `simplePagination()` handles offset and limit under the same
 field-level limits named above. The **client preset** and **gql.tada** are No.
@@ -350,7 +370,6 @@ measured: an entry re-exporting `{ graphql, readFragment }` from 1.11.3 is 2,761
 | Item | Today | Landing |
 | --- | --- | --- |
 | One composed request per navigation | One request per document, issued together. | A navigation's documents composed into a single request. |
-| The remaining list surface | `@list` ships `_insert`, `_remove` and `_toggle` with `@append`, `@prepend` and `@listTarget`. | The `_upsert` list fragment and the list-scoping directives (`@parentID`, `@listID`, `@includeListID`, `@allLists`). |
 | The native compiler in the Vite plugin | The plugin's codegen pass selects the TypeScript backend; `flamme generate` runs the Rust backend. | The plugin driving the Rust backend with the same request the CLI sends. |
 
 ## Reuse or reimplementation
