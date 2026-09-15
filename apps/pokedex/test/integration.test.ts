@@ -5,7 +5,9 @@
  * mounts at `/graphql`), and the app's own `createTransport` talks to it, so the requests under test
  * are the app's, over real HTTP, against the vendored schema and dataset (spec §13.3, §13.4).
  *
- * Each acceptance behaviour asserts both what is rendered and how many requests it took.
+ * Each acceptance behaviour asserts both what is rendered and how many requests it took. The data
+ * it asserts against is the real National Dex (`data/dataset.json`, generated from PokeAPI), so the
+ * species, moves, chains and sprite paths below are the fixture's own.
  */
 import { createServer, type Server } from 'node:http';
 
@@ -179,20 +181,21 @@ describe('behaviour 1: the first species renders, and an unknown id shows the er
 
     expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
-    expect(app.wrapper.find('#species-sprite img').attributes('src')).toContain('http');
+    // Sprites are local (`public/sprites/`), which is what makes the list and the page offline.
+    expect(app.wrapper.find('#species-sprite img').attributes('src')).toBe('/sprites/1.png');
     expect(app.wrapper.find('[data-testid="error-panel"]').exists()).toBe(false);
     app.dispose();
   });
 
-  it('shows `No Pokémon found with id 152` for an out-of-range id', async () => {
-    const { app } = await open('/152');
+  it('shows `No Pokémon found with id 1026` for an out-of-range id', async () => {
+    const { app } = await open('/1026');
     await waitFor(
       () => app.wrapper.find('[data-testid="error-panel"]').exists(),
       app.client,
       'error panel',
       SLOW,
     );
-    expect(app.wrapper.text()).toContain('No Pokémon found with id 152');
+    expect(app.wrapper.text()).toContain('No Pokémon found with id 1026');
     app.dispose();
   });
 });
@@ -202,16 +205,17 @@ describe('behaviour 2: prev/next navigation with prev disabled at dex 1', () => 
     const { app } = await open('/');
     await waitForDex(app, 1);
 
-    // dex 1: the previous control is rendered but cannot navigate
-    expect(app.wrapper.find('nav [data-disabled="true"]').text()).toBe('previous');
+    // dex 1: the previous control is rendered but cannot navigate. The selector names the species
+    // nav (`.species-nav`), because the shell has a section nav of its own.
+    expect(app.wrapper.find('.species-nav [data-disabled="true"]').text()).toBe('previous');
 
     await clickNav(app, 'next');
     await waitForDex(app, 2);
-    expect(app.wrapper.find('nav a').attributes('href')).toBe('/1');
+    expect(app.wrapper.find('.species-nav a').attributes('href')).toBe('/1');
 
     await clickNav(app, 'previous');
     await waitForDex(app, 1);
-    expect(app.wrapper.find('nav [data-disabled="true"]').text()).toBe('previous');
+    expect(app.wrapper.find('.species-nav [data-disabled="true"]').text()).toBe('previous');
     app.dispose();
   });
 });
@@ -232,8 +236,9 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
   });
 
   it('pads a two-stage chain with a placeholder', async () => {
-    const { app } = await open('/10');
-    await waitForDex(app, 10);
+    // Rattata's real family is two stages (19 -> 20); the chain panel keeps three slots.
+    const { app } = await open('/19');
+    await waitForDex(app, 19);
 
     const chain = app.wrapper.find('[data-testid="evolution-chain"]');
     await waitFor(() => chain.findAll('a').length === 2, app.client, 'the deferred chain', SLOW);
@@ -245,10 +250,11 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
 
 describe('behaviour 4: one move per page, and no page is fetched twice', () => {
   it('walks a two-move species and disables the arrows at both ends', async () => {
-    const { app, fixture } = await open('/4');
-    await waitForDex(app, 4);
+    // Cosmog is one of the two species in the dex with exactly two moves (Teleport, Splash).
+    const { app, fixture } = await open('/789');
+    await waitForDex(app, 789);
     await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Flare Crown',
+      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Teleport',
       app.client,
       'move 1',
       SLOW,
@@ -259,7 +265,7 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
 
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Ember Nip', app.client, 'move 2', SLOW);
+    await waitFor(() => moveName() === 'Splash', app.client, 'move 2', SLOW);
 
     // last page: the down arrow is disabled and the up arrow is live
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
@@ -267,12 +273,12 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
 
     // The first page came with the navigation's one composed request and the second from the
     // handle's own `Info` page request; nothing else asked for data.
-    expect(fixture.composedIds()).toEqual([4]);
+    expect(fixture.composedIds()).toEqual([789]);
     expect(fixture.infoAfterCursors()).toHaveLength(1);
 
     const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Flare Crown', app.client, 'move 1 again', SLOW);
+    await waitFor(() => moveName() === 'Teleport', app.client, 'move 1 again', SLOW);
     // the first page came back from the page cache, not the network
     expect(fixture.total()).toBe(atLastPage);
     app.dispose();
@@ -282,7 +288,7 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
     await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Toxin Drip',
+      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Tackle',
       app.client,
       'move 1',
       SLOW,
@@ -290,11 +296,11 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
 
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Venom Cloud', app.client, 'move 2', SLOW);
+    await waitFor(() => moveName() === 'Growl', app.client, 'move 2', SLOW);
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Leaf Flick', app.client, 'move 3', SLOW);
+    await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3', SLOW);
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Bloom Wave', app.client, 'move 4', SLOW);
+    await waitFor(() => moveName() === 'Growth', app.client, 'move 4', SLOW);
 
     // four forward pages for four requests: the navigation's composed document carried page one,
     // and the handle paged three times with distinct cursors (`Info`); the page's own document read
@@ -305,11 +311,11 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
 
     const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Leaf Flick', app.client, 'move 3 again', SLOW);
+    await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3 again', SLOW);
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Venom Cloud', app.client, 'move 2 again', SLOW);
+    await waitFor(() => moveName() === 'Growl', app.client, 'move 2 again', SLOW);
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Toxin Drip', app.client, 'move 1 again', SLOW);
+    await waitFor(() => moveName() === 'Tackle', app.client, 'move 1 again', SLOW);
 
     // the way back is free
     expect(fixture.total()).toBe(atLastPage);

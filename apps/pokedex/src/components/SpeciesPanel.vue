@@ -26,6 +26,10 @@ const props = defineProps<{
   readonly species: InfoSpecies | null;
   readonly loading: boolean;
   readonly favoritePending: boolean;
+  /** The sprite's `view-transition-name`: the shared element of the list → detail transition. */
+  readonly spriteTransitionName?: string | undefined;
+  /** The star's `view-transition-name`, present only while its own toggle animates. */
+  readonly starTransitionName?: string | undefined;
   /**
    * The page's query handle (or any `{ deferred, hasNext }` source): the boundary reads its
    * `@defer(label: "evolutionChain")` state, so the chain renders a skeleton until its patch lands
@@ -57,12 +61,18 @@ const forms = computed(() =>
       class="favorite-button"
       data-testid="favorite"
       :disabled="props.favoritePending || props.species === null"
+      :style="props.starTransitionName ? { viewTransitionName: props.starTransitionName } : undefined"
       @click="emit('toggle')"
     >
       <Icon name="star" :filled="props.species?.favorite === true" />
     </button>
 
-    <Sprite id="species-sprite" :species="props.species" class="species-sprite" />
+    <Sprite
+      id="species-sprite"
+      :species="props.species"
+      class="species-sprite"
+      :transition-name="props.spriteTransitionName"
+    />
 
     <Shimmer v-if="props.loading || !props.species" width="60%" height="1.5em" />
     <Display v-else :message="props.species.name" />

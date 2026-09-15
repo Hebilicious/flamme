@@ -92,6 +92,10 @@ function applyResolvers(schema: GraphQLSchema, context: PokedexContext): void {
   subscriptionField.resolve = speciesFavoriteToggled.resolve;
 
   attach(schema, 'Query', 'species', resolvers.Query.species);
+  attach(schema, 'Query', 'speciesList', resolvers.Query.speciesList);
+  attach(schema, 'Query', 'speciesListCount', resolvers.Query.speciesListCount);
+  attach(schema, 'Query', 'types', resolvers.Query.types);
+  attach(schema, 'Query', 'speciesCount', resolvers.Query.speciesCount);
   attach(schema, 'Query', 'pokemon', resolvers.Query.pokemon);
   attach(schema, 'Query', 'favorites', resolvers.Query.favorites);
   attach(schema, 'Mutation', 'toggleFavorite', resolvers.Mutation.toggleFavorite);

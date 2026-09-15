@@ -26,10 +26,13 @@ import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {
   COMPOSED_PAGE_OPERATION,
   FIXTURE_SPECIES,
+  LIST_APP_OPERATIONS,
   WHOLE_APP_OPERATIONS,
   createMockTransport,
+  dexFixture,
   type MockTransport,
   type RecordedCall,
+  type SpeciesFixture,
 } from './helpers/mock-transport.js';
 
 /** A transport with a switch: while `online` is false, every request fails like a dead network. */
@@ -49,8 +52,8 @@ interface GatedNetwork {
  * recorded as delivered while the gate is shut: "zero network requests" counts what the server saw,
  * not what the store attempted.
  */
-function gatedNetwork(): GatedNetwork {
-  const mock = createMockTransport({ species: FIXTURE_SPECIES });
+function gatedNetwork(species: readonly SpeciesFixture[] = FIXTURE_SPECIES): GatedNetwork {
+  const mock = createMockTransport({ species });
   const delivered: RecordedCall[] = [];
   const network: GatedNetwork = {
     online: true,
@@ -113,19 +116,48 @@ function banner(app: MountedApp): BannerState | undefined {
   };
 }
 
-/** One app on `/1`, built on `adapter` with the gate as its connectivity source. */
+/** One app on `path` (default `/1`), built on `adapter` with the gate as its connectivity source. */
 async function open(
   network: GatedNetwork,
   adapter: LocalAdapter,
   restore = false,
+  path = '/1',
 ): Promise<MountedApp> {
   return mountApp({
     transport: network.transport,
     adapter,
     online: () => network.online,
     restore,
-    path: '/1',
+    path,
   });
+}
+
+/** The app on `/dex`, the list view, over a dex of `size` species. */
+async function openDex(
+  network: GatedNetwork,
+  adapter: LocalAdapter,
+  restore = false,
+): Promise<MountedApp> {
+  return open(network, adapter, restore, '/dex');
+}
+
+/** The list has painted its rows (a reload answers the list document from the device). */
+async function waitForList(app: MountedApp): Promise<void> {
+  await waitFor(
+    () => app.wrapper.findAll('.dex-row').length > 0,
+    app.client,
+    'the dex list',
+  );
+}
+
+/** The "N of M" label of the list. */
+function dexCount(app: MountedApp): string {
+  return app.wrapper.find('[data-testid="dex-count"]').text();
+}
+
+/** One row's star state, by dex number. */
+function rowStar(app: MountedApp, id: number): string | undefined {
+  return app.wrapper.find(`[data-testid="dex-favorite-${String(id)}"]`).attributes('aria-pressed');
 }
 
 /** The species page has painted its data (a reload answers `Info` from the device). */
@@ -357,5 +389,87 @@ describe("the star's own call", () => {
     expect(starred(app)).toBe(true);
     expect(delivered.filter((call) => call.operationName === 'ToggleFavorite')).toHaveLength(1);
     app.dispose();
+  });
+});
+
+describe('the list view is local-first too', () => {
+  it('paints the dex, and searches it, from the device after a reload with the network off', async () => {
+    const adapter = memoryAdapter();
+    // 150 species is enough for two generations (the fixture spreads 120 per generation)
+    const cold = gatedNetwork(dexFixture(150));
+    const first = await openDex(cold, adapter);
+    await waitForList(first);
+    // the cold load is the layout's own bar read plus the navigation's one composed list document
+    expect(operations(cold)).toEqual([...LIST_APP_OPERATIONS].toSorted());
+    expect(dexCount(first)).toBe('150 of 150');
+    await first.local.persist();
+    first.dispose();
+
+    // a second page load on the same adapter, with a network that never answers
+    const warm = gatedNetwork(dexFixture(150));
+    setOnline(warm, false);
+    const second = await openDex(warm, adapter, true);
+    await waitForList(second);
+
+    expect(operations(warm)).toEqual([]);
+    expect(dexCount(second)).toBe('150 of 150');
+    expect(second.wrapper.find('.dex-row-sprite img').attributes('src')).toContain('sprites.test');
+
+    // the search runs against the cached list: filtering costs no request, offline included
+    // "Testmon 42" matches by word (42 is also part of 142), which is the documented rule
+    await second.wrapper.find('[data-testid="dex-search"]').setValue('Testmon 42');
+    await flushPromises();
+    expect(dexCount(second)).toBe('2 of 150');
+    expect(second.wrapper.find('.dex-row-name').text()).toBe('Testmon 42');
+
+    // and so do the type and generation chips
+    await second.wrapper.find('[data-testid="dex-clear"]').trigger('click');
+    await second.wrapper.find('[data-testid="dex-gen-2"]').trigger('click');
+    await flushPromises();
+    expect(dexCount(second)).toBe('30 of 150');
+    expect(operations(warm)).toEqual([]);
+    second.dispose();
+  });
+
+  it('queues an offline favourite made from a row, keeps it across a reload, and replays it once', async () => {
+    const adapter = memoryAdapter();
+    const network = gatedNetwork(dexFixture(40));
+    const app = await openDex(network, adapter);
+    await waitForList(app);
+    expect(rowStar(app, 7)).toBe('false');
+
+    setOnline(network, false);
+    await app.wrapper.find('[data-testid="dex-favorite-7"]').trigger('click');
+    await flushPromises();
+
+    // visible with no server involved, and reported by the page's own banner
+    expect(rowStar(app, 7)).toBe('true');
+    await waitFor(() => pending(app) === 1, app.client, 'the queued write');
+    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['ToggleFavoriteFromList']);
+    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('ToggleFavoriteFromList');
+    expect(app.wrapper.find('[data-testid="sync-status"]').attributes('data-pending')).toBe('1');
+    app.dispose();
+
+    // the reload: same adapter, still offline, a brand new client and router
+    const reloaded = gatedNetwork(dexFixture(40));
+    setOnline(reloaded, false);
+    const second = await openDex(reloaded, adapter, true);
+    await waitForList(second);
+
+    expect(rowStar(second, 7)).toBe('true');
+    expect(pending(second)).toBe(1);
+    expect(operations(reloaded)).toEqual([]);
+
+    // reconnecting replays exactly the one write the row made
+    setOnline(reloaded, true);
+    await waitFor(() => pending(second) === 0, second.client, 'the drained queue');
+    await flushPromises();
+
+    expect(operations(reloaded)).toEqual(['ToggleFavoriteFromList']);
+    expect(reloaded.delivered[0]?.variables).toEqual({ id: 7 });
+    expect(reloaded.mock.count('ToggleFavoriteFromList')).toBe(1);
+    expect(rowStar(second, 7)).toBe('true');
+    expect(second.wrapper.find('[data-testid="sync-status"]').exists()).toBe(false);
+    second.dispose();
   });
 });

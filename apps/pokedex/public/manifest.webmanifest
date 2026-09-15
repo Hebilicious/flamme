@@ -1,0 +1,31 @@
+{
+  "name": "Flamme Pokédex",
+  "short_name": "Pokédex",
+  "description": "Every Pokémon through Gen 9, offline-first, with View Transitions.",
+  "start_url": "/dex",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f5f5",
+  "theme_color": "#e3350d",
+  "categories": ["entertainment", "reference"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

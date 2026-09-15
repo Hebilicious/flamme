@@ -1,0 +1,213 @@
+/**
+ * The mobile shell: the bottom bar, the gesture navigation on the species page, and the breakpoint
+ * contract the stylesheet states.
+ *
+ * jsdom has no layout and applies no stylesheet, so the assertions split in two: what is in the DOM
+ * and what the CSS says (read from the source files). The browser check (`playwright-cli`, 390x844)
+ * is where the rendered layout, the touch targets and the safe-area insets are actually observed;
+ * this file is the regression net for the parts that must not silently disappear.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { flushPromises } from '@vue/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+
+import { mountApp, waitFor } from './helpers/app.js';
+import { FIXTURE_SPECIES, createMockTransport } from './helpers/mock-transport.js';
+
+const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+
+/** The app on `/1`, with the three-species fixture. */
+async function openSpecies() {
+  const mock = createMockTransport({ species: FIXTURE_SPECIES });
+  const app = await mountApp({ transport: mock.transport, path: '/1' });
+  await waitFor(
+    () => app.wrapper.find('[data-testid="dex-number"]').text() === '1',
+    app.client,
+    'the species page',
+  );
+  return { app, mock };
+}
+
+describe('the bottom bar', () => {
+  it('renders the three primary destinations, with the list and the search box as links', async () => {
+    const { app } = await openSpecies();
+    const bar = app.wrapper.find('[data-testid="mobile-tab-bar"]');
+
+    expect(bar.exists()).toBe(true);
+    const links = bar.findAll('a');
+    expect(links.map((link) => link.attributes('href'))).toEqual(['/dex', '/dex?focus=search']);
+    expect(bar.findAll('button')).toHaveLength(1);
+    expect(bar.text()).toContain('Dex');
+    expect(bar.text()).toContain('Search');
+    expect(bar.text()).toContain('Random');
+    app.dispose();
+  });
+
+  it('opens a random species inside the dex', async () => {
+    const { app } = await openSpecies();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+
+    await app.wrapper.find('[data-testid="mobile-random"]').trigger('click');
+    await flushPromises();
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/1',
+      app.client,
+      'the random species',
+    );
+
+    // the pick is `1 + floor(random * DEX_SIZE)`, so it can never leave the dataset
+    expect(random).toHaveBeenCalled();
+    app.dispose();
+    random.mockRestore();
+  });
+
+  it('marks the Dex tab as the current one on the list', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const app = await mountApp({ transport: mock.transport, path: '/dex' });
+    await waitFor(
+      () => app.wrapper.findAll('.dex-row').length > 0,
+      app.client,
+      'the dex list',
+    );
+
+    const tabs = app.wrapper.findAll('[data-testid="mobile-tab-bar"] .tab');
+    expect(tabs[0]?.classes()).toContain('is-on');
+    expect(tabs[1]?.classes()).not.toContain('is-on');
+    app.dispose();
+  });
+});
+
+describe('the species page gesture', () => {
+  it('swipes left to the next species and right to the previous one', async () => {
+    const { app } = await openSpecies();
+    const container = app.wrapper.find('.container');
+
+    // a left drag: next
+    await container.trigger('touchstart', { touches: [{ clientX: 220, clientY: 40 }] });
+    await container.trigger('touchend', { changedTouches: [{ clientX: 120, clientY: 44 }] });
+    await flushPromises();
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/2',
+      app.client,
+      'the swiped-to species',
+    );
+
+    // a right drag: previous
+    await container.trigger('touchstart', { touches: [{ clientX: 120, clientY: 40 }] });
+    await container.trigger('touchend', { changedTouches: [{ clientX: 210, clientY: 38 }] });
+    await flushPromises();
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/1',
+      app.client,
+      'the swiped-back species',
+    );
+    expect(app.router.currentRoute.value.path).toBe('/1');
+    app.dispose();
+  });
+
+  it('ignores a vertical drag, a short drag and a two-finger gesture', async () => {
+    const { app } = await openSpecies();
+    const container = app.wrapper.find('.container');
+
+    // a scroll: mostly vertical
+    await container.trigger('touchstart', { touches: [{ clientX: 200, clientY: 100 }] });
+    await container.trigger('touchend', { changedTouches: [{ clientX: 180, clientY: 400 }] });
+    // a tap with a small wobble
+    await container.trigger('touchstart', { touches: [{ clientX: 200, clientY: 100 }] });
+    await container.trigger('touchend', { changedTouches: [{ clientX: 210, clientY: 104 }] });
+    // a pinch
+    await container.trigger('touchstart', {
+      touches: [
+        { clientX: 100, clientY: 100 },
+        { clientX: 300, clientY: 100 },
+      ],
+    });
+    await container.trigger('touchend', { changedTouches: [{ clientX: 100, clientY: 100 }] });
+    await flushPromises();
+
+    expect(app.router.currentRoute.value.path).toBe('/1');
+    app.dispose();
+  });
+
+  it('walks the dex with the arrow keys, and leaves a typing reader alone', async () => {
+    const { app } = await openSpecies();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    await flushPromises();
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/2',
+      app.client,
+      'the next species',
+    );
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    await flushPromises();
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/1',
+      app.client,
+      'the previous species',
+    );
+
+    // a keystroke that belongs to an input is not a navigation
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await flushPromises();
+    expect(app.router.currentRoute.value.path).toBe('/1');
+    input.remove();
+    app.dispose();
+  });
+});
+
+describe('the mobile breakpoint contract', () => {
+  it('switches the shell at 48rem, in a media query', () => {
+    const styles = read('../src/styles.css');
+    const layout = read('../src/pages/+layout.vue');
+    const tabBar = read('../src/components/MobileTabBar.vue');
+
+    // the shell's switch is a viewport property (fixed bar, sticky header, safe-area insets)
+    expect(layout).toContain('@media (max-width: 48rem)');
+    expect(layout).toContain('env(safe-area-inset-bottom');
+    expect(layout).toContain('env(safe-area-inset-top');
+    // the tab bar is hidden by CSS on a wide screen, not by JavaScript
+    expect(tabBar).toContain('@media (max-width: 48rem)');
+    expect(tabBar).toContain('.tab-bar {\n  display: none;\n}');
+    // the rationale is written down where the breakpoint is
+    expect(styles).toContain('Why media queries and not container queries');
+  });
+
+  it('ships the view-transition choreography and its reduced-motion opt-out', () => {
+    const styles = read('../src/styles.css');
+    expect(styles).toContain('::view-transition-old(root)');
+    expect(styles).toContain('::view-transition-new(root)');
+    expect(styles).toContain(":root[data-vt-direction='back']::view-transition-old(root)");
+    expect(styles).toContain('::view-transition-old(favorite-toggle)');
+    expect(styles).toContain('prefers-reduced-motion: reduce');
+    // the list's own sliding group
+    expect(styles).toContain('view-transition-name: dex-list');
+  });
+
+  it('bounds the list container, which is what keeps its windowed rendering honest', () => {
+    // A browser check caught this: with an unbounded container the window's `clientHeight` was the
+    // whole 1025-row spacer and every row rendered. The shell has to give it a definite height.
+    const layout = read('../src/pages/+layout.vue');
+    const page = read('../src/pages/dex/index.vue');
+    const list = read('../src/components/DexList.vue');
+
+    expect(layout).toContain('height: 100dvh');
+    expect(layout).toContain('box-sizing: border-box');
+    expect(page).toContain('flex: 1 1 auto');
+    expect(list).toContain('flex: 1 1 auto');
+    expect(list).toContain('height: clamp(18rem, 62vh, 44rem)');
+  });
+
+  it('sizes the touch targets for a thumb', () => {
+    const row = read('../src/components/DexRow.vue');
+    const tabBar = read('../src/components/MobileTabBar.vue');
+    // the star's own target and the tab bar's rows are at least 44px tall
+    expect(row).toContain('min-height: 2.75rem');
+    expect(tabBar).toContain('min-height: 3.25rem');
+  });
+});

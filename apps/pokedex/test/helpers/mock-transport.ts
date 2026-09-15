@@ -10,6 +10,7 @@
  */
 import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
 
+import DexComposed from '$flamme/artifacts/Routedex_pei7hc';
 import SpeciesComposed from '$flamme/artifacts/Route__id___5k7ygg';
 import TypesComposed from '$flamme/artifacts/Route__id____types__ewmnso';
 
@@ -32,10 +33,12 @@ export interface SpeciesFixture {
   readonly name: string;
   readonly flavorText: string;
   readonly sprite: string;
-  /** The types the page's second document (`SpeciesTypes`) selects. */
+  /** The types the page's second document (`SpeciesTypes`) and the list's rows select. */
   readonly types: readonly string[];
   readonly evolutionChain: readonly number[];
   readonly moves: readonly MoveFixture[];
+  /** The generation the list's filter reads. Defaults to 1. */
+  readonly generation?: number;
 }
 
 /** One recorded request. */
@@ -61,6 +64,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** `true` for the dex route's composed document, or for the page's own participant document. */
+function isListOperation(name: string): boolean {
+  return name === DexComposed.name || name === 'SpeciesList';
 }
 
 /** `true` for a plain object, without asserting a shape. */
@@ -119,6 +127,23 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       sprites: { __typename: 'SpeciesSprites', front: species.sprite, back: species.sprite },
       types: species.types,
       base_stats: {},
+      generation: species.generation ?? 1,
+      height: 7,
+      weight: 69,
+    };
+  }
+
+  /**
+   * The list route's payload: `speciesCount`, the type list and every row. The rows carry the
+   * fields the list document selects itself (`id`, `name`, `types`, `generation`) **and** the
+   * `DexRow` fragment's (`pokedexNumber`, `favorite`, `sprites`), exactly as the fixture's
+   * `speciesList` resolver plus the fragment selection produce them.
+   */
+  function listPayload(): Record<string, unknown> {
+    return {
+      speciesCount: options.species.length,
+      types: TYPES,
+      speciesList: options.species.map(speciesPayload),
     };
   }
 
@@ -191,6 +216,10 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       };
     }
 
+    if (isListOperation(request.operationName)) {
+      return { data: listPayload() };
+    }
+
     if (request.operationName === 'Info') {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
       const species = byId.get(id);
@@ -228,7 +257,12 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       };
     }
 
-    if (request.operationName === 'ToggleFavorite') {
+    // The list's star and the species page's star are two documents (the names have to be unique),
+    // but one mutation: the mock answers both.
+    if (
+      request.operationName === 'ToggleFavorite' ||
+      request.operationName === 'ToggleFavoriteFromList'
+    ) {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 0;
       if (favorites.has(id)) {
         favorites.delete(id);
@@ -253,10 +287,9 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     calls.push({ operationName: request.operationName, variables: request.variables });
     inFlight.set(request.operationName, (inFlight.get(request.operationName) ?? 0) + 1);
     try {
-      const delay =
-        request.operationName === 'ToggleFavorite'
-          ? (options.toggleDelayMs ?? options.delayMs ?? 0)
-          : (options.delayMs ?? 0);
+      const delay = request.operationName.startsWith('ToggleFavorite')
+        ? (options.toggleDelayMs ?? options.delayMs ?? 0)
+        : (options.delayMs ?? 0);
       if (delay > 0) {
         await sleep(delay);
       }
@@ -353,6 +386,34 @@ export const FIXTURE_SPECIES: readonly SpeciesFixture[] = [
   },
 ];
 
+/** The `Type` enum's values, as the fixture's `Query.types` answers them. */
+export const TYPES = [
+  'Grass',
+  'Poison',
+  'Fire',
+  'Flying',
+  'Water',
+  'Bug',
+  'Normal',
+  'Electric',
+  'Ground',
+  'Fairy',
+  'Fighting',
+  'Psychic',
+  'Rock',
+  'Steel',
+  'Ice',
+  'Ghost',
+  'Dragon',
+  'Dark',
+] as const;
+
+/**
+ * The composed operation of the `dex` record: a navigation to `/dex` issues it, and it is the whole
+ * list read (the layout owns no document, so the chain is `['SpeciesList']`).
+ */
+export const COMPOSED_LIST_OPERATION = DexComposed.name;
+
 /**
  * The composed operation of the `[[id]]` record: its own `Info` plus its ancestors' documents (the
  * layout owns none, so the chain is `['Info']`).
@@ -394,5 +455,46 @@ export const PAGE_OPERATIONS = [COMPOSED_PAGE_OPERATION] as const;
  */
 export const WHOLE_APP_OPERATIONS = ['Favorites', COMPOSED_PAGE_OPERATION] as const;
 
+/** The operations one navigation to `/dex` issues: the composed list document, and nothing else. */
+export const LIST_PAGE_OPERATIONS = [COMPOSED_LIST_OPERATION] as const;
+
+/**
+ * The operations a whole-app mount on `/dex` issues: the layout's component-level `Favorites` read
+ * in front of the navigation's composed list document. Search, typing and the filters add nothing.
+ */
+export const LIST_APP_OPERATIONS = ['Favorites', COMPOSED_LIST_OPERATION] as const;
+
 /** True for a plain object, exported so tests can narrow payloads without a cast. */
 export { isRecord };
+
+/**
+ * A dex of `count` species for the list tests: the three real fixture species first (so the existing
+ * page tests keep their names) and then generated ones with their own types and generations, which
+ * is what the search, the type filter, the generation filter and the window all need.
+ */
+export function dexFixture(count: number): readonly SpeciesFixture[] {
+  const types = ['Grass', 'Fire', 'Water', 'Electric', 'Normal', 'Ghost'];
+  return Array.from({ length: count }, (_unused, index) => {
+    const id = index + 1;
+    const real = FIXTURE_SPECIES[id - 1];
+    if (real !== undefined) {
+      return real;
+    }
+    return {
+      id,
+      name: `Testmon ${String(id)}`,
+      flavorText: `Testmon ${String(id)} was catalogued for the list tests.`,
+      sprite: `https://sprites.test/${String(id)}.png`,
+      types: [types[id % types.length] ?? 'Normal'],
+      evolutionChain: [id],
+      generation: Math.min(9, Math.ceil(id / 120)),
+      moves: [
+        {
+          learned_at: 1,
+          method: 'level-up',
+          move: { name: 'Tackle', accuracy: 100, power: 40, pp: 35, type: 'Normal' },
+        },
+      ],
+    } satisfies SpeciesFixture;
+  });
+}

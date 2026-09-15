@@ -1,11 +1,27 @@
-# Pokédex — the Houdini example, ported to Vue
+# Pokédex — the Houdini example, ported to Vue, through Gen 9
 
 The acceptance app for `@flamme`: Houdini's Pokédex example
 (`HoudiniGraphql/intro`, branches `svelte-final` / `react-final`) rebuilt with this
-library. One route (`/[[id]]`, the optional id defaulting to `1`), the same three
-operations (`Info`, `Favorites`, `ToggleFavorite`), the same fragment graph
+library, and then taken where the 2015 pokedex.org article pointed: the **whole National Dex**
+(1025 species, Gen 1..9), a **list view with offline search**, **View Transitions**, a
+**purpose-built mobile layout**, and a **service worker** so the installed app cold-starts with the
+network gone.
+
+Two routes: `/dex` (the list: search, type and generation filters, windowed rows) and `/[[id]]` (the
+species page, the optional id defaulting to `1`). The original three operations (`Info`, `Favorites`,
+`ToggleFavorite`) are still there, the fragment graph is still
 (`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, `FavoritePreview`,
-`FavoriteSpecies_toggle`), and the same bundled toy GraphQL API under `server/`.
+`FavoriteSpecies_toggle`, `DexRow`), and the bundled fixture GraphQL API under `server/` serves the
+real data.
+
+| What | Where |
+|---|---|
+| 1025 species of real data, generated from PokeAPI | `data/generate.ts`, `data/pokeapi.ts` |
+| The sprite set, local and offline (1.93 MB, 2051 files) | `public/sprites/**` + `manifest.json` |
+| The list view, its window and its filters | `src/pages/dex/`, `src/components/DexList.vue`, `src/components/DexRow.vue`, `shared/dex-search.ts` |
+| View Transitions | `src/view-transition.ts`, `src/favorite-transition.ts`, `src/styles.css` |
+| The mobile shell | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts` |
+| Installable + cold-start offline | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts` |
 
 ## Run it
 
@@ -31,6 +47,108 @@ Useful tasks (all runnable from the repository root):
 
 `pnpm dev:vize` and `pnpm build:vize` are the two Vize equivalents.
 
+### The dataset
+
+`data/dataset.json` (964 KB) is derived from `data/pokeapi.json` (896 KB), the committed extraction of
+the PokeAPI responses: names, dex numbers, types, base stats, height, weight, generation, one English
+flavour line, evolution families and move sets, per species. `data/generate.ts` also writes the sprite
+set:
+
+| Asset | Size |
+|---|---|
+| `public/sprites/**` (1025 front + 1025 back + placeholder + manifest) | 1.93 MB (2051 files, about 990 B each) |
+| `public/icons/icon-192.png`, `icon-512.png` | 9.3 KB |
+| `data/dataset.json` + `data/pokeapi.json` (committed) | 1.86 MB |
+| `data/.cache/**` (gitignored, the raw responses) | 194 MB on disk, never committed |
+
+The set is **local**: the app renders every sprite with the network off, and the largest generated
+directory is the sprite set (about 2 MB of content, 8.3 MB of disk blocks). It should be committed,
+not gitignored: it is an app asset, not build output (`public/**` is a build input in `moon.yml`).
+
+Regenerating, and the provenance and licensing of the data: [data/NOTICE.md](data/NOTICE.md).
+
+```bash
+pnpm --filter ./apps/pokedex generate          # derive data/dataset.json (offline)
+pnpm --filter ./apps/pokedex generate:fetch    # refresh the extraction and the sprites (network)
+pnpm --filter ./apps/pokedex generate:report   # the footprints above
+```
+
+### The list view, and what it costs on the wire
+
+`/dex` is one route, one document (`src/pages/dex/+page.gql`) and **one request**: `speciesCount`,
+the type list and all 1025 rows (105 KB of JSON). Everything after that is local:
+
+| Action | Requests |
+|---|---|
+| open `/dex` (cold) | 1 (plus the layout's `Favorites`, which every route renders) |
+| type in the search box | **0** - the cached rows are filtered with `shared/dex-search.ts` |
+| tap a type or generation chip | **0** |
+| open a species from a row | 1 (its `Info` + `SpeciesTypes` composed document), or 0 when a hover prefetched it |
+| reload with the network off | **0** - the document comes from the durable store |
+
+The same rules run server-side (`Query.speciesList(search:, type:, generation:, limit:, offset:)`,
+`speciesListCount`, `types`), so a client that would rather page a filtered dex gets the same rows;
+the app filters locally because that is what makes search work with the network off.
+
+### View Transitions
+
+`src/view-transition.ts` owns `document.startViewTransition`, the direction attribute the stylesheet
+reads, the fallback for a browser without the API, and the `prefers-reduced-motion` skip. Three
+groups are named:
+
+- **`sprite-<id>`**: the list row's sprite and the species page's sprite, so the browser morphs one
+  into the other (`::view-transition-group(sprite-25)`);
+- **`root`**: a cross-fade with a slight slide on every route change, the direction published as
+  `data-vt-direction` (`forward`, `back`, `none`);
+- **`favorite-toggle`**: the star whose write is animating, registered only for the toggling species
+  (two elements under one name would abort the transition).
+
+Browser back/forward is wrapped too (`installHistoryTransitions`): the router starts that navigation
+from its own `popstate` listener, so the transition starts synchronously in the same event and its
+callback waits for the route to settle, with a bounded wait so a `popstate` that navigates nowhere
+cannot leave a transition pending forever.
+
+### The mobile layout
+
+The breakpoint strategy is **media queries**, because everything that switches is a viewport property:
+the bottom bar is `position: fixed` against the viewport, the header sticks to its top, and the padding
+that keeps content clear of both is `env(safe-area-inset-*)`, which no container can see. One DOM, so a
+resize cannot leave the app half-switched, and the desktop layout is untouched above 48rem.
+
+- a bottom bar (`Dex`, `Search`, `Random`) with 52px targets and `padding-bottom: env(safe-area-inset-bottom)`;
+- a compact sticky header (54px);
+- rows built for one hand: sprite left, name and number stacked, type badges, the star on the right edge;
+- the list's scroll container is bounded by the shell's flex column, which is what keeps its windowed
+  rendering honest (a browser check caught the unbounded version rendering all 1025 rows);
+- swipe left/right on the species page walks the dex (`src/use-swipe.ts`), with the arrow keys as the
+  keyboard equivalent and the existing prev/next links for a pointer;
+- the search box is 16px, so iOS Safari does not zoom the page when it is focused.
+
+### Progressive and installable
+
+`public/manifest.webmanifest` (standalone, `start_url: /dex`, the two icons) plus `public/sw.js`:
+network-first for navigations with the shell as the fallback, cache-first for sprites and icons,
+stale-while-revalidate for the hashed assets, and **never** for `/graphql` (the local-first store owns
+the data). The worker is registered in production builds only (`src/pwa.ts`), because in development it
+would sit between Vite and the module graph.
+
+### No web worker, on the numbers
+
+A worker was considered for the dataset load and the search index. Measured in the browser
+(`playwright-cli`, Chromium, on the built app):
+
+| Work | Cost on the main thread |
+|---|---|
+| `JSON.parse` of the durable snapshot (227 KB, 1025 species) | 1.1 ms |
+| building a normalized search index over those 1025 entries | 0.7 ms |
+| one keystroke's filter pass over the index | 0.05 ms |
+| `JSON.parse` of the list document's response (105 KB) | 0.3 ms |
+| navigation start to the first painted row (cold) | 212 ms |
+
+Under 2 ms once per cold start, with 0.05 ms per keystroke. A worker's `postMessage` round trip and
+structured clone cost more than the work they would move, so there is none: a worker here would be for
+show.
+
 ### Simulating offline in the browser
 
 The app is local-first, so it keeps working with the network gone. To watch that:
@@ -46,6 +164,25 @@ The app is local-first, so it keeps working with the network gone. To watch that
 4. Go back online: the queued toggle replays once, the banner disappears, and the server's state
    agrees. DevTools → Application → IndexedDB → `flamme.local` holds the snapshot; the queue is the
    `queue` half of the record under `pokedex.local.v1`.
+
+The same walk, scripted, against the **built** app (this is the check that was run; `dist/` is
+required because the service worker is registered in production builds only):
+
+```bash
+npx vite build                                    # or: moon run pokedex:build
+npx vite preview --port 5312 --strictPort &
+playwright-cli -s=off open http://127.0.0.1:5312/dex   # one online visit fills the store and the worker caches
+playwright-cli -s=off reload                            # the worker now controls the page
+playwright-cli -s=off network-state-set offline
+playwright-cli -s=off reload                            # cold start: shell from the worker, data from IndexedDB
+```
+
+Observed, with the network off: `nav.controller === true`, `1025 of 1025` rows, `#0001 Bulbasaur`
+in the DOM, the search box filtering to `1 of 1025` for `charizard`, **zero** `/graphql` requests and
+zero console errors. A star toggled in that state fills immediately (`1 change waiting to sync`), and
+going back online delivers exactly one `ToggleFavorite`: the server then answers
+`{ species(id: 25) { favorite } }` with `true` and `favorites` with `[25]`, so the write was applied
+once, not twice.
 
 ## Local-first (the point of this example)
 
@@ -88,7 +225,24 @@ Queue rules, conflict policy and the API surface:
 `test/local-first.test.ts` is the acceptance suite: a warm cache paints with **zero** requests, an
 offline favourite is visible, queued and still there after a reload, reconnecting replays exactly one
 mutation, and the banner reflects each state. It runs the real client, the real generated routes and a
-`memoryAdapter()`, so a "reload" is a second app on the same adapter.
+`memoryAdapter()`, so a "reload" is a second app on the same adapter. The list and the search are
+covered the same way: `/dex` paints from the device with the network off, typing in the search box
+costs no request, a generation chip costs none either, and a star toggled **from a row** queues,
+survives a reload and replays once (`ToggleFavoriteFromList`).
+
+## The tests
+
+| File | What it covers |
+|---|---|
+| `test/dex-list.test.ts` | the list view: one request for the whole dex, the window (not 1025 rows), search by name and number, the type and generation filters, the keyboard navigation, the row star, the error view |
+| `test/dex-search.test.ts` | the shared filter rules both the app and the API run |
+| `test/virtual-window.test.ts` | the windowing arithmetic: the viewport plus overscan, scrolling, clamping, a shrinking list |
+| `test/transitions.test.ts` | the app's animations: the navigation runs inside `startViewTransition`, the sprite names match across the two pages, the star registers its own name, the fallback and the reduced-motion path |
+| `test/view-transition.test.ts` | the wrapper itself, including the bounded history-transition wait |
+| `test/mobile.test.ts` | the bottom bar, the swipe gesture, the arrow keys, the breakpoint and touch-target contract |
+| `test/pwa.test.ts` | the manifest, the service worker's strategies, the document head, the registration paths |
+| `server/test/sprites.test.ts` | the sprite set on disk matches the dataset and stays under budget |
+| `server/test/dataset.test.ts` | the committed dataset is exactly what the committed extraction derives, all 1025 species, real values |
 
 ## The three document surfaces
 
@@ -152,17 +306,32 @@ vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
 src/client.ts             createTransport('/graphql'), createFlamme({ local }), createAppClient()
 src/main.ts               await flamme.ready before the router, app.use(flamme.plugin)
 src/routes.ts             createFlammeRouter over the generated records
-src/pages/+layout.vue     the shell and the Favorites bar
-src/pages/[[id]].vue      the species page: usePageQuery() + useMutation + useSyncStatus
+src/pages/+layout.vue     the shell (header, Favorites bar, mobile bottom bar)
+src/pages/dex/index.vue   the list view: usePageQuery() + useMutation + useSyncStatus
+src/pages/dex/+page.gql   the list's SpeciesList document, and therefore its route loader
+src/pages/[[id]].vue      the species page: usePageQuery() + useMutation + useSyncStatus,
+                          the swipe gesture and the arrow keys
 src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loader
+src/dex-types.ts          the list row's type, narrowed from the generated artifact
+src/dex-navigation.ts     the one place a programmatic navigation goes through a transition
+src/view-transition.ts    startViewTransition, direction, fallback, reduced motion, history
+src/favorite-transition.ts the star's own transition name
+src/use-virtual-window.ts the list's windowing arithmetic
+src/use-swipe.ts          the species page's touch gesture
+src/pwa.ts                the service worker registration (production only)
 src/species-id.ts         the [[id]] → { id } mapping the generator's coercion shares
 src/prefetch.ts           the hover prefetch for the species link
-src/components/           Sprite, SpeciesPreview(+Number/+Placeholder), MoveDisplay,
-                          MoveBrowser, SpeciesPanel, FavoritesContainer, FavoritePreview,
-                          NavLink, ErrorPanel, Shimmer, Display, Panel, Container, Icon,
-                          UpButton, DownButton
-test/                     component, page, integration and local-first specs (mock
-                          transport, the real fixture handler, a memory adapter)
+shared/dex-search.ts      the search and filter rules the app and the fixture API share
+src/components/           DexList, DexRow, TypeBadge, MobileTabBar, Sprite, SpeciesPreview
+                          (+Number/+Placeholder), MoveDisplay, MoveBrowser, SpeciesPanel,
+                          FavoritesContainer, FavoritePreview, NavLink, ErrorPanel, Shimmer,
+                          Display, Panel, Container, Icon, UpButton, DownButton
+data/                     the generator (generate.ts, pokeapi.ts, png.ts), the committed
+                          extraction and dataset, NOTICE.md
+public/                   manifest.webmanifest, sw.js, icons/**, sprites/** (local, offline)
+test/                     component, page, list, transition, mobile, pwa, integration and
+                          local-first specs (mock transport, the real fixture handler, a
+                          memory adapter)
 ```
 
 ## The Vize build
@@ -183,3 +352,16 @@ loading frame is a `LoadingType`, not an array.
 `useFragment` (`@mask_disable` was not available when the page was written); the fragment is still
 declared with `graphql()`, so the fragment graph is unchanged. The Vize compiler's own divergences
 from `@vue/compiler-sfc` are upstream behaviour, not app configuration.
+
+The list's route is `/dex` rather than `/`, because `/` belongs to the species page (the app's
+original contract, and what the existing acceptance tests pin): the route generator hands `/` to the
+first *root-level static* page, and the list is therefore `dex/index.vue`. `speciesList`'s
+`search`/`type`/`generation`/`limit`/`offset` arguments are covered by the fixture's own suite; the app
+asks for the whole dex once and filters the cache, which is what makes the search work offline.
+
+Browser caveats worth knowing when reading the offline check: Chromium's `setOffline` in
+`playwright-cli` does not flip `navigator.onLine` in this environment, so the offline write is driven
+by dispatching the browser's own `offline` event (the same event DevTools' offline switch fires, and
+the one the store follows) while the network is genuinely down. The durable snapshot is written
+shortly after data lands, so a reload *immediately* after a first visit can paint less than a visit
+that has settled; that is the store's persist window, not a missing cache entry.

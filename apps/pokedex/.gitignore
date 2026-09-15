@@ -2,6 +2,11 @@
 # `moon run pokedex:codegen` is a dependency of `typecheck`, `test` and `build`.
 .flamme/
 
+# The generator's raw PokeAPI responses (`data/generate.ts --fetch`). Re-runs replay them, so the
+# generator stays re-runnable offline; they are a cache, not a source. `data/pokeapi.json` is the
+# committed extraction, and `data/dataset.json` the committed derivation.
+data/.cache/
+
 # Build and test output.
 dist/
 dist-vize/

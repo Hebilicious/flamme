@@ -385,6 +385,10 @@ describe('schema document', () => {
     expect(fieldType(query, 'species')).toBe('Species');
     expect(fieldType(query, 'pokemon')).toBe('SpeciesConnection!');
     expect(fieldType(query, 'favorites')).toBe('[Species!]!');
+    expect(fieldType(query, 'speciesList')).toBe('[Species!]!');
+    expect(fieldType(query, 'speciesListCount')).toBe('Int!');
+    expect(fieldType(query, 'types')).toBe('[Type!]!');
+    expect(fieldType(query, 'speciesCount')).toBe('Int!');
     expect(fieldType(mutation, 'toggleFavorite')).toBe('ToggleFavoriteOutput');
     expect(fieldType(subscription, 'speciesFavoriteToggled')).toBe('SpeciesFavoriteToggledOutput!');
 
@@ -398,6 +402,10 @@ describe('schema document', () => {
     expect(fieldType(species, 'moves')).toBe('SpeciesMoveConnection!');
     expect(fieldType(species, 'types')).toBe('[Type!]!');
     expect(fieldType(species, 'sprites')).toBe('SpeciesSprites!');
+    expect(fieldType(species, 'height')).toBe('Int!');
+    expect(fieldType(species, 'weight')).toBe('Int!');
+    expect(fieldType(species, 'generation')).toBe('Int!');
+
     expect(fieldType(sprites, 'front')).toBe('String!');
     expect(fieldType(sprites, 'back')).toBe('String!');
     expect(fieldType(speciesMove, 'learned_at')).toBe('Int!');
@@ -426,6 +434,20 @@ describe('schema document', () => {
     expect(fieldArgs(query, 'species')).toEqual(['id: Int!', 'delay: Int']);
     expect(fieldArgs(query, 'pokemon')).toEqual(['first: Int', 'after: String']);
     expect(fieldArgs(query, 'favorites')).toEqual([]);
+    expect(fieldArgs(query, 'speciesList')).toEqual([
+      'search: String',
+      'type: Type',
+      'generation: Int',
+      'limit: Int',
+      'offset: Int',
+    ]);
+    expect(fieldArgs(query, 'speciesListCount')).toEqual([
+      'search: String',
+      'type: Type',
+      'generation: Int',
+    ]);
+    expect(fieldArgs(query, 'types')).toEqual([]);
+    expect(fieldArgs(query, 'speciesCount')).toEqual([]);
     expect(fieldArgs(species, 'moves')).toEqual([
       'first: Int',
       'after: String',
@@ -468,14 +490,16 @@ describe('schema document', () => {
 });
 
 describe('pokemon dataset', () => {
-  it('serves all 151 generated species through the connection', async () => {
+  it('serves all 1025 generated species through the connection', async () => {
     const schema = createSchema(createContext());
-    const data = await executeOk(schema, POKEMON_QUERY, { first: 151 });
+    const data = await executeOk(schema, POKEMON_QUERY, { first: 1025 });
     const edges = rows(at(data, 'pokemon', 'edges'), 'pokemon.edges');
 
-    expect(count(at(data, 'pokemon', 'totalCount'), 'pokemon.totalCount')).toBe(151);
-    expect(edges).toHaveLength(151);
+    expect(count(at(data, 'pokemon', 'totalCount'), 'pokemon.totalCount')).toBe(1025);
+    expect(edges).toHaveLength(1025);
     expect(at(edges[150], 'node')).toMatchObject({ id: 151, name: 'Mew' });
+    // Gen 9's last species is the end of the dex, not Mew.
+    expect(at(edges[1024], 'node')).toMatchObject({ id: 1025, name: 'Pecharunt' });
     expect(at(data, 'pokemon', 'pageInfo', 'hasNextPage')).toBe(false);
   });
 });
@@ -508,7 +532,7 @@ describe('species query', () => {
     const chain = rows(at(species, 'evolution_chain'), 'species.evolution_chain');
     expect(chain.map((entry) => at(entry, 'id'))).toEqual(record.evo_chain);
     expect(chain.map((entry) => at(entry, 'name'))).toEqual(
-      record.evo_chain.map((id) => capitalize(speciesRecord(id).name)),
+      record.evo_chain.map((id) => speciesRecord(id).display_name),
     );
 
     const moves = at(species, 'moves');
@@ -535,11 +559,11 @@ describe('species query', () => {
     const schema = createSchema(createContext());
     const result = await graphql({
       schema,
-      source: 'query { species(id: 152) { id } }',
+      source: 'query { species(id: 1026) { id } }',
     });
 
     expect(result.data?.['species'] ?? null).toBeNull();
-    expect(result.errors?.map((error) => error.message)).toEqual(['No Pokémon found with id 152']);
+    expect(result.errors?.map((error) => error.message)).toEqual(['No Pokémon found with id 1026']);
   });
 
   it('defaults favorite to false', async () => {
@@ -603,7 +627,7 @@ describe('pokemon connection', () => {
     const first = await executeOk(schema, POKEMON_QUERY, { first: 2 });
     const firstEdges = rows(at(first, 'pokemon', 'edges'), 'pokemon.edges');
     expect(firstEdges.map((edge) => at(edge, 'node', 'id'))).toEqual([1, 2]);
-    expect(at(first, 'pokemon', 'totalCount')).toBe(151);
+    expect(at(first, 'pokemon', 'totalCount')).toBe(1025);
     expect(at(first, 'pokemon', 'pageInfo', 'hasNextPage')).toBe(true);
     expect(at(first, 'pokemon', 'pageInfo', 'hasPreviousPage')).toBe(false);
     const cursor = text(at(first, 'pokemon', 'pageInfo', 'endCursor'), 'pokemon.pageInfo.endCursor');
@@ -612,6 +636,168 @@ describe('pokemon connection', () => {
     const secondEdges = rows(at(second, 'pokemon', 'edges'), 'pokemon.edges');
     expect(secondEdges.map((edge) => at(edge, 'node', 'id'))).toEqual([3, 4]);
     expect(at(second, 'pokemon', 'pageInfo', 'hasPreviousPage')).toBe(true);
+  });
+});
+
+const SPECIES_LIST_QUERY = /* GraphQL */ `
+  query SpeciesList(
+    $search: String
+    $type: Type
+    $generation: Int
+    $limit: Int
+    $offset: Int
+  ) {
+    speciesCount
+    types
+    speciesListCount(search: $search, type: $type, generation: $generation)
+    speciesList(search: $search, type: $type, generation: $generation, limit: $limit, offset: $offset) {
+      id
+      pokedexNumber
+      name
+      types
+      generation
+      height
+      weight
+      sprites {
+        front
+        back
+      }
+    }
+  }
+`;
+
+/** The `speciesList` array of one response, failing loudly when it is not an array. */
+function listed(data: JsonObject): unknown[] {
+  return rows(at(data, 'speciesList'), 'speciesList');
+}
+
+/** The ids of one response's rows. */
+function listedIds(data: JsonObject): unknown[] {
+  return listed(data).map((node) => at(node, 'id'));
+}
+
+describe('species list query', () => {
+  it('answers the count and the whole type list', async () => {
+    const schema = createSchema(createContext());
+    const data = await executeOk(schema, SPECIES_LIST_QUERY, { limit: 1 });
+
+    expect(count(at(data, 'speciesCount'), 'speciesCount')).toBe(1025);
+    expect(count(at(data, 'speciesListCount'), 'speciesListCount')).toBe(1025);
+    expect(rows(at(data, 'types'), 'types')).toEqual([
+      'Grass',
+      'Poison',
+      'Fire',
+      'Flying',
+      'Water',
+      'Bug',
+      'Normal',
+      'Electric',
+      'Ground',
+      'Fairy',
+      'Fighting',
+      'Psychic',
+      'Rock',
+      'Steel',
+      'Ice',
+      'Ghost',
+      'Dragon',
+      'Dark',
+    ]);
+  });
+
+  it('returns the whole dex when nothing filters it, in dex order', async () => {
+    const schema = createSchema(createContext());
+    const data = await executeOk(schema, SPECIES_LIST_QUERY);
+    const list = listed(data);
+
+    expect(list).toHaveLength(1025);
+    expect(list[0]).toMatchObject({
+      id: 1,
+      pokedexNumber: 1,
+      name: 'Bulbasaur',
+      types: ['Grass', 'Poison'],
+      generation: 1,
+    });
+    // A row carries the local sprite path and the physical data the detail page renders.
+    expect(at(list[0], 'sprites', 'front')).toBe('/sprites/1.png');
+    expect(at(list[0], 'sprites', 'back')).toBe('/sprites/back/1.png');
+    expect(count(at(list[0], 'height'), 'height')).toBe(7);
+    expect(count(at(list[0], 'weight'), 'weight')).toBe(69);
+    expect(list[1024]).toMatchObject({ id: 1025, name: 'Pecharunt', generation: 9 });
+    expect(listedIds(data)).toEqual(
+      Array.from({ length: 1025 }, (_unused, index) => index + 1),
+    );
+  });
+
+  it('windows the list with limit and offset, leaving the counts alone', async () => {
+    const schema = createSchema(createContext());
+    const first = await executeOk(schema, SPECIES_LIST_QUERY, { limit: 3 });
+
+    expect(listedIds(first)).toEqual([1, 2, 3]);
+    expect(count(at(first, 'speciesListCount'), 'speciesListCount')).toBe(1025);
+
+    const second = await executeOk(schema, SPECIES_LIST_QUERY, { limit: 3, offset: 3 });
+    expect(listedIds(second)).toEqual([4, 5, 6]);
+
+    // Past the end: an empty window, not an error.
+    const past = await executeOk(schema, SPECIES_LIST_QUERY, { limit: 3, offset: 2000 });
+    expect(listed(past)).toEqual([]);
+  });
+
+  it('searches by name, by slug and by dex number', async () => {
+    const schema = createSchema(createContext());
+
+    const byName = await executeOk(schema, SPECIES_LIST_QUERY, { search: 'pika' });
+    expect(listedIds(byName)).toEqual([25]);
+
+    // Accent-folded and punctuation-folded: the search rules are shared with the app.
+    const accented = await executeOk(schema, SPECIES_LIST_QUERY, { search: 'flabebe' });
+    expect(listed(accented)[0]).toMatchObject({ id: 669, name: 'Flabébé' });
+
+    const byNumber = await executeOk(schema, SPECIES_LIST_QUERY, { search: '#1025' });
+    expect(listed(byNumber)[0]).toMatchObject({ id: 1025, name: 'Pecharunt' });
+
+    const bySlug = await executeOk(schema, SPECIES_LIST_QUERY, { search: 'mr-mime' });
+    expect(listed(bySlug).map((node) => at(node, 'name'))).toEqual(['Mr. Mime']);
+
+    const none = await executeOk(schema, SPECIES_LIST_QUERY, { search: 'zzzzzz' });
+    expect(listed(none)).toEqual([]);
+    expect(count(at(none, 'speciesListCount'), 'speciesListCount')).toBe(0);
+  });
+
+  it('filters by type and by generation, together with the search', async () => {
+    const schema = createSchema(createContext());
+
+    const electric = await executeOk(schema, SPECIES_LIST_QUERY, { type: 'Electric' });
+    const electricNodes = listed(electric);
+    expect(electricNodes.length).toBeGreaterThan(50);
+    expect(electricNodes.every((node) => rows(at(node, 'types'), 'types').includes('Electric'))).toBe(
+      true,
+    );
+    expect(count(at(electric, 'speciesListCount'), 'speciesListCount')).toBe(electricNodes.length);
+
+    const gen9 = await executeOk(schema, SPECIES_LIST_QUERY, { generation: 9, limit: 1 });
+    expect(count(at(gen9, 'speciesListCount'), 'speciesListCount')).toBe(120);
+    expect(listed(gen9)[0]).toMatchObject({ id: 906, name: 'Sprigatito' });
+
+    const gen9Fire = await executeOk(schema, SPECIES_LIST_QUERY, {
+      generation: 9,
+      type: 'Fire',
+      search: 'croc',
+    });
+    expect(listed(gen9Fire).map((node) => at(node, 'name'))).toEqual(['Crocalor']);
+  });
+
+  it('rejects a negative window instead of guessing', async () => {
+    const schema = createSchema(createContext());
+    const result = await graphql({
+      schema,
+      source: SPECIES_LIST_QUERY,
+      variableValues: { limit: -1 },
+    });
+    expect((result.errors ?? []).map((error) => error.message)).toEqual([
+      'Argument "limit" must be a non-negative integer',
+    ]);
   });
 });
 
@@ -627,7 +813,7 @@ describe('favorites', () => {
 
     const favorites = await executeOk(schema, 'query { favorites { id name } }');
     expect(at(favorites, 'favorites')).toEqual([
-      { id: 4, name: capitalize(speciesRecord(4).name) },
+      { id: 4, name: speciesRecord(4).display_name },
     ]);
 
     const toggledOff = await executeOk(schema, TOGGLE_FAVORITE_MUTATION, { id: 4 });
@@ -732,7 +918,7 @@ describe('public api surface', () => {
     expect(typeof fixtureApi.connectionFromArray).toBe('function');
     expect(typeof fixtureApi.encodeCursor).toBe('function');
     expect(typeof fixtureApi.decodeCursor).toBe('function');
-    expect(fixtureApi.dataset.species).toHaveLength(151);
+    expect(fixtureApi.dataset.species).toHaveLength(1025);
     expect(fixtureApi.loadTypeDefs()).toContain('SpeciesConnection');
   });
 });
