@@ -22,6 +22,11 @@ slug: "fragments"
 ---
 ```
 
+`group` has to be one of the four reading-order groups the pipeline knows (`Start here`, `Core
+concepts`, `Guides`, `Operating`); an unknown one fails the content build. The sidebar, the pager and
+the search index are ordered by `group`, then `order`, then the title, and
+`test/sidebar-order.test.ts` fails when the rendered sidebar disagrees with the front matter.
+
 ## The proof fence
 
 Four `key: value` lines, in this order, no nesting:

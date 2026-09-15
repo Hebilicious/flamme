@@ -74,17 +74,26 @@ const sections = computed(() => {
 
 <style scoped>
 .sidebar {
+  /* A sticky column with its own scroll: the reader keeps their place in the list while the page
+     moves, and the list is what the `sidebar` view transition holds still. */
+  position: sticky;
+  top: calc(var(--topbar-height) + 1.5rem);
   flex: 0 0 15rem;
-  font-size: 0.9rem;
+  align-self: flex-start;
+  max-height: calc(100vh - var(--topbar-height) - 3rem);
+  overflow-y: auto;
+  padding-right: 0.35rem;
+  font-size: 0.875rem;
+  view-transition-name: sidebar;
 }
-.section {
-  margin-bottom: 1.1rem;
+.section + .section {
+  margin-top: 1.5rem;
 }
 .section-title {
-  margin: 0 0 0.35rem;
-  font-size: 0.72rem;
+  margin: 0 0 0.4rem 0.6rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.11em;
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -95,22 +104,29 @@ const sections = computed(() => {
 }
 .item {
   display: block;
-  padding: 0.2rem 0.5rem;
-  border-left: 2px solid transparent;
+  padding: 0.3rem 0.6rem;
+  border-left: 2px solid var(--border);
   color: var(--text-soft);
   text-decoration: none;
+  line-height: 1.35;
 }
 .item:hover {
+  border-left-color: var(--border-strong);
   color: var(--text-strong);
+  background: var(--bg-raised);
 }
 .item.current {
-  border-left-color: var(--accent);
+  border-left-color: var(--accent-bright);
+  background: var(--accent-soft);
   color: var(--text-strong);
   font-weight: 600;
 }
-@media (max-width: 60rem) {
+@media (max-width: 62rem) {
   .sidebar {
+    position: static;
     flex: 1 1 auto;
+    max-height: none;
+    overflow: visible;
   }
 }
 </style>

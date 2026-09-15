@@ -7,15 +7,14 @@ slug: "proofs"
 
 # Proofs
 
-Every claim in this documentation that you can act on is written next to the thing that proves it. The
-proof is a ```proof block: a claim, the name of a check, and what you should observe. Press **Run
-check** on any of them and the check runs in your browser. The same function runs in CI.
+Every actionable claim in this documentation is written next to the thing that proves it. A proof is
+a ```proof block: a claim, the name of a check, and what you should observe. Press **Run check** and
+the check runs in your browser. The same function runs in CI.
 
-The two runs share one source line. `apps/docs/src/proofs/registry.ts` maps a name to a function; the
-page hands that function a browser host, `test/checks.test.ts` hands it a CI host, and the only
-difference between the hosts is where the durable snapshot is stored. A check that passes on the page
-and fails in CI is not possible: it is the same function, over the same compiled documents, the same
-cache and the same transport.
+The two runs share one implementation. `apps/docs/src/proofs/registry.ts` maps a name to a function;
+the page hands that function a browser host, `test/checks.test.ts` hands it a CI host, and the hosts
+differ only in where the durable snapshot is stored. The same function over the same compiled
+documents, cache and transport cannot pass on the page and fail in CI.
 
 ```proof
 id: every-registered-check-passes
@@ -27,20 +26,20 @@ expected: The observation names how many of the registered checks passed, and ev
 ## What a check is allowed to be
 
 A check is not a test double. It builds the app's own container with `createDocsClient`, reads the
-app's own compiled documents, and counts the app's own transport. When a claim is about a package the
-docs app does not load on its own, such as a subscription, the check supplies only the part the docs
-app genuinely lacks, and says so.
+app's own compiled documents, and counts the app's own transport. For a claim about a package the
+docs app does not load, such as a subscription, the check supplies only the part the docs app lacks,
+and says so.
 
-Three rules keep this honest:
+What keeps this honest:
 
 - **The observation is printed, not asserted.** A check reports what it measured, so a failure tells you
   which number moved.
 - **A claim a check cannot observe is not a check.** The masked-read rule is a type error, so it is
-  asserted with `@ts-expect-error` in `test/types.test-d.ts`, which `vue-tsc` checks, and the proof says
-  exactly that instead of pretending to run a compiler in your browser.
+  asserted with `@ts-expect-error` in `test/types.test-d.ts`, which `vue-tsc` checks, and the proof
+  says so instead of pretending to run a compiler in your browser.
 - **A registered check must be named by a proof.** `test/checks.test.ts` fails when a check is
   registered and unused, and when a proof names a check that does not exist. Neither side can drift
-  without the build going red.
+  without the build failing.
 
 ## Every check on the site
 
@@ -72,10 +71,10 @@ Three rules keep this honest:
 ## A subscription's frames
 
 Two checks need a transport the docs app does not ship, and each proof says so where it sits. The app
-has no subscription server, so the frame path is exercised with a `subscribe` function one check
-supplies, and with `createSseTransport` over a fake `fetch` in the other. The client, the cache, the
-cache keys, the compiled document and `useSubscription` are the app's own in both. The first card is
-below; the second, `subscription-runs-over-graphql-sse`, sits next to the subscription row on
+has no subscription server: one check supplies a `subscribe` function, and the other drives
+`createSseTransport` over a fake `fetch`. Both use the app's own client, cache, cache keys, compiled
+document and `useSubscription`. The first card is below; the second,
+`subscription-runs-over-graphql-sse`, sits next to the subscription row on
 [the comparison page](/parity#proof-subscription-runs-over-graphql-sse).
 
 ```proof
@@ -87,11 +86,11 @@ expected: Two frames are delivered through the client's own subscribe seam, the 
 
 ## Running them yourself
 
-The same suite runs from a terminal, with no browser:
+The suite also runs from a terminal, with no browser:
 
 ```bash
 pnpm --filter @flamme/docs run checks
 ```
 
-That is the whole check suite over the real packages: it prints each proof's claim and what the check
-observed, and exits non-zero on the first claim that does not hold.
+The command runs the whole check suite over the real packages: it prints each proof's claim and what
+the check observed, and exits non-zero on the first claim that does not hold.

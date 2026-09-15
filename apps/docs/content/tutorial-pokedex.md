@@ -9,8 +9,8 @@ slug: "tutorial-pokedex"
 
 The worked example is `apps/pokedex`, a Vue port of Houdini's Pokedex: one route, four documents, a
 fragment per component, a paginated move browser, a favourite toggle, an error view and a local-first
-store. The files under `apps/pokedex/src` are the source of truth, and every snippet below is the shape of
-the code that runs. Each step says what appears in the browser.
+store. The files under `apps/pokedex/src` are the source of truth, and every snippet below matches the
+code that runs. Each step says what appears in the browser.
 
 ## The schema and the fixture server
 
@@ -65,17 +65,17 @@ export default defineConfig({
 });
 ```
 
-`include` covers every surface the app uses: `.vue` components and `.ts` modules with `graphql()` tags, and
-`.gql` files. `types.SpeciesMove.keys` is copied from the React example and is a verified no-op:
-`SpeciesMove` has no `name` field. `flammeRoutesPlugin()` makes `flamme generate` write the route table in
-the CLI, so the tree is complete before `vue-tsc` runs.
+`include` covers every surface the app uses: `.vue` components and `.ts` modules with `graphql()` tags,
+and `.gql` files. `types.SpeciesMove.keys` is copied from the React example and is a verified no-op:
+`SpeciesMove` has no `name` field. `flammeRoutesPlugin()` makes `flamme generate` write the route table
+in the CLI, so the tree is complete before `vue-tsc` runs.
 
 ## The client
 
 `src/client.ts` owns the app's only network code: a POST of `{ query, variables, operationName }` to
-`/graphql`, which asks for incremental delivery (`INCREMENTAL_ACCEPT`) only for a document that declares
-`@defer` or `@stream`, and reads a multipart body when the answer is one. Everything else goes through one
-container:
+`/graphql`. It asks for incremental delivery (`INCREMENTAL_ACCEPT`) only for a document that declares
+`@defer` or `@stream`, and reads a multipart body when the answer is one. Everything else goes through
+one container:
 
 ```ts:src/client.ts (excerpt)
 export function createAppClient(options: AppClientOptions = {}): AppClient {
@@ -126,13 +126,13 @@ void start();
 ```
 
 A warm load paints from the device before the first render settles: the species, its flavour text and the
-filled star come back with zero requests; on a cold load the shell appears immediately and the page fills
-in when its request answers.
+filled star arrive with zero requests. On a cold load the shell appears immediately and the page fills in
+when its request answers.
 
 ## The routes
 
-`src/routes.ts` wraps the generated factory so `src/main.ts` and the test helpers mount the same wiring,
-and adds the one route the file tree cannot express: `/pokemon/:id`, the URL the app had before the pages
+`src/routes.ts` wraps the generated factory so `src/main.ts` and the test helpers mount the same wiring.
+It adds the one route the file tree cannot express: `/pokemon/:id`, the URL the app had before the pages
 tree existed, which redirects onto the generated page.
 
 ```ts:src/routes.ts (excerpt)
@@ -160,12 +160,12 @@ expected: The first navigation to a page and its route group issues one request 
 ```
 
 The redirect renders nothing and declares no document, so `/pokemon/1` lands on `/1` and the generated
-record loads the species. Everything else is the file tree: no `meta.loaders`, no loader factory and no
+record loads the species. Everything else is the file tree, with no `meta.loaders`, loader factory or
 variables getter. The generated record for the page carries
 `createPageLoader(client, DocInfo, [{ variable: 'id', param: 'id', coercion: 'int' }])`, which is how
-`/:id?` becomes `$id: Int!`. The page still resolves the id it hands to its children itself, because a
-component needs a number and a route param is a string: `speciesIdOf(route.params['id'])` parses it, falling
-back to `DEFAULT_SPECIES_ID` (1).
+`/:id?` becomes `$id: Int!`. The page resolves the id it hands to its children itself, because a
+component needs a number and a route param is a string: `speciesIdOf(route.params['id'])` parses it,
+falling back to `DEFAULT_SPECIES_ID` (1).
 
 The counts behind that: a cold load of `/<id>` sends `Info` for the page, `SpeciesTypes` for the route
 group and `Favorites` for the layout's own read, and a return to a species already loaded sends nothing.
@@ -198,10 +198,10 @@ query Favorites @loading {
 }
 ```
 
-`FavoritesContainer` reads it with `useQuery`, so the bar is a component-level read: the layout renders it
-and outlives navigation between species, and the bar needs no loader of its own. Each entry is a
-`FavoritePreview` with an id, a dex number, a name and a sprite, so once the star is set the bar shows that
-sprite; with no favourites yet it reads `No Favorites Selected`.
+`FavoritesContainer` reads it with `useQuery`, so the bar is a component-level read: the layout renders
+it and outlives navigation between species, so the bar needs no loader of its own. Each entry is a
+`FavoritePreview` with an id, a dex number, a name and a sprite, so once the star is set the bar shows
+that sprite. With no favourites yet it reads `No Favorites Selected`.
 
 ::: note The route-level shape for chrome
 A sidebar, a favourites bar, a modal or a wizard step is better served by a route-level document: a
@@ -238,8 +238,8 @@ query Info($id: Int! = 1) @loading {
 
 Each line does something visible:
 
-- `$id: Int! = 1` has a default, so `/` renders species 1; `@loading` produces placeholder frames while the
-  request is in flight, which is what the shimmers render, and `delay: 500` keeps that state visible.
+- `$id: Int! = 1` has a default, so `/` renders species 1. `@loading` produces placeholder frames while
+  the request is in flight, which the shimmers render, and `delay: 500` keeps that state visible.
 - `... @defer(label: "evolutionChain")` makes the chain a delivery target of its own: the first payload
   carries the species without it, and the evolution slots render placeholders until the patch.
 - `@paginate(mode: SinglePage)` gives the handle `pageInfo` and the paging methods, and makes the compiler
@@ -268,16 +268,16 @@ const loading = computed(() => species.value === null && !failed.value);
 In the browser: the left panel shows the star, the sprite, the species name, the dex number, the type chips
 and the flavour text; the right panel shows one move with its method, type, power, accuracy and PP, the up
 and down arrows, and previous and next species links. A slow request shows the same layout with
-placeholders, and `/152` shows the error panel instead: the fixture answers
+placeholders. `/152` shows the error panel instead: the fixture answers
 `{ "data": null, "errors": [{ "message": "No Pokémon found with id 152" }] }`, and the panel renders that
 message with a **Retry** button wired to `refetch()`. That view is reachable because the router's
 `dataLoader()` lists `QueryLoaderError`, so a failed loader read lands on the page's `errors`.
 
 ## The `(types)` route group
 
-A second query document on the page's own surface would be a `FLM3004` warning. A route group is the shape
-for it: a directory in parentheses adds no URL segment, declares a nested record with its own loader and
-component, and renders wherever the parent puts its `<RouterView />`.
+A second query document on the page's own surface would be a `FLM3004` warning. A route group is the
+shape for it: a directory in parentheses adds no URL segment, declares a nested record with its own
+loader and component, and renders wherever the parent puts its `<RouterView />`.
 
 ```graphql:src/pages/[[id]]/(types)/+page.gql
 query SpeciesTypes($id: Int! = 1) @loading {
@@ -340,9 +340,9 @@ const info = computed(() => {
 ```
 
 `useFragment` returns `$data` whose leaves are `LoadingType | T`, because a fragment read can mix a loaded
-field with a pending one; `isPending` narrows a leaf to its loaded branch, and the `computed` is where that
-happens once instead of in the template. In the browser the sprite is a shimmer until the request answers
-and an image after it.
+field with a pending one. `isPending` narrows a leaf to its loaded branch, and the `computed` does that
+once instead of in the template. In the browser the sprite is a shimmer until the request answers and an
+image after it.
 
 Masking keeps the panel honest: `SpeciesPanel` receives the `Info` read and can reach only the fields
 `Info` selected, so `props.species.sprites.front` is not readable there even though a child selects it.
@@ -354,7 +354,7 @@ Its prop type comes from the artifact rather than from a hand-written shape:
 `SpeciesMove` has no key field, so it has no record id and cannot carry a `$fragments` reference. The
 compiler reports that as `FLM1023` and inlines the `...MoveDisplay` spread into the parent's read, so
 `MoveBrowser` reads the move fields from `Info` directly through a `MoveEntry` alias instead of calling
-`useFragment`. That is the documented boundary of masking.
+`useFragment`. The masking boundary is documented there.
 :::
 
 ## Pagination: the move browser
@@ -373,10 +373,10 @@ const firstMove = computed<MoveEntry | null>(() => props.species?.moves.edges[0]
 The page wires those buttons to the handle it already has, with `@next="loadNextPage()"` and
 `@previous="loadPreviousPage()"` and the four loading and availability props beside them. Three
 behaviours are visible. A page request runs on a second document store with subscriptions disabled, so
-fetching a page does not flip the main handle's `fetching`, which is why the arrows read
-`loadingNextPage`. In `SinglePage` mode, moving back to a window that is already cached adopts it with no
-request. And a page request materialises the `@loading(count: 1)` placeholder list, which yields no node,
-so the previous move's stats are replaced by a shimmer rather than by a layout jump.
+fetching a page does not flip the main handle's `fetching`; the arrows read `loadingNextPage` instead.
+In `SinglePage` mode, moving back to a window that is already cached adopts it with no request. And a
+page request materialises the `@loading(count: 1)` placeholder list, which yields no node, so the
+previous move's stats are replaced by a shimmer rather than by a layout jump.
 
 ## The favourite mutation and its optimistic payload
 
@@ -395,9 +395,9 @@ const toggleFavoriteDocument = graphql(`
 ```
 
 `@list(name: "FavoriteSpecies")` generated `FavoriteSpecies_insert`, `FavoriteSpecies_remove` and
-`FavoriteSpecies_toggle`; spreading `_toggle` in the payload is what inserts or removes the species, so
-the bar updates with no refetch and no manual list surgery. The call is the ordinary `useMutation`, with
-an optimistic payload written before anything is sent:
+`FavoriteSpecies_toggle`. Spreading `_toggle` in the payload inserts or removes the species, so the bar
+updates with no refetch and no manual list surgery. The call is the ordinary `useMutation`, with an
+optimistic payload written before anything is sent:
 
 ```ts:src/pages/[[id]].vue (excerpt)
 const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
@@ -418,7 +418,7 @@ frame. Because the app is local-first, the write is queued durably as well: offl
 the banner reads `Offline, changes are saved locally` or `1 change waiting to sync`, and a reload brings the
 star back from the device. Going online replays the write once and the banner disappears. `favoritePending`
 is the handle's own state, true only between this click's call and its outcome, which is what disables the
-star; the queue's count comes from `useSyncStatus()`.
+star. The queue's count comes from `useSyncStatus()`.
 
 ## The deferred evolution chain
 
@@ -441,7 +441,7 @@ boundary around the three slots:
 ```
 
 The name, dex number, sprite, flavour text and move arrive with the first payload, so the panel paints
-immediately; the evolution row shows three placeholders for the 600 ms the fixture holds the patch, then
+immediately. The evolution row shows three placeholders for the 600 ms the fixture holds the patch, then
 the forms appear with their mini sprites and links. The patch belongs to the same request, so nothing is
 refetched, and if it fails the boundary's `failed` slot renders the warning instead of leaving the row
 empty. `<Deferred>` reads the label's state from the page's query handle (`props.result`), which is the

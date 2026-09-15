@@ -52,12 +52,10 @@ export const extensionsOutputDir = resolve(appDir, 'src/proofs/fixtures/extensio
 /**
  * The fixture project's config, written into the temporary directory before a compile.
  *
- * `compiler: 'rust'` is the product default and the only backend that carries fragment `@paginate`,
- * the list filters and the list-scoping directives, so the fixture is pinned to it rather than to the
- * TypeScript oracle the docs app itself compiles with.
+ * The compiler is the product compiler: the one that carries fragment `@paginate`, the list filters
+ * and the list-scoping directives the fixture documents use.
  */
 export const fixtureConfig: FlammeConfig = {
-  compiler: 'rust',
   schemaPath: './schema.graphql',
   include: ['src/**/*.gql'],
 };
@@ -71,7 +69,6 @@ export const fixtureConfig: FlammeConfig = {
  * emitted modules are compared byte for byte with the `.gql` project's.
  */
 export const extensionsConfig: FlammeConfig = {
-  compiler: 'rust',
   schemaPath: './schema.graphql',
   include: ['src/**/*.graphql'],
   routing: { documentExtensions: ['.graphql'] },

@@ -140,7 +140,7 @@ connection in the same system, so a mutation can insert into it. The scoping dir
 instance that id names. `@when` and `@when_not` on a list-operation spread are key/value filters
 compared by deep equality with the arguments the list field was written with, so an operation can be
 scoped to the lists whose own arguments match; `@parentID` stays reserved, because `@listTarget` and
-`@listID` split what it did in Houdini. One rough edge and one backend limit are worth naming. The
+`@listID` split what it did in Houdini. One rough edge and one backend limit apply. The
 generated type does not declare the `__id` the read stamps, so a component narrows the value first. And
 the TypeScript oracle is behind the Rust backend on this surface: a project pinned to `compiler: 'ts'`
 has no `_upsert`, no scoping directives and no filters, and gets `FLM1008` for them (the retired
@@ -400,8 +400,8 @@ re-deriving every document's type in the checker duplicates that work, makes edi
 proportional to document count, and cannot produce a runtime selection tree, which is what runtime
 masking and cache writes need. Identity masking as a type-only convention: identity `useFragment`
 would leave Flamme strictly worse than the alternatives while also carrying a compiler. A
-definition-level `@_unmask` in favour of the spread-level `@mask_disable`, because the spread is where
-the decision is visible at the use site.
+definition-level `@_unmask` is rejected in favour of the spread-level `@mask_disable`, because the
+spread is where the decision is visible at the use site.
 
 The deliberate loss is zero-codegen type inference. gql.tada derives types with no build step; Flamme
 requires one, and in exchange the browser never parses a document and the cache has a real selection

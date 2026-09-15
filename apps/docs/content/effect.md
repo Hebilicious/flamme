@@ -9,11 +9,11 @@ slug: "effect"
 
 `@flamme/effect` is the seam between Flamme and Effect v4, in two directions:
 
-- **Effect to Flamme.** The client is a `Context.Service` provided by a `Layer`, and a query, a
-  mutation, a subscription and an incremental response are `Effect`s and `Stream`s whose failures
-  are tagged errors, whose interruption aborts the request, and whose scopes own what they opened.
+- **Effect to Flamme.** The client is a `Context.Service` provided by a `Layer`. A query, a mutation,
+  a subscription and an incremental response are `Effect`s and `Stream`s: failures are tagged errors,
+  interruption aborts the request, and their scopes own what they opened.
 - **Flamme to Effect.** Those same reads are atoms over the same client, with `AsyncResult` as the
-  loading state, so a component that already uses `useAtom` has nothing new to learn.
+  loading state, so a component that already calls `useAtom` needs no new API.
 
 ## Install
 
@@ -22,7 +22,7 @@ pnpm add @flamme/effect effect@4.0.0-rc.115 @effect/atom-vue@4.0.0-rc.115 vue
 ```
 
 `effect` is pinned to `4.0.0-rc.115`, the newest published version of the Effect 4 line: the
-`latest` dist-tag on npm still points at Effect 3, whose API is not this one. `@effect/atom-vue` and
+`latest` dist-tag on npm still points at Effect 3, which has a different API. `@effect/atom-vue` and
 `vue` are optional peers, needed only by the `/vue` entry. The package depends on `@flamme/runtime`
 and nothing else: the queue enters through one interface it declares.
 
@@ -89,7 +89,7 @@ check: effect-program-runs-a-query
 expected: Running the program against the app's own client yields the same title as the direct read, and the transport answered once.
 ```
 
-Provided with `clientLayer(atoms.client)`, a program reads the cache the components read: a document
+A program provided with `clientLayer(atoms.client)` reads the cache the components read: a document
 the route loader already fetched resolves from the cache, and a document nobody fetched costs one
 request.
 
@@ -159,7 +159,7 @@ await Effect.runPromise(
 ## Interruption, scopes and retry
 
 Interruption is Effect's, and it reaches the wire: every request runs inside `Effect.tryPromise`, so
-the `AbortSignal` Effect aborts on interruption is the one the client's request carries.
+the client's request carries the `AbortSignal` that interruption aborts.
 
 ```ts
 // aborted through the client's AbortSignal when the timeout fires
@@ -169,7 +169,7 @@ const resilient = query(SpeciesList).pipe(Effect.retry(Schedule.jittered(Schedul
 const bounded = query(SpeciesList).pipe(Effect.retry(Schedule.recurs(3)));
 ```
 
-Two kinds of interruption are worth telling apart:
+Interruption differs by kind:
 
 - **A request** (query, subscription, incremental) is aborted: the transport sees the abort.
 - **A queued mutation** is not cancellable, on purpose: the queue wrote it durably before the effect
@@ -180,7 +180,7 @@ Two kinds of interruption are worth telling apart:
 Every failure is a `Data.TaggedError`, so `Effect.catchTag`/`catchTags` and
 `AsyncResult.matchWithError` select it by name:
 `query(SpeciesList).pipe(Effect.catchTag('FlammeHttpError', (e) => Effect.succeed(e.status)))`.
-`toFlammeError` is the mapping, and an error that is already one of these passes through unchanged.
+`toFlammeError` does the mapping; an error that is already one of these passes through unchanged.
 
 | Tag | The runtime reported |
 | --- | --- |
@@ -272,8 +272,8 @@ const rows = computed(() => Option.getOrNull(AsyncResult.value(list.value))?.spe
 The states are `AsyncResult`'s: `Initial(true)` when nothing is cached and the request is on its way,
 `Success(data, { waiting: true })` when the cache has data and a request is in flight over it,
 `Success(data)` when settled, and `Failure(cause, { previousSuccess })` when the request failed but
-the previous data is still in `previousSuccess`, so `AsyncResult.value` keeps the screen alive while
-the error goes to the error channel.
+the previous data is still in `previousSuccess`. `AsyncResult.value` keeps the screen alive while the
+error goes to the error channel.
 
 The read itself is the cache: the atom observes the document and follows its cache subscription, so
 a write to any record the document read re-renders exactly the atoms that read it, whoever wrote it.

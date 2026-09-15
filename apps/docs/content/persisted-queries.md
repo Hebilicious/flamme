@@ -9,8 +9,8 @@ slug: "persisted-queries"
 
 A persisted query replaces the document text in a request with a `sha256` id the server has already
 been given. The client sends the id; the server looks the document up in the manifest it was deployed
-with. Flamme ships the compiler half (the manifest), the client half (the request shape and the
-retry) and the CI gate. The server half is a contract you implement, described below.
+with. Flamme ships the compiler half (the manifest), the client half (the request shape and the retry)
+and the CI gate. The server half is a contract you implement, described below.
 
 ## What it buys
 
@@ -54,8 +54,8 @@ operations, with the real ids and the real body sizes:
   in name order.
 - **A composed route document is an operation.** Each route record that composes gets one entry under
   its generated name (`Route<record>_<hash>`, see [routing.md](/routing)), so the Pokedex's two route
-  records are in the manifest twice over, once per record. A project with
-  `routing.compose: 'document'` keeps one operation per document and no composed entry.
+  records each get one entry. A project with `routing.compose: 'document'` keeps one operation per
+  document and no composed entry.
 
 - **The member layout is Apollo's** (`format`, `version`, `operations[].{id, name, type, body}`), so
   an Apollo-shaped manifest loader can read the file. `idRule` states which bytes were hashed, because
@@ -64,8 +64,8 @@ operations, with the real ids and the real body sizes:
   exactly as stored equals the `id`. Nothing else in the file takes part.
 - **`flamme generate --persisted` registers the manifest** in `.flamme/manifest.json` as
   `{ "file": "persisted.json", "idRule": "sha256(raw)", "operations": { "<Name>": "<id>" } }`, so a
-  script can map a document name to its id without opening the second file. Those ids are the same
-  values as each document's `hash` in the same manifest. The member is written only by
+  script can map a document name to its id without opening the second file. Those ids equal each
+  document's `hash` in the same manifest. The member is written only by
   `flamme generate --persisted`: a later dev or build pass rewrites `manifest.json` without it and
   leaves `persisted.json` untouched, and the CI gate reads `persisted.json`, not that member.
 
@@ -177,7 +177,7 @@ The client then retries **exactly once**, with the document and the same extensi
 
 Missing is recognised by the message `PersistedQueryNotFound` or `PersistedQueryNotSupported`, or by an
 error `extensions.code` of `PERSISTED_QUERY_NOT_FOUND` or `PERSISTED_QUERY_NOT_SUPPORTED`. A retry is
-only attempted while the document has not been sent, and the retry marks it sent, so a second miss is
+attempted only while the document has not been sent, and the retry marks it sent, so a second miss is
 reported instead of looping.
 
 ```proof
@@ -220,11 +220,11 @@ do all of the following.
 5. **Keep the two attempts independent of each other otherwise.** They are two ordinary POSTs to the
    same endpoint with the same variables, so nothing else in the request pipeline changes.
 
-Without step 4 the deployment has APQ and not an allowlist, which is a legitimate choice; it is simply
-not the same guarantee.
+Without step 4 the deployment has APQ and not an allowlist, which is a legitimate choice, but not the
+same guarantee.
 
 ## Related pages
 
 - [For agents and CI](/agents-and-ci) for `flamme generate --persisted` and `flamme check --persisted` in a pipeline.
-- [Cache](/cache) for the client options that sit next to `persistedQueries`.
+- [Cache](/cache) for the client options around `persistedQueries`.
 - [Limitations](/limitations) for the current state of the server half.

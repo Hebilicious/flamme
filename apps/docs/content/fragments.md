@@ -33,8 +33,8 @@ const { data } = useFragment(() => props.species, SpriteInfo);
 </script>
 ```
 
-- **A fragment is declared inline**, with a `graphql()` tag in `<script setup>`. That is the only form it takes: never in a `.gql` file, and never shared between components.
-- **Components are the unit of reuse.** A second component that needs the same fields declares its own fragment with its own name; the compiler merges the two selections into one read.
+- **A fragment is declared inline**, with a `graphql()` tag in `<script setup>`. That is the only form it takes: never in a `.gql` file, never shared between components.
+- **Components are the unit of reuse.** A second component that needs the same fields declares its own fragment with its own name; the compiler merges the two selections into a single request.
 - **A query cannot be declared this way.** An inline query is `FLM1027`, because a query is a route contract and the router has to find it ([Core concepts](/concepts#page-query)). A mutation or a subscription may be declared inline, because no route owns it.
 - **A spread with no matching definition is `FLM1001`**, and a fragment no operation reaches is `FLM1002`, an error, because an unused fragment is invisible at runtime.
 
@@ -62,7 +62,7 @@ export const Page = graphql(`
 `);
 ```
 
-Nothing is imported: fragments are spread by project-wide name. The spread is a **compile-time include**, so the operation's artifact carries `SpriteInfo`'s fields in its compiled selection, marked so the parent cannot read them, and one ` $fragments` entry under the record.
+Nothing is imported: fragments are spread by project-wide name. The spread is a **compile-time include**, so the operation's artifact carries `SpriteInfo`'s fields in its compiled selection, marked so the parent cannot read them, plus one `$fragments` entry under the record.
 
 ```ts
 const species = {
@@ -112,11 +112,11 @@ fragment-masking
 
 The consequences, in the order you hit them:
 
-- **The parent's object really does not have the child's fields.** `props.species.sprites` is `undefined` at runtime, and `vue-tsc` rejects it before that, because `Info$result` omits the field. This is not a lint rule.
+- **The parent's object does not have the child's fields.** `props.species.sprites` is `undefined` at runtime, and `vue-tsc` rejects it before that, because `Info$result` omits the field. No lint rule is involved.
 - **The parent can read its own fields and the marker.** `data.species.id` and `data.species.name` are there because `Info` selected them. `data.species[' $fragments']` is there too, and its entries are `{ parent, variables }` references.
 - **The parent cannot read through the marker.** A `FragmentRef` names a record; it is not the record's data. Reading `sprites` means being the component that declared `SpriteInfo`.
 - **The cache still stores everything.** Masking is a read-time projection. The record for `Species:1` holds `sprites.front` because `Info`'s selection included it; the parent's read does not project it.
-- **`data.species` is typed as `SpriteInfo$key`.** Passing it to a child compiles; reading the fragment's fields in the parent does not. That asymmetry is the whole point.
+- **`data.species` is typed as `SpriteInfo$key`.** Passing it to a child compiles; reading the fragment's fields in the parent does not. That asymmetry is the point.
 
 ```vue:src/pages/species/[id]/[id].vue
 <script setup lang="ts">
@@ -163,19 +163,19 @@ declare function useFragment<A extends Artifact<'fragment'>>(
 | `pending` | `ComputedRef<boolean>` | The parent's frame for this fragment is a placeholder, or the read produced a loading frame. |
 | `partial` | `ComputedRef<boolean>` | Some of the fragment's fields are absent from the cache. A `@defer`ed fragment reports this before its patch lands: the reference exists, the fields do not, and `data` is an object with them missing rather than `null`. |
 
-Four behaviours are worth knowing before you rely on the handle:
+Four behaviours shape the handle:
 
 - **The first read is synchronous at setup.** That is what makes server rendering and hydration a single pass with no second request.
 - **The reference is watched.** A different record or different variables re-reads and re-registers, so `() => props.species` is the normal call shape.
 - **Subscriptions are per fragment.** The read subscribes under `` `${parent}::${hash}` ``, so a mutation that touches only this fragment's records updates only this component.
 - **A `null` or `undefined` reference is legal.** The handle returns `null` data and `pending: false`. When the parent never spread the fragment, the data is still `null` and a warning (`FLM4002`) fires once per fragment name, naming the missing spread.
 
-`useFragment` also works outside a component scope, which is what a route loader or a test needs. The subscription is then retained by the client and disposed with it, after one `detached-use` warning.
+`useFragment` also works outside a component scope, which is what a route loader or a test needs. The client then owns the subscription and disposes it on its own teardown, after one `detached-use` warning.
 
 ## Pagination
 
-A fragment can own the connection it pages. The parent document spreads the fragment as usual, the child
-calls `usePaginatedFragment` instead of `useFragment`, and the page request is sent by the child's own
+A fragment can own the connection it pages. The parent document spreads the fragment as usual, and the
+child calls `usePaginatedFragment` instead of `useFragment`: the page request is sent by the child's own
 handle:
 
 ```vue:src/components/Friends.vue
@@ -246,7 +246,7 @@ check: fragment-page-joins-the-read
 expected: The child read holds the parent's two edges, the page request carries the fragment's own cursor variables, and after it resolves the same read holds four edges with the transport answering two requests.
 ```
 
-Four limits are worth knowing before you build on it:
+Four limits apply:
 
 - **The type condition has to be re-resolvable.** The owner must be a type with a single `id` key field
   that implements an interface named `Node`, and the query root must have a `node` field. Anything else is
@@ -261,7 +261,7 @@ Four limits are worth knowing before you build on it:
 
 ## The prop: type-only or a runtime check
 
-A type argument alone cannot carry a runtime validator. `defineProps<{ species: SpriteInfo$key }>()` is compiled by the SFC compiler without the type being evaluated, so the component's only runtime check is Vue's inferred `{ type: Object }`. That is a Vue compiler property, and the same call is still type-checked by `vue-tsc`. It is also why `$key` is a plain object shape rather than a conditional type: a top-level conditional in `defineProps` either hard-fails or degrades to `{ type: null }`.
+A type argument alone cannot carry a runtime validator. `defineProps<{ species: SpriteInfo$key }>()` is compiled by the SFC compiler without the type being evaluated, so the component's only runtime check is Vue's inferred `{ type: Object }`. The same call is still type-checked by `vue-tsc`. A top-level conditional in `defineProps` either hard-fails or degrades to `{ type: null }`, which is why `$key` is a plain object shape rather than a conditional type.
 
 The compiler therefore emits a runtime path. `.flamme/props.ts` carries `<Name>Prop` and `is<Name>Key` per fragment, imported from `$flamme/props` (deliberately not re-exported from `$flamme`, so a project that never uses it pulls no `vue` type dependency into the generated tree):
 
@@ -289,7 +289,7 @@ export const SpriteInfoProp = {
 
 The prop key is the fragment's **root type** in lower camel (`Species` becomes `species`), and the descriptor's prop is required and non-null: it is the strict form. A nullable prop keeps the type-only form.
 
-`hasFragment(value, name)` is the runtime helper behind every validator, and it is the same check `useFragment` performs: `value` is a non-null object, its ` $fragments` marker is a non-array object, and `marker[name]` is a `{ parent, variables }` reference.
+`hasFragment(value, name)` is the runtime helper behind every validator and the same check `useFragment` performs: `value` is a non-null object, its ` $fragments` marker is a non-array object, and `marker[name]` is a `{ parent, variables }` reference.
 
 | Value | Validator | Why |
 | --- | --- | --- |
@@ -302,7 +302,7 @@ The prop key is the fragment's **root type** in lower camel (`Species` becomes `
 | an `@mask_disable` spread | reject | the spread is inlined as the parent's own fields and writes no marker |
 
 ::: warning The two cases no validator can accept
-A `@mask_disable` spread and a fragment on a non-addressable embedded type (`FLM1023`) write no ` $fragments` marker, so there is nothing for an honest validator to accept, and the generated `$key` type rejects that shape too. A child of such a parent takes the field's type from the parent's own selection (an operation's `$unmasked`, a fragment's `$data`), not a `$key`. This is a property of masking, not a gap in the descriptors.
+A `@mask_disable` spread and a fragment on a non-addressable embedded type (`FLM1023`) write no ` $fragments` marker, so there is nothing for an honest validator to accept, and the generated `$key` type rejects that shape too. A child of such a parent takes the field's type from the parent's own selection (an operation's `$unmasked`, a fragment's `$data`), not a `$key`. Masking works this way by design, not because the descriptors are incomplete.
 :::
 
 ## Turning masking off for one spread
@@ -324,9 +324,9 @@ query Info($id: Int!) {
 
 ## Patterns
 
-**A child owns its data.** `Sprite.vue` declares the fields it reads and the prop it needs, and nothing outside it names either. A parent that renders it holds a reference, not a copy of the data.
+**A child owns its data.** `Sprite.vue` declares the fields it reads and the prop it needs, and nothing outside it names either. A parent that renders it holds a reference, not a copy.
 
-**One edit in one file.** `SpriteInfo` grows `sprites { back }` and every operation that spreads it widens on the next compile:
+**One edit in one file.** `SpriteInfo` grows `sprites { back }`, and every operation that spreads it widens on the next compile:
 
 ```gql
 query Info($id: Int!) {
@@ -341,7 +341,7 @@ No parent edit is needed and none can be forgotten. The same applies to a field 
 
 **Overlapping selections merge in the cache.** Two fragments on the same record with overlapping fields compile into one selection for the operation that spreads both. The record for `Species:1` is read once, and both ` $fragments` entries point at the same parent id, so a write to the record updates both children.
 
-**Nested handoffs.** Fragments compose: `SpeciesPreview` spreads `SpriteInfo`, and the generated `SpeciesPreview$key` lists its own name plus every transitively spread name, sorted. One masked object can then be handed down one level at a time, and the middle component never has to know which fields the leaf needs. It declares its own prop type, and the object it received satisfies both entries.
+**Nested handoffs.** Fragments compose: `SpeciesPreview` spreads `SpriteInfo`, and the generated `SpeciesPreview$key` lists its own name plus every transitively spread name, sorted. Hand a masked object down one level at a time, and the middle component never has to know which fields the leaf needs. It declares its own prop type, and the object it received satisfies both entries.
 
 ::: diagram Nested fragments hand off one level at a time
 nested-fragments

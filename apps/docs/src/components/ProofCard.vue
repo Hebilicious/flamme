@@ -85,18 +85,20 @@ async function run(): Promise<void> {
 
 <style scoped>
 .proof {
-  margin: 1.25rem 0;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--accent);
+  margin: 1.4rem 0;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-bright);
+  border-radius: var(--radius);
   background: var(--bg-raised);
 }
 .claim {
-  margin: 0 0 0.35rem;
-  font-weight: 600;
+  margin: 0 0 0.4rem;
+  font-weight: 650;
+  color: var(--text-strong);
 }
 .expected {
-  margin: 0 0 0.7rem;
+  margin: 0 0 0.85rem;
   color: var(--text-soft);
   font-size: 0.9rem;
 }
@@ -108,18 +110,25 @@ async function run(): Promise<void> {
 }
 .run {
   font: inherit;
-  padding: 0.25rem 0.8rem;
-  border: 1px solid var(--accent);
+  font-weight: 600;
+  font-size: 0.88rem;
+  padding: 0.3rem 0.9rem;
+  border: 1px solid var(--accent-bright);
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
-  color: inherit;
+  color: var(--accent);
   cursor: pointer;
 }
+.run:hover:not(:disabled) {
+  background: var(--accent-bright);
+  color: var(--accent-on);
+}
 .run:disabled {
-  opacity: 0.6;
+  opacity: 0.65;
   cursor: progress;
 }
 .check-name {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--text-faint);
 }
 .result {
@@ -127,23 +136,23 @@ async function run(): Promise<void> {
   gap: 0.6rem;
   align-items: baseline;
   flex-wrap: wrap;
-  margin: 0.75rem 0 0;
-  padding-top: 0.6rem;
-  border-top: 1px dashed var(--border);
+  margin: 0.9rem 0 0;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
   font-size: 0.88rem;
 }
+.result strong {
+  color: var(--text-soft);
+}
 .result[data-ok='true'] strong {
-  color: var(--tip);
+  color: var(--ok);
 }
 .result[data-ok='false'] strong {
   color: var(--danger);
 }
-.result[data-skipped='true'] strong {
-  color: var(--text-soft);
-}
 .observed {
   font-family: var(--mono);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--text-soft);
 }
 .duration {

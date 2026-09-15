@@ -53,17 +53,22 @@ const footer = computed(() => {
 
 <style scoped>
 .footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  justify-content: space-between;
+  padding: 1.5rem 1.5rem 2rem;
   border-top: 1px solid var(--border);
-  padding: 1rem 1.25rem 1.5rem;
   color: var(--text-soft);
   font-size: 0.85rem;
+  view-transition-name: footer;
 }
 .footer-line {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
-  margin: 0 0 0.4rem;
+  margin: 0;
 }
 .footer-soft {
   color: var(--text-faint);

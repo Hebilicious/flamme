@@ -28,12 +28,13 @@ const run = promisify(execFile);
 
 /** The session name, so a run never disturbs another browser the reader has open. */
 const SESSION = 'docs-offline';
-const PORT = 4179;
+/** `scripts/serve.ts`'s default port; `DOCS_CHECK_PORT` moves it for a machine already serving one. */
+const PORT = Number(process.env['DOCS_CHECK_PORT'] ?? '4179');
 const ORIGIN = `http://127.0.0.1:${String(PORT)}`;
 const PAGE = '/proofs';
 
 /** The line the page must contain: the first sentence of `content/proofs.md`. */
-const CONTENT = 'Every claim in this documentation that you can act on';
+const CONTENT = 'Every actionable claim in this documentation';
 
 /** Runs one `playwright-cli` command in this script's session and returns its trimmed output. */
 async function cli(args: readonly string[]): Promise<string> {
