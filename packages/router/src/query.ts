@@ -17,7 +17,7 @@ import { useRoute } from 'vue-router';
 import { useQuery, type QueryHandle } from '@flamme/vue';
 import type { GraphQLResponseError } from '@flamme/runtime';
 
-import { QueryLoaderError, type RouteQueryLoader } from './loader.js';
+import { QueryLoaderError, pauseLoaderFor, type RouteQueryLoader } from './loader.js';
 
 /** The `useRouteQuery` options: the two `useQuery` switches that do not change the read itself. */
 export interface UseRouteQueryOptions {
@@ -28,6 +28,12 @@ export interface UseRouteQueryOptions {
   /**
    * Pauses this handle's own request while it returns `false`, without unsubscribing: the data stays
    * and keeps following the cache.
+   *
+   * In the `meta.pageLoaders` shape no navigation guard runs the record's own loader, so this
+   * handle's own `loader()` call is what would fetch. A paused handle still reads the loader's refs
+   * (they carry the loader's failure surface) but pauses exactly that call, so nothing is sent; the
+   * request then comes from this handle's own `useQuery` once it is enabled, where `fetchOnMount`
+   * applies as usual.
    *
    * `usePageQuery()` sets it for a **composed** record while the record's composed request is still
    * open (`research/route-composition-design.md` §3.3): the composed write carries the record's own
@@ -61,7 +67,8 @@ export interface RouteQueryHandle<TData> extends Omit<QueryHandle<TData>, 'error
  * ```
  *
  * The loader is called here (in `setup`, where its refs live) so the handle can carry the loader's
- * error. `DataLoaderPlugin` must be installed on the app before the router: it is what creates the
+ * error, unless the handle is paused at that moment: see {@link UseRouteQueryOptions.enabled}.
+ * `DataLoaderPlugin` must be installed on the app before the router: it is what creates the
  * per-router entry the loader's refs come from, and without it the route's `meta.loaders` would not
  * run either. A route that does not list the loader leaves the page's own read to trigger it, so the
  * first paint is the loading state and the request is still the loader's one.
@@ -71,7 +78,6 @@ export function useRouteQuery<TData>(
   options: UseRouteQueryOptions = {},
 ): RouteQueryHandle<TData> {
   const route = useRoute();
-  const state = loaderState(loader);
   const policy = loader.policy;
   const loaderEnabled = loader.enabled;
   const handleEnabled = options.enabled;
@@ -79,6 +85,13 @@ export function useRouteQuery<TData>(
     loaderEnabled === undefined && handleEnabled === undefined
       ? undefined
       : (): boolean => (loaderEnabled?.(route) ?? true) && (handleEnabled?.() ?? true);
+  // `loader()` is what starts a loader that no navigation guard runs (the `meta.pageLoaders`
+  // shape), so a paused handle pauses that one call: it still reads the loader's refs, which are
+  // its failure surface, and sends nothing.
+  const state =
+    enabled === undefined || enabled()
+      ? readLoaderState(loader)
+      : pauseLoaderFor(loader, () => readLoaderState(loader));
   const query = useQuery(loader.artifact, () => loader.variables(route), {
     ...(policy === undefined ? {} : { policy }),
     ...(enabled === undefined ? {} : { enabled }),
@@ -89,7 +102,7 @@ export function useRouteQuery<TData>(
   });
 
   const loaderError = computed<QueryLoaderError | null>(() => {
-    const error: unknown = state.error.value;
+    const error: unknown = state?.error.value;
     return error instanceof QueryLoaderError ? error : null;
   });
   const errors = computed<readonly GraphQLResponseError[] | null>(() =>
@@ -133,7 +146,7 @@ export function useRouteQuery<TData>(
  * creates them is missing: vue-router keeps them in a per-router entry only `DataLoaderPlugin`
  * installs, so calling the composable without it throws deep inside vue-router.
  */
-function loaderState<TData>(
+function readLoaderState<TData>(
   loader: RouteQueryLoader<TData>,
 ): ReturnType<RouteQueryLoader<TData>> {
   try {

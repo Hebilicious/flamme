@@ -14,7 +14,8 @@
  *
  * | case | rule |
  * | --- | --- |
- * | same response key, same field, identical printed arguments and directives | merge recursively |
+ * | same response key, same field, identical printed arguments and the same `@include`/`@skip` condition | merge recursively |
+ * | same response key, same field and arguments, different `@include`/`@skip` conditions | both occurrences print: merging them would copy one side's condition onto the other's field (§2.6) |
  * | same response key, different field or arguments | `FLM3013`, fall back to per-document loaders |
  * | same variable, different printed type | `FLM3011`, fall back |
  * | same variable, conflicting defaults | `FLM3013`, keep the first default |
@@ -22,7 +23,7 @@
  * | two `@paginate` fields | `FLM3015`, fall back |
  * | `@cache(policy:)` | the maximum of the participants' effective policies |
  * | `@cache(partial:)` | the OR of the participants' values |
- * | `@dedupe` | copied when the participants agree, dropped with `FLM3014` when they do not |
+ * | `@dedupe` | copied when the participants agree, dropped with `FLM3014` when they do not (the composition still runs) |
  * | a participant baked `NetworkOnly`/`CacheAndNetwork` | `FLM3014` warning, the composition runs |
  *
  * A composed document has no file on disk: it travels to the compiler as a synthetic input (the
@@ -99,7 +100,11 @@ export interface RouteComposition {
   readonly documents: readonly ComposedDocumentSource[];
   /** Composing record name -> its composition. A fallen-back record is absent. */
   readonly records: ReadonlyMap<string, ComposedRecord>;
-  /** `FLM3011`-`FLM3015`: the record keeps one request per document, with the reason. */
+  /**
+   * `FLM3011`-`FLM3015`: what composition did or could not do for a record. A warning here is not
+   * always a fallback (`FLM3013` on two variable defaults and both `FLM3014` meanings keep the
+   * composition); a record that fell back is absent from `records`.
+   */
   readonly warnings: readonly Diagnostic[];
   /** `FLM1032`: a composed name collides with a document, which fails the build. */
   readonly errors: readonly Diagnostic[];
@@ -277,7 +282,7 @@ function participantsOf(
 interface ComposeOutcome {
   readonly raw: string;
   readonly warnings: readonly Diagnostic[];
-  /** The `FLM3011`-`FLM3015` warning that made the record fall back. */
+  /** The `FLM3011`/`FLM3012`/`FLM3013`/`FLM3015` warning that made the record fall back. */
   readonly failure: Diagnostic | undefined;
 }
 
@@ -303,13 +308,20 @@ function composeRecord(input: {
   if (paginate !== undefined) {
     return { raw: '', warnings, failure: paginate };
   }
-  const selections = mergeSelections(participants);
+  const selections = mergeSelections(participants, explicitLabelNames(participants));
   if (selections.conflict !== undefined) {
-    return { raw: '', warnings, failure: conflictWarning(route, participants, selections.conflict) };
+    return {
+      raw: '',
+      warnings,
+      failure: conflictWarning(route, participants, selections.conflict),
+    };
   }
   const directives = mergeOperationDirectives(participants, config);
-  if (directives === undefined) {
-    return { raw: '', warnings, failure: dedupeConflict(route, participants) };
+  if (directives.dedupeConflict) {
+    // §2.7: the composed operation carries no `@dedupe` and the runtime default applies. The
+    // request is still one per navigation, which is the point of composition, so the warning does
+    // not fall the record back.
+    warnings.push(dedupeConflictWarning(route, participants));
   }
 
   const operation: OperationDefinitionNode = {
@@ -458,17 +470,30 @@ function explicitLabels(
   return found;
 }
 
+/** Every explicit `@defer`/`@stream` label of every participant: labels a derived one must avoid. */
+function explicitLabelNames(participants: readonly Participant[]): Set<string> {
+  const taken = new Set<string>();
+  for (const participant of participants) {
+    for (const entry of explicitLabels(participant.document)) {
+      taken.add(entry.label);
+    }
+  }
+  return taken;
+}
+
 /**
  * Rewrites every unlabelled `@defer`/`@stream` of one participant to
- * `label: "<ParticipantDocumentName>_<n>"`, `n` the 1-based index of the unlabelled target in
- * source order: deterministic, stable per participant and unique across the composed document.
+ * `label: "<ParticipantDocumentName>_<n>"`, `n` counting the unlabelled targets of that participant
+ * in source order and skipping every label already taken: explicit labels of **any** participant
+ * first (they are the authors' handles), then the labels derived before it. Deterministic, stable
+ * per participant and unique across the composed document.
  *
  * Attribution runs against the **request's** artifact, which is the composed one, and a
  * participant's own read derives its deferred state from the cache rather than from labels, so the
  * rewrite is invisible to the participant's own artifact.
  */
-function rewriteLabels(document: RawDocument): SelectionSetNode {
-  return mapSelections(definitionOf(document).selectionSet, document.name, { value: 0 });
+function rewriteLabels(document: RawDocument, taken: Set<string>): SelectionSetNode {
+  return mapSelections(definitionOf(document).selectionSet, document.name, { value: 0 }, taken);
 }
 
 /* ------------------------------------------------------------------ @paginate (§2.4) */
@@ -504,13 +529,16 @@ function paginateConflict(
 /* ------------------------------------------------------------------ selections (§2.1) */
 
 /** The merged root selection set, or the response-key conflict that forbids the merge. */
-function mergeSelections(participants: readonly Participant[]): {
+function mergeSelections(
+  participants: readonly Participant[],
+  takenLabels: Set<string>,
+): {
   readonly selections: readonly SelectionNode[];
   readonly conflict?: Conflict;
 } {
   const state: { conflict: Conflict | undefined } = { conflict: undefined };
   const sets = participants.map((participant) =>
-    rewriteLabels(participant.document).selections.map((node) => ({
+    rewriteLabels(participant.document, takenLabels).selections.map((node) => ({
       node,
       from: participant.document.name,
     })),
@@ -521,16 +549,28 @@ function mergeSelections(participants: readonly Participant[]): {
 
 /** One position of an accumulator: a field (mergeable) or anything else (copied verbatim). */
 type Entry =
-  | { readonly kind: 'field'; readonly key: string; readonly node: FieldNode; readonly from: string }
+  | {
+      readonly kind: 'field';
+      readonly key: string;
+      readonly node: FieldNode;
+      readonly from: string;
+    }
   | { readonly kind: 'other'; readonly node: SelectionNode };
+
+/** One accumulated field occurrence. */
+type FieldEntry = Extract<Entry, { kind: 'field' }>;
 
 /**
  * Recursive union of selection sets in first-occurrence order.
  *
- * Fields with one response key merge when their printed arguments and directives agree; a
- * disagreement is a {@link Conflict} and the record falls back. Inline fragments and fragment
- * spreads are copied verbatim, and a list-operation spread is dropped when the same
- * `(fragment, enclosing response-key path)` pair was already copied (§2.5).
+ * Fields with one response key merge when their printed arguments and directives agree **and** they
+ * carry the same condition; a disagreement about the field or its arguments is a {@link Conflict}
+ * and the record falls back. Two occurrences of one key with different `@include`/`@skip`
+ * conditions are both legal and both selected (GraphQL `CollectFields` evaluates each occurrence on
+ * its own), so they are printed verbatim rather than merged: merging them into one occurrence would
+ * either copy one side's condition onto the other's field, or AND two conditions the server ORs.
+ * Inline fragments and fragment spreads are copied verbatim, and a list-operation spread is dropped
+ * when the same `(fragment, enclosing response-key path)` pair was already copied (§2.5).
  */
 function mergeSelectionSets(
   sets: readonly (readonly Sourced[])[],
@@ -538,12 +578,16 @@ function mergeSelectionSets(
   state: { conflict: Conflict | undefined },
 ): readonly SelectionNode[] {
   const entries: Entry[] = [];
-  const byKey = new Map<string, Extract<Entry, { kind: 'field' }>>();
+  /** Response key -> printed condition -> the occurrence copied for that condition. */
+  const byKey = new Map<string, Map<string, FieldEntry>>();
   const spreads = new Set<string>();
   for (const set of sets) {
     for (const entry of set) {
       if (entry.node.kind !== Kind.FIELD) {
-        if (entry.node.kind === Kind.FRAGMENT_SPREAD && isListOperationSpread(entry.node.name.value)) {
+        if (
+          entry.node.kind === Kind.FRAGMENT_SPREAD &&
+          isListOperationSpread(entry.node.name.value)
+        ) {
           const signature = `${path.join('.')}::${entry.node.name.value}`;
           if (spreads.has(signature)) {
             continue;
@@ -555,35 +599,53 @@ function mergeSelectionSets(
       }
       const field = entry.node;
       const key = field.alias?.value ?? field.name.value;
-      const existing = byKey.get(key);
-      if (existing === undefined) {
-        const created: Extract<Entry, { kind: 'field' }> = {
+      const condition = conditionOf(field);
+      const conditions = byKey.get(key);
+      const existing = conditions?.get(condition);
+      if (conditions !== undefined && existing !== undefined) {
+        if (state.conflict !== undefined) {
+          continue;
+        }
+        const conflict = fieldConflict(key, existing, entry);
+        if (conflict !== undefined) {
+          state.conflict = conflict;
+          continue;
+        }
+        const index = entries.indexOf(existing);
+        const merged: FieldEntry = {
           kind: 'field',
           key,
-          node: field,
-          from: entry.from,
+          node: mergeField(existing.node, existing.from, field, entry.from, key, path, state),
+          from: existing.from,
         };
-        byKey.set(key, created);
-        entries.push(created);
+        conditions.set(condition, merged);
+        entries[index] = merged;
         continue;
       }
       if (state.conflict !== undefined) {
         continue;
       }
-      const conflict = fieldConflict(key, existing, entry);
+      // A different condition on the same key: the occurrences print (they are legal GraphQL and
+      // the server applies each condition). They still land in one response shape on the server, so
+      // they may not conflict with each other either - at this level or in their sub-selections, or
+      // `graphql.validate` rejects the composed document outright and the whole build fails where a
+      // fallen-back record would have worked (§2.1).
+      let conflict: Conflict | undefined;
+      for (const candidate of conditions?.values() ?? []) {
+        conflict = mergeConflict(candidate.node, candidate.from, field, entry.from, key, path);
+        if (conflict !== undefined) {
+          break;
+        }
+      }
       if (conflict !== undefined) {
         state.conflict = conflict;
         continue;
       }
-      const index = entries.indexOf(existing);
-      const merged: Extract<Entry, { kind: 'field' }> = {
-        kind: 'field',
-        key,
-        node: mergeField(existing.node, existing.from, field, entry.from, key, path, state),
-        from: existing.from,
-      };
-      byKey.set(key, merged);
-      entries[index] = merged;
+      const created: FieldEntry = { kind: 'field', key, node: field, from: entry.from };
+      const byCondition = conditions ?? new Map<string, FieldEntry>();
+      byCondition.set(condition, created);
+      byKey.set(key, byCondition);
+      entries.push(created);
     }
   }
   return entries.map((entry) => entry.node);
@@ -614,6 +676,36 @@ function fieldConflict(
     left: { node: left.node, from: left.from },
     right: { node: field, from: right.from },
   };
+}
+
+/**
+ * The conflict two occurrences of one response key would raise if they were merged.
+ *
+ * The occurrences that print instead of merging because their conditions differ (see
+ * {@link mergeSelectionSets}) still reach the server as one response shape, so their
+ * sub-selections may not conflict either: a conflicting grandchild would be an
+ * `OverlappingFieldsCanBeMerged` error (`FLM1007`, error severity) that fails the whole build,
+ * where the composer's own `FLM3013` warning falls back to per-document loaders.
+ */
+function mergeConflict(
+  left: FieldNode,
+  leftFrom: string,
+  right: FieldNode,
+  rightFrom: string,
+  key: string,
+  path: readonly string[],
+): Conflict | undefined {
+  const direct = fieldConflict(
+    key,
+    { node: left, from: leftFrom },
+    { node: right, from: rightFrom },
+  );
+  if (direct !== undefined) {
+    return direct;
+  }
+  const state: { conflict: Conflict | undefined } = { conflict: undefined };
+  mergeField(left, leftFrom, right, rightFrom, key, path, state);
+  return state.conflict;
 }
 
 /** Merges two occurrences of one response key recursively. */
@@ -666,12 +758,41 @@ function unionDirectives(
   return merged;
 }
 
-/** `true` when two fields carry compatible directives (every shared name prints the same). */
+/** `true` for a directive whose condition decides whether one occurrence is collected. */
+function isConditionDirective(directive: DirectiveNode): boolean {
+  return directive.name.value === 'include' || directive.name.value === 'skip';
+}
+
+/**
+ * The printed `@include`/`@skip` list of a field: the condition this occurrence is collected under.
+ *
+ * Two occurrences of one response key with the same condition merge; with different conditions they
+ * both print (§2.6), which is why the condition is part of the accumulator's key.
+ */
+function conditionOf(field: FieldNode): string {
+  return (field.directives ?? [])
+    .filter(isConditionDirective)
+    .map((directive) => print(directive))
+    .join(' ');
+}
+
+/**
+ * `true` when two fields carry compatible directives: every shared name prints the same.
+ *
+ * `@include`/`@skip` are excluded: they are the occurrence's own condition, compared by
+ * {@link conditionOf}, and a difference there is a second occurrence to print rather than a
+ * conflict.
+ */
 function directivesAgree(left: FieldNode, right: FieldNode): boolean {
   const leftByName = new Map(
-    (left.directives ?? []).map((directive) => [directive.name.value, print(directive)]),
+    (left.directives ?? [])
+      .filter((directive) => !isConditionDirective(directive))
+      .map((directive) => [directive.name.value, print(directive)]),
   );
   for (const directive of right.directives ?? []) {
+    if (isConditionDirective(directive)) {
+      continue;
+    }
     const existing = leftByName.get(directive.name.value);
     if (existing !== undefined && existing !== print(directive)) {
       return false;
@@ -687,17 +808,24 @@ function printArguments(field: FieldNode): string {
 
 /* ------------------------------------------------------------------ operation directives (§2.7) */
 
-/** The merged operation directives, or `undefined` for a `@dedupe` conflict. */
+/**
+ * The merged operation directives, and whether the participants' `@dedupe` values conflict.
+ *
+ * A conflicting `@dedupe` is dropped, not fatal (§2.7): the composed operation carries none and the
+ * runtime default applies, which is what the FLM3014 warning says.
+ */
 function mergeOperationDirectives(
   participants: readonly Participant[],
   config: ResolvedConfig,
-): { readonly directives: readonly DirectiveNode[] } | undefined {
+): { readonly directives: readonly DirectiveNode[]; readonly dedupeConflict: boolean } {
   const definitions = participants.map((participant) => definitionOf(participant.document));
   const policies = participants.map((participant) => effectivePolicy(participant.document, config));
   const merged = policies.reduce((weakest, policy) =>
     CACHE_POLICIES.indexOf(policy) > CACHE_POLICIES.indexOf(weakest) ? policy : weakest,
   );
-  const partial = participants.some((participant) => effectivePartial(participant.document, config));
+  const partial = participants.some((participant) =>
+    effectivePartial(participant.document, config),
+  );
   const cacheArguments: DirectiveNode['arguments'] = [
     ...(merged === config.defaultCachePolicy
       ? []
@@ -734,15 +862,14 @@ function mergeOperationDirectives(
     directives.push(loading);
   }
   // `@dedupe` is a property of a request and there is now one request. A `cancelFirst: true`
-  // copied from one participant would abort the whole composed request, which no author asked for.
+  // copied from one participant would abort the whole composed request, which no author asked for,
+  // so a conflict drops the directive (the runtime default applies) and warns FLM3014.
   const dedupes = definitions
     .flatMap((definition) => definition.directives ?? [])
     .filter((directive) => directive.name.value === 'dedupe');
   const distinct = [...new Set(dedupes.map((directive) => print(directive)))];
-  if (distinct.length > 1) {
-    return undefined;
-  }
-  if (dedupes[0] !== undefined) {
+  const dedupeConflict = distinct.length > 1;
+  if (!dedupeConflict && dedupes[0] !== undefined) {
     directives.push(dedupes[0]);
   }
   // Anything else on an operation (a directive the compiler does not model) is copied when the
@@ -757,7 +884,7 @@ function mergeOperationDirectives(
       directives.push(matching[0]);
     }
   }
-  return { directives };
+  return { directives, dedupeConflict };
 }
 
 /** A participant's effective cache policy: its `@cache(policy:)` or the config default. */
@@ -801,7 +928,9 @@ function definitionArgumentOf(
   directiveName: string,
   argumentName: string,
 ): ValueNode | undefined {
-  const directive = (definition.directives ?? []).find((entry) => entry.name.value === directiveName);
+  const directive = (definition.directives ?? []).find(
+    (entry) => entry.name.value === directiveName,
+  );
   return directive?.arguments?.find((entry) => entry.name.value === argumentName)?.value;
 }
 
@@ -853,12 +982,14 @@ function visitSelections(set: SelectionSetNode, visit: (selection: SelectionNode
 /**
  * Maps every selection of a selection set through the label rewrite: each unlabelled
  * `@defer`/`@stream` target (a fragment spread, an inline fragment or a field) gets
- * `label: "<document>_<n>"`, `n` its 1-based index in source order.
+ * `label: "<document>_<n>"`, `n` the next free index in source order, and the label is recorded in
+ * `taken` so no later target and no other participant derives it again.
  */
 function mapSelections(
   set: SelectionSetNode,
   documentName: string,
   counter: { value: number },
+  taken: Set<string>,
 ): SelectionSetNode {
   const rewrite = (directives: readonly DirectiveNode[]): readonly DirectiveNode[] =>
     directives.map((directive): DirectiveNode => {
@@ -869,7 +1000,12 @@ function mapSelections(
       if (argumentOf(directive, 'label') !== undefined) {
         return directive;
       }
-      counter.value += 1;
+      let label: string;
+      do {
+        counter.value += 1;
+        label = `${documentName}_${String(counter.value)}`;
+      } while (taken.has(label));
+      taken.add(label);
       return {
         ...directive,
         arguments: [
@@ -877,7 +1013,7 @@ function mapSelections(
           {
             kind: Kind.ARGUMENT,
             name: { kind: Kind.NAME, value: 'label' },
-            value: { kind: Kind.STRING, value: `${documentName}_${String(counter.value)}` },
+            value: { kind: Kind.STRING, value: label },
           },
         ],
       };
@@ -892,14 +1028,16 @@ function mapSelections(
           directives,
           ...(selection.selectionSet === undefined
             ? {}
-            : { selectionSet: mapSelections(selection.selectionSet, documentName, counter) }),
+            : {
+                selectionSet: mapSelections(selection.selectionSet, documentName, counter, taken),
+              }),
         };
       }
       if (selection.kind === Kind.INLINE_FRAGMENT) {
         return {
           ...selection,
           directives,
-          selectionSet: mapSelections(selection.selectionSet, documentName, counter),
+          selectionSet: mapSelections(selection.selectionSet, documentName, counter, taken),
         };
       }
       return { ...selection, directives };
@@ -933,7 +1071,12 @@ function unionParams(
   const seen = new Set<string>();
   const sources: RouteParamSource[] = [];
   for (const participant of participants) {
-    for (const source of paramSources(pattern, participant.loader.variables, params, routing.params)) {
+    for (const source of paramSources(
+      pattern,
+      participant.loader.variables,
+      params,
+      routing.params,
+    )) {
       if (seen.has(source.variable)) {
         continue;
       }
@@ -951,7 +1094,9 @@ function conflictWarning(
   conflict: Conflict,
 ): Diagnostic {
   const left = participants.find((participant) => participant.document.name === conflict.left.from);
-  const right = participants.find((participant) => participant.document.name === conflict.right.from);
+  const right = participants.find(
+    (participant) => participant.document.name === conflict.right.from,
+  );
   const leftDocument = left?.document ?? participants[0]!.document;
   const rightDocument = right?.document ?? participants[0]!.document;
   return diag(route, 'FLM3013', leftDocument, conflict.left.node, {
@@ -966,7 +1111,10 @@ function conflictWarning(
 }
 
 /** The `FLM3014` warning for two participants declaring different `@dedupe` values. */
-function dedupeConflict(route: PlannedRoute, participants: readonly Participant[]): Diagnostic {
+function dedupeConflictWarning(
+  route: PlannedRoute,
+  participants: readonly Participant[],
+): Diagnostic {
   const declaring = participants.filter((participant) =>
     (definitionOf(participant.document).directives ?? []).some(
       (directive) => directive.name.value === 'dedupe',
@@ -1021,7 +1169,9 @@ function locationOf(document: RawDocument, node: unknown): SourceLocation {
   const candidate: unknown =
     typeof node === 'object' && node !== null ? Reflect.get(node, 'loc') : undefined;
   const start: unknown =
-    typeof candidate === 'object' && candidate !== null ? Reflect.get(candidate, 'start') : undefined;
+    typeof candidate === 'object' && candidate !== null
+      ? Reflect.get(candidate, 'start')
+      : undefined;
   const loc = typeof start === 'number' ? { start } : undefined;
   if (loc === undefined || document.source === '') {
     return { file: document.relativePath, line: 1, column: 1, length: 1 };

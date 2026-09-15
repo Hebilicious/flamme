@@ -254,6 +254,16 @@ record, which runs during the same navigation. [Routing and route loaders](/rout
 conventions and the request counts; [Core concepts](/concepts) explains `usePageQuery()` against the
 explicit API.
 
+Every record also gets a **composed** document: the merge of its own query with every ancestor
+record's, emitted as one more artifact and run by the navigation guard, so a navigation issues one
+request instead of one per document. That is a real cost, measured at 402 records with the Rust
+compiler: 660 ms and 2.6 MB of artifact modules against 288 ms and 1.0 MB with
+`routing.compose: 'document'`, roughly one extra artifact per record and twice the compile. The
+composed module is what the navigation requests; the participant artifacts stay, and they are what
+components read, so masking is unchanged. `routing.compose: 'document'` restores the pre-composition
+tree exactly, for a project that would rather keep the smaller tree or a frozen operation allowlist
+([What composition costs](/routing#what-composition-costs)).
+
 ## The Vite host
 
 `flamme()` covers three jobs: rewriting the document surfaces in your source, running codegen in dev

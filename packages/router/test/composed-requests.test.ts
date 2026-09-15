@@ -141,7 +141,14 @@ async function participantArtifactOf(name: string): Promise<Artifact<'query'>> {
 }
 
 /** A loader definition for one document, the way the generated module writes it. */
-function documentLoader(artifact: Artifact<'query'>, params: readonly { readonly variable: string; readonly param: string; readonly coercion: 'int' | undefined }[]): FlammeLoaderDefinition {
+function documentLoader(
+  artifact: Artifact<'query'>,
+  params: readonly {
+    readonly variable: string;
+    readonly param: string;
+    readonly coercion: 'int' | undefined;
+  }[],
+): FlammeLoaderDefinition {
   return { load: (client: Client) => createPageLoader(client, artifact, [...params]) };
 }
 
@@ -303,12 +310,16 @@ function speciesNameOf(data: unknown): string | undefined {
 }
 
 /** The materialised `meta.pageLoaders` of one route record, as `defineFlammeRoutes` builds them. */
-function pageLoadersOf(meta: unknown): readonly { readonly artifact: Artifact<'query'> }[] | undefined {
+function pageLoadersOf(
+  meta: unknown,
+): readonly { readonly artifact: Artifact<'query'> }[] | undefined {
   if (typeof meta !== 'object' || meta === null) {
     return undefined;
   }
   const value: unknown = Reflect.get(meta, 'pageLoaders');
-  return Array.isArray(value) ? (value as readonly { readonly artifact: Artifact<'query'> }[]) : undefined;
+  return Array.isArray(value)
+    ? (value as readonly { readonly artifact: Artifact<'query'> }[])
+    : undefined;
 }
 
 /** What a mounted app exposes to a test. */
@@ -479,7 +490,10 @@ describe('a composed navigation whose response is still streaming', () => {
           });
           yield {
             path: [],
-            data: { site: { name: 'Flamme', tagline: 'GraphQL for Vue' }, species: { id: 1, name: 'Bulbasaur', types: ['Grass'] } },
+            data: {
+              site: { name: 'Flamme', tagline: 'GraphQL for Vue' },
+              species: { id: 1, name: 'Bulbasaur', types: ['Grass'] },
+            },
             hasNext: false,
           };
         })(),
@@ -548,6 +562,45 @@ describe('a composed navigation whose request fails', () => {
       'No Pokémon found with id 152',
     );
 
+    app.dispose();
+  });
+});
+
+describe('a carrier page with no document of its own', () => {
+  it('reports FLM4010 instead of reading the composed artifact', async () => {
+    // A page record with no document of its own composes its ancestors' chain (the carrier in
+    // `participantsOf`), so `meta.loaders` holds the composed loader and there is no
+    // `meta.pageLoaders`. A component read must not resolve that composed loader: a page reads its
+    // own artifact, and this record has none. Falling through to the composed one would hand the
+    // page its ancestors' fields, which is exactly what masking forbids.
+    const chrome = await participantArtifactOf('Chrome');
+    const table: readonly FlammeRoute[] = [
+      {
+        name: 'carrier',
+        path: '/carrier',
+        component: defineComponent({ name: 'Carrier', render: () => null }),
+        params: [],
+        meta: { flamme: 'page' },
+        loaders: [
+          {
+            load: (client: Client) => createComposedPageLoader(client, chrome, [], ['Chrome']),
+          },
+        ],
+        composedChain: ['Chrome'],
+      },
+    ];
+    const transport = countingTransport();
+    const app = await mount(transport, table, '/carrier');
+    await waitForRequests(transport, 1);
+    await transport.release();
+    await app.navigation;
+    await app.router.isReady();
+    await nextTick();
+
+    const record = app.router.getRoutes().find((entry) => entry.name === 'carrier');
+    expect(pageLoadersOf(record?.meta)).toBeUndefined();
+    expect(app.reads.errors).toHaveLength(1);
+    expect(String(app.reads.errors[0])).toMatch(/FLM4010/u);
     app.dispose();
   });
 });

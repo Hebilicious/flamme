@@ -8,7 +8,9 @@
  * rule that cannot merge asserts both the diagnostic and the absence of a composed document: the
  * record then keeps one request per document.
  */
-import { resolveConfig, type RawDocument } from '@flamme/core';
+import { buildIr, indexProject, loadSchema, resolveConfig, type RawDocument } from '@flamme/core';
+import type { Artifact } from '@flamme/runtime';
+import { createClient } from '@flamme/runtime';
 import { parse } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
@@ -76,15 +78,17 @@ function compose(
   overrides: { readonly compose?: 'route' | 'document' } = {},
 ): RouteComposition {
   const config = resolveConfig(
-    { schema: SCHEMA, include: ['src/**/*'], ...(overrides.compose === undefined ? {} : { routing: { compose: overrides.compose } }) },
+    {
+      schema: SCHEMA,
+      include: ['src/**/*'],
+      ...(overrides.compose === undefined ? {} : { routing: { compose: overrides.compose } }),
+    },
     '/app',
   );
   const docs = documents({
     layout: input.layout,
     page: input.page,
-    group:
-      input.group ??
-      'query Body($slug: String!) { species(id: 1) { id } }',
+    group: input.group ?? 'query Body($slug: String!) { species(id: 1) { id } }',
   });
   const planInput: Parameters<typeof planRoutes>[0] = {
     config,
@@ -145,9 +149,7 @@ describe('the composed document', () => {
       page: 'query DocPage($slug: String!) { species(id: 1) { id } }',
     });
     const source = composition.documents.find((entry) => entry.record === '[slug]');
-    expect(source?.relativePath).toBe(
-      `.flamme/composed/${String(source?.name)}.composed.gql`,
-    );
+    expect(source?.relativePath).toBe(`.flamme/composed/${String(source?.name)}.composed.gql`);
     expect(source?.participants).toEqual(['Chrome', 'DocPage']);
   });
 
@@ -247,6 +249,70 @@ describe('a response-key conflict', () => {
     expect(composition.warnings.some((entry) => entry.code === 'FLM3013')).toBe(true);
   });
 
+  it('prints both occurrences when only one participant selects the key conditionally', () => {
+    const composition = compose({
+      layout: 'query Chrome { site { name } }',
+      page: 'query DocPage($slug: String!, $x: Boolean!) { site { name @include(if: $x) } }',
+      group: 'query Body($slug: String!) { species(id: 1) { id } }',
+    });
+    expect(composition.warnings).toEqual([]);
+    const raw = composed(composition, '[slug]');
+    // Both occurrences print, so the server's CollectFields includes the field for the
+    // unconditional participant whatever `$x` is (design §2.6). Merging them into the
+    // conditional occurrence would drop `name` from the layout's own read when `$x` is false.
+    expect(raw).toMatch(/site \{\s*name\s*\n\s*name @include\(if: \$x\)\s*\n\s*\}/u);
+  });
+
+  it('prints both occurrences when the two conditions differ', () => {
+    const composition = compose({
+      layout: 'query Chrome($x: Boolean!) { site { name @include(if: $x) } }',
+      page: 'query DocPage($slug: String!, $y: Boolean!) { site { name @include(if: $y) } }',
+      group: 'query Body($slug: String!) { species(id: 1) { id } }',
+    });
+    // Identical field and arguments, different conditions: legal GraphQL, and the union of the
+    // two occurrences is what each participant asked for. Not a response-key conflict.
+    expect(composition.warnings).toEqual([]);
+    const raw = composed(composition, '[slug]');
+    expect(raw).toContain('name @include(if: $x)');
+    expect(raw).toContain('name @include(if: $y)');
+  });
+
+  it('still falls back when two conditions disagree about the arguments', () => {
+    const composition = compose({
+      layout: 'query Chrome($x: Boolean!) { species(id: 1) @include(if: $x) { id } }',
+      page: 'query DocPage($slug: String!, $y: Boolean!) { species(id: 2) @include(if: $y) { id } }',
+      group: 'query Body($slug: String!) { site { tagline } }',
+    });
+    // the conditions differ, so both occurrences would print; the arguments differ, so that is a
+    // response-key conflict the composer still has to report (§2.1)
+    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.warnings.some((entry) => entry.code === 'FLM3013')).toBe(true);
+  });
+
+  it('falls back when the conflict is nested under two different conditions', () => {
+    const composition = compose({
+      layout: 'query Chrome($x: Boolean!) { site @include(if: $x) { species(id: 1) { id } } }',
+      page: 'query DocPage($slug: String!, $y: Boolean!) { site @include(if: $y) { species(id: 2) { id } } }',
+      group: 'query Body($slug: String!) { site { tagline } }',
+    });
+    // The two `site` occurrences print, and the server collects both into one response shape, so
+    // the conflicting `species` under them would be an `OverlappingFieldsCanBeMerged` error the
+    // composer's own probe has to surface as the FLM3013 fallback instead.
+    expect(composition.records.has('[slug]')).toBe(false);
+    const warning = composition.warnings.find((entry) => entry.code === 'FLM3013');
+    expect(warning?.message).toContain('response key "species"');
+  });
+
+  it('merges two occurrences that carry the same condition into one', () => {
+    const composition = compose({
+      layout: 'query Chrome($x: Boolean!) { site { name @include(if: $x) } }',
+      page: 'query DocPage($slug: String!, $x: Boolean!) { site { name @include(if: $x) } }',
+      group: 'query Body($slug: String!) { species(id: 1) { id } }',
+    });
+    expect(composition.warnings).toEqual([]);
+    expect(composed(composition, '[slug]').match(/name/gu)).toHaveLength(1);
+  });
+
   it('keeps both occurrences of different response keys', () => {
     const composition = compose({
       layout: 'query Chrome { site { name } }',
@@ -318,6 +384,20 @@ describe('a @defer label conflict', () => {
     expect(raw).toContain('label: "Chrome_1"');
     expect(raw).toContain('label: "DocPage_1"');
   });
+
+  it('derives a label that no participant already uses explicitly', () => {
+    const composition = compose({
+      // the layout's explicit label is exactly what the page's unlabelled target would derive
+      layout: 'query Chrome { ...ChromeParts @defer(label: "DocPage_1") }',
+      page: 'query DocPage($slug: String!) { species(id: 1) { ...SpeciesParts @defer } }',
+      group: 'query Body($slug: String!) { site { tagline } }',
+    });
+    // composing must not fail the build with FLM1026 (labels are unique in the composed document)
+    expect(composition.warnings).toEqual([]);
+    const raw = composed(composition, '[slug]');
+    expect(raw.match(/label: "DocPage_1"/gu)).toHaveLength(1);
+    expect(raw).toContain('label: "DocPage_2"');
+  });
 });
 
 describe('an operation-level directive', () => {
@@ -333,7 +413,7 @@ describe('an operation-level directive', () => {
     expect(composition.warnings.some((entry) => entry.code === 'FLM3014')).toBe(true);
   });
 
-  it('drops a conflicting @dedupe and warns FLM3014', () => {
+  it('drops a conflicting @dedupe, warns FLM3014 and still composes (design §2.7)', () => {
     const composition = compose({
       layout: 'query Chrome @dedupe(match: variables, cancelFirst: true) { site { name } }',
       page: 'query DocPage($slug: String!) @dedupe(match: id) { species(id: 1) { id } }',
@@ -342,8 +422,12 @@ describe('an operation-level directive', () => {
     const warning = composition.warnings.find(
       (entry) => entry.code === 'FLM3014' && entry.message.includes('@dedupe'),
     );
-    expect(warning).toBeDefined();
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(warning?.message).toContain('carries none');
+    // one request per navigation is the point of composition: the composed operation carries no
+    // @dedupe and the runtime default applies, exactly as the warning and the design say
+    const raw = composed(composition, '[slug]');
+    expect(raw).not.toContain('@dedupe');
+    expect(composition.records.get('[slug]')?.chain).toEqual(['Chrome', 'DocPage']);
   });
 
   it('copies one participant’s @dedupe', () => {
@@ -367,6 +451,84 @@ describe('two @paginate fields', () => {
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3015');
     expect(warning?.message).toContain('each paginate a field');
     expect(composition.records.has('[slug]')).toBe(false);
+  });
+});
+
+describe('a conditional selection on a shared response key', () => {
+  /** A keyed `Site`, so `name` is addressable in the cache and a missing write is observable. */
+  const CONDITIONAL_SCHEMA = 'type Query { site: Site } type Site { id: ID! name: String! }';
+
+  /**
+   * The compiled composed artifact and the layout's own read handle, for the reviewer's repro: a
+   * layout that selects `site { id name }` unconditionally and a page that selects `name` under
+   * `@include(if: $x)`.
+   */
+  async function artifacts(): Promise<{
+    readonly composed: ReturnType<typeof buildIr>;
+    readonly chrome: Artifact<'query'>;
+  }> {
+    const config = resolveConfig({ schema: CONDITIONAL_SCHEMA, include: ['src/**/*'] }, '/app');
+    const docs = [
+      extractedDocument('Chrome', 'query Chrome { site { id name } }', 'src/pages/+layout.gql'),
+      extractedDocument(
+        'DocPage',
+        'query DocPage($x: Boolean!) { site { name @include(if: $x) } }',
+        'src/pages/[slug]/+page.gql',
+      ),
+    ];
+    const plan = planRoutes({
+      config,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        '/app/src/pages/index.vue': '',
+        '/app/src/pages/+layout.vue': '',
+        '/app/src/pages/+layout.gql': '',
+        '/app/src/pages/[slug].vue': '',
+        '/app/src/pages/[slug]/+page.gql': '',
+      },
+      documents: docs,
+    });
+    const composition = planComposition({ plan, documents: docs, config });
+    const source = composition.documents.find((entry) => entry.record === '[slug]');
+    if (source === undefined) {
+      throw new Error('the conditional fixture did not compose');
+    }
+    const composedRaw = extractedDocument(source.name, source.raw, source.relativePath);
+    const schema = await loadSchema(config, {
+      scalars: config.scalars,
+      types: config.types,
+      defaultKeys: config.defaultKeys,
+    });
+    const index = indexProject([...docs, composedRaw], schema, [], []);
+    const artifact = (document: RawDocument): Artifact<'query'> =>
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the emitted artifact module is the IR document plus two literal members
+      ({
+        ...buildIr(document, index, schema, config),
+        stripVariables: [],
+        enableLoadingState: undefined,
+      }) as unknown as Artifact<'query'>;
+    return { composed: buildIr(composedRaw, index, schema, config), chrome: artifact(docs[0]!) };
+  }
+
+  it('lets the unconditional participant read its field after the composed write', async () => {
+    const { composed: composedArtifact, chrome } = await artifacts();
+    // The server answers the composed document: `name` is present because the unconditional
+    // occurrence asks for it whatever `$x` is. The write goes through the composed artifact's own
+    // selection, exactly as the composed loader's request does.
+    const client = createClient({ fetch: () => Promise.reject(new Error('no transport')) });
+    client.cache.write({
+      selection: composedArtifact.selection,
+      data: { site: { id: '1', name: 'Flamme' } },
+      variables: { x: false },
+    });
+    const read = client.readQuery(chrome, {});
+    // Before the merge fix the composed selection carried `@include(if: $x)` alone, the writer
+    // dropped `name` for `x = false`, and the layout's own read was `{ site: { id: '1' } }` with
+    // `partial: true`: the field the layout always asks for was gone.
+    expect(read.data).toEqual({ site: { id: '1', name: 'Flamme' } });
+    expect(read.partial).toBe(false);
+    client.dispose();
   });
 });
 

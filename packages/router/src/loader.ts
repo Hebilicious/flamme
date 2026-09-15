@@ -89,7 +89,8 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
   /** The generated query artifact. */
   readonly artifact: A;
   /** Static variables, or a function of the resolved route. */
-  readonly variables?: ArtifactInput<A> | ((route: RouteLocationNormalizedLoaded) => ArtifactInput<A>);
+  readonly variables?:
+    ArtifactInput<A> | ((route: RouteLocationNormalizedLoaded) => ArtifactInput<A>);
   /** Overrides the artifact's and the client's cache policy for this loader's request. */
   readonly policy?: CachePolicy;
   /** Skip the request for routes that cannot satisfy a precondition. */
@@ -115,6 +116,37 @@ export class QueryLoaderError extends Error {
     super(errors[0]?.message ?? 'The query failed.', options);
     this.name = 'QueryLoaderError';
     this.errors = Object.freeze([...errors]);
+  }
+}
+
+/**
+ * The loaders whose next call must not send: the one-call pause a read handle installs.
+ *
+ * `useRouteQuery()`'s `enabled` option pauses the handle's own request, but `loader()` is what
+ * **starts** a loader that no navigation guard runs (the `meta.pageLoaders` shape), and the handle
+ * still has to read that loader's refs: they are where a failed navigation guard read lives. The
+ * set is the pause itself, and {@link pauseLoaderFor} keeps it to the one synchronous call the
+ * handle makes.
+ */
+const pausedLoaders = new WeakSet<object>();
+
+/**
+ * Runs `read` with `loader`'s own request paused, and restores the loader afterwards.
+ *
+ * Internal to `@flamme/router`: only `useRouteQuery()` calls it, for the single `loader()` read it
+ * makes while the handle is disabled. The pause covers the synchronous body run that read starts,
+ * which is where `client.query` would be called; a call that finds vue-router's entry already in
+ * place runs no body at all, so the pause is a no-op there.
+ */
+export function pauseLoaderFor<TData, TResult>(
+  loader: RouteQueryLoader<TData>,
+  read: () => TResult,
+): TResult {
+  pausedLoaders.add(loader);
+  try {
+    return read();
+  } finally {
+    pausedLoaders.delete(loader);
   }
 }
 
@@ -237,71 +269,79 @@ export function queryLoader<A extends Artifact<'query'>>(
     return resolved;
   }
 
-  const loader = defineBasicLoader<ArtifactData<A> | null>(async (route, context) => {
-    const variables = attach(route);
-    if (options.enabled !== undefined && !options.enabled(route)) {
-      return view.value;
-    }
-    if (options.claim !== undefined && !(await options.claim(route))) {
-      // A longer chain in this navigation owns the request: its composed document is a superset of
-      // this one's, and the read above has already subscribed this loader's own view to the cache.
-      return view.value;
-    }
-    const signal = context.signal;
-    const pending = nextPayload();
-    try {
-      const request = client.query<ArtifactData<A>>(
-        query,
-        requestOptions(variables, options.policy, signal, firstPayloadFetch),
-      );
-      const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
-        // The first payload reached the cache: the navigation is answerable now, and the request
-        // keeps streaming into the same read behind it.
-        pending.then(() => null),
-        request,
-      ]);
-      if (settled === null) {
-        // Nothing may throw after the navigation settled: the page's own read of this document
-        // joined the request and carries whatever it reports next.
-        void request.catch(() => undefined);
-        // The same rule `failuresOf` applies, over the errors the first payload carried: a cache
-        // miss is not a failure, and a partial read reports through `partial`.
-        const firstPayloadFailures =
-          firstPayloadErrors === null || query.partial === true
-            ? []
-            : firstPayloadErrors.filter((error) => !isCacheMiss(error));
-        if (firstPayloadFailures.length > 0) {
-          throw new QueryLoaderError(firstPayloadFailures);
-        }
+  const loader = defineBasicLoader<ArtifactData<A> | null>(
+    async (route, context) => {
+      const variables = attach(route);
+      if (options.enabled !== undefined && !options.enabled(route)) {
         return view.value;
       }
-      const failures = failuresOf(settled, query.partial === true);
-      if (failures.length > 0) {
-        throw new QueryLoaderError(failures);
+      if (pausedLoaders.has(loader)) {
+        // A read handle paused its own call (`pauseLoaderFor`): it wants this loader's refs, not a
+        // request, so the body stops here without sending.
+        return view.value;
       }
-      if (settled.data !== null) {
-        view.sync(settled.data);
+      if (options.claim !== undefined && !(await options.claim(route))) {
+        // A longer chain in this navigation owns the request: its composed document is a superset of
+        // this one's, and the read above has already subscribed this loader's own view to the cache.
+        return view.value;
       }
-      return view.value;
-    } catch (error) {
-      if (signal?.aborted === true) {
-        // the loader machinery only swallows the rejection when it is the signal's own reason
-        throw signal.reason;
+      const signal = context.signal;
+      const pending = nextPayload();
+      try {
+        const request = client.query<ArtifactData<A>>(
+          query,
+          requestOptions(variables, options.policy, signal, firstPayloadFetch),
+        );
+        const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
+          // The first payload reached the cache: the navigation is answerable now, and the request
+          // keeps streaming into the same read behind it.
+          pending.then(() => null),
+          request,
+        ]);
+        if (settled === null) {
+          // Nothing may throw after the navigation settled: the page's own read of this document
+          // joined the request and carries whatever it reports next.
+          void request.catch(() => undefined);
+          // The same rule `failuresOf` applies, over the errors the first payload carried: a cache
+          // miss is not a failure, and a partial read reports through `partial`.
+          const firstPayloadFailures =
+            firstPayloadErrors === null || query.partial === true
+              ? []
+              : firstPayloadErrors.filter((error) => !isCacheMiss(error));
+          if (firstPayloadFailures.length > 0) {
+            throw new QueryLoaderError(firstPayloadFailures);
+          }
+          return view.value;
+        }
+        const failures = failuresOf(settled, query.partial === true);
+        if (failures.length > 0) {
+          throw new QueryLoaderError(failures);
+        }
+        if (settled.data !== null) {
+          view.sync(settled.data);
+        }
+        return view.value;
+      } catch (error) {
+        if (signal?.aborted === true) {
+          // the loader machinery only swallows the rejection when it is the signal's own reason
+          throw signal.reason;
+        }
+        if (isAbortError(error, NEVER_ABORTED)) {
+          throw error;
+        }
+        if (error instanceof QueryLoaderError) {
+          throw error;
+        }
+        throw new QueryLoaderError(errorList(error), { cause: error });
       }
-      if (isAbortError(error, NEVER_ABORTED)) {
-        throw error;
-      }
-      if (error instanceof QueryLoaderError) {
-        throw error;
-      }
-      throw new QueryLoaderError(errorList(error), { cause: error });
-    }
-    // `errors: true` opts this loader into `DataLoaderPlugin`'s `errors` list. vue-router only
-    // consults that list when the loader's own `options.errors === true`; without the opt-in an
-    // app-level `errors: [QueryLoaderError]` could never keep an expected failure (a missing
-    // species) from cancelling the navigation. With no such list configured, the rejection still
-    // fails the navigation exactly as before.
-  }, { errors: true });
+      // `errors: true` opts this loader into `DataLoaderPlugin`'s `errors` list. vue-router only
+      // consults that list when the loader's own `options.errors === true`; without the opt-in an
+      // app-level `errors: [QueryLoaderError]` could never keep an expected failure (a missing
+      // species) from cancelling the navigation. With no such list configured, the rejection still
+      // fails the navigation exactly as before.
+    },
+    { errors: true },
+  );
   // The loader stays callable and stays the value `meta.loaders` holds; the definition rides on it
   // so `useRouteQuery(loader)` can render the same read without the page naming the document again.
   return Object.assign(loader, definitionOf(options));

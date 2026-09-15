@@ -280,7 +280,8 @@ pub struct ListSpec {
     /// The element type name.
     #[serde(rename = "type")]
     pub type_name: String,
-    /// Reserved: `@includeListID` is rejected with FLM1008.
+    /// `@includeListID` on the list-declaring field: the read stamps the opaque list id on the
+    /// value it returns (`packages/runtime/src/cache/read.ts`).
     #[serde(rename = "includeListID", default, skip_serializing_if = "Option::is_none")]
     pub include_list_id: Option<bool>,
 }

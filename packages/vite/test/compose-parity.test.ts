@@ -17,6 +17,9 @@
  * under `moon run vite:test-oracle`, where the product default is switched to the oracle on purpose).
  */
 
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import {
   generate,
   hasErrors,
@@ -145,9 +148,7 @@ async function projectWith(
  * One codegen pass, written to disk exactly as the Vite plugin writes it: `runCodegen` computes the
  * tree and the route modules, `writeRoutes` lands them.
  */
-async function codegen(
-  config: ResolvedConfig,
-): Promise<Awaited<ReturnType<typeof runCodegen>>> {
+async function codegen(config: ResolvedConfig): Promise<Awaited<ReturnType<typeof runCodegen>>> {
   const run = await runCodegen({ config });
   await writeRoutes(run.routes, config.runtimeDir);
   return run;
@@ -187,14 +188,19 @@ interface ManifestDocuments {
 /** `true` for a parsed manifest: an object with a `documents` array. */
 function isManifest(value: unknown): value is ManifestDocuments {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    Array.isArray(Reflect.get(value, 'documents'))
+    typeof value === 'object' && value !== null && Array.isArray(Reflect.get(value, 'documents'))
   );
 }
 
 /** The diagnostics as comparable records, in a stable order. */
-function comparableDiagnostics(diagnostics: readonly { readonly code: string; readonly severity: string; readonly message: string; readonly location: { readonly file: string; readonly line: number; readonly column: number } }[]): readonly string[] {
+function comparableDiagnostics(
+  diagnostics: readonly {
+    readonly code: string;
+    readonly severity: string;
+    readonly message: string;
+    readonly location: { readonly file: string; readonly line: number; readonly column: number };
+  }[],
+): readonly string[] {
   return diagnostics
     .map(
       (entry) =>
@@ -230,7 +236,9 @@ describe('the composed document’s parity across backends', () => {
       expect(tsComposed.get(name)?.hash).toBe(artifact.hash);
     }
     // the group's composed document carries both ancestor documents and its own
-    const group = [...rustComposed.entries()].find(([name]) => name.startsWith('Route_slug___body__'));
+    const group = [...rustComposed.entries()].find(([name]) =>
+      name.startsWith('Route_slug___body__'),
+    );
     expect(group?.[1].raw).toContain('site');
     expect(group?.[1].raw).toContain('species(id: $slug)');
     expect(group?.[1].raw).toContain('...SpeciesParts');
@@ -357,6 +365,95 @@ describe('a response-key conflict', () => {
   });
 });
 
+describe('a shared response key one participant selects conditionally', () => {
+  it('compiles, with both occurrences in the composed document', async () => {
+    // The layout wants `site.name` unconditionally and the page wants it under `@include(if: $x)`.
+    // The composed document prints both occurrences, so the server collects the unconditional one
+    // whatever `$x` is and the layout's own read keeps its field. The whole pipeline has to accept
+    // the duplicate response key: this asserts the real compiler validates and emits it.
+    const project = await createTempProject([
+      ...FILES.filter(
+        (file) =>
+          file.path !== 'src/pages/+layout.gql' &&
+          file.path !== 'src/pages/[slug]/+page.gql' &&
+          // the fixture fragment belongs to the page document this test replaces
+          file.path !== 'src/fragments/SpeciesParts.gql',
+      ),
+      {
+        path: 'src/pages/+layout.gql',
+        content: 'query Chrome { site { name tagline } }\n',
+      },
+      {
+        path: 'src/pages/[slug]/+page.gql',
+        content: 'query DocPage($x: Boolean!) { site { name @include(if: $x) tagline } }\n',
+      },
+    ]);
+    projects.push(project);
+    const loaded = await loadConfig(project.dir);
+    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const run = await codegen(config);
+
+    expect(hasErrors(run.result.diagnostics)).toBe(false);
+    expect(run.result.diagnostics.filter((entry) => entry.code === 'FLM3013')).toEqual([]);
+    const composed = await composeRoutes(config, run.result.extraction?.documents ?? []);
+    const page = composed.documents.find((document) => document.record === '[slug]');
+    expect(page?.raw).toMatch(/name\s*\n\s*tagline\s*\n\s*name @include\(if: \$x\)/u);
+    // a real artifact module was emitted for it
+    const artifact = run.result.artifacts.find((entry) => entry.name.startsWith('Route_slug__'));
+    expect(artifact).toBeDefined();
+    expect(await project.exists(`.flamme/${String(artifact?.artifactFile)}`)).toBe(true);
+  });
+});
+
+describe('a derived @defer label that collides with an explicit one', () => {
+  it('still compiles, with the derived label moved past the explicit one', async () => {
+    // `flamme generate` used to fail the whole run with FLM1026 here: the page's unlabelled @defer
+    // derives `DocPage_1`, which the layout already uses explicitly. The build must stay green,
+    // exactly as it was under `routing.compose: 'document'`.
+    const project = await createTempProject([
+      ...FILES.filter(
+        (file) =>
+          file.path !== 'src/pages/+layout.gql' && file.path !== 'src/pages/[slug]/+page.gql',
+      ),
+      {
+        path: 'src/pages/+layout.gql',
+        content:
+          'query Chrome { site { name } ... @defer(label: "DocPage_1") { favorites { id } } }\n',
+      },
+      {
+        path: 'src/pages/[slug]/+page.gql',
+        content:
+          'query DocPage($slug: Int! = 1) { species(id: $slug) { id ...SpeciesParts @defer } }\n',
+      },
+      {
+        path: 'flamme.config.ts',
+        content:
+          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          'export default {\n' +
+          "  schema: './schema.graphql',\n" +
+          "  include: ['src/**/*.{vue,ts,gql}'],\n" +
+          "  runtimeDir: '.flamme',\n" +
+          '  plugins: [flammeRoutesPlugin()],\n' +
+          '}\n',
+      },
+    ]);
+    projects.push(project);
+    const loaded = await loadConfig(project.dir);
+    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const result = await generate(config);
+    expect(hasErrors(result.diagnostics)).toBe(false);
+    expect(result.diagnostics.filter((entry) => entry.code === 'FLM1026')).toEqual([]);
+    // the artifacts and the route table are written: an error here used to leave both out
+    expect(result.artifacts.some((artifact) => artifact.name.startsWith('Route'))).toBe(true);
+    const routes = await project.read('.flamme/routes.ts');
+    expect(routes).toContain('createComposedPageLoader');
+    const composed = await composeRoutes(config, result.extraction?.documents ?? []);
+    const page = composed.documents.find((document) => document.record === '[slug]');
+    expect(page?.raw).toContain('label: "DocPage_1"');
+    expect(page?.raw).toContain('label: "DocPage_2"');
+  });
+});
+
 describe('the CLI driver (flammeRoutesPlugin)', () => {
   it('composes through the plugin hook and writes the composed route table', async () => {
     // the config `flamme generate` reads in apps/pokedex and apps/docs: the route table is the
@@ -398,6 +495,71 @@ describe('the CLI driver (flammeRoutesPlugin)', () => {
     for (const diagnostic of result.diagnostics) {
       expect(diagnostic.location.file).not.toContain('composed/');
     }
+  });
+
+  it('prunes the record modules a previous run left behind', async () => {
+    // A pure `flamme generate` writes through the plugin's emit bag; without a tombstone the record
+    // module of a page that no longer exists stayed on disk, importing the artifact the same run had
+    // swept, and the tree stopped type-checking.
+    const project = await createTempProject([
+      ...FILES.filter((file) => file.path !== 'flamme.config.ts'),
+      { path: 'src/pages/about.vue', content: '<template><p /></template>\n' },
+      {
+        path: 'src/pages/about/+page.gql',
+        content: 'query About { site { name } }\n',
+      },
+      {
+        path: 'flamme.config.ts',
+        content:
+          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          'export default {\n' +
+          "  schema: './schema.graphql',\n" +
+          "  include: ['src/**/*.{vue,ts,gql}'],\n" +
+          "  runtimeDir: '.flamme',\n" +
+          '  plugins: [flammeRoutesPlugin()],\n' +
+          '}\n',
+      },
+    ]);
+    projects.push(project);
+    const loaded = await loadConfig(project.dir);
+    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    await generate(config);
+    expect(await project.exists('.flamme/records/about.ts')).toBe(true);
+
+    await rm(join(project.dir, 'src/pages/about'), { recursive: true, force: true });
+    await rm(join(project.dir, 'src/pages/about.vue'), { force: true });
+    // a file the driver does not own under `records/` is left alone
+    await project.write('.flamme/records/notes.md', 'not a module\n');
+    const second = await generate(config);
+    expect(hasErrors(second.diagnostics)).toBe(false);
+    expect(await project.exists('.flamme/records/about.ts')).toBe(false);
+    expect(await project.exists('.flamme/records/notes.md')).toBe(true);
+  });
+
+  it('writes no record module for a project with no pages', async () => {
+    // the record directory does not exist yet on a first run, and the prune has to be a no-op
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: SCHEMA },
+      { path: 'src/queries/hello.gql', content: 'query Hello { site { name } }\n' },
+      {
+        path: 'flamme.config.ts',
+        content:
+          "import { flammeRoutesPlugin } from '@flamme/vite'\n" +
+          'export default {\n' +
+          "  schema: './schema.graphql',\n" +
+          "  include: ['src/**/*.{vue,ts,gql}'],\n" +
+          "  runtimeDir: '.flamme',\n" +
+          '  plugins: [flammeRoutesPlugin()],\n' +
+          '}\n',
+      },
+    ]);
+    projects.push(project);
+    const loaded = await loadConfig(project.dir);
+    const config = resolveConfig({ ...loaded, compiler: 'ts' }, project.dir);
+    const result = await generate(config);
+    expect(hasErrors(result.diagnostics)).toBe(false);
+    expect(await project.exists('.flamme/records')).toBe(false);
+    expect(await project.exists('.flamme/records.ts')).toBe(true);
   });
 });
 
@@ -447,5 +609,3 @@ describe('routing.compose: document', () => {
     expect(participantNames(plain)).toEqual(participantNames(composed));
   });
 });
-
-
