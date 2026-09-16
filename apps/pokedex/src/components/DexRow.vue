@@ -2,13 +2,18 @@
 /**
  * One row of the dex list. It declares its own fragment (`DexRow`), which spreads `SpriteInfo`, so
  * the row renders from a masked object and the page it belongs to never reads the row's fields. The
- * sprite and the star carry `view-transition-name`s: the sprite's matches the detail page's (the
- * shared element of the list → detail animation) and the star's is registered only while that row's
+ * sprite and the star carry `view-transition-name`s: the sprite's matches the species screen's (the
+ * shared element of the list → detail morph) and the star's is registered only while that row's
  * favourite toggle is animating (`src/favorite-transition.ts`).
  *
  * The row is deliberately **one line per field** and a fixed height: the list is windowed by
  * arithmetic (`src/use-virtual-window.ts`) that assumes a constant row height, and a two-line name
  * would break the scroll geometry as well as one-handed scanning.
+ *
+ * Visually it is the original's list language: a green readout band, the dex number on an LCD chip,
+ * the sprite in a framed `.sprite-panel` slot, the name in VT323, the types as the games' own badges,
+ * and a stripe down the left edge in the species' primary type colour (the one thing this app takes
+ * from pokedex.org, whose tiles are painted by type).
  */
 import { computed } from 'vue';
 
@@ -81,6 +86,12 @@ const row = computed(() => {
   };
 });
 
+/**
+ * The species' primary type, which is the row's stripe colour. The palette itself stays in
+ * `styles.css` (`[data-type]`), so this only publishes the attribute.
+ */
+const primaryType = computed(() => row.value?.typeNames[0]?.toLowerCase());
+
 const starStyle = computed(() =>
   props.favoriteTransitionName === undefined
     ? undefined
@@ -94,24 +105,21 @@ const starStyle = computed(() =>
   <li
     class="dex-row"
     :class="{ 'is-active': props.active === true }"
+    :data-type="primaryType"
     :data-id="row?.id"
     :data-active="props.active === true ? 'true' : undefined"
     :aria-current="props.active === true ? 'true' : undefined"
   >
     <span v-if="!row" class="dex-row-loading"><Shimmer width="60%" height="1.5rem" /></span>
-    <NavLink
-      v-else
-      class="dex-row-link"
-      :to="speciesPath(row.id)"
-      :prefetch="prefetchRow"
-    >
+    <NavLink v-else class="dex-row-link" :to="speciesPath(row.id)" :prefetch="prefetchRow">
       <span class="dex-row-number">{{ formatDexNumber(row.pokedexNumber) }}</span>
       <Sprite
-        class="dex-row-sprite"
+        class="dex-row-sprite sprite-panel"
         :species="row.masked"
         :transition-name="`sprite-${row.id}`"
       />
       <span class="dex-row-name">{{ row.name }}</span>
+      <span class="dex-row-leader" aria-hidden="true"></span>
       <span class="dex-row-types">
         <TypeBadge v-for="type in row.typeNames" :key="type" :type="type" />
       </span>
@@ -137,64 +145,90 @@ const starStyle = computed(() =>
 
 <style scoped>
 .dex-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  border-bottom: 1px solid rgb(0 0 0 / 8%);
+  border-bottom: 2px solid rgb(0 0 0 / 18%);
+  /* the species' primary type, painted down the left edge */
+  --type-color: transparent;
   contain: layout paint;
 }
+.dex-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0.4rem;
+  background: var(--type-color);
+}
+.dex-row:hover {
+  background: rgb(255 255 255 / 30%);
+}
 .dex-row.is-active {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background: var(--lcd-dim);
+  box-shadow: inset 0 0 0 2px rgb(0 0 0 / 55%);
 }
 .dex-row-link {
   display: grid;
-  grid-template-columns: 4.5rem 3rem 1fr auto;
-  grid-template-areas: 'number sprite name types';
+  grid-template-columns: 5.25rem 3.25rem auto 1fr auto;
+  grid-template-areas: 'number sprite name leader types';
   align-items: center;
   gap: 0.5rem;
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
-  padding: 0 0.25rem;
+  padding: 0 0.4rem 0 0.75rem;
+  color: inherit;
 }
 .dex-row-number {
   grid-area: number;
+  justify-self: start;
+  padding: 0.05rem 0.4rem;
+  border: inset var(--lcd-border) 2px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 45%);
+  font-family: var(--readout);
+  font-size: 1.15rem;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
 }
 .dex-row-sprite {
   grid-area: sprite;
+  width: 3.25rem;
+  height: 3.25rem;
+  min-height: 0;
+  margin: 0.25rem 0;
 }
 .dex-row-name {
   grid-area: name;
+  overflow: hidden;
+  font-family: var(--readout);
+  font-size: 1.5rem;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
 }
 .dex-row-types {
   grid-area: types;
-}
-.dex-row-number {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.6;
-  font-size: 0.85em;
-}
-.dex-row-sprite {
-  width: 3rem;
-  height: 3rem;
-  min-height: 0;
-}
-.dex-row-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-.dex-row-types {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.3rem;
+}
+/* the dot leader the original uses in its readouts, filling the row's empty middle */
+.dex-row-leader {
+  grid-area: leader;
+  align-self: center;
+  margin: 0 0.5rem;
+  border-bottom: 2px dotted rgb(0 0 0 / 35%);
 }
 .dex-row-favorite {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 3rem;
+  width: 3.25rem;
   height: 100%;
   min-height: 2.75rem;
   border: none;
@@ -203,7 +237,7 @@ const starStyle = computed(() =>
   cursor: pointer;
 }
 .dex-row-favorite.is-filled {
-  color: goldenrod;
+  color: #b8860b;
 }
 .dex-row-loading {
   display: flex;
@@ -216,24 +250,39 @@ const starStyle = computed(() =>
      the full remaining width instead of being truncated to three characters, and the star sits on the
      right edge where a thumb reaches it. */
   .dex-row-link {
-    grid-template-columns: 3rem 1fr auto;
+    grid-template-columns: 2.6rem 1fr auto;
     grid-template-areas:
       'sprite name types'
       'sprite number types';
     column-gap: 0.5rem;
     row-gap: 0;
     align-content: center;
-  }
-  .dex-row-name {
-    align-self: end;
-    font-size: 0.95rem;
+    padding-left: 0.6rem;
   }
   .dex-row-number {
     align-self: start;
-    font-size: 0.72rem;
+    font-size: 0.9rem;
+  }
+  .dex-row-sprite {
+    width: 2.4rem;
+    height: 2.4rem;
+    justify-self: start;
+    margin: 0;
+  }
+  .dex-row-name {
+    align-self: end;
+    font-size: 1.25rem;
+  }
+  .dex-row-leader {
+    display: none;
+  }
+  .dex-row-types {
+    align-self: center;
+    max-width: 6.5rem;
+    overflow: hidden;
   }
   .dex-row-favorite {
-    width: 3.5rem;
+    width: 3rem;
   }
 }
 </style>

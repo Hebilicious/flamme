@@ -83,7 +83,8 @@ the type list and all 1025 rows (105 KB of JSON). Everything after that is local
 | open `/dex` (cold) | 1 (plus the layout's `Favorites`, which every route renders) |
 | type in the search box | **0** - the cached rows are filtered with `shared/dex-search.ts` |
 | tap a type or generation chip | **0** |
-| open a species from a row | 1 (its `Info` + `SpeciesTypes` composed document), or 0 when a hover prefetched it |
+| open a species from a row | 1 (its `Info` + `SpeciesTypes` composed document), or **0** when the hover/press prefetch warmed it first |
+| arrow through species | **0** per step: the screen warms two species each way, so the walk is a run of cache reads |
 | reload with the network off | **0** - the document comes from the durable store |
 
 The same rules run server-side (`Query.speciesList(search:, type:, generation:, limit:, offset:)`,
@@ -94,29 +95,61 @@ the app filters locally because that is what makes search work with the network 
 
 `src/view-transition.ts` owns `document.startViewTransition`, the direction attribute the stylesheet
 reads, the fallback for a browser without the API, and the `prefers-reduced-motion` skip. Three
-groups are named:
+animations exist, and each one carries a state change:
 
-- **`sprite-<id>`**: the list row's sprite and the species page's sprite, so the browser morphs one
-  into the other (`::view-transition-group(sprite-25)`);
-- **`root`**: a cross-fade with a slight slide on every route change, the direction published as
-  `data-vt-direction` (`forward`, `back`, `none`);
+- **`sprite-<id>`**: the list row's sprite and the species screen's sprite, so the browser morphs one
+  into the other. It is the app's one shared element, and the transition the app is built around;
+- **`root`**: a short cross-fade with **no transform**, because the chrome is the same chrome and must
+  not move;
 - **`favorite-toggle`**: the star whose write is animating, registered only for the toggling species
-  (two elements under one name would abort the transition).
+  (two elements under one name would abort the transition). It is content, not chrome.
+
+Nothing else animates. A filter or a search change starts **no** transition at all: the rows are what
+changed, so the rows replay a short staggered fade-in (`components/DexList.vue`) while the toolbar
+stays put. The old version slid the whole page — header included — in the direction of the dex, which
+said nothing about what had changed.
+
+### A transition never waits for a fetch
+
+`router.push` resolves when the route's loader has answered, so a transition wrapped around a *cold*
+navigation holds the browser's snapshot of the old screen for the whole request and the click or the
+key press feels stuck. `src/species-cache.ts` answers "can the cache pay for this move?" from the same
+two documents the route's loader reads, and `NavLink`/`useDexNavigation` skip the transition when the
+answer is no: the state change happens, the animation is the bonus. The device's status strip says
+`loading…` while that request is in the air.
 
 Browser back/forward is wrapped too (`installHistoryTransitions`): the router starts that navigation
 from its own `popstate` listener, so the transition starts synchronously in the same event and its
 callback waits for the route to settle, with a bounded wait so a `popstate` that navigates nowhere
 cannot leave a transition pending forever.
 
+### The shell's geometry does not move
+
+Every strip of the device has a **reserved** height, and nothing in the chrome is conditionally
+mounted. The status line, the favourites drawer and the tab bar are always rendered, so a
+connectivity change, a queued write or a navigation changes a word, never the layout. A page reports
+what it has to say to the device's status strip (`src/device-message.ts`) instead of inserting a
+paragraph into its own flow: that paragraph moved both panels 67px every time a write was parked, and
+the document never scrolls (the LCD does), so a navigation cannot add or remove a scrollbar either.
+
+### Looking like a Pokédex
+
+The target is the Houdini Pokédex example (`HoudiniGraphql/example-react-pokedex`, the one the docs
+link to): a red clamshell, a blue lens and three lights on the lid, black-outlined panels, green LCD
+readouts with the games' dot leaders, pixelated sprites on a framed panel, black navigation slabs, and
+VT323 for every readout (shipped from `public/fonts/`, precached by the worker, because the app has to
+render offline). The three lights are wired to the app's own state: red offline, yellow while writes
+wait, green when everything is settled. `pokedex.org` is the second reference, and what this app takes
+from it is the *behaviour* of its list: it never animates a filter, a search or a scroll.
+
 ### The mobile layout
 
 The breakpoint strategy is **media queries**, because everything that switches is a viewport property:
-the bottom bar is `position: fixed` against the viewport, the header sticks to its top, and the padding
-that keeps content clear of both is `env(safe-area-inset-*)`, which no container can see. One DOM, so a
-resize cannot leave the app half-switched, and the desktop layout is untouched above 48rem.
+the device *is* the viewport on a phone, and the tab bar owns the safe-area inset. One DOM, so a resize
+cannot leave the app half-switched, and the desktop layout is untouched above 48rem.
 
-- a bottom bar (`Dex`, `Search`, `Random`) with 52px targets and `padding-bottom: env(safe-area-inset-bottom)`;
-- a compact sticky header (54px);
+- the bottom of the device (`Dex`, `Search`, `Random`) with 52px targets and `padding-bottom: env(safe-area-inset-bottom)`;
+- a compact lid (52px);
 - rows built for one hand: sprite left, name and number stacked, type badges, the star on the right edge;
 - the list's scroll container is bounded by the shell's flex column, which is what keeps its windowed
   rendering honest (a browser check caught the unbounded version rendering all 1025 rows);
@@ -320,7 +353,11 @@ src/use-virtual-window.ts the list's windowing arithmetic
 src/use-swipe.ts          the species page's touch gesture
 src/pwa.ts                the service worker registration (production only)
 src/species-id.ts         the [[id]] → { id } mapping the generator's coercion shares
-src/prefetch.ts           the hover prefetch for the species link
+src/prefetch.ts           the hover/press prefetch that warms a species' two documents
+src/species-cache.ts      "can the cache pay for this move?" (the transition decision)
+src/sprite-preload.ts     the bounded sprite registry the list warms around the viewport
+src/sprite-url.ts         reading `sprites.front` through the fragment that selects it
+src/device-message.ts     the page → device status strip channel (no paragraph in a page's flow)
 shared/dex-search.ts      the search and filter rules the app and the fixture API share
 src/components/           DexList, DexRow, TypeBadge, MobileTabBar, Sprite, SpeciesPreview
                           (+Number/+Placeholder), MoveDisplay, MoveBrowser, SpeciesPanel,
@@ -329,9 +366,9 @@ src/components/           DexList, DexRow, TypeBadge, MobileTabBar, Sprite, Spec
 data/                     the generator (generate.ts, pokeapi.ts, png.ts), the committed
                           extraction and dataset, NOTICE.md
 public/                   manifest.webmanifest, sw.js, icons/**, sprites/** (local, offline)
-test/                     component, page, list, transition, mobile, pwa, integration and
-                          local-first specs (mock transport, the real fixture handler, a
-                          memory adapter)
+test/                     component, page, list, transition, mobile, pwa, integration,
+                          local-first and performance-contract specs (mock transport, the
+                          real fixture handler, a memory adapter)
 ```
 
 ## The Vize build
@@ -347,6 +384,22 @@ same fixture API mounted. `FavoritesContainer`'s `Array.isArray` guard is still 
 loading frame is a `LoadingType`, not an array.
 
 ## Known limitations
+
+**A one-step warm is not enough for a document with a deferred branch.** When a warm has settled, a
+composed route read is answered from it: warming `Info` + `SpeciesTypes` for a species and then reading
+the route's composed document reports `partial: false` (checked at the client level against the real
+fixture handler). In the browser a warm that is still in flight leaves the composed read partial, and
+this fixture's species document is a `@defer` one: its first payload arrives after the simulated 500ms
+and its `evolution_chain` patch 600ms after that, so a one-step warm only makes the move free if the
+reader waits ~1.1s. Two steps of reach is the app's answer, and it is why the arrow-key walk is free
+today. A library change that let the app warm a route's composed document directly (or that made a
+composed read ignore a deferred branch that has not patched yet) would let one step suffice.
+
+**A cold navigation still costs one round trip.** The app cannot answer a species the cache has never
+held; `src/species-cache.ts` makes that case skip the transition rather than freeze on it, and the
+status strip says `loading…`, but the reader waits for the network. Against this fixture, whose
+`species(id:, delay:)` argument simulates 500ms, that is half a second on a cold click and near zero
+on a hovered row or an arrow-key step.
 
 `MoveDisplay` reads its move node from the parent's selection rather than through
 `useFragment` (`@mask_disable` was not available when the page was written); the fragment is still

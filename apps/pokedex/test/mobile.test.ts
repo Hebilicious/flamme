@@ -167,12 +167,12 @@ describe('the mobile breakpoint contract', () => {
     const layout = read('../src/pages/+layout.vue');
     const tabBar = read('../src/components/MobileTabBar.vue');
 
-    // the shell's switch is a viewport property (fixed bar, sticky header, safe-area insets)
+    // the shell's switch is a viewport property (the tab bar takes the controls' place, the lid
+    // shrinks to one line, the tab bar owns the safe-area inset)
     expect(layout).toContain('@media (max-width: 48rem)');
-    expect(layout).toContain('env(safe-area-inset-bottom');
-    expect(layout).toContain('env(safe-area-inset-top');
-    // the tab bar is hidden by CSS on a wide screen, not by JavaScript
     expect(tabBar).toContain('@media (max-width: 48rem)');
+    expect(tabBar).toContain('env(safe-area-inset-bottom');
+    // the tab bar is hidden by CSS on a wide screen, not by JavaScript
     expect(tabBar).toContain('.tab-bar {\n  display: none;\n}');
     // the rationale is written down where the breakpoint is
     expect(styles).toContain('Why media queries and not container queries');
@@ -182,25 +182,33 @@ describe('the mobile breakpoint contract', () => {
     const styles = read('../src/styles.css');
     expect(styles).toContain('::view-transition-old(root)');
     expect(styles).toContain('::view-transition-new(root)');
-    expect(styles).toContain(":root[data-vt-direction='back']::view-transition-old(root)");
+    expect(styles).toContain(":root[data-vt-direction='back']::view-transition-group(*)");
     expect(styles).toContain('::view-transition-old(favorite-toggle)');
     expect(styles).toContain('prefers-reduced-motion: reduce');
-    // the list's own sliding group
-    expect(styles).toContain('view-transition-name: dex-list');
+    // The only shared element is the sprite, and the root group carries no transform: the app's one
+    // named group is the sprite, and the chrome must not move. A `dex-list` group (the old filter
+    // slide) is deliberately gone.
+    expect(styles).toContain('::view-transition-group(*)');
+    expect(styles).not.toContain('view-transition-name: dex-list');
+    expect(styles).not.toContain('translateX');
   });
 
   it('bounds the list container, which is what keeps its windowed rendering honest', () => {
     // A browser check caught this: with an unbounded container the window's `clientHeight` was the
-    // whole 1025-row spacer and every row rendered. The shell has to give it a definite height.
+    // whole 1025-row spacer and every row rendered. The shell has to give it a definite height, and
+    // the device is exactly one viewport tall at every size.
     const layout = read('../src/pages/+layout.vue');
     const page = read('../src/pages/dex/index.vue');
     const list = read('../src/components/DexList.vue');
 
-    expect(layout).toContain('height: 100dvh');
-    expect(layout).toContain('box-sizing: border-box');
+    expect(layout).toContain('height: 100%');
+    expect(layout).toContain('overflow: hidden');
     expect(page).toContain('flex: 1 1 auto');
     expect(list).toContain('flex: 1 1 auto');
-    expect(list).toContain('height: clamp(18rem, 62vh, 44rem)');
+    expect(list).toContain('min-height: 0');
+    // the screen scrolls inside the LCD, never the document: a navigation cannot add a scrollbar
+    expect(layout).toContain('overflow-y: auto');
+    expect(read('../src/styles.css')).toContain('overflow: hidden');
   });
 
   it('sizes the touch targets for a thumb', () => {
@@ -209,5 +217,24 @@ describe('the mobile breakpoint contract', () => {
     // the star's own target and the tab bar's rows are at least 44px tall
     expect(row).toContain('min-height: 2.75rem');
     expect(tabBar).toContain('min-height: 3.25rem');
+  });
+
+  it('reserves the space the sync readout and the drawer need, whatever they say', () => {
+    // The layout-shift fix, asserted on the sources: the status strip and the favourites drawer are
+    // always rendered at a fixed height, and no page mounts a status paragraph of its own.
+    const layout = read('../src/pages/+layout.vue');
+    const drawer = read('../src/components/FavoritesContainer.vue');
+    const species = read('../src/pages/[[id]].vue');
+    const dex = read('../src/pages/dex/index.vue');
+
+    expect(layout).toContain('data-testid="sync-status"');
+    expect(layout).toContain('data-testid="device-status"');
+    // the strip and the drawer state a height rather than a minimum
+    expect(layout).toMatch(/\.status \{[^}]*height: 2\.1rem/s);
+    expect(drawer).toMatch(/\.favorites \{[^}]*height: 4\.25rem/s);
+    // a page publishes its messages to the strip instead of rendering them in its own flow
+    expect(species).toContain('setDeviceMessage');
+    expect(species).not.toContain('data-testid="mutation-error"');
+    expect(dex).not.toContain('data-testid="sync-status"');
   });
 });

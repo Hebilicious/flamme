@@ -1,0 +1,412 @@
+/**
+ * The performance and stability contract: the shell's geometry does not move, the sprites are
+ * warmed before they are needed, and the species screen preloads its neighbours.
+ *
+ * The browser check (`playwright-cli`) is where the numbers come from — layout-shift entries, long
+ * tasks, INP and frame times. This file is the regression net for the *mechanisms* those numbers
+ * depend on, because each one is easy to delete by accident:
+ *
+ * - the status strip and the favourites drawer are always rendered, and a page publishes its
+ *   messages into the strip instead of inserting a paragraph into its own flow (a `<p>` above the
+ *   panels moved them by 67px every time a write was parked);
+ * - the sprite of a row just outside the viewport is requested before the row is, and the sprite
+ *   component shows a placeholder at the image's own size until its bitmap is decoded;
+ * - the species screen warms the species either side of it, which is what makes walking the dex a
+ *   cache read.
+ */
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import NavLink from '../src/components/NavLink.vue';
+import Sprite from '../src/components/Sprite.vue';
+import { preloadedSpriteCount, resetPreloadedSprites } from '../src/sprite-preload.js';
+import { mountApp, mountWithClient, testRouter, waitFor, type MountedApp } from './helpers/app.js';
+import { SpriteHarness } from './helpers/harnesses.js';
+import {
+  COMPOSED_PAGE_OPERATION,
+  FIXTURE_SPECIES,
+  countForId,
+  createMockTransport,
+  dexFixture,
+  type MockTransport,
+} from './helpers/mock-transport.js';
+
+/** A dex big enough that the window renders a fraction of it. */
+const BIG_DEX = dexFixture(120);
+
+/** Flips connectivity the way the browser does: the flag, and the event the store listens to. */
+function setOnline(flag: { online: boolean }, online: boolean): void {
+  flag.online = online;
+  globalThis.window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+}
+
+/** The rows the list actually rendered. */
+function renderedRows(app: MountedApp): number {
+  return app.wrapper.findAll('.dex-row').length;
+}
+
+describe('the shell keeps its geometry', () => {
+  it('never unmounts the status strip, and renders the sync readout inside it', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const connectivity = { online: true };
+    const app = await mountApp({
+      transport: mock.transport,
+      path: '/1',
+      online: () => connectivity.online,
+    });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+
+    const strip = app.wrapper.find('[data-testid="device-status"]').element;
+    const device = app.wrapper.find('[data-testid="device-status"]').element.parentElement;
+    expect(app.wrapper.find('[data-testid="sync-status"]').exists()).toBe(false);
+
+    // going offline changes the readout *inside* the strip: the strip itself is the same element,
+    // and the message is its child, never a paragraph in the page's flow
+    setOnline(connectivity, false);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="sync-status"]').exists(),
+      app.client,
+      'the offline readout',
+    );
+    const message = app.wrapper.find('[data-testid="sync-status"]').element;
+    expect(app.wrapper.find('[data-testid="device-status"]').element).toBe(strip);
+    // the message is a sibling inside the strip: the strip's own box, and the box above it, are the
+    // same elements they were before the app had anything to say
+    expect(strip.parentElement?.contains(message)).toBe(true);
+    expect(app.wrapper.find('[data-testid="device-status"]').element.parentElement).toBe(device);
+
+    // and back online again: the strip is still the same element, with nothing left in it
+    setOnline(connectivity, true);
+    await waitFor(
+      () => !app.wrapper.find('[data-testid="sync-status"]').exists(),
+      app.client,
+      'the synced readout',
+    );
+    expect(app.wrapper.find('[data-testid="device-status"]').element).toBe(strip);
+    app.dispose();
+  });
+
+  it('adds no element to a page’s own flow when a message appears', async () => {
+    // A refused write parks on the mutation: the page reports it, and the report must not appear as
+    // a child of the panel's container (which is what moved the panels).
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const app = await mountApp({ transport: mock.transport, path: '/1' });
+    await waitFor(() => app.wrapper.find('#favorite').exists(), app.client);
+
+    const container = app.wrapper.find('.container').element;
+    const before = container.children.length;
+
+    await app.wrapper.find('#favorite').trigger('click');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="favorites-list"]').exists(),
+      app.client,
+      'the optimistic drawer',
+    );
+
+    expect(app.wrapper.find('.container').element.children).toHaveLength(before);
+    // whatever the page had to say went to the strip, not here
+    expect(app.wrapper.find('[data-testid="mutation-error"]').exists()).toBe(false);
+    app.dispose();
+  });
+
+  it('keeps the drawer’s slot list a fixed number of children when a favourite is added', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, favorites: [] });
+    const app = await mountApp({ transport: mock.transport, path: '/dex' });
+    await waitFor(
+      () => app.wrapper.find('[data-testid="favorites-empty"]').exists(),
+      app.client,
+      'the empty drawer',
+    );
+
+    const drawer = app.wrapper.find('#favorites').element;
+    await app.wrapper.find('[data-testid="dex-favorite-1"]').trigger('click');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="favorites-list"]').exists(),
+      app.client,
+      'the filled drawer',
+    );
+
+    // the drawer's root, its title, its slot box and its counter: the same four children whether it
+    // holds nought sprites or one, so its height cannot change
+    expect(app.wrapper.find('#favorites').element).toBe(drawer);
+    expect(drawer.children).toHaveLength(3);
+    app.dispose();
+  });
+});
+
+describe('a cold navigation says so', () => {
+  it('reads “loading” in the strip while the loader is fetching, and settles back', async () => {
+    // A species the cache cannot answer takes a round trip, and the router does not swap the screen
+    // until it lands. Without a word about it, a cold click is half a second of nothing happening.
+    const mock = createMockTransport({ species: dexFixture(12), delayMs: 30 });
+    const app = await mountApp({ transport: mock.transport, path: '/5' });
+    await waitFor(
+      () => app.wrapper.find('[data-testid="device-status"]').text() === 'ready · synced',
+      app.client,
+      'the settled readout',
+    );
+
+    // species 2 is outside the screen's warm reach, so this navigation fetches
+    void app.router.push('/2');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="device-status"]').text() === 'loading…',
+      app.client,
+      'the loading readout',
+    );
+    await waitFor(
+      () => app.wrapper.find('[data-testid="device-status"]').text() === 'ready · synced',
+      app.client,
+      'the readout after the navigation',
+    );
+    expect(app.router.currentRoute.value.path).toBe('/2');
+    app.dispose();
+  });
+});
+
+describe('sprites are warmed before they are needed', () => {
+  it('requests the sprite of a row that is just outside the rendered window', async () => {
+    resetPreloadedSprites();
+    const mock = createMockTransport({ species: BIG_DEX });
+    const app = await mountApp({ transport: mock.transport, path: '/dex' });
+    await waitFor(() => renderedRows(app) > 0, app.client, 'the dex rows');
+
+    const rows = renderedRows(app);
+    // the warm waits for the scroll to settle (`DexList`'s debounce), so the registry fills one
+    // dwell after the window renders rather than in the same frame
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
+    // the window renders 15-ish rows and the list warms six more on either side, so the registry
+    // holds more sprites than there are rows — the ones about to scroll in are already fetching
+    expect(preloadedSpriteCount()).toBeGreaterThan(rows);
+    app.dispose();
+    resetPreloadedSprites();
+  });
+
+  it('keeps the registry bounded and de-duplicated', async () => {
+    resetPreloadedSprites();
+    const { preloadSprite, preloadSprites } = await import('../src/sprite-preload.js');
+    for (let index = 0; index < 400; index += 1) {
+      preloadSprite(`https://sprites.test/${String(index)}.png`);
+    }
+    // the registry is capped, so a long fling cannot hold every decoded bitmap — or keep every
+    // speculative request — alive
+    expect(preloadedSpriteCount()).toBeLessThanOrEqual(48);
+
+    preloadSprite('https://sprites.test/399.png');
+    const before = preloadedSpriteCount();
+    preloadSprites(['https://sprites.test/399.png', 'https://sprites.test/399.png']);
+    expect(preloadedSpriteCount()).toBe(before);
+    resetPreloadedSprites();
+  });
+});
+
+/** A minimal `IntersectionObserver` a test can drive by hand, and its teardown. */
+interface FakeIntersection {
+  trigger(visible: boolean): void;
+}
+
+/** Installs the fake; call {@link removeObserver} when the test is done with it. */
+function installObserver(): FakeIntersection {
+  const callbacks = new Set<(entries: { isIntersecting: boolean }[]) => void>();
+  class FakeObserver {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+      callbacks.add(callback);
+    }
+    observe(): void {
+      /* the test decides when the element intersects */
+    }
+    disconnect(): void {
+      /* the set is dropped with the property below */
+    }
+    unobserve(): void {}
+  }
+  Object.defineProperty(globalThis, 'IntersectionObserver', {
+    configurable: true,
+    writable: true,
+    value: FakeObserver,
+  });
+  return {
+    trigger(visible: boolean): void {
+      for (const callback of callbacks) {
+        callback([{ isIntersecting: visible }]);
+      }
+    },
+  };
+}
+
+/** Removes the fake, so a later test gets the environment's own behaviour back. */
+function removeObserver(): void {
+  Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+}
+
+/** Waits for a timer the component set (the dwell), which `flushPromises` cannot advance. */
+async function settle(ms = 200): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+describe('the sprite waits for a panel to stop moving', () => {
+  afterEach(removeObserver);
+
+  it('requests nothing until the panel has been on screen for a moment', async () => {
+    const observer = installObserver();
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
+    await waitFor(
+      () => mounted.wrapper.find('.sprite-placeholder').exists(),
+      mounted.client,
+      'the placeholder',
+    );
+
+    // on screen but only just: nothing is requested, and the panel holds its placeholder
+    expect(mounted.wrapper.find('img').exists()).toBe(false);
+    observer.trigger(true);
+    expect(mounted.wrapper.find('img').exists()).toBe(false);
+
+    await settle();
+    expect(mounted.wrapper.find('img').attributes('src')).toBe('https://sprites.test/1.png');
+    mounted.dispose();
+  });
+
+  it('never asks for a sprite that only passed through the viewport', async () => {
+    const observer = installObserver();
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
+    await waitFor(
+      () => mounted.wrapper.find('.sprite-placeholder').exists(),
+      mounted.client,
+      'the placeholder',
+    );
+
+    observer.trigger(true);
+    observer.trigger(false);
+    await settle();
+
+    expect(mounted.wrapper.find('img').exists()).toBe(false);
+    mounted.dispose();
+  });
+});
+
+describe('a hover is not intent', () => {
+  it('waits for the pointer to rest, and a press does not', async () => {
+    const prefetched: number[] = [];
+    const wrapper = mount(NavLink, {
+      props: {
+        to: '/2',
+        prefetch: () => prefetched.push(Date.now()),
+      },
+      slots: { default: 'next' },
+      global: { plugins: [testRouter()] },
+    });
+
+    // a row that scrolls under a stationary cursor fires a mouseenter per row: nothing happens
+    // until the pointer has actually rested on the link
+    await wrapper.trigger('mouseenter');
+    expect(prefetched).toHaveLength(0);
+    await wrapper.trigger('mouseleave');
+    await settle();
+    expect(prefetched).toHaveLength(0);
+
+    // a real hover does warm the destination
+    await wrapper.trigger('mouseenter');
+    await settle();
+    expect(prefetched).toHaveLength(1);
+
+    // and a press skips the wait: on a touch screen the press is the intent
+    await wrapper.trigger('pointerdown');
+    expect(prefetched).toHaveLength(2);
+  });
+});
+
+describe('the sprite component', () => {
+  it('shows a placeholder at the image’s size until the bitmap is decoded', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
+    await waitFor(() => mounted.wrapper.find('img').exists(), mounted.client);
+
+    const image = mounted.wrapper.find('img');
+    const sprite = mounted.wrapper.findComponent(Sprite);
+    // the intrinsic size is stated, so the panel does not resize when the bytes arrive
+    expect(image.attributes('width')).toBe('96');
+    expect(image.attributes('height')).toBe('96');
+    // …and the sprite is not painted until `load`/`decode` says the bitmap is ready
+    expect(sprite.attributes('data-ready')).toBe('false');
+    expect(image.classes()).toContain('is-hidden');
+    expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(true);
+
+    await image.trigger('load');
+    expect(sprite.attributes('data-ready')).toBe('true');
+    expect(mounted.wrapper.find('img').classes()).not.toContain('is-hidden');
+    mounted.dispose();
+  });
+});
+
+describe('the species screen warms its neighbours', () => {
+  it('requests the pages around the one on display, two steps each way', async () => {
+    const mock: MockTransport = createMockTransport({ species: dexFixture(20) });
+    const app = await mountApp({ transport: mock.transport, path: '/5' });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '5', app.client);
+
+    await waitFor(
+      () => countForId(mock, 'Info', 6) > 0 && countForId(mock, 'Info', 7) > 0,
+      app.client,
+      'the next two species',
+    );
+
+    // both documents of each warmed species, exactly once each, and none for the species on screen
+    for (const neighbour of [3, 4, 6, 7]) {
+      expect(countForId(mock, 'Info', neighbour)).toBe(1);
+      expect(countForId(mock, 'SpeciesTypes', neighbour)).toBe(1);
+    }
+    expect(countForId(mock, 'Info', 5)).toBe(0);
+    app.dispose();
+  });
+
+  it('makes the step to a warmed neighbour cost no request at all', async () => {
+    // The requirement in one assertion: the arrow key the reader is about to press must not need the
+    // network. The screen warms both neighbours on mount, so the composed document the navigation's
+    // loader reads is already answerable by the cache, and `router.push` resolves without a request.
+    const mock = createMockTransport({ species: dexFixture(20) });
+    const app = await mountApp({ transport: mock.transport, path: '/5' });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '5', app.client);
+    await waitFor(
+      () => countForId(mock, 'Info', 6) > 0 && countForId(mock, 'SpeciesTypes', 6) > 0,
+      app.client,
+      'the next neighbour',
+    );
+    const composedBefore = mock.count(COMPOSED_PAGE_OPERATION);
+
+    await app.router.push('/6');
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '6', app.client);
+
+    // not one request for species 6 itself, and no composed request either: what the warm wrote is
+    // what the loader read. (The screen that arrives warms *its* neighbours, which is the only
+    // traffic this step adds.)
+    expect(countForId(mock, 'Info', 6)).toBe(1);
+    expect(countForId(mock, 'SpeciesTypes', 6)).toBe(1);
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(composedBefore);
+    app.dispose();
+  });
+
+  it('stops at the edges of the dex', async () => {
+    resetPreloadedSprites();
+    const mock = createMockTransport({ species: dexFixture(3) });
+    const app = await mountApp({ transport: mock.transport, path: '/1' });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+    await flushPromises();
+
+    // species 0 does not exist, so it is never asked for, by any document
+    expect(mock.calls.every((call) => call.variables['id'] !== 0)).toBe(true);
+    // species 2 is the neighbour that does: its group document is warmed, and its sprite with it
+    await waitFor(
+      () => countForId(mock, 'SpeciesTypes', 2) > 0,
+      app.client,
+      'the next species',
+    );
+    expect(preloadedSpriteCount()).toBeGreaterThan(0);
+    app.dispose();
+    resetPreloadedSprites();
+  });
+});

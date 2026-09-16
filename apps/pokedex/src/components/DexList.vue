@@ -17,6 +17,20 @@
  * to Pecharunt stays one gesture without 1025 component instances. The arithmetic is
  * `src/use-virtual-window.ts`.
  *
+ * ## What animates when the filter changes
+ *
+ * Nothing that is not the list. A generation or type change re-renders the same windowed rows with a
+ * different set of species, so the rows themselves fade in with a short stagger; the toolbar, the
+ * device's chrome and the scroll container do not move and no View Transition is started (the old
+ * version slid the whole page, which said nothing about what had changed). The stagger is bounded to
+ * the rows on screen: the window is a dozen rows, not 1025.
+ *
+ * ## What the list does for the scroll
+ *
+ * Every row whose sprite the list already knows is preloaded as soon as the window renders it
+ * (`src/sprite-preload.ts`), including the rows just outside the viewport, so a fast fling lands on
+ * decoded bitmaps instead of empty sprite panels.
+ *
  * Keyboard navigation is on the search box: Down/Up move the active row, Home/End jump, Enter opens
  * it, Escape clears the query, and `/` focuses the box from anywhere on the page.
  */
@@ -29,8 +43,10 @@ import {
   generationRegion,
 } from '../../shared/dex-search.js';
 import type { DexNode } from '../dex-types.js';
+import { useSpeciesPrefetch } from '../prefetch.js';
+import { preloadSprites } from '../sprite-preload.js';
+import { useSpriteUrl } from '../sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
-import { runViewTransition } from '../view-transition.js';
 import DexRow from './DexRow.vue';
 import Shimmer from './Shimmer.vue';
 
@@ -62,6 +78,16 @@ interface MutableDexFilter {
 /** The fixed row height the window's arithmetic uses; the rows render at exactly this height. */
 const ROW_HEIGHT = 72;
 
+/**
+ * How many rows beyond the viewport get their sprite warmed, in each direction.
+ *
+ * Six rows is a screenful at a flick's speed and small enough that the sprites the reader can
+ * actually see are not queued behind a long tail of speculative requests: the browser opens at most
+ * six connections per origin, and warming forty sprites on a jump to the far end of the dex made the
+ * visible ones wait for the tail.
+ */
+const PRELOAD_AHEAD = 6;
+
 /** The three filter controls, in one object so a chip can replace one field at a time. */
 const filter = reactive<MutableDexFilter>({ ...EMPTY_DEX_FILTER });
 
@@ -78,6 +104,13 @@ const virtual = useVirtualWindow({
   rowHeight: ROW_HEIGHT,
   overscan: 6,
 });
+
+/**
+ * Bumped by a filter change only, and used as the row list's `key`: remounting that one element is
+ * what replays the fade-in on the rows, and it is why scrolling (which changes `windowRows` without
+ * touching this) never animates anything.
+ */
+const filterEpoch = ref(0);
 
 /** The row the keyboard is on. Always a valid index into `rows`. */
 const activeIndex = ref(0);
@@ -126,8 +159,71 @@ const windowRows = computed(() =>
   }),
 );
 
+/** The sprite URL reader: `sprites.front` lives behind the row's `SpriteInfo` fragment. */
+const spriteUrlOf = useSpriteUrl();
+
+/**
+ * How long the list waits after the last scroll step before it warms anything.
+ *
+ * Preloading *during* a fling is worse than not preloading at all: forty wheel steps cross four
+ * hundred species, and four hundred speculative requests queue ahead of the twenty sprites the reader
+ * is actually looking at (`Sprite` has the same rule for the rows' own images, with the same dwell).
+ * A reader who is scrolling is not reading; a reader who has stopped is, and 120ms after they stop
+ * the rows either side of the viewport are on their way.
+ */
+const SETTLE_MS = 120;
+
+/**
+ * Warms the sprites of the rows about to enter the viewport, in both directions, once the scroll has
+ * settled. `preloadSprite` de-duplicates, so a pass only pays for the rows that are new to it, and
+ * the range is bounded: the viewport plus {@link PRELOAD_AHEAD} rows, not the dex.
+ */
+let settle: ReturnType<typeof setTimeout> | null = null;
+
+function warmAroundViewport(): void {
+  const indexes = virtual.indexes.value;
+  if (indexes.length === 0) {
+    return;
+  }
+  const start = indexes[0] ?? 0;
+  const end = indexes[indexes.length - 1] ?? 0;
+  const first = Math.max(0, start - PRELOAD_AHEAD);
+  const last = Math.min(rows.value.length - 1, end + PRELOAD_AHEAD);
+  const urls: string[] = [];
+  for (let index = first; index <= last; index += 1) {
+    const reference = rows.value[index]?.[' $fragments'].SpriteInfo;
+    const url = spriteUrlOf(reference);
+    if (url !== null) {
+      urls.push(url);
+    }
+  }
+  preloadSprites(urls);
+}
+
+watch(
+  [windowRows, rows],
+  () => {
+    if (settle !== null) {
+      clearTimeout(settle);
+    }
+    settle = setTimeout(() => {
+      settle = null;
+      warmAroundViewport();
+    }, SETTLE_MS);
+  },
+  { immediate: true },
+);
+
 /** The active species, or `undefined` when the filter matched nothing. */
 const active = computed(() => rows.value[activeIndex.value]);
+
+/**
+ * Warms the page of the row the keyboard cursor lands on: Enter opens that row, and the read behind
+ * it is the one that can be slow, so it is started while the reader is still holding the key. This
+ * is deliberately *not* a watcher on the active row: a filter change moves the cursor too, and
+ * filtering must stay a local array operation with no request of any kind.
+ */
+const prefetchSpecies = useSpeciesPrefetch();
 
 function focusSearch(): void {
   searchRef.value?.focus();
@@ -139,6 +235,7 @@ function clearFilter(): void {
   filter.type = null;
   filter.generation = null;
   activeIndex.value = 0;
+  filterEpoch.value += 1;
 }
 
 /** Moves the keyboard cursor and keeps it on screen. */
@@ -147,6 +244,10 @@ function moveActive(delta: number): void {
   const next = Math.min(Math.max(activeIndex.value + delta, 0), Math.max(0, last));
   activeIndex.value = next;
   virtual.scrollToIndex(next);
+  const row = rows.value[next];
+  if (row !== undefined) {
+    void prefetchSpecies(row.id);
+  }
 }
 
 function onSearchKeydown(event: KeyboardEvent): void {
@@ -202,34 +303,28 @@ function onWindowKeydown(event: KeyboardEvent): void {
 }
 
 /**
- * Applies a filter change inside a view transition, so the rows slide while the toolbar stays put
- * (`styles.css` names the scroll container `dex-list`). A generation change travels in the direction
- * of the dex, which is what makes stepping through the generations feel like paging.
+ * Applies a filter change. It bumps {@link filterEpoch}, which remounts the row list and replays its
+ * own fade-in: the rows are what changed, so the rows are what animates. There is no transition, no
+ * direction and no movement of the toolbar.
  *
- * Typing does **not** go through here: a transition per keystroke would make the list strobe, and the
+ * Typing does **not** go through here: a fade per keystroke would make the list strobe, and the
  * filter is instantaneous anyway because the list is already in memory.
  */
-function applyFilter(change: () => void, direction: 'forward' | 'back' | 'none'): void {
-  void runViewTransition(change, { direction });
+function applyFilter(change: () => void): void {
+  change();
+  filterEpoch.value += 1;
 }
 
 function selectType(type: string | null): void {
   applyFilter(() => {
     filter.type = filter.type === type ? null : type;
-  }, 'none');
+  });
 }
 
 function selectGeneration(generation: number | null): void {
-  const current = filter.generation;
-  const direction =
-    generation === null || current === null || generation === current
-      ? 'none'
-      : generation > current
-        ? 'forward'
-        : 'back';
   applyFilter(() => {
     filter.generation = filter.generation === generation ? null : generation;
-  }, direction);
+  });
 }
 
 onMounted(() => {
@@ -237,6 +332,11 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  // a pending warm must not fire after the list is gone
+  if (settle !== null) {
+    clearTimeout(settle);
+    settle = null;
+  }
 });
 
 defineExpose({ focusSearch });
@@ -271,7 +371,7 @@ defineExpose({ focusSearch });
           data-testid="dex-clear"
           @click="clearFilter()"
         >
-          Clear
+          clear
         </button>
         <p class="dex-count" data-testid="dex-count" aria-live="polite">
           {{ rows.length }} of {{ props.total }}
@@ -287,7 +387,7 @@ defineExpose({ focusSearch });
           data-testid="dex-type-all"
           @click="selectType(null)"
         >
-          All types
+          all types
         </button>
         <button
           v-for="type in props.types"
@@ -313,7 +413,7 @@ defineExpose({ focusSearch });
           data-testid="dex-gen-all"
           @click="selectGeneration(null)"
         >
-          All gens
+          all gens
         </button>
         <button
           v-for="generation in generations"
@@ -348,6 +448,7 @@ defineExpose({ focusSearch });
       </p>
       <ul
         v-else
+        :key="filterEpoch"
         class="dex-rows"
         :style="{ height: `${virtual.totalHeight.value}px` }"
         data-testid="dex-rows"
@@ -356,7 +457,11 @@ defineExpose({ focusSearch });
           v-for="entry in windowRows"
           :key="entry.row.id"
           class="dex-row-window"
-          :style="{ top: `${entry.index * ROW_HEIGHT}px`, height: `${ROW_HEIGHT}px` }"
+          :style="{
+            top: `${entry.index * ROW_HEIGHT}px`,
+            height: `${ROW_HEIGHT}px`,
+            '--row-order': entry.index - (windowRows[0]?.index ?? 0),
+          }"
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
@@ -373,17 +478,19 @@ defineExpose({ focusSearch });
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem 0;
   /* The window's arithmetic reads this element's `clientHeight`: it has to be a **bounded** box, or
-     the window would grow to the whole 1025-row spacer and the virtualization would be a lie. On a
-     phone the bound comes from the shell's flex column (`+layout.vue`); on a wide screen from the
-     `clamp()` height below. */
+     the window would grow to the whole 1025-row spacer and the virtualization would be a lie. The
+     bound comes from the shell: the LCD is a definite-height flex column (`+layout.vue`) and this
+     section takes the space the toolbar leaves. */
   min-height: 0;
 }
 .dex-toolbar {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.3rem;
 }
 .dex-search-row {
   display: flex;
@@ -393,33 +500,49 @@ defineExpose({ focusSearch });
 .dex-search {
   flex: 1 1 auto;
   display: block;
+  min-width: 0;
 }
 .dex-search-input {
   width: 100%;
-  box-sizing: border-box;
   /* 16px keeps iOS Safari from zooming the whole page when the box is focused. */
   font-size: 16px;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid rgb(0 0 0 / 20%);
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
+  padding: 0.15rem 0.5rem;
+  border: inset var(--lcd-border) 3px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 55%);
+  color: var(--ink);
+  font-family: var(--readout);
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+.dex-search-input::placeholder {
+  color: rgb(0 0 0 / 45%);
 }
 .dex-search-input::-webkit-search-cancel-button {
   appearance: none;
 }
 .dex-clear {
-  border: none;
-  background: none;
-  color: inherit;
-  opacity: 0.7;
+  flex: 0 0 auto;
+  padding: 0.15rem 0.6rem;
+  border: 2px solid var(--outline);
+  border-radius: 3px;
+  background: var(--outline);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1.1rem;
+  line-height: 1.4;
   cursor: pointer;
-  padding: 0.5rem;
 }
 .dex-count {
+  flex: 0 0 auto;
   margin: 0;
-  font-size: 0.85em;
-  opacity: 0.7;
+  padding: 0.15rem 0.5rem;
+  border: inset var(--lcd-border) 3px;
+  border-radius: 3px;
+  background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
+  font-family: var(--readout);
+  font-size: 1.15rem;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -428,31 +551,42 @@ defineExpose({ focusSearch });
   gap: 0.3rem;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 0.1rem;
 }
 .dex-chips::-webkit-scrollbar {
   display: none;
 }
+/* The original's small slabs: black, VT323, a bevel on two edges; the active one is an LCD. */
 .dex-chip {
   flex: 0 0 auto;
-  border: 1px solid rgb(0 0 0 / 20%);
-  border-radius: 999px;
-  background: none;
-  color: inherit;
-  padding: 0.3rem 0.6rem;
-  font-size: 0.78em;
+  padding: 0.1rem 0.5rem;
+  border: 2px solid var(--outline);
+  border-top-color: var(--ink-soft);
+  border-right-color: var(--ink-soft);
+  border-radius: 3px;
+  background: var(--outline);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1.05rem;
+  line-height: 1.35;
+  text-transform: capitalize;
   cursor: pointer;
 }
 .dex-chip.is-on {
-  background: color-mix(in srgb, currentColor 18%, transparent);
-  border-color: currentColor;
+  border-color: var(--lcd-border);
+  background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
+  color: var(--ink);
 }
+/*
+ * The one scrolling box in the app. It fills the LCD under the toolbar at every size: the shell
+ * already bounds it, so no `clamp()` height is needed and the list is as tall as the device.
+ */
 .dex-scroll {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  height: clamp(18rem, 62vh, 44rem);
-  border-top: 1px solid rgb(0 0 0 / 10%);
+  border-top: 2px solid rgb(0 0 0 / 25%);
 }
 .dex-rows {
   position: relative;
@@ -460,21 +594,34 @@ defineExpose({ focusSearch });
   padding: 0;
   list-style: none;
 }
+/* The rows are what a filter changes, so the rows are what fades in. */
+.dex-rows > * {
+  animation: row-in 220ms ease both;
+  animation-delay: calc(var(--row-order, 0) * 18ms);
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.4rem);
+  }
+}
 .dex-row-window {
   position: absolute;
   left: 0;
   right: 0;
 }
 .dex-empty {
+  margin: 0;
   padding: 1rem;
-  opacity: 0.7;
+  font-family: var(--readout);
+  font-size: 1.3rem;
 }
 .dex-loading {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   margin: 0;
-  padding: 0;
+  padding: 0.5rem;
 }
 .visually-hidden {
   position: absolute;
@@ -484,14 +631,9 @@ defineExpose({ focusSearch });
   clip-path: inset(50%);
   white-space: nowrap;
 }
-@media (max-width: 48rem) {
-  .dex-scroll {
-    /* The shell is a flex column of `100dvh` on a phone, so the list takes the space between the
-       header and the bottom bar and scrolls inside it. `min-height` is the floor for a very short
-       viewport (a landscape phone), where scrolling the page a little is better than a 40px list. */
-    height: auto;
-    flex: 1 1 auto;
-    min-height: 16rem;
+@media (prefers-reduced-motion: reduce) {
+  .dex-rows > * {
+    animation: none;
   }
 }
 </style>

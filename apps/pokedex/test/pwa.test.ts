@@ -126,6 +126,16 @@ describe('the service worker', () => {
     expect(worker).toContain('handleNavigation');
     expect(worker).toContain('handleAsset');
   });
+
+  it('precaches the sprite of a missing species and the device’s font', () => {
+    // The sprites the reader scrolls to are cached as they are fetched (the app also preloads the
+    // rows about to enter the viewport, `src/sprite-preload.ts`); the two files a cold start cannot
+    // fetch are precached. The font matters for the same reason the sprites do: without it a cold
+    // start offline draws every readout in the fallback face.
+    const worker = read('../public/sw.js');
+    expect(worker).toContain("'/sprites/missing.png'");
+    expect(worker).toContain("'/fonts/vt323-latin.woff2'");
+  });
 });
 
 describe('registerServiceWorker', () => {

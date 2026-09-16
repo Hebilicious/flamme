@@ -12,6 +12,7 @@ import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useQuery } from '@flamme/vue';
 import { Favorites, Info } from '$flamme';
 
+import EvolutionChain from '../../src/components/EvolutionChain.vue';
 import FavoritePreview from '../../src/components/FavoritePreview.vue';
 import MoveBrowser from '../../src/components/MoveBrowser.vue';
 import MoveDisplay from '../../src/components/MoveDisplay.vue';
@@ -104,11 +105,34 @@ export const SpeciesPanelHarness = defineComponent({
         species: species.value,
         loading: species.value === null,
         favoritePending: props.favoritePending,
-        // The harness has no `Info` handle of its own: the mock transport answers in one part, so
-        // the page's store would report every `@defer` label as `ready`. This is that state.
+      });
+  },
+});
+
+/**
+ * Mounts the evolution chain with the query's species and the boundary state the page passes.
+ *
+ * The harness has no `Info` handle of its own: the mock transport answers in one part, so the page's
+ * store would report every `@defer` label as `ready`. `deferred` is that state, and a test can set it
+ * to `pending` to observe the skeletons.
+ */
+export const EvolutionChainHarness = defineComponent({
+  name: 'EvolutionChainHarness',
+  props: {
+    id: { type: Number, required: true },
+    /** `true` while the chain's patch has not landed. */
+    pending: { type: Boolean, default: false },
+    /** `false` (the default) is a stream that ended before the patch: the boundary reports `failed`. */
+    hasNext: { type: Boolean, default: false },
+  },
+  setup(props) {
+    const species = useSpecies(() => props.id);
+    return () =>
+      h(EvolutionChain, {
+        species: species.value,
         result: {
-          deferred: { evolutionChain: 'ready' as const },
-          hasNext: false,
+          deferred: { evolutionChain: props.pending ? ('pending' as const) : ('ready' as const) },
+          hasNext: props.hasNext,
         },
       });
   },

@@ -25,20 +25,25 @@
  * connectivity returns, and the page shows one status banner while it waits. The component imports
  * nothing from `@flamme/local` to get that.
  */
-import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
-import { isLoaded, useMutation, useSyncStatus } from '@flamme/vue';
+import { isLoaded, useMutation } from '@flamme/vue';
 import { RouterView, useRoute } from 'vue-router';
-import { graphql, type Info$result } from '$flamme';
+import { graphql, SpriteInfo, type Info$result } from '$flamme';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
 import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
 import { useDexNavigation } from '../dex-navigation.js';
+import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../device-message.js';
 import { favoriteTransitionName, withFavoriteTransition } from '../favorite-transition.js';
+import { useSpeciesPrefetch } from '../prefetch.js';
+import { preloadSprite } from '../sprite-preload.js';
+import { useSpriteUrl } from '../sprite-url.js';
 import { useSwipeNavigation } from '../use-swipe.js';
 import ErrorPanel from '../components/ErrorPanel.vue';
+import EvolutionChain from '../components/EvolutionChain.vue';
 import MoveBrowser from '../components/MoveBrowser.vue';
 import SpeciesPanel from '../components/SpeciesPanel.vue';
 
@@ -85,16 +90,38 @@ const toggleFavoriteDocument = graphql(`
 	}
 `);
 
-const { online, pending } = useSyncStatus();
 
-/**
- * The star's own call, not the queue's state: `pending` here is true only from this click's call
+/** The star's own call, not the queue's state: `pending` here is true only from this click's call
  * until its outcome is known, and `errors` carries what the server said if the write was refused.
  * The queue-wide `pending` above counts entries waiting for a delivery pass, which is not what a
  * disabled control means.
  */
 const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
 const mutationError = shallowRef<string | null>(null);
+
+/**
+ * What this screen has to report, published to the device's status strip rather than rendered above
+ * the panels. A paragraph in the page's flow moved the whole screen by 67px every time a write was
+ * refused or parked; the strip is always there and always the same height.
+ */
+watch(
+  [mutationError, () => errors.value?.[0]?.message],
+  () => {
+    const refused = mutationError.value;
+    const partial = errors.value?.[0]?.message ?? null;
+    if (refused === null) {
+      clearDeviceMessage('mutation');
+    } else {
+      setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: refused });
+    }
+    if (partial === null) {
+      clearDeviceMessage('read');
+    } else {
+      setDeviceMessage({ id: 'read', testid: 'partial-warning', text: partial });
+    }
+  },
+  { immediate: true },
+);
 
 /** `isLoaded` removes the loading frame, so the panels only ever see readable fields (§8.3). */
 const species = computed(() => {
@@ -132,6 +159,72 @@ function goNext(): void {
 /** The swipe gesture: left for the next species, right for the previous one. */
 const swipe = useSwipeNavigation({ next: goNext, previous: goPrevious });
 
+/**
+ * The species around this one are the ones the arrow keys, the swipe and the prev/next slabs open, so
+ * their pages are warmed as soon as this screen is on display and their sprites are preloaded. A
+ * warmed page is then a cache read with its bitmap already in memory: the move does no request, and
+ * what the reader sees is the sprite morph, not a spinner.
+ *
+ * **Two steps, not one.** A warm is not instant: the document has to arrive (and, with `@defer`, its
+ * chain patch after it). Walking the dex presses a key roughly every time a move settles, so a
+ * neighbour warmed when *this* screen appeared only has that long to land — and a reader holding the
+ * arrow key would outrun a one-step warm and fetch every other species. Reaching two steps ahead
+ * gives every step a full move's worth of lead, which is what makes the walk a run of cache reads.
+ * The wider reach costs nothing when it is already warm: `client.query` runs under `CacheOrNetwork`,
+ * so a species the cache can answer completely is not requested again.
+ *
+ * The sprite URL is **read back from the cache** once the prefetch has written it, not guessed from a
+ * URL pattern: `Info` is the document that selects `sprites.front`, so the preload uses exactly the
+ * URL the API answered with.
+ */
+const prefetchSpecies = useSpeciesPrefetch();
+const spriteUrl = useSpriteUrl();
+
+/** How many species either side of this one are warmed: the next two moves, and the last two. */
+const WARM_REACH = 2;
+
+/** `true` once this screen has been left: a preload that outlives it must not touch the client. */
+const disposed = ref(false);
+
+/** Warms one neighbour's page and then its sprite, in that order. */
+async function warmNeighbour(neighbour: number): Promise<void> {
+  await prefetchSpecies(neighbour);
+  if (disposed.value) {
+    return;
+  }
+  preloadSprite(spriteUrl({ parent: `${SpriteInfo.rootType}:${String(neighbour)}`, variables: {} }));
+}
+
+watch(
+  id,
+  (current) => {
+    for (let step = 1; step <= WARM_REACH; step += 1) {
+      for (const neighbour of [current - step, current + step]) {
+        if (neighbour >= 1 && neighbour <= DEX_SIZE) {
+          void warmNeighbour(neighbour);
+        }
+      }
+    }
+  },
+  { immediate: true },
+);
+
+/**
+ * The species on screen is already being displayed, so its own bitmap is only preloaded for the
+ * *next* screen: the neighbour preloads above cover the species either side, and this covers the
+ * current one when it arrives, which is what makes the sprite morph start from a painted sprite
+ * rather than an empty panel.
+ */
+watch(
+  () => (species.value === null ? null : `${SpriteInfo.rootType}:${String(species.value.id)}`),
+  (parent) => {
+    if (parent !== null) {
+      preloadSprite(spriteUrl({ parent, variables: {} }));
+    }
+  },
+  { immediate: true },
+);
+
 /** The arrow keys are the gesture's keyboard equivalent, not a second feature. */
 function onKeydown(event: KeyboardEvent): void {
   const target = event.target;
@@ -156,6 +249,9 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
+  disposed.value = true;
+  // the device outlives this screen: its messages must not
+  clearDeviceMessages();
 });
 
 /**
@@ -204,31 +300,10 @@ async function toggleFavorite(): Promise<void> {
   <!-- The swipe handlers live on the page, not on a panel: the gesture is the page's, and it has to
        work wherever the finger lands. -->
   <Container v-else @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
-    <p v-if="mutationError" class="warning" data-testid="mutation-error">{{ mutationError }}</p>
-    <p v-else-if="(errors?.length ?? 0) > 0" class="warning" data-testid="partial-warning">
-      {{ errors?.[0]?.message }}
-    </p>
-
-    <!-- The whole local-first surface a reader sees: offline, or writes still on their way. -->
-    <p
-      v-if="!online || pending > 0"
-      class="local-status"
-      data-testid="sync-status"
-      :data-online="String(online)"
-      :data-pending="String(pending)"
-    >
-      {{
-        online
-          ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync`
-          : 'Offline, changes are saved locally'
-      }}
-    </p>
-
     <SpeciesPanel
       :species="species"
       :loading="loading"
       :favorite-pending="favoritePending"
-      :result="query"
       :sprite-transition-name="spriteTransitionName"
       :star-transition-name="starTransitionName"
       @toggle="toggleFavorite"
@@ -247,18 +322,18 @@ async function toggleFavorite(): Promise<void> {
       :loading-previous-page="loadingPreviousPage"
       @next="loadNextPage()"
       @previous="loadPreviousPage()"
-    />
+    >
+      <!-- The defer boundary's own state travels with the chain: the right panel is where it lives. -->
+      <template #chain><EvolutionChain :species="species" :result="query" /></template>
+    </MoveBrowser>
   </Container>
 </template>
 
 <style scoped>
-.warning {
-  flex-basis: 100%;
-  color: darkorange;
-}
-.local-status {
-  flex-basis: 100%;
-  color: dimgray;
-  font-style: italic;
-}
+/*
+ * There is no status paragraph here. What this screen has to report (a refused write, a partial
+ * read) is published to the device's status strip (`src/device-message.ts`), which is always
+ * rendered at a fixed height. A `<p>` in this flow moved both panels by 67px whenever it appeared;
+ * the strip changes a word instead.
+ */
 </style>

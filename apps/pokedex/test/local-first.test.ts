@@ -30,6 +30,8 @@ import {
   WHOLE_APP_OPERATIONS,
   createMockTransport,
   dexFixture,
+  countForId,
+  isWarmRequest,
   type MockTransport,
   type RecordedCall,
   type SpeciesFixture,
@@ -77,8 +79,20 @@ function setOnline(network: GatedNetwork, online: boolean): void {
 }
 
 /** The operations the server was asked for. */
-function operations(network: GatedNetwork): string[] {
-  return network.delivered.map((call) => call.operationName).toSorted();
+/**
+ * The operation names the network delivered, sorted, **without** the species screen's neighbour
+ * warming.
+ *
+ * Every species screen prefetches the species either side of it (`src/pages/[[id]].vue`), so a mount
+ * on `/1` also asks for species 2. These tests are about what the app read *for the page under test*
+ * (the layout's `Favorites` and the navigation's one composed document), so the preload is filtered
+ * out with the shared predicate.
+ */
+function operations(network: GatedNetwork, pageId = 1): string[] {
+  return network.delivered
+    .filter((call) => !isWarmRequest(call, pageId))
+    .map((call) => call.operationName)
+    .toSorted();
 }
 
 /** Clicks the star of the page under test, as the browser would. */
@@ -339,11 +353,11 @@ describe('with the network available', () => {
     expect(network.mock.count('ToggleFavorite')).toBe(1);
     expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'ToggleFavorite']);
     expect(starred(app)).toBe(true);
-    // no refetch: the navigation's one composed request and the bar's own read are all that went
+    // no refetch: the navigation's one composed request and the drawer's own read are all that went
     // out, and the page's and the group's reads of their own documents are cache reads
     expect(network.mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    expect(network.mock.count('Info')).toBe(0);
-    expect(network.mock.count('SpeciesTypes')).toBe(0);
+    expect(countForId(network.mock, 'Info', 1)).toBe(0);
+    expect(countForId(network.mock, 'SpeciesTypes', 1)).toBe(0);
     expect(network.mock.count('Favorites')).toBe(1);
     expect(banner(app)).toBeUndefined();
     app.dispose();

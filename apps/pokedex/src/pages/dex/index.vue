@@ -12,10 +12,10 @@
  * nothing, online or off. Rows render through their own `DexRow` fragment and hover prefetches their
  * page, so opening a species from here is at most one request.
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
-import { useMutation, useSyncStatus } from '@flamme/vue';
+import { useMutation } from '@flamme/vue';
 import { graphql, type SpeciesList$result } from '$flamme';
 import { useRoute } from 'vue-router';
 
@@ -23,6 +23,11 @@ import DexList from '../../components/DexList.vue';
 import ErrorPanel from '../../components/ErrorPanel.vue';
 import { loadedSpeciesList, type DexNode, type SpeciesType } from '../../dex-types.js';
 import { useDexNavigation } from '../../dex-navigation.js';
+import {
+  clearDeviceMessage,
+  clearDeviceMessages,
+  setDeviceMessage,
+} from '../../device-message.js';
 import { withFavoriteTransition } from '../../favorite-transition.js';
 
 /**
@@ -72,13 +77,29 @@ const toggleFavoriteDocument = graphql(`
 	}
 `);
 
-const { mutate } = useMutation(toggleFavoriteDocument);
-const { online, pending } = useSyncStatus();
+const { mutate, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
 
 /**
- * Flips one row's star. It is the same write the species page makes, against the same cache: the
+ * A refused star is published to the device's status strip rather than to a paragraph in this page's
+ * flow: the strip is always rendered at a fixed height, so the reason appears without moving the
+ * list under it. The list is long and the strip is one line, which is the whole surface a write from
+ * a row needs.
+ */
+watch(
+  () => mutationErrors.value?.[0]?.message,
+  (message) => {
+    if (message === undefined) {
+      clearDeviceMessage('mutation');
+    } else {
+      setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: message });
+    }
+  },
+);
+
+/**
+ * Flips one row's star. It is the same write the species screen makes, against the same cache: the
  * optimistic payload updates the `Species:<id>` record the row reads and the `FavoriteSpecies` list
- * the bar renders, so both move in the same frame. The call goes through the star's own view
+ * the drawer renders, so both move in the same frame. The call goes through the star's own view
  * transition (`src/favorite-transition.ts`), which is what makes the toggle animate.
  */
 async function toggleFavorite(id: number, favorite: boolean): Promise<void> {
@@ -101,25 +122,16 @@ onMounted(() => {
     dex.value?.focusSearch();
   }
 });
+
+onBeforeUnmount(() => {
+  // a refused write reported from this list must not outlive it on the device's strip
+  clearDeviceMessages();
+});
 </script>
 
 <template>
   <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
   <section v-else class="list-page">
-    <p
-      v-if="!online || pending > 0"
-      class="local-status"
-      data-testid="sync-status"
-      :data-online="String(online)"
-      :data-pending="String(pending)"
-    >
-      {{
-        online
-          ? `${pending} change${pending === 1 ? '' : 's'} waiting to sync`
-          : 'Offline, changes are saved locally'
-      }}
-    </p>
-
     <DexList
       ref="dex"
       :nodes="nodes"
@@ -133,17 +145,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/*
+ * The list fills the LCD exactly. There is no status paragraph here either: the device's status
+ * strip renders the sync state (`+layout.vue`), which is what stopped the whole list from stepping
+ * down 27px whenever the app went offline.
+ */
 .list-page {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.5rem;
-  /* part of the bounded-height chain the list's window measures against */
   min-height: 0;
-}
-.local-status {
-  margin: 0;
-  color: dimgray;
-  font-style: italic;
 }
 </style>

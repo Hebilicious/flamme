@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
- * The right panel: one move per page, with the up/down arrows whose disabled state comes from the
- * paginated connection's `pageInfo`, plus the prev/next species navigation (`NavLink`, which carries
- * the swipe gesture's keyboard equivalent: `previous` travels back, `next` travels forward).
+ * The moves panel: the move readout with its up/down paging arrows, and the prev/next species
+ * navigation (black slabs, the original's `nav`).
+ *
+ * `NavLink` carries the swipe gesture's keyboard equivalent: `previous` travels back, `next` travels
+ * forward.
  */
 import { computed } from 'vue';
 
@@ -45,14 +47,20 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
 </script>
 
 <template>
-  <Panel side="right" id="move-panel">
-    <div id="move-controls" class="move-controls">
-      <UpButton :disabled="previousDisabled" @click="emit('previous')" />
-      <DownButton :disabled="nextDisabled" @click="emit('next')" />
-    </div>
+  <Panel side="right" id="move-panel" title="Moves">
+    <!-- The evolution chain, in the slot the page fills: the original's right panel is "what this
+         species becomes, and what it learns", and the chain is what fills the panel's upper half. -->
+    <slot name="chain" />
 
-    <MoveDisplay v-if="firstMove" :move="firstMove" />
-    <Shimmer v-else width="100%" height="8em" />
+    <!-- The reference's move summary: the readout, and the two round paging arrows beside it. -->
+    <div class="move-summary">
+      <MoveDisplay v-if="firstMove" :move="firstMove" />
+      <Shimmer v-else width="100%" height="8em" />
+      <span id="move-controls" class="move-controls">
+        <UpButton :disabled="previousDisabled" @click="emit('previous')" />
+        <DownButton :disabled="nextDisabled" @click="emit('next')" />
+      </span>
+    </div>
 
     <nav class="species-nav">
       <NavLink
@@ -63,10 +71,7 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
       >
         previous
       </NavLink>
-      <NavLink
-        :to="speciesPath(props.id + 1)"
-        :prefetch="() => prefetchSpecies(props.id + 1)"
-      >
+      <NavLink :to="speciesPath(props.id + 1)" :prefetch="() => prefetchSpecies(props.id + 1)">
         next
       </NavLink>
     </nav>
@@ -74,14 +79,53 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
 </template>
 
 <style scoped>
+.move-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.move-summary > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .move-controls {
   display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: space-between;
   gap: 0.5rem;
+  align-self: stretch;
 }
+/* The original's two black slabs, pinned to the bottom of the panel. */
 .species-nav {
   display: flex;
-  gap: 1rem;
-  margin-top: 1rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: auto;
+  padding-top: 0.75rem;
+}
+.species-nav :deep(a),
+.species-nav :deep([data-disabled='true']) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 45%;
+  height: 2.75rem;
+  border-radius: 3px;
+  border-top: 2px solid var(--ink-soft);
+  border-right: 2px solid var(--ink-soft);
+  background: var(--outline);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1.4rem;
+  line-height: 1;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+.species-nav :deep([data-disabled='true']) {
+  border: none;
+  background: var(--ink-soft);
+  color: var(--ink-faint);
 }
 </style>
