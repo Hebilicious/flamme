@@ -57,9 +57,12 @@ const emit = defineEmits<{ readonly next: []; readonly previous: [] }>();
 const prefetchSpecies = useSpeciesPrefetch();
 
 /**
- * The counter's text, `3 / 47`. The dash pair is the pending readout: the species has not answered, so
+ * The counter's text, `3 / 48`. The dash pair is the pending readout: the species has not answered, so
  * the panel shows the box it will fill rather than a number it does not have. The box itself is a
- * fixed `9ch` (`min-width`), so the panel's geometry is the same before and after the payload lands.
+ * fixed `10ch` (`min-width`), so the panel's geometry is the same before and after the payload lands,
+ * and the same across generations: the learnset partitions differ in length (Bulbasaur's 23 in
+ * Red/Blue, 48 in Scarlet/Violet) and the box is sized for the largest of them, not for the one on
+ * screen.
  */
 const counter = computed(() =>
   props.total === 0 ? '- / -' : `${String(props.position)} / ${String(props.total)}`,
@@ -127,13 +130,14 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   gap: 0.5rem;
 }
 /*
- * The counter. Its box is **fixed at the widest text the dex can produce** (three digits either side
- * of the slash: Mew's 375 moves is the largest learnset), so `1 / 86` and `375 / 375` are the same box
- * and the readout beside it never moves. The pending screen renders `- / -` in the same box, which is
- * what keeps the pending and loaded panels identical.
+ * The counter. Its box is **fixed at the widest text a learnset can produce** (three digits either
+ * side of the slash: Mew's 246 move Gen 8 learnset is the largest partition in the dex), so `1 / 23`
+ * and `246 / 246` are the same box and the readout beside it never moves — including when a
+ * generation chip changes the list under it. The pending screen renders `- / -` in the same box,
+ * which is what keeps the pending and loaded panels identical.
  *
  * The reserve is `10ch` for a nine-character value because `ch` is the advance of `0` and VT323's
- * digits are wider than it (8.02px against 7.36px at this size): nine characters of `375 / 375` come
+ * digits are wider than it (8.02px against 7.36px at this size): nine characters of `246 / 246` come
  * to 70.2px, and a strict `9ch` (66.2px) would let the box grow by four pixels on exactly the
  * species with the most moves.
  */

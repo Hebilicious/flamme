@@ -31,7 +31,7 @@
  * So the hover prefetch waits out a short dwell and is cancelled when the pointer leaves; a press
  * (`pointerdown`) skips the wait, because a touch screen has no hover and the press *is* the intent.
  */
-import { computed, nextTick, onBeforeUnmount } from 'vue';
+import { computed, onBeforeUnmount } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { runViewTransition, type TransitionDirection } from '../view-transition.js';
@@ -42,17 +42,6 @@ const props = withDefaults(
     readonly disabled?: boolean;
     /** Warms the destination on hover and on the way down; `useSpeciesPrefetch` goes here. */
     readonly prefetch?: () => void;
-    /**
-     * Runs immediately before the transition starts, and is flushed to the DOM before the browser
-     * captures the old screen.
-     *
-     * This is the seam the shared sprite slot needs (`src/sprite-slot.ts`): the row that is about to
-     * become the species screen's sprite has to carry the `view-transition-name` **before**
-     * `startViewTransition` takes its snapshot, or the browser has nothing to pair. A `prepare` that
-     * only set a ref would be too late: Vue writes the DOM on a microtask, so the click handler waits
-     * one tick for it.
-     */
-    readonly prepare?: (() => void) | undefined;
     /** Which way the transition travels. Default `forward`. */
     readonly direction?: TransitionDirection;
   }>(),
@@ -109,11 +98,6 @@ onBeforeUnmount(cancelPrefetch);
 
 /** The navigation itself, kept out of the handler so the handler stays synchronous. */
 async function navigate(): Promise<void> {
-  if (props.prepare !== undefined) {
-    props.prepare();
-    // the prepared DOM (the shared element's name) has to be in place before the snapshot
-    await nextTick();
-  }
   try {
     await runViewTransition(() => router.push(props.to), { direction: props.direction });
   } catch {

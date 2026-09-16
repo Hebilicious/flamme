@@ -1,4 +1,4 @@
-import type { SpeciesRecord } from '../data/generate.js';
+import type { SpeciesRecord } from '../data/dataset.js';
 
 import { createPubSub, type PubSub } from './pubsub.js';
 

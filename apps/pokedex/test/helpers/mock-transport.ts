@@ -18,6 +18,11 @@ import TypesComposed from '$flamme/artifacts/Route__id____types__ewmnso';
 export interface MoveFixture {
   readonly learned_at: number;
   readonly method: string;
+  /**
+   * The generation this learnset entry belongs to. Defaults to 1, so a fixture that does not care
+   * about the partition reads as a species whose whole learnset is one generation.
+   */
+  readonly generation?: number;
   readonly move: {
     readonly name: string;
     readonly accuracy: number | null;
@@ -143,10 +148,11 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   /**
    * The move connection, in full.
    *
-   * The species page reads the **whole** learnset in its one read (`moves` with no window), so that
-   * is what the fixture answers: every move, with a cursor on each edge and `totalCount` for the
-   * counter. The version before this one paged `first: 1` per request, which is what made an arrow
-   * press a round trip.
+   * The species page reads the **whole** learnset — every generation of it — in its one read (`moves`
+   * with no window and no `generation`), so that is what the fixture answers: every move, with a
+   * cursor on each edge and its `generation`. The screen filters the partition the chips select; the
+   * version before this one paged `first: 1` per request, which is what made an arrow press a round
+   * trip.
    */
   function movesPayload(species: SpeciesFixture): Record<string, unknown> {
     const edges = species.moves.map((move, index) => ({
@@ -156,6 +162,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
         __typename: 'SpeciesMove',
         learned_at: move.learned_at,
         method: move.method,
+        generation: move.generation ?? 1,
         move: { __typename: 'Move', ...move.move },
       },
     }));

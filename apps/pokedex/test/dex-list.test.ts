@@ -19,7 +19,6 @@ import {
   createMockTransport,
   dexFixture,
 } from './helpers/mock-transport.js';
-import { SPRITE_SLOT_NAME, prepareSpriteMorph, spriteSlotSource } from '../src/sprite-slot.js';
 
 const DEX_SIZE = 300;
 
@@ -63,7 +62,7 @@ function transitionName(wrapper: DOMWrapper<Element>): string {
   return element.style.viewTransitionName;
 }
 
-/** Every slot in the rendered rows that carries the app's shared name. */
+/** Every slot in the rendered rows that carries a `view-transition-name`. */
 function namedSlots(app: MountedApp): string[] {
   return rows(app)
     .map((row) => row.find('.dex-row-sprite'))
@@ -312,32 +311,20 @@ describe('the list keyboard navigation', () => {
 });
 
 describe('the list rows', () => {
-  it('names the activated row as the shared sprite slot, and nothing else', async () => {
-    // The slot's source is module state (it survives a navigation so the way back can morph too):
-    // reset it, so "at rest" means at rest rather than "however the previous test left it".
-    spriteSlotSource.value = null;
+  it('names no row: the list contributes nothing to a view transition', async () => {
     const { app } = await openDex();
     const first = rows(app)[0];
     const slot = first?.find('.dex-row-sprite');
-    // the name is on the slot, not on the `<img>` inside it: a cold move arrives before its image
-    // does, and the two sides can only pair on an element that exists on both
+    // the slot is there (the sprite lives in it), and it carries no name
     expect(slot?.exists()).toBe(true);
-    // At rest the list names nothing at all: the slot name is published by the press
-    // (`prepareSpriteMorph`), so a rendered row the scroll container has clipped away can never be
-    // snapshotted into the transition overlay and painted over the device's chrome.
+    // This is what the shared slot used to cost: a named element is snapshotted **unclipped** by the
+    // browser's transition overlay, so the old code could only name the one row the press activated —
+    // and the row a reader clicked behaved differently from the lid's `species` slab. The list now
+    // names nothing at all, at rest or on a press, so every row is the same trigger (`styles.css`).
     expect(namedSlots(app)).toEqual([]);
+    expect(rows(app)[0]?.find('.dex-row-sprite').attributes('style')).toBeUndefined();
 
-    // The press names and measures the row it happened on: `sprite-slot`, the same constant the
-    // species screen's hero wears, which is what makes the browser interpolate one box into the other.
-    prepareSpriteMorph(1);
-    await flushPromises();
-    expect(namedSlots(app)).toEqual([SPRITE_SLOT_NAME]);
-    expect(spriteSlotSource.value).toBe(1);
-    expect(rows(app)[0]?.find('.dex-row-sprite').attributes('style')).toContain(SPRITE_SLOT_NAME);
-
-    // A press on a row the window does not hold (a species far outside it) names nothing: there is no
-    // slot to measure, so the navigation swaps the sprite in place instead of flying it.
-    prepareSpriteMorph(299);
+    await first?.find('.dex-row-link').trigger('pointerdown');
     await flushPromises();
     expect(namedSlots(app)).toEqual([]);
     app.dispose();

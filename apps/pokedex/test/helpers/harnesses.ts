@@ -12,7 +12,9 @@ import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useQuery } from '@flamme/vue';
 import { Favorites, Info } from '$flamme';
 
+import { newestGeneration } from '../../shared/learnset.js';
 import EvolutionChain from '../../src/components/EvolutionChain.vue';
+import { selectedGeneration } from '../../src/generation-filter.js';
 import FavoritePreview from '../../src/components/FavoritePreview.vue';
 import MoveBrowser from '../../src/components/MoveBrowser.vue';
 import MoveDisplay from '../../src/components/MoveDisplay.vue';
@@ -155,8 +157,15 @@ export const MoveBrowserHarness = defineComponent({
       const value = handle.data.value?.species ?? null;
       return value !== null && isLoaded(value) ? value : null;
     });
-    const moves = computed(() =>
+    // The page's own rule, mirrored: the chips' generation, or the newest the species appears in.
+    const learnset = computed(() =>
       (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
+    );
+    const generation = computed(
+      () => selectedGeneration.value ?? newestGeneration(learnset.value),
+    );
+    const moves = computed(() =>
+      learnset.value.filter((entry) => entry.generation === generation.value),
     );
     const index = ref(0);
     return () =>
@@ -164,7 +173,7 @@ export const MoveBrowserHarness = defineComponent({
         id: props.id,
         move: moves.value[index.value] ?? null,
         position: Math.min(index.value + 1, Math.max(1, moves.value.length)),
-        total: species.value?.moves.totalCount ?? moves.value.length,
+        total: moves.value.length,
         loading: species.value === null && handle.fetching.value,
         onNext: () => {
           index.value = Math.min(index.value + 1, Math.max(0, moves.value.length - 1));

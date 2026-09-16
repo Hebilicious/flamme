@@ -27,6 +27,7 @@ import { DataLoaderPlugin } from '@flamme/router';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import { createAppClient } from '../../src/client.js';
+import { selectGeneration } from '../../src/generation-filter.js';
 import { createAppRouter, type FlammeRoute } from '../../src/routes.js';
 
 /** The plugin list test-utils takes, named once so fragment mounts can reuse the app's list. */
@@ -100,6 +101,9 @@ export async function mountApp(options: {
   /** The connectivity source; the store defaults to `navigator.onLine`. */
   readonly online?: OnlineSource;
 }): Promise<MountedApp> {
+  // The generation chips' choice is app-wide state (`src/generation-filter.ts`), so a mounted app
+  // starts with no chip pressed, exactly as it does after a page load.
+  selectGeneration(null);
   const flamme = createAppClient({
     fetch: options.transport,
     adapter: options.adapter ?? memoryAdapter(),

@@ -5,8 +5,8 @@
  * the full Gen 1..9 range) against <https://pokeapi.co> and extracts exactly the fields the app
  * renders. Every response is cached under `data/.cache/` (gitignored) keyed by its URL, so re-running
  * the generator after a partial run, or with the network gone, costs nothing: `fetchSnapshot()`
- * replays the cache and `loadSnapshot()` reads the committed `data/pokeapi.json` without touching the
- * network at all.
+ * replays the cache, and {@link loadSnapshot} reads the committed fixture without touching the network
+ * at all.
  *
  * Provenance: the values extracted here (names, dex numbers, types, base stats, height, weight,
  * flavour lines, evolution chains, move sets, sprite URLs) come from PokeAPI, which publishes the
@@ -18,6 +18,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BASE_STAT_KEYS, MOVE_METHODS, decodeSnapshot, encodeSnapshot } from './compact.ts';
+
 /** The API root the snapshot records as its source. */
 export const POKEAPI_SOURCE = 'https://pokeapi.co/api/v2';
 
@@ -27,15 +29,25 @@ export const NATIONAL_DEX_SIZE = 1025;
 /** `data/.cache/`: raw responses, one file per URL (gitignored). */
 const CACHE_DIR = fileURLToPath(new URL('./.cache', import.meta.url));
 
-/** The committed extraction of the API responses (`data/pokeapi.json`). */
+/** The committed fixture: the extraction in the compact encoding (`data/compact.ts`). */
 export const SNAPSHOT_PATH = fileURLToPath(new URL('./pokeapi.json', import.meta.url));
 
-/** One move a species can learn, as the dataset stores the reference. */
+/** One move a species can learn, in one generation, as the dataset stores the reference. */
 export interface SnapshotMoveRef {
   /** The move's slug, the key into {@link PokeapiSnapshot.moves}. */
   readonly name: string;
   readonly method: string;
   readonly learned_at: number;
+  /**
+   * The generation whose games list this learnset entry, 1..9.
+   *
+   * A species' moves are partitioned by generation, not unioned: Bulbasaur's 48 move Scarlet/Violet
+   * learnset and its 23 move Red/Blue one are different lists, and a client that shows "the learnset"
+   * has to say which games it means. The same move can appear in several generations (with a
+   * different method or level in each), which is why the reference carries the generation rather than
+   * the species.
+   */
+  readonly generation: number;
 }
 
 /** One move's definition, shared by every species that learns it. */
@@ -80,16 +92,6 @@ export interface PokeapiSnapshot {
   readonly moves: Readonly<Record<string, SnapshotMove>>;
 }
 
-/** The stat names the app renders, in the order the dataset stores them. */
-export const BASE_STAT_KEYS = [
-  'hp',
-  'attack',
-  'defense',
-  'special-attack',
-  'special-defense',
-  'speed',
-] as const;
-
 /** The `move_learn_method` values PokeAPI uses, mapped onto the four the dataset keeps. */
 function learnMethod(name: string): string {
   switch (name) {
@@ -102,6 +104,11 @@ function learnMethod(name: string): string {
       return 'special';
   }
 }
+
+/** The learn method's rank, from the one table the move list's order and the fixture share. */
+const METHOD_RANKS: ReadonlyMap<string, number> = new Map(
+  MOVE_METHODS.map((method, rank) => [method, rank]),
+);
 
 /** The generation number of a `generation-ix` style name. */
 function generationNumber(name: string): number {
@@ -117,7 +124,13 @@ function generationNumber(name: string): number {
     viii: 8,
     ix: 9,
   };
-  return table[roman] ?? 0;
+  const generation = table[roman];
+  if (generation === undefined) {
+    // A generation the fixture does not know is not a value to guess at: the learnsets are
+    // partitioned by it, and a wrong number would silently move a move's games.
+    throw new Error(`"${name}" is not a generation this fixture knows (Gen 1..9).`);
+  }
+  return generation;
 }
 
 /** The dex number at the end of a PokeAPI resource URL. */
@@ -288,6 +301,12 @@ interface ChainLink {
   readonly evolves_to: readonly ChainLink[];
 }
 
+/** The subset of `/version-group/{name}` this generator reads: which generation a game belongs to. */
+interface VersionGroupResponse {
+  readonly name: string;
+  readonly generation: { readonly name: string; readonly url: string };
+}
+
 /** The subset of `/move/{name}` this generator reads. */
 interface MoveResponse {
   readonly name: string;
@@ -333,54 +352,67 @@ function flavorText(species: SpeciesResponse): string {
 
 /** Ranks a learn method, so a species' move list is ordered the way a player meets it. */
 function methodRank(method: string): number {
-  switch (method) {
-    case 'level-up':
-      return 0;
-    case 'machine':
-      return 1;
-    case 'tutor':
-      return 2;
-    case 'egg':
-      return 3;
-    default:
-      return 4;
-  }
+  const rank = METHOD_RANKS.get(method);
+  return rank ?? MOVE_METHODS.length;
 }
 
 /**
- * The move set the dataset stores: level-up moves by level first, then the rest, deduplicated.
+ * The learnset of one species in one generation: level-up moves by level first, then the rest,
+ * deduplicated.
  *
- * The **whole** learnset, with no cap. There was one (`MAX_MOVES = 8`) because the app's move browser
- * fetched one move per press and every press was a round trip; the species screen now reads the list
- * once and pages it in memory, so a cap would only hide moves the reader can reach for free. The
- * largest learnset in the dex (Mew, 375) is the number this list can hold.
+ * The **whole** learnset of that generation, with no cap. There was one (`MAX_MOVES = 8`) because the
+ * app's move browser fetched one move per press and every press was a round trip; the species screen
+ * now reads the list once and pages it in memory, so a cap would only hide moves the reader can reach
+ * for free.
+ *
+ * `generationOf` is what partitions the learnset: every `version_group_details` entry names the
+ * version group it belongs to (Red/Blue, Scarlet/Violet, the DLCs, ...), and the version group's
+ * generation is the bucket it lands in. Within one generation the best entry for a move wins (lowest
+ * method rank, then lowest level), exactly as the whole-dex union used to. The largest per-generation
+ * learnset in the dex is Mew's 246 in Gen 8.
  */
-function selectMoves(pokemon: PokemonResponse): SnapshotMoveRef[] {
-  const best = new Map<string, { method: string; level: number }>();
+function selectMoves(
+  pokemon: PokemonResponse,
+  generationOf: ReadonlyMap<string, number>,
+): SnapshotMoveRef[] {
+  const best = new Map<string, SnapshotMoveRef>();
   for (const entry of pokemon.moves) {
     for (const detail of entry.version_group_details) {
+      const versionGroup = detail.version_group.name;
+      const generation = generationOf.get(versionGroup);
+      if (generation === undefined) {
+        throw new Error(`No generation known for version group "${versionGroup}".`);
+      }
       const method = learnMethod(detail.move_learn_method.name);
       const level = method === 'level-up' ? detail.level_learned_at : 0;
-      const current = best.get(entry.move.name);
+      const current = best.get(`${String(generation)}:${entry.move.name}`);
       const better =
         current === undefined ||
         methodRank(method) < methodRank(current.method) ||
-        (method === current.method && level < current.level);
+        (method === current.method && level < current.learned_at);
       if (better) {
-        best.set(entry.move.name, { method, level });
+        best.set(`${String(generation)}:${entry.move.name}`, {
+          name: entry.move.name,
+          method,
+          learned_at: level,
+          generation,
+        });
       }
     }
   }
 
-  return [...best.entries()]
-    .map(([name, detail]) => ({ name, method: detail.method, learned_at: detail.level }))
-    .toSorted((left, right) => {
-      const rank = methodRank(left.method) - methodRank(right.method);
-      if (rank !== 0) {
-        return rank;
-      }
-      return left.learned_at - right.learned_at;
-    });
+  return [...best.values()].toSorted((left, right) => {
+    const generation = left.generation - right.generation;
+    if (generation !== 0) {
+      return generation;
+    }
+    const rank = methodRank(left.method) - methodRank(right.method);
+    if (rank !== 0) {
+      return rank;
+    }
+    const level = left.learned_at - right.learned_at;
+    return level !== 0 ? level : left.name.localeCompare(right.name);
+  });
 }
 
 /** Flattens an evolution tree depth-first into the family's ids, in dex order. */
@@ -403,9 +435,11 @@ export interface FetchSnapshotOptions {
 /**
  * Walks the whole National Dex and returns the extraction `data/generate.ts` derives from.
  *
- * Three passes: `/pokemon/{id}` and `/pokemon-species/{id}` for every id, then one
- * `/evolution-chain/{id}` per distinct chain, then one `/move/{name}` per distinct move any species
- * learns. Every response goes through the on-disk cache, so an interrupted run resumes for free.
+ * Four passes: `/pokemon/{id}` and `/pokemon-species/{id}` for every id, then one
+ * `/evolution-chain/{id}` per distinct chain, then one `/version-group/{name}` per version group any
+ * learnset entry names (the game a learnset belongs to, and therefore its generation), then one
+ * `/move/{name}` per distinct move any species learns. Every response goes through the on-disk cache,
+ * so an interrupted run resumes for free.
  */
 export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise<PokeapiSnapshot> {
   const concurrency = options.concurrency ?? 12;
@@ -442,6 +476,30 @@ export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise
     }
   });
 
+  // Every version group a learnset entry names, so a move's games can be read as a generation. The
+  // learnset is partitioned by generation, and this is the only place that mapping comes from: it is
+  // PokeAPI's own (`/version-group/{name}`), never a table this generator keeps in step by hand.
+  const versionGroups: string[] = [
+    ...new Set(
+      pairs.flatMap((pair): string[] =>
+        pair.pokemon.moves.flatMap((entry) =>
+          entry.version_group_details.map((detail) => detail.version_group.name),
+        ),
+      ),
+    ),
+  ].toSorted();
+  console.log(`Fetching ${String(versionGroups.length)} version groups ...`);
+  const versionGroupRecords = await mapPool(versionGroups, concurrency, (name) =>
+    fetchJson<VersionGroupResponse>(`${POKEAPI_SOURCE}/version-group/${name}`, options),
+  );
+  const generationOf = new Map<string, number>();
+  versionGroups.forEach((name, index) => {
+    const record = versionGroupRecords[index];
+    if (record !== null && record !== undefined) {
+      generationOf.set(name, generationNumber(record.generation.name));
+    }
+  });
+
   const species: SnapshotSpecies[] = pairs.map((pair) => {
     const stats: Record<string, number> = {};
     for (const key of BASE_STAT_KEYS) {
@@ -464,7 +522,7 @@ export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise
       generation: generationNumber(pair.species.generation.name),
       flavor_text: flavorText(pair.species),
       evo_chain: family.includes(pair.pokemon.id) ? family : [...family, pair.pokemon.id].toSorted((a, b) => a - b),
-      moves: selectMoves(pair.pokemon),
+      moves: selectMoves(pair.pokemon, generationOf),
     };
   });
 
@@ -500,12 +558,16 @@ export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise
   };
 }
 
-/** Reads the committed snapshot. Pure I/O, no network: this is the offline path. */
+/**
+ * Reads the committed fixture, decoding it (`data/compact.ts`). Pure I/O, no network: this is the
+ * offline path the default `generate` run and the fixture API both take.
+ */
 export function loadSnapshot(path: string = SNAPSHOT_PATH): PokeapiSnapshot {
-  return parseJson<PokeapiSnapshot>(readFileSync(path, 'utf8'));
+  return decodeSnapshot(parseJson<unknown>(readFileSync(path, 'utf8')));
 }
 
-/** Writes the snapshot compactly (it is a cache and a provenance record, not a document). */
+/** Writes the fixture compactly, with the trailing newline every text file in the tree has. */
 export function writeSnapshot(snapshot: PokeapiSnapshot, path: string = SNAPSHOT_PATH): void {
-  writeFileSync(path, `${JSON.stringify(snapshot)}\n`, 'utf8');
+  writeFileSync(path, `${JSON.stringify(encodeSnapshot(snapshot))}\n`, 'utf8');
 }
+

@@ -5,12 +5,14 @@
  * Two steps, and only the first one needs a network:
  *
  * 1. **Fetch / cache** (`data/pokeapi.ts`, `--fetch`): walks PokeAPI and writes the extraction to
- *    `data/pokeapi.json` (committed) and every raw response to `data/.cache/` (gitignored). Once the
- *    snapshot exists the generator is re-runnable offline, byte for byte, and `--fetch` itself
- *    replays the cache unless `--refresh` is passed.
- * 2. **Derive** (this file, the default): `deriveDataset(snapshot)` is pure, so `data/dataset.json`
- *    is exactly reproducible from the committed snapshot, and `server/test/dataset.test.ts` fails
- *    when the committed file drifts.
+ *    `data/pokeapi.json` (committed, compact: `data/compact.ts`) and every raw response to
+ *    `data/.cache/` (gitignored). Once the fixture exists the generator is re-runnable offline, byte
+ *    for byte, and `--fetch` itself replays the cache unless `--refresh` is passed.
+ * 2. **Derive** (this file): `deriveDataset(snapshot)` is pure, so the dataset the fixture API serves
+ *    is exactly reproducible from the committed file. It is **not** a second committed file:
+ *    `server/dataset.ts` runs this derivation at import, so the fixture is one file and the two can
+ *    never disagree. `--dump` writes the expanded result to `data/dataset.json` (gitignored) for a
+ *    reader who wants the app-shaped JSON on disk.
  *
  * Sprites are **local**: `--sprites` downloads the front and back sprites into
  * `apps/pokedex/public/sprites/` (with `manifest.json` and a placeholder for anything the mirror
@@ -18,8 +20,9 @@
  * licensing.
  *
  * ```bash
- * pnpm --filter ./apps/pokedex generate                 # derive dataset.json from the snapshot
- * pnpm --filter ./apps/pokedex generate -- --fetch      # refresh the snapshot from PokeAPI
+ * pnpm --filter ./apps/pokedex generate                 # decode + derive the committed fixture, report
+ * pnpm --filter ./apps/pokedex generate -- --dump       # also write the expanded data/dataset.json
+ * pnpm --filter ./apps/pokedex generate -- --fetch      # refresh the fixture from PokeAPI
  * pnpm --filter ./apps/pokedex generate -- --sprites    # download the sprites + icons
  * ```
  */
@@ -27,8 +30,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { deriveDataset, type PokedexDataset } from './dataset.ts';
 import {
-  BASE_STAT_KEYS,
   NATIONAL_DEX_SIZE,
   SNAPSHOT_PATH,
   fetchSnapshot,
@@ -39,54 +42,20 @@ import {
 } from './pokeapi.ts';
 import { placeholderSprite, pwaIcon } from './png.ts';
 
+export type {
+  MoveRecord,
+  PokedexDataset,
+  SpeciesMoveRecord,
+  SpeciesRecord,
+} from './dataset.ts';
+export { deriveDataset, spritePath } from './dataset.ts';
 export type { PokeapiSnapshot } from './pokeapi.ts';
 export { NATIONAL_DEX_SIZE, SNAPSHOT_PATH, fetchSnapshot, loadSnapshot } from './pokeapi.ts';
 
-export interface MoveRecord {
-  accuracy: number | null;
-  pp: number;
-  power: number | null;
-  /** The display name (e.g. `Vine Whip`). */
-  name: string;
-  type: string;
-}
-
-export interface SpeciesMoveRecord {
-  learned_at: number;
-  method: string;
-  /** The move's slug, a key into {@link PokedexDataset.moves}. */
-  name: string;
-}
-
-export interface SpeciesRecord {
-  /** The API slug, the factual identifier (`mr-mime`). */
-  name: string;
-  /** The English display name the API client renders (`Mr. Mime`). */
-  display_name: string;
-  id: number;
-  /** The generation the species was introduced in, 1..9. */
-  generation: number;
-  evo_chain: number[];
-  flavor_text: string;
-  types: string[];
-  /** Decimetres. */
-  height: number;
-  /** Hectograms. */
-  weight: number;
-  sprites: {
-    /** A local path under `public/`: the app must render with the network gone. */
-    front: string;
-    back: string;
-  };
-  moves: SpeciesMoveRecord[];
-  base_stats: Record<string, number>;
-}
-
-export interface PokedexDataset {
-  species: SpeciesRecord[];
-  moves: Record<string, MoveRecord>;
-}
-
+/**
+ * Where `--dump` writes the expanded dataset. It is **not** committed and nothing reads it: the
+ * fixture API derives the same records from `data/pokeapi.json` at import.
+ */
 export const DATASET_PATH = fileURLToPath(new URL('./dataset.json', import.meta.url));
 export const SPRITE_DIR = fileURLToPath(new URL('../public/sprites/', import.meta.url));
 export const ICON_DIR = fileURLToPath(new URL('../public/icons/', import.meta.url));
@@ -95,65 +64,12 @@ export const MANIFEST_PATH = join(SPRITE_DIR, 'manifest.json');
 /** The mirror the sprite files come from (`sprites/pokemon/{id}.png`, `back/{id}.png`). */
 const SPRITE_SOURCE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
 
-/** The app-facing path of one sprite, as `dataset.json` stores it. */
-export function spritePath(id: number, back = false): string {
-  return back ? `/sprites/back/${String(id)}.png` : `/sprites/${String(id)}.png`;
-}
-
-/**
- * Builds the dataset from one PokeAPI extraction. Pure: no clock, no network, no I/O.
- *
- * The only transformation is the app's own shape: sprite URLs become the local paths under
- * `public/sprites/`, and the stat record is written in the fixed order the panels render.
- */
-export function deriveDataset(snapshot: PokeapiSnapshot): PokedexDataset {
-  const moves: Record<string, MoveRecord> = {};
-  for (const [key, move] of Object.entries(snapshot.moves)) {
-    moves[key] = {
-      accuracy: move.accuracy,
-      pp: move.pp,
-      power: move.power,
-      name: move.name,
-      type: move.type,
-    };
-  }
-
-  const species = [...snapshot.species]
-    .toSorted((left, right) => left.id - right.id)
-    .map((record): SpeciesRecord => {
-      const base_stats: Record<string, number> = {};
-      for (const key of BASE_STAT_KEYS) {
-        base_stats[key] = record.base_stats[key] ?? 0;
-      }
-      return {
-        name: record.name,
-        display_name: record.display_name,
-        id: record.id,
-        generation: record.generation,
-        evo_chain: [...record.evo_chain],
-        flavor_text: record.flavor_text,
-        types: [...record.types],
-        height: record.height,
-        weight: record.weight,
-        sprites: { front: spritePath(record.id), back: spritePath(record.id, true) },
-        moves: record.moves.map((move) => ({
-          learned_at: move.learned_at,
-          method: move.method,
-          name: move.name,
-        })),
-        base_stats,
-      };
-    });
-
-  return { species, moves };
-}
-
-/** The dataset from the committed snapshot (the offline default). */
+/** The dataset from the committed fixture (the offline default). */
 export function generateDataset(snapshot: PokeapiSnapshot = loadSnapshot()): PokedexDataset {
   return deriveDataset(snapshot);
 }
 
-/** Writes `data/dataset.json` compactly: it is a fixture, the snapshot is the readable source. */
+/** Writes the expanded dataset for inspection (`--dump`). Gitignored: the fixture is the source. */
 export function writeDataset(dataset: PokedexDataset, path: string = DATASET_PATH): void {
   writeFileSync(path, `${JSON.stringify(dataset)}\n`, 'utf8');
   console.log(
@@ -334,17 +250,21 @@ export function readManifest(path: string = MANIFEST_PATH): SpriteManifest {
   return parseJson<SpriteManifest>(readFileSync(path, 'utf8'));
 }
 
-/** Prints what the committed dataset and sprite set contain and cost. */
+/** Prints what the committed fixture, the derived dataset and the sprite set contain and cost. */
 function report(): void {
   const dataset = generateDataset();
-  const datasetBytes = statSync(DATASET_PATH).size;
-  const snapshotBytes = statSync(SNAPSHOT_PATH).size;
+  const fixtureBytes = statSync(SNAPSHOT_PATH).size;
+  const expandedBytes = Buffer.byteLength(JSON.stringify(dataset));
   const generations = new Map<number, number>();
   for (const record of dataset.species) {
     generations.set(record.generation, (generations.get(record.generation) ?? 0) + 1);
   }
-  console.log(`dataset.json   ${formatBytes(datasetBytes)}  (${String(dataset.species.length)} species, ${String(Object.keys(dataset.moves).length)} moves)`);
-  console.log(`pokeapi.json   ${formatBytes(snapshotBytes)}  (committed extraction)`);
+  console.log(
+    `pokeapi.json    ${formatBytes(fixtureBytes)}  (committed fixture: ${String(dataset.species.length)} species, ${String(Object.keys(dataset.moves).length)} moves)`,
+  );
+  console.log(
+    `dataset         ${formatBytes(expandedBytes)} expanded  (derived at import; --dump writes it to ${DATASET_PATH})`,
+  );
   console.log(
     `generations    ${[...generations.entries()]
       .toSorted((left, right) => left[0] - right[0])
@@ -365,6 +285,7 @@ interface CliOptions {
   readonly fetch: boolean;
   readonly sprites: boolean;
   readonly refresh: boolean;
+  readonly dump: boolean;
   readonly help: boolean;
 }
 
@@ -374,18 +295,20 @@ function parseArgs(argv: readonly string[]): CliOptions {
     fetch: flags.has('--fetch') || flags.has('--all'),
     sprites: flags.has('--sprites') || flags.has('--all'),
     refresh: flags.has('--refresh'),
+    dump: flags.has('--dump'),
     help: flags.has('--help') || flags.has('-h'),
   };
 }
 
 const USAGE = `Usage: generate.ts [options]
 
-  (no options)   derive data/dataset.json from the committed data/pokeapi.json
+  (no options)   decode data/pokeapi.json, derive the dataset the fixture API serves, report
   --fetch        refresh data/pokeapi.json from PokeAPI (replays data/.cache/ unless --refresh)
+  --dump         write the expanded dataset to data/dataset.json (gitignored, for inspection)
   --sprites      download public/sprites/** + manifest.json + the PWA icons
   --all          --fetch and --sprites
   --refresh      ignore the on-disk caches (with --fetch / --sprites)
-  --report       print the dataset and sprite footprints
+  --report       print the fixture, dataset and sprite footprints
 `;
 
 async function main(): Promise<void> {
@@ -404,7 +327,7 @@ async function main(): Promise<void> {
     console.log(`Wrote ${SNAPSHOT_PATH}`);
   } else if (!existsSync(SNAPSHOT_PATH)) {
     console.error(
-      `No snapshot at ${SNAPSHOT_PATH}. Run with --fetch once (network required) to create it.`,
+      `No fixture at ${SNAPSHOT_PATH}. Run with --fetch once (network required) to create it.`,
     );
     process.exitCode = 1;
     return;
@@ -413,23 +336,20 @@ async function main(): Promise<void> {
   const snapshot = loadSnapshot();
   if (snapshot.count !== NATIONAL_DEX_SIZE) {
     console.error(
-      `The snapshot holds ${String(snapshot.count)} species, expected ${String(NATIONAL_DEX_SIZE)}.`,
+      `The fixture holds ${String(snapshot.count)} species, expected ${String(NATIONAL_DEX_SIZE)}.`,
     );
     process.exitCode = 1;
     return;
   }
 
-  writeDataset(deriveDataset(snapshot));
+  if (options.dump) {
+    writeDataset(deriveDataset(snapshot));
+  }
   if (options.sprites) {
     await downloadSprites(snapshot, { refresh: options.refresh });
     writePwaIcons();
   }
   report();
-}
-
-/** Reads `dataset.json` back, which is what the fixture API imports. */
-export function readDataset(path: string = DATASET_PATH): PokedexDataset {
-  return parseJson<PokedexDataset>(readFileSync(path, 'utf8'));
 }
 
 const entryPoint = process.argv[1];

@@ -2,9 +2,9 @@
 /**
  * One row of the dex list. It declares its own fragment (`DexRow`), which spreads `SpriteInfo`, so
  * the row renders from a masked object and the page it belongs to never reads the row's fields. The
- * sprite carries a `view-transition-name` when the list says the row is **on screen** (see
- * {@link props.transitionName}) and the star carries the pop class only while that row's favourite
- * write is in flight (`src/favorite-feedback.ts`).
+ * row carries no `view-transition-name` and no animation: a navigation is one transition for every
+ * trigger (`src/view-transition.ts`), and the star carries the pop class only while that row's
+ * favourite write is in flight (`src/favorite-feedback.ts`).
  *
  * The row is deliberately **one line per field** and a fixed height: the list is windowed by
  * arithmetic (`src/use-virtual-window.ts`) that assumes a constant row height, and a two-line name
@@ -24,7 +24,6 @@ import { formatDexNumber } from '../../shared/dex-search.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
-import { prepareSpriteMorph } from '../sprite-slot.js';
 import Icon from './Icon.vue';
 import NavLink from './NavLink.vue';
 import Shimmer from './Shimmer.vue';
@@ -37,14 +36,6 @@ const props = defineProps<{
   readonly position: number;
   /** `true` for the row the keyboard is on. */
   readonly active?: boolean;
-  /**
-   * The sprite's `view-transition-name`, or `undefined` for a row that is not the one leaving.
-   *
-   * The list gives this to exactly one row, the row the reader activated (`src/sprite-slot.ts`
-   * decides which). The name is what the species screen's sprite slot also carries, so the browser
-   * pairs the two and the sprite travels from the row into the panel.
-   */
-  readonly transitionName?: string | undefined;
   /**
    * `true` when the row intersects the scroll viewport (plus the list's small margin): its `<img>` is
    * rendered in this frame rather than waiting for an `IntersectionObserver` callback
@@ -83,18 +74,6 @@ function prefetchRow(): void {
   const value = row.value;
   if (value !== null) {
     prefetchSpecies(value.id);
-  }
-}
-
-/**
- * The link's `prepare`: names this row's sprite slot and measures it, so the transition that follows
- * has a source box to travel from (`src/sprite-slot.ts`). A function for the same reason as
- * {@link prefetchRow}: the narrowing of `row` has to survive into the closure.
- */
-function prepareRowMorph(): void {
-  const value = row.value;
-  if (value !== null) {
-    prepareSpriteMorph(value.id);
   }
 }
 
@@ -156,13 +135,11 @@ function onContextMenu(event: MouseEvent): void {
       class="dex-row-link"
       :to="speciesPath(row.id)"
       :prefetch="prefetchRow"
-      :prepare="prepareRowMorph"
     >
       <span class="dex-row-number">{{ formatDexNumber(row.pokedexNumber) }}</span>
       <Sprite
         class="dex-row-sprite sprite-panel"
         :species="row.masked"
-        :transition-name="props.transitionName"
         :eager="props.eager"
       />
       <span class="dex-row-name">{{ row.name }}</span>

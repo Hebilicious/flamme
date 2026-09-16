@@ -20,6 +20,7 @@ import {
 } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
+import { newestGeneration } from '../../shared/learnset.js';
 import { createContext } from '../context.js';
 import { dataset } from '../dataset.js';
 import * as fixtureApi from '../index.js';
@@ -96,10 +97,20 @@ function speciesRecord(id: number) {
   return record;
 }
 
+/**
+ * The learnset the API serves when no generation is asked for: the newest generation the species
+ * appears in (`shared/learnset.ts`), which is the same rule the app applies to the learnset it holds.
+ */
+function defaultMoves(id: number) {
+  const record = speciesRecord(id);
+  const generation = newestGeneration(record.moves);
+  return record.moves.filter((move) => move.generation === generation);
+}
+
 function moveReference(id: number, index: number) {
-  const move = speciesRecord(id).moves[index];
+  const move = defaultMoves(id)[index];
   if (move === undefined) {
-    throw new Error(`Species ${id} has no move at index ${index}`);
+    throw new Error(`Species ${id} has no move at index ${index} in its newest generation`);
   }
   return move;
 }
@@ -159,14 +170,15 @@ const SPECIES_QUERY = /* GraphQL */ `
 `;
 
 const MOVES_QUERY = /* GraphQL */ `
-  query Moves($id: Int!, $first: Int, $after: String) {
+  query Moves($id: Int!, $first: Int, $after: String, $generation: Int) {
     species(id: $id) {
-      moves(first: $first, after: $after) {
+      moves(first: $first, after: $after, generation: $generation) {
         edges {
           cursor
           node {
             learned_at
             method
+            generation
             move {
               name
             }
@@ -178,6 +190,7 @@ const MOVES_QUERY = /* GraphQL */ `
           startCursor
           endCursor
         }
+        totalCount
       }
     }
   }
@@ -410,6 +423,7 @@ describe('schema document', () => {
     expect(fieldType(sprites, 'back')).toBe('String!');
     expect(fieldType(speciesMove, 'learned_at')).toBe('Int!');
     expect(fieldType(speciesMove, 'method')).toBe('String!');
+    expect(fieldType(speciesMove, 'generation')).toBe('Int!');
     expect(fieldType(speciesMove, 'move')).toBe('Move!');
     expect(fieldType(move, 'name')).toBe('String!');
     expect(fieldType(move, 'power')).toBe('Int');
@@ -453,6 +467,7 @@ describe('schema document', () => {
       'after: String',
       'last: Int',
       'before: String',
+      'generation: Int',
     ]);
     expect(fieldArgs(mutation, 'toggleFavorite')).toEqual(['id: Int!']);
 
@@ -538,7 +553,9 @@ describe('species query', () => {
     const moves = at(species, 'moves');
     const edges = rows(at(moves, 'edges'), 'species.moves.edges');
     expect(edges).toHaveLength(1);
-    expect(count(at(moves, 'totalCount'), 'species.moves.totalCount')).toBe(record.moves.length);
+    expect(count(at(moves, 'totalCount'), 'species.moves.totalCount')).toBe(
+      defaultMoves(1).length,
+    );
     const firstReference = moveReference(1, 0);
     const firstDefinition = moveDefinition(firstReference.name);
     const node = at(edges[0], 'node');
@@ -586,7 +603,6 @@ describe('moves connection', () => {
   it('paginates with graphql-relay cursor semantics', async () => {
     const schema = createSchema(createContext());
 
-    const record = speciesRecord(1);
     const first = await executeOk(schema, MOVES_QUERY, { id: 1, first: 1 });
     const firstMoves = at(first, 'species', 'moves');
     const firstEdges = rows(at(firstMoves, 'edges'), 'moves.edges');
@@ -614,9 +630,89 @@ describe('moves connection', () => {
 
     const last = await executeOk(schema, MOVES_QUERY, { id: 1, first: 100 });
     const lastMoves = at(last, 'species', 'moves');
-    expect(rows(at(lastMoves, 'edges'), 'moves.edges')).toHaveLength(record.moves.length);
+    expect(rows(at(lastMoves, 'edges'), 'moves.edges')).toHaveLength(defaultMoves(1).length);
     expect(at(lastMoves, 'pageInfo', 'hasNextPage')).toBe(false);
     expect(at(lastMoves, 'pageInfo', 'hasPreviousPage')).toBe(false);
+  });
+});
+
+/**
+ * The learnset is **partitioned by generation**, not unioned: `moves(generation:)` serves one game's
+ * list, and the default is the newest generation the species appears in.
+ */
+describe('learnset generations', () => {
+  it('defaults to the newest generation the species appears in', async () => {
+    const schema = createSchema(createContext());
+
+    const bulbasaur = await executeOk(schema, MOVES_QUERY, { id: 1, first: 500 });
+    const bulbasaurMoves = at(bulbasaur, 'species', 'moves');
+    const bulbasaurEdges = rows(at(bulbasaurMoves, 'edges'), 'moves.edges');
+    // 48 moves in Scarlet/Violet, not the 86 the nine generations union to.
+    expect(bulbasaurEdges).toHaveLength(48);
+    expect(bulbasaurEdges.every((edge) => at(edge, 'node', 'generation') === 9)).toBe(true);
+    expect(bulbasaurEdges.map((edge) => at(edge, 'node', 'move', 'name'))).toEqual(
+      defaultMoves(1).map((move) => moveDefinition(move.name).name),
+    );
+
+    // 248 of the 1025 species have no Gen 9 learnset: Caterpie's newest is Gen 8 (4 moves), and an
+    // empty move panel would be the wrong answer for them.
+    const caterpie = await executeOk(schema, MOVES_QUERY, { id: 10, first: 500 });
+    const caterpieEdges = rows(at(caterpie, 'species', 'moves', 'edges'), 'moves.edges');
+    expect(caterpieEdges).toHaveLength(4);
+    expect(caterpieEdges.every((edge) => at(edge, 'node', 'generation') === 8)).toBe(true);
+  });
+
+  it('serves one generation at a time, and the union is not one of them', async () => {
+    const schema = createSchema(createContext());
+
+    const first = await executeOk(schema, MOVES_QUERY, { id: 1, first: 500, generation: 1 });
+    const firstEdges = rows(at(first, 'species', 'moves', 'edges'), 'moves.edges');
+    const ninth = await executeOk(schema, MOVES_QUERY, { id: 1, first: 500, generation: 9 });
+    const ninthEdges = rows(at(ninth, 'species', 'moves', 'edges'), 'moves.edges');
+
+    expect(firstEdges).toHaveLength(23);
+    expect(ninthEdges).toHaveLength(48);
+    expect(firstEdges.every((edge) => at(edge, 'node', 'generation') === 1)).toBe(true);
+    expect(ninthEdges.every((edge) => at(edge, 'node', 'generation') === 9)).toBe(true);
+
+    const firstNames = firstEdges.map((edge) => at(edge, 'node', 'move', 'name'));
+    const ninthNames = ninthEdges.map((edge) => at(edge, 'node', 'move', 'name'));
+    expect(firstNames).not.toEqual(ninthNames);
+    // The union of all nine generations is 86 moves: bigger than either list, and exactly what the
+    // fixture used to answer with for every request.
+    expect(new Set([...firstNames, ...ninthNames]).size).toBeLessThan(86);
+    expect(speciesRecord(1).moves.length).toBe(463);
+    expect(new Set(speciesRecord(1).moves.map((move) => move.name)).size).toBe(86);
+  });
+
+  it('serves every generation at once for the "all generations" value', async () => {
+    const schema = createSchema(createContext());
+
+    // `generation: 0` is what the app's own document sends: one read of every partition, which the
+    // species screen then filters with the generation chips, so a chip press costs no request.
+    const result = await executeOk(schema, MOVES_QUERY, { id: 1, first: 500, generation: 0 });
+    const moves = at(result, 'species', 'moves');
+    const edges = rows(at(moves, 'edges'), 'moves.edges');
+
+    expect(edges).toHaveLength(speciesRecord(1).moves.length);
+    expect(edges).toHaveLength(463);
+    expect(count(at(moves, 'totalCount'), 'moves.totalCount')).toBe(463);
+    // Oldest generation first, the order the fixture stores the references in.
+    expect(at(edges[0], 'node', 'generation')).toBe(1);
+    expect(at(edges.at(-1), 'node', 'generation')).toBe(9);
+  });
+
+  it('answers an empty connection for a generation the species is not in', async () => {
+    const schema = createSchema(createContext());
+
+    // Mewtwo is in every generation; a Gen 9 species has no Red/Blue learnset.
+    const result = await executeOk(schema, MOVES_QUERY, { id: 906, first: 500, generation: 1 });
+    const moves = at(result, 'species', 'moves');
+
+    expect(rows(at(moves, 'edges'), 'moves.edges')).toHaveLength(0);
+    expect(count(at(moves, 'totalCount'), 'moves.totalCount')).toBe(0);
+    expect(at(moves, 'pageInfo', 'hasNextPage')).toBe(false);
+    expect(at(moves, 'pageInfo', 'hasPreviousPage')).toBe(false);
   });
 });
 

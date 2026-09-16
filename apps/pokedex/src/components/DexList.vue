@@ -50,8 +50,8 @@ import {
   generationRegion,
 } from '../../shared/dex-search.js';
 import type { DexNode } from '../dex-types.js';
+import { selectedGeneration, toggleGeneration } from '../generation-filter.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
-import { SPRITE_SLOT_NAME, spriteSlotSource } from '../sprite-slot.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
@@ -118,8 +118,24 @@ const SETTLE_MS = 160;
  */
 const EAGER_AHEAD = 6;
 
-/** The three filter controls, in one object so a chip can replace one field at a time. */
-const filter = reactive<MutableDexFilter>({ ...EMPTY_DEX_FILTER });
+/**
+ * The three filter controls, in one object so a chip can replace one field at a time.
+ *
+ * `generation` is the one control the species page shares (`src/generation-filter.ts`): it reads
+ * through to the module-level selection, so a chip press here changes the learnset there too, and the
+ * getter keeps every `filter.generation` in this component (the chips' `aria-pressed`, `filterDex`,
+ * the "is anything filtered" flag) reactive with no second source of truth.
+ */
+const filter = reactive<MutableDexFilter>({
+  search: EMPTY_DEX_FILTER.search,
+  type: EMPTY_DEX_FILTER.type,
+  get generation(): number | null {
+    return selectedGeneration.value;
+  },
+  set generation(value: number | null) {
+    selectedGeneration.value = value;
+  },
+});
 
 /** The rows the current filter keeps, in dex order. */
 const rows = computed(() => filterDex(props.nodes, filter));
@@ -380,19 +396,6 @@ onBeforeUnmount(() => {
 });
 
 /**
- * `true` when the reader can actually see the row at `index`.
- *
- * Only the row the reader activated may carry a `view-transition-name`: the transition overlay paints
- * a named element unclipped, so a name on every windowed row put the sprites of rows the scroll
- * container had scrolled past over the device's chrome (see `DexRow`'s `transitionName`). Naming the
- * source row alone makes that impossible by construction, and `Sprite`'s own comment on
- * `src/sprite-slot.ts` is where the name itself is decided.
- */
-function isSpriteSlotSource(index: number): boolean {
-  return onScreen(index) && rows.value[index]?.id === spriteSlotSource.value;
-}
-
-/**
  * `true` when the row at `index` has to render its image in this frame: it intersects the viewport,
  * or is within {@link EAGER_AHEAD} rows of it.
  *
@@ -406,18 +409,6 @@ function nearViewport(index: number): boolean {
     index >= virtual.firstVisible.value - EAGER_AHEAD &&
     index < virtual.lastVisible.value + EAGER_AHEAD
   );
-}
-
-/**
- * `true` when the reader can actually see the row at `index`.
- *
- * Only these rows may carry a `view-transition-name`: the transition overlay paints a named element
- * unclipped, so the rows the scroll container has scrolled past would fly over the device's chrome
- * (see `DexRow`'s `transitionName`). A navigation whose destination has no matching name simply
- * cross-fades.
- */
-function onScreen(index: number): boolean {
-  return index >= virtual.firstVisible.value && index < virtual.lastVisible.value;
 }
 
 /** The active species, or `undefined` when the filter matched nothing. */
@@ -529,7 +520,12 @@ function selectType(type: string | null): void {
 
 function selectGeneration(generation: number | null): void {
   applyFilter(() => {
-    filter.generation = filter.generation === generation ? null : generation;
+    // The "all gens" chip (`null`) clears the choice; a generation chip toggles it.
+    if (generation === null) {
+      filter.generation = null;
+    } else {
+      toggleGeneration(generation);
+    }
   });
 }
 
@@ -670,7 +666,6 @@ defineExpose({ focusSearch });
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
-          :transition-name="isSpriteSlotSource(entry.index) ? SPRITE_SLOT_NAME : undefined"
           :eager="nearViewport(entry.index)"
           :favorite-popping="props.favoritePopping?.(entry.row.id)"
           @toggle="(id, favorite) => emit('toggle', id, favorite)"

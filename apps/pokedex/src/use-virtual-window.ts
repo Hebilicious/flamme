@@ -40,9 +40,8 @@ export interface VirtualWindow {
   readonly indexes: Ref<number[]>;
   /**
    * The first index whose row intersects the scroll viewport, inclusive: the rendered window minus
-   * the overscan. It is what decides which rows may take a `view-transition-name`, because a named
-   * element is snapshotted **unclipped** by the browser's transition overlay, and a row the scroll
-   * container has clipped away would be painted outside the device.
+   * the overscan. It is what decides which rows render their image eagerly (`DexList.vue`), so a row
+   * the reader can see is never left waiting for an observer callback.
    */
   readonly firstVisible: Ref<number>;
   /** One past the last index whose row intersects the scroll viewport. */

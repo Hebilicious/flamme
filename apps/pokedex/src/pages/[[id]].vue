@@ -33,6 +33,8 @@ import { RouterView, useRoute } from 'vue-router';
 import { graphql, SpriteInfo, type Info$result } from '$flamme';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
+import { newestGeneration } from '../../shared/learnset.js';
+import { selectedGeneration } from '../generation-filter.js';
 import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
 import type { MoveEntry } from '../species-types.js';
@@ -41,7 +43,6 @@ import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../de
 import { favoritePopping, withFavoriteFeedback } from '../favorite-feedback.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadSprite } from '../sprite-preload.js';
-import { SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useSwipeNavigation } from '../use-swipe.js';
 import ErrorPanel from '../components/ErrorPanel.vue';
@@ -134,22 +135,49 @@ const failed = computed(
 const loading = computed(() => species.value === null && !failed.value);
 
 /**
- * The species' **whole** learnset, as the screen read it: `Info` selects the connection without a
- * window, so every edge is here and paging is arithmetic on this array.
+ * The species' **whole** learnset, every generation of it, as the screen read it: `Info` selects the
+ * connection without a window and without a `generation`, so every edge is here and paging is
+ * arithmetic on this array.
  *
  * That is the fix for the version that read `moves(first: 1) @paginate`: every arrow press was a
  * round trip to the fixture (500ms of its own latency) and the moves past the first eight were not
  * in the dataset at all. A press now moves {@link moveIndex} and nothing else: no request, no
  * loading frame between the old move and the new one.
  */
-const moves = computed<readonly MoveEntry[]>(() =>
+const learnset = computed<readonly MoveEntry[]>(() =>
   (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
 );
 
-/** The counter's denominator: the server's own count, or what arrived if it somehow disagrees. */
-const moveTotal = computed(() =>
-  Math.max(species.value?.moves.totalCount ?? 0, moves.value.length),
+/**
+ * The generation on screen: the chips' choice (`src/generation-filter.ts`, the same chips that filter
+ * the dex list), or the newest generation the species appears in — the default the fixture API itself
+ * answers with (`shared/learnset.ts`), so an untouched screen shows `3 / 48` for Bulbasaur rather
+ * than the 86 moves the nine generations union to.
+ *
+ * A chosen generation the species is not in falls back to its newest: a learnset panel that shows
+ * nothing is not a learnset, and 248 of the 1025 species were last printed before Gen 9.
+ */
+const generation = computed(() => {
+  const chosen = selectedGeneration.value;
+  if (chosen === null || !learnset.value.some((entry) => entry.generation === chosen)) {
+    return newestGeneration(learnset.value);
+  }
+  return chosen;
+});
+
+/** The chosen generation's moves: one partition of the learnset, in the server's order. */
+const moves = computed<readonly MoveEntry[]>(() =>
+  learnset.value.filter((entry) => entry.generation === generation.value),
 );
+
+/**
+ * The counter's denominator: the filtered list's own length.
+ *
+ * The connection's `totalCount` is not it any more. With no `generation` argument the server counts
+ * every generation it holds, which is not the list the counter is counting; the counter follows the
+ * generation chips, and so does this number.
+ */
+const moveTotal = computed(() => moves.value.length);
 
 /** Where the reader is in that list. The page owns it, exactly as the connection handle used to. */
 const moveIndex = ref(0);
@@ -160,8 +188,8 @@ const currentMove = computed<MoveEntry | null>(() => moves.value[moveIndex.value
 /** The counter's numerator, 1-based and clamped so the readout can never say `0 / 47`. */
 const movePosition = computed(() => Math.min(moveIndex.value + 1, Math.max(1, moveTotal.value)));
 
-/** A different species is a different list: the cursor starts at its first move. */
-watch(id, () => {
+/** A different species or generation is a different list: the cursor starts at its first move. */
+watch([id, generation], () => {
   moveIndex.value = 0;
 });
 
@@ -188,7 +216,7 @@ function showPreviousMove(): void {
  * The species' own neighbours in the National Dex, and the transitions that carry the reader between
  * them. `id - 1`/`id + 1` are clamped to the dex, so neither the gesture nor the arrow keys can land
  * on the fixture's out-of-range error page. The links themselves are `MoveBrowser`'s existing
- * prev/next pair, which now travels through the same wrapper.
+ * prev/next pair, and the arrows and the swipe both end up in the same wrapper.
  */
 const navigation = useDexNavigation();
 function goTo(next: number, direction: 'forward' | 'back'): void {
@@ -210,7 +238,7 @@ const swipe = useSwipeNavigation({ next: goNext, previous: goPrevious });
  * The species around this one are the ones the arrow keys, the swipe and the prev/next slabs open, so
  * their pages are warmed as soon as this screen is on display and their sprites are preloaded. A
  * warmed page is then a cache read with its bitmap already in memory: the move does no request, and
- * what the reader sees is the sprite morph, not a spinner.
+ * what the reader sees is the next screen with its sprite already painted, not a spinner.
  *
  * **One step each way is enough.** The warm is the route's own composed read (`prefetchRoute` in
  * `src/prefetch.ts`), and the read a navigation does is identical to it, so a reader who outruns the
@@ -257,8 +285,7 @@ watch(
 /**
  * The species on screen is already being displayed, so its own bitmap is only preloaded for the
  * *next* screen: the neighbour preloads above cover the species either side, and this covers the
- * current one when it arrives, which is what makes the sprite morph start from a painted sprite
- * rather than an empty panel.
+ * current one when it arrives, which is what keeps a swap from landing on an empty panel.
  */
 watch(
   () => (species.value === null ? null : `${SpriteInfo.rootType}:${String(species.value.id)}`),
@@ -300,25 +327,13 @@ onBeforeUnmount(() => {
 });
 
 /**
- * The shared element of every move that touches a sprite: this screen's hero slot carries the app's
- * one slot name, and the row the reader activated carries the same one (`src/sprite-slot.ts`).
+ * Nothing on this screen is named for a view transition.
  *
- * The name is a **constant**, not `sprite-<id>`. With a per-species name a list row and its detail
- * screen paired (the row was named for its species) but two species screens shared nothing: walking
- * from 4 to 5 renamed the element, so the browser cross-faded the whole screen and the sprite appeared
- * to zoom. One name on both sides makes the previous species' sprite and the next species' sprite the
- * same element, which is what the reader sees: it stays in its slot while the payload changes.
- *
- * `undefined` on the error screen, which renders no slot at all: a navigation with no destination
- * geometry to morph into is a cross-fade, not a sprite flying to a rect that does not exist.
- *
- * The name is published **from the first paint**, before the route's documents answer, because the
- * slot's geometry does not depend on them: `.species-sprite` is a fixed 10.5rem box in the same place
- * whether the readouts beside it are skeletons or data (the browser check asserts the pending and
- * loaded rects are equal). A name that only appeared once the payload landed left the *old* side of
- * the morph without a partner.
+ * The hero slot used to carry the app's one slot name, paired with the activated list row's sprite.
+ * That pairing is gone (`src/styles.css`): every dex → species move is the same transition whatever
+ * the trigger was, and the hero's geometry is the same pending and loaded (`.species-sprite` is a
+ * fixed 10.5rem box in a fixed panel), so there is nothing left for a name to pair.
  */
-const spriteTransitionName = computed(() => (failed.value ? undefined : SPRITE_SLOT_NAME));
 const starPopping = computed(() => favoritePopping(species.value?.id));
 
 /**
@@ -374,7 +389,6 @@ async function removeFavorite(): Promise<void> {
       :species="species"
       :loading="loading"
       :favorite-pending="favoritePending"
-      :sprite-transition-name="spriteTransitionName"
       :star-popping="starPopping"
       @toggle="toggleFavorite"
       @remove="removeFavorite"

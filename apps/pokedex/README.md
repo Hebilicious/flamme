@@ -49,17 +49,21 @@ Useful tasks (all runnable from the repository root):
 
 ### The dataset
 
-`data/dataset.json` (4.7 MB) is derived from `data/pokeapi.json` (4.6 MB), the committed extraction of
-the PokeAPI responses: names, dex numbers, types, base stats, height, weight, generation, one English
-flavour line, evolution families and move sets, per species. `data/generate.ts` also writes the sprite
-set:
+`data/pokeapi.json` (1.4 MB) is the committed fixture: the PokeAPI extraction in the compact encoding
+`data/compact.ts` documents (interned learn details and generation masks, a move name table, integer
+ids for moves, learn methods and types, one tuple per species), holding names, dex numbers, types, base
+stats, height, weight, generation, one English flavour line, evolution families and the **learnset of
+every generation**, per species. It is the only data file committed for the app: `server/dataset.ts`
+decodes it and derives the app-shaped records (local sprite paths, stats in render order) at import, so
+the 18.9 MB expansion is never on disk, let alone in the tree twice. `data/generate.ts` also writes the
+sprite set:
 
 | Asset | Size |
 |---|---|
 | `public/sprites/**` (1025 front + 1025 back + placeholder + manifest) | 1.93 MB (2051 files, about 990 B each) |
 | `public/icons/icon-192.png`, `icon-512.png` | 9.3 KB |
-| `data/dataset.json` + `data/pokeapi.json` (committed) | 9.3 MB (the full learnset of every species, 79,120 move references, median 77 and max 375; the cap of eight that used to hold this at 1.86 MB is gone) |
-| `data/.cache/**` (gitignored, the raw responses) | 194 MB on disk, never committed |
+| `data/pokeapi.json` (committed) | 1.4 MB (every generation's learnset, 276,365 references in 111,877 generation-masked entries; the widest single learnset is Mew's 246 in Gen 8, the union of its nine is 375; the cap of eight that used to hold this at 1.86 MB is gone) |
+| `data/.cache/**` (gitignored, the raw responses) | 197 MB on disk, never committed |
 
 The set is **local**: the app renders every sprite with the network off, and the largest generated
 directory is the sprite set (about 2 MB of content, 8.3 MB of disk blocks). It should be committed,
@@ -68,9 +72,10 @@ not gitignored: it is an app asset, not build output (`public/**` is a build inp
 Regenerating, and the provenance and licensing of the data: [data/NOTICE.md](data/NOTICE.md).
 
 ```bash
-pnpm --filter ./apps/pokedex generate          # derive data/dataset.json (offline)
-pnpm --filter ./apps/pokedex generate:fetch    # refresh the extraction and the sprites (network)
-pnpm --filter ./apps/pokedex generate:report   # the footprints above
+pnpm --filter ./apps/pokedex generate              # decode + derive the committed fixture (offline)
+pnpm --filter ./apps/pokedex generate -- --dump    # also write the expanded data/dataset.json
+pnpm --filter ./apps/pokedex generate:fetch        # refresh the fixture and the sprites (network)
+pnpm --filter ./apps/pokedex generate:report       # the footprints above
 ```
 
 ### The list view, and what it costs on the wire
@@ -94,21 +99,24 @@ the app filters locally because that is what makes search work with the network 
 
 ### View Transitions
 
-`src/view-transition.ts` owns `document.startViewTransition`, the direction attribute the stylesheet
-reads, the fallback for a browser without the API, and the `prefers-reduced-motion` skip. One
-animation exists, and it is one element becoming the next:
+`src/view-transition.ts` owns `document.startViewTransition`, the direction attribute, the fallback for
+a browser without the API, and the `prefers-reduced-motion` skip. There is **one** transition, and it
+carries no shared element: every navigation swaps the screen in place, whoever started it.
 
-- **`sprite-slot`**: the shared element, and the **same name on both sides of every move**
-  (`src/sprite-slot.ts` owns it). The species screen's hero carries it always; the list gives it to the
-  one row the reader activated, measured before the navigation starts. `styles.css` hides the old
-  snapshot, lets the new one fill the group, and animates the group's box from the measured source
-  rect to the destination rect: the sprite travels and grows. A species → species move has the slot in
-  the same place, so it swaps in place with no zoom.
+- **Nothing is named.** A click on a dex row, a click on the lid's `species` slab, the prev/next slabs,
+  the swipe and the arrow keys all reach `runViewTransition` and produce the same pseudo-element tree.
+  There used to be a `sprite-slot` shared element: the species screen's hero always carried the name and
+  the list gave it to the one row the reader activated, measured before the navigation started, so the
+  browser travelled and scaled the sprite from that row into the hero. Only a row press named its
+  source, so the same move looked different depending on the trigger; the owner's verdict was that the
+  tab's plain swap was the good one, and the name, the measurement and the `sprite-morph` keyframe are
+  gone with it.
 - **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
   over 170ms) and mid-animation both were partly transparent, so the page's own background showed
   through the device: measured, 33% of the composite inside the LCD. Both snapshots are now painted
-  opaque with no animation, and `browser-checks.ts` reads both opacities on every frame and asserts
-  the background's share stays zero.
+  opaque with no animation, and `browser-checks.ts` reads both opacities on every frame, asserts the
+  background's share stays zero, and asserts that no `::view-transition-group` moves or scales its box
+  on any of the three navigation paths.
 
 Nothing else animates, and in particular a **favourite toggle starts no transition at all**. It used
 to: the write ran inside `document.startViewTransition` under a `favorite-toggle` name, which captured
@@ -117,10 +125,10 @@ star — every toggle made the page blink. The star's feedback is now its own: t
 keyframe plus a fill transition, applied to that one button by `src/favorite-feedback.ts`
 (`.favorite-pop` in `styles.css`).
 
-A filter or a search change starts **no** transition either: the rows are what changed, so the rows
-replay a short staggered fade-in (`components/DexList.vue`) while the toolbar stays put. The old
-version slid the whole page — header included — in the direction of the dex, which said nothing about
-what had changed.
+A filter or a search change starts **no** transition either, and animates nothing: the rows are simply
+there, in the new order, at full opacity, while the toolbar stays put. The staggered `row-in` fade that
+used to run here (and on every scroll, because it was attached to every windowed row) is gone, and so
+is the version before it that slid the whole page — header included — in the direction of the dex.
 
 ### Route documents load in the background, so every move animates
 
@@ -144,13 +152,12 @@ The device's status strip no longer reads `loading…` for a cold move either. I
 holding the navigation, which is exactly what no longer happens; what says "not yet" is the screen
 itself. The strip still reports what it is for: offline, and writes waiting to sync.
 
-`src/components/Sprite.vue` names the sprite **slot**, not the `<img>` inside it, and that is part of
-the same change: a cold arrival has no image yet when the browser takes its snapshots, so a name on
-the image would leave the two sides with nothing to pair and the morph would silently not happen. The
-slot is there from the first render on both sides, so a cold row click morphs the sprite from the list
-into the panel and the payload fills it. A species → species move (the prev/next slabs, the swipe, the
-arrow keys) keeps the same name, because the slot is the same slot: the constant name is what makes
-the previous species' sprite and the next species' sprite one element rather than two pictures.
+`src/components/Sprite.vue` renders the sprite inside its **slot**, and the slot is the box that does
+not depend on the payload: `.species-sprite` is a fixed 10.5rem square in a fixed panel whether the
+readouts beside it are skeletons or data, and a list row's slot is a fixed 3.25rem. That is what keeps
+a pending screen and a loaded one the same shape (the browser check compares every reserved block's
+rect), which is what makes a navigation contribute no layout shift now that nothing is named for a
+transition.
 
 Browser back/forward is wrapped too (`installHistoryTransitions`): the router starts that navigation
 from its own `popstate` listener, so the transition starts synchronously in the same event and its
@@ -327,7 +334,7 @@ survives a reload and replays once (`ToggleFavoriteFromList`).
 | `test/view-transition.test.ts` | the wrapper itself, including the bounded history-transition wait, and the star's own feedback (the class is dropped and re-applied so the keyframe replays) |
 | `test/favorite-removal.test.ts` | a right-click removes one favourite: the drawer entry, the species star and a row star, the same optimistic write each time, the browser's menu suppressed only where the app acts |
 | `test/mobile.test.ts` | the bottom bar, the random button's warm and its immediate first paint, the swipe gesture, the arrow keys, the breakpoint, the shell's one-scroll-container model and the touch-target contract |
-| `test/browser-checks.ts` | the built app in Chromium: the computed type colours, the toggle's paint isolation (frames of the lid across a click), the shell's overflow invariant and scroll census, the LCD's scroll cue, the random button's click-to-content time, the move list's cost per press, the sprite census under a continuous scroll, every control's hover and press, the navigation's frames and the shared element's rects, and the D-pad (see below) |
+| `test/browser-checks.ts` | the built app in Chromium: the computed type colours, the toggle's paint isolation (frames of the lid across a click), the shell's overflow invariant and scroll census, the LCD's scroll cue, the random button's click-to-content time, the move list's cost per press, the sprite census under a continuous scroll, every control's hover and press, the navigation's frames for all three triggers (the names each one publishes, the animations that run, and whether a group's box moves), and the D-pad (see below) |
 | `test/pwa.test.ts` | the manifest, the service worker's strategies, the document head, the registration paths |
 | `server/test/sprites.test.ts` | the sprite set on disk matches the dataset and stays under budget |
 | `server/test/dataset.test.ts` | the committed dataset is exactly what the committed extraction derives, all 1025 species, real values |
@@ -355,8 +362,9 @@ prints every measurement. What it asserts:
 | the scroll model holds | the census: at 1280x720 and on a phone the **LCD** is the only species-page scroller (450>364 and 868>610); the list's windowed `.dex-scroll` is its own; nothing else scrolls |
 | the cue is honest | `.lcd-more` shown while the LCD overflows, hidden when the whole page fits and once the reader reaches the end |
 | the random button warms its target and paints it | exactly one read of the landed species, issued 3ms after the press (with the press, not with the push) and joined by the navigation: one request, not two. Click-to-first-paint ~70-110ms (the target screen is on display with its placeholders), click-to-content ~520ms (the fixture's own `Info` latency), and the move animates |
-| every move animates, cold included | a cold dex row click and a next/previous move each start exactly one view transition; both share **one** element (`::view-transition-group(sprite-slot)`); the row click's group box walks 52px -> 162px inside the LCD over the move's frames, the next move's stays at scale 1; the root snapshots carry no animation, are painted at opacity 1, and the page background's share of the composite is 0 on every frame |
-| the whole learnset, paged in memory | Bulbasaur: `1 / 86` -> `5 / 86` over four presses with **0** GraphQL reads and 36-49ms per press (the fixture's own latency is 500ms); the arrows walk to `86 / 86` and disable there; the counter's box is 73.56px wide for every value |
+| the trigger makes no difference | a dex row click, the lid's `species` slab and a next/previous move each start exactly one view transition; all three name **no** element at start (the sprite slot included), run the same pseudo-elements, and animate no group's box (no travel, no scale, measured frame by frame); the root snapshots carry no animation, are painted at opacity 1, and the page background's share of the composite is 0 on every frame |
+| the whole learnset, paged in memory | Bulbasaur in Gen 9: `1 / 48` -> `5 / 48` over four presses with **0** GraphQL reads and 36-49ms per press (the fixture's own latency is 500ms); the arrows walk to `48 / 48` and disable there |
+| one counter box across generations | the counter holds `1 / 234` (Mew's Gen 9 default), `1 / 246` (Mew's Gen 8, the widest partition in the dex) and `1 / 23` (Bulbasaur in Gen 1) at the same width and the same right edge, selected with the dex list's own generation chip |
 | a visible row is never imageless | the fast gesture (15 steps of 800px, one frame apart, ~167 rows): 0 visible checkerboards and 0 visible undecoded sprites at every step, in both directions, and 73 sprite requests during the gesture against 167 rows passed (one per URL, six in flight). The checkerboard is now the *failure* state only: a row whose sprite is on its way shows its framed panel |
 | every control answers | a real hover and a real press change a computed style for each of the 13 control classes (a disabled arrow stays inert, by design), and a 22-stop Tab walk shows the app's yellow `:focus-visible` ring on every control it reaches |
 
@@ -368,12 +376,16 @@ prints every measurement. What it asserts:
 | `graphql()` tagged template | `Sprite.vue`, `SpeciesPreview.vue`, `FavoritePreview.vue`, `MoveDisplay.vue`, and the `ToggleFavorite` mutation in `src/pages/[[id]].vue` |
 | page document (`+page.gql`) | the `Info` query in `src/pages/[[id]]/+page.gql`, which the generator turns into the route's loader |
 
-`Info` reads the move connection **whole** (`moves { edges { node { ... } } totalCount }`, with no
+`Info` reads the move connection **whole** (`moves(generation: 0) { edges { node { ... } } }`, with no
 window and no `@paginate`) and the species screen pages that array in memory: the arrows move a local
-index, so a press is arithmetic rather than a request, and the counter (`3 / 86`) reads the server's
-own `totalCount`. The document used to write `moves(first: 1) @paginate(mode: SinglePage)` and let the
-compiler bind the cursor arguments, which made every press a round trip and hid every move past the
-eighth (the dataset capped each learnset at eight for exactly that reason).
+index, so a press is arithmetic rather than a request. `generation: 0` is "every generation"
+(`shared/learnset.ts`): a learnset is per game, so the connection is partitioned and one read of every
+partition is what lets the generation chips — the same chips that filter the dex list — change the
+learnset with no request at all. The counter (`3 / 48` for Bulbasaur in Gen 9) reads the filtered
+list's own length, not the connection's `totalCount`, which counts every generation the species has.
+The document used to write `moves(first: 1) @paginate(mode: SinglePage)` and let the compiler bind the
+cursor arguments, which made every press a round trip and hid every move past the eighth (the dataset
+capped each learnset at eight for exactly that reason).
 
 ## Route loader and the page's query handle (REQ-4.1)
 
@@ -445,12 +457,13 @@ src/sprite-preload.ts     the three-tier sprite warm: urgent warms, the scroll w
 src/sprite-url.ts         reading `sprites.front` through the fragment that selects it
 src/device-message.ts     the page → device status strip channel (no paragraph in a page's flow)
 shared/dex-search.ts      the search and filter rules the app and the fixture API share
+shared/learnset.ts        the learnset's generation rule (the newest a species appears in, "every")
 src/components/           DexList, DexRow, TypeBadge, MobileTabBar, Sprite, SpeciesPreview
                           (+Number/+Placeholder), MoveDisplay, MoveBrowser, SpeciesPanel,
                           FavoritesContainer, FavoritePreview, NavLink, ErrorPanel, Shimmer,
                           Display, Panel, Container, Icon, UpButton, DownButton
-data/                     the generator (generate.ts, pokeapi.ts, png.ts), the committed
-                          extraction and dataset, NOTICE.md
+data/                     the generator (generate.ts, pokeapi.ts, compact.ts, dataset.ts, png.ts),
+                          the committed fixture and its encoding, NOTICE.md
 public/                   manifest.webmanifest, sw.js, icons/**, sprites/** (local, offline)
 test/                     component, page, list, transition, mobile, pwa, integration,
                           local-first and performance-contract specs (mock transport, the

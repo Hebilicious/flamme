@@ -13,10 +13,12 @@ fileGroups:
     - 'shared/**/*'
     - 'server/**/*.ts'
     - 'server/schema.graphql'
-    # `data/.cache/` (the generator's raw PokeAPI responses, 194 MB) is deliberately not an input:
+    # `data/.cache/` (the generator's raw PokeAPI responses, 197 MB) is deliberately not an input:
     # it is a re-run cache, not a source. The derived files are.
     - 'data/*.ts'
-    - 'data/*.json'
+    # The committed fixture, named rather than globbed: `data/dataset.json` is a `generate --dump`
+    # artifact (gitignored) and must not hash this task.
+    - 'data/pokeapi.json'
     - 'data/*.md'
     # The sprite set and the PWA icons are copied into `dist/`, so a change is a build change.
     - 'public/**/*'
