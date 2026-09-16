@@ -135,6 +135,45 @@ was before composition existed. Set it when the extra operations cannot ship (a 
 operation allowlist, a persisted-query manifest that has to stay unchanged) or when the size of the
 generated tree matters more than the request count.
 
+## Render first, read behind
+
+A navigation guard that awaits every loader holds the old screen for the whole request. Set
+
+```ts:flamme.config.ts
+export default defineConfig({
+  routing: { loaders: 'background' },
+});
+```
+
+and a navigation commits as soon as the request has been **started**: the page mounts, renders its own
+pending state, and updates in place when the payload lands. The handle is the same `usePageQuery()`
+and it stays honest: `fetching` is true from the first paint until the payload arrives, `data` is
+`null` until then, and a failure arrives on `errors`, because a background read cannot cancel a
+navigation it has already committed.
+
+```vue:src/pages/[slug].vue
+<script setup lang="ts">
+import { usePageQuery } from '@flamme/router/auto';
+
+const { data, errors, fetching } = usePageQuery();
+</script>
+
+<template>
+  <Skeleton v-if="fetching && !data" />
+  <ErrorPanel v-else-if="errors" :errors="errors" />
+  <Species v-else :species="data.species" />
+</template>
+```
+
+The request count does not change: the navigation issues the one composed request it always did, the
+page's own read joins it, and `prefetchRoute` on a hovered link turns the move into a cache read or a
+join. A server render cannot paint a pending state, so the option is ignored there: the guard awaits
+the same request and renders the data.
+
+Keep the default, `routing.loaders: 'await'`, when the response decides **where the user goes**, such
+as an authorization check or a redirect for a missing record, because the navigation has already
+committed by the time a background response arrives.
+
 ## `usePageQuery()` reads the record that renders the component
 
 ```vue:src/pages/[slug].vue

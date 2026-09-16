@@ -38,6 +38,7 @@ import {
   type SearchEntry,
   type SearchIndex,
 } from '../scripts/build-content.ts';
+import { GENERATION_PREFIX } from '../scripts/sw-policy.ts';
 import { renderServiceWorker } from '../scripts/service-worker.ts';
 import { docs, type PageContent } from '../src/content.js';
 import { checkNames } from '../src/proofs/registry.js';
@@ -538,11 +539,12 @@ describe('the offline guarantee', () => {
   });
 
   it('names its cache after the build version', () => {
-    // A changed byte is a new cache name, which is what lets the activation step delete the old one
-    // instead of serving a reader a stale page from it.
+    // A changed byte is a new cache name, which is what keeps two builds out of one cache: the fetch
+    // handler only ever answers a non-hashed URL from the generation it is running, and the purge
+    // keeps that generation and the one before it, never a pile of older ones.
     const script = renderServiceWorker({ version: 'docs-test' });
     expect(script).toContain('const VERSION = "docs-test"');
-    expect(script).toMatch(/const CACHE = 'flamme-docs-' \+ VERSION;/);
+    expect(script).toContain(`const CACHE = ${JSON.stringify(GENERATION_PREFIX)} + VERSION;`);
     expect(renderServiceWorker({ version: 'one' })).not.toBe(
       renderServiceWorker({ version: 'two' }),
     );

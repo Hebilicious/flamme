@@ -7,12 +7,17 @@
  *   - **register** it, in production only (a dev server has no `sw.js`);
  *   - **a new build takes over immediately**. The worker precaches its whole version and activates
  *     (`skipWaiting`), claims the open pages (`clients.claim`) and announces its version. There is no
- *     waiting state and no button: a reader is never asked to accept an update;
+ *     waiting state and no button: a reader is never asked to accept an update. A worker that ends up
+ *     waiting anyway - a navigation in flight can make the browser defer the activation - is released
+ *     by any open page (`releaseWaiting`);
  *   - **a page reloads itself when the version under it changes**. At boot the page asks its
  *     controller which build it is (`ASK_VERSION`); when a later activation, or the `controllerchange`
  *     that follows a takeover, reports a different version, the page reloads once. A first install
  *     does not reload: the HTML the reader is looking at came from the network a moment ago and is the
- *     same build the worker just cached;
+ *     same build the worker just cached. A boot-time mismatch checks the workers on their way in
+ *     first ({@link incomingWorkers}): a navigation that raced a deploy can be handed the *new* build's
+ *     HTML while that build's worker is still installing, and a page that is already the newest build
+ *     is not reloaded;
  *   - **the page asks for an update at boot and on every route change**. A client-side route change
  *     never goes near `sw.js`, so the browser would otherwise not look for a new build for as long as
  *     the reader stays on the page. `checkForUpdate` runs once the worker is registered, after every
@@ -28,7 +33,13 @@
  * built app is served over HTTP rather than opened from the filesystem.
  */
 
-import { ACTIVATED, ASK_VERSION, BUILD_PLACEHOLDER, SERVICE_WORKER_URL } from './sw-protocol.js';
+import {
+  ACTIVATED,
+  ASK_VERSION,
+  BUILD_PLACEHOLDER,
+  SERVICE_WORKER_URL,
+  SKIP_WAITING,
+} from './sw-protocol.js';
 
 let registration: ServiceWorkerRegistration | null = null;
 /** The queue {@link checkBuild} adds to, so two workers are never compared at the same time. */
@@ -94,6 +105,16 @@ function askVersion(worker: ServiceWorker | null): Promise<string | null> {
 const RELOADED_KEY = 'flamme-docs-reloaded-from';
 /** How long that record is honoured. Long enough for a reload, short enough to heal on its own. */
 const RELOADED_WINDOW_MS = 60_000;
+/**
+ * How long a page that booted while a worker was installing waits for that worker to settle.
+ *
+ * A worker that is still installing cannot always answer a message yet, so a boot-time mismatch is not
+ * decided while one is on its way in: the page waits for the state change and looks again. The wait is
+ * bounded because a broken install must not leave a page stuck; it is generous because a slow network
+ * is not a broken one, and nothing in the meantime is degraded (the page is readable, and the takeover
+ * announces itself when it happens).
+ */
+const INCOMING_WAIT_MS = 30_000;
 /** How many times the version handshake is tried before a page gives up on it. */
 const HANDSHAKE_ATTEMPTS = 5;
 /** How long to wait between those attempts. */
@@ -128,7 +149,59 @@ function reloadOnce(): void {
     // A reader in private mode gets the in-memory guard alone; a loop is still impossible in one
     // document, which is the case the flag covers.
   }
-  location.reload();
+  // The check runs at boot, which is before `load`: a reload issued now would interrupt the load the
+  // reader is waiting for. It is the same reload, one event later.
+  if (document.readyState === 'complete') {
+    location.reload();
+    return;
+  }
+  addEventListener('load', () => location.reload(), { once: true });
+}
+
+/**
+ * The workers the registration has besides the one the page is already talking to.
+ *
+ * A page whose markup does not match its controller is not necessarily stale. A navigation that raced a
+ * deploy is answered with the *newest* bytes, because a document is revalidated, while the worker those
+ * bytes belong to is still precaching or claiming; that worker is in this list. The document is then
+ * the build of the worker on its way in, which makes it the newest build on the device rather than a
+ * stale one. Reloading it would discard a page that is already current, mid-load, and the reload would
+ * be answered by the very worker that is still installing.
+ *
+ * Asking the incoming worker which build it is settles the question without a timer, which matters
+ * because the install can take as long as the network takes: a timer would either be too short (and
+ * reload into the install) or needlessly slow.
+ */
+function incomingWorkers(current: ServiceWorker | null): readonly ServiceWorker[] {
+  const workers =
+    registration === null
+      ? []
+      : [registration.installing, registration.waiting, registration.active];
+  return workers.filter((worker): worker is ServiceWorker => worker !== null && worker !== current);
+}
+
+/** The worker that is on its way in but not yet serving, or `null` when none is. */
+function pendingWorker(): ServiceWorker | null {
+  const worker = registration === null ? null : (registration.installing ?? registration.waiting);
+  // A redundant worker is not arriving: it is an install that failed, and the page is stale after all.
+  return worker === null || worker.state === 'redundant' ? null : worker;
+}
+
+/** Resolves when a worker reaches `activated` or `redundant`, or when the bound passes. */
+function workerSettled(worker: ServiceWorker, timeoutMs: number): Promise<void> {
+  if (worker.state === 'activated' || worker.state === 'redundant') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      worker.removeEventListener('statechange', onChange);
+      resolve();
+    };
+    const onChange = (): void => {
+      if (worker.state === 'activated' || worker.state === 'redundant') done();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    worker.addEventListener('statechange', onChange);
+  });
 }
 
 /**
@@ -143,10 +216,10 @@ function reloadOnce(): void {
  * Comparisons are queued rather than raced: each one is a message round trip, and two of them in
  * flight at once could see two different controllers and report a change that is not one.
  */
-function checkBuild(worker: ServiceWorker | null): Promise<void> {
+function checkBuild(worker: ServiceWorker | null, arrivals = false): Promise<void> {
   checking = checking.then(
-    () => checkBuildNow(worker),
-    () => checkBuildNow(worker),
+    () => checkBuildNow(worker, 0, arrivals),
+    () => checkBuildNow(worker, 0, arrivals),
   );
   return checking;
 }
@@ -162,6 +235,7 @@ function checkBuild(worker: ServiceWorker | null): Promise<void> {
 async function checkBuildNow(
   worker: ServiceWorker | null,
   attempt = 0,
+  arrivals = false,
 ): Promise<void> {
   const documentVersion = documentBuild();
   if (documentVersion === null) return;
@@ -171,14 +245,58 @@ async function checkBuildNow(
     // a round trip to another program, and they have to stay in order.
     if (attempt + 1 >= HANDSHAKE_ATTEMPTS) return;
     await new Promise((done) => setTimeout(done, HANDSHAKE_RETRY_MS));
-    return checkBuildNow(worker, attempt + 1);
+    return checkBuildNow(worker, attempt + 1, arrivals);
   }
   if (workerVersion === documentVersion) return;
+  if (arrivals) {
+    if (await isArriving(documentVersion)) return;
+    const pending = pendingWorker();
+    if (pending !== null) {
+      // The build this document was rendered from may belong to a worker that is still installing, and
+      // such a worker cannot always answer a message yet. Wait for it to settle, then look again; this
+      // is the deploy-in-flight case, and reloading into it is the state that must not happen. The wait
+      // is outside the comparison queue, so a takeover that arrives meanwhile is not held behind it.
+      void workerSettled(pending, INCOMING_WAIT_MS).then(() =>
+        checkBuild(navigator.serviceWorker.controller, true),
+      );
+      return;
+    }
+  }
   console.warn(
     `[docs] this page was rendered from build ${documentVersion} and is controlled by ` +
       `${workerVersion}: reloading`,
   );
   reloadOnce();
+}
+
+/**
+ * `true` when a worker on its way in serves the build this document was rendered from.
+ *
+ * The boot-time comparison is the one that can see a deploy in flight, and the one that must not
+ * mistake the newest build for a stale one. See {@link incomingWorkers}.
+ */
+async function isArriving(documentVersion: string, index = 0): Promise<boolean> {
+  // Recursive rather than a loop, for the reason the handshake is: each ask is a round trip to another
+  // program, and they have to stay in order.
+  const workers = incomingWorkers(navigator.serviceWorker.controller);
+  if (index >= workers.length) return false;
+  if ((await askVersion(workers[index] ?? null)) === documentVersion) return true;
+  return isArriving(documentVersion, index + 1);
+}
+
+/**
+ * Tells a worker that has installed and is waiting to take over.
+ *
+ * `scripts/service-worker.ts` asks to skip the wait from its own install handler, and this is the
+ * second chance: a worker that installed while a navigation was in flight can be left waiting (the
+ * browser defers the activation, and nothing retries it), and a waiting worker is a reader on the
+ * previous build, with the previous build's cache. Any open page sends the message, which is the one
+ * the retired update button used to send.
+ */
+function releaseWaiting(): void {
+  const waiting = registration?.waiting ?? null;
+  if (waiting === null) return;
+  waiting.postMessage({ type: SKIP_WAITING }, []);
 }
 
 /**
@@ -189,6 +307,9 @@ async function checkBuildNow(
  * install precaches, activates, and the reload above follows. Never rejects.
  */
 export function checkForUpdate(): void {
+  // A worker that is waiting is a reader on the previous build: release it before, in case one is
+  // already there, and let the install this call may start be caught by the `updatefound` listener.
+  releaseWaiting();
   void registration?.update().catch(() => {
     // An update check that cannot reach the network is not a page failure.
   });
@@ -230,6 +351,14 @@ export function registerServiceWorker(): () => void {
   const onVisibility = (): void => {
     if (document.visibilityState === 'visible') checkForUpdate();
   };
+  /** Watches a newly found worker until it has installed, then lets it take over. */
+  const onUpdateFound = (): void => {
+    const installing = registration?.installing ?? null;
+    if (installing === null) return;
+    installing.addEventListener('statechange', () => {
+      if (installing.state === 'installed') releaseWaiting();
+    });
+  };
   navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
   navigator.serviceWorker.addEventListener('message', onMessage);
   document.addEventListener('visibilitychange', onVisibility);
@@ -237,9 +366,13 @@ export function registerServiceWorker(): () => void {
     .register(SERVICE_WORKER_URL, { scope: '/', updateViaCache: 'none' })
     .then(async (created) => {
       registration = created;
+      created.addEventListener('updatefound', onUpdateFound);
+      // A worker may already be waiting from an earlier page load.
+      releaseWaiting();
       // A page that boots uncontrolled is claimed by the worker that installs next; one that boots
-      // under a worker is compared with it here, before the reader has read anything.
-      await checkBuild(navigator.serviceWorker.controller);
+      // under a worker is compared with it here, before the reader has read anything, and with the
+      // settle a deploy in flight needs.
+      await checkBuild(navigator.serviceWorker.controller, true);
       // And ask straight away: a reader who reloads a page they left open should not have to navigate
       // before the deploy they reloaded for can reach them.
       checkForUpdate();
@@ -253,5 +386,6 @@ export function registerServiceWorker(): () => void {
     navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
     navigator.serviceWorker.removeEventListener('message', onMessage);
     document.removeEventListener('visibilitychange', onVisibility);
+    registration?.removeEventListener('updatefound', onUpdateFound);
   };
 }
