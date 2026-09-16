@@ -6,9 +6,11 @@
  * it hashes is the same function the build hashes with.
  *
  * The version is a hash of every precached file's path and bytes, which is what makes mixing versions
- * impossible: a changed byte is a new cache name, the new worker fills that cache before it activates,
- * and the activation deletes the old one. Two builds can never share a cache, so a page can never be
- * assembled from one build's HTML and another build's chunks.
+ * impossible: a changed byte is a new cache name, and the new worker fills that cache before it
+ * activates. Two builds can never share a cache, so a page can never be assembled from one build's
+ * HTML and another build's chunks. The activation keeps the generation it replaced for one update
+ * (`scripts/sw-policy.ts`, `GENERATION_CACHE_LIMIT`), so a page that has not reloaded yet can still
+ * fetch the chunks its own markup names.
  */
 
 import { createHash } from 'node:crypto';
@@ -149,4 +151,23 @@ export async function writePrecache(dist: string, plan: PrecachePlan): Promise<v
     renderServiceWorker({ version: plan.version }),
     'utf8',
   );
+}
+
+/**
+ * The version a built tree's manifest names, or `null` when the tree has no manifest.
+ *
+ * The two browser checks read it: `scripts/offline-check.ts` compares the build a page reports with
+ * the build on disk, and `scripts/update-check.ts` reads it before and after each rebuild.
+ */
+export async function manifestVersion(dist: string): Promise<string | null> {
+  let raw: string;
+  try {
+    raw = await readFile(resolve(dist, MANIFEST_FILE), 'utf8');
+  } catch {
+    return null;
+  }
+  const parsed: unknown = JSON.parse(raw);
+  const version =
+    typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'version') : undefined;
+  return typeof version === 'string' ? version : null;
 }

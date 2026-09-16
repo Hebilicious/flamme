@@ -3,10 +3,13 @@
  *
  * The point is to test the offline mechanism's *logic*, not the browser's implementation of it: the
  * install handler must precache every file the manifest names, a navigation must be answered from the
- * cache when the network is gone, a second install must not delete the cache it is using, an activate
- * must delete the earlier versions, and a cross-origin request must be left alone. All of that is
- * ordinary code in `scripts/service-worker.ts`, so it can be run here with `self`, `caches` and
- * `fetch` stubbed.
+ * cache when the network is gone, a hashed asset must be answered from the cache without asking, a
+ * non-hashed one must be revalidated, an activation must keep the generation it replaced and delete
+ * the older ones, and a cross-origin request must be left alone. All of that is ordinary code in
+ * `scripts/service-worker.ts`, so it can be run here with `self`, `caches` and `fetch` stubbed.
+ *
+ * A {@link WorkerState} is the browser's CacheStorage: several harnesses, one per build, share it, so
+ * a test can install and activate a second version and watch what the first one's caches become.
  */
 
 /** One cached response: enough for a navigation assertion. */
@@ -29,7 +32,7 @@ export class FakeResponse {
     return new FakeResponse(this.body, { ok: this.ok, type: this.type });
   }
 
-  /** The manifest is the only JSON the worker reads. */
+  /** The manifest and the generations record are the only JSON the worker reads. */
   async json(): Promise<unknown> {
     return JSON.parse(this.body);
   }
@@ -59,6 +62,16 @@ export class FakeCache {
   }
 }
 
+/** The storage the harnesses share: one CacheStorage for every worker installed against it. */
+export interface WorkerState {
+  readonly caches: Map<string, FakeCache>;
+}
+
+/** A fresh storage, for a test that installs more than one version. */
+export function newState(): WorkerState {
+  return { caches: new Map<string, FakeCache>() };
+}
+
 /** A request as the worker sees it: method, url and mode are the only members it reads. */
 export interface FakeRequest {
   readonly method: string;
@@ -74,7 +87,7 @@ function keyOf(request: string | { url: string }): string {
 /** The worker under test: its listeners, its caches, and the requests it fetched. */
 export class WorkerHarness {
   readonly listeners = new Map<string, ((event: unknown) => void)[]>();
-  readonly caches = new Map<string, FakeCache>();
+  readonly caches: Map<string, FakeCache>;
   readonly fetched: string[] = [];
   readonly skipped: boolean[] = [];
   /** One entry per `clients.claim()`, so "the worker took the open pages" is an observation. */
@@ -84,18 +97,31 @@ export class WorkerHarness {
   /** When false, every `fetch` rejects: the browser is offline. */
   online = true;
 
-  constructor(readonly network: Map<string, FakeResponse>) {}
+  constructor(
+    readonly network: Map<string, FakeResponse>,
+    state: WorkerState = newState(),
+  ) {
+    this.caches = state.caches;
+  }
+
+  /** The cache of one name, created if it does not exist yet, so a test can seed an entry. */
+  cache(name: string): FakeCache {
+    const existing = this.caches.get(name);
+    if (existing !== undefined) return existing;
+    const created = new FakeCache(this.network);
+    this.caches.set(name, created);
+    return created;
+  }
+
+  /** Every cache name the storage holds, sorted. */
+  cacheNames(): string[] {
+    return [...this.caches.keys()].toSorted();
+  }
 
   /** Evaluates the generated worker script against this harness. */
   run(script: string): void {
     const caches = {
-      open: async (name: string): Promise<FakeCache> => {
-        const existing = this.caches.get(name);
-        if (existing !== undefined) return existing;
-        const created = new FakeCache(this.network);
-        this.caches.set(name, created);
-        return created;
-      },
+      open: async (name: string): Promise<FakeCache> => this.cache(name),
       keys: async (): Promise<string[]> => [...this.caches.keys()],
       delete: async (name: string): Promise<boolean> => this.caches.delete(name),
     };

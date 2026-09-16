@@ -8,6 +8,11 @@
  *   open the built app → wait for the worker → reload (so the page is controlled)
  *   → take the browser offline → reload → assert the content → run a proof offline → back online
  *
+ * It also pins the *generation*: the page a reader gets offline is the build the manifest on disk
+ * names, from the cache named after it, and the search index - a URL that can change under its own
+ * name - is served from that cache too. `scripts/update-check.ts` is the other half: what happens when
+ * the build on disk changes.
+ *
  * `playwright-cli` is driven with `execFile` rather than `execFileSync`: the static server runs in
  * *this* process, and a synchronous child would block the event loop that serves the browser's
  * requests, which reads as a navigation timeout rather than as the deadlock it is.
@@ -22,7 +27,9 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { appDir } from './build-content.ts';
+import { manifestVersion } from './precache.ts';
 import { createStaticServer } from './serve.ts';
+import { GENERATION_PREFIX, META_CACHE_NAME } from './sw-policy.ts';
 
 const run = promisify(execFile);
 
@@ -163,6 +170,28 @@ function checkProofInBrowser(checkName: string, result: string): void {
   console.log(`      observed: ${result.replaceAll('\n', ' ')}`);
 }
 
+/** The build the page's own markup carries, from the tag `scripts/prerender.ts` writes. */
+async function pageBuild(attempt = 0): Promise<string> {
+  try {
+    return await cli([
+      'eval',
+      `(document.querySelector('meta[name="flamme-build"]') || { content: '(none)' }).content`,
+    ]);
+  } catch (error) {
+    if (attempt >= 4) throw error;
+    await new Promise((done) => setTimeout(done, 250));
+    return pageBuild(attempt + 1);
+  }
+}
+
+/** The generation caches the browser holds, sorted, as one string. */
+async function generations(): Promise<string> {
+  return cli([
+    'eval',
+    `caches.keys().then((names) => names.filter((name) => name.startsWith(${JSON.stringify(GENERATION_PREFIX)}) && name !== ${JSON.stringify(META_CACHE_NAME)}).sort().join(','))`,
+  ]);
+}
+
 async function main(): Promise<void> {
   if (!existsSync(resolve(appDir, 'dist/sw.js'))) {
     throw new Error('no build: run `pnpm --filter @flamme/docs run build` first');
@@ -203,9 +232,29 @@ async function main(): Promise<void> {
     );
     check('online: the content is still rendered', await pageContains(CONTENT), 'yes');
 
+    // The build the page reports, against the build the served tree names: a page of any other
+    // generation would mean the worker answered from somewhere it should not have.
+    const version = await manifestVersion(resolve(appDir, 'dist'));
+    check('build: the served tree names a version', version === null ? '(none)' : 'yes', 'yes');
+    check('build: the page carries the build on disk', await pageBuild(), version ?? '(none)');
+    check(
+      'build: the browser holds exactly that generation',
+      await generations(),
+      `${GENERATION_PREFIX}${String(version)}`,
+    );
+
     await cli(['network-state-set', 'offline']);
     await cli(['reload']);
     check('offline: the content is rendered after a reload', await pageContains(CONTENT), 'yes');
+    check('offline: the build is the current generation', await pageBuild(), version ?? '(none)');
+    check(
+      'offline: the search index is answered from that generation\'s cache',
+      await cli([
+        'eval',
+        `fetch('/search-index.json').then((response) => response.text()).then((text) => text.includes('"entries"') ? 'cached' : 'missing').catch(() => 'missing')`,
+      ]),
+      'cached',
+    );
     check('offline: the sidebar is rendered', await pageContains('Proofs'), 'yes');
     check(
       'offline: the proofs page renders its proof',
