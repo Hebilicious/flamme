@@ -1,11 +1,18 @@
 <script setup lang="ts">
 /**
  * The evolution-chain slot shown when the chain has fewer than three forms, or while the chain is
- * still pending. It is the same box as `SpeciesPreview` — numeral, framed sprite panel — with an
- * empty panel, so the row keeps its height and the layout does not jump (PoC behaviour 3 and 6).
+ * still pending. It is the same box as `SpeciesPreview` — numeral, framed sprite panel, name strip —
+ * with an empty panel, so the row keeps its height and the layout does not jump (PoC behaviour 3 and
+ * 6).
+ *
+ * The name strip is part of "the same box". It used to be missing here, and that was the layout
+ * shift a list → detail navigation still recorded after the panels had been reserved: the deferred
+ * chain's fallback is three of these slots, and the real chain that replaced it was 23px taller per
+ * slot, so everything under the chain moved when the patch landed.
  */
 import { computed } from 'vue';
 
+import Display from './Display.vue';
 import Shimmer from './Shimmer.vue';
 
 const props = withDefaults(
@@ -26,6 +33,10 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
     <span class="preview-slot">
       <Shimmer width="100%" height="100%" radius="4px" background="transparent" />
     </span>
+    <!-- The name strip `SpeciesPreview` renders once the chain lands: the same `Display` line, with
+         nothing in it. A stated height here measured 0.02px away from the line box the real name
+         occupies, which moved the panel under the chain when the patch landed. -->
+    <Display class="preview-name" message="&#160;" />
   </div>
 </template>
 
@@ -45,6 +56,15 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   line-height: 1;
   letter-spacing: 0.1em;
   color: var(--ink-faint);
+}
+.preview-name {
+  /* the loaded strip's own box: `Display` at 1.1rem, padded the same way, with a hidden line in it */
+  width: 100%;
+  padding: 0 0.2rem;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 25%);
+  font-size: 1.1rem;
+  color: transparent;
 }
 .preview-slot {
   display: block;

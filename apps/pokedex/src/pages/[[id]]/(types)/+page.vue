@@ -14,6 +14,11 @@
  *
  * The chips are drawn from the same global `[data-type]` palette `TypeBadge` uses, so a species'
  * types read identically wherever they appear.
+ *
+ * While the document is in flight the row is **still there**: the same `<ul class="species-types">`
+ * with the same chip boxes, empty. The row used to render nothing until the data arrived, and the
+ * insertion moved the flavour readout under it down by the chips' own height — a layout shift on a
+ * navigation whose shell never moved.
  */
 import { computed } from 'vue';
 
@@ -34,10 +39,11 @@ const types = computed<readonly string[]>(() => {
   const value = data.value?.species ?? null;
   return value !== null && isLoaded(value) ? value.types : [];
 });
+
 </script>
 
 <template>
-  <ul v-if="types.length > 0" class="species-types" data-testid="species-types">
+  <ul class="species-types" data-testid="species-types">
     <li v-for="type in types" :key="type" class="type-badge" :data-type="type.toLowerCase()">
       {{ type }}
     </li>
@@ -51,6 +57,17 @@ const types = computed<readonly string[]>(() => {
   padding: 0;
   margin: 0.4rem 0 0;
   list-style: none;
+  /*
+   * The row's height while the document is in flight: the chips' own box height, stated here as the
+   * same sum the badge computes (a 1rem line at line-height 1.3, its padding, its border). The row
+   * used to be empty *and* zero-height, and the chips appearing moved the flavour readout below it
+   * down by 27px.
+   *
+   * Nothing is rendered in the reserved row, deliberately: pending chips of an arbitrary width would
+   * move each other sideways when the real names replaced them, and an element that is *inserted*
+   * where space was already reserved moves nothing at all.
+   */
+  min-height: calc(1.3em + 0.28rem + 2px);
 }
 /* The same badge `TypeBadge` renders; the colours come from the global palette in `styles.css`.
  * The fallback lives in the `var()` reference, not in a `--type-color` declaration: a scoped

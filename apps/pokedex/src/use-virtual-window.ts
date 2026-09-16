@@ -38,6 +38,15 @@ export interface VirtualWindow {
   readonly end: Ref<number>;
   /** The rendered range, ready for `v-for`. */
   readonly indexes: Ref<number[]>;
+  /**
+   * The first index whose row intersects the scroll viewport, inclusive: the rendered window minus
+   * the overscan. It is what decides which rows may take a `view-transition-name`, because a named
+   * element is snapshotted **unclipped** by the browser's transition overlay, and a row the scroll
+   * container has clipped away would be painted outside the device.
+   */
+  readonly firstVisible: Ref<number>;
+  /** One past the last index whose row intersects the scroll viewport. */
+  readonly lastVisible: Ref<number>;
   /** The spacer's height: every row, rendered or not. */
   readonly totalHeight: Ref<number>;
   /** Re-measures the container and recomputes the window. */
@@ -55,6 +64,8 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
   const fallbackHeight = options.fallbackHeight ?? 640;
   const start = ref(0);
   const end = ref(0);
+  const firstVisible = ref(0);
+  const lastVisible = ref(0);
   const viewport = ref(fallbackHeight);
 
   /** The viewport height in pixels: the container's, or the fallback while it reports none. */
@@ -70,6 +81,13 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
     const scrollTop = element === null ? 0 : element.scrollTop;
     const height = measure();
     const count = options.count.value;
+    // What the reader can see: the rows the viewport actually intersects, with no overscan. A row
+    // outside this range is clipped by the scroll container, so it must stay out of the browser's
+    // snapshot tree (see `firstVisible`).
+    const visibleFirst = Math.max(0, Math.floor(scrollTop / options.rowHeight));
+    const visibleLast = Math.min(count, Math.ceil((scrollTop + height) / options.rowHeight));
+    firstVisible.value = Math.min(visibleFirst, Math.max(0, count - 1));
+    lastVisible.value = Math.max(firstVisible.value, visibleLast);
     // Never scroll past the last row: a container whose content shrank, or a scroll position left
     // over from a longer list, must still render the final row.
     const first = Math.min(
@@ -126,5 +144,5 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
     update();
   });
 
-  return { start, end, indexes, totalHeight, update, scrollToIndex };
+  return { start, end, indexes, firstVisible, lastVisible, totalHeight, update, scrollToIndex };
 }

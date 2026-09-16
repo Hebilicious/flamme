@@ -314,6 +314,41 @@ describe('the list rows', () => {
     app.dispose();
   });
 
+  it('names only the rows the viewport can see', async () => {
+    const { app } = await openDex();
+    const slotNames = rows(app).map((row) => {
+      const slot = row.find('.dex-row-sprite');
+      return slot.exists() ? transitionName(slot) : '';
+    });
+    const named = slotNames.filter((name) => name !== '');
+    const unnamed = slotNames.filter((name) => name === '');
+
+    // The window renders overscan rows above and below the viewport, and jsdom has no layout, so the
+    // window is computed from its fallback height: some rows are named and the rows past the
+    // viewport are not. The browser snapshots a named element **unclipped**, so a name on a row the
+    // scroll container has clipped away paints that row's sprite over the device's chrome — which is
+    // what made a navigation look like the sprite flew off the screen.
+    expect(named.length).toBeGreaterThan(0);
+    expect(unnamed.length).toBeGreaterThan(0);
+    // what is named is the viewport's range, in order, and nothing else
+    expect(named).toEqual(named.map((_name, index) => `sprite-${String(index + 1)}`));
+    app.dispose();
+  });
+
+  it('reserves the counter’s width, so a filter cannot move the box beside it', async () => {
+    const { app } = await openDex();
+    const counter = app.wrapper.find('[data-testid="dex-count"]');
+    // the widest text the chip can hold, from the total's own digit count: `300 of 300` is 10ch
+    expect(counter.attributes('style')).toContain('--count-width: 10ch');
+    await search(app, 'Testmon 142');
+    expect(countLabel(app)).toBe('1 of 300');
+    // the same chip, the same reserved width, whatever the count says
+    expect(app.wrapper.find('[data-testid="dex-count"]').attributes('style')).toContain(
+      '--count-width: 10ch',
+    );
+    app.dispose();
+  });
+
   it('toggles a favourite from the row with exactly one mutation', async () => {
     const { app, mock } = await openDex();
     const star = app.wrapper.find('[data-testid="dex-favorite-1"]');

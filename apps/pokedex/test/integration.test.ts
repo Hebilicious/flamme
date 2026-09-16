@@ -423,3 +423,38 @@ describe('behaviour 7: navigating away and back sends no duplicate request', () 
     app.dispose();
   });
 });
+
+describe('behaviour 8: a navigation resets the LCD and nothing else', () => {
+  it('starts the new screen at the top, without touching the shell', async () => {
+    const { app } = await open('/1');
+    await waitForDex(app, 1);
+
+    // The LCD is the app's one scroll container, so a reader who has scrolled a species screen has
+    // scrolled the *shell*: without a reset, the next screen opens halfway down the page they just
+    // left. jsdom has no layout (its `scrollTop` setter is a no-op on a non-scrollable box), so the
+    // position is held by an own property over the prototype's, which is what the layout writes.
+    const lcd = app.wrapper.find('.lcd').element;
+    expect(lcd).toBeInstanceOf(HTMLElement);
+    if (!(lcd instanceof HTMLElement)) {
+      throw new Error('the LCD is not an element');
+    }
+    let scrollTop = 240;
+    Object.defineProperty(lcd, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    await clickNav(app, 'next');
+    await waitForDex(app, 2);
+    await flushPromises();
+
+    // the routed page changed, the shell did not, and only the scroll position was reset
+    expect(scrollTop).toBe(0);
+    expect(app.wrapper.find('.lcd').element).toBe(lcd);
+    expect(app.wrapper.find('.shell').exists()).toBe(true);
+    app.dispose();
+  });
+});

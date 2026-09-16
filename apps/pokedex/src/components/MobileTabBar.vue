@@ -117,7 +117,9 @@ async function openRandom(): Promise<void> {
     color: white;
     font-family: var(--readout);
     font-size: 1.05rem;
-    line-height: 1;
+    /* VT323's ink is taller than its em box: a `line-height` of 1 left the labels' descenders
+       outside their own line box. The label here has room for them. */
+    line-height: 1.35;
     cursor: pointer;
   }
   /* the current destination reads as an LCD, exactly like the device's other readouts */
@@ -128,7 +130,7 @@ async function openRandom(): Promise<void> {
   }
   .tab-icon {
     font-size: 1.15rem;
-    line-height: 1;
+    line-height: 1.35;
   }
   .tab-label {
     text-transform: uppercase;
