@@ -103,7 +103,15 @@ export async function createTempProject(files: readonly FixtureFile[]): Promise<
       await rm(dir, { recursive: true, force: true });
     },
   };
-  await Promise.all(files.map((file) => project.write(file.path, file.content)));
+  // One write per path, with the last entry winning: a caller that overrides a fixture by appending a
+  // second entry for the same path must not race two `writeFile` calls against each other, which can
+  // interleave and leave a corrupted document behind. Deduplicating first makes the parallel writes
+  // safe, because no two of them touch the same file.
+  const byPath = new Map<string, string>();
+  for (const file of files) {
+    byPath.set(file.path, file.content);
+  }
+  await Promise.all([...byPath].map(([path, content]) => project.write(path, content)));
   return project;
 }
 
