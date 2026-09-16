@@ -7,7 +7,7 @@
 import type { Artifact, Client, GraphQLResponseError, QueryResult, Variables } from '@flamme/runtime';
 import type { QueryHandle } from '@flamme/vue';
 import { expectTypeOf, test } from 'vitest';
-import type { RouteLocationNormalizedLoaded } from 'vue-router';
+import type { RouteLocation } from 'vue-router';
 
 import {
   QueryLoaderError,
@@ -42,7 +42,7 @@ test('the loader carries the read it owns, so a page never names the document ag
 
   expectTypeOf(loader.artifact).toEqualTypeOf<Artifact<'query', HelloData>>();
   expectTypeOf(loader.variables).returns.toEqualTypeOf<Variables>();
-  expectTypeOf(loader.variables).parameter(0).toEqualTypeOf<RouteLocationNormalizedLoaded>();
+  expectTypeOf(loader.variables).parameter(0).toEqualTypeOf<RouteLocation>();
 });
 
 test('the variables option takes the artifact input or a getter of the route', () => {

@@ -11,8 +11,8 @@
  *   panels moved them by 67px every time a write was parked);
  * - the sprite of a row just outside the viewport is requested before the row is, and the sprite
  *   component shows a placeholder at the image's own size until its bitmap is decoded;
- * - the species screen warms the species either side of it, which is what makes walking the dex a
- *   cache read.
+ * - the species screen warms the species either side of it *through the route's own composed read*,
+ *   which is what makes walking the dex a cache read, settled or still in flight.
  */
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,6 +20,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import NavLink from '../src/components/NavLink.vue';
 import Sprite from '../src/components/Sprite.vue';
 import { preloadedSpriteCount, resetPreloadedSprites } from '../src/sprite-preload.js';
+import type { TransportFn } from '@flamme/runtime';
+
 import { mountApp, mountWithClient, testRouter, waitFor, type MountedApp } from './helpers/app.js';
 import { SpriteHarness } from './helpers/harnesses.js';
 import {
@@ -33,6 +35,15 @@ import {
 
 /** A dex big enough that the window renders a fraction of it. */
 const BIG_DEX = dexFixture(120);
+
+/** A gate the test releases: a request waits on `promise` until `open()` runs. */
+function gate(): { readonly promise: Promise<void>; readonly open: () => void } {
+  let open: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open: () => open?.() };
+}
 
 /** Flips connectivity the way the browser does: the flag, and the event the store listens to. */
 function setOnline(flag: { online: boolean }, online: boolean): void {
@@ -344,49 +355,86 @@ describe('the sprite component', () => {
 });
 
 describe('the species screen warms its neighbours', () => {
-  it('requests the pages around the one on display, two steps each way', async () => {
+  it('requests the page beside the one on display, one step each way', async () => {
     const mock: MockTransport = createMockTransport({ species: dexFixture(20) });
     const app = await mountApp({ transport: mock.transport, path: '/5' });
     await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '5', app.client);
 
     await waitFor(
-      () => countForId(mock, 'Info', 6) > 0 && countForId(mock, 'Info', 7) > 0,
+      () => countForId(mock, COMPOSED_PAGE_OPERATION, 6) > 0 && countForId(mock, COMPOSED_PAGE_OPERATION, 4) > 0,
       app.client,
-      'the next two species',
+      'the neighbours',
     );
 
-    // both documents of each warmed species, exactly once each, and none for the species on screen
-    for (const neighbour of [3, 4, 6, 7]) {
-      expect(countForId(mock, 'Info', neighbour)).toBe(1);
-      expect(countForId(mock, 'SpeciesTypes', neighbour)).toBe(1);
+    // one composed request per warmed species: the route's own document, one step each way, and the
+    // navigation's own for the species on screen. The participant documents cost nothing on their own
+    for (const neighbour of [4, 6]) {
+      expect(countForId(mock, COMPOSED_PAGE_OPERATION, neighbour)).toBe(1);
     }
-    expect(countForId(mock, 'Info', 5)).toBe(0);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 5)).toBe(1);
+    expect(countForId(mock, 'Info', 6)).toBe(0);
+    expect(countForId(mock, 'SpeciesTypes', 6)).toBe(0);
     app.dispose();
   });
 
   it('makes the step to a warmed neighbour cost no request at all', async () => {
     // The requirement in one assertion: the arrow key the reader is about to press must not need the
-    // network. The screen warms both neighbours on mount, so the composed document the navigation's
-    // loader reads is already answerable by the cache, and `router.push` resolves without a request.
+    // network. The screen warms the species beside it on mount, so the composed document the
+    // navigation's loader reads is already answerable by the cache, and `router.push` resolves
+    // without a request.
     const mock = createMockTransport({ species: dexFixture(20) });
     const app = await mountApp({ transport: mock.transport, path: '/5' });
     await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '5', app.client);
     await waitFor(
-      () => countForId(mock, 'Info', 6) > 0 && countForId(mock, 'SpeciesTypes', 6) > 0,
+      () => countForId(mock, COMPOSED_PAGE_OPERATION, 6) === 1,
       app.client,
       'the next neighbour',
     );
-    const composedBefore = mock.count(COMPOSED_PAGE_OPERATION);
 
     await app.router.push('/6');
     await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '6', app.client);
 
-    // not one request for species 6 itself, and no composed request either: what the warm wrote is
-    // what the loader read. (The screen that arrives warms *its* neighbours, which is the only
-    // traffic this step adds.)
-    expect(countForId(mock, 'Info', 6)).toBe(1);
-    expect(countForId(mock, 'SpeciesTypes', 6)).toBe(1);
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(composedBefore);
+    // species 6 cost one composed request in total, the warm's: what the warm wrote is what the
+    // loader read. (The screen that arrives warms *its* neighbours, which is the only traffic this
+    // step adds, and the moving species is not one of them.)
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 6)).toBe(1);
+    expect(countForId(mock, 'Info', 6)).toBe(0);
+    expect(countForId(mock, 'SpeciesTypes', 6)).toBe(0);
+    app.dispose();
+  });
+
+  it('makes the move free when the warm is still in flight', async () => {
+    // The warm is not always settled when the reader moves. This transport holds the warm for
+    // species 6 until the test releases it, so the move below happens with the warm genuinely on the
+    // wire: the navigation's loader joins that request instead of starting a second one, and the
+    // page still paints from it.
+    const mock = createMockTransport({ species: dexFixture(20) });
+    const held: string[] = [];
+    const warm = gate();
+    const transport: TransportFn = async (request, signal) => {
+      if (request.operationName === COMPOSED_PAGE_OPERATION && request.variables['id'] === 6) {
+        held.push('warm');
+        await warm.promise;
+      }
+      return mock.transport(request, signal);
+    };
+
+    const app = await mountApp({ transport, path: '/5' });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '5', app.client);
+    await waitFor(() => held.length === 1, app.client, 'the warm to start');
+
+    // the reader moves while the warm is unanswered: not one further request names species 6
+    const navigation = app.router.push('/6');
+    await flushPromises();
+    const inFlight = held.length;
+
+    warm.open();
+    await navigation;
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '6', app.client);
+
+    expect(inFlight).toBe(1);
+    expect(held).toHaveLength(1);
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     app.dispose();
   });
 
@@ -399,9 +447,10 @@ describe('the species screen warms its neighbours', () => {
 
     // species 0 does not exist, so it is never asked for, by any document
     expect(mock.calls.every((call) => call.variables['id'] !== 0)).toBe(true);
-    // species 2 is the neighbour that does: its group document is warmed, and its sprite with it
+    // species 2 is the neighbour that does: its page is warmed as one composed request, and its
+    // sprite with it
     await waitFor(
-      () => countForId(mock, 'SpeciesTypes', 2) > 0,
+      () => countForId(mock, COMPOSED_PAGE_OPERATION, 2) > 0,
       app.client,
       'the next species',
     );

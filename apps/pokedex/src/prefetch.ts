@@ -1,49 +1,45 @@
 /**
- * The hover/preload prefetch this app uses: warming a species' page so the navigation that follows
- * is answered by the cache.
+ * The hover/preload prefetch this app uses: warming the **route** a species link points at, so the
+ * navigation that follows is answered by the cache.
  *
- * This is the **imperative** seam of `@flamme/router` (REQ-3's escape hatch), not the convention: a
- * prefetch happens on a `mouseenter` or an arrow key, outside any navigation, so there is no route
- * loader to carry it. The route's own query is generated (`src/pages/[[id]].vue` -> `Info` ->
- * `/:id`); this module only says "warm species N now".
+ * The route is the unit, not the document. A species page's documents compile into one composed
+ * operation (`src/pages/[[id]]/+page.gql` is the `Info` query, `src/pages/[[id]]/(types)/+page.gql`
+ * is the group's `SpeciesTypes`), and the navigation reads that composition. `prefetchRoute` runs
+ * exactly that read: the record's own composed artifact with the variables its own resolver
+ * produces for the location. The navigation's loader finds either a complete cache answer or,
+ * when the warm is still in flight, an identical request to join (one shared request, and the
+ * loader settles on its first payload like any other read).
  *
- * **Both** of the route's participant documents are warmed, and the page's `Info` is warmed as the
- * *document*, not as a fragment:
+ * Warming a participant document instead (`prefetch`/`prefetchFragment`) would leave the composed
+ * read incomplete and cost the navigation a request of its own, which is what this module existed to
+ * work around before `prefetchRoute` existed.
  *
- * - `Info` is what the navigation's composed loader reads. `prefetchFragment` is not enough on its
- *   own: a fragment read that the cache can already answer (a species whose `SpeciesPreview` came in
- *   with its neighbour's evolution chain) resolves without running the parent, so the fields `Info`
- *   selects and the fragment does not — the flavour text, the moves, the chain — would still be
- *   missing, and the navigation would pay a request for them. Warming the document is what makes
- *   "the cache has the species" mean the *page* is ready;
- * - `SpeciesTypes` is the `[[id]]/(types)` group's own document, and the composed loader reads it
- *   too, so a page whose group document is cold is a cold page.
- *
- * `client.query` runs under the client's default `CacheOrNetwork` policy, so a species the cache can
- * answer completely costs **no request**: warming is idempotent, and walking up and down the dex
- * with the arrow keys asks the network for nothing.
+ * The client comes from the app (`useFlamme()`) and the router from vue-router (`useRouter()`), so no
+ * call site passes either and no module-scope client is needed (one client per page load, spec §8.11).
  */
-import { prefetch } from '@flamme/router';
+import { prefetchRoute } from '@flamme/router';
 import { useFlamme } from '@flamme/vue';
-import { Info, SpeciesTypes } from '$flamme';
+import { useRouter } from 'vue-router';
+
+import { speciesPath } from './species-path.js';
 
 /**
  * Returns the prefetch this app's components call on hover, on pointer-down, and for the species
- * either side of the one on screen. The client comes from the app (`useFlamme()`), so no call site
- * passes one and no module-scope client is needed (one client per page load, spec §8.11).
+ * either side of the one on screen.
  *
- * The returned function resolves once both documents are in the cache, so a caller that needs the
- * data (the species screen preloading a neighbour's sprite) can read it back. The call sites that
- * only want the request started ignore the promise, and a prefetch that fails is not an error any of
- * them renders: the navigation fetches it itself.
+ * The returned function resolves once the route's composed document has been read (its deferred
+ * patches included), so a caller that needs the data (the species screen preloading a neighbour's
+ * sprite) can read it back. The call sites that only want the request started ignore the promise,
+ * and a prefetch that fails is not an error any of them renders: the navigation fetches it itself.
  */
 export function useSpeciesPrefetch(): (id: number) => Promise<void> {
   const client = useFlamme();
+  const router = useRouter();
   return async (id: number): Promise<void> => {
-    await Promise.all([
-      prefetch(client, Info, { id }),
-      // the page's second document, so the navigation's other participant is a cache read too
-      prefetch(client, SpeciesTypes, { id }),
-    ]).catch(() => undefined);
+    try {
+      await prefetchRoute(client, router, speciesPath(id));
+    } catch {
+      // a failed warm is not a failure the reader sees: the navigation reads (or fetches) it again
+    }
   };
 }

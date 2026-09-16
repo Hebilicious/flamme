@@ -93,6 +93,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   #controller: AbortController | null = null;
   #context: RequestContext<TData> | null = null;
   #subscription: (() => void) | null = null;
+  /** Unregisters this request's first-payload observer (`QueryOptions.onFirstPayload`). */
+  #stopFirstPayload: (() => void) | null = null;
 
   constructor(options: QueryLifecycleOptions<TData>) {
     this.#client = options.client;
@@ -202,6 +204,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     });
     this.#context = ctx;
     const state = requestStateOf(ctx);
+    this.#observeFirstPayload(entry, requestId, generation, options);
 
     try {
       if (entry !== null && joined) {
@@ -263,6 +266,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#controller = null;
     this.#subscription?.();
     this.#subscription = null;
+    this.#stopFirstPayload?.();
+    this.#stopFirstPayload = null;
     cleanupPlugins(this.#plugins, this.#context);
     this.#context = null;
     this.#listeners.clear();
@@ -295,6 +300,34 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   }
 
   /* ------------------------------------------------------------------ request plumbing */
+
+  /**
+   * Attaches this request's `onFirstPayload` observer to the entry it leads or joined (§7.13).
+   *
+   * One channel serves both: the leader publishes from the commit that announced `hasNext: true`,
+   * a joiner is handed the same result through the entry. The read itself still settles with the
+   * whole response, so the observation never changes what `fetch` resolves with.
+   */
+  #observeFirstPayload(
+    entry: InFlightRequest<TData> | null,
+    requestId: number,
+    generation: number,
+    options: QueryOptions,
+  ): void {
+    this.#stopFirstPayload?.();
+    this.#stopFirstPayload = null;
+    const observer = options.onFirstPayload;
+    if (entry === null || observer === undefined) {
+      return;
+    }
+    this.#stopFirstPayload = entry.onFirstPayload((result) => {
+      if (requestId !== this.#requestId || generation !== this.#generation) {
+        // a superseded or torn-down read must not hand its caller a payload any more
+        return;
+      }
+      observer(result);
+    });
+  }
 
   #buildContext(init: {
     readonly options: QueryOptions;
@@ -333,6 +366,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         // settles. Only the leader publishes: an entry this request merely joined has its own leader.
         if (entry !== null && entry.controller === init.controller) {
           entry.joins.publish(patch);
+          if (patch.hasNext === true) {
+            // the commit that announces more payloads is the first payload: every read that asked
+            // for it (this one and every joiner) settles on the state it just wrote
+            entry.publishFirstPayload(this.#result);
+          }
         }
       },
       commitBackground: (patch) => this.#write(patch, false),
@@ -422,6 +460,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
     } finally {
       leave();
+      this.#stopFirstPayload?.();
+      this.#stopFirstPayload = null;
       this.#requests?.release(entry);
     }
     this.#finish(requestId, generation, before);
@@ -449,6 +489,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       entry.resolve(this.#result);
       this.#requests?.release(entry);
     }
+    this.#stopFirstPayload?.();
+    this.#stopFirstPayload = null;
     return failure;
   }
 

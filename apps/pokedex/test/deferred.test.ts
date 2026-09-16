@@ -72,13 +72,10 @@ function gatedIncrementalTransport(mock: ReturnType<typeof createMockTransport>)
   let chainRequests = 0;
   let composed = 0;
   const transport: TransportFn = async (request: TransportRequest, signal) => {
-    if (!CHAIN_OPERATIONS.has(request.operationName)) {
-      return mock.transport(request, signal);
-    }
-    // The species screen warms its neighbours with `Info` requests for *other* ids; they carry the
-    // chain's selection but they are not a read of the species under test, so they are not counted
-    // as one.
-    if (request.operationName === 'Info' && request.variables['id'] !== 1) {
+    // The species screen warms the species beside it through the route's own composed read: it
+    // carries the chain's selection but it is a read of *another* id, so it is neither counted nor
+    // gated. What this counts is the read of the species under test.
+    if (!CHAIN_OPERATIONS.has(request.operationName) || request.variables['id'] !== 1) {
       return mock.transport(request, signal);
     }
     chainRequests += 1;

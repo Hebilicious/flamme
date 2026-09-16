@@ -65,9 +65,11 @@ afterAll(async () => {
 /**
  * A counting transport over the app's real one, so "one request" is a count of HTTP requests.
  *
- * `streaming` counts the responses whose **patch iterable** has not finished: the transport itself
+ * `streamingFor` counts the responses whose **patch iterable** has not finished: the transport itself
  * resolves at the first payload (that is what `readMultipartResponse` does), so the open stream is
- * the only observable "the server is still writing".
+ * the only observable "the server is still writing". Every count is keyed by the request's `id`: the
+ * species screen warms the page beside it with a composed request of its own, and that is not the
+ * read under test.
  */
 function countingTransport(): {
   readonly transport: TransportFn;
@@ -75,7 +77,8 @@ function countingTransport(): {
   count(operationName: string): number;
   /** How many requests this operation made **about `id` itself** (not the neighbour warming). */
   countFor(operationName: string, id: number): number;
-  streaming(operationName: string): number;
+  /** How many of `id`'s responses for this operation are still streaming. */
+  streamingFor(operationName: string, id: number): number;
 } {
   const inner = createTransport(endpoint);
   const calls: Recorded[] = [];
@@ -88,14 +91,15 @@ function countingTransport(): {
     if (patches === undefined) {
       return response;
     }
-    open.set(operationName, (open.get(operationName) ?? 0) + 1);
+    const key = `${operationName}::${String(request.variables['id'])}`;
+    open.set(key, (open.get(key) ?? 0) + 1);
     return {
       ...response,
       patches: (async function* tracked(): AsyncGenerator<IncrementalPatch> {
         try {
           yield* patches;
         } finally {
-          open.set(operationName, (open.get(operationName) ?? 1) - 1);
+          open.set(key, (open.get(key) ?? 1) - 1);
         }
       })(),
     };
@@ -106,7 +110,7 @@ function countingTransport(): {
     count: (operationName) => calls.filter((call) => call.operationName === operationName).length,
     countFor: (operationName, id) =>
       calls.filter((call) => call.operationName === operationName && call.id === id).length,
-    streaming: (operationName) => open.get(operationName) ?? 0,
+    streamingFor: (operationName, id) => open.get(`${operationName}::${String(id)}`) ?? 0,
   };
 }
 
@@ -133,8 +137,8 @@ describe('the deferred chain over HTTP', () => {
     // the `(types)` group's `SpeciesTypes`), and it is still streaming its chain patch when the
     // navigation settles at the first payload: the species is painted while the response is still
     // on the wire.
-    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    expect(fixture.streaming(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
+    expect(fixture.streamingFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     // the components' own document reads are cache reads: `Info` and `SpeciesTypes` are not
     // requested for species 1 at all, not even by a read that starts while the composed response is
     // streaming (the screen's neighbour warming asks for species 2, which is a different id)
@@ -153,7 +157,7 @@ describe('the deferred chain over HTTP', () => {
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     // one request carried both payloads; nothing was re-fetched to fill the boundary
-    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.countFor('Info', 1)).toBe(0);
     app.dispose();
   });
@@ -175,10 +179,11 @@ describe('the deferred chain over HTTP', () => {
 
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the second chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
-    // one composed request per navigation, and the second navigation read neither of species 2's
-    // participant documents again: its own `Info` is the one the leaving screen had already warmed,
-    // and the group's `SpeciesTypes` was warmed with it
-    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(2);
+    // one composed read per species: the second navigation was answered by the warm the first screen
+    // had started for species 2 (it is next to 1), which is why neither of species 2's participant
+    // documents was requested on its own
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(fixture.countFor('Info', 2)).toBe(infoTwoBefore);
     expect(fixture.countFor('SpeciesTypes', 2)).toBe(typesTwoBefore);
     app.dispose();

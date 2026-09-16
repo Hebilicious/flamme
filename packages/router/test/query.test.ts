@@ -12,7 +12,7 @@ import {
   RouterView,
   createMemoryHistory,
   createRouter,
-  type RouteLocationNormalizedLoaded,
+  type RouteLocation,
   type Router,
 } from 'vue-router';
 import {
@@ -46,9 +46,9 @@ interface MountQueryOptions {
   /** The document the route loader owns; the `Hello` fixture when absent. */
   readonly artifact?: Artifact<'query', HelloData>;
   readonly respond?: TransportFn;
-  readonly variables?: (route: RouteLocationNormalizedLoaded) => { readonly id: number };
+  readonly variables?: (route: RouteLocation) => { readonly id: number };
   readonly policy?: CachePolicy;
-  readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean;
+  readonly enabled?: (route: RouteLocation) => boolean;
   /** The handle's own `enabled`, as `useRouteQuery`'s options take it. */
   readonly readEnabled?: () => boolean;
   /**

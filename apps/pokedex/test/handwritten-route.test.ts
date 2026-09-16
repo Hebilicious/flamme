@@ -43,9 +43,10 @@ describe('a hand-written route beside the generated table', () => {
       '[[id]]',
     ]);
     // one request for the record the redirect resolved onto, and the page's own read of `Info` was a
-    // cache read. (The screen warms its neighbours, which are `Info` requests for *other* ids.)
-    expect(mock.count(COMPOSED_SPECIES_OPERATION)).toBe(1);
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(0);
+    // cache read. (The screen warms the species beside it, which is a `COMPOSED_PAGE_OPERATION`
+    // request for *another* id: the group is not part of this match, so nothing here requests it.)
+    expect(countForId(mock, COMPOSED_SPECIES_OPERATION, 2)).toBe(1);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(0);
     expect(countForId(mock, 'Info', 2)).toBe(0);
 
     app.dispose();
@@ -70,10 +71,10 @@ describe('a hand-written route beside the generated table', () => {
     expect(legacy?.component).toBeUndefined();
 
     // the route it stands beside is untouched: `/1` is still the filesystem page, served by the
-    // navigation's one composed request (the only `Info` traffic is the screen warming its
-    // neighbours, which is a request per neighbour id, not a read of species 1)
+    // navigation's one composed request (the screen's warming asks for the species beside it, never
+    // for species 1 itself)
     await waitFor(() => dexOf(app) === '1', app.client);
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(mock, 'Info', 1)).toBe(0);
 
     app.dispose();

@@ -35,6 +35,23 @@ export interface InFlightRequest<TData> {
   readonly resolve: (result: QueryResult) => void;
   /** The commit channel: the leader publishes every commit, each store that joined subscribes. */
   readonly joins: RequestJoins<TData>;
+  /**
+   * The leader's result at its **first payload**, once its response has delivered one (§7.13), or
+   * `null` while the response has not started streaming. A read that joins the request reads the
+   * same payload: it is the state a route loader settles on.
+   */
+  firstPayload: QueryResult<TData> | null;
+  /**
+   * Registers one first-payload listener. The listener runs immediately when the payload already
+   * arrived, so a read that joins late still learns it, and once more if it has not. The returned
+   * function unregisters it.
+   */
+  onFirstPayload(listener: (result: QueryResult<TData>) => void): () => void;
+  /**
+   * Publishes the leader's first payload to every listener and remembers it for later joiners. Only
+   * the leader calls this, at most once, from the commit that announced `hasNext: true`.
+   */
+  publishFirstPayload(result: QueryResult<TData>): void;
 }
 
 /**
@@ -65,6 +82,7 @@ export class RequestRegistry {
       settle = resolve;
     });
     const listeners = new Set<(patch: Partial<QueryResult<TData>>) => void>();
+    const firstPayloadListeners = new Set<(result: QueryResult<TData>) => void>();
     const entry: InFlightRequest<TData> = {
       key,
       controller,
@@ -73,6 +91,7 @@ export class RequestRegistry {
       refs: 1,
       failure: undefined,
       result: null,
+      firstPayload: null,
       resolve: (result) => settle?.(result),
       joins: {
         add: (listener) => {
@@ -87,6 +106,28 @@ export class RequestRegistry {
             listener(patch);
           }
         },
+      },
+      onFirstPayload: (listener) => {
+        // a read that joins after the payload landed still learns it: the entry remembers it
+        if (entry.firstPayload !== null) {
+          listener(entry.firstPayload);
+          return () => {};
+        }
+        firstPayloadListeners.add(listener);
+        return () => {
+          firstPayloadListeners.delete(listener);
+        };
+      },
+      publishFirstPayload: (result) => {
+        if (entry.firstPayload !== null) {
+          // a `hasNext: true` commit later in the same stream is a patch, not the first payload
+          return;
+        }
+        entry.firstPayload = result;
+        for (const listener of Array.from(firstPayloadListeners)) {
+          listener(result);
+        }
+        firstPayloadListeners.clear();
       },
     };
     this.#entries.set(key, entry);
