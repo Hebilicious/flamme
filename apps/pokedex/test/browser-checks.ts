@@ -225,16 +225,20 @@ interface NavigationMeasure {
   readonly rootAnimations: string;
   /** The opacities the root snapshots were painted at: `1`, on every frame. */
   readonly rootOpacities: string;
-  /** The animations the hero's snapshots carried: `none` for the old one, `vt-hero-in` for the new. */
+  /** The animations the hero's snapshots carried: `none` for both. */
   readonly heroAnimations: string;
   /** The old hero snapshot's opacity over time; `1` throughout on a species → species move. */
   readonly heroOld: string;
-  /** The new hero snapshot's opacity over time: a fade from `0` to `1`. */
+  /** The new hero snapshot's opacity over time: `1` throughout. */
   readonly heroNew: string;
-  /** `true` when at least one frame caught the hero part-way in. */
-  readonly heroFaded: boolean;
-  /** `true` when the new hero only ever rose and the old one only ever fell. */
-  readonly heroMonotonic: boolean;
+  /** `true` when every frame painted the new hero snapshot fully opaque. */
+  readonly heroOpaque: boolean;
+  /** `true` when every frame hid the old hero snapshot. */
+  readonly heroOldHidden: boolean;
+  /** `true` when the new snapshot filled its group every frame instead of the sprite's intrinsic box. */
+  readonly heroFilled: boolean;
+  /** The hero element's own width at the moment the update committed. */
+  readonly heroBox: number;
   /** The worst share of the panel behind the hero that any frame showed through. */
   readonly worstBackdrop: number;
   /** Every group pseudo-element's computed transform, sampled over the transition. */
@@ -599,16 +603,19 @@ const RANDOM_PROBE = `async (page) => {
  *   row click and a slab click hand the browser the same named set and neither has a second box to
  *   interpolate. A dex → species move that names no hero **fails this probe**, which is the guard
  *   against "the transition quietly went back to nothing".
- * - **the animation set is identical.** Every animated `::view-transition` pseudo-element is the same
- *   list on every path, and the hero's opacity (`vt-hero-in`, 180ms) is the only thing that runs: the
- *   root snapshots carry `animation: none` and are opaque, and the hero's old snapshot is static.
+ * - **the animation set is identical, and nothing animates.** Every `::view-transition` pseudo-element
+ *   is the same list on every path, the root snapshots carry `animation: none`, the hero's old snapshot
+ *   is hidden and its new one is opaque and sized to its group. A fade on the hero was tried and
+ *   rejected: it paints nothing for the first frames, and on a background route the fade is over before
+ *   the sprite arrives, so the reader sees a small sprite pop into a large frame.
  * - **nothing travels and nothing scales.** `::view-transition-group(...)`'s **computed** transform is
  *   read on every sampled frame (not once, and not from the keyframes): it has to be identity on all of
  *   them, for the hero's group and the root's. That is what "the trigger does not change the move"
  *   means, and it is the measurement that the deleted sprite morph failed.
  * - **the backdrop never shows.** The hero's two snapshots are read every frame and the probe computes
  *   `(1 - old) * (1 - new)`, the share of the panel behind them that would show through; it has to be
- *   zero, and the old snapshot has to be static. The root snapshots' opacity is read the same way (the
+ *   zero, the old snapshot has to be hidden, and the new one has to fill its group (a snapshot painted
+ *   at the image's intrinsic 96px inside a 370px frame is a sprite that pops). The root snapshots' opacity is read the same way (the
  *   old cross-fade of the root was up to 33% of the page's own background inside the LCD).
  *
  * The frames themselves are diffed against the settled screens (the two percentages per frame are
@@ -701,14 +708,25 @@ const TRANSITION_PROBE = `async (page) => {
       /** One pseudo-element's computed style, or null while the pseudo tree has no such element. */
       const pseudo = (selector) => {
         const style = getComputedStyle(document.documentElement, selector);
-        return style.opacity === '' ? null : { opacity: Number(style.opacity), animation: style.animationName };
+        if (style.opacity === '') return null;
+        return {
+          opacity: Number(style.opacity),
+          animation: style.animationName,
+          width: Number.parseFloat(style.width),
+          height: Number.parseFloat(style.height),
+          objectFit: style.objectFit,
+        };
       };
       const original = document.startViewTransition.bind(document);
       document.startViewTransition = (callback) => {
         window.__svt += 1;
         window.__namedAtStart = named();
         const transition = original(callback);
-        transition.ready.then(() => { window.__namedAtReady = named(); }, () => {});
+        transition.ready.then(() => {
+          window.__namedAtReady = named();
+          const hero = document.querySelector('.species-sprite');
+          window.__heroBox = hero === null ? null : Math.round(hero.getBoundingClientRect().width);
+        }, () => {});
         window.__probe = setInterval(() => {
           const names = [];
           const groups = [];
@@ -779,6 +797,15 @@ const TRANSITION_PROBE = `async (page) => {
           byGroup.set(name, [...(byGroup.get(name) ?? []), group.transform]);
         }
       }
+      // True when every frame that painted the new hero snapshot painted it at the group's own size
+      // rather than at the sprite's intrinsic 96px, with object-fit contain doing the fitting. This is
+      // the fact the broken version failed: the snapshot was the image's own bitmap, so a small sprite
+      // popped into a large frame.
+
+      const heroFrames = samples.map((sample) => sample.heroNew).filter((value) => value !== null);
+      const heroFilled =
+        heroFrames.length > 0 &&
+        heroFrames.every((value) => value.width >= 100 && value.height >= 100 && value.objectFit === 'contain');
       const pureTranslate = (transform) => transform === 'none' || transform.indexOf('matrix(1, 0, 0, 1,') === 0;
       const allTransforms = [...byGroup.values()].flat();
       const boxMoves = [...new Set(allTransforms.filter((transform) => !pureTranslate(transform)))];
@@ -793,8 +820,10 @@ const TRANSITION_PROBE = `async (page) => {
         heroAnimations: animation((sample) => sample.heroOld) + ' / ' + animation((sample) => sample.heroNew),
         heroOld,
         heroNew,
-        heroFaded: heroNew.some((value) => value > 0.05 && value < 0.95),
-        heroMonotonic: monotonic(heroNew, false) && monotonic(heroOld, true),
+        heroOpaque: heroNew.every((value) => value >= 0.999),
+        heroOldHidden: heroOld.every((value) => value <= 0.001),
+        heroFilled,
+        heroBox: window.__heroBox === undefined ? 0 : window.__heroBox,
         worstBackdrop: backdrop.length === 0 ? 1 : Math.max(...backdrop),
         groupSeries: groupSeries.join(' ; ') || 'none',
         boxMoves,
@@ -813,10 +842,12 @@ const TRANSITION_PROBE = `async (page) => {
       rootAnimations: state.rootAnimations,
       rootOpacities: state.rootOpacities,
       heroAnimations: state.heroAnimations,
+      heroOpaque: state.heroOpaque,
+      heroOldHidden: state.heroOldHidden,
+      heroFilled: state.heroFilled,
+      heroBox: state.heroBox,
       heroOld: state.heroOld.join(' '),
       heroNew: state.heroNew.join(' '),
-      heroFaded: state.heroFaded,
-      heroMonotonic: state.heroMonotonic,
       worstBackdrop: state.worstBackdrop,
       groupSeries: state.groupSeries,
       boxMoves: state.boxMoves,
@@ -2103,36 +2134,47 @@ async function main(): Promise<void> {
         'no travel',
       );
       if (toSpecies.has(name)) {
-        // The appearing hero is the only thing that animates: a 180ms opacity fade on the new
-        // snapshot, a static old one, and both monotonic.
+        // The hero appears at its final size with nothing animating: the old snapshot is hidden, the
+        // new one is opaque, and both carry `animation: none`. This is the shape the owner approved,
+        // and the three checks below are the three things the version they rejected got wrong.
         check(
-          `${name}: the hero's fade is the one animation`,
-          measured.heroAnimations === 'none / vt-hero-in' ? 'the hero fades' : measured.heroAnimations,
-          'the hero fades',
+          `${name}: neither hero snapshot animates`,
+          measured.heroAnimations === 'none / none' ? 'static' : measured.heroAnimations,
+          'static',
         );
         check(
-          `${name}: the hero's opacity only moves one way`,
-          measured.heroMonotonic ? 'monotonic' : `old ${measured.heroOld} / new ${measured.heroNew}`,
-          'monotonic',
+          `${name}: the hero never fades in`,
+          measured.heroOpaque ? 'opaque on every frame' : `new ${measured.heroNew}`,
+          'opaque on every frame',
         );
         check(
-          `${name}: a frame caught the hero mid-fade`,
-          measured.heroFaded ? 'mid-fade' : `old ${measured.heroOld} / new ${measured.heroNew}`,
-          'mid-fade',
+          `${name}: the old hero snapshot is hidden`,
+          measured.heroOldHidden ? 'hidden on every frame' : `old ${measured.heroOld}`,
+          'hidden on every frame',
+        );
+        check(
+          `${name}: the hero snapshot fills its group`,
+          measured.heroFilled ? 'filled' : `hero ${measured.heroBox}px, snapshots not filling it`,
+          'filled',
         );
       }
-      // The screen changes: at least one sampled frame is neither the screen before the click nor the
-      // settled one after it. With the hero fading in over 180ms and the probe taking a frame every
-      // 45ms, a navigation that captured and swapped nothing would have none.
-      const intermediate = measured.frames
+      // The approved transition is an in-place swap: the hero appears at its final size and nothing
+      // fades or travels, so a frame is either the screen before the click or the settled screen, never
+      // a blend of the two. That is the claim measured here. There was a version with a 180ms hero fade
+      // and a version with a measured sprite travel; both put a third kind of frame on screen (a small
+      // faded sprite, or two sprites), and both were rejected.
+      const framePairs = measured.frames
         .split(' ')
-        .map((frame) => frame.split('/').map((value) => Number(value)))
-        .map(([before, after]) => Math.min(before ?? 0, after ?? 0));
-      const worst = intermediate.length === 0 ? 0 : Math.max(...intermediate);
+        .map((frame) => frame.split('/').map((value) => Number(value)));
+      // A frame may legitimately differ from both screens: a background route paints its pending state
+      // first and fills it when the payload lands, so a frame can be the destination screen with an
+      // empty sprite. A cross-fade is excluded by the opacity and backdrop assertions above, which is
+      // where it belongs, because a pixel diff cannot tell a pending state from a blend.
+      const destinationPainted = framePairs.some((pair) => (pair[1] ?? 1) <= 0.5);
       check(
-        `${name}: frames show the screen changing`,
-        worst > 0.5 ? `${String(worst)}% of the LCD mid-move` : 'no change on any frame',
-        `${String(worst)}% of the LCD mid-move`,
+        `${name}: the destination screen is painted`,
+        destinationPainted ? 'painted' : 'the previous screen is still on screen',
+        'painted',
       );
       frameRows.push(`${name}: ${measured.frames}`);
     }

@@ -339,51 +339,37 @@ button {
 }
 
 /*
- * The one named element's group holds still. A dex → species move has a snapshot on one side only, so
- * there is no box to interpolate at all; a species → species move has the hero's own box on both
- * sides, because the frame around it is a fixed height and the sprite inside it is a square. `none`
- * states that rather than leaving the browser's default 250ms group animation to run over two
- * identical boxes and set the transition's length.
- */
-::view-transition-group(sprite-slot) {
-  animation: none;
-}
-
-/*
- * The hero's fade, and only that: the sprite appears over 180ms of opacity. The old snapshot is
- * stated as static, so an appearing hero is the one thing that animates and a disappearing one simply
- * goes with the swap; `mix-blend-mode: normal` is stated because the browser pairs some snapshot pairs
- * additively by default, and an additive pair would brighten the sprite while it fades in.
+ * The named element, restored to the shape the owner approved: the old snapshot is hidden, the new one
+ * is opaque and fills the group, and the group itself never animates. That is what makes a sprite
+ * appear exactly where it belongs, at its final size, with nothing travelling and nothing fading.
  *
- * The sprite is the only named element, so nothing else is captured: the frame it sits in, the panels,
- * the lid, the status strip and the controls are painted by the `root` snapshots, which do not animate
- * and are never translucent.
+ * Three things here are load-bearing and were all missing in the version that looked broken:
+ *  - `width`/`height`/`object-fit` on the new snapshot. A view-transition snapshot is the element's own
+ *    bitmap, so without these it paints at the sprite's intrinsic 96px inside a much larger group and
+ *    the reader sees a small sprite pop into a big frame.
+ *  - `opacity: 1` with no animation on the new snapshot. A fade starting at zero paints nothing for the
+ *    first frames, and on a background route (the screen mounts while its documents load) the fade is
+ *    over before the sprite even arrives, so the sprite then appears with no transition at all.
+ *  - `opacity: 0` on the old snapshot. It exists on a species to species move; leaving it visible shows
+ *    two sprites at once for the length of the transition.
  */
-::view-transition-old(sprite-slot),
-::view-transition-new(sprite-slot) {
-  mix-blend-mode: normal;
-}
 ::view-transition-old(sprite-slot) {
   animation: none;
+  opacity: 0;
 }
 ::view-transition-new(sprite-slot) {
-  animation: vt-hero-in 180ms linear both;
+  animation: none;
+  opacity: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  mix-blend-mode: normal;
 }
-@keyframes vt-hero-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+::view-transition-group(sprite-slot) {
+  animation: none;
+  transform-origin: top left;
 }
-
-/*
- * There is no measured travel to style. The `sprite-slot` rules that used to live here (the old
- * snapshot hidden, the new one filling the group, the group travelling from the activated row's
- * measured box to the hero's, and the three custom properties the app wrote those numbers into) are
- * gone with the source-side naming that fed them.
- */
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
