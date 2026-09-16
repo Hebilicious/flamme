@@ -108,4 +108,17 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   font-size: 1.1rem;
   text-align: center;
 }
+/* One evolution slot is a link: hovering lights the slot's own plate, its name strip and its frame,
+   and the press (from `NavLink`) moves it one pixel down. */
+.preview:hover {
+  background: var(--control-plate-light);
+  border-radius: 0.3rem;
+}
+.preview:hover .preview-name {
+  background: linear-gradient(14deg, var(--lcd-dim) 60%, #fff 65%);
+}
+.preview:hover .preview-sprite {
+  border-color: var(--lcd-border);
+  box-shadow: 0 0 0 2px var(--lcd-border);
+}
 </style>

@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
       </div>
 
       <footer class="controls" aria-hidden="true">
-        <span class="dpad"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="dpad"><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="hinge"><i></i><i></i><i></i></span>
         <span class="buttons"><b class="round">A</b><b class="round">B</b></span>
         <span class="speaker"></span>
@@ -399,6 +399,26 @@ onBeforeUnmount(() => {
   font-size: 1.3rem;
   line-height: 1.4;
 }
+/* The lid's tabs answer the pointer like every other control: the slab lifts and its bevel lights. */
+.nav-slab:hover {
+  background: var(--ink-soft);
+  border-top-color: var(--shell-light);
+  border-right-color: var(--shell-light);
+}
+.nav-slab:active {
+  background: var(--shell-deep);
+  border-top-color: var(--shell-mid);
+  border-right-color: var(--shell-mid);
+  transform: translateY(1px);
+}
+/* The title is a link home: it lights on hover and presses in on the way down. */
+.device-title a:hover {
+  color: var(--lcd-dim);
+}
+.device-title a:active {
+  color: var(--lcd);
+  transform: translateY(1px);
+}
 
 /* ------------------------------------------------------------------ the screen */
 .screen {
@@ -556,9 +576,19 @@ onBeforeUnmount(() => {
   width: 3.6rem;
   height: 1.2rem;
 }
+/*
+ * The pad is the cross plus a dot on each of its four arms: children 1 and 2 are the vertical and
+ * horizontal bars, 3..6 are the direction dots. The version before this one had five children and
+ * positioned only three dots (top, left, right), so the pad was missing its bottom direction: the
+ * reader saw a cross with a lit top and sides and nothing below. Each dot is centred on its arm
+ * (the bars span 1.2rem..2.4rem of the 3.6rem pad, so their centrelines are at 1.8rem; a 0.7rem dot
+ * whose centre is 0.6rem from the pad's edge sits on the arm, at `left: 1.45rem` for the vertical
+ * pair and `top: 1.45rem` for the horizontal pair).
+ */
 .dpad i:nth-child(3),
 .dpad i:nth-child(4),
-.dpad i:nth-child(5) {
+.dpad i:nth-child(5),
+.dpad i:nth-child(6) {
   left: 1.45rem;
   width: 0.7rem;
   height: 0.7rem;
@@ -575,6 +605,9 @@ onBeforeUnmount(() => {
 .dpad i:nth-child(5) {
   left: 2.65rem;
   top: 1.45rem;
+}
+.dpad i:nth-child(6) {
+  top: 2.65rem;
 }
 /* The original's hinge: alternating slabs and gaps down the middle of the clamshell. */
 .hinge {

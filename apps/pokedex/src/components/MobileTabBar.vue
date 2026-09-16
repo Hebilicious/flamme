@@ -128,6 +128,20 @@ async function openRandom(): Promise<void> {
     background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
     color: var(--ink);
   }
+  /* The bar's tabs are the same slabs as the lid's, so they answer the pointer the same way; the tab
+     that is already open stays legible but stops lifting. */
+  .tab:hover {
+    background: var(--ink-soft);
+    border-top-color: var(--shell-light);
+    border-right-color: var(--shell-light);
+  }
+  .tab.is-on:hover {
+    background: linear-gradient(14deg, var(--lcd-dim) 60%, #fff 65%);
+  }
+  .tab:active {
+    background: var(--shell-deep);
+    transform: translateY(1px);
+  }
   .tab-icon {
     font-size: 1.15rem;
     line-height: 1.35;

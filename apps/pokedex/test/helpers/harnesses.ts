@@ -6,7 +6,7 @@
  * app issues and hands the resulting masked object to the component under test, which is exactly the
  * parent/child handoff the app performs.
  */
-import { computed, defineComponent, h, type ComputedRef } from 'vue';
+import { computed, defineComponent, h, ref, type ComputedRef } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded, useQuery } from '@flamme/vue';
@@ -138,7 +138,15 @@ export const EvolutionChainHarness = defineComponent({
   },
 });
 
-/** Mounts `MoveBrowser` with the query's species and the handle's pagination flags. */export const MoveBrowserHarness = defineComponent({
+/**
+ * Mounts `MoveBrowser` the way the species page does: the query's species, the whole learnset it
+ * read, and a **local** index the arrows move.
+ *
+ * That is the component's contract now. It used to be handed the connection handle's paging flags and
+ * call `loadNextPage`, which made every press a request; the harness holds the index itself exactly as
+ * `src/pages/[[id]].vue` does.
+ */
+export const MoveBrowserHarness = defineComponent({
   name: 'MoveBrowserHarness',
   props: { id: { type: Number, required: true } },
   setup(props) {
@@ -147,20 +155,22 @@ export const EvolutionChainHarness = defineComponent({
       const value = handle.data.value?.species ?? null;
       return value !== null && isLoaded(value) ? value : null;
     });
+    const moves = computed(() =>
+      (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
+    );
+    const index = ref(0);
     return () =>
       h(MoveBrowser, {
         id: props.id,
-        species: species.value,
+        move: moves.value[index.value] ?? null,
+        position: Math.min(index.value + 1, Math.max(1, moves.value.length)),
+        total: species.value?.moves.totalCount ?? moves.value.length,
         loading: species.value === null && handle.fetching.value,
-        hasNextPage: handle.hasNextPage!.value,
-        hasPreviousPage: handle.hasPreviousPage!.value,
-        loadingNextPage: handle.loadingNextPage.value,
-        loadingPreviousPage: handle.loadingPreviousPage!.value,
         onNext: () => {
-          void handle.loadNextPage();
+          index.value = Math.min(index.value + 1, Math.max(0, moves.value.length - 1));
         },
         onPrevious: () => {
-          void handle.loadPreviousPage!();
+          index.value = Math.max(0, index.value - 1);
         },
       });
   },
@@ -198,7 +208,7 @@ export const RouteQueryHarness = defineComponent({
           { 'data-testid': 'rq-loader-errors' },
           (handle.loaderError.value?.errors ?? []).map((error) => error.message).join('|'),
         ),
-        h('span', { 'data-testid': 'rq-next' }, String(handle.pageInfo!.value?.hasNextPage ?? false)),
+        h('span', { 'data-testid': 'rq-next' }, String(handle.pageInfo?.value?.hasNextPage ?? 'none')),
         h('span', { 'data-testid': 'rq-source' }, handle.source.value ?? 'none'),
         h(
           'button',
@@ -209,16 +219,6 @@ export const RouteQueryHarness = defineComponent({
             },
           },
           'refetch',
-        ),
-        h(
-          'button',
-          {
-            'data-testid': 'rq-load-next',
-            onClick: () => {
-              void handle.loadNextPage();
-            },
-          },
-          'next page',
         ),
       ]);
   },

@@ -29,11 +29,14 @@
  *
  * ## What the list does for the scroll
  *
- * The rows around the viewport have their sprites warmed *in order, with bounded concurrency*
- * (`src/sprite-preload.ts`), and the window it is given replaces the previous one, so a fling cannot
- * leave the rows it passed queued ahead of the rows on screen. A row's own `<img>` asks as soon as
- * the row is near the viewport (`Sprite.vue`), with no dwell: a fling ends with the visible sprites
- * loaded rather than starting to load them.
+ * Every row the window renders renders its `<img>` in the same pass (see {@link nearViewport}): a row
+ * that becomes visible is never left with a checker for a sprite nobody asked for, which is what a
+ * fling used to show — the `IntersectionObserver` that was supposed to request the image had not
+ * fired yet for the rows already on screen. The rows **beyond** the rendered window have their
+ * sprites warmed *in order, with bounded concurrency* (`src/sprite-preload.ts`), and the window it is
+ * given replaces the previous one, so a fling cannot leave the rows it passed queued ahead of the
+ * rows on screen. The warm is scheduled on the frame's own animation callback, coalescing a burst of
+ * scroll events into one pass: it advances **during** the scroll, not after it settles.
  *
  * Keyboard navigation is on the search box: Down/Up move the active row, Home/End jump, Enter opens
  * it, Escape clears the query, and `/` focuses the box from anywhere on the page.
@@ -48,7 +51,8 @@ import {
 } from '../../shared/dex-search.js';
 import type { DexNode } from '../dex-types.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
-import { preloadWindow } from '../sprite-preload.js';
+import { SPRITE_SLOT_NAME, spriteSlotSource } from '../sprite-slot.js';
+import { preloadRest, preloadWindow } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexRow from './DexRow.vue';
@@ -84,15 +88,35 @@ interface MutableDexFilter {
 const ROW_HEIGHT = 72;
 
 /**
- * How many rows beyond the viewport get their sprite warmed, in each direction.
+ * How many rows either side of the viewport the list warms.
  *
- * Six rows is a screenful at a flick's speed and small enough that the sprites the reader can
- * actually see are not queued behind a long tail of speculative requests: the browser opens at most
- * six connections per origin, and warming forty sprites on a jump to the far end of the dex made the
- * visible ones wait for the tail. The preloader bounds and orders the queue itself
- * (`src/sprite-preload.ts`); this is how far ahead the list asks it to look.
+ * A fast scroll moves about a viewport (a dozen rows) per frame, so a warm window of six rows is
+ * always behind the reader: measured, a 15-step fling showed checkerboards at every step even though
+ * every row had its `<img>`, because the bytes were still being fetched as the rows arrived. The whole
+ * sprite set is 1.93 MB across 1025 files, so the window can simply be large: three hundred rows is
+ * around 300 KB, and the preloader fetches them with six requests in flight in a nearest-first order
+ * (`src/sprite-preload.ts`).
+ *
+ * Three hundred rows **each way**, not a large margin ahead and a token one behind: a flick back is
+ * the same gesture as a flick on, and a reader who lands deep in the dex (the window there looks
+ * forward) and then turns around has to be covered by what was already warmed. Measured with sixty
+ * rows behind, that fling found seven undecoded sprites mid-gesture.
  */
-const PRELOAD_AHEAD = 6;
+const PRELOAD_REACH = 250;
+
+/** How long the scroll must be still before the remainder of the list is warmed at idle. */
+const SETTLE_MS = 160;
+
+/**
+ * How many rows either side of the viewport render their `<img>` in this frame.
+ *
+ * The rows the reader can see are not warmed, they are **loaded**: the window is the near set, and a
+ * row inside it renders its image as it enters the DOM, with no observer round trip and no dwell.
+ * The margin is the window's own overscan, so **every rendered row is eager** and the scroller can
+ * never hold a checker for a sprite nobody asked for. The rows beyond the rendered window are the
+ * preloader's job (`src/sprite-preload.ts`), which is where the network stays bounded.
+ */
+const EAGER_AHEAD = 6;
 
 /** The three filter controls, in one object so a chip can replace one field at a time. */
 const filter = reactive<MutableDexFilter>({ ...EMPTY_DEX_FILTER });
@@ -108,6 +132,9 @@ const virtual = useVirtualWindow({
   container: scrollRef,
   count: computed(() => rows.value.length),
   rowHeight: ROW_HEIGHT,
+  // The rendered window's overscan and `EAGER_AHEAD` are the same number on purpose: every row in
+  // the DOM is a row the reader is at or near, so every one of them renders its image (see
+  // `nearViewport`).
   overscan: 6,
 });
 
@@ -171,18 +198,22 @@ const windowRows = computed(() =>
  */
 const spriteUrlOf = useSpriteUrl();
 
-/**
- * Warms the sprites of the rows around the rendered window, in order, on every window change.
- *
- * There is no debounce: the preloader is the anti-flood mechanism now (`src/sprite-preload.ts` bounds
- * the queue, orders it, and replaces it when the window moves on), and a delay here only meant that a
- * reader who stopped scrolling waited 120ms before the rows they were looking at even started to
- * fetch. The range is the rendered window plus {@link PRELOAD_AHEAD} rows either side — the rows
- * about to enter the viewport — not the dex.
- */
-function warmAroundViewport(): void {
-  const first = Math.max(0, virtual.start.value - PRELOAD_AHEAD);
-  const last = Math.min(rows.value.length - 1, virtual.end.value - 1 + PRELOAD_AHEAD);
+/** `true` while the reader is moving down the dex, which is the direction the window looks. */
+const scrollingForward = ref(true);
+let previousStart = 0;
+
+watch(
+  () => virtual.start.value,
+  (start) => {
+    if (start !== previousStart) {
+      scrollingForward.value = start > previousStart;
+      previousStart = start;
+    }
+  },
+);
+
+/** The sprite URLs of one index range, in order, skipping the rows the filter kept out. */
+function spriteUrls(first: number, last: number): string[] {
   const urls: string[] = [];
   for (let index = first; index <= last; index += 1) {
     const reference = rows.value[index]?.[' $fragments'].SpriteInfo;
@@ -191,10 +222,191 @@ function warmAroundViewport(): void {
       urls.push(url);
     }
   }
-  preloadWindow(urls);
+  return urls;
 }
 
-watch([windowRows, rows], warmAroundViewport, { immediate: true });
+/** The first and last row index the scroll window covers. */
+function windowRange(): { readonly first: number; readonly last: number } {
+  return {
+    first: Math.max(0, virtual.start.value - PRELOAD_REACH),
+    last: Math.min(rows.value.length - 1, virtual.end.value - 1 + PRELOAD_REACH),
+  };
+}
+
+/**
+ * How many rows one ring of the warm order holds: about a screenful, so the rows the reader is about
+ * to see are the first requests and a reader who turns around is covered by the next ring or two.
+ */
+const RING = 64;
+
+/** An interval of row indices, inclusive. */
+interface RowRange {
+  readonly first: number;
+  readonly last: number;
+}
+
+/**
+ * One stretch of rows' sprite URLs, **nearest first**, in rings of {@link RING}, out to `reach` rows
+ * either side of the viewport.
+ *
+ * Order is the point of the queue. The reader sees the rows at the viewport's edge next, so a fling's
+ * rows are the first requests, and the far end of the margin is last. The rings alternate between the
+ * two directions — first ring of the direction of travel, first ring of the other, second ring of the
+ * direction of travel, and so on — which is what covers a reader who turns around: a sweep that went
+ * all the way in one direction would leave the rows behind them for last. Measured with a
+ * one-directional order, a reader who landed deep in the dex and flung 166 rows back up found seven
+ * sprites still undecoded; with rings, none.
+ */
+function ringUrls(ahead: RowRange, behind: RowRange): string[] {
+  const urls: string[] = [];
+  let next = ahead.first;
+  let previous = behind.last;
+  while (next <= ahead.last || previous >= behind.first) {
+    const takeAhead = (): void => {
+      if (next > ahead.last) {
+        return;
+      }
+      const end = Math.min(ahead.last, next + RING - 1);
+      urls.push(...spriteUrls(next, end));
+      next = end + 1;
+    };
+    const takeBehind = (): void => {
+      if (previous < behind.first) {
+        return;
+      }
+      const start = Math.max(behind.first, previous - RING + 1);
+      urls.push(...spriteUrls(start, previous).toReversed());
+      previous = start - 1;
+    };
+    if (scrollingForward.value) {
+      takeAhead();
+      takeBehind();
+    } else {
+      takeBehind();
+      takeAhead();
+    }
+  }
+  return urls;
+}
+
+/**
+ * The scroll window's sprites: {@link PRELOAD_REACH} rows either side of the rendered window.
+ */
+function windowUrls(): string[] {
+  const range = windowRange();
+  const from = virtual.start.value;
+  const to = Math.max(from, virtual.end.value - 1);
+  return ringUrls({ first: to + 1, last: range.last }, { first: range.first, last: from - 1 });
+}
+
+/**
+ * Warms the sprites of the scroll window, in order, on every window change.
+ *
+ * There is no debounce and the warm runs **during** the scroll, on the frame's own animation callback:
+ * the scroll handler already recomputes the window synchronously (the rows have to be in the DOM for
+ * the frame that is about to paint), and this schedules the speculative warm for the same frame,
+ * coalescing a burst of scroll events into one pass. A warm that waited for the scroll to settle was a
+ * warm that started after the reader had already looked at the rows.
+ *
+ * It also schedules the idle warm of everything else, so a list that has stopped moving ends up with
+ * the whole set.
+ */
+function warmAroundViewport(): void {
+  preloadWindow(windowUrls());
+  scheduleIdleWarm();
+}
+
+/**
+ * The rows the window does not cover, warmed once the scroll has been still for {@link SETTLE_MS}.
+ *
+ * Same ring order as the window, continued from its two edges outwards. The whole sprite set is under
+ * 2 MB, so the remainder of a settled list is a small, bounded, low-priority tail — and after it has
+ * run, a fling in either direction is a cache hit rather than a fetch.
+ */
+function warmRemainder(): void {
+  const range = windowRange();
+  const length = rows.value.length;
+  preloadRest(ringUrls({ first: range.last + 1, last: length - 1 }, { first: 0, last: range.first - 1 }));
+}
+
+/** The pending idle warm, which every scroll frame postpones. */
+let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Schedules the idle warm of the rows outside the window, once the scroll settles. */
+function scheduleIdleWarm(): void {
+  if (settleTimer !== null) {
+    clearTimeout(settleTimer);
+  }
+  settleTimer = setTimeout(() => {
+    settleTimer = null;
+    const run = (): void => {
+      warmRemainder();
+    };
+    // `requestIdleCallback` where the browser has it: the remainder is by definition not urgent, and
+    // it must never hold up a frame the reader is waiting for
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(run, { timeout: 500 });
+    } else {
+      run();
+    }
+  }, SETTLE_MS);
+}
+
+/** The pending warm pass, if one is scheduled for this frame. */
+let warmFrame = 0;
+
+/** Coalesces every window change in one frame into a single warm pass. */
+function scheduleWarm(): void {
+  if (warmFrame !== 0) {
+    return;
+  }
+  warmFrame = requestAnimationFrame(() => {
+    warmFrame = 0;
+    warmAroundViewport();
+  });
+}
+
+watch([windowRows, rows], scheduleWarm, { immediate: true });
+
+onBeforeUnmount(() => {
+  if (warmFrame !== 0) {
+    cancelAnimationFrame(warmFrame);
+    warmFrame = 0;
+  }
+  if (settleTimer !== null) {
+    clearTimeout(settleTimer);
+    settleTimer = null;
+  }
+});
+
+/**
+ * `true` when the reader can actually see the row at `index`.
+ *
+ * Only the row the reader activated may carry a `view-transition-name`: the transition overlay paints
+ * a named element unclipped, so a name on every windowed row put the sprites of rows the scroll
+ * container had scrolled past over the device's chrome (see `DexRow`'s `transitionName`). Naming the
+ * source row alone makes that impossible by construction, and `Sprite`'s own comment on
+ * `src/sprite-slot.ts` is where the name itself is decided.
+ */
+function isSpriteSlotSource(index: number): boolean {
+  return onScreen(index) && rows.value[index]?.id === spriteSlotSource.value;
+}
+
+/**
+ * `true` when the row at `index` has to render its image in this frame: it intersects the viewport,
+ * or is within {@link EAGER_AHEAD} rows of it.
+ *
+ * This is the list's half of the "a visible row is never imageless" rule (`Sprite.vue` renders its
+ * `<img>` the moment this is true, rather than waiting for an `IntersectionObserver` callback that a
+ * continuous scroll does not deliver in time). Every index `windowRows` hands to the template passes
+ * this, so the scroller never holds a row that is waiting for an image it has not asked for.
+ */
+function nearViewport(index: number): boolean {
+  return (
+    index >= virtual.firstVisible.value - EAGER_AHEAD &&
+    index < virtual.lastVisible.value + EAGER_AHEAD
+  );
+}
 
 /**
  * `true` when the reader can actually see the row at `index`.
@@ -458,7 +670,8 @@ defineExpose({ focusSearch });
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
-          :transition-name="onScreen(entry.index) ? `sprite-${entry.row.id}` : undefined"
+          :transition-name="isSpriteSlotSource(entry.index) ? SPRITE_SLOT_NAME : undefined"
+          :eager="nearViewport(entry.index)"
           :favorite-popping="props.favoritePopping?.(entry.row.id)"
           @toggle="(id, favorite) => emit('toggle', id, favorite)"
           @remove="(id) => emit('remove', id)"
@@ -513,6 +726,15 @@ defineExpose({ focusSearch });
 .dex-search-input::placeholder {
   color: rgb(0 0 0 / 45%);
 }
+/* The search box lights its own frame under the pointer (its focus ring is the global one). */
+.dex-search-input:hover {
+  border-color: var(--lcd-border);
+  background: rgb(255 255 255 / 75%);
+}
+/* Holding the pointer down in the box whiten it, the field's own version of the app's press. */
+.dex-search-input:active {
+  background: #fff;
+}
 .dex-search-input::-webkit-search-cancel-button {
   appearance: none;
 }
@@ -528,18 +750,31 @@ defineExpose({ focusSearch });
   line-height: 1.4;
   cursor: pointer;
 }
+/* A black slab, so it lifts the way the lid's slabs and the filter chips do. */
+.dex-clear:hover {
+  background: var(--ink-soft);
+  border-color: var(--shell-light);
+}
+.dex-clear:active {
+  background: var(--shell-deep);
+  transform: translateY(1px);
+}
 /*
  * The counter's box is **fixed**, not fitted to its text: `1025 of 1025` is two characters wider
  * than `1 of 1025`, and a chip that followed its text moved the search box beside it on every
  * keystroke. `--count-width` (from the total's digit count) is the widest text the chip can ever
- * hold, in `ch` units, and VT323's digits are tabular (`font-variant-numeric` below), so the box is
- * the same at `0 of 1025`, `65 of 1025` and `1025 of 1025`. The text is right-aligned inside it, so
- * the numbers' right edges line up while the count changes.
+ * hold, in `ch` units, and the text is right-aligned inside the box.
+ *
+ * The extra `1ch` is not padding, it is the difference between "reserved" and "almost reserved":
+ * `ch` is the advance of `0` in the current font, and VT323's digits are wider than that (8.02px
+ * against a 7.36px `ch` at this size), so `12ch` came out 0.006px narrower than `1025 of 1025` and
+ * the box grew by 0.015px on exactly the states whose count has four digits. The reserve has to
+ * exceed the widest text, and one character of slack is cheaper than a font-metric table.
  */
 .dex-count {
   flex: 0 0 auto;
   box-sizing: content-box;
-  min-width: var(--count-width, 12ch);
+  min-width: calc(var(--count-width, 12ch) + 1ch);
   margin: 0;
   padding: 0.15rem 0.5rem;
   border: inset var(--lcd-border) 3px;
@@ -584,6 +819,23 @@ defineExpose({ focusSearch });
   border-color: var(--lcd-border);
   background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
   color: var(--ink);
+}
+/* The chips answer the pointer like the slabs they are: the black ones light their bevel, the LCD
+   ones brighten, and both press one pixel down. */
+.dex-chip:hover {
+  background: var(--ink-soft);
+  border-top-color: var(--shell-light);
+  border-right-color: var(--shell-light);
+}
+.dex-chip.is-on:hover {
+  background: linear-gradient(14deg, var(--lcd-dim) 60%, #fff 65%);
+}
+.dex-chip:active {
+  background: var(--shell-deep);
+  transform: translateY(1px);
+}
+.dex-chip.is-on:active {
+  background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
 }
 /*
  * The one scrolling box in the app. It fills the LCD under the toolbar at every size: the shell

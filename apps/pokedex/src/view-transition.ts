@@ -15,6 +15,8 @@
  */
 import { nextTick } from 'vue';
 
+import { clearSpriteMorph, morphSpriteSlot } from './sprite-slot.js';
+
 /** The attribute `styles.css` reads to pick the slide direction of the `root` group. */
 export const TRANSITION_DIRECTION_ATTRIBUTE = 'data-vt-direction';
 
@@ -96,11 +98,30 @@ export async function runViewTransition(
     return false;
   }
 
+  /**
+   * The shared element's morph. `ready` resolves once the pseudo tree exists, which is the one moment
+   * both ends of the move can be read: the old DOM is gone (its box was measured before the
+   * navigation) and the new one is committed. It is also the last moment before the animations start,
+   * so the travel the app writes here is in the keyframe's first frame rather than one frame late.
+   */
+  transition.ready.then(
+    () => {
+      morphSpriteSlot();
+      return true;
+    },
+    () => {
+      // a skipped transition has no pseudo tree to morph
+      return false;
+    },
+  );
+
   try {
     await transition.finished;
   } catch {
     // A skipped or interrupted transition rejects `finished`; the update it carried already ran.
     // The callback's own failure is re-thrown below instead, so a caller still sees it.
+  } finally {
+    clearSpriteMorph();
   }
   if (failure !== null) {
     throw (failure as { error: unknown }).error;

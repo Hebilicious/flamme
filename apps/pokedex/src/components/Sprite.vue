@@ -8,26 +8,35 @@
  * can mix a loaded field with a pending one, §9.2). `isPending` is the predicate that narrows a leaf
  * to its loaded branch, so the computed below is where the narrowing happens once (§8.7).
  *
- * ## A placeholder, then a decoded sprite
+ * ## A decoded sprite, and a checker only for a failure
  *
  * Three rules make the sprite panels behave while the list moves:
  *
  * - the `<img>` states its intrinsic size (96x96), so the panel never resizes when the bytes arrive;
  * - the sprite is painted only once `decode()` says the bitmap is ready. `@load` means the bytes
  *   arrived, which is not the same moment as "there is a bitmap to paint", and painting an undecoded
- *   image is one of the ways a fast scroll shows blank panels. Until then a placeholder holds the
- *   panel;
- * - the image is requested as soon as the panel is **near the viewport** (`IntersectionObserver`, a
- *   160px margin), with no dwell of the component's own. A dwell here made every row that scrolled
- *   into view fade in over a checker: the reader stopped on a row and its sprite only *started* to
- *   fetch 120ms later. What keeps a fling from flooding the browser is not a delay but the windowed
- *   list (only the viewport's rows exist) and `src/sprite-preload.ts` (a queue that is bounded, in
- *   order, and replaced whenever the window moves on).
+ *   image is one of the ways a fast scroll shows blank panels. Until then the panel shows its own
+ *   frame, and the sprite fades in;
+ * - the image is requested as soon as the panel is on screen. Two things decide that, and neither is
+ *   a settle: the list passes `eager` for the rows the viewport intersects (`DexList.vue`), so a row
+ *   the reader can see renders its `<img>` in the same frame it enters the window, and an
+ *   `IntersectionObserver` (160px margin) covers the panels outside the list (the species hero, the
+ *   evolution chain).
+ *
+ * The checkerboard is **not** the loading state. It is the failure state, and only that: it appears
+ * when the file itself could not be loaded, which is the one case where the reader has to be told that
+ * the sprite is not coming. A row whose sprite is merely still in flight shows its framed panel, and
+ * by the time a row is in the viewport that flight is usually over, because the list warms the rows
+ * ahead of the reader several screens deep (`src/sprite-preload.ts`, `DexList.vue`).
+ *
+ * What keeps a fling from flooding the browser is the windowed list (only the viewport's rows exist)
+ * and `src/sprite-preload.ts` (bounded concurrency, one request per URL, the scroll window replaced as
+ * it moves, and the remainder of the list warmed at idle).
  */
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
 import type { SpriteInfo$key } from '$flamme';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import Shimmer from './Shimmer.vue';
 
@@ -47,6 +56,16 @@ const props = defineProps<{
    * on both sides, so the frame travels from the row into the panel and the payload fills it.
    */
   readonly transitionName?: string | undefined;
+  /**
+   * `true` when the slot is **on screen right now** and its image must therefore be in the DOM in
+   * this frame, without waiting for an observer callback.
+   *
+   * The windowed list sets it for the rows the scroll viewport intersects; everywhere else the
+   * observer below is what decides. This is the fix for a fling that showed a screenful of
+   * checkerboards: `IntersectionObserver` notifications are delivered with a rendering update, and
+   * during a continuous scroll they had not arrived for the rows that were already painted.
+   */
+  readonly eager?: boolean | undefined;
 }>();
 
 const document = graphql(`
@@ -84,7 +103,14 @@ const NEAR_MARGIN = '160px 0px';
  * and "never load" is not a useful default: there it is `true` from the first render, so the image
  * is part of the initial DOM rather than a second pass.
  */
-const shouldLoad = ref(typeof IntersectionObserver === 'undefined');
+const observed = ref(typeof IntersectionObserver === 'undefined');
+
+/**
+ * `true` when the image belongs in the DOM: the list says the row is on screen (`eager`), the
+ * observer has seen the panel, or there is no observer to ask. It is a computed, so a row that
+ * scrolls into view renders its `<img>` in the same render pass that puts the row there.
+ */
+const shouldLoad = computed(() => props.eager === true || observed.value);
 
 /** `true` once the bitmap is in memory and paintable. */
 const decoded = ref(false);
@@ -92,12 +118,25 @@ const decoded = ref(false);
 /** `true` when the file itself is missing, so the panel keeps a placeholder instead of a broken icon. */
 const broken = ref(false);
 
+/**
+ * The `<img>` element, and whether the panel is waiting for its bytes. Declared before the watches
+ * that read it.
+ */
+const image = ref<HTMLImageElement | null>(null);
+
 // A new species is a new image: the old bitmap must not stand in for it.
 watch(
   () => info.value?.front,
-  () => {
+  async () => {
     decoded.value = false;
     broken.value = false;
+    // A cached image can be complete before Vue attached the `load` listener (a row remounting over
+    // a sprite the browser already holds): a missed event would leave the checker up over a bitmap
+    // that is ready. The element is checked as soon as it exists, not on the next frame.
+    await nextTick();
+    if (image.value?.complete === true && image.value.naturalWidth > 0) {
+      decoded.value = true;
+    }
   },
 );
 
@@ -107,12 +146,12 @@ watch(
  * it forever.
  */
 function onLoad(event: Event): void {
-  const image = event.target;
-  if (!(image instanceof HTMLImageElement) || typeof image.decode !== 'function') {
+  const loaded = event.target;
+  if (!(loaded instanceof HTMLImageElement) || typeof loaded.decode !== 'function') {
     decoded.value = true;
     return;
   }
-  image.decode().then(
+  loaded.decode().then(
     () => {
       decoded.value = true;
       return true;
@@ -142,7 +181,7 @@ let observer: IntersectionObserver | null = null;
 
 onMounted(() => {
   if (typeof IntersectionObserver === 'undefined' || root.value === null) {
-    shouldLoad.value = true;
+    observed.value = true;
     return;
   }
   observer = new IntersectionObserver(
@@ -151,7 +190,7 @@ onMounted(() => {
       if (entry === undefined || !entry.isIntersecting) {
         return;
       }
-      shouldLoad.value = true;
+      observed.value = true;
       // the image is on its way: the visibility watch has done its job
       observer?.disconnect();
       observer = null;
@@ -171,7 +210,6 @@ onBeforeUnmount(() => {
  * sprite the browser already holds), and a missed event would leave the panel hidden forever. The
  * element is checked once on mount as well as on `load`.
  */
-const image = ref<HTMLImageElement | null>(null);
 onMounted(() => {
   if (image.value?.complete === true && image.value.naturalWidth > 0) {
     decoded.value = true;
@@ -190,9 +228,9 @@ onMounted(() => {
   >
     <!-- The read has no species yet: the fragment's own skeleton. -->
     <Shimmer v-if="info === null" width="60%" height="60%" radius="4px" background="transparent" />
-    <!-- The species is known and its bitmap is not: a checker placeholder at the image's own size,
-         so the panel shows a sprite-shaped slot rather than nothing at all. -->
-    <span v-else-if="!decoded || broken" class="sprite-placeholder" aria-hidden="true"></span>
+    <!-- The file could not be loaded: the checker says "this sprite is not coming". While the bytes are
+         in flight the panel shows its own frame, not a checkerboard over a sprite that is on its way. -->
+    <span v-else-if="broken" class="sprite-placeholder" aria-hidden="true"></span>
     <img
       v-if="info !== null && shouldLoad"
       ref="image"

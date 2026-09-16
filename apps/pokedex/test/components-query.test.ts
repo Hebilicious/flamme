@@ -159,7 +159,7 @@ describe('EvolutionChain', () => {
 });
 
 describe('MoveBrowser', () => {
-  it('pages one move at a time and disables the arrows from pageInfo', async () => {
+  it('pages the whole learnset in memory, with a counter and no request per press', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(MoveBrowserHarness, {
       transport: mock.transport,
@@ -168,29 +168,29 @@ describe('MoveBrowser', () => {
 
     await waitFor(() => mounted.wrapper.find('[data-testid="move-name"]').exists(), mounted.client);
 
-    // page 1 of 3: previous disabled, next enabled
+    // move 1 of 3: previous disabled, next enabled, and the counter says where the reader is
     expect(mounted.wrapper.find('[data-testid="move-name"]').text()).toBe('Tackle');
+    expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('1 / 3');
     expect(mounted.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
     expect(mounted.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
 
     await mounted.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(
-      () => mounted.wrapper.find('[data-testid="move-name"]').text() === 'Vine Whip',
-      mounted.client,
-    );
-    expect(mounted.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeUndefined();
-
     await mounted.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(
       () => mounted.wrapper.find('[data-testid="move-name"]').text() === 'Razor Leaf',
       mounted.client,
     );
-    // last page: next disabled
+    // the counter follows the local index, and the last move disables the next arrow
+    expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('3 / 3');
     expect(mounted.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
+
+    // Every move came from the screen's one read: three presses, three different moves, and the
+    // fixture was asked exactly once. (The old document asked for `moves(first: 1)` per press.)
+    expect(mock.count('Info')).toBe(1);
     mounted.dispose();
   });
 
-  it('does not refetch a page it has already seen', async () => {
+  it('walks the learnset back and forth with no further read', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(MoveBrowserHarness, {
       transport: mock.transport,
@@ -208,11 +208,9 @@ describe('MoveBrowser', () => {
     await mounted.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => name() === 'Tackle', mounted.client);
 
-    // one request for the first page, one for cursor:0, one for cursor:1; the way back is free
-    expect(mock.count('Info')).toBe(3);
-    expect(mock.countPage(null)).toBe(1);
-    expect(mock.countPage('cursor:0')).toBe(1);
-    expect(mock.countPage('cursor:1')).toBe(1);
+    // four presses, one request: the species screen's own read
+    expect(mock.count('Info')).toBe(1);
+    expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('1 / 3');
     mounted.dispose();
   });
 

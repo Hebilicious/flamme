@@ -35,11 +35,13 @@ import { graphql, SpriteInfo, type Info$result } from '$flamme';
 import { DEX_SIZE } from '../../shared/dex-search.js';
 import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
+import type { MoveEntry } from '../species-types.js';
 import { useDexNavigation } from '../dex-navigation.js';
 import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../device-message.js';
 import { favoritePopping, withFavoriteFeedback } from '../favorite-feedback.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadSprite } from '../sprite-preload.js';
+import { SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useSwipeNavigation } from '../use-swipe.js';
 import ErrorPanel from '../components/ErrorPanel.vue';
@@ -57,10 +59,12 @@ const route = useRoute();
 const id = computed(() => speciesIdOf(route.params['id']));
 
 /**
- * The route's `Info` read, sourced from the loader and therefore from the cache. Paging is the
- * handle's own surface (`loadNextPage`/`loadPreviousPage` plus `loadingNextPage`/
- * `loadingPreviousPage` and `hasNextPage`/`hasPreviousPage`), exactly as spec §8.3 documents it; the
- * app keeps no cursor state of its own.
+ * The route's `Info` read, sourced from the loader and therefore from the cache.
+ *
+ * The document no longer paginates its move connection: it reads the whole learnset in this one read
+ * and the screen pages it in memory (see `moves`/`moveIndex` below). That is why this handle's
+ * pagination surface is not used at all any more: a press that walked the connection would be a
+ * request per move, which is what it used to be.
  *
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
@@ -68,15 +72,7 @@ const id = computed(() => speciesIdOf(route.params['id']));
 // The type argument is the record's own document: with a route group in the table the generated
 // registry is a union of both records' data, and `usePageQuery()` picks its loader at runtime.
 const query = usePageQuery<Info$result>();
-const { data, errors, fetching, refetch, loadingNextPage, loadNextPage } = query;
-// The `Info` document's `moves` is a cursor connection, so its handle carries the cursor surface;
-// the type marks it optional because an offset-paginated document's handle has none of it.
-const hasNextPage = computed(() => query.hasNextPage?.value ?? false);
-const hasPreviousPage = computed(() => query.hasPreviousPage?.value ?? false);
-const loadingPreviousPage = computed(() => query.loadingPreviousPage?.value ?? false);
-function loadPreviousPage(): void {
-  void query.loadPreviousPage?.();
-}
+const { data, errors, fetching, refetch } = query;
 
 const toggleFavoriteDocument = graphql(`
 	mutation ToggleFavorite($id: Int!) {
@@ -136,6 +132,57 @@ const failed = computed(
 
 /** Shimmer state: no readable species and no error to show. */
 const loading = computed(() => species.value === null && !failed.value);
+
+/**
+ * The species' **whole** learnset, as the screen read it: `Info` selects the connection without a
+ * window, so every edge is here and paging is arithmetic on this array.
+ *
+ * That is the fix for the version that read `moves(first: 1) @paginate`: every arrow press was a
+ * round trip to the fixture (500ms of its own latency) and the moves past the first eight were not
+ * in the dataset at all. A press now moves {@link moveIndex} and nothing else: no request, no
+ * loading frame between the old move and the new one.
+ */
+const moves = computed<readonly MoveEntry[]>(() =>
+  (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
+);
+
+/** The counter's denominator: the server's own count, or what arrived if it somehow disagrees. */
+const moveTotal = computed(() =>
+  Math.max(species.value?.moves.totalCount ?? 0, moves.value.length),
+);
+
+/** Where the reader is in that list. The page owns it, exactly as the connection handle used to. */
+const moveIndex = ref(0);
+
+/** The move on display, or `null` while the route's documents are in flight. */
+const currentMove = computed<MoveEntry | null>(() => moves.value[moveIndex.value] ?? null);
+
+/** The counter's numerator, 1-based and clamped so the readout can never say `0 / 47`. */
+const movePosition = computed(() => Math.min(moveIndex.value + 1, Math.max(1, moveTotal.value)));
+
+/** A different species is a different list: the cursor starts at its first move. */
+watch(id, () => {
+  moveIndex.value = 0;
+});
+
+/** A shorter list must not leave the cursor past its end. */
+watch(moveTotal, (total) => {
+  if (moveIndex.value > total - 1) {
+    moveIndex.value = Math.max(0, total - 1);
+  }
+});
+
+/** The arrows' two moves: local index arithmetic, no read. */
+function showNextMove(): void {
+  if (moveIndex.value < moveTotal.value - 1) {
+    moveIndex.value += 1;
+  }
+}
+function showPreviousMove(): void {
+  if (moveIndex.value > 0) {
+    moveIndex.value -= 1;
+  }
+}
 
 /**
  * The species' own neighbours in the National Dex, and the transitions that carry the reader between
@@ -253,24 +300,25 @@ onBeforeUnmount(() => {
 });
 
 /**
- * The shared element of the list → detail transition: the sprite carries the same
- * `view-transition-name` as the row that was clicked, so the browser morphs one into the other. The
- * star's own feedback is a class, not a transition name: a toggle starts no view transition at all.
+ * The shared element of every move that touches a sprite: this screen's hero slot carries the app's
+ * one slot name, and the row the reader activated carries the same one (`src/sprite-slot.ts`).
+ *
+ * The name is a **constant**, not `sprite-<id>`. With a per-species name a list row and its detail
+ * screen paired (the row was named for its species) but two species screens shared nothing: walking
+ * from 4 to 5 renamed the element, so the browser cross-faded the whole screen and the sprite appeared
+ * to zoom. One name on both sides makes the previous species' sprite and the next species' sprite the
+ * same element, which is what the reader sees: it stays in its slot while the payload changes.
+ *
+ * `undefined` on the error screen, which renders no slot at all: a navigation with no destination
+ * geometry to morph into is a cross-fade, not a sprite flying to a rect that does not exist.
  *
  * The name is published **from the first paint**, before the route's documents answer, because the
  * slot's geometry does not depend on them: `.species-sprite` is a fixed 10.5rem box in the same place
  * whether the readouts beside it are skeletons or data (the browser check asserts the pending and
  * loaded rects are equal). A name that only appeared once the payload landed left the *old* side of
- * the morph without a partner: the browser had nothing to pair the list's sprite with, so a cold
- * row click cross-faded instead of morphing — and the sprite of a row the scroll container had
- * clipped away was painted over the device's chrome.
- *
- * `undefined` on the error screen, which renders no slot at all: a navigation with no destination
- * geometry to morph into is a cross-fade, not a sprite flying to a rect that does not exist.
+ * the morph without a partner.
  */
-const spriteTransitionName = computed(() =>
-  failed.value ? undefined : `sprite-${String(id.value)}`,
-);
+const spriteTransitionName = computed(() => (failed.value ? undefined : SPRITE_SLOT_NAME));
 const starPopping = computed(() => favoritePopping(species.value?.id));
 
 /**
@@ -337,14 +385,12 @@ async function removeFavorite(): Promise<void> {
 
     <MoveBrowser
       :id="id"
-      :species="species"
+      :move="currentMove"
+      :position="movePosition"
+      :total="moveTotal"
       :loading="loading"
-      :has-next-page="hasNextPage"
-      :has-previous-page="hasPreviousPage"
-      :loading-next-page="loadingNextPage"
-      :loading-previous-page="loadingPreviousPage"
-      @next="loadNextPage()"
-      @previous="loadPreviousPage()"
+      @next="showNextMove"
+      @previous="showPreviousMove"
     >
       <!-- The defer boundary's own state travels with the chain: the right panel is where it lives. -->
       <template #chain><EvolutionChain :species="species" :result="query" /></template>

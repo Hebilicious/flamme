@@ -48,4 +48,13 @@ defineProps<{
   font-size: 1.2rem;
   cursor: pointer;
 }
+/* The retry slab follows the app's one interaction language. */
+.retry:hover {
+  background: var(--ink-soft);
+  border-color: var(--shell-light);
+}
+.retry:active {
+  background: var(--shell-deep);
+  transform: translateY(1px);
+}
 </style>

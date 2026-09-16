@@ -24,6 +24,7 @@ import { formatDexNumber } from '../../shared/dex-search.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
+import { prepareSpriteMorph } from '../sprite-slot.js';
 import Icon from './Icon.vue';
 import NavLink from './NavLink.vue';
 import Shimmer from './Shimmer.vue';
@@ -37,17 +38,20 @@ const props = defineProps<{
   /** `true` for the row the keyboard is on. */
   readonly active?: boolean;
   /**
-   * The sprite's `view-transition-name`, or `undefined` for a row the scroll container has clipped
-   * away.
+   * The sprite's `view-transition-name`, or `undefined` for a row that is not the one leaving.
    *
-   * The list passes this only for the rows the viewport actually intersects. The browser snapshots a
-   * named element **unclipped** and paints it in the transition overlay, which sits in the top layer:
-   * a name on every windowed row put the sprites of rows below the LCD on top of the device's
-   * controls, and the ones above it on top of the lid. Naming only what the reader can see is what
-   * keeps a navigation's shared element inside the screen; a destination that is not named on both
-   * sides simply cross-fades.
+   * The list gives this to exactly one row, the row the reader activated (`src/sprite-slot.ts`
+   * decides which). The name is what the species screen's sprite slot also carries, so the browser
+   * pairs the two and the sprite travels from the row into the panel.
    */
   readonly transitionName?: string | undefined;
+  /**
+   * `true` when the row intersects the scroll viewport (plus the list's small margin): its `<img>` is
+   * rendered in this frame rather than waiting for an `IntersectionObserver` callback
+   * (`Sprite.vue` — a continuous scroll does not deliver one in time, and the row would show a
+   * checkerboard while it is on screen).
+   */
+  readonly eager?: boolean | undefined;
   /** `true` while this row's star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly favoritePopping?: boolean | undefined;
 }>();
@@ -79,6 +83,18 @@ function prefetchRow(): void {
   const value = row.value;
   if (value !== null) {
     prefetchSpecies(value.id);
+  }
+}
+
+/**
+ * The link's `prepare`: names this row's sprite slot and measures it, so the transition that follows
+ * has a source box to travel from (`src/sprite-slot.ts`). A function for the same reason as
+ * {@link prefetchRow}: the narrowing of `row` has to survive into the closure.
+ */
+function prepareRowMorph(): void {
+  const value = row.value;
+  if (value !== null) {
+    prepareSpriteMorph(value.id);
   }
 }
 
@@ -135,12 +151,19 @@ function onContextMenu(event: MouseEvent): void {
     :aria-current="props.active === true ? 'true' : undefined"
   >
     <span v-if="!row" class="dex-row-loading"><Shimmer width="60%" height="1.5rem" /></span>
-    <NavLink v-else class="dex-row-link" :to="speciesPath(row.id)" :prefetch="prefetchRow">
+    <NavLink
+      v-else
+      class="dex-row-link"
+      :to="speciesPath(row.id)"
+      :prefetch="prefetchRow"
+      :prepare="prepareRowMorph"
+    >
       <span class="dex-row-number">{{ formatDexNumber(row.pokedexNumber) }}</span>
       <Sprite
         class="dex-row-sprite sprite-panel"
         :species="row.masked"
         :transition-name="props.transitionName"
+        :eager="props.eager"
       />
       <span class="dex-row-name">{{ row.name }}</span>
       <span class="dex-row-leader" aria-hidden="true"></span>
@@ -187,8 +210,13 @@ function onContextMenu(event: MouseEvent): void {
   width: 0.4rem;
   background: var(--type-color, transparent);
 }
+/* The row's band lights under the pointer, and the name comes forward with it: the row is one
+   control even though it holds a link and a star. */
 .dex-row:hover {
-  background: rgb(255 255 255 / 30%);
+  background: rgb(255 255 255 / 45%);
+}
+.dex-row:hover .dex-row-name {
+  text-shadow: var(--shell-light) -1px 1px;
 }
 .dex-row.is-active {
   background: var(--lcd-dim);
@@ -263,6 +291,16 @@ function onContextMenu(event: MouseEvent): void {
 }
 .dex-row-favorite.is-filled {
   color: #b8860b;
+}
+/* The star gets the plate the app's other icon buttons get, and shrinks on the press. */
+.dex-row-favorite:hover {
+  background: var(--control-plate);
+  border-radius: 3px;
+  color: #8a6508;
+}
+.dex-row-favorite:active {
+  background: var(--lcd-dim);
+  transform: scale(0.92);
 }
 .dex-row-loading {
   display: flex;

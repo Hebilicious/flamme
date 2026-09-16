@@ -54,4 +54,15 @@ defineEmits<{ readonly click: [] }>();
   opacity: 0.5;
   cursor: default;
 }
+/* The arrow lights its groove on hover and presses in on the way down: the app's shared interaction
+   language (`src/styles.css`: a hover lights the material, an active press moves it one pixel). */
+.page-button:hover:not(:disabled) {
+  border-color: var(--shell-deep);
+  background: var(--control-plate);
+  color: var(--shell-deep);
+}
+.page-button:active:not(:disabled) {
+  background: var(--lcd-dim);
+  transform: translateY(1px);
+}
 </style>

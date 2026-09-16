@@ -261,7 +261,7 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
   });
 });
 
-describe('behaviour 4: one move per page, and no page is fetched twice', () => {
+describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
   it('walks a two-move species and disables the arrows at both ends', async () => {
     // Cosmog is one of the two species in the dex with exactly two moves (Teleport, Splash).
     const { app, fixture } = await open('/789');
@@ -274,30 +274,37 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     );
 
     const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
+    const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
+    // the counter is the reader's place in the species' whole learnset
+    expect(counter()).toBe('1 / 2');
     expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
 
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Splash', app.client, 'move 2', SLOW);
+    expect(counter()).toBe('2 / 2');
 
-    // last page: the down arrow is disabled and the up arrow is live
+    // last move: the down arrow is disabled and the up arrow is live
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
     expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeUndefined();
 
-    // The first page came with the navigation's one composed request and the second from the
-    // handle's own `Info` page request; nothing else asked for data.
+    // The whole learnset travelled with the navigation's one composed request, and the press after it
+    // asked for nothing: the arrows move an index over the array the screen already has. The document
+    // used to read `moves(first: 1)` and page the connection, which made this press a request and hid
+    // every move past the eighth.
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 789)).toBe(1);
-    expect(fixture.infoAfterCursors()).toHaveLength(1);
+    expect(fixture.infoAfterCursors()).toHaveLength(0);
 
     const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => moveName() === 'Teleport', app.client, 'move 1 again', SLOW);
-    // the first page came back from the page cache, not the network
+    expect(counter()).toBe('1 / 2');
+    // the way back is free too
     expect(fixture.total()).toBe(atLastPage);
     app.dispose();
   });
 
-  it('does not refetch a page when walking back through a longer list', async () => {
+  it('walks a long learnset with zero requests per press', async () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
     await waitFor(
@@ -307,20 +314,22 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
       SLOW,
     );
     const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
+    const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
 
+    // Bulbasaur learns 86 moves in this dataset. The screen read all of them once and the reader can
+    // reach any of them without another read; the old document carried eight and paged one per press.
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Growl', app.client, 'move 2', SLOW);
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3', SLOW);
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Growth', app.client, 'move 4', SLOW);
+    expect(counter()).toBe('4 / 86');
 
-    // four forward pages for four requests: the navigation's composed document carried page one,
-    // and the handle paged three times with distinct cursors (`Info`); the page's own document read
-    // is a cache read, so it cost none
+    // four presses, one request (the navigation's composed document), no page reads at all
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
-    expect(fixture.countFor('Info', 1)).toBe(3);
-    expect(new Set(fixture.infoAfterCursors()).size).toBe(3);
+    expect(fixture.countFor('Info', 1)).toBe(0);
+    expect(fixture.infoAfterCursors()).toHaveLength(0);
 
     const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
