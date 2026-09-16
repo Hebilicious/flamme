@@ -27,6 +27,7 @@ import { DataLoaderPlugin } from '@flamme/router';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import { createAppClient } from '../../src/client.js';
+import { resetFavoriteState } from '../../src/favorite-machine.js';
 import { selectGeneration } from '../../src/generation-filter.js';
 import { createAppRouter, type FlammeRoute } from '../../src/routes.js';
 
@@ -101,9 +102,11 @@ export async function mountApp(options: {
   /** The connectivity source; the store defaults to `navigator.onLine`. */
   readonly online?: OnlineSource;
 }): Promise<MountedApp> {
-  // The generation chips' choice is app-wide state (`src/generation-filter.ts`), so a mounted app
-  // starts with no chip pressed, exactly as it does after a page load.
+  // The generation chips' choice (`src/generation-filter.ts`) and the favourite state machine
+  // (`src/favorite-machine.ts`) are app-wide module state, so a mounted app starts with no chip
+  // pressed and no favourite opinion, exactly as it does after a page load.
   selectGeneration(null);
+  resetFavoriteState();
   const flamme = createAppClient({
     fetch: options.transport,
     adapter: options.adapter ?? memoryAdapter(),
@@ -183,8 +186,8 @@ export function mountWithClient(
     readonly transport: TransportFn;
     readonly props?: Readonly<Record<string, unknown>>;
     readonly slots?: Readonly<Record<string, string>>;
-  },
-): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
+  }): { readonly wrapper: VueWrapper; readonly client: Client; dispose(): void } {
+  resetFavoriteState();
   const flamme = createAppClient({ fetch: options.transport, adapter: memoryAdapter() });
   const router = testRouter();
   const wrapper = mount(component, {

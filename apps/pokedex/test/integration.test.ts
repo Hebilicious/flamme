@@ -101,7 +101,7 @@ function fixtureTransport(mutationDelayMs = 0): FixtureTransport {
     calls.push({ operationName: request.operationName, variables: request.variables });
     inFlight.set(request.operationName, (inFlight.get(request.operationName) ?? 0) + 1);
     try {
-      if (request.operationName === 'ToggleFavorite' && mutationDelayMs > 0) {
+      if (request.operationName.startsWith('SetFavorite') && mutationDelayMs > 0) {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, mutationDelayMs);
         });
@@ -369,13 +369,13 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
     app.client.flushNow();
     await nextTick();
     expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
-    expect(fixture.count('ToggleFavorite')).toBe(1);
+    expect(fixture.count('SetFavoriteOn')).toBe(1);
     expect(app.wrapper.findAll('[data-testid="favorites-list"] img')).toHaveLength(1);
 
     // the response confirms it; the mutation is the only request the click added, so neither the
     // page nor the bar asked again
     await waitFor(
-      () => fixture.pending('ToggleFavorite') === 0,
+      () => fixture.pending('SetFavoriteOn') === 0,
       app.client,
       'the mutation response',
       SLOW,

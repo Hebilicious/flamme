@@ -68,8 +68,8 @@ describe('a right-click on a favourite', () => {
     expect(app.wrapper.find('[data-testid="favorites-empty"]').exists()).toBe(true);
     expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('none');
     // exactly one write, and it is the removal
-    expect(mock.count('RemoveFavorite')).toBe(1);
-    expect(mock.count('ToggleFavorite')).toBe(0);
+    expect(mock.count('SetFavoriteOff')).toBe(1);
+    expect(mock.count('SetFavoriteOn')).toBe(0);
     app.dispose();
   });
 
@@ -86,8 +86,8 @@ describe('a right-click on a favourite', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('none');
-    expect(mock.count('ToggleFavorite')).toBe(1);
-    expect(mock.count('RemoveFavorite')).toBe(0);
+    expect(mock.count('SetFavoriteOff')).toBe(1);
+    expect(mock.count('SetFavoriteOn')).toBe(0);
     app.dispose();
   });
 
@@ -102,7 +102,7 @@ describe('a right-click on a favourite', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(app.wrapper.find(star).attributes('aria-pressed')).toBe('false');
-    expect(mock.count('ToggleFavoriteFromList')).toBe(1);
+    expect(mock.count('SetFavoriteOff')).toBe(1);
     app.dispose();
   });
 
@@ -120,7 +120,7 @@ describe('a right-click on a favourite', () => {
     const { event } = await rightClick(app, '#favorite');
 
     expect(event.defaultPrevented).toBe(false);
-    expect(mock.count('ToggleFavorite')).toBe(0);
+    expect(mock.count('SetFavoriteOn')).toBe(0);
     app.dispose();
   });
 });

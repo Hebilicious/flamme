@@ -119,10 +119,21 @@ type PageInfo {
 }
 
 type Mutation {
+	# Flips the favourite. Kept for the documents that want a flip and for the subscription below; the
+	# app writes with `setFavorite`, because a flip is not idempotent and a replayed flip inverts.
 	toggleFavorite(id: Int!): ToggleFavoriteOutput
+	# The **idempotent** write: it sets the state rather than flipping it, and answers with the species
+	# and its state. Writing the same value twice is the same as writing it once, so a duplicated or
+	# replayed write (a double click, an offline queue drained after a reload, two tabs) cannot leave
+	# the client showing the opposite of the server's set.
+	setFavorite(id: Int!, favorite: Boolean!): SetFavoriteOutput
 }
 
 type ToggleFavoriteOutput {
+	species: Species
+}
+
+type SetFavoriteOutput {
 	species: Species
 }
 

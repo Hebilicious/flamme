@@ -49,7 +49,7 @@ export function favoriteFeedbackActive(): boolean {
 }
 
 /**
- * Runs one favourite write with the star's own feedback.
+ * Runs one favourite write with the star's own feedback, and answers what the write answered.
  *
  * The class is dropped and re-applied across a tick first: a class that is still on the element from
  * the previous click would not restart its animation, and a reader who clicks twice is asking for
@@ -57,8 +57,14 @@ export function favoriteFeedbackActive(): boolean {
  * whichever is longer, so a write that settles in 20ms still gets the full 240ms pop rather than a
  * truncated one. It is cleared whatever the write's outcome, so a refused or queued write does not
  * leave the star marked.
+ *
+ * The update's value passes through: the favourite state machine reads the write's own outcome
+ * (`src/favorite-write.ts`), so the feedback cannot swallow it.
  */
-export async function withFavoriteFeedback(id: number, update: () => unknown): Promise<void> {
+export async function withFavoriteFeedback<T>(
+  id: number,
+  update: () => Promise<T> | T,
+): Promise<T> {
   if (popping.value === id) {
     // a class that is still on this star from the previous click would not restart its keyframe
     popping.value = null;
@@ -68,7 +74,7 @@ export async function withFavoriteFeedback(id: number, update: () => unknown): P
   await nextTick();
   const startedAt = Date.now();
   try {
-    await update();
+    return await update();
   } finally {
     const remaining = FAVORITE_POP_MS - (Date.now() - startedAt);
     if (remaining > 0) {

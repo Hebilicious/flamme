@@ -35,35 +35,37 @@
  *
  * ## View Transitions
  *
- * There is **one** transition, and it carries no shared element: every navigation swaps the screen in
- * place, whoever started it. A click on a dex row, a click on the lid's `species` slab, the arrow keys
- * and the swipe all reach `runViewTransition` (`src/view-transition.ts`) and produce the same
- * pseudo-element tree.
+ * There is **one** transition and it names **one** element: the destination species screen's hero
+ * sprite (`.species-sprite` in `SpeciesPanel.vue`, `view-transition-name: sprite-slot` from
+ * `src/view-transition.ts`). A click on a dex row, a click on the lid's `species` slab, a move's
+ * prev/next, the arrow keys, the swipe, the browser's back button and the first navigation after a
+ * load all reach `runViewTransition` (`src/view-transition.ts`), and every one of them hands the
+ * browser the same named set and gets the same animation set.
  *
- * - **nothing is named.** There used to be a `sprite-slot` shared element: a dex row's sprite and the
- *   species screen's hero carried the same `view-transition-name`, and the app measured both boxes and
- *   drove the travel with its own keyframe. That made the same move look different depending on the
- *   trigger, because only a row press named the source; the owner's verdict was that the tab's plain
- *   swap was the good one. The name, the measurement and the morph are gone, so the row click and the
- *   tab click are the same transition by construction.
+ * - **the source is never named, so nothing travels.** There used to be a `sprite-slot` name on a dex
+ *   row's sprite *and* on the species hero: the browser interpolated the group's box from the row's
+ *   52px square to the hero's 168px square, and the app measured both rects and drove a keyframe of
+ *   its own. That is what made a row click look different from the lid tab's swap, and the owner's
+ *   verdict was that the tab's swap was the good one. The name is on the destination only now, so
+ *   there is no second box for the group to interpolate: no travel, no scale, no zoom, on any trigger.
+ *   On a species → species move both boxes are the hero's own, which is the same box.
+ * - **the hero fades in.** `::view-transition-new(sprite-slot)` runs a 180ms opacity fade and the old
+ *   snapshot is stated as static (`animation: none`), so the appearing sprite is the only thing that
+ *   animates and the frame around it is painted by the `root` snapshot exactly as it was. The group is
+ *   stated as static too: its two boxes are identical, so there is nothing to interpolate.
  * - the `root` group **does not animate**. It used to cross-fade (the old snapshot out over 130ms, the
  *   new one in over 170ms), and mid-animation both were partly transparent, so the page's own
  *   background showed through the device: measured, up to 33% of the composite inside the LCD was
- *   background. `test/browser-checks.ts` samples every frame of both navigation kinds and asserts the
- *   root's share of the composite stays zero, that no frame inside the LCD contains the page
- *   background, and that no group's box moves or scales. The shell holds still and stays opaque: it is
- *   the same chrome before and after, so there is nothing for a cross-fade to say.
+ *   background. The shell holds still and stays opaque: it is the same chrome before and after, so
+ *   there is nothing for a cross-fade to say.
  *
  * A favourite toggle starts **no** view transition: it is a state change of one control, and a
- * document transition snapshots the whole page and cross-fades it, which is what made every toggle
- * blink. The star's feedback is its own keyframe (`.favorite-pop` below) plus a colour transition on
- * its glyph, applied by `src/favorite-feedback.ts`; nothing outside the star is captured or
- * repainted.
+ * document transition snapshots the page and fades it, which is what made every toggle blink. The
+ * star's feedback is its own keyframe (`.favorite-pop` below) plus a colour transition on its glyph,
+ * applied by `src/favorite-feedback.ts`; nothing outside the star is captured or repainted.
  *
  * Nothing else animates. A filter or a search change does not start a view transition at all: the
- * rows are simply there, in the new order, at full opacity. The chrome is never named and therefore
- * never animated, so the lid, the drawer, the status strip and the controls are painted by the `root`
- * snapshot exactly as they were.
+ * rows are simply there, in the new order, at full opacity.
  *
  * `data-vt-direction` records how an update travels (`src/view-transition.ts`: `forward` for a push,
  * `back` for a return). With no travel left to time, nothing in this file keys off it.
@@ -337,11 +339,50 @@ button {
 }
 
 /*
- * There is no shared element to style. The `sprite-slot` rules that used to live here (the old
+ * The one named element's group holds still. A dex → species move has a snapshot on one side only, so
+ * there is no box to interpolate at all; a species → species move has the hero's own box on both
+ * sides, because the frame around it is a fixed height and the sprite inside it is a square. `none`
+ * states that rather than leaving the browser's default 250ms group animation to run over two
+ * identical boxes and set the transition's length.
+ */
+::view-transition-group(sprite-slot) {
+  animation: none;
+}
+
+/*
+ * The hero's fade, and only that: the sprite appears over 180ms of opacity. The old snapshot is
+ * stated as static, so an appearing hero is the one thing that animates and a disappearing one simply
+ * goes with the swap; `mix-blend-mode: normal` is stated because the browser pairs some snapshot pairs
+ * additively by default, and an additive pair would brighten the sprite while it fades in.
+ *
+ * The sprite is the only named element, so nothing else is captured: the frame it sits in, the panels,
+ * the lid, the status strip and the controls are painted by the `root` snapshots, which do not animate
+ * and are never translucent.
+ */
+::view-transition-old(sprite-slot),
+::view-transition-new(sprite-slot) {
+  mix-blend-mode: normal;
+}
+::view-transition-old(sprite-slot) {
+  animation: none;
+}
+::view-transition-new(sprite-slot) {
+  animation: vt-hero-in 180ms linear both;
+}
+@keyframes vt-hero-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * There is no measured travel to style. The `sprite-slot` rules that used to live here (the old
  * snapshot hidden, the new one filling the group, the group travelling from the activated row's
- * measured box to the hero's) are gone with the naming that fed them: nothing carries a
- * `view-transition-name`, so the browser has no group to interpolate and every navigation is the same
- * in-place swap.
+ * measured box to the hero's, and the three custom properties the app wrote those numbers into) are
+ * gone with the source-side naming that fed them.
  */
 
 @media (prefers-reduced-motion: reduce) {

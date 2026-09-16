@@ -357,7 +357,7 @@ describe('the list rows', () => {
     );
 
     await waitFor(() => app.local.status.pending === 0, app.client, 'the delivered write');
-    expect(mock.count('ToggleFavoriteFromList')).toBe(1);
+    expect(mock.count('SetFavoriteOn')).toBe(1);
     expect(app.wrapper.find('[data-testid="dex-favorite-1"]').attributes('aria-pressed')).toBe(
       'true',
     );

@@ -274,10 +274,15 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).toContain('::view-transition-old(root)');
     expect(styles).toContain('::view-transition-new(root)');
     expect(styles).not.toContain('@keyframes vt-fade');
-    // The app has exactly one transition and it carries **no** shared element: the `sprite-slot`
-    // naming, the measured travel and the `sprite-morph` keyframe are gone, so a row click and the
-    // lid's `species` slab are the same swap (test/browser-checks.ts asserts it in a real browser).
-    expect(styles).not.toMatch(/::view-transition-(?:old|new|group)\(\s*sprite/);
+    // The app names **one** element: the destination hero. `::view-transition-new(sprite-slot)` is the
+    // one animation, and the group and the old snapshot are stated as static, so the appearing sprite
+    // is the only thing that moves. The measured travel (`sprite-morph`, `--sprite-travel-*`) and the
+    // row-side naming that fed it stay deleted, and a screen-wide name would be a different transition
+    // from the one the owner approved.
+    expect(styles).toContain('::view-transition-new(sprite-slot)');
+    expect(styles).toContain('::view-transition-group(sprite-slot)');
+    expect(styles).toContain('@keyframes vt-hero-in');
+    expect(styles).not.toMatch(/::view-transition-\w+\(\s*lcd-screen/);
     expect(styles).not.toMatch(/@keyframes\s+sprite-morph/);
     expect(styles).not.toMatch(/--sprite-travel/);
     expect(styles).not.toMatch(/data-sprite-morph/);
@@ -288,9 +293,9 @@ describe('the mobile breakpoint contract', () => {
     // that group was a snapshot of the whole document cross-fading on every star click, which is what
     // made the page blink. The star's feedback is the keyframe above and nothing else.
     expect(styles).not.toContain('favorite-toggle');
-    // The chrome is never named: no element is, so the lid, the drawer, the status strip and the
-    // controls are painted by the root snapshot exactly as they were. A `dex-list` group (the old
-    // filter slide) is deliberately gone.
+    // The chrome is never named: the lid, the drawer, the status strip and the controls are painted by
+    // the root snapshot exactly as they were. A `dex-list` group (the old filter slide) is deliberately
+    // gone too. The one name is bound in `SpeciesPanel.vue`, not declared in the stylesheet.
     expect(styles).not.toMatch(/^\s*view-transition-name:/m);
     expect(styles).not.toContain('translateX');
   });
