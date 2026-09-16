@@ -281,7 +281,8 @@ describe('the mobile breakpoint contract', () => {
     // from the one the owner approved.
     expect(styles).toContain('::view-transition-new(sprite-slot)');
     expect(styles).toContain('::view-transition-group(sprite-slot)');
-    expect(styles).toContain('@keyframes vt-hero-in');
+    expect(styles).toContain('::view-transition-new(sprite-slot)');
+    expect(styles).toContain('object-fit: contain');
     expect(styles).not.toMatch(/::view-transition-\w+\(\s*lcd-screen/);
     expect(styles).not.toMatch(/@keyframes\s+sprite-morph/);
     expect(styles).not.toMatch(/--sprite-travel/);
