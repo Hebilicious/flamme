@@ -20,6 +20,7 @@ import type {
   QueryResult,
   ResolvedClientConfig,
   SerializedCache,
+  SerializedChanges,
   Variables,
 } from '../../src/index.js';
 
@@ -134,8 +135,13 @@ export function createFakeClient(cache: Cache): FakeClient {
       handler?.(direction === 'forward' ? 'next' : 'previous', variables);
     },
     serialize: (): SerializedCache => cache.serialize(),
+    serializeChanges: (): SerializedChanges => cache.serializeChanges(),
+    hasSerializedChanges: (): boolean => cache.hasSerializedChanges(),
     hydrate: (snapshot: SerializedCache): void => {
       cache.hydrate(snapshot);
+    },
+    hydrateMissing: (snapshot: SerializedCache): void => {
+      cache.hydrateMissing(snapshot);
     },
     flushNow: (): void => {
       cache.flush();

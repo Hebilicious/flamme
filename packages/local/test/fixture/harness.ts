@@ -30,6 +30,50 @@ export interface ScheduledRetry {
   cancelled: boolean;
 }
 
+/**
+ * Every persist window a fake scheduler is holding, across the whole test file.
+ *
+ * Module-level on purpose: {@link flushQueue} is a free function, and every existing test awaits it
+ * to mean "the store has written everything it owed". The window is the only thing left open when it
+ * returns, so it closes the windows the schedulers recorded.
+ */
+const openWindows: ScheduledRetry[] = [];
+
+/** Records a persist window instead of running it, so a test closes it explicitly. */
+const recordWindow: LocalScheduler = (run, delayMs) => {
+  const entry: ScheduledRetry = { delayMs, run, cancelled: false };
+  openWindows.push(entry);
+  return () => {
+    entry.cancelled = true;
+  };
+};
+
+/** The delays the store asked for, for the assertions about the default window. */
+export const persistDelays: number[] = [];
+
+/**
+ * Runs every open persist window (as its timer would) and lets the writes settle.
+ *
+ * Recursive rather than a loop: a persist may itself write to the cache and open another window, and
+ * a bounded number of turns is what keeps that from running away. The awaits sit outside the loop so
+ * the windows of one turn fire together.
+ */
+export async function closePersistWindows(turn = 0): Promise<void> {
+  const pending = openWindows.filter((entry) => !entry.cancelled);
+  if (pending.length === 0 || turn >= 4) {
+    return;
+  }
+  for (const entry of pending) {
+    entry.cancelled = true;
+    entry.run();
+  }
+  await Promise.all(Array.from({ length: 8 }, async () => undefined));
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  return closePersistWindows(turn + 1);
+}
+
 /** The harness's seams and handles. */
 export interface Harness {
   readonly client: Client;
@@ -58,6 +102,8 @@ export interface HarnessOptions {
   readonly maxAttempts?: number;
   readonly transport?: DemoTransport;
   readonly key?: string;
+  /** The clock the store reads, for the tests that drive the persist window's ceiling. */
+  readonly now?: () => number;
   /** Registers `local.plugin` on the client, the way `createFlamme({ plugins })` does. */
   readonly withPlugin?: boolean;
   /** Client configuration overrides (persisted queries, a different key map). */
@@ -83,9 +129,18 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     adapter,
     online,
     schedule,
+    // the persist window is recorded rather than left to a real timer, so a test closes it when it
+    // means "the write landed"; `closePersistWindows` (inside `flushQueue`) is that close
+    persist: {
+      schedule: (run, delayMs) => {
+        persistDelays.push(delayMs);
+        return recordWindow(run, delayMs);
+      },
+    },
     ...(options.retry === undefined ? {} : { retry: options.retry }),
     ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
     ...(options.key === undefined ? {} : { key: options.key }),
+    ...(options.now === undefined ? {} : { now: options.now }),
     events: null,
   });
   const client = createClient({
@@ -147,6 +202,8 @@ export async function flushQueue(): Promise<void> {
   await new Promise<void>((resolve) => {
     setTimeout(resolve, 0);
   });
+  // the persist window is trailing: the write lands when it closes, which is what this means
+  await closePersistWindows();
   await Promise.resolve();
 }
 
@@ -171,7 +228,9 @@ export function toggleData(favorite: boolean): Record<string, unknown> {
 }
 
 /** The `Info` result a scripted transport answers with. */
-export function speciesData(overrides: Partial<{ name: string; favorite: boolean }> = {}): Record<string, unknown> {
+export function speciesData(
+  overrides: Partial<{ name: string; favorite: boolean }> = {},
+): Record<string, unknown> {
   return {
     species: {
       __typename: 'Species',

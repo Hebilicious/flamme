@@ -8,6 +8,9 @@
  */
 import type { RecordId } from '../artifact.js';
 
+/** Layer 0 is the base layer (§6.1); only it reaches a snapshot, so only it is tracked here. */
+const BASE_LAYER_ID = 0;
+
 /** The clock and the two lookups the manager needs from the cache that owns it. */
 export interface StaleManagerOptions {
   /** Monotonic millisecond source; defaults to `Date.now`. Tests inject a fake. */
@@ -32,6 +35,12 @@ export class StaleManager {
   readonly #staleFields = new Set<string>();
   /** The write time of a hydrated snapshot, materialized lazily (§6.10 rule 5). */
   #snapshotTime: number | null = null;
+  /**
+   * The latest write time recorded **in the base layer**, so `fetchedAt(0)` is a read rather than a
+   * walk of every field time. The base layer is layer 0 and is never dropped, which is what keeps
+   * the maximum monotonic; `clear()` is the only reset.
+   */
+  #latestBase: number | null = null;
 
   constructor(options: StaleManagerOptions = {}) {
     this.#clock = options.clock ?? systemClock;
@@ -89,6 +98,9 @@ export class StaleManager {
     const times = fields.get(field) ?? [];
     times.push({ layer, time });
     fields.set(field, times);
+    if (layer === BASE_LAYER_ID && (this.#latestBase === null || time > this.#latestBase)) {
+      this.#latestBase = time;
+    }
     this.#staleFields.delete(fieldKey(recordId, field));
     this.#staleRecords.delete(recordId);
   }
@@ -134,6 +146,7 @@ export class StaleManager {
     this.#staleRecords.clear();
     this.#staleFields.clear();
     this.#snapshotTime = null;
+    this.#latestBase = null;
   }
 
   /** Removes every trace of an evicted record. */
@@ -154,10 +167,14 @@ export class StaleManager {
   }
 
   /**
-   * The snapshot's `fetchedAt`: the last *base layer* write time, the hydrated time, or the clock.
+   * The snapshot's `fetchedAt`: the hydrated time, the last **base layer** write time, or the clock.
    * Optimistic layers are dropped at serialize time (§6.10 rule 6), so their write times are too.
    */
   fetchedAt(baseLayer?: number): number {
+    if (baseLayer === BASE_LAYER_ID) {
+      // the common call: `Cache.serialize` passes the base layer, and the tracked maximum is exact
+      return this.#snapshotTime ?? this.#latestBase ?? this.#clock();
+    }
     let latest: number | null = null;
     for (const fields of this.#fieldTimes.values()) {
       for (const times of fields.values()) {

@@ -229,7 +229,15 @@ export type {
   WriteOptions,
   WriteResult,
 } from './cache.js';
-export type { PageKey, SerializedCache, SerializedPage } from './serialize.js';
+export type {
+  PageKey,
+  SerializedCache,
+  SerializedChanges,
+  SerializedList,
+  SerializedPage,
+  SerializedRecordFields,
+  SerializedRecordLinks,
+} from './serialize.js';
 
 /* ------------------------------------------------------------------------------------ errors (§12) */
 

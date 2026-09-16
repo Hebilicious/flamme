@@ -30,8 +30,9 @@ import type {
   TransportResponse,
 } from '@flamme/runtime';
 import { browserAdapter } from './adapter.js';
+import { SnapshotEncoder } from './encode.js';
 import { describeError, dropLayer, notifyRecords, recordsOf } from './internal.js';
-import { decodeSnapshot, encodeSnapshot, SNAPSHOT_VERSION } from './snapshot.js';
+import { decodeSnapshot } from './snapshot.js';
 import type {
   LocalAdapter,
   LocalError,
@@ -58,6 +59,12 @@ const DEFAULT_MAX_DELAY_MS = 30_000;
 /** The multiplier between attempts when the options name none. */
 const DEFAULT_FACTOR = 2;
 
+/** The persist window when the options name none: a burst of navigation writes becomes one write. */
+const DEFAULT_PERSIST_DELAY_MS = 250;
+
+/** The ceiling on the persist deferral when the options name none. */
+const DEFAULT_PERSIST_MAX_DELAY_MS = 1000;
+
 /** The outcome of one delivery attempt. */
 interface Delivery {
   readonly kind: 'confirmed' | 'parked' | 'retry' | 'aborted';
@@ -80,6 +87,46 @@ function defaultSchedule(run: () => void, delayMs: number): () => void {
   };
 }
 
+/**
+ * The default persist scheduler: the window first, then the first idle moment after it.
+ *
+ * The write happens `delayMs` after the last change (the window), at idle time when the browser
+ * offers one, and no later than one more `delayMs` after that (`timeout` is the idle callback's own
+ * deadline). Idle time is the right moment for a write nothing is waiting on, but it is **not** the
+ * window: scheduling the callback directly on `requestIdleCallback` made every burst element its own
+ * persist, because the thread goes idle between two network answers. `requestIdleCallback` is
+ * missing outside a browser (and in jsdom), and then the timer's own callback is the write.
+ */
+function idleSchedule(run: () => void, delayMs: number): () => void {
+  let idle: number | null = null;
+  let cancelled = false;
+  const timer = setTimeout(() => {
+    if (cancelled) {
+      return;
+    }
+    const request = globalThis.requestIdleCallback;
+    if (typeof request === 'function') {
+      idle = request(
+        () => {
+          idle = null;
+          run();
+        },
+        { timeout: delayMs },
+      );
+      return;
+    }
+    run();
+  }, delayMs);
+  return () => {
+    cancelled = true;
+    clearTimeout(timer);
+    const cancel = globalThis.cancelIdleCallback;
+    if (idle !== null && typeof cancel === 'function') {
+      cancel(idle);
+    }
+  };
+}
+
 /** The structural event target; `window` satisfies it. */
 interface EventTargetLike {
   addEventListener(type: string, listener: () => void): void;
@@ -96,6 +143,9 @@ class LocalFirstStore implements LocalFirst {
   readonly #maxAttempts: number;
   readonly #now: () => number;
   readonly #schedule: LocalScheduler;
+  readonly #persistDelay: number;
+  readonly #persistMaxDelay: number;
+  readonly #persistSchedule: LocalScheduler;
   readonly #events: EventTargetLike | null;
   readonly #controller = new AbortController();
   /** Entry id → its optimistic layer; every entry with an optimistic payload has exactly one. */
@@ -107,6 +157,8 @@ class LocalFirstStore implements LocalFirst {
   readonly #listeners = new Set<(event: LocalEvent) => void>();
 
   #pending: StoredMutation[] = [];
+  /** Bumped whenever {@link #pending} changes, so a drain can tell that the queue moved. */
+  #queueRevision = 0;
   /** Set by an `online`/`offline` event; `null` means "ask the connectivity source". */
   #forcedOnline: boolean | null = null;
   #syncing = false;
@@ -115,7 +167,16 @@ class LocalFirstStore implements LocalFirst {
   #disposed = false;
   #sequence = 0;
   #writeChain: Promise<void> = Promise.resolve();
-  #persisting = false;
+  /** The encoder holding the envelope as fragments; built from the cache on the first persist. */
+  #encoder: SnapshotEncoder | null = null;
+  /** The payload the adapter last accepted, so an unchanged snapshot is not written twice. */
+  #written: string | null = null;
+  /** Writes queued on {@link #writeChain} and not settled yet. */
+  #writing = 0;
+  /** The canceller of the open coalescing window, or `null` when none is open. */
+  #cancelWindow: (() => void) | null = null;
+  /** The clock reading the open window started at, for its ceiling. */
+  #windowOpenedAt = 0;
   #cancelRetry: (() => void) | null = null;
   #status: LocalStatus;
 
@@ -132,6 +193,9 @@ class LocalFirstStore implements LocalFirst {
     this.#maxAttempts = options.maxAttempts ?? Number.POSITIVE_INFINITY;
     this.#now = options.now ?? (() => Date.now());
     this.#schedule = options.schedule ?? defaultSchedule;
+    this.#persistDelay = options.persist?.delayMs ?? DEFAULT_PERSIST_DELAY_MS;
+    this.#persistMaxDelay = options.persist?.maxDelayMs ?? DEFAULT_PERSIST_MAX_DELAY_MS;
+    this.#persistSchedule = options.persist?.schedule ?? idleSchedule;
     const events = options.events === undefined ? globalThis.window : options.events;
     this.#events = events ?? null;
     this.#status = this.#buildStatus();
@@ -165,7 +229,9 @@ class LocalFirstStore implements LocalFirst {
 
   connect(client: Client): void {
     if (this.#client !== undefined && this.#client !== client) {
-      throw new Error('LocalFirst.connect() was called with a second client; one store mirrors one client.');
+      throw new Error(
+        'LocalFirst.connect() was called with a second client; one store mirrors one client.',
+      );
     }
     this.#client = client;
     client.retain(this);
@@ -178,7 +244,14 @@ class LocalFirstStore implements LocalFirst {
     try {
       raw = await this.#adapter.get(this.#key);
     } catch (error) {
-      this.#fail('storage', null, `could not read the stored snapshot: ${describeError(error)}`, null, null, false);
+      this.#fail(
+        'storage',
+        null,
+        `could not read the stored snapshot: ${describeError(error)}`,
+        null,
+        null,
+        false,
+      );
       return;
     }
     if (raw === null || raw === '') {
@@ -191,9 +264,21 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     try {
-      client.hydrate(decoded.snapshot.cache);
+      // **Fill, never replace.** The cache may already hold this page load's fresh payload
+      // (`createFlamme({ hydrate })` hydrates it before `ready`, and this restore is what `ready`
+      // awaits), and the device's snapshot can be a build behind it. A record, list or page the
+      // payload carries therefore wins; the snapshot supplies what it does not, so an offline
+      // reload still paints and a deploy cannot resurrect the previous build's values.
+      client.hydrateMissing(decoded.snapshot.cache);
     } catch (error) {
-      this.#fail('storage', null, `the stored cache was refused: ${describeError(error)}`, null, null, false);
+      this.#fail(
+        'storage',
+        null,
+        `the stored cache was refused: ${describeError(error)}`,
+        null,
+        null,
+        false,
+      );
       return;
     }
     if (decoded.dropped > 0) {
@@ -207,7 +292,12 @@ class LocalFirstStore implements LocalFirst {
       );
     }
     this.#pending = [...decoded.snapshot.queue];
+    this.#queueRevision += 1;
     this.#lastSyncedAt = decoded.snapshot.lastSyncedAt;
+    // the adapter already holds this payload, so the first persist compares against it instead of
+    // writing it back; the encoder itself is rebuilt from the cache when that persist runs
+    this.#encoder = null;
+    this.#written = raw;
     this.#rebuild();
     this.#emitChange();
     if (this.#isOnline()) {
@@ -234,26 +324,57 @@ class LocalFirstStore implements LocalFirst {
     );
   }
 
-  /** Coalesces a write to the adapter; used by the pipeline plugin and the lifecycle hooks. */
+  /**
+   * Opens the coalescing window, or re-arms it when one is already open.
+   *
+   * A no-op when the adapter already holds everything the cache and the queue carry: an unchanged
+   * payload must not cost a write, and a lane that is already open is re-armed rather than doubled,
+   * so a burst of navigation writes produces exactly one adapter write. The window is trailing, but
+   * it never runs longer than `persist.maxDelayMs` from the first change, so a stream of writes
+   * cannot defer durability forever.
+   */
   schedulePersist(): void {
-    if (this.#persisting || this.#disposed || this.#client === undefined) {
+    if (this.#disposed || this.#client === undefined || !this.#needsPersist()) {
       return;
     }
-    this.#persisting = true;
-    queueMicrotask(() => {
-      this.#persisting = false;
+    const now = this.#now();
+    if (this.#cancelWindow !== null) {
+      if (now - this.#windowOpenedAt >= this.#persistMaxDelay) {
+        // the ceiling is reached: the pending window fires on its own rather than being pushed out
+        return;
+      }
+      this.#cancelWindow();
+    } else {
+      this.#windowOpenedAt = now;
+    }
+    this.#cancelWindow = this.#persistSchedule(() => {
+      this.#cancelWindow = null;
       void this.persist();
-    });
+    }, this.#persistDelay);
   }
 
+  /**
+   * Writes the confirmed cache plus the queue to the adapter.
+   *
+   * The encode happens before anything is awaited, so a later queue change cannot leak into the
+   * snapshot this call promises. Only the cache entries that changed are re-encoded
+   * ({@link SnapshotEncoder}), and a payload the adapter already holds is not written again.
+   */
   persist(): Promise<void> {
-    // encode eagerly: a later queue change must not leak into the snapshot this call promises
-    const encoded = encodeSnapshot({
-      v: SNAPSHOT_VERSION,
-      cache: this.#requireClient().serialize(),
-      queue: this.#pending,
-      lastSyncedAt: this.#lastSyncedAt,
-    });
+    this.#cancelPersistWindow();
+    const changes = this.#requireClient().serializeChanges();
+    const encoder = (this.#encoder ??= new SnapshotEncoder());
+    if (changes.full) {
+      encoder.reset(changes.snapshot, this.#pending, this.#lastSyncedAt);
+    } else {
+      encoder.apply(changes, this.#pending, this.#lastSyncedAt);
+    }
+    const encoded = encoder.encode();
+    if (encoded === this.#written && this.#writing === 0) {
+      // the adapter already holds exactly this payload: nothing changed worth a write
+      return Promise.resolve();
+    }
+    this.#writing += 1;
     const write = this.#writeChain.then(() => this.#writeSnapshot(encoded));
     this.#writeChain = write;
     return write;
@@ -263,9 +384,37 @@ class LocalFirstStore implements LocalFirst {
   async #writeSnapshot(encoded: string): Promise<void> {
     try {
       await this.#adapter.set(this.#key, encoded);
+      this.#written = encoded;
     } catch (error) {
-      this.#fail('storage', null, `could not write the snapshot: ${describeError(error)}`, null, null, false);
+      this.#fail(
+        'storage',
+        null,
+        `could not write the snapshot: ${describeError(error)}`,
+        null,
+        null,
+        false,
+      );
+    } finally {
+      this.#writing -= 1;
     }
+  }
+
+  /** `true` when the cache or the queue holds something the adapter has not been given. */
+  #needsPersist(): boolean {
+    const client = this.#client;
+    if (client === undefined) {
+      return false;
+    }
+    if (client.hasSerializedChanges()) {
+      return true;
+    }
+    return this.#encoder === null || this.#encoder.queueDiffers(this.#pending, this.#lastSyncedAt);
+  }
+
+  /** Closes the open window without writing: a direct `persist()` writes everything it covered. */
+  #cancelPersistWindow(): void {
+    this.#cancelWindow?.();
+    this.#cancelWindow = null;
   }
 
   mutate<TData = unknown>(
@@ -298,11 +447,18 @@ class LocalFirstStore implements LocalFirst {
     }
     this.#syncing = true;
     this.#emitChange();
+    const revision = this.#queueRevision;
     try {
       await this.#drain();
     } finally {
       this.#syncing = false;
       this.#emitChange();
+    }
+    if (this.#queueRevision !== revision) {
+      // The pass confirmed or parked an entry, so the durable queue is now a lie: it still holds a
+      // write the server has already accepted. Writing it here is what keeps a reload from
+      // replaying that entry a second time, and `persist()` skips the write when nothing else moved.
+      await this.persist();
     }
   }
 
@@ -352,6 +508,11 @@ class LocalFirstStore implements LocalFirst {
     this.#disposed = true;
     this.#cancelRetry?.();
     this.#cancelRetry = null;
+    this.#cancelPersistWindow();
+    // the fragments mirror a cache this store no longer follows: holding them keeps a whole
+    // snapshot's worth of strings alive for nothing
+    this.#encoder = null;
+    this.#written = null;
     this.#controller.abort();
     this.#detachEvents();
     this.#listeners.clear();
@@ -378,6 +539,7 @@ class LocalFirstStore implements LocalFirst {
     };
     this.#sequence += 1;
     this.#pending.push(entry);
+    this.#queueRevision += 1;
     if (entry.optimistic !== undefined) {
       // the local write is applied before anything is awaited, so a caller that reads the cache
       // synchronously after `mutate()` (or after an `await` on it) sees the new value
@@ -419,6 +581,7 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     this.#pending.splice(index, 1);
+    this.#queueRevision += 1;
     this.#parked.delete(id);
     if (this.#error?.mutationId === id) {
       this.#error = null;
@@ -474,7 +637,13 @@ class LocalFirstStore implements LocalFirst {
       if (isAbortError(error, signal)) {
         return { kind: 'aborted' };
       }
-      const failure = this.#failure('transport', entry, describeError(error), null, statusOf(error));
+      const failure = this.#failure(
+        'transport',
+        entry,
+        describeError(error),
+        null,
+        statusOf(error),
+      );
       // a 4xx and a GraphQL-error body are answers, not glitches: retrying cannot change them
       if (error instanceof GraphQLHttpError || permanent(error)) {
         return { kind: 'parked', error: failure };
@@ -489,7 +658,13 @@ class LocalFirstStore implements LocalFirst {
     if (errors !== null && errors.length > 0) {
       return {
         kind: 'parked',
-        error: this.#failure('graphql', entry, errors[0]?.message ?? 'the mutation failed', errors, null),
+        error: this.#failure(
+          'graphql',
+          entry,
+          errors[0]?.message ?? 'the mutation failed',
+          errors,
+          null,
+        ),
       };
     }
     return {
@@ -505,10 +680,15 @@ class LocalFirstStore implements LocalFirst {
   }
 
   /** Applies a confirmed payload to the base layer, drops the entry, and rebuilds the queue's layers. */
-  #confirm(entry: StoredMutation, data: unknown, errors: readonly GraphQLResponseError[] | null): void {
+  #confirm(
+    entry: StoredMutation,
+    data: unknown,
+    errors: readonly GraphQLResponseError[] | null,
+  ): void {
     const client = this.#requireClient();
     this.#settled.set(entry.id, data);
     this.#pending = this.#pending.filter((queued) => queued.id !== entry.id);
+    this.#queueRevision += 1;
     this.#parked.delete(entry.id);
     if (this.#error?.mutationId === entry.id) {
       // the entry that failed has now been delivered: the transient failure is over
@@ -548,7 +728,14 @@ class LocalFirstStore implements LocalFirst {
     this.#emit({ type: 'confirmed', payload: { mutation: entry, data } });
     if (errors !== null && errors.length > 0) {
       // a partial success: the payload is applied and the errors are surfaced, without parking
-      this.#fail('graphql', entry.id, errors[0]?.message ?? 'the mutation reported errors', errors, null, false);
+      this.#fail(
+        'graphql',
+        entry.id,
+        errors[0]?.message ?? 'the mutation reported errors',
+        errors,
+        null,
+        false,
+      );
     }
     if (this.#pending.length === 0) {
       // the queue drained: whatever stopped it last is no longer stopping anything
@@ -574,14 +761,22 @@ class LocalFirstStore implements LocalFirst {
     const index = this.#pending.findIndex((queued) => queued.id === entry.id);
     if (index >= 0) {
       this.#pending[index] = { ...entry, attempts };
+      this.#queueRevision += 1;
     }
     if (attempts >= this.#maxAttempts) {
-      this.#park(entry, { ...error, message: `${error.message} (gave up after ${attempts} attempts)` }, true);
+      this.#park(
+        entry,
+        { ...error, message: `${error.message} (gave up after ${attempts} attempts)` },
+        true,
+      );
       void this.persist();
       return;
     }
     this.#fail('transport', entry.id, error.message, error.errors, error.status, true);
-    const delay = Math.min(this.#retry.max, this.#retry.initial * this.#retry.factor ** (attempts - 1));
+    const delay = Math.min(
+      this.#retry.max,
+      this.#retry.initial * this.#retry.factor ** (attempts - 1),
+    );
     this.#cancelRetry = this.#schedule(() => {
       this.#cancelRetry = null;
       void this.flush();
