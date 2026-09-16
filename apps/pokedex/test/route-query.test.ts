@@ -242,26 +242,20 @@ describe('REQ-1: one source of truth per route', () => {
     expect(app.wrapper.find('[data-testid="rq-fetching"]').text()).toBe('false');
     expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe('');
     expect(app.wrapper.find('[data-testid="rq-source"]').text()).toBe('cache');
-    // `pageInfo` is the pagination surface: `Info` pages its moves one at a time.
-    expect(app.wrapper.find('[data-testid="rq-next"]').text()).toBe('true');
+    // `Info` no longer pages its move connection (the species screen reads the whole learnset once),
+    // so the handle has no `pageInfo` to report: the surface is absent, not empty.
+    expect(app.wrapper.find('[data-testid="rq-next"]').text()).toBe('none');
 
-    await app.wrapper.find('[data-testid="rq-load-next"]').trigger('click');
-    await waitFor(
-      () => mock.countPage('cursor:0') === 1,
-      app.client,
-      'the next move page',
-    );
+    // The handle's `refetch` reads its own document (`Info`), not the composed one the navigation
+    // used: the page's own read is the one request after the loader's.
     await app.wrapper.find('[data-testid="rq-refetch"]').trigger('click');
-    await waitFor(() => mock.count('Info') >= 2, app.client, 'the refetch');
+    await waitFor(() => mock.count('Info') >= 1, app.client, 'the refetch');
 
-    // the page handle pages and refetches through its own document (`Info`), never through the
-    // composed one: the navigation's single composed request answered both declared documents, so
-    // neither participant was requested on its own, and the handle's page request and refetch are
-    // the only two `Info` requests
+    // the page handle refetches through its own document (`Info`), never through the composed one:
+    // the navigation's single composed request answered both declared documents, so neither
+    // participant was requested on its own, and the refetch is the one extra `Info` request
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    // the page's own two `Info` requests (the next move page and the refetch); the species screen's
-    // neighbour warming asks for other ids and is not part of this count
-    expect(countForId(mock, 'Info', 1)).toBe(2);
+    expect(countForId(mock, 'Info', 1)).toBe(1);
     expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     app.dispose();
   });

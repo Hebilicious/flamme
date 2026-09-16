@@ -19,6 +19,7 @@ import {
   createMockTransport,
   dexFixture,
 } from './helpers/mock-transport.js';
+import { SPRITE_SLOT_NAME, prepareSpriteMorph, spriteSlotSource } from '../src/sprite-slot.js';
 
 const DEX_SIZE = 300;
 
@@ -60,6 +61,15 @@ function transitionName(wrapper: DOMWrapper<Element>): string {
     throw new Error('expected an HTML element');
   }
   return element.style.viewTransitionName;
+}
+
+/** Every slot in the rendered rows that carries the app's shared name. */
+function namedSlots(app: MountedApp): string[] {
+  return rows(app)
+    .map((row) => row.find('.dex-row-sprite'))
+    .filter((slot) => slot.exists())
+    .map((slot) => transitionName(slot))
+    .filter((name) => name !== '');
 }
 
 /** The "N of M" label. */
@@ -302,36 +312,34 @@ describe('the list keyboard navigation', () => {
 });
 
 describe('the list rows', () => {
-  it('names the sprite slot as the shared element of the list to detail transition', async () => {
+  it('names the activated row as the shared sprite slot, and nothing else', async () => {
+    // The slot's source is module state (it survives a navigation so the way back can morph too):
+    // reset it, so "at rest" means at rest rather than "however the previous test left it".
+    spriteSlotSource.value = null;
     const { app } = await openDex();
     const first = rows(app)[0];
     const slot = first?.find('.dex-row-sprite');
     // the name is on the slot, not on the `<img>` inside it: a cold move arrives before its image
     // does, and the two sides can only pair on an element that exists on both
     expect(slot?.exists()).toBe(true);
-    expect(slot === undefined ? '' : transitionName(slot)).toBe('sprite-1');
-    // the same name the species page registers, which is what makes the browser morph
-    app.dispose();
-  });
+    // At rest the list names nothing at all: the slot name is published by the press
+    // (`prepareSpriteMorph`), so a rendered row the scroll container has clipped away can never be
+    // snapshotted into the transition overlay and painted over the device's chrome.
+    expect(namedSlots(app)).toEqual([]);
 
-  it('names only the rows the viewport can see', async () => {
-    const { app } = await openDex();
-    const slotNames = rows(app).map((row) => {
-      const slot = row.find('.dex-row-sprite');
-      return slot.exists() ? transitionName(slot) : '';
-    });
-    const named = slotNames.filter((name) => name !== '');
-    const unnamed = slotNames.filter((name) => name === '');
+    // The press names and measures the row it happened on: `sprite-slot`, the same constant the
+    // species screen's hero wears, which is what makes the browser interpolate one box into the other.
+    prepareSpriteMorph(1);
+    await flushPromises();
+    expect(namedSlots(app)).toEqual([SPRITE_SLOT_NAME]);
+    expect(spriteSlotSource.value).toBe(1);
+    expect(rows(app)[0]?.find('.dex-row-sprite').attributes('style')).toContain(SPRITE_SLOT_NAME);
 
-    // The window renders overscan rows above and below the viewport, and jsdom has no layout, so the
-    // window is computed from its fallback height: some rows are named and the rows past the
-    // viewport are not. The browser snapshots a named element **unclipped**, so a name on a row the
-    // scroll container has clipped away paints that row's sprite over the device's chrome — which is
-    // what made a navigation look like the sprite flew off the screen.
-    expect(named.length).toBeGreaterThan(0);
-    expect(unnamed.length).toBeGreaterThan(0);
-    // what is named is the viewport's range, in order, and nothing else
-    expect(named).toEqual(named.map((_name, index) => `sprite-${String(index + 1)}`));
+    // A press on a row the window does not hold (a species far outside it) names nothing: there is no
+    // slot to measure, so the navigation swaps the sprite in place instead of flying it.
+    prepareSpriteMorph(299);
+    await flushPromises();
+    expect(namedSlots(app)).toEqual([]);
     app.dispose();
   });
 

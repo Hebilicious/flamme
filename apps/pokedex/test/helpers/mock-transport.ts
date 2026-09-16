@@ -81,21 +81,6 @@ function cursorAt(index: number): string {
   return `cursor:${index}`;
 }
 
-/** The page index a `first(...)`-only or cursor-carrying request asks for. */
-function pageIndexOf(variables: Readonly<Record<string, unknown>>): number {
-  const after = variables['after'];
-  if (typeof after === 'string') {
-    const parsed = Number.parseInt(after.replace('cursor:', ''), 10);
-    return Number.isInteger(parsed) ? parsed + 1 : 0;
-  }
-  const before = variables['before'];
-  if (typeof before === 'string') {
-    const parsed = Number.parseInt(before.replace('cursor:', ''), 10);
-    return Number.isInteger(parsed) ? Math.max(0, parsed - 1) : 0;
-  }
-  return 0;
-}
-
 /** Options for {@link createMockTransport}. */
 export interface MockTransportOptions {
   readonly species: readonly SpeciesFixture[];
@@ -155,36 +140,34 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     });
   }
 
-  /** One page of the move connection, `first: 1` with the request's cursor. */
-  function movesPayload(
-    species: SpeciesFixture,
-    variables: Readonly<Record<string, unknown>>,
-  ): Record<string, unknown> {
-    const index = Math.min(Math.max(0, pageIndexOf(variables)), Math.max(0, species.moves.length - 1));
-    const move = species.moves[index];
+  /**
+   * The move connection, in full.
+   *
+   * The species page reads the **whole** learnset in its one read (`moves` with no window), so that
+   * is what the fixture answers: every move, with a cursor on each edge and `totalCount` for the
+   * counter. The version before this one paged `first: 1` per request, which is what made an arrow
+   * press a round trip.
+   */
+  function movesPayload(species: SpeciesFixture): Record<string, unknown> {
+    const edges = species.moves.map((move, index) => ({
+      __typename: 'SpeciesMoveEdge',
+      cursor: cursorAt(index),
+      node: {
+        __typename: 'SpeciesMove',
+        learned_at: move.learned_at,
+        method: move.method,
+        move: { __typename: 'Move', ...move.move },
+      },
+    }));
     return {
       __typename: 'SpeciesMoveConnection',
-      edges:
-        move === undefined
-          ? []
-          : [
-              {
-                __typename: 'SpeciesMoveEdge',
-                cursor: cursorAt(index),
-                node: {
-                  __typename: 'SpeciesMove',
-                  learned_at: move.learned_at,
-                  method: move.method,
-                  move: { __typename: 'Move', ...move.move },
-                },
-              },
-            ],
+      edges,
       pageInfo: {
         __typename: 'PageInfo',
-        startCursor: cursorAt(index),
-        endCursor: cursorAt(index),
-        hasNextPage: index < species.moves.length - 1,
-        hasPreviousPage: index > 0,
+        startCursor: edges.length === 0 ? null : cursorAt(0),
+        endCursor: edges.length === 0 ? null : cursorAt(edges.length - 1),
+        hasNextPage: false,
+        hasPreviousPage: false,
       },
       totalCount: species.moves.length,
     };
@@ -210,7 +193,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
           species: {
             ...speciesPayload(species),
             evolution_chain: chainPayload(species),
-            moves: movesPayload(species, variables),
+            moves: movesPayload(species),
           },
         },
       };
@@ -231,7 +214,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
           species: {
             ...speciesPayload(species),
             evolution_chain: chainPayload(species),
-            moves: movesPayload(species, variables),
+            moves: movesPayload(species),
           },
         },
       };

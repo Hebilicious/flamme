@@ -347,10 +347,14 @@ function methodRank(method: string): number {
   }
 }
 
-/** At most this many moves per species; the app's move browser pages through them one at a time. */
-const MAX_MOVES = 8;
-
-/** The move set the dataset stores: level-up moves by level first, then the rest, deduplicated. */
+/**
+ * The move set the dataset stores: level-up moves by level first, then the rest, deduplicated.
+ *
+ * The **whole** learnset, with no cap. There was one (`MAX_MOVES = 8`) because the app's move browser
+ * fetched one move per press and every press was a round trip; the species screen now reads the list
+ * once and pages it in memory, so a cap would only hide moves the reader can reach for free. The
+ * largest learnset in the dex (Mew, 375) is the number this list can hold.
+ */
 function selectMoves(pokemon: PokemonResponse): SnapshotMoveRef[] {
   const best = new Map<string, { method: string; level: number }>();
   for (const entry of pokemon.moves) {
@@ -376,8 +380,7 @@ function selectMoves(pokemon: PokemonResponse): SnapshotMoveRef[] {
         return rank;
       }
       return left.learned_at - right.learned_at;
-    })
-    .slice(0, MAX_MOVES);
+    });
 }
 
 /** Flattens an evolution tree depth-first into the family's ids, in dex order. */

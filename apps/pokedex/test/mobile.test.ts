@@ -267,9 +267,22 @@ describe('the mobile breakpoint contract', () => {
 
   it('promotes the view-transition choreography and the star keyframe, with their reduced-motion opt-out', () => {
     const styles = read('../src/styles.css');
+    // The root group is stated, and stated as **still**: both snapshots stay opaque, so no frame of a
+    // navigation blends the device with the page's own background. The cross-fade that used to be
+    // here (`vt-fade-out`/`vt-fade-in`: up to 33% of the composite inside the LCD was background) is
+    // gone.
     expect(styles).toContain('::view-transition-old(root)');
     expect(styles).toContain('::view-transition-new(root)');
-    expect(styles).toContain(":root[data-vt-direction='back']::view-transition-group(*)");
+    expect(styles).not.toContain('@keyframes vt-fade');
+    // The app's one shared element, and the explicit morph that replaces the browser's default zoom:
+    // the old snapshot is hidden, the new one fills the group, and the group travels between the two
+    // measured rects on the app's own curve.
+    expect(styles).toContain('::view-transition-old(sprite-slot)');
+    expect(styles).toContain('::view-transition-new(sprite-slot)');
+    expect(styles).toContain('@keyframes sprite-morph');
+    expect(styles).toContain(
+      ":root[data-sprite-morph][data-vt-direction='back']::view-transition-group(sprite-slot)",
+    );
     expect(styles).toContain('@keyframes favorite-pop');
     expect(styles).toContain('.favorite-pop {');
     expect(styles).toContain('prefers-reduced-motion: reduce');
@@ -277,10 +290,9 @@ describe('the mobile breakpoint contract', () => {
     // that group was a snapshot of the whole document cross-fading on every star click, which is what
     // made the page blink. The star's feedback is the keyframe above and nothing else.
     expect(styles).not.toContain('favorite-toggle');
-    // The only shared element is the sprite, and the root group carries no transform: the app's one
-    // named group is the sprite, and the chrome must not move. A `dex-list` group (the old filter
-    // slide) is deliberately gone.
-    expect(styles).toContain('::view-transition-group(*)');
+    // The chrome is never named: the app's one named group is the sprite, so the lid, the drawer, the
+    // status strip and the controls are painted by the root snapshot exactly as they were. A
+    // `dex-list` group (the old filter slide) is deliberately gone.
     expect(styles).not.toContain('view-transition-name: dex-list');
     expect(styles).not.toContain('translateX');
   });

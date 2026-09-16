@@ -146,9 +146,12 @@ describe('generated dataset', () => {
       expect(Number.isInteger(record.weight)).toBe(true);
       expect(record.weight).toBeGreaterThan(0);
 
-      // Ditto, Unown and Smeargle factually know a single move in the games.
+      // The **whole** learnset, with no cap. Ditto, Unown and Smeargle factually know a single move;
+      // Mew learns nearly every machine and tutor move in the games. The cap of eight that used to be
+      // asserted here lived in `data/pokeapi.ts` (`MAX_MOVES`) because the species screen paged the
+      // connection one move per request; it now reads the list once and pages it in memory, so a cap
+      // would only hide moves the reader can reach for free.
       expect(record.moves.length).toBeGreaterThanOrEqual(1);
-      expect(record.moves.length).toBeLessThanOrEqual(8);
       const moveKeys = record.moves.map((move) => move.name);
       expect(new Set(moveKeys).size).toBe(moveKeys.length);
       for (const move of record.moves) {
@@ -157,6 +160,11 @@ describe('generated dataset', () => {
         expect(dataset.moves[move.name]).toBeDefined();
       }
     }
+
+    // The cap is what this asserts is gone, on the species it hurt most: Mew learns nearly every
+    // machine and tutor move in the games (375 in this snapshot). Under `MAX_MOVES = 8` it had eight.
+    const mew = dataset.species.find((record) => record.id === 151);
+    expect(mew?.moves.length).toBeGreaterThan(300);
   });
 
   it('generates consistent evolution chains, branches included', () => {
@@ -199,7 +207,9 @@ describe('generated dataset', () => {
       expect(move.pp).toBeGreaterThan(0);
       // PokeAPI reports `null` for a status move and `0` for a few that deal no damage.
       expect(move.power === null || move.power >= 0).toBe(true);
-      expect(move.accuracy === null || (move.accuracy > 0 && move.accuracy <= 100)).toBe(true);
+      // `null` for a move that checks nothing, `0` for one that cannot miss (Burning Bulwark, Dragon
+      // Cheer, Tachyon Cutter: Gen 9 moves the move dictionary only gained when the move cap went).
+      expect(move.accuracy === null || (move.accuracy >= 0 && move.accuracy <= 100)).toBe(true);
     }
     // A factual spot check: Vine Whip is a 45-power Grass move with 25 PP.
     expect(dataset.moves['vine-whip']).toMatchObject({

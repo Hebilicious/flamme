@@ -74,12 +74,18 @@ function onContextMenu(event: MouseEvent): void {
       <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
     </p>
 
-    <Sprite
-      id="species-sprite"
-      :species="props.species"
-      class="species-sprite sprite-panel"
-      :transition-name="props.spriteTransitionName"
-    />
+    <!-- The framed slot is the **frame**; the sprite inside it is the shared element, and it is a
+         square that tightly wraps the bitmap. That split is what makes the morph a sprite growing
+         rather than a snapshot of the whole wide panel being scaled: the browser snapshots the named
+         element, so the named element has to be the sprite's own box. -->
+    <div class="species-sprite-frame sprite-panel">
+      <Sprite
+        id="species-sprite"
+        :species="props.species"
+        class="species-sprite"
+        :transition-name="props.spriteTransitionName"
+      />
+    </div>
 
     <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
          its `<RouterView />` into this slot, so the section owns its document and its loader. The
@@ -139,12 +145,29 @@ function onContextMenu(event: MouseEvent): void {
 .nameplate .dex-number::before {
   content: 'No.';
 }
-.species-sprite {
+/*
+ * The hero slot: a framed panel as wide as the panel, with the sprite's own square box centred in it.
+ *
+ * The square is the element the browser snapshots for the shared-element morph (`#species-sprite`
+ * carries the app's one `view-transition-name`), so what travels from a list row into this panel is
+ * the **sprite**, at the sprite's own aspect: the version that named the whole wide slot made the
+ * browser scale a 578x168 picture of the panel down to a 52px row, which is the "random zoom" this
+ * app had. The frame itself is not part of the transition.
+ */
+.species-sprite-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 10.5rem;
   min-height: 6rem;
   margin: 0.4rem 0 0;
   flex: 0 0 auto;
+}
+.species-sprite {
+  height: 100%;
+  aspect-ratio: 1 / 1;
+  min-height: 0;
 }
 /*
  * The flavour readout.
@@ -186,8 +209,18 @@ function onContextMenu(event: MouseEvent): void {
   opacity: 0.4;
   cursor: default;
 }
+/* The star's own interaction: the plate the app's icon buttons share, and a press that shrinks it
+   (the pop keyframe remains the *write's* feedback, not the press's). */
+.favorite-button:hover:not(:disabled) {
+  background: var(--control-plate);
+  border-radius: 50%;
+}
+.favorite-button:active:not(:disabled) {
+  background: var(--lcd-dim);
+  transform: scale(0.9);
+}
 @media (max-width: 48rem) {
-  .species-sprite {
+  .species-sprite-frame {
     height: 11rem;
     min-height: 6rem;
   }

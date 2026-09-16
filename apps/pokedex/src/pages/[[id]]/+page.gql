@@ -12,7 +12,12 @@
 					...SpeciesPreview
 				}
 			}
-			moves(first: 1) @paginate(mode: SinglePage, name: "Species_Moves") {
+			# The **whole** learnset, in the screen's one read. The list is not paginated over the
+			# wire any more: `first: 1` + `@paginate` made every arrow press a round trip and hid the
+			# moves the reader had not reached, so the species screen reads every edge once and
+			# `MoveBrowser` moves a local index over them (zero requests per press). `totalCount` is
+			# the counter's denominator, which is the server's own count rather than the array's.
+			moves {
 				edges @loading(count: 1) {
 					node {
 						learned_at
@@ -27,10 +32,7 @@
 						...MoveDisplay
 					}
 				}
-				pageInfo {
-					hasNextPage
-					hasPreviousPage
-				}
+				totalCount
 			}
 		}
 	}

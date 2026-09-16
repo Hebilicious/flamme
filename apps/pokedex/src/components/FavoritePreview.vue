@@ -98,6 +98,20 @@ function onContextMenu(event: MouseEvent): void {
   height: 2.75rem;
   image-rendering: pixelated;
 }
+/* A drawer entry is a link: the plate behind the sprite lights on hover, and the sprite itself
+   brightens, so the whole slot reads as pressable. */
+.favorite-preview {
+  border-radius: 0.3rem;
+}
+.favorite-preview:hover {
+  background: var(--control-plate-light);
+}
+.favorite-preview:hover .favorite-sprite {
+  transform: scale(1.08);
+}
+.favorite-preview:active .favorite-sprite {
+  transform: scale(0.94);
+}
 /*
  * The phone's drawer slot is 2.3rem (36.8px) square, so the desktop sprite would stick 4px out of it
  * on every side: the slot is a scroll container, and the overflow was six pixels of a favourite

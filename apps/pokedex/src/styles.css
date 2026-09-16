@@ -35,13 +35,22 @@
  *
  * ## View Transitions
  *
- * Two animations exist, and each one carries a navigation:
+ * One animation exists, and it is one element becoming the next:
  *
- * - `sprite-<id>`: the **only** shared element. A dex row's sprite and the species screen's sprite
- *   register the same name, so the browser morphs one into the other: the sprite that was in the
- *   list becomes the sprite on the detail screen. It is the transition the app is built around.
- * - `root`: a short cross-fade of the two screens, with **no transform**. It says "this is a
- *   different screen" without sliding the chrome: the lid, the drawer and the controls stay put.
+ * - `sprite-slot`: the **only** shared element, and the same name on both sides of every move
+ *   (`src/sprite-slot.ts` owns the name). A dex row's sprite and the species screen's sprite are the
+ *   same slot, so the browser interpolates one box into the other: the sprite that was in the list
+ *   becomes the sprite on the detail screen, and the species screen's sprite *stays the same slot*
+ *   when the reader walks to the next species. The morph itself is stated below: the old snapshot is
+ *   hidden, the new one fills the group, and the group travels from the measured source rect to the
+ *   destination rect.
+ * - the `root` group **does not animate**. It used to cross-fade (the old snapshot out over 130ms,
+ *   the new one in over 170ms), and mid-animation both were partly transparent, so the page's own
+ *   background showed through the device: measured, up to 33% of the composite inside the LCD was
+ *   background. `test/browser-checks.ts` samples every frame of both navigation kinds and asserts the
+ *   root's share of the composite stays zero, and that no frame inside the LCD contains the page
+ *   background. The shell holds still and stays opaque: it is the same chrome before and after, so
+ *   there is nothing for a cross-fade to say.
  *
  * A favourite toggle starts **no** view transition: it is a state change of one control, and a
  * document transition snapshots the whole page and cross-fades it, which is what made every toggle
@@ -50,7 +59,9 @@
  * repainted.
  *
  * Nothing else animates. A filter or a search change does not start a view transition at all: the
- * rows themselves fade in (`components/DexList.vue`), which is the only thing that changed.
+ * rows are simply there, in the new order, at full opacity. The chrome is never named and therefore
+ * never animated, so the lid, the drawer, the status strip and the controls are painted by the `root`
+ * snapshot exactly as they were.
  *
  * `data-vt-direction` still records how an update travels (`src/view-transition.ts`); it now chooses
  * the *timing* of the shared-element morph (a return settles faster than a push) rather than moving
@@ -105,6 +116,23 @@
   --ink-faint: #727272;
   --readout: 'VT323', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --label: 'VT323', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /*
+   * The interaction language. Every control in the app answers a pointer the same way:
+   *
+   * - **hover**: the material lights up. A black slab or chip goes to `--ink-soft` with its bevel
+   *   lit; an LCD chip brightens; a transparent icon button gets the `--control-plate` wash;
+   * - **active**: the control is pressed: one pixel down (`translateY(1px)`) and a darker material;
+   * - **focus-visible**: the yellow ring stated below, on every control, with no exceptions and no
+   *   per-component override (a control that needed a different ring would be a different control).
+   *
+   * It used to be that only one rule in the whole app had a `:hover` (the dex row's band), so no
+   * button, chip, slab, star or drawer entry answered the pointer at all. `test/interaction.test.ts`
+   * fails when a control class has no hover or active rule; `test/browser-checks.ts` hovers each one
+   * in the built app and asserts a computed style actually changed.
+   */
+  --control-plate: rgb(0 0 0 / 12%);
+  --control-plate-light: rgb(255 255 255 / 45%);
 }
 
 /* ---------------------------------------------------------------- type colours */
@@ -223,6 +251,12 @@ button {
   color: inherit;
 }
 
+/*
+ * The app's one focus treatment: a yellow ring on the control the keyboard is on. It is global
+ * because the ring is the same on every material (black slab, green LCD, red lid, sprite panel) and
+ * a per-component copy would be a place for it to drift. `:focus-visible` rather than `:focus`, so a
+ * mouse press does not leave a ring behind on a control the reader has already left.
+ */
 :focus-visible {
   outline: 3px solid var(--light-yellow);
   outline-offset: 1px;
@@ -265,17 +299,6 @@ button {
 
 /* ---------------------------------------------------------------- view transitions */
 
-@keyframes vt-fade-out {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes vt-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-
 /*
  * The favourite star's own feedback. A toggle is a state change of one control, so the feedback is
  * one control: this keyframe, on the `<button>` the reader pressed. `src/favorite-feedback.ts`
@@ -296,21 +319,67 @@ button {
   animation: favorite-pop 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
-/* The two screens cross-fade. No transform: the chrome is the same chrome, so it must not move. */
-::view-transition-old(root) {
-  animation: vt-fade-out 130ms ease both;
-}
+/*
+ * The `root` group holds still. Both snapshots are the same shell, so the new one simply covers the
+ * old one: no opacity animation on either, and no transform anywhere. The `vt-fade-*` keyframes that
+ * used to live here are gone with the cross-fade they carried; `browser-checks.ts` samples the
+ * pseudo-elements' opacities on every frame of a navigation and asserts that nothing is partly
+ * transparent (the flash was the page's own background showing through two half-faded snapshots).
+ *
+ * `opacity: 1` is stated rather than assumed: the browser's own cross-fade keyframes are not the only
+ * thing that can leave a snapshot translucent, and this is the rule that must hold on every frame.
+ */
+::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: vt-fade-in 170ms ease both;
+  animation: none;
+  opacity: 1;
 }
 
-/* The shared sprite: the browser computes the morph, this states its timing. */
-::view-transition-group(*) {
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+/*
+ * The shared sprite slot. The browser's default for a shared element is a cross-fade of the two
+ * snapshots inside a box that is interpolated separately, which reads as a zoom of two pictures
+ * rather than one thing moving. So:
+ *
+ * - the **old** snapshot is hidden: there is one sprite on screen during the move, not two;
+ * - the **new** snapshot fills the group and keeps its aspect (`object-fit: contain`), so it is the
+ *   sprite that travels and grows, not a picture of a sprite;
+ * - the **group** carries the travel. By default it animates the box from the source rect to the
+ *   destination rect; `src/sprite-slot.ts` measures both ends and publishes the difference as
+ *   `--sprite-travel-*`, and the `sprite-morph` keyframe below turns that into one short move with a
+ *   settle at the end. `data-sprite-morph` on `<html>` is set for the length of that move only, so a
+ *   navigation with nothing measured (a direct URL, a history move) keeps the browser's plain box
+ *   interpolation and a species → species move, where the slot does not move at all, is a swap.
+ */
+::view-transition-old(sprite-slot) {
+  animation: none;
+  opacity: 0;
+}
+::view-transition-new(sprite-slot) {
+  animation: none;
+  opacity: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+::view-transition-group(sprite-slot) {
+  transform-origin: top left;
+}
+@keyframes sprite-morph {
+  from {
+    transform: translate(var(--sprite-travel-x, 0px), var(--sprite-travel-y, 0px))
+      scale(var(--sprite-travel-scale, 1));
+  }
+  to {
+    transform: translate(0, 0) scale(1);
+  }
+}
+/* The app's measured morph, when there is one. */
+:root[data-sprite-morph]::view-transition-group(sprite-slot) {
+  animation: sprite-morph 240ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 /* A return settles faster than a push: the reader is going back to something they have seen. */
-:root[data-vt-direction='back']::view-transition-group(*) {
+:root[data-sprite-morph][data-vt-direction='back']::view-transition-group(sprite-slot) {
   animation-duration: 190ms;
 }
 
@@ -318,6 +387,9 @@ button {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
+    animation: none !important;
+  }
+  :root[data-sprite-morph]::view-transition-group(sprite-slot) {
     animation: none !important;
   }
   .favorite-pop {

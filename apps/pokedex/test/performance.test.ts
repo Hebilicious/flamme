@@ -19,7 +19,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import NavLink from '../src/components/NavLink.vue';
 import Sprite from '../src/components/Sprite.vue';
-import { preloadedSpriteCount, resetPreloadedSprites } from '../src/sprite-preload.js';
+import {
+  fetchedSpriteCount,
+  inFlightSpriteCount,
+  preloadedSpriteCount,
+  resetPreloadedSprites,
+} from '../src/sprite-preload.js';
 import type { TransportFn } from '@flamme/runtime';
 
 import { mountApp, mountWithClient, testRouter, waitFor, type MountedApp } from './helpers/app.js';
@@ -243,37 +248,167 @@ describe('a cold navigation says so', () => {
 });
 
 describe('sprites are warmed before they are needed', () => {
-  it('requests the sprite of a row that is just outside the rendered window', async () => {
+  it('warms hundreds of rows in the direction of travel, not a screenful', async () => {
     resetPreloadedSprites();
     const mock = createMockTransport({ species: BIG_DEX });
     const app = await mountApp({ transport: mock.transport, path: '/dex' });
     await waitFor(() => renderedRows(app) > 0, app.client, 'the dex rows');
 
     const rows = renderedRows(app);
-    // the warm runs on the window change itself (there is no scroll debounce any more): the range is
-    // the rendered window plus six rows either side, so the registry holds more sprites than there
-    // are rows — the ones about to scroll in are already on their way
+    // The warm runs on the window change itself, and the window is the rows the reader is moving
+    // *towards*: three hundred of them ahead and sixty behind, so a fling of a dozen rows per frame
+    // cannot outrun it. The window covers this whole 120-row fixture, which is the point: the sprite
+    // of every row is on its way before the row is.
     await flushPromises();
     expect(preloadedSpriteCount()).toBeGreaterThan(rows);
+    expect(preloadedSpriteCount()).toBeGreaterThanOrEqual(100);
+    // and the concurrency budget is still six, whatever the window holds
+    expect(inFlightSpriteCount()).toBeLessThanOrEqual(6);
     app.dispose();
     resetPreloadedSprites();
   });
 
-  it('keeps the registry bounded and de-duplicated', async () => {
+  it('bounds the concurrency, not the plan, and never asks twice for one URL', async () => {
     resetPreloadedSprites();
-    const { preloadSprite, preloadSprites } = await import('../src/sprite-preload.js');
+    const { preloadRest, preloadSprite, preloadSprites } = await import('../src/sprite-preload.js');
     for (let index = 0; index < 400; index += 1) {
       preloadSprite(`https://sprites.test/${String(index)}.png`);
     }
-    // the registry is capped, so a long fling cannot hold every decoded bitmap — or keep every
-    // speculative request — alive
-    expect(preloadedSpriteCount()).toBeLessThanOrEqual(48);
+    // The registry no longer caps how many sprites it *knows about* (the whole set is under 2 MB, and
+    // the idle warm walks all of it); what it caps is how many requests exist at once. In jsdom
+    // nothing ever loads, so the six in flight stay in flight and the other 394 wait in order.
+    expect(inFlightSpriteCount()).toBe(6);
+    expect(preloadedSpriteCount()).toBe(400);
 
     preloadSprite('https://sprites.test/399.png');
     const before = preloadedSpriteCount();
     preloadSprites(['https://sprites.test/399.png', 'https://sprites.test/399.png']);
     expect(preloadedSpriteCount()).toBe(before);
+
+    // and the idle remainder has a rail of its own: it is the dex minus the window, not unbounded
+    preloadRest(Array.from({ length: 5000 }, (_unused, index) => `rest-${String(index)}`));
+    expect(preloadedSpriteCount()).toBeLessThanOrEqual(6 + 1200 + 400);
     resetPreloadedSprites();
+  });
+
+  it('keeps the window decoded, and never asks twice for a URL that failed', async () => {
+    resetPreloadedSprites();
+    const decoded: string[] = [];
+    const loads = new Map<string, () => void>();
+    const errors = new Map<string, () => void>();
+    const original = globalThis.Image;
+    class DecodingImage {
+      public decoding = '';
+      public fetchPriority = '';
+      readonly #listeners = new Map<string, Set<() => void>>();
+      public addEventListener(type: string, listener: () => void): void {
+        const set = this.#listeners.get(type) ?? new Set();
+        set.add(listener);
+        this.#listeners.set(type, set);
+      }
+      public removeEventListener(type: string, listener: () => void): void {
+        this.#listeners.get(type)?.delete(listener);
+      }
+      public decode(): Promise<void> {
+        decoded.push(this.#source ?? '');
+        return Promise.resolve();
+      }
+      #source: string | undefined;
+      public get source(): string | undefined {
+        return this.#source;
+      }
+      public set src(value: string) {
+        this.#source = value;
+        loads.set(value, () => {
+          for (const listener of this.#listeners.get('load') ?? []) listener();
+        });
+        errors.set(value, () => {
+          for (const listener of this.#listeners.get('error') ?? []) listener();
+        });
+      }
+    }
+    Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: DecodingImage });
+    try {
+      const { decodedSpriteCount, failedSpriteCount, preloadRest, preloadWindow } = await import(
+        '../src/sprite-preload.js'
+      );
+      preloadWindow(['a.png', 'b.png']);
+      for (const load of loads.values()) load();
+      await Promise.resolve();
+      await Promise.resolve();
+      // the window decodes what it fetched *and keeps the bitmap*, so a later `<img>` finds it ready
+      expect(decoded).toEqual(['a.png', 'b.png']);
+      expect(decodedSpriteCount()).toBe(2);
+
+      // a file that failed is an answer: it is never asked for again, and the checkerboard is for it
+      preloadWindow(['missing.png']);
+      errors.get('missing.png')?.();
+      await Promise.resolve();
+      expect(failedSpriteCount()).toBe(1);
+      const before = decoded.length;
+      preloadWindow(['missing.png']);
+      expect(decoded.length).toBe(before);
+
+      // the idle remainder only warms bytes: it does not compete for the decoded cache, which is the
+      // window's (a remainder that kept every bitmap alive would evict the rows the reader is on)
+      preloadRest(['c.png']);
+      loads.get('c.png')?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(decoded).toContain('c.png');
+      expect(decodedSpriteCount()).toBe(2);
+    } finally {
+      Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: original });
+      resetPreloadedSprites();
+    }
+  });
+
+  it('decodes what it fetched, so a later <img> paints from the decoded cache', async () => {
+    resetPreloadedSprites();
+    const decoded: string[] = [];
+    const loads: (() => void)[] = [];
+    const original = globalThis.Image;
+    class DecodingImage {
+      public decoding = '';
+      public fetchPriority = '';
+      readonly #listeners = new Map<string, Set<() => void>>();
+      public addEventListener(type: string, listener: () => void): void {
+        const set = this.#listeners.get(type) ?? new Set();
+        set.add(listener);
+        this.#listeners.set(type, set);
+      }
+      public removeEventListener(type: string, listener: () => void): void {
+        this.#listeners.get(type)?.delete(listener);
+      }
+      public decode(): Promise<void> {
+        decoded.push(this.#source ?? '');
+        return Promise.resolve();
+      }
+      #source: string | undefined;
+      public set src(value: string) {
+        this.#source = value;
+        loads.push(() => {
+          for (const listener of this.#listeners.get('load') ?? []) listener();
+        });
+      }
+    }
+    Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: DecodingImage });
+    try {
+      const { preloadWindow } = await import('../src/sprite-preload.js');
+      preloadWindow(['a.png', 'b.png']);
+      // the load fires, then the preloader decodes the bitmap before it lets the slot go
+      for (const load of loads) load();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(decoded).toEqual(['a.png', 'b.png']);
+      expect(fetchedSpriteCount()).toBe(2);
+      // a URL that has been fetched is never asked for again
+      preloadWindow(['a.png', 'b.png', 'c.png']);
+      expect(fetchedSpriteCount()).toBe(2);
+    } finally {
+      Object.defineProperty(globalThis, 'Image', { configurable: true, writable: true, value: original });
+      resetPreloadedSprites();
+    }
   });
 
   it('starts at most six requests at a time, in the order they were asked for', async () => {
@@ -370,13 +505,14 @@ describe('the sprite asks as soon as its panel is near the viewport', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
     await waitFor(
-      () => mounted.wrapper.find('.sprite-placeholder').exists(),
+      () => mounted.wrapper.find('.sprite').exists(),
       mounted.client,
-      'the placeholder',
+      'the sprite panel',
     );
 
-    // not near the viewport yet: nothing is requested, and the panel holds its placeholder
+    // not near the viewport yet: nothing is requested, and the panel holds its own frame
     expect(mounted.wrapper.find('img').exists()).toBe(false);
+    expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(false);
 
     // near the viewport: the image is part of the same update. A dwell here is what made every row
     // that scrolled into view fade in over a checker placeholder
@@ -391,9 +527,9 @@ describe('the sprite asks as soon as its panel is near the viewport', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
     await waitFor(
-      () => mounted.wrapper.find('.sprite-placeholder').exists(),
+      () => mounted.wrapper.find('.sprite').exists(),
       mounted.client,
-      'the placeholder',
+      'the sprite panel',
     );
 
     // a row outside the observer's margin (a windowed row far from the viewport, or one that only
@@ -438,7 +574,7 @@ describe('a hover is not intent', () => {
 });
 
 describe('the sprite component', () => {
-  it('shows a placeholder at the image’s size until the bitmap is decoded', async () => {
+  it('paints the sprite when its bitmap is decoded, and the checker only when the file fails', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
     await waitFor(() => mounted.wrapper.find('img').exists(), mounted.client);
@@ -448,14 +584,31 @@ describe('the sprite component', () => {
     // the intrinsic size is stated, so the panel does not resize when the bytes arrive
     expect(image.attributes('width')).toBe('96');
     expect(image.attributes('height')).toBe('96');
-    // …and the sprite is not painted until `load`/`decode` says the bitmap is ready
+    // while the bytes are in flight the panel shows its own frame: the checkerboard is the *failure*
+    // state, not the loading state (`Sprite.vue`)
     expect(sprite.attributes('data-ready')).toBe('false');
     expect(image.classes()).toContain('is-hidden');
-    expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(true);
+    expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(false);
 
     await image.trigger('load');
     expect(sprite.attributes('data-ready')).toBe('true');
     expect(mounted.wrapper.find('img').classes()).not.toContain('is-hidden');
+    expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(false);
+    mounted.dispose();
+  });
+
+  it('shows the checkerboard when the sprite could not be loaded at all', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
+    await waitFor(() => mounted.wrapper.find('img').exists(), mounted.client);
+
+    // the file is missing: the reader has to be told the sprite is not coming, which is what the
+    // checker is for
+    await mounted.wrapper.find('img').trigger('error');
+    const sprite = mounted.wrapper.findComponent(Sprite);
+    expect(mounted.wrapper.find('.sprite-placeholder').exists()).toBe(true);
+    expect(sprite.attributes('data-ready')).toBe('false');
+    expect(mounted.wrapper.find('img').classes()).toContain('is-hidden');
     mounted.dispose();
   });
 });

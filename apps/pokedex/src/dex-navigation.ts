@@ -25,6 +25,7 @@
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { speciesPath } from './species-path.js';
+import { prepareSpriteMorph } from './sprite-slot.js';
 import { runViewTransition, type TransitionDirection } from './view-transition.js';
 
 /** The navigation surface the list, the species page and the mobile bar share. */
@@ -52,7 +53,6 @@ export function useDexNavigation(): DexNavigation {
       // A cancelled or duplicated navigation is not an error a caller renders.
     }
   }
-
   async function open(
     to: RouteLocationRaw,
     direction: TransitionDirection = 'forward',
@@ -83,6 +83,11 @@ export function useDexNavigation(): DexNavigation {
   return {
     open,
     openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
+      // The sprite slot is measured before the move, whichever screen the reader is on: the list row
+      // this id occupies (the keyboard's Enter, the random pick from the list) or the species hero
+      // they are leaving (the arrows, the swipe, the random pick from a species screen). Without it
+      // the transition has no source box to travel from and the sprite would swap in place.
+      prepareSpriteMorph(id);
       return open(speciesPath(id), direction);
     },
   };

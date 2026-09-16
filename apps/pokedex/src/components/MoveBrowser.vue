@@ -32,7 +32,7 @@ import { computed } from 'vue';
 
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
-import type { InfoSpecies, MoveEntry } from '../species-types.js';
+import type { MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
 import MoveDisplay from './MoveDisplay.vue';
 import NavLink from './NavLink.vue';
@@ -40,13 +40,15 @@ import Panel from './Panel.vue';
 import UpButton from './UpButton.vue';
 
 const props = defineProps<{
-  readonly species: InfoSpecies | null;
+  /** The move on display, or `null` while the screen's documents are in flight. */
+  readonly move: MoveEntry | null;
+  /** The 1-based position of {@link move} in the species' learnset, for the counter. */
+  readonly position: number;
+  /** How many moves the species has, for the counter and for the arrows' ends. */
+  readonly total: number;
+  /** `true` while the route's documents are in flight: the readout is a skeleton. */
   readonly loading: boolean;
   readonly id: number;
-  readonly hasNextPage: boolean;
-  readonly hasPreviousPage: boolean;
-  readonly loadingNextPage: boolean;
-  readonly loadingPreviousPage: boolean;
 }>();
 
 const emit = defineEmits<{ readonly next: []; readonly previous: [] }>();
@@ -55,17 +57,16 @@ const emit = defineEmits<{ readonly next: []; readonly previous: [] }>();
 const prefetchSpecies = useSpeciesPrefetch();
 
 /**
- * `moves(first: 1)` in `SinglePage` mode replaces the edge, so the first edge is the page. A page
- * request materializes an `@loading(count: 1)` placeholder list, which yields no node here, so the
- * previous page's stats are replaced by a skeleton rather than by a layout jump: `MoveDisplay`
- * renders the same rows either way.
+ * The counter's text, `3 / 47`. The dash pair is the pending readout: the species has not answered, so
+ * the panel shows the box it will fill rather than a number it does not have. The box itself is a
+ * fixed `9ch` (`min-width`), so the panel's geometry is the same before and after the payload lands.
  */
-const firstMove = computed<MoveEntry | null>(() => props.species?.moves.edges[0]?.node ?? null);
-
-const previousDisabled = computed(
-  () => props.loading || props.loadingPreviousPage || !props.hasPreviousPage,
+const counter = computed(() =>
+  props.total === 0 ? '- / -' : `${String(props.position)} / ${String(props.total)}`,
 );
-const nextDisabled = computed(() => props.loading || props.loadingNextPage || !props.hasNextPage);
+
+const previousDisabled = computed(() => props.loading || props.position <= 1);
+const nextDisabled = computed(() => props.loading || props.position >= props.total);
 </script>
 
 <template>
@@ -76,10 +77,14 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
 
     <!-- The reference's move summary: the readout, and the two round paging arrows beside it. -->
     <div class="move-summary">
-      <MoveDisplay :move="firstMove" />
+      <MoveDisplay :move="props.move" />
       <span id="move-controls" class="move-controls">
         <UpButton :disabled="previousDisabled" @click="emit('previous')" />
         <DownButton :disabled="nextDisabled" @click="emit('next')" />
+        <!-- Where the reader is in the learnset they are paging. The arrows page a list that is
+             already in memory, so the counter is the only thing that tells them where they are —
+             and it is a fixed 9ch box, so `3 / 47` and `375 / 375` occupy the same one. -->
+        <span class="move-counter" data-testid="move-counter">{{ counter }}</span>
       </span>
     </div>
 
@@ -121,6 +126,26 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
   justify-content: center;
   gap: 0.5rem;
 }
+/*
+ * The counter. Its box is **fixed at the widest text the dex can produce** (three digits either side
+ * of the slash: Mew's 375 moves is the largest learnset), so `1 / 86` and `375 / 375` are the same box
+ * and the readout beside it never moves. The pending screen renders `- / -` in the same box, which is
+ * what keeps the pending and loaded panels identical.
+ *
+ * The reserve is `10ch` for a nine-character value because `ch` is the advance of `0` and VT323's
+ * digits are wider than it (8.02px against 7.36px at this size): nine characters of `375 / 375` come
+ * to 70.2px, and a strict `9ch` (66.2px) would let the box grow by four pixels on exactly the
+ * species with the most moves.
+ */
+.move-counter {
+  min-width: 10ch;
+  text-align: right;
+  font-family: var(--readout);
+  font-size: 1.15rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 /* The original's two black slabs, pinned to the bottom of the panel. */
 .species-nav {
   display: flex;
@@ -151,5 +176,15 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
   border: none;
   background: var(--ink-soft);
   color: var(--ink-faint);
+}
+/* The two black slabs are the same control as the lid's tabs, so they light up the same way (and an
+   active press moves them one pixel, from `NavLink`). */
+.species-nav :deep(a:hover) {
+  background: var(--ink-soft);
+  border-top-color: var(--shell-light);
+  border-right-color: var(--shell-light);
+}
+.species-nav :deep(a:active) {
+  background: var(--shell-deep);
 }
 </style>
