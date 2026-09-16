@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * One element of the favourites bar (`FavoritePreview.tsx`). Its fragment is spread by the
+ * One element of the favourites drawer (`FavoritePreview.tsx`). Its fragment is spread by the
  * `favorites @list(name: "FavoriteSpecies")` field, and the generated `FavoriteSpecies_toggle`
  * fragment in the `ToggleFavorite` payload carries exactly this selection, which is what makes the
- * bar update from the mutation response with no refetch (PoC behaviour 5).
+ * drawer update from the mutation response with no refetch (PoC behaviour 5).
  */
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
@@ -45,23 +45,29 @@ const preview = computed(() => {
 </script>
 
 <template>
-  <NavLink
-    v-if="preview"
-    class="favorite-preview"
-    :to="speciesPath(preview.pokedexNumber)"
-  >
-    <img class="favorite-sprite" :src="preview.front" :alt="`${preview.name} sprite`" />
+  <NavLink v-if="preview" class="favorite-preview" :to="speciesPath(preview.pokedexNumber)">
+    <img
+      class="favorite-sprite"
+      :src="preview.front"
+      :alt="`${preview.name} sprite`"
+      width="96"
+      height="96"
+      decoding="async"
+    />
   </NavLink>
 </template>
 
 <style scoped>
 .favorite-preview {
   display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
   height: 100%;
 }
 .favorite-sprite {
-  height: 3rem;
-  width: auto;
+  width: 2.75rem;
+  height: 2.75rem;
   image-rendering: pixelated;
 }
 </style>

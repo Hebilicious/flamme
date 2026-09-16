@@ -46,6 +46,16 @@ export function setTransitionDirection(direction: TransitionDirection): void {
 export interface ViewTransitionOptions {
   /** Default `forward`. */
   readonly direction?: TransitionDirection;
+  /**
+   * Run the update without a transition.
+   *
+   * A transition is worth having when the DOM swap is immediate: the browser captures both screens
+   * and animates between them. When the update has to wait — a route whose loader has to fetch —
+   * wrapping it means the snapshot of the old screen is held for the whole request, which is what
+   * makes a key press or a tap feel stuck. `src/species-cache.ts` is where the app decides, and this
+   * is the switch it pulls.
+   */
+  readonly skip?: boolean;
 }
 
 /**
@@ -61,7 +71,7 @@ export async function runViewTransition(
 ): Promise<boolean> {
   setTransitionDirection(options.direction ?? 'forward');
 
-  if (!viewTransitionsSupported() || prefersReducedMotion()) {
+  if (options.skip === true || !viewTransitionsSupported() || prefersReducedMotion()) {
     await update();
     await nextTick();
     return false;

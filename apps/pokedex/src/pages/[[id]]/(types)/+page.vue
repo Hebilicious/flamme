@@ -11,6 +11,9 @@
  * `usePageQuery()` takes **no argument**: it reads the loader of the record that renders *this*
  * component, which is the group's record. The parent page cannot read this document and this
  * component cannot read the parent's, which is what makes the two documents independent.
+ *
+ * The chips are drawn from the same global `[data-type]` palette `TypeBadge` uses, so a species'
+ * types read identically wherever they appear.
  */
 import { computed } from 'vue';
 
@@ -35,7 +38,9 @@ const types = computed<readonly string[]>(() => {
 
 <template>
   <ul v-if="types.length > 0" class="species-types" data-testid="species-types">
-    <li v-for="type in types" :key="type" :data-type="type">{{ type }}</li>
+    <li v-for="type in types" :key="type" class="type-badge" :data-type="type.toLowerCase()">
+      {{ type }}
+    </li>
   </ul>
 </template>
 
@@ -47,11 +52,21 @@ const types = computed<readonly string[]>(() => {
   margin: 0.4rem 0 0;
   list-style: none;
 }
-.species-types li {
-  padding: 0.1rem 0.5rem;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  font-size: 0.8em;
-  text-transform: capitalize;
+/* the same badge `TypeBadge` renders; the colours come from the global palette in `styles.css` */
+.type-badge {
+  --type-color: #a8a878;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--type-color) 70%, black);
+  border-radius: 0.25rem;
+  background: var(--type-color);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1rem;
+  line-height: 1.3;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 25%);
 }
 </style>

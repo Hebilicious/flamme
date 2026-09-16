@@ -18,6 +18,7 @@ import {
   COMPOSED_PAGE_OPERATION,
   COMPOSED_SPECIES_OPERATION,
   FIXTURE_SPECIES,
+  countForId,
   createMockTransport,
 } from './helpers/mock-transport.js';
 
@@ -42,10 +43,10 @@ describe('a hand-written route beside the generated table', () => {
       '[[id]]',
     ]);
     // one request for the record the redirect resolved onto, and the page's own read of `Info` was a
-    // cache read
+    // cache read. (The screen warms its neighbours, which are `Info` requests for *other* ids.)
     expect(mock.count(COMPOSED_SPECIES_OPERATION)).toBe(1);
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(0);
-    expect(mock.count('Info')).toBe(0);
+    expect(countForId(mock, 'Info', 2)).toBe(0);
 
     app.dispose();
   });
@@ -69,10 +70,11 @@ describe('a hand-written route beside the generated table', () => {
     expect(legacy?.component).toBeUndefined();
 
     // the route it stands beside is untouched: `/1` is still the filesystem page, served by the
-    // navigation's one composed request
+    // navigation's one composed request (the only `Info` traffic is the screen warming its
+    // neighbours, which is a request per neighbour id, not a read of species 1)
     await waitFor(() => dexOf(app) === '1', app.client);
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    expect(mock.count('Info')).toBe(0);
+    expect(countForId(mock, 'Info', 1)).toBe(0);
 
     app.dispose();
   });

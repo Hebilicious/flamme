@@ -21,7 +21,7 @@
  * worker cannot enumerate them at build time, and the runtime strategies above do not need it to.
  * Bump `VERSION` to invalidate every cache.
  */
-const VERSION = 'flamme-pokedex-v1';
+const VERSION = 'flamme-pokedex-v2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const SHELL = [
@@ -32,6 +32,9 @@ const SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/sprites/missing.png',
+  // the device's readout face: without it a cold start offline renders in the fallback font, and the
+  // readouts change width when it swaps in
+  '/fonts/vt323-latin.woff2',
 ];
 
 self.addEventListener('install', (event) => {

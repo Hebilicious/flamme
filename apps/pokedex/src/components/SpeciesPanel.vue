@@ -1,127 +1,145 @@
 <script setup lang="ts">
 /**
- * The left panel: favourite star, sprite, dex number, flavour text and the evolution chain.
+ * The data panel: the favourite star, the nameplate, the sprite as the hero of the screen, the
+ * species' types and the flavour text.
  *
  * It reads only what `Info` selected (the loaded species), and hands that same masked object to
  * `Sprite` and to each `SpeciesPreview`, which is where the fragment masking chain is exercised.
  *
+ * The nameplate is the original's `.species-name`: one LCD strip with the name on the left and the
+ * dex number on the right, letter-spaced VT323. The sprite below it is the largest element on the
+ * screen — the hero — on the original's framed `.sprite-panel`, which is why the sprite is what the
+ * list → species View Transition morphs.
+ *
  * Its `types` slot is where the page puts `<RouterView />`: the species' types are a route group of
  * their own (`(types)/+page.vue`), so this panel stays a presentation component with no second read.
+ *
+ * The evolution chain is *not* here: it belongs to the moves panel, which is where the original puts
+ * it (left: the species; right: what it becomes, what it learns). `EvolutionChain.vue` renders it.
  */
-import { computed } from 'vue';
-
-import { Deferred, type DeferredSource } from '@flamme/vue';
-
-import { EVOLUTION_SLOTS, type InfoSpecies } from '../species-types.js';
+import { type InfoSpecies } from '../species-types.js';
 import Display from './Display.vue';
 import Icon from './Icon.vue';
 import Panel from './Panel.vue';
 import Shimmer from './Shimmer.vue';
-import SpeciesPreview from './SpeciesPreview.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
-import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
 import Sprite from './Sprite.vue';
 
 const props = defineProps<{
   readonly species: InfoSpecies | null;
   readonly loading: boolean;
   readonly favoritePending: boolean;
-  /** The sprite's `view-transition-name`: the shared element of the list → detail transition. */
+  /** The sprite's `view-transition-name`: the shared element of the list → species morph. */
   readonly spriteTransitionName?: string | undefined;
   /** The star's `view-transition-name`, present only while its own toggle animates. */
   readonly starTransitionName?: string | undefined;
-  /**
-   * The page's query handle (or any `{ deferred, hasNext }` source): the boundary reads its
-   * `@defer(label: "evolutionChain")` state, so the chain renders a skeleton until its patch lands
-   * and never invents an empty chain.
-   */
-  readonly result: DeferredSource;
 }>();
 
 const emit = defineEmits<{ readonly toggle: [] }>();
-
-/**
- * The chain padded to `EVOLUTION_SLOTS`; a missing form renders as a placeholder. Only the boundary's
- * default slot calls this, so it reads a chain the defer has already delivered — the optional field
- * cannot be `undefined` there, and `?? null` keeps the padding honest if a form is genuinely absent.
- */
-const forms = computed(() =>
-  Array.from(
-    { length: EVOLUTION_SLOTS },
-    (_, index) => props.species?.evolution_chain?.[index] ?? null,
-  ),
-);
 </script>
 
 <template>
-  <Panel side="left" id="species-panel">
-    <button
-      id="favorite"
-      type="button"
-      class="favorite-button"
-      data-testid="favorite"
-      :disabled="props.favoritePending || props.species === null"
-      :style="props.starTransitionName ? { viewTransitionName: props.starTransitionName } : undefined"
-      @click="emit('toggle')"
-    >
-      <Icon name="star" :filled="props.species?.favorite === true" />
-    </button>
+  <Panel side="left" id="species-panel" title="Species data">
+    <template #actions>
+      <button
+        id="favorite"
+        type="button"
+        class="favorite-button"
+        data-testid="favorite"
+        :disabled="props.favoritePending || props.species === null"
+        :style="
+          props.starTransitionName ? { viewTransitionName: props.starTransitionName } : undefined
+        "
+        @click="emit('toggle')"
+      >
+        <Icon name="star" :filled="props.species?.favorite === true" />
+      </button>
+    </template>
+
+    <p class="nameplate">
+      <Shimmer v-if="props.loading || !props.species" width="60%" height="1.4rem" />
+      <Display v-else :message="props.species.name" />
+      <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
+    </p>
 
     <Sprite
       id="species-sprite"
       :species="props.species"
-      class="species-sprite"
+      class="species-sprite sprite-panel"
       :transition-name="props.spriteTransitionName"
     />
-
-    <Shimmer v-if="props.loading || !props.species" width="60%" height="1.5em" />
-    <Display v-else :message="props.species.name" />
-
-    <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
 
     <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
          its `<RouterView />` into this slot, so the section owns its document and its loader. -->
     <slot name="types" />
 
-    <Shimmer v-if="props.loading || !props.species" width="90%" height="3em" />
+    <Shimmer v-if="props.loading || !props.species" width="90%" height="4rem" />
     <p v-else class="flavor-text" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
 
-    <div class="evolution" data-testid="evolution-chain">
-      <Deferred :result="props.result" label="evolutionChain">
-        <template #default>
-          <template v-for="(form, index) in forms" :key="index">
-            <SpeciesPreview v-if="form" :species="form" :number="index + 1" />
-            <SpeciesPreviewPlaceholder v-else :number="index + 1" />
-          </template>
-        </template>
-        <template #fallback="{ failed }">
-          <span v-if="failed" class="warning" data-testid="evolution-chain-failed">
-            the evolution chain could not be loaded
-          </span>
-          <div v-else class="evolution-fallback" data-testid="evolution-chain-fallback">
-            <SpeciesPreviewPlaceholder v-for="index in EVOLUTION_SLOTS" :key="index" :number="index" />
-          </div>
-        </template>
-      </Deferred>
-    </div>
   </Panel>
 </template>
 
 <style scoped>
+.nameplate {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.15rem 0.5rem;
+  border: inset var(--lcd-border) 3px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 45%);
+  min-height: 2.4rem;
+}
+.nameplate .dex-number {
+  font-size: 1.5rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.nameplate .dex-number::before {
+  content: 'No.';
+}
 .species-sprite {
-  width: 160px;
-  height: 160px;
-  margin: 0 auto;
+  width: 100%;
+  height: 10.5rem;
+  min-height: 6rem;
+  margin: 0.4rem 0 0;
+  flex: 0 0 auto;
+}
+.flavor-text {
+  margin: 0.4rem 0 0;
+  padding: 0.35rem 0.5rem;
+  min-height: 4.5rem;
+  border: inset var(--lcd-border) 3px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 45%);
+  font-family: var(--readout);
+  font-size: 1.3rem;
+  line-height: 1.25;
 }
 .favorite-button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
   border: none;
   background: none;
   cursor: pointer;
 }
-.evolution {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1rem;
+.favorite-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (max-width: 48rem) {
+  .species-sprite {
+    height: 11rem;
+    min-height: 6rem;
+  }
+  .flavor-text {
+    min-height: 3.5rem;
+    font-size: 1.15rem;
+  }
 }
 </style>

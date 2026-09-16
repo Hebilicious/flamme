@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** The dex number as its own row (`SpeciesPreviewNumber` in the example). */
+/** The dex number as its own readout (`SpeciesPreviewNumber` in the example). */
 defineProps<{ readonly value: number | string }>();
 </script>
 
@@ -9,7 +9,9 @@ defineProps<{ readonly value: number | string }>();
 
 <style scoped>
 .dex-number {
+  font-family: var(--readout);
+  font-size: 1.5rem;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
 </style>

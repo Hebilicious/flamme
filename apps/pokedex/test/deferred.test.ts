@@ -75,6 +75,12 @@ function gatedIncrementalTransport(mock: ReturnType<typeof createMockTransport>)
     if (!CHAIN_OPERATIONS.has(request.operationName)) {
       return mock.transport(request, signal);
     }
+    // The species screen warms its neighbours with `Info` requests for *other* ids; they carry the
+    // chain's selection but they are not a read of the species under test, so they are not counted
+    // as one.
+    if (request.operationName === 'Info' && request.variables['id'] !== 1) {
+      return mock.transport(request, signal);
+    }
     chainRequests += 1;
     if (request.operationName === COMPOSED_PAGE_OPERATION) {
       composed += 1;

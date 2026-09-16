@@ -23,6 +23,8 @@ import { COMPOSED_PAGE_OPERATION } from './helpers/mock-transport.js';
 /** One HTTP request, as the recording transport saw it. */
 interface Recorded {
   readonly operationName: string;
+  /** The `id` variable the request carried, for the counts that exclude the neighbour warming. */
+  readonly id: unknown;
 }
 
 let current: GraphQLHandler;
@@ -71,6 +73,8 @@ function countingTransport(): {
   readonly transport: TransportFn;
   readonly calls: Recorded[];
   count(operationName: string): number;
+  /** How many requests this operation made **about `id` itself** (not the neighbour warming). */
+  countFor(operationName: string, id: number): number;
   streaming(operationName: string): number;
 } {
   const inner = createTransport(endpoint);
@@ -78,7 +82,7 @@ function countingTransport(): {
   const open = new Map<string, number>();
   const transport: TransportFn = async (request: TransportRequest, signal) => {
     const { operationName } = request;
-    calls.push({ operationName });
+    calls.push({ operationName, id: request.variables['id'] });
     const response = await inner(request, signal);
     const patches = response.patches;
     if (patches === undefined) {
@@ -100,6 +104,8 @@ function countingTransport(): {
     transport,
     calls,
     count: (operationName) => calls.filter((call) => call.operationName === operationName).length,
+    countFor: (operationName, id) =>
+      calls.filter((call) => call.operationName === operationName && call.id === id).length,
     streaming: (operationName) => open.get(operationName) ?? 0,
   };
 }
@@ -130,9 +136,10 @@ describe('the deferred chain over HTTP', () => {
     expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
     expect(fixture.streaming(COMPOSED_PAGE_OPERATION)).toBe(1);
     // the components' own document reads are cache reads: `Info` and `SpeciesTypes` are not
-    // requested at all, not even by a read that starts while the composed response is streaming
-    expect(fixture.count('Info')).toBe(0);
-    expect(fixture.count('SpeciesTypes')).toBe(0);
+    // requested for species 1 at all, not even by a read that starts while the composed response is
+    // streaming (the screen's neighbour warming asks for species 2, which is a different id)
+    expect(fixture.countFor('Info', 1)).toBe(0);
+    expect(fixture.countFor('SpeciesTypes', 1)).toBe(0);
     expect(chainLinks(app)).toHaveLength(0);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
 
@@ -147,7 +154,7 @@ describe('the deferred chain over HTTP', () => {
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     // one request carried both payloads; nothing was re-fetched to fill the boundary
     expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    expect(fixture.count('Info')).toBe(0);
+    expect(fixture.countFor('Info', 1)).toBe(0);
     app.dispose();
   });
 
@@ -157,7 +164,10 @@ describe('the deferred chain over HTTP', () => {
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the first chain', 8000);
 
     // the second navigation starts from a cache that already holds part of the target record (the
-    // first page's evolution chain wrote Species:2), which is the case the browser hit
+    // first page's evolution chain wrote Species:2), which is the case the browser hit. What is on
+    // the wire for species 2 *before* it is: its neighbour warming from the screen that is leaving.
+    const infoTwoBefore = fixture.countFor('Info', 2);
+    const typesTwoBefore = fixture.countFor('SpeciesTypes', 2);
     await app.router.push('/2');
     expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
     expect(chainLinks(app)).toHaveLength(0);
@@ -165,9 +175,12 @@ describe('the deferred chain over HTTP', () => {
 
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the second chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
-    // one composed request per navigation, both of them the group's chain, and no participant read
+    // one composed request per navigation, and the second navigation read neither of species 2's
+    // participant documents again: its own `Info` is the one the leaving screen had already warmed,
+    // and the group's `SpeciesTypes` was warmed with it
     expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(2);
-    expect(fixture.count('Info')).toBe(0);
+    expect(fixture.countFor('Info', 2)).toBe(infoTwoBefore);
+    expect(fixture.countFor('SpeciesTypes', 2)).toBe(typesTwoBefore);
     app.dispose();
   });
 });

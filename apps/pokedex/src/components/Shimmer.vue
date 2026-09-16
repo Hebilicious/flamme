@@ -33,17 +33,24 @@ const style = {
 <style scoped>
 .shimmer {
   display: inline-block;
-  opacity: 0.25;
+  opacity: 0.3;
   animation: shimmer-pulse 1.2s ease-in-out infinite;
 }
 
 @keyframes shimmer-pulse {
   0%,
   100% {
-    opacity: 0.15;
+    opacity: 0.18;
   }
   50% {
-    opacity: 0.35;
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    opacity: 0.28;
   }
 }
 </style>

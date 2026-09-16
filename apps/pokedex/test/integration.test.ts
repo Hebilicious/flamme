@@ -32,6 +32,14 @@ interface Call {
 interface FixtureTransport {
   readonly transport: TransportFn;
   count(operationName: string): number;
+  /**
+   * How many requests this operation made **about `id` itself**.
+   *
+   * The species screen warms the species either side of the one on screen (`src/pages/[[id]].vue`),
+   * so `count` includes the preload; every "this navigation cost N requests" claim is about the
+   * species under test, which is what this counts.
+   */
+  countFor(operationName: string, id: number): number;
   /** How many requests were recorded in total, for "issued none" assertions. */
   total(): number;
   /** The species ids the navigation's composed requests fetched, in order. */
@@ -108,6 +116,11 @@ function fixtureTransport(mutationDelayMs = 0): FixtureTransport {
     transport,
     count(operationName) {
       return calls.filter((call) => call.operationName === operationName).length;
+    },
+    countFor(operationName, id) {
+      return calls.filter(
+        (call) => call.operationName === operationName && call.variables['id'] === id,
+      ).length;
     },
     total() {
       return calls.length;
@@ -306,7 +319,7 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     // and the handle paged three times with distinct cursors (`Info`); the page's own document read
     // is a cache read, so it cost none
     expect(fixture.composedIds()).toEqual([1]);
-    expect(fixture.count('Info')).toBe(3);
+    expect(fixture.countFor('Info', 1)).toBe(3);
     expect(new Set(fixture.infoAfterCursors()).size).toBe(3);
 
     const atLastPage = fixture.total();
@@ -363,7 +376,8 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
     );
     expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
     expect(fixture.count('Favorites')).toBe(1);
-    expect(fixture.count('Info')).toBe(0);
+    // the species on screen was read exactly once, by the navigation's composed request
+    expect(fixture.countFor('Info', 1)).toBe(0);
     expect(fixture.total()).toBe(beforeToggle + 1);
     app.dispose();
   });

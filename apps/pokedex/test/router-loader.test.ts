@@ -19,7 +19,9 @@ import {
   COMPOSED_PAGE_OPERATION,
   FIXTURE_SPECIES,
   PAGE_OPERATIONS,
+  countForId,
   createMockTransport,
+  dexFixture,
 } from './helpers/mock-transport.js';
 
 /** The dex number the page currently renders. */
@@ -46,11 +48,17 @@ function speciesRequestsFor(
  * survive the delay are answered by the shared mock fixture, so nothing here duplicates the
  * payloads.
  */
-function abortAwareTransport(delayMs: number) {
-  const mock = createMockTransport({ species: FIXTURE_SPECIES });
-  const signals: { readonly id: unknown; readonly signal: AbortSignal | undefined }[] = [];
+function abortAwareTransport(delayMs: number, species = FIXTURE_SPECIES) {
+  const mock = createMockTransport({ species });
+  const signals: {
+    readonly id: unknown;
+    readonly operation: string;
+    readonly signal: AbortSignal | undefined;
+  }[] = [];
   const transport: TransportFn = async (request, signal) => {
-    signals.push({ id: request.variables['id'], signal });
+    // the operation name is part of the record: the species screen also warms its neighbours, so
+    // "the request for id 2" is ambiguous without it
+    signals.push({ id: request.variables['id'], operation: request.operationName, signal });
     if (request.operationName === COMPOSED_PAGE_OPERATION) {
       await new Promise<void>((resolve) => {
         setTimeout(resolve, delayMs);
@@ -93,22 +101,27 @@ describe('the route loaders', () => {
     // the group's section rendered from the composed request, with the same testids as before
     expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    expect(mock.count('Info')).toBe(0);
-    expect(mock.count('SpeciesTypes')).toBe(0);
+    // for the species on screen, that is: the screen also warms its neighbours in the background
+    // (`src/pages/[[id]].vue`), and those are `Info`/`SpeciesTypes` requests for *other* ids
+    expect(countForId(mock, 'Info', 1)).toBe(0);
+    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
 
     // The components' own reads did read their documents (the page renders `Info` data, the group
     // its types) and still no second request went out: the composed request served both.
     await flushPromises();
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
     expect(speciesRequestsFor(mock, 1)).toHaveLength(1);
+    expect(speciesRequestsFor(mock, 1)[0]?.['id']).toBe(1);
 
     // Navigating to the next species reuses the component but is still one composed request:
     // the loader fetches during navigation and the components' reads join it.
+    const infoTwoBefore = countForId(mock, 'Info', 2);
     await app.router.push('/2');
     expect(dexOf(app)).toBe('2');
-    expect(speciesRequestsFor(mock, 2)).toHaveLength(1);
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(2);
-    expect(mock.count('Info')).toBe(0);
+    // the new screen's own read joined the navigation's request: the only `Info` traffic for id 2
+    // is the neighbour warming the first screen had already started, and it is not repeated
+    expect(countForId(mock, 'Info', 2)).toBe(infoTwoBefore);
 
     app.dispose();
   });
@@ -124,8 +137,9 @@ describe('the route loaders', () => {
     await waitFor(() => dexOf(app) === '1', app.client, 'dex 1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     // no guard ran, so the composed document was never requested; the page's own `Info` was, once
+    // (the neighbour warming asks for the ids either side, which is not this one)
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(0);
-    expect(mock.count('Info')).toBe(1);
+    expect(countForId(mock, 'Info', 1)).toBe(1);
     app.dispose();
   });
 
@@ -172,30 +186,39 @@ describe('the route loaders', () => {
   });
 
   it('cancels the request of a navigation that is superseded', async () => {
-    const slow = abortAwareTransport(60);
+    // The species are numbered past the neighbours the first screen warms (`/1` warms `/2`), so both
+    // navigations below are genuinely cold and both reach for the wire.
+    const slow = abortAwareTransport(60, dexFixture(8));
     const app = await mountApp({ transport: slow.transport, path: '/1' });
     expect(dexOf(app)).toBe('1');
     expect(slow.answered()).toBe(1);
 
-    // `/2` starts and its loader request is in flight; `/3` supersedes it, which aborts the pending
+    // `/4` starts and its loader request is in flight; `/5` supersedes it, which aborts the pending
     // navigation's controller and with it the request.
-    const superseded = app.router.push('/2');
+    const superseded = app.router.push('/4');
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 20);
     });
-    const final = app.router.push('/3');
+    const final = app.router.push('/5');
     await Promise.allSettled([superseded, final]);
 
-    await waitFor(() => dexOf(app) === '3', app.client, 'dex 3');
-    const cancelled = slow.signals.find((entry) => entry.id === 2);
+    await waitFor(() => dexOf(app) === '5', app.client, 'dex 5');
+    const cancelled = slow.signals.find(
+      (entry) => entry.id === 4 && entry.operation === COMPOSED_PAGE_OPERATION,
+    );
     expect(cancelled?.signal?.aborted).toBe(true);
-    // Only species 1 and 3 were answered; the aborted request never reached the fixture.
+    // Only the two navigations that settled were answered; the aborted request never reached the
+    // fixture. (The neighbour warming is not a composed request, so it is not part of this count.)
     expect(slow.answered()).toBe(2);
 
     // The cancelled navigation left nothing behind: no shimmer, no page stuck in a loading state,
     // and the loader's own refs are settled.
-    expect(app.wrapper.find('[data-testid="shimmer"]').exists()).toBe(false);
-    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('3');
+    // The page has its data (a flavour text is the last thing the composed document writes), the
+    // sprite is there, and the loader's own refs are settled. A shimmer is *not* asserted away: the
+    // evolution slots of a one-form species are placeholders on purpose, and they carry one.
+    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+    expect(app.wrapper.find('#species-sprite img').exists()).toBe(true);
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('5');
     expect(app.loaderState().isLoading).toBe(false);
     expect(app.loaderState().error).toBeNull();
 

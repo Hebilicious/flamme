@@ -78,9 +78,10 @@ describe('SpeciesPreviewNumber', () => {
 });
 
 describe('SpeciesPreviewPlaceholder', () => {
-  it('keeps the slot height with a shimmer', () => {
+  it('keeps the slot height with a shimmer and the slot numeral', () => {
     const wrapper = mount(SpeciesPreviewPlaceholder, { props: { number: 2, loading: true } });
-    expect(wrapper.text()).toContain('2');
+    // the three slots are numbered in the original's roman literals, filled or empty
+    expect(wrapper.find('[data-testid="preview-number"]').text()).toBe('II');
     expect(wrapper.find('[data-testid="shimmer"]').exists()).toBe(true);
   });
 });

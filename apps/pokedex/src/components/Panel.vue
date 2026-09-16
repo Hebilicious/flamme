@@ -1,23 +1,79 @@
 <script setup lang="ts">
-/** One of the two detail panels (the example's `Panel side="left" | "right"`). */
+/**
+ * One of the two species-screen panels (`Panel side="left" | "right"` in the example).
+ *
+ * The panel is a region of the LCD with a black label strip at its top: the strip names what the
+ * readouts under it mean ("species data", "moves") and holds the panel's controls — the star on the
+ * data panel, the move paging arrows on the moves panel. The head is rendered whenever the panel has
+ * a title or an action, so a bare panel (`ErrorPanel`) is not given a decoration it does not use.
+ */
 defineProps<{
   readonly side: 'left' | 'right';
   readonly id?: string;
+  readonly title?: string;
 }>();
 </script>
 
 <template>
   <section class="panel" :class="`panel-${side}`" :id="id">
-    <slot />
+    <p v-if="title !== undefined || $slots.actions" class="panel-head">
+      <span class="panel-title device-label">{{ title ?? '' }}</span>
+      <span class="panel-actions"><slot name="actions" /></span>
+    </p>
+    <div class="panel-body"><slot /></div>
   </section>
 </template>
 
 <style scoped>
 .panel {
-  flex: 1 1 12rem;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  padding: 1rem;
-  border: 1px solid rgb(0 0 0 / 10%);
-  border-radius: 8px;
+  padding: 0.5rem 0.6rem 0.75rem;
+}
+.panel-left {
+  border-right: 3px solid rgb(0 0 0 / 45%);
+}
+.panel-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  margin: 0 0 0.4rem;
+  padding: 0.1rem 0.3rem 0.1rem 0.5rem;
+  border: 3px solid var(--outline);
+  border-radius: 3px;
+  background: var(--outline);
+  color: white;
+}
+.panel-title {
+  font-size: 1.1rem;
+  line-height: 1;
+  letter-spacing: 0.1em;
+}
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+@media (max-width: 48rem) {
+  .panel-body {
+    overflow: visible;
+  }
+}
+@media (max-width: 48rem) {
+  .panel-left {
+    border-right: none;
+    border-bottom: 3px solid rgb(0 0 0 / 45%);
+  }
 }
 </style>

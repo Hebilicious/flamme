@@ -1,14 +1,17 @@
 <script setup lang="ts">
 /**
- * The mobile primary navigation: a bottom bar, within thumb reach, with safe-area padding.
+ * The mobile primary navigation: the bottom of the device on a phone, within thumb reach, with
+ * safe-area padding. It is drawn as the original's navigation slabs — black, VT323, a bevel on two
+ * edges — and the current destination is lit like an LCD readout.
  *
  * It is hidden on wide screens by CSS (`@media (min-width: 48rem)`), not by JavaScript: the shell
  * stays one DOM tree, so a resize cannot leave the app in a half-switched state and the layout stays
  * testable without a viewport. The three destinations are the ones a dex is actually used for on a
  * phone: the list, the search box (which lives on the list), and a random species.
  *
- * The bar is `position: fixed` with `padding-bottom: env(safe-area-inset-bottom)`, so it clears the
- * home indicator on a notched device, and every target is at least 44px tall.
+ * The bar sits in the shell's flow (`+layout.vue`) rather than being `position: fixed`: the shell is
+ * exactly one viewport tall and never scrolls, so a fixed bar bought nothing and its `env()` padding
+ * put it a safe-area away from the device it belongs to.
  */
 import { computed } from 'vue';
 
@@ -63,17 +66,14 @@ function randomSpecies(): void {
 }
 @media (max-width: 48rem) {
   .tab-bar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 20;
+    flex: 0 0 auto;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
     align-items: stretch;
-    background: Canvas;
-    border-top: 1px solid rgb(0 0 0 / 15%);
-    padding-bottom: env(safe-area-inset-bottom, 0);
+    padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+    background: var(--pokedex-red);
+    border-top: 3px solid var(--outline);
   }
   .tab {
     display: flex;
@@ -82,19 +82,30 @@ function randomSpecies(): void {
     justify-content: center;
     gap: 0.1rem;
     min-height: 3.25rem;
-    border: none;
-    background: none;
-    color: inherit;
-    font: inherit;
-    font-size: 0.7rem;
+    border: 3px solid var(--outline);
+    border-radius: 3px;
+    border-top-color: var(--ink-soft);
+    border-right-color: var(--ink-soft);
+    background: var(--outline);
+    color: white;
+    font-family: var(--readout);
+    font-size: 1.05rem;
+    line-height: 1;
     cursor: pointer;
   }
+  /* the current destination reads as an LCD, exactly like the device's other readouts */
   .tab.is-on {
-    color: goldenrod;
+    border-color: var(--lcd-border);
+    background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
+    color: var(--ink);
   }
   .tab-icon {
-    font-size: 1.1rem;
+    font-size: 1.15rem;
     line-height: 1;
+  }
+  .tab-label {
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 }
 </style>

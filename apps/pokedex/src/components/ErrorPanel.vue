@@ -15,17 +15,37 @@ defineProps<{
 </script>
 
 <template>
-  <Panel side="left" id="error" data-testid="error-panel">
+  <Panel side="left" id="error" title="Error" data-testid="error-panel">
     <Display message="Something went wrong." />
     <ul class="error-list">
       <li v-for="(error, index) in errors ?? []" :key="index">{{ error.message }}</li>
     </ul>
-    <button v-if="retry" type="button" data-testid="error-retry" @click="retry()">Retry</button>
+    <button v-if="retry" type="button" class="retry" data-testid="error-retry" @click="retry()">
+      retry
+    </button>
   </Panel>
 </template>
 
 <style scoped>
 .error-list {
-  padding-left: 1.25rem;
+  margin: 0.4rem 0 0;
+  padding: 0.4rem 0.5rem 0.4rem 1.6rem;
+  border: inset var(--lcd-border) 3px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 45%);
+  font-family: var(--readout);
+  font-size: 1.25rem;
+}
+.retry {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+  padding: 0.15rem 0.9rem;
+  border: 3px solid var(--outline);
+  border-radius: 3px;
+  background: var(--outline);
+  color: white;
+  font-family: var(--readout);
+  font-size: 1.2rem;
+  cursor: pointer;
 }
 </style>

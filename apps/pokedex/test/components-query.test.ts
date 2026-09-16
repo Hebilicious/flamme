@@ -11,6 +11,7 @@ import FavoritesContainer from '../src/components/FavoritesContainer.vue';
 import MoveDisplay from '../src/components/MoveDisplay.vue';
 import { mountApp, mountWithClient, waitFor } from './helpers/app.js';
 import {
+  EvolutionChainHarness,
   FavoritePreviewHarness,
   MoveBrowserHarness,
   MoveDisplayHarness,
@@ -35,7 +36,7 @@ describe('Sprite', () => {
 });
 
 describe('SpeciesPreview', () => {
-  it('renders a link to the form with its number, sprite and name', async () => {
+  it('renders a link to the form with its slot numeral, sprite and name', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpeciesPreviewHarness, {
       transport: mock.transport,
@@ -45,8 +46,10 @@ describe('SpeciesPreview', () => {
     await waitFor(() => mounted.wrapper.find('a').exists(), mounted.client);
 
     expect(mounted.wrapper.find('a').attributes('href')).toBe('/1');
-    expect(mounted.wrapper.find('[data-testid="dex-number"]').text()).toBe('1');
+    // the reference numbers the three evolution slots in roman literals
+    expect(mounted.wrapper.find('[data-testid="preview-number"]').text()).toBe('I');
     expect(mounted.wrapper.find('img').attributes('alt')).toBe('Bulbasaur sprite');
+    expect(mounted.wrapper.text()).toContain('Bulbasaur');
     mounted.dispose();
   });
 });
@@ -86,7 +89,7 @@ describe('MoveDisplay', () => {
 });
 
 describe('SpeciesPanel', () => {
-  it('renders the name, dex number, flavour text and evolution chain', async () => {
+  it('renders the name, dex number, flavour text and the star', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpeciesPanelHarness, {
       transport: mock.transport,
@@ -98,19 +101,59 @@ describe('SpeciesPanel', () => {
     expect(mounted.wrapper.text()).toContain('Ivysaur');
     expect(mounted.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
     expect(mounted.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
-    expect(mounted.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(3);
     expect(mounted.wrapper.find('svg').attributes('fill')).toBe('none');
+    // the evolution chain is the moves panel's, not this one's: the original's right half is "what
+    // this species becomes, and what it learns"
+    expect(mounted.wrapper.find('[data-testid="evolution-chain"]').exists()).toBe(false);
     mounted.dispose();
   });
 
-  it('shows placeholders while loading and disables the star', async () => {
+  it('shimmers while loading and disables the star', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 10 });
     const mounted = mountWithClient(SpeciesPanelHarness, {
       transport: mock.transport,
       props: { id: 1, favoritePending: true },
     });
-    expect(mounted.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
+    expect(mounted.wrapper.find('[data-testid="shimmer"]').exists()).toBe(true);
     expect(mounted.wrapper.find('[data-testid="favorite"]').attributes('disabled')).toBeDefined();
+    mounted.dispose();
+  });
+});
+
+describe('EvolutionChain', () => {
+  it('renders three slots, each a link to its form', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const mounted = mountWithClient(EvolutionChainHarness, {
+      transport: mock.transport,
+      props: { id: 2 },
+    });
+
+    await waitFor(
+      () => mounted.wrapper.find('[data-testid="evolution-chain"]').findAll('a').length === 3,
+      mounted.client,
+      'the evolution chain',
+    );
+
+    const slots = mounted.wrapper.findAll('[data-testid="preview-number"]');
+    expect(slots.map((slot) => slot.text())).toEqual(['I', 'II', 'III']);
+    mounted.dispose();
+  });
+
+  it('renders three skeletons while the defer has not landed, and never an empty chain', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const mounted = mountWithClient(EvolutionChainHarness, {
+      transport: mock.transport,
+      // a patch that has not landed yet, on a stream that is still open
+      props: { id: 1, pending: true, hasNext: true },
+    });
+
+    await waitFor(
+      () => mounted.wrapper.find('[data-testid="evolution-chain-fallback"]').exists(),
+      mounted.client,
+      'the chain skeleton',
+    );
+
+    expect(mounted.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
     mounted.dispose();
   });
 });

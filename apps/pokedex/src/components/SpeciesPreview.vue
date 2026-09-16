@@ -3,6 +3,10 @@
  * One evolution-chain entry (`SpeciesPreview.tsx`). It declares its own fragment, which itself
  * spreads `SpriteInfo`, so the nested masking chain `SpeciesPreview → SpriteInfo` is exercised by
  * passing this component's masked object straight to `Sprite`.
+ *
+ * It is the original's evolution slot: a roman numeral over a framed sprite panel, with the form's
+ * name on an LCD strip under it. The numeral replaces the slot index the placeholder also renders,
+ * so the slot reads `I`, `II`, `III` exactly as the reference does.
  */
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
@@ -13,7 +17,6 @@ import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
 import Display from './Display.vue';
 import NavLink from './NavLink.vue';
-import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
 import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
 import Sprite from './Sprite.vue';
 
@@ -60,32 +63,49 @@ const form = computed(() => {
   }
   return { name, pokedexNumber, masked: value };
 });
+
+/** The slot's roman numeral. There are three slots, so three literals. */
+const ROMAN = ['I', 'II', 'III'] as const;
+const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
 </script>
 
 <template>
   <SpeciesPreviewPlaceholder v-if="!form" :number="props.number" loading />
-  <NavLink
-    v-else
-    class="preview"
-    :to="speciesPath(form.pokedexNumber)"
-    :prefetch="prefetchThisForm"
-  >
-    <SpeciesPreviewNumber :value="props.number" />
-    <Sprite class="preview-sprite" :species="form.masked" />
-    <Display :message="form.name" />
+  <NavLink v-else class="preview" :to="speciesPath(form.pokedexNumber)" :prefetch="prefetchThisForm">
+    <span class="preview-numeral" data-testid="preview-number">{{ numeral }}</span>
+    <Sprite class="preview-sprite sprite-panel" :species="form.masked" />
+    <Display class="preview-name" :message="form.name" />
   </NavLink>
 </template>
 
 <style scoped>
 .preview {
   display: flex;
+  flex: 1 1 5rem;
   flex-direction: column;
   align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
   color: inherit;
-  padding: 0.5rem;
+  padding: 0.25rem;
+}
+.preview-numeral {
+  font-family: var(--readout);
+  font-size: 1.3rem;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  text-shadow: var(--shell-light) -1px 1px;
 }
 .preview-sprite {
-  width: 102px;
-  height: 102px;
+  width: 100%;
+  height: 4.75rem;
+  min-height: 3.5rem;
+}
+.preview-name {
+  width: 100%;
+  padding: 0 0.2rem;
+  background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
+  font-size: 1.1rem;
+  text-align: center;
 }
 </style>

@@ -13,17 +13,35 @@ defineEmits<{ readonly click: [] }>();
     :disabled="disabled"
     @click="$emit('click')"
   >
-    ↓
+    <span class="glyph">↓</span>
   </button>
 </template>
 
 <style scoped>
+/* The original's arrow buttons: a 40px circle with a groove border, rotated 60deg, with the glyph
+   counter-rotated so the arrow still points up or down. */
 .page-button {
-  padding: 0.25rem 0.75rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 3px groove var(--ink-faint);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  font-family: var(--readout);
+  font-size: 1.6rem;
+  line-height: 1;
   cursor: pointer;
+  transform: rotate(60deg);
+}
+.glyph {
+  transform: rotate(-60deg);
+  text-shadow: var(--shell-light) -1px 1px;
 }
 .page-button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+  opacity: 0.25;
+  cursor: default;
 }
 </style>

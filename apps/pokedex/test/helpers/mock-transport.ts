@@ -468,6 +468,68 @@ export const LIST_APP_OPERATIONS = ['Favorites', COMPOSED_LIST_OPERATION] as con
 export { isRecord };
 
 /**
+ * `true` for a request that warms a species *other than* `pageId` within the screen's reach of it.
+ *
+ * The species screen prefetches the species around it (`src/pages/[[id]].vue`, two steps each way)
+ * so that walking the dex costs no request, which means a whole-app mount on `/5` issues `Info` and
+ * `SpeciesTypes` for 3, 4, 6 and 7 in the background. A test that counts what a **navigation** or a
+ * **page read** costs filters these out: they are the screen's preload, not the read under test.
+ */
+export function isWarmRequest(call: RecordedCall, pageId: number): boolean {
+  const id = call.variables['id'];
+  return (
+    (call.operationName === 'Info' || call.operationName === 'SpeciesTypes') &&
+    typeof id === 'number' &&
+    id !== pageId &&
+    Math.abs(id - pageId) <= 2
+  );
+}
+
+/** How many requests this mock received for `operationName` **about `id` itself**. */
+export function countForId(mock: MockTransport, operationName: string, id: number): number {
+  return mock.calls.filter(
+    (call) => call.operationName === operationName && call.variables['id'] === id,
+  ).length;
+}
+
+/**
+ * The operation names a mount issued, sorted, without the species screen's neighbour warming: what
+ * the app asked for on its own behalf, which is what the "one request per navigation" claims are
+ * about.
+ */
+export function operationsWithoutWarming(
+  calls: readonly RecordedCall[],
+  pageId: number,
+): readonly string[] {
+  return calls
+    .filter((call) => !isWarmRequest(call, pageId))
+    .map((call) => call.operationName)
+    .toSorted();
+}
+
+/**
+ * How many `Info` requests asked for a page of `id`'s move connection (`null` for the first page).
+ *
+ * `MockTransport.countPage` counts every `Info` request the app made, which now includes the
+ * neighbour warming; this is the paging claim on its own.
+ */
+export function countPageForId(
+  mock: MockTransport,
+  id: number,
+  cursor: string | null,
+): number {
+  return mock.calls.filter((call) => {
+    if (call.operationName !== 'Info' || call.variables['id'] !== id) {
+      return false;
+    }
+    const after = call.variables['after'];
+    const before = call.variables['before'];
+    const actual = typeof after === 'string' ? after : typeof before === 'string' ? before : null;
+    return actual === cursor;
+  }).length;
+}
+
+/**
  * A dex of `count` species for the list tests: the three real fixture species first (so the existing
  * page tests keep their names) and then generated ones with their own types and generations, which
  * is what the search, the type filter, the generation filter and the window all need.
