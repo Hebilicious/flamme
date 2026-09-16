@@ -11,6 +11,13 @@
     -->
     <title>Flamme · GraphQL for Vue</title>
     <meta name="description" content="A compiler-first, fragment-first GraphQL client for Vue." />
+    <!--
+      The build this HTML was rendered from. `scripts/prerender.ts` replaces the placeholder with the
+      service worker's cache version once the whole tree is written, and `src/sw.ts` compares it with
+      the version of the worker that controls the page: a document whose markup came from an older
+      build than its controller reloads itself instead of running two builds at once.
+    -->
+    <meta name="flamme-build" content="__FLAMME_BUILD__" />
     <script>
       // Applied before the first paint so a dark-mode reader never sees a white flash, and so the
       // syntax switch shows one style from the start. The keys and the attributes are the ones the

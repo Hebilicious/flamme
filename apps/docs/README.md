@@ -35,7 +35,9 @@ pnpm --filter @flamme/docs run api-reference # regenerate content/api-reference.
 pnpm --filter @flamme/docs run typecheck    # vue-tsc
 pnpm --filter @flamme/docs run fixtures     # recompile the proof project into src/proofs/fixtures/
 pnpm --filter @flamme/docs run offline:check # the browser evidence (needs a build)
-pnpm --filter @flamme/docs run interaction:check # client navigation, transitions, sidebar order, CLS
+pnpm --filter @flamme/docs run interaction:check # client navigation, the content fade, sidebar order, CLS
+pnpm --filter @flamme/docs run transition:check # the chrome's pixels across a route change, and the wait
+pnpm --filter @flamme/docs run update:check # a rebuild reaching an open page, with no click
 ```
 
 The same tasks through the task runner:
@@ -44,10 +46,12 @@ The same tasks through the task runner:
 moon run docs-app:lint docs-app:typecheck docs-app:test docs-app:build --force
 ```
 
-`offline:check` and `interaction:check` are app scripts rather than moon tasks on purpose: each starts
-a server, drives a browser and must run against a build that exists, not against a task graph. They
-bind `4179` and `4180`; `DOCS_CHECK_PORT` moves the offline check's, for a machine already serving the
-built app.
+The browser checks (`offline:check`, `interaction:check`, `transition:check`, `update:check`) are app
+scripts rather than moon tasks on purpose: each starts a server, drives a browser and must run against
+a build that exists, not against a task graph. They bind `4179`, `4180`, `4182` and `4183`;
+`DOCS_CHECK_PORT` moves the offline check's (and the two newer ones'), for a machine already serving
+the built app, and `DOCS_CHECK_ROOT` points `transition:check` at another built tree so a before/after
+comparison is two runs of the same script.
 
 ## Serving the built site
 
@@ -64,10 +68,10 @@ The service worker needs HTTPS, or `localhost` for a local check.
 | `content/*.md`                                      | The documentation, one file per page. Front matter carries `title`, `group`, `order` and `slug`.                                              |
 | `content-source/site.mjs`                           | The site facts: name, version, tagline, description, repository.                                                                              |
 | `AUTHORING.md`                                      | The brief for a page: front matter, the `proof` fence, the voice, what stays out.                                                             |
-| `src/pages/+layout.vue`, `+layout.gql`              | The chrome (header, search, sidebar, footer, update prompt) and its `Chrome` document.                                                        |
+| `src/pages/+layout.vue`, `+layout.gql`              | The chrome (header, search, sidebar, footer) and its `Chrome` document.                                                                       |
 | `src/pages/index.vue`, `index/+page.gql`            | The landing page (`/`): hero, claims, live proof and section cards, then the `index` page's prose.                                            |
 | `src/landing.ts`                                    | The three claims the landing page makes, each with the page and proof id that decide it.                                                      |
-| `src/navigation.ts`                                 | Client navigation: link interception, prefetch on hover and viewport entry, view transitions, scroll.                                          |
+| `src/navigation.ts`                                 | Client navigation: link interception, prefetch on hover and viewport entry, the content fade, scroll.                                          |
 | `src/pages/[slug].vue`, `[slug]/+page.gql`          | One documentation page and its `DocPage` document (title, group, prev/next).                                                                  |
 | `src/pages/[slug]/(body)/…`                         | The prose **route group**: `DocBody`, rendered by `PageArticle`, plus its own `<RouterView />`.                                               |
 | `src/pages/[slug]/(body)/(proofs)/…`                | The proofs **route group** nested in the body section: `DocProofs`, one `ProofCard` per proof.                                                |
@@ -166,7 +170,8 @@ schema or the emitter.
 | `test/transport.test.ts`      | The local transport: arguments, fragments, the unknown-root-field error.                                                                                                                                                                                                                            |
 | `test/sidebar-order.test.ts`  | The reading order: the content module and the sidebar `src/entry-server.ts` renders both follow the front matter's `group`, `order` and title, with the front matter parsed here as an oracle.                                                                                                      |
 | `test/landing.test.ts`        | The landing page: every claim names a proof the content declares and anchors, the hero/claims/live proof/cards render, and the page has exactly one `h1`.                                                                                                                                           |
-| `test/service-worker.test.ts` | The worker's four promises, against the exact string `dist/sw.js` is made of.                                                                                                                                                                                                                       |
+| `test/service-worker.test.ts` | The worker's promises, against the exact string `dist/sw.js` is made of: precache before activation, immediate activation, claim and announce, cache-first answers, and the version handshake.                                                                                                     |
+| `test/transition.test.ts`     | The source-level guard on the transition: nothing is named for a view transition, nothing starts one, the fade animates only the content area, and every page carries the build tag.                                                                                                                |
 | `test/types.test-d.ts`        | The compile-time half of the masking proof, checked by `vue-tsc`.                                                                                                                                                                                                                                   |
 
 ## Client navigation, transitions and layout shift
@@ -175,11 +180,18 @@ Every link the markdown pipeline renders is a plain `<a href>`, so `src/navigati
 the app a single-page app: one delegated click listener routes a same-origin link through
 `router.push` (a modified click, a new-tab target, a `download`, an external URL, a file with an
 extension and a bare fragment stay the browser's), the target's lazy route components are imported on
-hover and on viewport entry, and the route change runs inside `document.startViewTransition` where
-the browser has it. The stylesheet names the top bar, the sidebar and the footer so they hold still,
-moves the page title as a shared element and fades and slides `main.doc`; `prefers-reduced-motion`
-skips both the API call and the animations, and `@view-transition { navigation: auto }` covers a
-cross-document load.
+hover and on viewport entry, and the route change fades the content area in through the Web Animations
+API once the new page is in the DOM.
+
+Nothing is snapshotted, and that is the point. The app used the View Transitions API first, with
+`view-transition-name` on the top bar, the sidebar, the footer and `main.doc`, and it was wrong: a
+view transition paints from bitmaps, the sidebar and the document are scroll containers, and the
+bitmap of a scrolled container is taken at one offset and then cross-faded into another. The reader
+saw the list's highlight painted twice and, when the offsets differed, the wrong part of the list.
+`transition:check` captures the sidebar's box from the browser's own screencast, frame by frame, and
+asks of every frame whether it is the sidebar as it was before the click or as it is after it: with
+the names in place, ten frames of a twelve-frame route change showed a state that never existed on
+the page; with them gone, none does. `prefers-reduced-motion` skips the fade.
 
 The layout is fixed before the first paint, which is what keeps CLS at zero. `index.html` carries the
 critical styles (the tokens, the type metrics and the shell's layout), `vite.config.ts` sets
@@ -205,11 +217,23 @@ Two layers, with different jobs.
 
 **The service worker** (`dist/sw.js`, rendered from `scripts/service-worker.ts`) owns the shell. On
 install it reads `dist/precache-manifest.json`, fetches every file into `flamme-docs-<version>` and
-waits; the page decides when a waiting worker activates (`src/sw.ts`), except on a first install. On
-activate it deletes every other `flamme-docs-*` cache and claims the open pages. On fetch it answers a
-navigation from the cache first, and any other same-origin GET from the cache first, filling it on a
-miss. The version is a hash of every precached byte, so a changed byte is a new cache. The search index
-is one of the precached files, so search works with the network off.
+then activates at once (`skipWaiting`): `addAll` rejects on the first file it cannot fetch, a rejected
+install never activates, and activation deletes the previous build's cache, so taking over early can
+never hand a reader a half-cached version. On activate it deletes every other `flamme-docs-*` cache,
+claims the open pages and tells them its version. On fetch it answers a navigation from the cache
+first, and any other same-origin GET from the cache first, filling it on a miss. The version is a hash
+of every precached byte, so a changed byte is a new cache. The search index is one of the precached
+files, so search works with the network off.
+
+Nothing waits for a click. Every page carries the version it was rendered from, in the `flamme-build`
+meta tag (`scripts/prerender.ts` stamps it, computing the version with that tag normalised back to its
+placeholder so it does not depend on itself), and `src/sw.ts` compares it with the version its
+controller answers on a message channel. A page whose markup came from an older build than its worker
+reloads itself once; a page that is already running the worker's build is left alone. The page also
+asks for an update at boot, after every route change and when a hidden page becomes visible, because a
+client-side route change never goes near `sw.js`. `update:check` proves the whole path against a
+rebuilt tree: a changed sentence, every chunk whose bytes changed renamed with a fresh hash and every
+reference following it, and the reader's reload landing on the new build in about a second and a half.
 
 **`@flamme/local`** owns the data. The app's client is built with `local`, so `await flamme.ready`
 restores the durable snapshot before the router exists, a warm load paints from the device, and a write

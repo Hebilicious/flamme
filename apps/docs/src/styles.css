@@ -544,60 +544,25 @@ html[data-flamme-style='gql'] .style-switch-panel[data-style='ts'] {
   height: 0;
 }
 
-/* -------------------------------------------------------------- view transitions */
+/* -------------------------------------------------------------- route changes */
 
 /**
- * A route change is a real navigation, so the animation says what changed and nothing else: the
- * chrome (the top bar, the sidebar, the footer) holds still, the content fades and slides a few
- * pixels, and the page title is a shared element that moves from where it was to where it is.
+ * A route change animates one thing: the content area fades in. That fade is `src/navigation.ts`,
+ * through the Web Animations API, because it has to start *after* the new page is in the DOM, and it
+ * has to start without waiting for a snapshot of the page.
  *
- * `@view-transition { navigation: auto }` covers the cross-document case (a reader's hard reload, a
- * link a script did not intercept): a browser that supports it animates those too, with the same
- * names. The same-document case is `document.startViewTransition` in `src/navigation.ts`.
+ * This app used the View Transitions API first, and every element that took part was named here:
+ * `topbar`, `sidebar`, `footer` and `doc-content`. The names are gone, and nothing replaces them.
+ * A view transition paints the page from bitmaps: the sidebar and the document are scroll containers,
+ * so the bitmap of either one is taken at a single scroll offset, and a route change that moves the
+ * reader shows them the wrong part of the list until the transition ends. Holding the chrome still
+ * with `animation: none` did not help, because the browser still cross-fades the old bitmap of the
+ * chrome into the new one by default, which paints the old and the new sidebar on top of each other.
+ *
+ * So: no `@view-transition`, no `view-transition-name`, no `::view-transition-*` rule. Nothing is
+ * snapshotted, nothing outside `#content` is animated, and the reader can scroll and click while the
+ * content fades. `scripts/transition-check.ts` measures exactly that and fails if a name comes back.
  */
-@view-transition {
-  navigation: auto;
-}
-
-::view-transition-group(topbar),
-::view-transition-group(sidebar),
-::view-transition-group(footer) {
-  animation: none;
-}
-::view-transition-group(page-title) {
-  animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-::view-transition-old(page-title) {
-  animation: none;
-}
-::view-transition-new(page-title) {
-  animation: title-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-::view-transition-old(doc-content) {
-  animation: content-out 140ms ease-in both;
-}
-::view-transition-new(doc-content) {
-  animation: content-in 240ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-
-@keyframes content-out {
-  to {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-@keyframes content-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@keyframes title-in {
-  from {
-    opacity: 0;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -609,10 +574,5 @@ html[data-flamme-style='gql'] .style-switch-panel[data-style='ts'] {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
   }
 }

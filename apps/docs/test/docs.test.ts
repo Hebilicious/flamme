@@ -548,6 +548,23 @@ describe('the offline guarantee', () => {
     );
   });
 
+  it('takes over as soon as it has installed, and tells the pages', () => {
+    // The update model: no waiting room, no button. `install` precaches and then skips the wait,
+    // `activate` claims the pages and announces the version each of them is now on.
+    const script = renderServiceWorker({ version: 'docs-test' });
+    expect(script).toMatch(/await precache\(\);[\s\S]*await self\.skipWaiting\(\)/);
+    expect(script).toContain('await self.clients.claim()');
+    expect(script).toContain('page.postMessage({ type: ACTIVATED, version: VERSION })');
+    expect(script).toContain("if (data.type === ASK_VERSION)");
+  });
+
+  it('carries the build tag the page compares itself against', () => {
+    // A page whose markup came from an older build than its controller reloads itself; the tag is
+    // written by `scripts/prerender.ts` and read by `src/sw.ts`, and both sides name it here.
+    expect(readFileSync(resolve(appDir, 'scripts/precache.ts'), 'utf8')).toContain('stampBuild');
+    expect(readFileSync(resolve(appDir, 'index.html'), 'utf8')).toContain('name="flamme-build"');
+  });
+
   it('precaches the manifest the build wrote, and nothing it did not', () => {
     // The manifest is the app's own file at the app's own root, and `addAll` is the only place the
     // worker learns a URL: a remote list cannot enter the cache without a remote manifest first.

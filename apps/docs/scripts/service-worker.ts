@@ -8,9 +8,13 @@
  *
  * What the worker does, in full:
  *
- *   - **install**: read the manifest, fetch every file into `flamme-docs-<version>`, and wait. The
- *     page decides when a waiting worker takes over (`src/sw.ts`), except on a first install;
- *   - **activate**: delete every other `flamme-docs-*` cache, then claim the open pages;
+ *   - **install**: read the manifest and fetch every file into `flamme-docs-<version>`, then take over
+ *     at once (`skipWaiting`). A new build is complete before it activates: `addAll` rejects on the
+ *     first file it cannot fetch, a rejected install never activates, and an activation deletes the
+ *     previous cache, so taking over early can never hand a reader a half-cached version;
+ *   - **activate**: delete every other `flamme-docs-*` cache, claim the open pages, and tell each of
+ *     them which version they are now on. A page rendered from the previous build reloads itself
+ *     (`src/sw.ts`), which is the whole update path: no prompt, no click;
  *   - **fetch**: answer a navigation from the cache first (that is the offline reload), answer any
  *     other same-origin GET from the cache first and fill the cache on a miss, and ignore everything
  *     else (a cross-origin request, a POST) so nothing here can break a page's real traffic.
@@ -18,6 +22,11 @@
  * There is no third-party runtime and no network dependency beyond the app's own origin: the worker
  * only ever fetches the files the build produced.
  */
+
+/** The messages a page and the worker agree on; the page's half is `src/sw-protocol.ts`. */
+export { ACTIVATED, ASK_VERSION, SERVICE_WORKER_URL, SKIP_WAITING } from '../src/sw-protocol.ts';
+
+import { ACTIVATED, ASK_VERSION, SKIP_WAITING } from '../src/sw-protocol.ts';
 
 /** The options the template takes: the version the cache is named after. */
 export interface ServiceWorkerOptions {
@@ -31,7 +40,9 @@ export function renderServiceWorker(options: ServiceWorkerOptions): string {
 const VERSION = ${JSON.stringify(options.version)};
 const CACHE = 'flamme-docs-' + VERSION;
 const MANIFEST = '/precache-manifest.json';
-const SKIP_WAITING = 'SKIP_WAITING';
+const ASK_VERSION = ${JSON.stringify(ASK_VERSION)};
+const ACTIVATED = ${JSON.stringify(ACTIVATED)};
+const SKIP_WAITING = ${JSON.stringify(SKIP_WAITING)};
 
 /** Every URL the manifest names, plus the two spellings of every directory route. */
 async function precache() {
@@ -46,11 +57,12 @@ async function precache() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache().then((count) => {
-    // The page posts SKIP_WAITING; a first install activates immediately because no page is
-    // controlled yet (src/sw.ts makes that call), and an update waits for the reader's click.
-    void count;
-  }));
+  event.waitUntil((async () => {
+    await precache();
+    // No waiting room: the reader is moved onto the new build as soon as it has one, and the page
+    // reloads itself rather than asking.
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -60,11 +72,26 @@ self.addEventListener('activate', (event) => {
       names.filter((name) => name.startsWith('flamme-docs-') && name !== CACHE).map((name) => caches.delete(name)),
     );
     await self.clients.claim();
+    // The pages this worker now controls may have been rendered from an older build. They reload
+    // themselves; this message is how they find out without polling.
+    const pages = await self.clients.matchAll({ type: 'window' });
+    for (const page of pages) {
+      page.postMessage({ type: ACTIVATED, version: VERSION });
+    }
   })());
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === SKIP_WAITING) {
+  const data = event.data;
+  if (!data) return;
+  if (data.type === ASK_VERSION) {
+    const port = event.ports && event.ports[0];
+    if (port) port.postMessage({ version: VERSION });
+    return;
+  }
+  // A page from a build that still shipped the update button may post this; this worker is already
+  // active, so it is a no-op that keeps such a page's button from hanging.
+  if (data.type === SKIP_WAITING) {
     void self.skipWaiting();
   }
 });

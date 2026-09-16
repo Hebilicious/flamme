@@ -5,13 +5,22 @@
  * together with `dist/precache-manifest.json`. This module is the page's half of the contract:
  *
  *   - **register** it, in production only (a dev server has no `sw.js`);
- *   - **first install** takes over immediately. There is no page under the old worker's control, so
- *     there is nothing to interrupt, and a reader who then goes offline is covered on the first
- *     reload rather than the second;
- *   - **an update** does not take over. The worker waits, {@link updateReady} becomes true, and the
- *     page shows a button. Only a click posts `SKIP_WAITING`, and the `controllerchange` that follows
- *     reloads once. That is the whole update path: an explicit cache version
- *     (`flamme-docs-<hash>`), an explicit wait, an explicit reload.
+ *   - **a new build takes over immediately**. The worker precaches its whole version and activates
+ *     (`skipWaiting`), claims the open pages (`clients.claim`) and announces its version. There is no
+ *     waiting state and no button: a reader is never asked to accept an update;
+ *   - **a page reloads itself when the version under it changes**. At boot the page asks its
+ *     controller which build it is (`ASK_VERSION`); when a later activation, or the `controllerchange`
+ *     that follows a takeover, reports a different version, the page reloads once. A first install
+ *     does not reload: the HTML the reader is looking at came from the network a moment ago and is the
+ *     same build the worker just cached;
+ *   - **the page asks for an update at boot and on every route change**. A client-side route change
+ *     never goes near `sw.js`, so the browser would otherwise not look for a new build for as long as
+ *     the reader stays on the page. `checkForUpdate` runs once the worker is registered, after every
+ *     completed route change (`src/navigation.ts` calls it through the `afterNavigate` hook) and
+ *     whenever a hidden page becomes visible again. A reload alone is therefore enough after a deploy.
+ *
+ * That is the whole update path: a versioned cache (`flamme-docs-<hash>`), an immediate activation, and
+ * a reload the reader does not have to ask for.
  *
  * Nothing here is required for the app to work: without a service worker the content still resolves
  * from the bundle and the cache still persists in IndexedDB, but a cold reload with the network off
@@ -19,41 +28,170 @@
  * built app is served over HTTP rather than opened from the filesystem.
  */
 
-import { shallowRef, type ShallowRef } from 'vue';
-
-/** Where the worker lives; the prerender pass writes exactly this file into `dist/`. */
-export const SERVICE_WORKER_URL = '/sw.js';
-
-/** The message that tells a waiting worker to activate now. */
-export const SKIP_WAITING = 'SKIP_WAITING';
-
-/** `true` when a newer build is installed and waiting for the reader to accept it. */
-export const updateReady: ShallowRef<boolean> = shallowRef(false);
+import { ACTIVATED, ASK_VERSION, BUILD_PLACEHOLDER, SERVICE_WORKER_URL } from './sw-protocol.js';
 
 let registration: ServiceWorkerRegistration | null = null;
+/** The queue {@link checkBuild} adds to, so two workers are never compared at the same time. */
+let checking: Promise<void> = Promise.resolve();
 let reloading = false;
 
-/** The worker's `install` step: precache the manifest, then decide whether to wait. */
-function watchInstalling(worker: ServiceWorker): void {
-  worker.addEventListener('statechange', () => {
-    if (worker.state !== 'installed') return;
-    if (navigator.serviceWorker.controller === null) {
-      // The first install: nothing is controlled yet, so taking over costs nothing.
-      worker.postMessage({ type: SKIP_WAITING }, []);
-      return;
+/**
+ * The build this document was rendered from: the meta tag `scripts/prerender.ts` stamps into every
+ * page, and the same string the worker names its cache after.
+ *
+ * This is the page's own identity, and it is why nothing here has to guess. A document that boots with
+ * an older build's markup can be controlled by a newer worker (the browser's update check runs before
+ * the document is created), and no amount of listening to `controllerchange` reveals that: the page
+ * would adopt the new worker as its baseline and run the old markup under it. Comparing the markup's
+ * own version with the controller's is the only test that answers the question the reader cares about.
+ *
+ * `null` when the page is not a prerendered document (`vite dev`, an unprerendered route), where the
+ * comparison is impossible and nothing is reloaded.
+ */
+function documentBuild(): string | null {
+  const content = document.querySelector('meta[name="flamme-build"]')?.getAttribute('content');
+  if (content === null || content === undefined || content === '' || content === BUILD_PLACEHOLDER) {
+    return null;
+  }
+  return content;
+}
+
+/** One field of a message that another program sent, read without asserting its shape. */
+function field(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+/** Asks a worker which build it is, over a message channel. `null` when it does not answer. */
+function askVersion(worker: ServiceWorker | null): Promise<string | null> {
+  if (worker === null) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => {
+      resolve(null);
+    }, 2000);
+    channel.port1.addEventListener(
+      'message',
+      (event: MessageEvent) => {
+        clearTimeout(timer);
+        const version = field(event.data, 'version');
+        resolve(typeof version === 'string' ? version : null);
+      },
+      { once: true },
+    );
+    // A port that only has a listener is not delivering anything yet; `onmessage` starts one and
+    // `addEventListener` does not, which is a silence rather than an error.
+    channel.port1.start();
+    try {
+      worker.postMessage({ type: ASK_VERSION }, [channel.port2]);
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
     }
-    updateReady.value = true;
   });
 }
 
-/** Installs the update: the waiting worker activates, and the controller change reloads the page. */
-export function applyUpdate(): void {
-  const waiting = registration?.waiting;
-  if (waiting === null || waiting === undefined) {
-    updateReady.value = false;
-    return;
+/** Where a page records the build it has already reloaded away from, so it cannot do it twice. */
+const RELOADED_KEY = 'flamme-docs-reloaded-from';
+/** How long that record is honoured. Long enough for a reload, short enough to heal on its own. */
+const RELOADED_WINDOW_MS = 60_000;
+/** How many times the version handshake is tried before a page gives up on it. */
+const HANDSHAKE_ATTEMPTS = 5;
+/** How long to wait between those attempts. */
+const HANDSHAKE_RETRY_MS = 400;
+
+/**
+ * Reloads the page once, on the build its markup did not come from.
+ *
+ * Twice would be a loop, so the document's own build is recorded before the reload: a page that comes
+ * back with the same markup it reloaded away from stays put. That state is what a broken deploy looks
+ * like (HTML that never got stamped with the new version), and a page that reloads forever is worse
+ * than one that is a build behind.
+ */
+function reloadOnce(): void {
+  if (reloading) return;
+  reloading = true;
+  const from = documentBuild();
+  try {
+    if (from !== null) {
+      const recorded: unknown = JSON.parse(sessionStorage.getItem(RELOADED_KEY) ?? 'null');
+      const version: unknown =
+        typeof recorded === 'object' && recorded !== null
+          ? Reflect.get(recorded, 'version')
+          : undefined;
+      const at: unknown =
+        typeof recorded === 'object' && recorded !== null ? Reflect.get(recorded, 'at') : undefined;
+      const recent = typeof at === 'number' && Date.now() - at < RELOADED_WINDOW_MS;
+      if (version === from && recent) return;
+      sessionStorage.setItem(RELOADED_KEY, JSON.stringify({ version: from, at: Date.now() }));
+    }
+  } catch {
+    // A reader in private mode gets the in-memory guard alone; a loop is still impossible in one
+    // document, which is the case the flag covers.
   }
-  waiting.postMessage({ type: SKIP_WAITING }, []);
+  location.reload();
+}
+
+/**
+ * Compares the build this document was rendered from with the build its controller serves, and reloads
+ * once when they differ.
+ *
+ * Called at boot, on `controllerchange`, and when a worker announces that it has activated. The three
+ * cover the ways a page can end up under a worker: the one it booted with, the one that claimed it,
+ * and the one that replaced it. A page whose markup and worker agree is left alone, which is what
+ * keeps a first install or a plain reload from reloading itself.
+ *
+ * Comparisons are queued rather than raced: each one is a message round trip, and two of them in
+ * flight at once could see two different controllers and report a change that is not one.
+ */
+function checkBuild(worker: ServiceWorker | null): Promise<void> {
+  checking = checking.then(
+    () => checkBuildNow(worker),
+    () => checkBuildNow(worker),
+  );
+  return checking;
+}
+
+/**
+ * One queued {@link checkBuild}.
+ *
+ * The handshake is retried, because a page can be told about its new controller while that worker is
+ * still activating and the answer does not always come back the first time. Giving up on the first
+ * silence is how a page ends up running the previous build's markup under the new worker with nothing
+ * left to notice: the controller has already changed, so no further `controllerchange` is coming.
+ */
+async function checkBuildNow(
+  worker: ServiceWorker | null,
+  attempt = 0,
+): Promise<void> {
+  const documentVersion = documentBuild();
+  if (documentVersion === null) return;
+  const workerVersion = await askVersion(worker);
+  if (workerVersion === null) {
+    // Recursive rather than a loop, for the reason `waitForBuild` in the update check is: each try is
+    // a round trip to another program, and they have to stay in order.
+    if (attempt + 1 >= HANDSHAKE_ATTEMPTS) return;
+    await new Promise((done) => setTimeout(done, HANDSHAKE_RETRY_MS));
+    return checkBuildNow(worker, attempt + 1);
+  }
+  if (workerVersion === documentVersion) return;
+  console.warn(
+    `[docs] this page was rendered from build ${documentVersion} and is controlled by ` +
+      `${workerVersion}: reloading`,
+  );
+  reloadOnce();
+}
+
+/**
+ * Asks the browser whether a newer build exists.
+ *
+ * Called after every route change and when the page becomes visible. The browser fetches `sw.js`,
+ * compares it byte for byte with the installed one, and installs the new worker when it differs; the
+ * install precaches, activates, and the reload above follows. Never rejects.
+ */
+export function checkForUpdate(): void {
+  void registration?.update().catch(() => {
+    // An update check that cannot reach the network is not a page failure.
+  });
 }
 
 /**
@@ -64,32 +202,56 @@ export function registerServiceWorker(): () => void {
   if (!('serviceWorker' in navigator)) {
     return () => {};
   }
+  /**
+   * Watches the worker that now controls the page.
+   *
+   * `controllerchange` can fire while that worker is still activating, and a handshake sent then may
+   * go unanswered; the state change is the other half of the signal, and checking on both means the
+   * page does not depend on which arrived first.
+   */
   const onControllerChange = (): void => {
-    if (reloading) return;
-    reloading = true;
-    updateReady.value = false;
-    location.reload();
+    const controller = navigator.serviceWorker.controller;
+    if (controller !== null && controller.state !== 'activated') {
+      controller.addEventListener(
+        'statechange',
+        () => {
+          if (controller.state === 'activated') void checkBuild(controller);
+        },
+        { once: true },
+      );
+    }
+    void checkBuild(controller);
+  };
+  const onMessage = (event: MessageEvent): void => {
+    if (field(event.data, 'type') === ACTIVATED) {
+      void checkBuild(navigator.serviceWorker.controller);
+    }
+  };
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'visible') checkForUpdate();
   };
   navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+  navigator.serviceWorker.addEventListener('message', onMessage);
+  document.addEventListener('visibilitychange', onVisibility);
   void navigator.serviceWorker
-    .register(SERVICE_WORKER_URL, { scope: '/' })
-    .then((created) => {
+    .register(SERVICE_WORKER_URL, { scope: '/', updateViaCache: 'none' })
+    .then(async (created) => {
       registration = created;
-      if (created.waiting !== null) {
-        // A worker from an earlier visit is already waiting: an update is available at boot.
-        updateReady.value = navigator.serviceWorker.controller !== null;
-      }
-      created.addEventListener('updatefound', () => {
-        const installing = created.installing;
-        if (installing !== null) {
-          watchInstalling(installing);
-        }
-      });
+      // A page that boots uncontrolled is claimed by the worker that installs next; one that boots
+      // under a worker is compared with it here, before the reader has read anything.
+      await checkBuild(navigator.serviceWorker.controller);
+      // And ask straight away: a reader who reloads a page they left open should not have to navigate
+      // before the deploy they reloaded for can reach them.
+      checkForUpdate();
       return undefined;
     })
     .catch((error: unknown) => {
       // A registration failure is not a page failure: the app is local-first either way.
       console.warn('[docs] no service worker:', error);
     });
-  return () => navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+  return () => {
+    navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    navigator.serviceWorker.removeEventListener('message', onMessage);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
 }

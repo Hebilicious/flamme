@@ -5,8 +5,8 @@
  * This file does: every claim in `src/landing.ts` has to name a proof the content declares, and the
  * page the prerender renders has to carry the hero, the three claims, the live proof and the section
  * cards. The last assertion is the one a browser would report as an error rather than as a bug: a
- * page may have exactly one element named for the shared-element transition, because two names in
- * one document is a `startViewTransition` failure.
+ * claim card has to point at a proof the page it lands on declares, because the button it leads to
+ * runs that check by name.
  */
 
 import { describe, expect, it } from 'vitest';
