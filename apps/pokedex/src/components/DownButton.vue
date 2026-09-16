@@ -1,5 +1,15 @@
 <script setup lang="ts">
-/** The down arrow of the move browser. */
+/**
+ * The down arrow of the move browser: the next move.
+ *
+ * It points down, and it is a square 44px target (`2.75rem`, the WCAG 2.5.8 minimum) with the circle
+ * drawn by the border and the radius. It used to be a 40px box `rotate(60deg)` with the glyph
+ * counter-rotated, which made the arrow point diagonally and the button read as broken; the
+ * rotation is gone from the button **and** the glyph.
+ *
+ * The disabled state stays legible: the glyph keeps half its contrast and the groove softens, so the
+ * reader can see that the control exists and is unavailable.
+ */
 defineProps<{ readonly disabled?: boolean }>();
 defineEmits<{ readonly click: [] }>();
 </script>
@@ -18,15 +28,16 @@ defineEmits<{ readonly click: [] }>();
 </template>
 
 <style scoped>
-/* The original's arrow buttons: a 40px circle with a groove border, rotated 60deg, with the glyph
-   counter-rotated so the arrow still points up or down. */
+/* The original's arrow button: a circle with a groove border. No transform: the glyph already points
+   where the button goes. */
 .page-button {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  box-sizing: border-box;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
-  border: 3px groove var(--ink-faint);
+  border: 3px groove var(--ink-soft);
   border-radius: 50%;
   background: none;
   color: var(--ink);
@@ -34,14 +45,13 @@ defineEmits<{ readonly click: [] }>();
   font-size: 1.6rem;
   line-height: 1;
   cursor: pointer;
-  transform: rotate(60deg);
 }
 .glyph {
-  transform: rotate(-60deg);
   text-shadow: var(--shell-light) -1px 1px;
 }
 .page-button:disabled {
-  opacity: 0.25;
+  /* dimmed, not erased: a ghosted control the reader cannot identify is worse than a dim one */
+  opacity: 0.5;
   cursor: default;
 }
 </style>

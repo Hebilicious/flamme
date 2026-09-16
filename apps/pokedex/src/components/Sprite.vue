@@ -17,12 +17,12 @@
  *   arrived, which is not the same moment as "there is a bitmap to paint", and painting an undecoded
  *   image is one of the ways a fast scroll shows blank panels. Until then a placeholder holds the
  *   panel;
- * - the image is **not requested at all until the panel has been on screen for a moment**. A fling
- *   through the dex mounts four hundred rows, and requesting four hundred sprites queues them all
- *   ahead of the twenty the reader is actually looking at: the browser's six connections then deliver
- *   the visible sprites seconds later, which is the "sprites are missing when scrolled into view" the
- *   reader sees. A row that is only passing through never asks for anything; a row the reader has
- *   stopped on asks immediately. The placeholder is what makes waiting acceptable.
+ * - the image is requested as soon as the panel is **near the viewport** (`IntersectionObserver`, a
+ *   160px margin), with no dwell of the component's own. A dwell here made every row that scrolled
+ *   into view fade in over a checker: the reader stopped on a row and its sprite only *started* to
+ *   fetch 120ms later. What keeps a fling from flooding the browser is not a delay but the windowed
+ *   list (only the viewport's rows exist) and `src/sprite-preload.ts` (a queue that is bounded, in
+ *   order, and replaced whenever the window moves on).
  */
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
@@ -74,14 +74,11 @@ const info = computed(() => {
   return { name, front };
 });
 
-/** How long a panel must stay on screen before its sprite is worth fetching. */
-const DWELL_MS = 120;
-
 /** How far outside the viewport a panel counts as on screen, so it is ready as it scrolls in. */
 const NEAR_MARGIN = '160px 0px';
 
 /**
- * `true` once the panel has been on screen long enough for its sprite to be worth fetching.
+ * `true` once the panel is near the viewport, which is when its sprite is worth fetching.
  *
  * A browser without `IntersectionObserver` (jsdom, an old engine) never learns that it is visible,
  * and "never load" is not a useful default: there it is `true` from the first render, so the image
@@ -135,36 +132,13 @@ function onError(): void {
 
 /**
  * The panel element and its visibility watch. The observer only decides *when* to ask for the image;
- * the request itself is the `<img>` the template renders once the panel has dwelt.
+ * the request itself is the `<img>` the template renders once the panel is near the viewport.
  *
  * A test environment without `IntersectionObserver` (jsdom) loads immediately: the component has no
  * way to know it is visible, and "never load" is not a useful default.
  */
 const root = ref<HTMLElement | null>(null);
 let observer: IntersectionObserver | null = null;
-let dwell: ReturnType<typeof setTimeout> | null = null;
-
-/** Starts the countdown; the sprite is fetched only if the panel is still on screen when it ends. */
-function beginDwell(): void {
-  if (shouldLoad.value || dwell !== null) {
-    return;
-  }
-  dwell = setTimeout(() => {
-    dwell = null;
-    shouldLoad.value = true;
-    // the image is on its way: the visibility watch has done its job
-    observer?.disconnect();
-    observer = null;
-  }, DWELL_MS);
-}
-
-/** The panel left the screen before its dwell ended: it was passing through, so nothing is fetched. */
-function cancelDwell(): void {
-  if (dwell !== null) {
-    clearTimeout(dwell);
-    dwell = null;
-  }
-}
 
 onMounted(() => {
   if (typeof IntersectionObserver === 'undefined' || root.value === null) {
@@ -174,14 +148,13 @@ onMounted(() => {
   observer = new IntersectionObserver(
     (entries) => {
       const entry = entries[0];
-      if (entry === undefined) {
+      if (entry === undefined || !entry.isIntersecting) {
         return;
       }
-      if (entry.isIntersecting) {
-        beginDwell();
-      } else {
-        cancelDwell();
-      }
+      shouldLoad.value = true;
+      // the image is on its way: the visibility watch has done its job
+      observer?.disconnect();
+      observer = null;
     },
     { rootMargin: NEAR_MARGIN },
   );
@@ -189,7 +162,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  cancelDwell();
   observer?.disconnect();
   observer = null;
 });

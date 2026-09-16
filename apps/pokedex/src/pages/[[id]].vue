@@ -256,9 +256,20 @@ onBeforeUnmount(() => {
  * The shared element of the list → detail transition: the sprite carries the same
  * `view-transition-name` as the row that was clicked, so the browser morphs one into the other. The
  * star's own feedback is a class, not a transition name: a toggle starts no view transition at all.
+ *
+ * The name is published **from the first paint**, before the route's documents answer, because the
+ * slot's geometry does not depend on them: `.species-sprite` is a fixed 10.5rem box in the same place
+ * whether the readouts beside it are skeletons or data (the browser check asserts the pending and
+ * loaded rects are equal). A name that only appeared once the payload landed left the *old* side of
+ * the morph without a partner: the browser had nothing to pair the list's sprite with, so a cold
+ * row click cross-faded instead of morphing — and the sprite of a row the scroll container had
+ * clipped away was painted over the device's chrome.
+ *
+ * `undefined` on the error screen, which renders no slot at all: a navigation with no destination
+ * geometry to morph into is a cross-fade, not a sprite flying to a rect that does not exist.
  */
 const spriteTransitionName = computed(() =>
-  species.value === null ? undefined : `sprite-${String(species.value.id)}`,
+  failed.value ? undefined : `sprite-${String(id.value)}`,
 );
 const starPopping = computed(() => favoritePopping(species.value?.id));
 

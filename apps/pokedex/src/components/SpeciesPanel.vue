@@ -82,19 +82,35 @@ function onContextMenu(event: MouseEvent): void {
     />
 
     <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
-         its `<RouterView />` into this slot, so the section owns its document and its loader. -->
+         its `<RouterView />` into this slot, so the section owns its document and its loader. The
+         group reserves the row's height while its document is in flight, so the readouts below it
+         do not move when the chips land. -->
     <slot name="types" />
 
-    <Shimmer v-if="props.loading || !props.species" width="90%" height="4rem" />
+    <!-- The flavour readout, or its own skeleton: **the same box either way**, so the pending screen
+         and the loaded one have the same geometry (the panel's height is what a navigation would
+         otherwise shift). -->
+    <p v-if="props.loading || !props.species" class="flavor-text is-pending" aria-hidden="true">
+      <Shimmer width="90%" height="1em" />
+    </p>
     <p v-else class="flavor-text" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
 
   </Panel>
 </template>
 
 <style scoped>
+/*
+ * Every readout in this panel reserves its height, pending or loaded: the nameplate, the sprite slot
+ * and the flavour box are the same size before the route's documents land as after. Only the pixels
+ * inside them change. That is the whole layout-shift rule for this screen.
+ */
 .nameplate {
   display: flex;
-  align-items: baseline;
+  /* Centred, not baseline-aligned: the pending name is a shimmer (an inline box whose baseline is
+     its own bottom edge) and the loaded one is a text line, so a baseline-aligned number sat 2px
+     lower while the name was in flight. Centred, the number's position depends only on its own box,
+     which is the same in both states. */
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   margin: 0;
@@ -102,12 +118,23 @@ function onContextMenu(event: MouseEvent): void {
   border: inset var(--lcd-border) 3px;
   border-radius: 3px;
   background: rgb(255 255 255 / 45%);
-  min-height: 2.4rem;
+  /* 2.45rem is the loaded line's own height (a 1.6rem name at line-height 1.1 plus the padding and
+     the border): a `min-height` below it made the strip 0.6px shorter while pending, which the
+     browser counted as a shift of everything under it. */
+  min-height: 2.45rem;
 }
 .nameplate .dex-number {
   font-size: 1.5rem;
   line-height: 1;
   white-space: nowrap;
+  /*
+   * The number's box is reserved at the widest value the dex can hold ("No." plus four digits, 7ch
+   * of VT323's tabular figures) and the text is right-aligned inside it. The pending screen shows a
+   * dash where the number will be, and a box that followed that dash moved its own left edge — and
+   * the name beside it — the moment the payload landed.
+   */
+  min-width: 7ch;
+  text-align: right;
 }
 .nameplate .dex-number::before {
   content: 'No.';
@@ -119,6 +146,17 @@ function onContextMenu(event: MouseEvent): void {
   margin: 0.4rem 0 0;
   flex: 0 0 auto;
 }
+/*
+ * The flavour readout.
+ *
+ * On a desk the box is as tall as its text: nothing is below it in the panel, so a taller line does
+ * not move another element and the measured layout shift is zero either way.
+ *
+ * On a phone the two panels are stacked, so anything the left panel grows by pushes the whole moves
+ * panel down. There the box is reserved at the **tallest wrap the dataset can produce**, measured
+ * over all 1025 flavour texts at the width this panel holds on a 390px screen: six lines. The
+ * `calc()` states that count and the line metrics rather than a bare pixel value.
+ */
 .flavor-text {
   margin: 0.4rem 0 0;
   padding: 0.35rem 0.5rem;
@@ -129,6 +167,10 @@ function onContextMenu(event: MouseEvent): void {
   font-family: var(--readout);
   font-size: 1.3rem;
   line-height: 1.25;
+}
+.is-pending {
+  /* the skeleton line sits where the first line of text will be */
+  padding-top: 0.35rem;
 }
 .favorite-button {
   display: grid;
@@ -149,8 +191,10 @@ function onContextMenu(event: MouseEvent): void {
     height: 11rem;
     min-height: 6rem;
   }
+  /* One column: the flavour box is reserved at six lines (its tallest wrap in the dataset at this
+     width), so the moves panel below it does not move when the text lands. */
   .flavor-text {
-    min-height: 3.5rem;
+    min-height: calc(6 * 1.25em + 0.7rem + 6px);
     font-size: 1.15rem;
   }
 }

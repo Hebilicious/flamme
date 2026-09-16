@@ -32,10 +32,10 @@
  * the only breakpoint strategy (see `styles.css` for why the shell uses viewport queries rather than
  * container queries).
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { useSyncStatus } from '@flamme/vue';
-import { RouterView, useRouter } from 'vue-router';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 
 import FavoritesContainer from '../components/FavoritesContainer.vue';
 import MobileTabBar from '../components/MobileTabBar.vue';
@@ -107,6 +107,27 @@ const lcd = ref<HTMLElement | null>(null);
 const endOfScreen = ref<HTMLElement | null>(null);
 const moreBelow = ref(false);
 let endObserver: IntersectionObserver | null = null;
+
+/**
+ * The LCD starts at the top of every routed page.
+ *
+ * The LCD is the app's one scroll container and it **persists** across a navigation (it is the
+ * shell's, not the page's), so without this a reader who had scrolled a species screen and then
+ * opened another one arrived halfway down the new screen: a page that "looked like a reload" of a
+ * screen they had already scrolled. Only the scroll position is reset — the shell, its geometry and
+ * its scroll cue are untouched — and it is reset in the same tick as the route change, so the
+ * transition's snapshot of the new screen is already at the top.
+ */
+const route = useRoute();
+watch(
+  () => route.path,
+  () => {
+    const element = lcd.value;
+    if (element !== null && element.scrollTop !== 0) {
+      element.scrollTop = 0;
+    }
+  },
+);
 
 onMounted(() => {
   const root = lcd.value;
@@ -246,8 +267,15 @@ onBeforeUnmount(() => {
   height: 5rem;
   padding: 0 1.25rem;
   background: linear-gradient(180deg, var(--shell-light), var(--pokedex-red) 38%, var(--shell-mid));
-  /* the clamshell's stepped edge: the left half of the lid is taller than the right */
-  clip-path: polygon(0 0, 100% 0, 100% 58%, 64% 58%, 60% 100%, 0 100%);
+  /*
+   * The clamshell's stepped edge: the left half of the lid is taller than the right. `--lid-step` is
+   * the one place that ratio is written, because it is also what the right-hand cluster has to stay
+   * above (`.device-title` and `.app-nav` below): the clip removes the last 42% of the right-hand
+   * side, and anything painted into that band is simply gone — which is how the `p` of "species" and
+   * the bottom of "Pokédex" were being cut off.
+   */
+  --lid-step: 58%;
+  clip-path: polygon(0 0, 100% 0, 100% var(--lid-step), 64% var(--lid-step), 60% 100%, 0 100%);
 }
 .ball {
   position: relative;
@@ -302,6 +330,14 @@ onBeforeUnmount(() => {
 .green-light.is-lit {
   color: var(--light-green);
 }
+/*
+ * The brand labels and the title are VT323 text on the lid, and VT323's ink is taller than its em
+ * box (its ascent plus descent is about 1.01em, and a lowercase descender reaches past both): at
+ * `line-height: 1` the glyphs painted outside their own line box and, for the two labels the stepped
+ * edge cuts across, outside the lid. Every label here therefore declares a line box with room for its
+ * descenders (`line-height` above 1 plus a little vertical padding), which is what
+ * `test/browser-checks.ts` measures on the built app: no glyph's ink may touch its own box's edge.
+ */
 .brand {
   display: flex;
   flex-direction: column;
@@ -312,18 +348,28 @@ onBeforeUnmount(() => {
 }
 .brand-mark {
   font-size: 1.05rem;
-  line-height: 1;
+  line-height: 1.35;
+  padding: 0.05rem 0;
 }
 .brand-model {
   font-size: 0.85rem;
-  line-height: 1.1;
+  line-height: 1.35;
+  padding: 0.05rem 0;
   opacity: 0.85;
 }
+/*
+ * The title and the section slabs sit on the right-hand side of the lid, which the step cuts at
+ * `--lid-step` of the lid's height. `align-self: flex-start` plus a 0.3rem lead-in puts the pair in
+ * the band the step leaves: the slabs end at 2.6rem of the 5rem lid against the step's 2.9rem, so
+ * their lower border and their descenders are clear of the cut.
+ */
 .device-title {
-  margin: 0 0 0 auto;
+  align-self: flex-start;
+  margin: 0.3rem 0 0 auto;
   font-family: var(--readout);
   font-size: 1.7rem;
   font-weight: 400;
+  line-height: 1.35;
   color: rgb(255 255 255 / 92%);
   text-shadow: 2px 2px 0 rgb(0 0 0 / 45%);
 }
@@ -331,8 +377,10 @@ onBeforeUnmount(() => {
   color: inherit;
 }
 .app-nav {
+  align-self: flex-start;
   display: flex;
   gap: 0.4rem;
+  margin-top: 0.3rem;
 }
 /* The original's navigation slabs: black, 3px radius, VT323, a bevel on two edges. */
 .nav-slab {
@@ -341,7 +389,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   min-width: 4.5rem;
   height: 2.25rem;
-  padding: 0 0.75rem;
+  padding: 0.2rem 0.75rem;
   border-radius: 3px;
   border-top: 2px solid var(--ink-soft);
   border-right: 2px solid var(--ink-soft);
@@ -349,7 +397,7 @@ onBeforeUnmount(() => {
   color: white;
   font-family: var(--readout);
   font-size: 1.3rem;
-  line-height: 1;
+  line-height: 1.4;
 }
 
 /* ------------------------------------------------------------------ the screen */
@@ -581,6 +629,9 @@ onBeforeUnmount(() => {
     height: 3.25rem;
     gap: 0.5rem;
     padding: 0 0.75rem;
+    /* The compact lid has no room for the step: at 3.25rem the cut lands at 1.9rem, through the
+       title's own line box. The stepped edge is a desk detail; on a phone the lid is one line. */
+    clip-path: none;
   }
   .ball {
     width: 2rem;
@@ -606,6 +657,8 @@ onBeforeUnmount(() => {
     font-size: 0.9rem;
   }
   .device-title {
+    align-self: center;
+    margin-top: 0;
     font-size: 1.25rem;
   }
   .screen {

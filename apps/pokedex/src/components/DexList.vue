@@ -19,17 +19,21 @@
  *
  * ## What animates when the filter changes
  *
- * Nothing that is not the list. A generation or type change re-renders the same windowed rows with a
- * different set of species, so the rows themselves fade in with a short stagger; the toolbar, the
- * device's chrome and the scroll container do not move and no View Transition is started (the old
- * version slid the whole page, which said nothing about what had changed). The stagger is bounded to
- * the rows on screen: the window is a dozen rows, not 1025.
+ * Nothing. The rows are what a filter changes, and a row that fades in while the reader is scrolling
+ * is a row that reads as missing: the version before this one gave every windowed row a staggered
+ * `row-in` fade, so a fling showed a screenful of half-transparent rows and the rows that scrolled
+ * into view faded in over a checker placeholder. A windowed list is scrolled content and behaves like
+ * it: the rows are simply there, at full opacity, whether they were filtered in or scrolled in. The
+ * toolbar, the device's chrome and the scroll container do not move, and no View Transition is
+ * started (the old version slid the whole page, which said nothing about what had changed).
  *
  * ## What the list does for the scroll
  *
- * Every row whose sprite the list already knows is preloaded as soon as the window renders it
- * (`src/sprite-preload.ts`), including the rows just outside the viewport, so a fast fling lands on
- * decoded bitmaps instead of empty sprite panels.
+ * The rows around the viewport have their sprites warmed *in order, with bounded concurrency*
+ * (`src/sprite-preload.ts`), and the window it is given replaces the previous one, so a fling cannot
+ * leave the rows it passed queued ahead of the rows on screen. A row's own `<img>` asks as soon as
+ * the row is near the viewport (`Sprite.vue`), with no dwell: a fling ends with the visible sprites
+ * loaded rather than starting to load them.
  *
  * Keyboard navigation is on the search box: Down/Up move the active row, Home/End jump, Enter opens
  * it, Escape clears the query, and `/` focuses the box from anywhere on the page.
@@ -44,7 +48,7 @@ import {
 } from '../../shared/dex-search.js';
 import type { DexNode } from '../dex-types.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
-import { preloadSprites } from '../sprite-preload.js';
+import { preloadWindow } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexRow from './DexRow.vue';
@@ -85,7 +89,8 @@ const ROW_HEIGHT = 72;
  * Six rows is a screenful at a flick's speed and small enough that the sprites the reader can
  * actually see are not queued behind a long tail of speculative requests: the browser opens at most
  * six connections per origin, and warming forty sprites on a jump to the far end of the dex made the
- * visible ones wait for the tail.
+ * visible ones wait for the tail. The preloader bounds and orders the queue itself
+ * (`src/sprite-preload.ts`); this is how far ahead the list asks it to look.
  */
 const PRELOAD_AHEAD = 6;
 
@@ -107,9 +112,10 @@ const virtual = useVirtualWindow({
 });
 
 /**
- * Bumped by a filter change only, and used as the row list's `key`: remounting that one element is
- * what replays the fade-in on the rows, and it is why scrolling (which changes `windowRows` without
- * touching this) never animates anything.
+ * Bumped by a filter change only, and used as the row list's `key`.
+ *
+ * The remount is the list's own identity change (the rows are a different set of species), not an
+ * animation cue: nothing in this list animates a filter change, so the new list paints at once.
  */
 const filterEpoch = ref(0);
 
@@ -160,36 +166,23 @@ const windowRows = computed(() =>
   }),
 );
 
-/** The sprite URL reader: `sprites.front` lives behind the row's `SpriteInfo` fragment. */
+/**
+ * The sprite URL reader: `sprites.front` lives behind the row's `SpriteInfo` fragment.
+ */
 const spriteUrlOf = useSpriteUrl();
 
 /**
- * How long the list waits after the last scroll step before it warms anything.
+ * Warms the sprites of the rows around the rendered window, in order, on every window change.
  *
- * Preloading *during* a fling is worse than not preloading at all: forty wheel steps cross four
- * hundred species, and four hundred speculative requests queue ahead of the twenty sprites the reader
- * is actually looking at (`Sprite` has the same rule for the rows' own images, with the same dwell).
- * A reader who is scrolling is not reading; a reader who has stopped is, and 120ms after they stop
- * the rows either side of the viewport are on their way.
+ * There is no debounce: the preloader is the anti-flood mechanism now (`src/sprite-preload.ts` bounds
+ * the queue, orders it, and replaces it when the window moves on), and a delay here only meant that a
+ * reader who stopped scrolling waited 120ms before the rows they were looking at even started to
+ * fetch. The range is the rendered window plus {@link PRELOAD_AHEAD} rows either side — the rows
+ * about to enter the viewport — not the dex.
  */
-const SETTLE_MS = 120;
-
-/**
- * Warms the sprites of the rows about to enter the viewport, in both directions, once the scroll has
- * settled. `preloadSprite` de-duplicates, so a pass only pays for the rows that are new to it, and
- * the range is bounded: the viewport plus {@link PRELOAD_AHEAD} rows, not the dex.
- */
-let settle: ReturnType<typeof setTimeout> | null = null;
-
 function warmAroundViewport(): void {
-  const indexes = virtual.indexes.value;
-  if (indexes.length === 0) {
-    return;
-  }
-  const start = indexes[0] ?? 0;
-  const end = indexes[indexes.length - 1] ?? 0;
-  const first = Math.max(0, start - PRELOAD_AHEAD);
-  const last = Math.min(rows.value.length - 1, end + PRELOAD_AHEAD);
+  const first = Math.max(0, virtual.start.value - PRELOAD_AHEAD);
+  const last = Math.min(rows.value.length - 1, virtual.end.value - 1 + PRELOAD_AHEAD);
   const urls: string[] = [];
   for (let index = first; index <= last; index += 1) {
     const reference = rows.value[index]?.[' $fragments'].SpriteInfo;
@@ -198,22 +191,22 @@ function warmAroundViewport(): void {
       urls.push(url);
     }
   }
-  preloadSprites(urls);
+  preloadWindow(urls);
 }
 
-watch(
-  [windowRows, rows],
-  () => {
-    if (settle !== null) {
-      clearTimeout(settle);
-    }
-    settle = setTimeout(() => {
-      settle = null;
-      warmAroundViewport();
-    }, SETTLE_MS);
-  },
-  { immediate: true },
-);
+watch([windowRows, rows], warmAroundViewport, { immediate: true });
+
+/**
+ * `true` when the reader can actually see the row at `index`.
+ *
+ * Only these rows may carry a `view-transition-name`: the transition overlay paints a named element
+ * unclipped, so the rows the scroll container has scrolled past would fly over the device's chrome
+ * (see `DexRow`'s `transitionName`). A navigation whose destination has no matching name simply
+ * cross-fades.
+ */
+function onScreen(index: number): boolean {
+  return index >= virtual.firstVisible.value && index < virtual.lastVisible.value;
+}
 
 /** The active species, or `undefined` when the filter matched nothing. */
 const active = computed(() => rows.value[activeIndex.value]);
@@ -333,11 +326,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
-  // a pending warm must not fire after the list is gone
-  if (settle !== null) {
-    clearTimeout(settle);
-    settle = null;
-  }
 });
 
 defineExpose({ focusSearch });
@@ -374,7 +362,12 @@ defineExpose({ focusSearch });
         >
           clear
         </button>
-        <p class="dex-count" data-testid="dex-count" aria-live="polite">
+        <p
+          class="dex-count"
+          data-testid="dex-count"
+          aria-live="polite"
+          :style="{ '--count-width': `${String(props.total).length * 2 + ' of '.length}ch` }"
+        >
           {{ rows.length }} of {{ props.total }}
         </p>
       </div>
@@ -461,11 +454,11 @@ defineExpose({ focusSearch });
           :style="{
             top: `${entry.index * ROW_HEIGHT}px`,
             height: `${ROW_HEIGHT}px`,
-            '--row-order': entry.index - (windowRows[0]?.index ?? 0),
           }"
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
+          :transition-name="onScreen(entry.index) ? `sprite-${entry.row.id}` : undefined"
           :favorite-popping="props.favoritePopping?.(entry.row.id)"
           @toggle="(id, favorite) => emit('toggle', id, favorite)"
           @remove="(id) => emit('remove', id)"
@@ -535,8 +528,18 @@ defineExpose({ focusSearch });
   line-height: 1.4;
   cursor: pointer;
 }
+/*
+ * The counter's box is **fixed**, not fitted to its text: `1025 of 1025` is two characters wider
+ * than `1 of 1025`, and a chip that followed its text moved the search box beside it on every
+ * keystroke. `--count-width` (from the total's digit count) is the widest text the chip can ever
+ * hold, in `ch` units, and VT323's digits are tabular (`font-variant-numeric` below), so the box is
+ * the same at `0 of 1025`, `65 of 1025` and `1025 of 1025`. The text is right-aligned inside it, so
+ * the numbers' right edges line up while the count changes.
+ */
 .dex-count {
   flex: 0 0 auto;
+  box-sizing: content-box;
+  min-width: var(--count-width, 12ch);
   margin: 0;
   padding: 0.15rem 0.5rem;
   border: inset var(--lcd-border) 3px;
@@ -546,6 +549,7 @@ defineExpose({ focusSearch });
   font-size: 1.15rem;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
+  text-align: right;
   white-space: nowrap;
 }
 /*
@@ -599,17 +603,12 @@ defineExpose({ focusSearch });
   padding: 0;
   list-style: none;
 }
-/* The rows are what a filter changes, so the rows are what fades in. */
-.dex-rows > * {
-  animation: row-in 220ms ease both;
-  animation-delay: calc(var(--row-order, 0) * 18ms);
-}
-@keyframes row-in {
-  from {
-    opacity: 0;
-    transform: translateY(-0.4rem);
-  }
-}
+/*
+ * Nothing animates a row. A staggered `row-in` fade lived here, and because it was attached to every
+ * element the window rendered it ran on **scroll** as well as on a filter change: a fling showed a
+ * screenful of half-transparent rows fading in over checker placeholders. A windowed list is scrolled
+ * content, so it is painted, not performed: no keyframes, no per-row delay, on scroll or on filter.
+ */
 .dex-row-window {
   position: absolute;
   left: 0;
@@ -635,10 +634,5 @@ defineExpose({ focusSearch });
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dex-rows > * {
-    animation: none;
-  }
 }
 </style>

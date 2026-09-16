@@ -2,9 +2,9 @@
 /**
  * One row of the dex list. It declares its own fragment (`DexRow`), which spreads `SpriteInfo`, so
  * the row renders from a masked object and the page it belongs to never reads the row's fields. The
- * sprite carries a `view-transition-name` (the shared element of the list → detail morph) and the
- * star carries the pop class only while that row's favourite write is in flight
- * (`src/favorite-feedback.ts`).
+ * sprite carries a `view-transition-name` when the list says the row is **on screen** (see
+ * {@link props.transitionName}) and the star carries the pop class only while that row's favourite
+ * write is in flight (`src/favorite-feedback.ts`).
  *
  * The row is deliberately **one line per field** and a fixed height: the list is windowed by
  * arithmetic (`src/use-virtual-window.ts`) that assumes a constant row height, and a two-line name
@@ -36,6 +36,18 @@ const props = defineProps<{
   readonly position: number;
   /** `true` for the row the keyboard is on. */
   readonly active?: boolean;
+  /**
+   * The sprite's `view-transition-name`, or `undefined` for a row the scroll container has clipped
+   * away.
+   *
+   * The list passes this only for the rows the viewport actually intersects. The browser snapshots a
+   * named element **unclipped** and paints it in the transition overlay, which sits in the top layer:
+   * a name on every windowed row put the sprites of rows below the LCD on top of the device's
+   * controls, and the ones above it on top of the lid. Naming only what the reader can see is what
+   * keeps a navigation's shared element inside the screen; a destination that is not named on both
+   * sides simply cross-fades.
+   */
+  readonly transitionName?: string | undefined;
   /** `true` while this row's star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly favoritePopping?: boolean | undefined;
 }>();
@@ -128,7 +140,7 @@ function onContextMenu(event: MouseEvent): void {
       <Sprite
         class="dex-row-sprite sprite-panel"
         :species="row.masked"
-        :transition-name="`sprite-${row.id}`"
+        :transition-name="props.transitionName"
       />
       <span class="dex-row-name">{{ row.name }}</span>
       <span class="dex-row-leader" aria-hidden="true"></span>

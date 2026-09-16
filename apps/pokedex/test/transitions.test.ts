@@ -13,6 +13,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { flushPromises, type DOMWrapper } from '@vue/test-utils';
 
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { Info } from '$flamme';
 
 import { FAVORITE_POP_CLASS } from '../src/favorite-feedback.js';
@@ -150,6 +154,40 @@ describe('navigating from the list to a species', () => {
     app.dispose();
   });
 
+  it('names the destination sprite while the screen is still pending, and not on the error path', async () => {
+    // The rule the flying sprite came from: a name on the old side with no partner on the new one.
+    // The destination's slot geometry does not depend on the route's documents (`.species-sprite` is
+    // a fixed box in a fixed panel), so the name is published on the first paint — and when there is
+    // no slot at all (the error screen), it is not published at all, which is what lets that
+    // navigation cross-fade instead of morphing towards a rect that does not exist.
+    const mock = createMockTransport({ species: dexFixture(20), delayMs: 300 });
+    const app = await mountApp({ transport: mock.transport, path: '/1' });
+    await openSpecies(app);
+
+    // while the read is in flight: the panels are skeletons, the sprite slot exists, and it is named
+    expect(app.wrapper.find('#species-sprite').exists()).toBe(true);
+    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe('sprite-1');
+
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').exists(),
+      app.client,
+      'the loaded screen',
+    );
+    // the same name after the payload: the two sides of a later navigation pair up
+    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe('sprite-1');
+
+    // the error path renders no slot, so there is no name to morph towards
+    void app.router.push('/999');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="error-panel"]').exists(),
+      app.client,
+      'the error panel',
+    );
+    expect(app.wrapper.find('#species-sprite').exists()).toBe(false);
+    expect(namedElements(app)).toEqual([]);
+    app.dispose();
+  });
+
   it('commits the route before the data, so a cold screen shows its own pending state', async () => {
     // The other half of the same change, without any transition stub: the page is on screen while
     // its documents are still on the wire, and what fills it is the panels' own placeholder path.
@@ -281,7 +319,7 @@ describe("the favourite star's feedback", () => {
 });
 
 describe('the list filter change', () => {
-  it('animates the rows and nothing else: no view transition, no request', async () => {
+  it('changes the rows and nothing else: no view transition, no request, no animation', async () => {
     const calls = installViewTransitions();
     const mock = createMockTransport({ species: dexFixture(300) });
     const app = await mountApp({ transport: mock.transport, path: '/dex' });
@@ -291,8 +329,8 @@ describe('the list filter change', () => {
 
     // The old version started a View Transition for a filter change, which slid the whole page —
     // header included — in the direction of the dex. It said nothing about what had changed, so it
-    // is gone: a filter change now remounts the row list (its key is the filter's epoch) and the
-    // rows replay their own fade-in. The chrome does not move because there is no transition at all.
+    // is gone. The rows do not fade either: the list renders the new rows at full opacity on the
+    // frame the filter changes, exactly as it does when they scroll in.
     await app.wrapper.find('[data-testid="dex-gen-2"]').trigger('click');
     await waitFor(
       () => app.wrapper.find('[data-testid="dex-count"]').text() === '120 of 300',
@@ -300,8 +338,8 @@ describe('the list filter change', () => {
       'the second generation',
     );
     expect(calls).toEqual([]);
-    // the rows element is a *new* element (that is what replays the animation), and the scrolling
-    // container that holds the toolbar is not
+    // the rows element is a *new* element (the filtered list is a different list of species), and
+    // the scrolling container that holds the toolbar is not
     expect(app.wrapper.find('[data-testid="dex-rows"]').element).not.toBe(rows);
     expect(app.wrapper.find('[data-testid="dex-scroll"]').element).toBeDefined();
 
@@ -318,17 +356,28 @@ describe('the list filter change', () => {
     app.dispose();
   });
 
-  it('staggers the rows it renders, and only those', async () => {
+  it('animates no row, on a filter change or on a scroll', async () => {
     const mock = createMockTransport({ species: dexFixture(300) });
     const app = await mountApp({ transport: mock.transport, path: '/dex' });
     await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
 
     const rows = app.wrapper.findAll('.dex-row-window');
     expect(rows.length).toBeGreaterThan(1);
-    // the stagger is bounded by the window: the first row has no delay, the next ones step by the
-    // per-row interval, and the list never schedules an animation for a row that is not rendered
-    expect(rows[0]?.attributes('style')).toContain('--row-order: 0');
-    expect(rows[1]?.attributes('style')).toContain('--row-order: 1');
+    // A windowed list is scrolled content: the rows carry no animation and no per-row delay, so what
+    // a fling shows is rows that are simply there. The staggered `row-in` fade that used to live here
+    // was attached to every windowed row, so it ran on scroll as well as on a filter change — which
+    // is exactly the "rows fade in over a checker" the reader saw.
+    for (const row of rows) {
+      expect(row.attributes('style')).not.toContain('--row-order');
+      expect(row.attributes('style')).not.toContain('animation');
+    }
+    // and the stylesheet has no keyframe to run in the first place
+    const source = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../src/components/DexList.vue'),
+      'utf8',
+    );
+    expect(source).not.toMatch(/@keyframes\s+row-in/);
+    expect(source).not.toMatch(/animation:\s*row-in/);
     app.dispose();
   });
 });

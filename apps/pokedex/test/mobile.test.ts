@@ -344,6 +344,35 @@ describe('the mobile breakpoint contract', () => {
     expect(tabBar).toContain('min-height: 3.25rem');
   });
 
+  it('gives every device label a line box with room for its descenders', () => {
+    // The defect this pins: VT323's ink is taller than its em box, so a label at `line-height: 1`
+    // painted its descenders outside its own line box. On the lid's `dex` / `species` slabs, and on
+    // the title between them, that ink then crossed the stepped edge the lid's `clip-path` cuts, and
+    // the reader saw the `p` of "species" and the bottom of "Pokédex" cut off. Every label states a
+    // line box above 1 (and the slabs add the vertical padding that keeps their ink off the border);
+    // `test/browser-checks.ts` measures the computed value and the painted ink on the built app.
+    const layout = read('../src/pages/+layout.vue');
+    const tabBar = read('../src/components/MobileTabBar.vue');
+    expect(layout).toMatch(/\.nav-slab \{[^}]*line-height: 1\.4/s);
+    expect(layout).toMatch(/\.nav-slab \{[^}]*padding: 0\.2rem 0\.75rem/s);
+    expect(layout).toMatch(/\.brand-mark \{[^}]*line-height: 1\.35/s);
+    expect(layout).toMatch(/\.brand-model \{[^}]*line-height: 1\.35/s);
+    expect(layout).toMatch(/\.device-title \{[^}]*line-height: 1\.35/s);
+    expect(tabBar).toMatch(/\.tab \{[^}]*line-height: 1\.35/s);
+  });
+
+  it('keeps the right-hand lid cluster above the stepped edge, and drops the step on a phone', () => {
+    const layout = read('../src/pages/+layout.vue');
+    // the step is one value, read by the clip-path; the title and the slabs start below the lid's
+    // top edge by a fixed lead-in, which is what keeps them out of the band the clip removes
+    expect(layout).toContain('--lid-step: 58%');
+    expect(layout).toContain('100% var(--lid-step)');
+    expect(layout).toMatch(/\.device-title \{[^}]*align-self: flex-start/s);
+    expect(layout).toMatch(/\.app-nav \{[^}]*align-self: flex-start/s);
+    // the compact lid is too short for a 1.9rem step: the title would be cut by it
+    expect(layout).toMatch(/@media \(max-width: 48rem\) \{[\s\S]*\.lid \{[\s\S]*clip-path: none/s);
+  });
+
   it('reserves the space the sync readout and the drawer need, whatever they say', () => {
     // The layout-shift fix, asserted on the sources: the status strip and the favourites drawer are
     // always rendered at a fixed height, and no page mounts a status paragraph of its own.

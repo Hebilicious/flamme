@@ -56,6 +56,48 @@ function renderedRows(app: MountedApp): number {
   return app.wrapper.findAll('.dex-row').length;
 }
 
+/**
+ * Runs `body` with `Image` replaced by a stub that records the order `src` was set in and never
+ * loads (jsdom loads nothing anyway, so the concurrency gate stays where it is). Returns the order.
+ */
+function withRecordingImages(body: () => void): string[] {
+  const started: string[] = [];
+  const original = globalThis.Image;
+  class RecordingImage {
+    public decoding = '';
+    public fetchPriority = '';
+    public onload: (() => void) | null = null;
+    public onerror: (() => void) | null = null;
+    readonly #listeners = new Map<string, Set<() => void>>();
+    public addEventListener(type: string, listener: () => void): void {
+      const set = this.#listeners.get(type) ?? new Set();
+      set.add(listener);
+      this.#listeners.set(type, set);
+    }
+    public removeEventListener(type: string, listener: () => void): void {
+      this.#listeners.get(type)?.delete(listener);
+    }
+    public set src(value: string) {
+      started.push(value);
+    }
+  }
+  Object.defineProperty(globalThis, 'Image', {
+    configurable: true,
+    writable: true,
+    value: RecordingImage,
+  });
+  try {
+    body();
+  } finally {
+    Object.defineProperty(globalThis, 'Image', {
+      configurable: true,
+      writable: true,
+      value: original,
+    });
+  }
+  return started;
+}
+
 describe('the shell keeps its geometry', () => {
   it('never unmounts the status strip, and renders the sync readout inside it', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
@@ -208,13 +250,10 @@ describe('sprites are warmed before they are needed', () => {
     await waitFor(() => renderedRows(app) > 0, app.client, 'the dex rows');
 
     const rows = renderedRows(app);
-    // the warm waits for the scroll to settle (`DexList`'s debounce), so the registry fills one
-    // dwell after the window renders rather than in the same frame
-    await new Promise((resolve) => {
-      setTimeout(resolve, 250);
-    });
-    // the window renders 15-ish rows and the list warms six more on either side, so the registry
-    // holds more sprites than there are rows — the ones about to scroll in are already fetching
+    // the warm runs on the window change itself (there is no scroll debounce any more): the range is
+    // the rendered window plus six rows either side, so the registry holds more sprites than there
+    // are rows — the ones about to scroll in are already on their way
+    await flushPromises();
     expect(preloadedSpriteCount()).toBeGreaterThan(rows);
     app.dispose();
     resetPreloadedSprites();
@@ -234,6 +273,45 @@ describe('sprites are warmed before they are needed', () => {
     const before = preloadedSpriteCount();
     preloadSprites(['https://sprites.test/399.png', 'https://sprites.test/399.png']);
     expect(preloadedSpriteCount()).toBe(before);
+    resetPreloadedSprites();
+  });
+
+  it('starts at most six requests at a time, in the order they were asked for', async () => {
+    resetPreloadedSprites();
+    const { preloadWindow, preloadedSpriteCount: countHeld } = await import('../src/sprite-preload.js');
+    const started = withRecordingImages(() => {
+      preloadWindow(
+        Array.from({ length: 20 }, (_unused, index) => `https://sprites.test/${String(index)}.png`),
+      );
+    });
+    try {
+      // the first six are fetching, and they are the first six of the window: a speculative warm can
+      // never occupy more of the browser's connections than that, and it never overtakes itself
+      expect(started).toEqual([
+        'https://sprites.test/0.png',
+        'https://sprites.test/1.png',
+        'https://sprites.test/2.png',
+        'https://sprites.test/3.png',
+        'https://sprites.test/4.png',
+        'https://sprites.test/5.png',
+      ]);
+      // the rest are queued, not requested
+      expect(countHeld()).toBe(20);
+    } finally {
+      resetPreloadedSprites();
+    }
+  });
+
+  it('replaces the queue when the window moves on, instead of fetching what it passed', async () => {
+    resetPreloadedSprites();
+    const { preloadWindow, droppedSpriteCount } = await import('../src/sprite-preload.js');
+    withRecordingImages(() => {
+      preloadWindow(Array.from({ length: 20 }, (_unused, i) => `row-${String(i)}`));
+      preloadWindow(Array.from({ length: 20 }, (_unused, i) => `row-${String(i + 20)}`));
+      preloadWindow(Array.from({ length: 20 }, (_unused, i) => `row-${String(i + 40)}`));
+    });
+    // the rows the reader has scrolled past are dropped from the queue rather than fetched
+    expect(droppedSpriteCount()).toBeGreaterThan(0);
     resetPreloadedSprites();
   });
 });
@@ -277,17 +355,17 @@ function removeObserver(): void {
   Reflect.deleteProperty(globalThis, 'IntersectionObserver');
 }
 
-/** Waits for a timer the component set (the dwell), which `flushPromises` cannot advance. */
+/** Waits for a timer a component set, which `flushPromises` cannot advance. */
 async function settle(ms = 200): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-describe('the sprite waits for a panel to stop moving', () => {
+describe('the sprite asks as soon as its panel is near the viewport', () => {
   afterEach(removeObserver);
 
-  it('requests nothing until the panel has been on screen for a moment', async () => {
+  it('requests the sprite on the frame the panel becomes visible, with no dwell of its own', async () => {
     const observer = installObserver();
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
@@ -297,17 +375,18 @@ describe('the sprite waits for a panel to stop moving', () => {
       'the placeholder',
     );
 
-    // on screen but only just: nothing is requested, and the panel holds its placeholder
-    expect(mounted.wrapper.find('img').exists()).toBe(false);
-    observer.trigger(true);
+    // not near the viewport yet: nothing is requested, and the panel holds its placeholder
     expect(mounted.wrapper.find('img').exists()).toBe(false);
 
-    await settle();
+    // near the viewport: the image is part of the same update. A dwell here is what made every row
+    // that scrolled into view fade in over a checker placeholder
+    observer.trigger(true);
+    await flushPromises();
     expect(mounted.wrapper.find('img').attributes('src')).toBe('https://sprites.test/1.png');
     mounted.dispose();
   });
 
-  it('never asks for a sprite that only passed through the viewport', async () => {
+  it('never asks for a sprite whose panel is nowhere near the viewport', async () => {
     const observer = installObserver();
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = mountWithClient(SpriteHarness, { transport: mock.transport, props: { id: 1 } });
@@ -317,7 +396,8 @@ describe('the sprite waits for a panel to stop moving', () => {
       'the placeholder',
     );
 
-    observer.trigger(true);
+    // a row outside the observer's margin (a windowed row far from the viewport, or one that only
+    // passes through beyond it) never becomes an image at all
     observer.trigger(false);
     await settle();
 

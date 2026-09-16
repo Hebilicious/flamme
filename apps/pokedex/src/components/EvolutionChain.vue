@@ -8,6 +8,11 @@
  * The chain arrives through an `@defer(label: "evolutionChain")` patch, so it is rendered inside a
  * `Deferred` boundary: until the patch lands the slots are skeletons, and a failed patch says so
  * instead of inventing an empty chain.
+ *
+ * The fallback is a **row of three**, in the same flex row the loaded chain uses. It used to be a
+ * plain block, so the three skeleton slots stacked vertically: the chain's placeholder state was
+ * 326px tall against the loaded chain's 132px, and when the patch landed everything below it moved
+ * up by 194px — the layout shift a list → detail navigation recorded.
  */
 import { computed } from 'vue';
 
@@ -69,6 +74,12 @@ const forms = computed(() =>
 .evolution > * {
   flex: 1 1 0;
   min-width: 0;
+}
+/* The fallback's own row: three slots side by side, exactly like the loaded chain. */
+.evolution-fallback {
+  display: flex;
+  gap: 0.4rem;
+  width: 100%;
 }
 .warning {
   color: var(--shell-deep);
