@@ -28,7 +28,7 @@ import {
   clearDeviceMessages,
   setDeviceMessage,
 } from '../../device-message.js';
-import { withFavoriteTransition } from '../../favorite-transition.js';
+import { favoritePopping, withFavoriteFeedback } from '../../favorite-feedback.js';
 
 /**
  * The route's read, sourced from the generated loader and therefore from the cache. `usePageQuery()`
@@ -97,18 +97,26 @@ watch(
 );
 
 /**
- * Flips one row's star. It is the same write the species screen makes, against the same cache: the
- * optimistic payload updates the `Species:<id>` record the row reads and the `FavoriteSpecies` list
- * the drawer renders, so both move in the same frame. The call goes through the star's own view
- * transition (`src/favorite-transition.ts`), which is what makes the toggle animate.
+ * Writes one row's favourite state. It is the same write the species screen makes, against the same
+ * cache: the optimistic payload updates the `Species:<id>` record the row reads and the
+ * `FavoriteSpecies` list the drawer renders, so both move in the same frame. The call goes through
+ * the star's own feedback (`src/favorite-feedback.ts`): that button pops, and no document-level view
+ * transition is started.
  */
-async function toggleFavorite(id: number, favorite: boolean): Promise<void> {
-  await withFavoriteTransition(id, () =>
-    mutate({
-      variables: { id },
-      optimistic: { toggleFavorite: { species: { id, favorite: !favorite } } },
-    }),
+async function writeFavorite(id: number, favorite: boolean): Promise<void> {
+  await withFavoriteFeedback(id, () =>
+    mutate({ variables: { id }, optimistic: { toggleFavorite: { species: { id, favorite } } } }),
   );
+}
+
+/** A click on a row's star. */
+async function toggleFavorite(id: number, favorite: boolean): Promise<void> {
+  await writeFavorite(id, !favorite);
+}
+
+/** A right-click on a filled row star: the same write, one direction. */
+async function removeFavorite(id: number): Promise<void> {
+  await writeFavorite(id, false);
 }
 
 /** Enter on a row, from the list's keyboard navigation. */
@@ -138,7 +146,9 @@ onBeforeUnmount(() => {
       :types="types"
       :total="total"
       :loading="loading"
+      :favorite-popping="favoritePopping"
       @toggle="toggleFavorite"
+      @remove="removeFavorite"
       @select="selectSpecies"
     />
   </section>

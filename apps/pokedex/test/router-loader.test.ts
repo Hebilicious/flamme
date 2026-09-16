@@ -105,8 +105,14 @@ describe('the route loaders', () => {
     expect(page?.meta['composed']).toBe(true);
     // the retired `documents` map is gone: a route's second document is a record of its own
     expect(page?.meta['documents']).toBeUndefined();
+    // The documents load in the background (`routing.loaders: 'background'`), so the page mounts
+    // with its own pending state and the guard's one request fills it in place.
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
+      app.client,
+      'the species data',
+    );
     expect(dexOf(app)).toBe('1');
-    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     // the group's section rendered from the composed request, with the same testids as before
     expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
@@ -126,7 +132,7 @@ describe('the route loaders', () => {
     // the loader fetches during navigation and the components' reads join it.
     const infoTwoBefore = countForId(mock, 'Info', 2);
     await app.router.push('/2');
-    expect(dexOf(app)).toBe('2');
+    await waitFor(() => dexOf(app) === '2', app.client, 'dex 2');
     // one composed read of species 2 in total: the warm the first screen started for it
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     // the new screen's own read joined the navigation's request: the only `Info` traffic for id 2
@@ -157,24 +163,26 @@ describe('the route loaders', () => {
     // The page (`Info`) and the `(types)` route group (`SpeciesTypes`) are two records nested under
     // the same URL, and composition makes them **one** document: the deepest matched record's
     // composed operation carries both, so a navigation is a single request and a sequential guard
-    // cannot even produce a second one. The barrier below refuses to answer until every operation
-    // `PAGE_OPERATIONS` names has arrived and asserts the peak in-flight count, so a regression that
-    // put a per-record request back on the wire (two composed requests, or a participant request
-    // racing the composed one) shows up as a peak of two rather than as a passing arrival list.
+    // cannot even produce a second one. The barrier below watches the navigation's own request (the
+    // composed operation, for the species on screen) and asserts the peak in-flight count for it, so
+    // a regression that put a per-record request back on the wire (two composed requests, or a
+    // participant request racing the composed one) shows up as a peak of two rather than as a passing
+    // arrival list. The screen's own traffic (the layout's `Favorites`, the neighbour it warms) is not
+    // part of the claim and is filtered out.
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const arrived: string[] = [];
     let inFlight = 0;
     let peak = 0;
     const transport: TransportFn = async (request, signal) => {
+      const navigationRead =
+        request.operationName === COMPOSED_PAGE_OPERATION && request.variables['id'] === 1;
+      if (!navigationRead) {
+        return mock.transport(request, signal);
+      }
       arrived.push(request.operationName);
       inFlight += 1;
       peak = Math.max(peak, inFlight);
       try {
-        if (!PAGE_OPERATIONS.every((name) => arrived.includes(name))) {
-          await new Promise<void>((resolve) => {
-            setTimeout(resolve, 250);
-          });
-        }
         const missing = PAGE_OPERATIONS.filter((name) => !arrived.includes(name));
         if (missing.length > 0) {
           throw new Error(
@@ -188,23 +196,33 @@ describe('the route loaders', () => {
     };
     const app = await mountApp({ transport, path: '/1' });
 
-    expect(arrived.toSorted()).toEqual([...PAGE_OPERATIONS].toSorted());
-    expect(peak).toBe(PAGE_OPERATIONS.length);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="species-types"]').findAll('li').length === 2,
+      app.client,
+      'the group section',
+    );
+    expect(arrived).toEqual([COMPOSED_PAGE_OPERATION]);
+    expect(peak).toBe(1);
     expect(dexOf(app)).toBe('1');
-    expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
+    // and neither participant document sent a request of its own for this navigation
+    expect(countForId(mock, 'Info', 1)).toBe(0);
+    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     app.dispose();
   });
 
-  it('cancels the request of a navigation that is superseded', async () => {
+  it('lets the newest navigation win, and no longer cancels the one it supersedes', async () => {
     // The species are numbered past the neighbours the first screen warms (`/1` warms `/2`), so both
     // navigations below are genuinely cold and both reach for the wire.
     const slow = abortAwareTransport(60, dexFixture(8));
     const app = await mountApp({ transport: slow.transport, path: '/1' });
-    expect(dexOf(app)).toBe('1');
+    await waitFor(() => dexOf(app) === '1', app.client, 'dex 1');
     expect(slow.answeredFor(1)).toBe(1);
 
-    // `/4` starts and its loader request is in flight; `/5` supersedes it, which aborts the pending
-    // navigation's controller and with it the request.
+    // `/4` starts and its request is on the wire. A background loader does **not** hold the
+    // navigation, so `/4` has already committed by the time `/5` is pushed: there is no pending
+    // navigation left for the router to cancel, and `/4`'s request is answered into the cache the
+    // reader has walked away from. The superseded-navigation abort this test used to assert was a
+    // property of the awaited guard, not of the app.
     const superseded = app.router.push('/4');
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 20);
@@ -216,20 +234,24 @@ describe('the route loaders', () => {
     const cancelled = slow.signals.find(
       (entry) => entry.id === 4 && entry.operation === COMPOSED_PAGE_OPERATION,
     );
-    expect(cancelled?.signal?.aborted).toBe(true);
-    // The aborted navigation never reached the fixture: no request whose navigation was cancelled
-    // was answered, whatever the mounted screens warmed in the meantime.
-    expect(slow.abortedButAnswered()).toBe(0);
+    expect(cancelled?.signal?.aborted).toBe(false);
+    // Whatever the abandoned read does, it cannot reach the screen: the reader keeps the species the
+    // last navigation asked for.
+    expect(app.router.currentRoute.value.path).toBe('/5');
+    expect(dexOf(app)).toBe('5');
 
-    // The cancelled navigation left nothing behind: no shimmer, no page stuck in a loading state,
-    // and the loader's own refs are settled.
-    // The page has its data (a flavour text is the last thing the composed document writes), the
-    // sprite is there, and the loader's own refs are settled. A shimmer is *not* asserted away: the
-    // evolution slots of a one-form species are placeholders on purpose, and they carry one.
-    expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
+    // The abandoned navigation left nothing behind on screen: the page has its data (a flavour text
+    // is the last thing the composed document writes), the sprite is there, and the loader's own
+    // refs are settled. A shimmer is *not* asserted away: the evolution slots of a one-form species
+    // are placeholders on purpose, and they carry one.
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
+      app.client,
+      'the last species data',
+    );
     expect(app.wrapper.find('#species-sprite img').exists()).toBe(true);
     expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('5');
-    expect(app.loaderState().isLoading).toBe(false);
+    await waitFor(() => !app.loaderState().isLoading, app.client, 'the settled loader');
     expect(app.loaderState().error).toBeNull();
 
     app.dispose();

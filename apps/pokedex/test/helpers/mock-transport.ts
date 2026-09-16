@@ -257,6 +257,23 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       };
     }
 
+    // The drawer's removal is the same mutation under its own operation name (`RemoveFavorite`), and
+    // it is one-directional where the star's toggle flips: the mock removes rather than toggling, so
+    // "the write was replayed once, and applied once" is observable in the fixture's own state.
+    if (request.operationName === 'RemoveFavorite') {
+      const id = typeof variables['id'] === 'number' ? variables['id'] : 0;
+      favorites.delete(id);
+      const species = byId.get(id);
+      return {
+        data: {
+          toggleFavorite: {
+            __typename: 'ToggleFavoriteOutput',
+            species: species === undefined ? null : speciesPayload(species),
+          },
+        },
+      };
+    }
+
     // The list's star and the species page's star are two documents (the names have to be unique),
     // but one mutation: the mock answers both.
     if (

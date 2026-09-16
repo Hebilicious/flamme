@@ -3,6 +3,10 @@
  * The star button (the example's `Icon name="star"`). `filled` is the example's
  * `style={{ fill: 'goldenrod' }}` condition, stated as a prop because Vue has no `$`-style prop
  * pass-through for an SVG's presentation attributes.
+ *
+ * The glyph's colour transitions rather than snapping: that is the second half of the star's own
+ * feedback (the pop keyframe lives in `src/styles.css`), so the change is *of the star* rather than a
+ * document-level cross-fade.
  */
 defineProps<{ readonly name: 'star'; readonly filled?: boolean }>();
 </script>
@@ -29,5 +33,8 @@ defineProps<{ readonly name: 'star'; readonly filled?: boolean }>();
 <style scoped>
 .icon {
   display: block;
+  transition:
+    fill 150ms ease,
+    stroke 150ms ease;
 }
 </style>

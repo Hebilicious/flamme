@@ -126,17 +126,25 @@ describe('the deferred chain over HTTP', () => {
   it('settles the navigation at the first payload, then fills the chain from the patch', async () => {
     const fixture = countingTransport();
     const app = await mountApp({ transport: fixture.transport, path: '/1' });
+    // The route's documents load in the background, so the screen is on display before its first
+    // payload, with the panels' own placeholders. Wait for the payload itself: the response is then
+    // open and still streaming its chain patch.
     await waitFor(
-      () => app.wrapper.find('[data-testid="dex-number"]').text() === '1',
+      () => fixture.streamingFor(COMPOSED_PAGE_OPERATION, 1) === 1,
       app.client,
       'the first payload',
       8000,
     );
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
+      app.client,
+      'the species data',
+      8000,
+    );
 
     // The navigation's one request is the deepest matched record's composed document (`Info` plus
-    // the `(types)` group's `SpeciesTypes`), and it is still streaming its chain patch when the
-    // navigation settles at the first payload: the species is painted while the response is still
-    // on the wire.
+    // the `(types)` group's `SpeciesTypes`), and it is still streaming its chain patch when the page
+    // paints: the species is readable while the response is still on the wire.
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.streamingFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     // the components' own document reads are cache reads: `Info` and `SpeciesTypes` are not
@@ -173,10 +181,16 @@ describe('the deferred chain over HTTP', () => {
     const infoTwoBefore = fixture.countFor('Info', 2);
     const typesTwoBefore = fixture.countFor('SpeciesTypes', 2);
     await app.router.push('/2');
-    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
-    expect(chainLinks(app)).toHaveLength(0);
-    expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
 
+    // The navigation commits at once, and the screen renders from what the cache already holds: the
+    // first screen's warm for species 2 finished while it was on display, so this page's chain comes
+    // out of the cache rather than out of a new request.
+    await waitFor(
+      () => app.wrapper.find('.nameplate .display').text() === 'Ivysaur',
+      app.client,
+      'the second species',
+      8000,
+    );
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the second chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
     // one composed read per species: the second navigation was answered by the warm the first screen

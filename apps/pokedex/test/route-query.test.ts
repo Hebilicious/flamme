@@ -206,13 +206,21 @@ describe('REQ-1: one source of truth per route', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
 
-    // The loader ran during navigation, so the page is already rendered and nothing else was asked.
-    expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
+    // The route's documents load in the background (`routing.loaders: 'background'`), so the page
+    // mounts with its own pending state and the loader's one request fills it in place.
+    expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
+      app.client,
+      'the species data',
+    );
     expect(dexOf(app.wrapper)).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
 
     // The component's handle did read the document (it renders `Info` data) and still no second
-    // request went out: it is the same read, through the cache.
+    // request went out: it is the same read, through the cache. Exactly one composed request, the
+    // one the navigation's loader started.
+    expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
     await flushPromises();
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
@@ -263,10 +271,15 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
   it('mounts fragment children after the loader and issues no further request', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
+    // The route's documents load in the background: the page mounts first, the payload fills it
+    await waitFor(
+      () => app.wrapper.find('[data-testid="evolution-chain"]').findAll('a').length === 3,
+      app.client,
+      'the evolution chain',
+    );
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
     // The page rendered its own fragment children (the evolution chain) out of the loader's data…
-    expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('a')).toHaveLength(3);
 
     // …and mounting another consumer of the same colocated fragment, with the real reference the
     // page's masked object carries, costs nothing: the fragment is already in the cache.
@@ -448,19 +461,22 @@ describe('REQ-6: failure modes', () => {
     await app.router.push('/999');
     await app.router.isReady();
     await waitFor(
-      () => app.wrapper.find('[data-testid="rq-loader-errors"]').text().length > 0,
+      () => app.wrapper.find('[data-testid="rq-errors"]').text().length > 0,
       app.client,
-      'the loader error on the handle',
+      'the merged errors on the handle',
     );
 
-    // The loader's own failure is on the handle, and the merged surface carries it exactly once:
-    // the store's read of the same document reports the same message, which the composable folds in.
-    expect(app.wrapper.find('[data-testid="rq-loader-errors"]').text()).toBe(
-      'No Pokémon found with id 999',
-    );
+    // The failure is on the handle's `errors`, exactly once. It arrives from the **composed** loader:
+    // while a composed request is open, the record's own document loader is paused behind the claim,
+    // so it never sent a request of its own and its own `error` ref (`rq-loader-errors`) stays empty.
+    // `withComposedFailure` is what folds the composed loader's failure into `errors`, which is the
+    // surface the app renders: `[[id]].vue`'s error row reads `errors`/`fetching`, which is why an
+    // out-of-range id lands on `ErrorPanel` (`integration.test.ts`, "No Pokémon found with id 1026")
+    // rather than on a blank screen or a cancelled navigation.
     expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe(
       'No Pokémon found with id 999',
     );
+    expect(app.wrapper.find('[data-testid="rq-loader-errors"]').text()).toBe('');
     app.dispose();
   });
 

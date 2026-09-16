@@ -19,7 +19,7 @@ real data.
 | 1025 species of real data, generated from PokeAPI | `data/generate.ts`, `data/pokeapi.ts` |
 | The sprite set, local and offline (1.93 MB, 2051 files) | `public/sprites/**` + `manifest.json` |
 | The list view, its window and its filters | `src/pages/dex/`, `src/components/DexList.vue`, `src/components/DexRow.vue`, `shared/dex-search.ts` |
-| View Transitions | `src/view-transition.ts`, `src/favorite-transition.ts`, `src/styles.css` |
+| View Transitions | `src/view-transition.ts`, `src/favorite-feedback.ts`, `src/styles.css` |
 | The mobile shell | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts` |
 | Installable + cold-start offline | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts` |
 
@@ -94,29 +94,55 @@ the app filters locally because that is what makes search work with the network 
 ### View Transitions
 
 `src/view-transition.ts` owns `document.startViewTransition`, the direction attribute the stylesheet
-reads, the fallback for a browser without the API, and the `prefers-reduced-motion` skip. Three
-animations exist, and each one carries a state change:
+reads, the fallback for a browser without the API, and the `prefers-reduced-motion` skip. Two
+animations exist, and each one carries a navigation:
 
 - **`sprite-<id>`**: the list row's sprite and the species screen's sprite, so the browser morphs one
   into the other. It is the app's one shared element, and the transition the app is built around;
 - **`root`**: a short cross-fade with **no transform**, because the chrome is the same chrome and must
-  not move;
-- **`favorite-toggle`**: the star whose write is animating, registered only for the toggling species
-  (two elements under one name would abort the transition). It is content, not chrome.
+  not move.
 
-Nothing else animates. A filter or a search change starts **no** transition at all: the rows are what
-changed, so the rows replay a short staggered fade-in (`components/DexList.vue`) while the toolbar
-stays put. The old version slid the whole page — header included — in the direction of the dex, which
-said nothing about what had changed.
+Nothing else animates, and in particular a **favourite toggle starts no transition at all**. It used
+to: the write ran inside `document.startViewTransition` under a `favorite-toggle` name, which captured
+`root` as well, so the browser cross-faded a bitmap of the entire page for a change that touches one
+star — every toggle made the page blink. The star's feedback is now its own: the `favorite-pop`
+keyframe plus a fill transition, applied to that one button by `src/favorite-feedback.ts`
+(`.favorite-pop` in `styles.css`).
 
-### A transition never waits for a fetch
+A filter or a search change starts **no** transition either: the rows are what changed, so the rows
+replay a short staggered fade-in (`components/DexList.vue`) while the toolbar stays put. The old
+version slid the whole page — header included — in the direction of the dex, which said nothing about
+what had changed.
 
-`router.push` resolves when the route's loader has answered, so a transition wrapped around a *cold*
-navigation holds the browser's snapshot of the old screen for the whole request and the click or the
-key press feels stuck. `src/species-cache.ts` answers "can the cache pay for this move?" from the same
-two documents the route's loader reads, and `NavLink`/`useDexNavigation` skip the transition when the
-answer is no: the state change happens, the animation is the bonus. The device's status strip says
-`loading…` while that request is in the air.
+### Route documents load in the background, so every move animates
+
+`flamme.config.ts` sets `routing: { loaders: 'background' }`. A generated loader's read still starts
+in the navigation guard, exactly as before (one request, deduplicated and joinable), but the
+navigation no longer **waits** for it: the route commits, the page mounts and renders its own pending
+state (`fetching` is true, `data` is null, the panels shimmer), and the payload lands in the cache and
+fills the screen in place. Errors are the same story: an out-of-range id lands on `ErrorPanel` from
+the handle's `errors`, because a background loader cannot cancel a navigation it has already
+committed.
+
+That is what the animations are built on. `router.push` used to resolve only when the loader had
+answered, so a transition wrapped around a *cold* navigation held the browser's snapshot of the old
+screen for the whole round trip (500ms against this app's fixture) and the click felt stuck; the app
+answered with a gate — `src/species-cache.ts` asked "can the cache pay for this move?" and
+`NavLink`/`useDexNavigation` skipped the transition when it could not. The gate is gone, along with
+the module: every move animates now, cold or warm, and what the reader sees arrive is the target
+**screen** with its pending state.
+
+The device's status strip no longer reads `loading…` for a cold move either. It reported the router
+holding the navigation, which is exactly what no longer happens; what says "not yet" is the screen
+itself. The strip still reports what it is for: offline, and writes waiting to sync.
+
+`src/components/Sprite.vue` names the sprite **slot**, not the `<img>` inside it, and that is part of
+the same change: a cold arrival has no image yet when the browser takes its snapshots, so a name on
+the image would leave the two sides with nothing to pair and the morph would silently not happen. The
+slot is there from the first render on both sides, so a cold row click morphs the frame from the list
+into the panel and the payload fills it. A species → species move (the prev/next slabs, the swipe,
+the arrow keys) renames the slot (`sprite-4` leaves, `sprite-5` arrives), so those two cross-fade:
+there is no shared element between two species screens.
 
 Browser back/forward is wrapped too (`installHistoryTransitions`): the router starts that navigation
 from its own `popstate` listener, so the transition starts synchronously in the same event and its
@@ -131,6 +157,25 @@ connectivity change, a queued write or a navigation changes a word, never the la
 what it has to say to the device's status strip (`src/device-message.ts`) instead of inserting a
 paragraph into its own flow: that paragraph moved both panels 67px every time a write was parked, and
 the document never scrolls (the LCD does), so a navigation cannot add or remove a scrollbar either.
+
+**The LCD is the app's one scroll container, at every size.** A panel is exactly as tall as what it
+holds (`components/Container.vue`: the row grows into the LCD when the content is shorter and never
+shrinks below it), so nothing a panel contains is ever cut off. The version before this one made each
+panel body its own `overflow: auto` scroller, which on a 720px-tall window clipped 339px of species
+data into a 297px box and 384px of moves into 298px, with no affordance and the prev/next slabs below
+the fold.
+
+Because a platform scrollbar is not an affordance the app can rely on (an overlay scrollbar, which is
+what macOS, touch and headless Chromium draw, is invisible until the reader has *already* scrolled),
+the layout draws its own cue: a shadow along the LCD's bottom edge, shown while an
+`IntersectionObserver` watching a sentinel after the routed page reports that the page continues
+below. `scrollbar-gutter: stable` reserves the scrollbar's width at every size, so crossing the
+threshold cannot shift the readouts sideways.
+
+The type palette is the same kind of rule: `src/styles.css` is the **only** place `--type-color` is
+declared, and a component's default belongs in the `var()` reference (`var(--type-color, #7c8088)`). A
+scoped declaration on the same element as `data-type` is specificity 0,2,0 against the palette's
+0,1,0 and silently wins, which is how every badge and every row stripe rendered one fallback colour.
 
 ### Looking like a Pokédex
 
@@ -270,12 +315,39 @@ survives a reload and replays once (`ToggleFavoriteFromList`).
 | `test/dex-list.test.ts` | the list view: one request for the whole dex, the window (not 1025 rows), search by name and number, the type and generation filters, the keyboard navigation, the row star, the error view |
 | `test/dex-search.test.ts` | the shared filter rules both the app and the API run |
 | `test/virtual-window.test.ts` | the windowing arithmetic: the viewport plus overscan, scrolling, clamping, a shrinking list |
-| `test/transitions.test.ts` | the app's animations: the navigation runs inside `startViewTransition`, the sprite names match across the two pages, the star registers its own name, the fallback and the reduced-motion path |
-| `test/view-transition.test.ts` | the wrapper itself, including the bounded history-transition wait |
-| `test/mobile.test.ts` | the bottom bar, the swipe gesture, the arrow keys, the breakpoint and touch-target contract |
+| `test/transitions.test.ts` | the app's animations: the navigation runs inside `startViewTransition`, the sprite names match across the two pages, a favourite toggle starts no transition and pops the star it was pressed on, the fallback and the reduced-motion path |
+| `test/view-transition.test.ts` | the wrapper itself, including the bounded history-transition wait, and the star's own feedback (the class is dropped and re-applied so the keyframe replays) |
+| `test/favorite-removal.test.ts` | a right-click removes one favourite: the drawer entry, the species star and a row star, the same optimistic write each time, the browser's menu suppressed only where the app acts |
+| `test/mobile.test.ts` | the bottom bar, the random button's warm and its immediate first paint, the swipe gesture, the arrow keys, the breakpoint, the shell's one-scroll-container model and the touch-target contract |
+| `test/browser-checks.ts` | the built app in Chromium: the computed type colours, the toggle's paint isolation (frames of the lid across a click), the shell's overflow invariant and scroll census, the LCD's scroll cue, the random button's click-to-content time (see below) |
 | `test/pwa.test.ts` | the manifest, the service worker's strategies, the document head, the registration paths |
 | `server/test/sprites.test.ts` | the sprite set on disk matches the dataset and stays under budget |
 | `server/test/dataset.test.ts` | the committed dataset is exactly what the committed extraction derives, all 1025 species, real values |
+
+### The browser check
+
+jsdom has no layout, resolves no `var()` and starts no view transition, so the claims about what the
+browser *paints* are measured in Chromium, against the **built** app (`vite preview` on 5312; point the
+script elsewhere with `POKEDEX_ORIGIN`):
+
+```bash
+moon run pokedex:build
+pnpm --filter @flamme/pokedex exec vite preview --port 5312 --strictPort &
+node --experimental-strip-types apps/pokedex/test/browser-checks.ts   # or: pnpm --filter @flamme/pokedex run browser:check
+```
+
+It drives `playwright-cli` in its own session (the pattern `apps/docs/scripts/*-check.ts` uses) and
+prints every measurement. What it asserts:
+
+| Claim | Measurement |
+|---|---|
+| the type palette reaches the badges | computed `background-color` of fire `rgb(240, 128, 48)`, water `rgb(104, 144, 240)`, grass `rgb(120, 200, 80)`, for the chip and for the dex row's stripe |
+| a toggle does not blink the page | zero `startViewTransition` calls, the only running animation is `favorite-pop`, and the lid's pixels (a region outside the star) move by **0.10%** across sampled frames, against ~100% for a cross-fade; the star's own region moves 300px, so the probe can see a change |
+| the shell has no horizontal overflow | `scrollWidth <= clientWidth` for every element in `.shell` at 1280x900, 1280x720 and 390x844, on the list and on two species pages, and nothing clipped without a scrollbar |
+| the scroll model holds | the census: at 1280x720 and on a phone the **LCD** is the only species-page scroller (450>364 and 868>610); the list's windowed `.dex-scroll` is its own; nothing else scrolls |
+| the cue is honest | `.lcd-more` shown while the LCD overflows, hidden when the whole page fits and once the reader reaches the end |
+| the random button warms its target and paints it | exactly one read of the landed species, issued 3ms after the press (with the press, not with the push) and joined by the navigation: one request, not two. Click-to-first-paint ~70-110ms (the target screen is on display with its placeholders), click-to-content ~520ms (the fixture's own `Info` latency), and the move animates |
+| every move animates, cold included | a cold dex row click and a next/previous move each start exactly one view transition; the captured frames of the LCD are neither the old screen nor the new one while it runs; the row click's sprite **morphs** (`::view-transition-group(sprite-4)`), the next move's two differently-named sprites cross-fade (`::view-transition-old(sprite-4)` + `::view-transition-new(sprite-5)`) |
 
 ## The three document surfaces
 
@@ -350,13 +422,12 @@ src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loa
 src/dex-types.ts          the list row's type, narrowed from the generated artifact
 src/dex-navigation.ts     the one place a programmatic navigation goes through a transition
 src/view-transition.ts    startViewTransition, direction, fallback, reduced motion, history
-src/favorite-transition.ts the star's own transition name
+src/favorite-feedback.ts  the star's own feedback (the pop class, never a view transition)
 src/use-virtual-window.ts the list's windowing arithmetic
 src/use-swipe.ts          the species page's touch gesture
 src/pwa.ts                the service worker registration (production only)
 src/species-id.ts         the [[id]] → { id } mapping the generator's coercion shares
 src/prefetch.ts           the hover/press warm of a species' route (`prefetchRoute`)
-src/species-cache.ts      "can the cache pay for this move?" (the transition decision)
 src/sprite-preload.ts     the bounded sprite registry the list warms around the viewport
 src/sprite-url.ts         reading `sprites.front` through the fragment that selects it
 src/device-message.ts     the page → device status strip channel (no paragraph in a page's flow)
@@ -388,10 +459,11 @@ loading frame is a `LoadingType`, not an array.
 ## Known limitations
 
 **A cold navigation still costs one round trip.** The app cannot answer a species the cache has never
-held; `src/species-cache.ts` makes that case skip the transition rather than freeze on it, and the
-status strip says `loading…`, but the reader waits for the network. Against this fixture, whose
-`species(id:, delay:)` argument simulates 500ms, that is half a second on a cold click and near zero
-on a hovered row or an arrow-key step.
+held: the route commits and the screen paints immediately (`routing.loaders: 'background'`), but the
+readouts inside it stay placeholders until the payload lands. Against this fixture, whose
+`species(id:, delay:)` argument simulates 500ms, that is half a second of shimmers on a cold click and
+near zero on a hovered row or an arrow-key step. The panels' own pending state is the feedback; the
+status strip reports the queue, not the read.
 
 `MoveDisplay` reads its move node from the parent's selection rather than through
 `useFragment` (`@mask_disable` was not available when the page was written); the fragment is still

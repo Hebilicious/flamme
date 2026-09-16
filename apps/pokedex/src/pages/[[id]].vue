@@ -37,7 +37,7 @@ import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
 import { useDexNavigation } from '../dex-navigation.js';
 import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../device-message.js';
-import { favoriteTransitionName, withFavoriteTransition } from '../favorite-transition.js';
+import { favoritePopping, withFavoriteFeedback } from '../favorite-feedback.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadSprite } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
@@ -255,41 +255,54 @@ onBeforeUnmount(() => {
 /**
  * The shared element of the list → detail transition: the sprite carries the same
  * `view-transition-name` as the row that was clicked, so the browser morphs one into the other. The
- * star carries the toggle's name only while its own write animates.
+ * star's own feedback is a class, not a transition name: a toggle starts no view transition at all.
  */
 const spriteTransitionName = computed(() =>
   species.value === null ? undefined : `sprite-${String(species.value.id)}`,
 );
-const starTransitionName = computed(() => favoriteTransitionName(species.value?.id));
+const starPopping = computed(() => favoritePopping(species.value?.id));
 
 /**
- * Flips the star. The optimistic payload writes `favorite` into a cache layer before anything is
- * sent, so the star turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the
- * `FavoriteSpecies` list in the same layer, which is why the bar needs no refetch (§8.5).
+ * Writes one favourite state. Both the star's click and its right-click come through here, so the
+ * two carry the same optimistic payload, the same local-first queueing and the same star feedback.
+ *
+ * The optimistic payload writes `favorite` into a cache layer before anything is sent, so the star
+ * turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the `FavoriteSpecies`
+ * list in the same layer, which is why the bar needs no refetch (§8.5).
  *
  * Because the app is local-first, this call queues the write durably: the star survives a reload
  * while offline and is replayed in order when the server is reachable again. A GraphQL rejection
  * parks the entry instead of rejecting the call, so the server's reason arrives in `errors` and the
- * queue-wide `pending` (the banner's count) keeps the entry visible until the app resolves it. The
- * call needs no `try`/`finally` of its own: `favoritePending` is the handle's, and it goes back down
- * when the call settles.
+ * queue-wide `pending` (the banner's count) keeps the entry visible until the app resolves it.
  */
+async function writeFavorite(speciesId: number, favorite: boolean): Promise<void> {
+  mutationError.value = null;
+  // the star's own feedback: the pop keyframe on that one button, nothing document-wide
+  await withFavoriteFeedback(speciesId, () =>
+    mutate({
+      variables: { id: speciesId },
+      optimistic: { toggleFavorite: { species: { id: speciesId, favorite } } },
+    }),
+  );
+  mutationError.value = mutationErrors.value?.[0]?.message ?? null;
+}
+
+/** Flips the star. */
 async function toggleFavorite(): Promise<void> {
   const current = species.value;
   if (current === null) {
     return;
   }
-  mutationError.value = null;
-  // the star's own view transition: the button is the one element the browser animates
-  await withFavoriteTransition(current.id, () =>
-    mutate({
-      variables: { id: current.id },
-      optimistic: {
-        toggleFavorite: { species: { id: current.id, favorite: !current.favorite } },
-      },
-    }),
-  );
-  mutationError.value = mutationErrors.value?.[0]?.message ?? null;
+  await writeFavorite(current.id, !current.favorite);
+}
+
+/** Right-click on a filled star: the same write, one direction. Nothing to remove on an empty one. */
+async function removeFavorite(): Promise<void> {
+  const current = species.value;
+  if (current === null || !current.favorite) {
+    return;
+  }
+  await writeFavorite(current.id, false);
 }
 </script>
 
@@ -303,8 +316,9 @@ async function toggleFavorite(): Promise<void> {
       :loading="loading"
       :favorite-pending="favoritePending"
       :sprite-transition-name="spriteTransitionName"
-      :star-transition-name="starTransitionName"
+      :star-popping="starPopping"
       @toggle="toggleFavorite"
+      @remove="removeFavorite"
     >
       <!-- The route group's section: `(types)/+page.vue` renders its own document here. -->
       <template #types><RouterView /></template>

@@ -18,6 +18,7 @@
  * it (left: the species; right: what it becomes, what it learns). `EvolutionChain.vue` renders it.
  */
 import { type InfoSpecies } from '../species-types.js';
+import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import Display from './Display.vue';
 import Icon from './Icon.vue';
 import Panel from './Panel.vue';
@@ -31,11 +32,23 @@ const props = defineProps<{
   readonly favoritePending: boolean;
   /** The sprite's `view-transition-name`: the shared element of the list → species morph. */
   readonly spriteTransitionName?: string | undefined;
-  /** The star's `view-transition-name`, present only while its own toggle animates. */
-  readonly starTransitionName?: string | undefined;
+  /** `true` while this species' star is popping (its own feedback, `src/favorite-feedback.ts`). */
+  readonly starPopping?: boolean | undefined;
 }>();
 
-const emit = defineEmits<{ readonly toggle: [] }>();
+const emit = defineEmits<{ readonly toggle: []; readonly remove: [] }>();
+
+/**
+ * Right-click on the star removes the favourite. Only when there is one to remove: otherwise the
+ * browser's own menu is the reader's (`preventDefault` is not called).
+ */
+function onContextMenu(event: MouseEvent): void {
+  if (props.species?.favorite !== true) {
+    return;
+  }
+  event.preventDefault();
+  emit('remove');
+}
 </script>
 
 <template>
@@ -45,12 +58,11 @@ const emit = defineEmits<{ readonly toggle: [] }>();
         id="favorite"
         type="button"
         class="favorite-button"
+        :class="{ [FAVORITE_POP_CLASS]: props.starPopping === true }"
         data-testid="favorite"
         :disabled="props.favoritePending || props.species === null"
-        :style="
-          props.starTransitionName ? { viewTransitionName: props.starTransitionName } : undefined
-        "
         @click="emit('toggle')"
+        @contextmenu="onContextMenu"
       >
         <Icon name="star" :filled="props.species?.favorite === true" />
       </button>

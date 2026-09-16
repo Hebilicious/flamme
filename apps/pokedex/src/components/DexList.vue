@@ -59,12 +59,13 @@ const props = defineProps<{
   readonly total: number;
   /** `true` while the first page is still in flight. */
   readonly loading?: boolean | undefined;
-  /** The star's `view-transition-name` for the row whose favourite is animating. */
-  readonly favoriteTransitionName?: ((id: number) => string | undefined) | undefined;
+  /** `true` for the row whose favourite write is in flight: its star pops. */
+  readonly favoritePopping?: ((id: number) => boolean) | undefined;
 }>();
 
 const emit = defineEmits<{
   readonly toggle: [id: number, favorite: boolean];
+  readonly remove: [id: number];
   readonly select: [id: number];
 }>();
 
@@ -465,8 +466,9 @@ defineExpose({ focusSearch });
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
-          :favorite-transition-name="props.favoriteTransitionName?.(entry.row.id)"
+          :favorite-popping="props.favoritePopping?.(entry.row.id)"
           @toggle="(id, favorite) => emit('toggle', id, favorite)"
+          @remove="(id) => emit('remove', id)"
         />
       </ul>
     </div>
@@ -546,14 +548,17 @@ defineExpose({ focusSearch });
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/*
+ * The chips **wrap**. They used to be a sideways rail with its scrollbar hidden (`overflow-x: auto`
+ * plus `scrollbar-width: none`), which is the one shape this shell must not have: the type rail is
+ * 1171px wide in a 1092px row at 1280x900 and far wider on a phone, so the chips that did not fit
+ * were unreachable behind an affordance that was not drawn. Wrapping keeps every filter visible and
+ * leaves the shell with no horizontal overflow anywhere (`test/browser-checks.ts` asserts that).
+ */
 .dex-chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.dex-chips::-webkit-scrollbar {
-  display: none;
 }
 /* The original's small slabs: black, VT323, a bevel on two edges; the active one is an LCD. */
 .dex-chip {

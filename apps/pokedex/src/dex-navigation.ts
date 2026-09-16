@@ -9,18 +9,21 @@
  * ## One navigation at a time, and the newest target wins
  *
  * Holding an arrow key fires a keydown every few tens of milliseconds, and `router.push` does not
- * settle until the route's loader has answered. Starting a push per event is worse than useless:
- * vue-router aborts a navigation that a newer push supersedes, so two presses close together can
- * cancel *each other* and the dex does not move at all — which is what "the key feels stuck" was.
+ * settle until the route commits. Starting a push per event is worse than useless: vue-router aborts
+ * a navigation that a newer push supersedes, so two presses close together can cancel *each other*
+ * and the dex does not move at all — which is what "the key feels stuck" was.
  *
  * So a navigation that is already in flight is not interrupted, the newest target is remembered, and
- * it is opened as soon as the push settles. A held key walks the dex at the speed the data allows,
- * and no press is silently dropped.
+ * it is opened as soon as the push settles. A held key walks the dex at the speed the router
+ * commits, and no press is silently dropped.
+ *
+ * Every move here is animated. The route's documents load in the background
+ * (`routing.loaders: 'background'`), so a push commits as soon as its request is on the wire and a
+ * transition around it never holds the old screen for a round trip; `src/species-cache.ts`, which
+ * used to answer "can the cache pay for this move?", is gone.
  */
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
-import { speciesIdOf } from './species-id.js';
-import { useSpeciesCache } from './species-cache.js';
 import { speciesPath } from './species-path.js';
 import { runViewTransition, type TransitionDirection } from './view-transition.js';
 
@@ -32,22 +35,8 @@ export interface DexNavigation {
   openSpecies(id: number, direction?: TransitionDirection): Promise<void>;
 }
 
-/** A resolved location, narrowed to the two fields the transition decision reads. */
-interface ResolvedLike {
-  readonly matched: readonly { readonly name?: unknown }[];
-  readonly params: Readonly<Record<string, unknown>>;
-}
-
-/** The species id a resolved location points at, or `null` when it is not a species page. */
-function speciesIdOfLocation(location: ResolvedLike): number | null {
-  return location.matched.some((record) => record.name === '[[id]]')
-    ? speciesIdOf(location.params['id'])
-    : null;
-}
-
 export function useDexNavigation(): DexNavigation {
   const router = useRouter();
-  const speciesCache = useSpeciesCache();
 
   /** `true` while a push this composable started is still settling. */
   let busy = false;
@@ -55,16 +44,10 @@ export function useDexNavigation(): DexNavigation {
   let queued: { readonly to: RouteLocationRaw; readonly direction: TransitionDirection } | null =
     null;
 
-  /** One push, with the transition decision the cache answers. */
+  /** One push, inside its own transition. */
   async function push(to: RouteLocationRaw, direction: TransitionDirection): Promise<void> {
-    const id = speciesIdOfLocation(router.resolve(to));
-    // The arrow keys, the swipe and the Random button all come through here. A move the cache can
-    // pay for is animated (the sprite morphs from one species into the next); a move that would have
-    // to fetch is not, because `router.push` waits for that fetch and a transition around it would
-    // hold the old screen's snapshot for the whole round trip.
-    const skip = id !== null && !speciesCache.isCached(id);
     try {
-      await runViewTransition(() => router.push(to), { direction, skip });
+      await runViewTransition(() => router.push(to), { direction });
     } catch {
       // A cancelled or duplicated navigation is not an error a caller renders.
     }

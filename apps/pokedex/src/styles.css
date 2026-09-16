@@ -35,14 +35,19 @@
  *
  * ## View Transitions
  *
- * Three animations exist, and each one carries a state change:
+ * Two animations exist, and each one carries a navigation:
  *
  * - `sprite-<id>`: the **only** shared element. A dex row's sprite and the species screen's sprite
  *   register the same name, so the browser morphs one into the other: the sprite that was in the
  *   list becomes the sprite on the detail screen. It is the transition the app is built around.
  * - `root`: a short cross-fade of the two screens, with **no transform**. It says "this is a
  *   different screen" without sliding the chrome: the lid, the drawer and the controls stay put.
- * - `favorite-toggle`: the star's own state change, a small pop. It is content, not chrome.
+ *
+ * A favourite toggle starts **no** view transition: it is a state change of one control, and a
+ * document transition snapshots the whole page and cross-fades it, which is what made every toggle
+ * blink. The star's feedback is its own keyframe (`.favorite-pop` below) plus a colour transition on
+ * its glyph, applied by `src/favorite-feedback.ts`; nothing outside the star is captured or
+ * repainted.
  *
  * Nothing else animates. A filter or a search change does not start a view transition at all: the
  * rows themselves fade in (`components/DexList.vue`), which is the only thing that changed.
@@ -107,6 +112,12 @@
 /*
  * The games' own type palette, keyed by the `data-type` attribute `TypeBadge` already renders, and
  * global so a dex row can tint itself by its primary type without a second copy of the map.
+ *
+ * This block is the **only** place `--type-color` is declared. A component that declares it on the
+ * same element (even as a default) writes a scoped selector, which is specificity 0,2,0 against
+ * this block's 0,1,0 and wins the cascade: that is how every badge silently rendered one fallback
+ * colour. A component's default belongs in the `var()` reference (`var(--type-color, #7c8088)`), and
+ * `test/browser-checks.ts` asserts the computed colour of fire, water and grass in the built app.
  */
 [data-type='grass'] {
   --type-color: #78c850;
@@ -264,17 +275,25 @@ button {
     opacity: 0;
   }
 }
-@keyframes vt-star-out {
-  to {
-    opacity: 0.15;
+
+/*
+ * The favourite star's own feedback. A toggle is a state change of one control, so the feedback is
+ * one control: this keyframe, on the `<button>` the reader pressed. `src/favorite-feedback.ts`
+ * applies `.favorite-pop` for the duration of the write.
+ */
+@keyframes favorite-pop {
+  0% {
     transform: scale(0.55);
   }
-}
-@keyframes vt-star-in {
-  from {
-    opacity: 0.3;
-    transform: scale(1.3);
+  55% {
+    transform: scale(1.25);
   }
+  100% {
+    transform: scale(1);
+  }
+}
+.favorite-pop {
+  animation: favorite-pop 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 /* The two screens cross-fade. No transform: the chrome is the same chrome, so it must not move. */
@@ -295,17 +314,13 @@ button {
   animation-duration: 190ms;
 }
 
-::view-transition-old(favorite-toggle) {
-  animation: vt-star-out 220ms ease both;
-}
-::view-transition-new(favorite-toggle) {
-  animation: vt-star-in 220ms ease both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
+    animation: none !important;
+  }
+  .favorite-pop {
     animation: none !important;
   }
 }

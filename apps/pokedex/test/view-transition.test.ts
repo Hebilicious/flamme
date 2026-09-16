@@ -1,20 +1,24 @@
 /**
- * `src/view-transition.ts` and `src/favorite-transition.ts`: the three behaviours the app promises
- * around `document.startViewTransition`.
+ * `src/view-transition.ts` and `src/favorite-feedback.ts`: the behaviours the app promises around
+ * `document.startViewTransition`.
  *
  * jsdom has no such API, which is the point of the first test: the fallback has to run the update
  * anyway. The other tests install a stub that records the calls and runs the callback, so "the
  * transition ran" and "the update is part of it" are both observable without a browser (the browser
  * itself is where the pseudo-element tree is asserted).
+ *
+ * The favourite section is the reverse assertion: a toggle is a state change of one control, so it
+ * must start **no** transition at all, and its feedback is a class the star carries instead.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { watch } from 'vue';
 
 import {
-  FAVORITE_TRANSITION_NAME,
-  favoriteTransitionActive,
-  favoriteTransitionName,
-  withFavoriteTransition,
-} from '../src/favorite-transition.js';
+  FAVORITE_POP_CLASS,
+  favoriteFeedbackActive,
+  favoritePopping,
+  withFavoriteFeedback,
+} from '../src/favorite-feedback.js';
 import {
   installHistoryTransitions,
   prefersReducedMotion,
@@ -158,50 +162,56 @@ describe('runViewTransition', () => {
   });
 });
 
-describe('the favourite toggle transition', () => {
-  it('names the toggling element for the duration of its own update', async () => {
+describe('the favourite star feedback', () => {
+  it('marks the toggling star and starts no view transition', async () => {
     const calls = installViewTransitions();
-    const observed: (string | undefined)[] = [];
+    const observed: boolean[] = [];
 
-    expect(favoriteTransitionName(25)).toBeUndefined();
-    expect(favoriteTransitionActive()).toBe(false);
+    expect(favoritePopping(25)).toBe(false);
+    expect(favoriteFeedbackActive()).toBe(false);
 
-    await withFavoriteTransition(25, async () => {
-      observed.push(favoriteTransitionName(25));
-      // a different species is never named: two elements under one name would abort the transition
-      observed.push(favoriteTransitionName(26));
+    await withFavoriteFeedback(25, async () => {
+      observed.push(favoritePopping(25));
+      // another species' star is never marked: the feedback belongs to the control that was pressed
+      observed.push(favoritePopping(26));
     });
 
-    expect(calls).toHaveLength(1);
-    expect(observed).toEqual([FAVORITE_TRANSITION_NAME, undefined]);
-    // cleared afterwards, so the next unrelated transition does not carry the star
-    expect(favoriteTransitionName(25)).toBeUndefined();
-    expect(favoriteTransitionActive()).toBe(false);
+    // The whole point: a state change of one control takes no document snapshot. The old version
+    // wrapped this write in `startViewTransition`, which cross-faded `::view-transition-old(root)`
+    // (a bitmap of the entire page) and made every toggle blink.
+    expect(calls).toEqual([]);
+    expect(observed).toEqual([true, false]);
+    // cleared afterwards, so a later write does not start from a marked star
+    expect(favoritePopping(25)).toBe(false);
+    expect(favoriteFeedbackActive()).toBe(false);
   });
 
-  it('clears the name even when the update rejects', async () => {
+  it('removes and re-applies the class on a second write, so the keyframe replays', async () => {
+    const events: boolean[] = [];
+    const stop = watch(() => favoritePopping(4), (value) => events.push(value), { flush: 'sync' });
+
+    await withFavoriteFeedback(4, () => undefined);
+    await withFavoriteFeedback(4, () => undefined);
+    stop();
+
+    expect(events).toEqual([true, false, true, false]);
+    expect(FAVORITE_POP_CLASS).toBe('favorite-pop');
+  });
+
+  it('clears the mark even when the update rejects', async () => {
     installViewTransitions();
     await expect(
-      withFavoriteTransition(1, () => {
+      withFavoriteFeedback(1, () => {
         throw new Error('the server refused');
       }),
     ).rejects.toThrow('the server refused');
-    expect(favoriteTransitionName(1)).toBeUndefined();
+    expect(favoritePopping(1)).toBe(false);
+    expect(favoriteFeedbackActive()).toBe(false);
   });
 
-  it('clears the name when the API is missing', async () => {
-    removeViewTransitions();
-    let ran = false;
-    await withFavoriteTransition(4, () => {
-      ran = true;
-    });
-    expect(ran).toBe(true);
-    expect(favoriteTransitionActive()).toBe(false);
-  });
-
-  it('never names a species that is not being toggled', () => {
-    expect(favoriteTransitionName(undefined)).toBeUndefined();
-    expect(favoriteTransitionName(7)).toBeUndefined();
+  it('never marks a species that is not being written', () => {
+    expect(favoritePopping(undefined)).toBe(false);
+    expect(favoritePopping(7)).toBe(false);
   });
 });
 

@@ -4,6 +4,11 @@
  * `favorites @list(name: "FavoriteSpecies")` field, and the generated `FavoriteSpecies_toggle`
  * fragment in the `ToggleFavorite` payload carries exactly this selection, which is what makes the
  * drawer update from the mutation response with no refetch (PoC behaviour 5).
+ *
+ * The entry is the target of the drawer's **removal**: a right-click removes this one favourite.
+ * The id travels up as an event because the drawer's own component cannot read it: the list's
+ * elements are this fragment's masked keys (`@flamme` fragment masking), so the container that owns
+ * the mutation never looks inside one.
  */
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
@@ -14,6 +19,8 @@ import { speciesPath } from '../species-path.js';
 import NavLink from './NavLink.vue';
 
 const props = defineProps<{ readonly species: FavoritePreview$key }>();
+
+const emit = defineEmits<{ readonly remove: [id: number] }>();
 
 const document = graphql(`
 	fragment FavoritePreview on Species @loading {
@@ -34,30 +41,51 @@ const preview = computed(() => {
   if (value === null || pending.value) {
     return null;
   }
+  const id = value.id;
   const name = value.name;
   const pokedexNumber = value.pokedexNumber;
   const front = value.sprites.front;
-  if (isPending(name) || isPending(pokedexNumber) || isPending(front)) {
+  if (isPending(id) || isPending(name) || isPending(pokedexNumber) || isPending(front)) {
     return null;
   }
-  return { name, pokedexNumber, front };
+  return { id, name, pokedexNumber, front };
 });
+
+/**
+ * Right-click on the entry removes it. The browser's own menu is suppressed for this target only:
+ * the reader asked for the favourite, not for the menu.
+ */
+function onContextMenu(event: MouseEvent): void {
+  const value = preview.value;
+  if (value === null) {
+    return;
+  }
+  event.preventDefault();
+  emit('remove', value.id);
+}
 </script>
 
 <template>
-  <NavLink v-if="preview" class="favorite-preview" :to="speciesPath(preview.pokedexNumber)">
-    <img
-      class="favorite-sprite"
-      :src="preview.front"
-      :alt="`${preview.name} sprite`"
-      width="96"
-      height="96"
-      decoding="async"
-    />
-  </NavLink>
+  <span v-if="preview" class="favorite-entry" @contextmenu="onContextMenu">
+    <NavLink class="favorite-preview" :to="speciesPath(preview.pokedexNumber)">
+      <img
+        class="favorite-sprite"
+        :src="preview.front"
+        :alt="`${preview.name} sprite`"
+        width="96"
+        height="96"
+        decoding="async"
+      />
+    </NavLink>
+  </span>
 </template>
 
 <style scoped>
+.favorite-entry {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .favorite-preview {
   display: flex;
   align-items: center;
@@ -69,5 +97,17 @@ const preview = computed(() => {
   width: 2.75rem;
   height: 2.75rem;
   image-rendering: pixelated;
+}
+/*
+ * The phone's drawer slot is 2.3rem (36.8px) square, so the desktop sprite would stick 4px out of it
+ * on every side: the slot is a scroll container, and the overflow was six pixels of a favourite
+ * clipped behind a scrollbar the drawer does not draw (`test/browser-checks.ts` measures every
+ * container in the shell). The sprite is sized to the slot it actually has.
+ */
+@media (max-width: 48rem) {
+  .favorite-sprite {
+    width: 2rem;
+    height: 2rem;
+  }
 }
 </style>

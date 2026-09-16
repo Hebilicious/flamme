@@ -10,9 +10,18 @@
  * modifier, a non-left button or an already-prevented event is left to the browser.
  *
  * `RouterLink`'s own `view-transition` prop would do part of this, but it cannot express the
- * direction of travel, skip the transition under `prefers-reduced-motion`, or decline it when the
- * destination's data is not in the cache; `src/view-transition.ts` owns the first two and
- * `src/species-cache.ts` answers the third.
+ * direction of travel or skip the transition under `prefers-reduced-motion`; `src/view-transition.ts`
+ * owns both.
+ *
+ * ## Every move animates now
+ *
+ * The route's documents load in the **background** (`flamme.config.ts`: `routing.loaders:
+ * 'background'`), so `router.push` commits as soon as the request is on the wire: it does not hold
+ * the old screen while the loader answers, and a transition around it no longer freezes the page for
+ * a round trip. This component therefore animates every plain click, cold or warm. It used to ask
+ * `src/species-cache.ts` "can the cache pay for this move?" and decline the transition when the
+ * answer was no, which is dead code now: the question was only ever about what a blocked navigation
+ * would do to the snapshot.
  *
  * ## The prefetch waits for intent
  *
@@ -25,8 +34,6 @@
 import { computed, onBeforeUnmount } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
-import { speciesIdOf } from '../species-id.js';
-import { useSpeciesCache } from '../species-cache.js';
 import { runViewTransition, type TransitionDirection } from '../view-transition.js';
 
 const props = withDefaults(
@@ -42,28 +49,9 @@ const props = withDefaults(
 );
 
 const router = useRouter();
-const speciesCache = useSpeciesCache();
 
 /** The destination as an `href`, so the anchor still works without the click handler. */
 const href = computed(() => router.resolve(props.to).href);
-
-/**
- * Whether this link's navigation can be animated.
- *
- * A species page whose documents the cache can answer is an immediate DOM swap, so the sprite morph
- * and the cross-fade have something to animate. A species page that would have to fetch is not: the
- * router does not resolve the push until the request does, and a transition around that would hold
- * the old screen's snapshot for the whole round trip. The species route is the only route with a
- * loader that can fetch (`Info` and `SpeciesTypes`), so every other destination animates.
- */
-const canTransition = computed(() => {
-  const resolved = router.resolve(props.to);
-  const isSpecies = resolved.matched.some((record) => record.name === '[[id]]');
-  if (!isSpecies) {
-    return true;
-  }
-  return speciesCache.isCached(speciesIdOf(resolved.params['id']));
-});
 
 /** A plain left click: primary button, no modifier, nothing has handled it yet. */
 function isPlainClick(event: MouseEvent): boolean {
@@ -111,10 +99,7 @@ onBeforeUnmount(cancelPrefetch);
 /** The navigation itself, kept out of the handler so the handler stays synchronous. */
 async function navigate(): Promise<void> {
   try {
-    await runViewTransition(() => router.push(props.to), {
-      direction: props.direction,
-      skip: !canTransition.value,
-    });
+    await runViewTransition(() => router.push(props.to), { direction: props.direction });
   } catch {
     // A cancelled or duplicated navigation is not an error a link reports.
   }

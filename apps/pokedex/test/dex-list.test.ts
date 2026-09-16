@@ -302,13 +302,15 @@ describe('the list keyboard navigation', () => {
 });
 
 describe('the list rows', () => {
-  it('names the sprite as the shared element of the list to detail transition', async () => {
+  it('names the sprite slot as the shared element of the list to detail transition', async () => {
     const { app } = await openDex();
     const first = rows(app)[0];
-    const image = first?.find('.dex-row-sprite img');
-    expect(image?.exists()).toBe(true);
-    // the name is the same one the species page registers, which is what makes the browser morph
-    expect(image === undefined ? '' : transitionName(image)).toBe('sprite-1');
+    const slot = first?.find('.dex-row-sprite');
+    // the name is on the slot, not on the `<img>` inside it: a cold move arrives before its image
+    // does, and the two sides can only pair on an element that exists on both
+    expect(slot?.exists()).toBe(true);
+    expect(slot === undefined ? '' : transitionName(slot)).toBe('sprite-1');
+    // the same name the species page registers, which is what makes the browser morph
     app.dispose();
   });
 

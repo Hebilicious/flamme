@@ -11,12 +11,46 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { flushPromises } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountApp, waitFor } from './helpers/app.js';
-import { FIXTURE_SPECIES, createMockTransport } from './helpers/mock-transport.js';
+import {
+  COMPOSED_PAGE_OPERATION,
+  FIXTURE_SPECIES,
+  createMockTransport,
+  dexFixture,
+} from './helpers/mock-transport.js';
+import { DEX_SIZE } from '../shared/dex-search.js';
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+
+interface TransitionCall {
+  ran: boolean;
+}
+
+/** Installs the View Transitions API and records every call, running each callback. */
+function installViewTransitions(): TransitionCall[] {
+  const calls: TransitionCall[] = [];
+  Object.defineProperty(document, 'startViewTransition', {
+    configurable: true,
+    writable: true,
+    value: (callback: () => unknown) => {
+      const record: TransitionCall = { ran: false };
+      calls.push(record);
+      const finished = (async (): Promise<void> => {
+        await callback();
+        record.ran = true;
+      })();
+      return { finished, ready: finished, updateCallbackDone: finished, skipTransition: () => {} };
+    },
+  });
+  return calls;
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(document, 'startViewTransition');
+  document.documentElement.removeAttribute('data-vt-direction');
+});
 
 /** The app on `/1`, with the three-species fixture. */
 async function openSpecies() {
@@ -59,6 +93,59 @@ describe('the bottom bar', () => {
 
     // the pick is `1 + floor(random * DEX_SIZE)`, so it can never leave the dataset
     expect(random).toHaveBeenCalled();
+    app.dispose();
+    random.mockRestore();
+  });
+
+  it('paints the target screen with the press, and warms exactly what it will read', async () => {
+    const calls = installViewTransitions();
+    // a dex the size of the shipped one, so the pick lands on a species nothing has warmed. The
+    // fixture's latency is what makes the ordering observable: the route commits as soon as the
+    // request is on the wire (`routing.loaders: 'background'`), so "on the new route, still no data"
+    // is the warm in flight, and "data" is the payload landing in place.
+    const mock = createMockTransport({ species: dexFixture(DEX_SIZE), delayMs: 250 });
+    const app = await mountApp({ transport: mock.transport, path: '/1' });
+    await waitFor(
+      () => app.wrapper.find('[data-testid="dex-number"]').text() === '1',
+      app.client,
+      'the species page',
+    );
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const before = mock.calls.length;
+
+    await app.wrapper.find('[data-testid="mobile-random"]').trigger('click');
+    await flushPromises();
+
+    // the press moved the screen immediately, with the panels' own placeholders
+    expect(app.router.currentRoute.value.path).toBe('/513');
+    expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
+    expect(
+      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
+    ).toBe(true);
+    // it also started the read the page will join, before the payload is back
+    expect(
+      mock.calls
+        .slice(before)
+        .filter((call) => call.variables['id'] === 513)
+        .map((call) => call.operationName),
+    ).toEqual([COMPOSED_PAGE_OPERATION]);
+
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
+      app.client,
+      'the random species data',
+    );
+
+    // the navigation joined the read already in flight: exactly one read of the target in total
+    const reads = mock.calls
+      .slice(before)
+      .filter((call) => call.variables['id'] === 513);
+    expect(reads.map((call) => call.operationName)).toEqual([COMPOSED_PAGE_OPERATION]);
+    // and every move animates now, cold ones included: the push commits at once, so the morph runs
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.ran).toBe(true);
+    expect(document.documentElement.getAttribute('data-vt-direction')).toBe('forward');
+    expect(app.router.currentRoute.value.path).toBe('/513');
     app.dispose();
     random.mockRestore();
   });
@@ -178,13 +265,18 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).toContain('Why media queries and not container queries');
   });
 
-  it('ships the view-transition choreography and its reduced-motion opt-out', () => {
+  it('promotes the view-transition choreography and the star keyframe, with their reduced-motion opt-out', () => {
     const styles = read('../src/styles.css');
     expect(styles).toContain('::view-transition-old(root)');
     expect(styles).toContain('::view-transition-new(root)');
     expect(styles).toContain(":root[data-vt-direction='back']::view-transition-group(*)");
-    expect(styles).toContain('::view-transition-old(favorite-toggle)');
+    expect(styles).toContain('@keyframes favorite-pop');
+    expect(styles).toContain('.favorite-pop {');
     expect(styles).toContain('prefers-reduced-motion: reduce');
+    // A favourite toggle is a state change of one control, so it must not own a pseudo-element group:
+    // that group was a snapshot of the whole document cross-fading on every star click, which is what
+    // made the page blink. The star's feedback is the keyframe above and nothing else.
+    expect(styles).not.toContain('favorite-toggle');
     // The only shared element is the sprite, and the root group carries no transform: the app's one
     // named group is the sprite, and the chrome must not move. A `dex-list` group (the old filter
     // slide) is deliberately gone.
@@ -208,7 +300,40 @@ describe('the mobile breakpoint contract', () => {
     expect(list).toContain('min-height: 0');
     // the screen scrolls inside the LCD, never the document: a navigation cannot add a scrollbar
     expect(layout).toContain('overflow-y: auto');
+    expect(layout).toContain('scrollbar-gutter: stable');
     expect(read('../src/styles.css')).toContain('overflow: hidden');
+  });
+
+  it('makes the LCD the one scroll container, with the panels fitting their content', () => {
+    // The panels used to be their own clipped scrollers (339px of readouts in a 297px body in the
+    // species panel) with no affordance of their own. `Container.vue` owns the model: the row grows
+    // into the LCD when the content is shorter and never shrinks below it, so nothing a panel holds
+    // is cut off, and the LCD scrolls under a cue the layout draws for itself (an overlay scrollbar
+    // is invisible until the reader has already scrolled).
+    const container = read('../src/components/Container.vue');
+    const panel = read('../src/components/Panel.vue');
+    const layout = read('../src/pages/+layout.vue');
+
+    expect(container).toContain('flex: 1 0 auto');
+    // no `overflow` declaration in either file's styles (the prose above them mentions the old one)
+    expect(container).not.toContain('overflow: hidden;');
+    expect(panel).not.toContain('overflow-y: auto;');
+    expect(panel).not.toContain('overflow: visible;');
+    expect(layout).toContain('.lcd-more');
+    expect(layout).toContain('IntersectionObserver');
+  });
+
+  it('draws its own scroll cue, because a platform scrollbar may be an overlay', async () => {
+    const { app } = await openSpecies();
+
+    const cue = app.wrapper.find('.lcd-more');
+    expect(cue.exists()).toBe(true);
+    // the sentinel the observer watches sits after the routed page, in the LCD's flow
+    expect(app.wrapper.find('.lcd .lcd-end').exists()).toBe(true);
+    // hidden until the browser's own layout says the page continues below the fold: jsdom has
+    // neither layout nor the API, and the browser check measures the shown state
+    expect(cue.attributes('data-visible')).toBe('false');
+    app.dispose();
   });
 
   it('sizes the touch targets for a thumb', () => {

@@ -36,9 +36,15 @@ const props = defineProps<{
   readonly id?: string;
   readonly className?: string;
   /**
-   * The `view-transition-name` the image carries, which is what makes it a **shared element**: the
-   * list row's sprite and the species screen's sprite register the same name, so the browser morphs
+   * The `view-transition-name` the sprite **slot** carries, which is what makes it a shared element:
+   * the list row's slot and the species screen's slot register the same name, so the browser morphs
    * one into the other instead of cross-fading the two screens. `undefined` (the default) opts out.
+   *
+   * The name is on the slot, not on the `<img>` inside it. A **cold** move (the route's documents
+   * load in the background) arrives with its data still in flight, so the target's `<img>` does not
+   * exist yet when the browser takes its snapshots; naming the image would leave the two sides with
+   * nothing to pair and the morph would silently not happen. The slot is there from the first render
+   * on both sides, so the frame travels from the row into the panel and the payload fills it.
    */
   readonly transitionName?: string | undefined;
 }>();
@@ -202,7 +208,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div ref="root" :id="props.id" class="sprite" :class="props.className" :data-ready="String(decoded)">
+  <div
+    ref="root"
+    :id="props.id"
+    class="sprite"
+    :class="props.className"
+    :data-ready="String(decoded)"
+    :style="props.transitionName ? { viewTransitionName: props.transitionName } : undefined"
+  >
     <!-- The read has no species yet: the fragment's own skeleton. -->
     <Shimmer v-if="info === null" width="60%" height="60%" radius="4px" background="transparent" />
     <!-- The species is known and its bitmap is not: a checker placeholder at the image's own size,
@@ -220,7 +233,6 @@ onMounted(() => {
       decoding="async"
       fetchpriority="high"
       draggable="false"
-      :style="props.transitionName ? { viewTransitionName: props.transitionName } : undefined"
       @load="onLoad"
       @error="onError"
     />

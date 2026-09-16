@@ -15,6 +15,7 @@
     "generate:report": "node --experimental-strip-types data/generate.ts --report",
     "codegen": "flamme generate",
     "test": "vitest run --config vitest.config.ts --coverage",
+    "browser:check": "node --experimental-strip-types test/browser-checks.ts",
     "typecheck": "vue-tsc -p tsconfig.json && tsc -p server/tsconfig.json"
   },
   "dependencies": {
