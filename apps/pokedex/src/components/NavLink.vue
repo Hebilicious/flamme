@@ -44,8 +44,14 @@ const props = withDefaults(
     readonly prefetch?: () => void;
     /** Which way the transition travels. Default `forward`. */
     readonly direction?: TransitionDirection;
+    /**
+     * `true` when this link is the section the reader is in. The anchor is marked
+     * `aria-current="page"` and carries `is-current`, which is what the lid's slabs style: a
+     * destination that is already open has to be distinguishable from one that is merely hovered.
+     */
+    readonly current?: boolean;
   }>(),
-  { disabled: false, direction: 'forward' },
+  { disabled: false, direction: 'forward', current: false },
 );
 
 const router = useRouter();
@@ -121,7 +127,9 @@ function onClick(event: MouseEvent): void {
   <a
     v-else
     class="nav-link"
+    :class="{ 'is-current': props.current }"
     :href="href"
+    :aria-current="props.current ? 'page' : undefined"
     @click="onClick"
     @mouseenter="schedulePrefetch(HOVER_DWELL_MS)"
     @mouseleave="cancelPrefetch()"

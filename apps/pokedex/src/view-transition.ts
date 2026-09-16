@@ -13,14 +13,31 @@
  *   change that does not travel) is published as an attribute on `<html>` before the transition
  *   starts, so the stylesheet can read how the reader moved even though nothing keys off it today.
  *
- * There is **one** transition, and it carries no shared element: every dex → species move is the same
- * swap whether the reader clicked a row, a lid slab or the keyboard's Enter. `src/sprite-slot.ts` and
- * the measured sprite morph it fed are gone; the reason is in `styles.css`.
+ * There is **one** transition, and it names **one** element: the destination species screen's hero
+ * sprite ({@link HERO_TRANSITION_NAME}, bound on `.species-sprite` in `SpeciesPanel.vue`). Nothing on
+ * the source side is named — a dex row's sprite carries no name — so the browser has no second box to
+ * interpolate and the hero simply appears at its final box, exactly as it does on a lid-tab click.
+ * The measured sprite morph (`--sprite-travel-*`, the row measurement) stays deleted. The chrome is
+ * never named and never moves.
  */
 import { nextTick } from 'vue';
 
 /** The attribute `styles.css` reads to pick the slide direction of the `root` group. */
 export const TRANSITION_DIRECTION_ATTRIBUTE = 'data-vt-direction';
+
+/**
+ * The app's **one** `view-transition-name`: the species hero sprite (`.species-sprite` in
+ * `SpeciesPanel.vue`).
+ *
+ * Naming the **destination** and nothing else is the whole of the trigger-independence rule. The
+ * owner's verdict was that the lid tab's swap was the good move and the list click's measured morph
+ * was not, and the difference between them was that only the list click named a *source*: with a name
+ * on both sides the browser interpolates the group's box from the row's 52px sprite to the hero's
+ * 168px square, and with a name on one side there is nothing to interpolate. The hero is the same box
+ * on every species screen (the frame around it is a fixed 10.5rem and the sprite inside is a square),
+ * so a species → species move has two identical boxes and still no travel.
+ */
+export const HERO_TRANSITION_NAME = 'sprite-slot';
 
 /** Which way an update travels: into a page, back out of it, or nowhere (a state change). */
 export type TransitionDirection = 'forward' | 'back' | 'none';

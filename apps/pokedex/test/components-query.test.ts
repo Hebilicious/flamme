@@ -112,7 +112,7 @@ describe('SpeciesPanel', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 10 });
     const mounted = mountWithClient(SpeciesPanelHarness, {
       transport: mock.transport,
-      props: { id: 1, favoritePending: true },
+      props: { id: 1, favoriteBusy: true },
     });
     expect(mounted.wrapper.find('[data-testid="shimmer"]').exists()).toBe(true);
     expect(mounted.wrapper.find('[data-testid="favorite"]').attributes('disabled')).toBeDefined();
@@ -296,7 +296,7 @@ describe('SpeciesPage', () => {
     await nextTick();
 
     // the response has not arrived yet (40ms), so the filled star and the bar entry are optimistic
-    expect(mock.count('ToggleFavorite')).toBe(1);
+    expect(mock.count('SetFavoriteOn')).toBe(1);
     expect(mounted.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
     // the bar holds exactly the one entry the optimistic write added, and the page's star is the
     // same record: the layout's `Favorites` list and the page's `Info` read share one cache
@@ -310,7 +310,7 @@ describe('SpeciesPage', () => {
 
     // let the response land before tearing the client down, so no late write hits a disposed cache
     await waitFor(
-      () => mock.pending('ToggleFavorite') === 0,
+      () => mock.pending('SetFavoriteOn') === 0,
       mounted.client,
       'the mutation response',
     );

@@ -3,7 +3,8 @@
  * app issues with fixture data, so no test touches the network (D10, spec §13.5).
  *
  * Two families of operation reach it. A component's own read sends a **participant** document
- * (`Info`, `SpeciesTypes`, `Favorites`, `ToggleFavorite`); a navigation sends the **composed**
+ * (`Info`, `SpeciesTypes`, `Favorites`, `SetFavoriteOn`/`SetFavoriteOff`); a navigation sends the
+ * **composed**
  * document of the deepest matched record (`routing.compose: 'route'`), whose selection is the union
  * of its participants'. The composed operations are matched by the generated artifact's own `name`,
  * because a composed name never collides with a participant's.
@@ -62,6 +63,13 @@ export interface MockTransport {
   pending(operationName: string): number;
   /** How many `Info` requests asked for this cursor (`null` for the first page). */
   countPage(cursor: string | null): number;
+  /** The ids the server's favourites set holds right now: what the app's state has to agree with. */
+  favoriteIds(): readonly number[];
+  /**
+   * Writes the fixture's set **without an app**: what another tab's write looks like from this one.
+   * Nothing is recorded as a call, because this client never made one.
+   */
+  writeFavorite(id: number, favorite: boolean): void;
 }
 
 /** Resolves after `ms`, so a pending state is observable. */
@@ -92,28 +100,40 @@ export interface MockTransportOptions {
   readonly favorites?: readonly number[];
   /** Artificial latency for every request. */
   readonly delayMs?: number;
-  /** Artificial latency for `ToggleFavorite` only, so an optimistic write is observable. */
+  /** Artificial latency for the favourite writes (`SetFavoriteOn`/`Off`), so a write is observable. */
   readonly toggleDelayMs?: number;
+  /**
+   * Ids whose **read** of `species.favorite` answers `false` even while the favourites list holds
+   * them: a stale record, or another tab's write the client has not seen. That divergence is what the
+   * star's old boolean model could not survive, and the machine reconciles it
+   * (`src/favorite-machine.ts`). A favourite **write** always answers the post-write state, so this
+   * only bends the reads.
+   */
+  readonly staleFavoriteIds?: readonly number[];
 }
 
 /** Builds the mock transport. */
 export function createMockTransport(options: MockTransportOptions): MockTransport {
   const byId = new Map(options.species.map((species) => [species.id, species]));
   const favorites = new Set<number>(options.favorites ?? []);
+  const stale = new Set<number>(options.staleFavoriteIds ?? []);
   const calls: RecordedCall[] = [];
   const inFlight = new Map<string, number>();
   /** The composed operations, by the generated artifact's own name. */
   const composed = new Set<string>([SpeciesComposed.name, TypesComposed.name]);
 
-  /** One species payload, with the connection paged exactly like the fixture. */
-  function speciesPayload(species: SpeciesFixture): Record<string, unknown> {
+  /**
+   * One species payload, with the connection paged exactly like the fixture. `read` distinguishes the
+   * reads from a write's answer: a write answers the state it just reached, a read can be stale.
+   */
+  function speciesPayload(species: SpeciesFixture, read = true): Record<string, unknown> {
     return {
       __typename: 'Species',
       id: species.id,
       pokedexNumber: species.id,
       name: species.name,
       flavor_text: species.flavorText,
-      favorite: favorites.has(species.id),
+      favorite: favorites.has(species.id) && !(read && stale.has(species.id)),
       sprites: { __typename: 'SpeciesSprites', front: species.sprite, back: species.sprite },
       types: species.types,
       base_stats: {},
@@ -133,7 +153,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     return {
       speciesCount: options.species.length,
       types: TYPES,
-      speciesList: options.species.map(speciesPayload),
+      speciesList: options.species.map((species) => speciesPayload(species)),
     };
   }
 
@@ -247,41 +267,22 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       };
     }
 
-    // The drawer's removal is the same mutation under its own operation name (`RemoveFavorite`), and
-    // it is one-directional where the star's toggle flips: the mock removes rather than toggling, so
-    // "the write was replayed once, and applied once" is observable in the fixture's own state.
-    if (request.operationName === 'RemoveFavorite') {
+    // The favourite write, idempotent exactly as the fixture's `setFavorite` is: the value is the
+    // state to reach, not a flip, so the mock **sets** it. A test can therefore assert that a
+    // duplicated or replayed write leaves the server (and the star) where it asked to be.
+    if (request.operationName === 'SetFavoriteOn' || request.operationName === 'SetFavoriteOff') {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 0;
-      favorites.delete(id);
-      const species = byId.get(id);
-      return {
-        data: {
-          toggleFavorite: {
-            __typename: 'ToggleFavoriteOutput',
-            species: species === undefined ? null : speciesPayload(species),
-          },
-        },
-      };
-    }
-
-    // The list's star and the species page's star are two documents (the names have to be unique),
-    // but one mutation: the mock answers both.
-    if (
-      request.operationName === 'ToggleFavorite' ||
-      request.operationName === 'ToggleFavoriteFromList'
-    ) {
-      const id = typeof variables['id'] === 'number' ? variables['id'] : 0;
-      if (favorites.has(id)) {
-        favorites.delete(id);
-      } else {
+      if (request.operationName === 'SetFavoriteOn') {
         favorites.add(id);
+      } else {
+        favorites.delete(id);
       }
       const species = byId.get(id);
       return {
         data: {
-          toggleFavorite: {
-            __typename: 'ToggleFavoriteOutput',
-            species: species === undefined ? null : speciesPayload(species),
+          setFavorite: {
+            __typename: 'SetFavoriteOutput',
+            species: species === undefined ? null : speciesPayload(species, false),
           },
         },
       };
@@ -294,7 +295,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     calls.push({ operationName: request.operationName, variables: request.variables });
     inFlight.set(request.operationName, (inFlight.get(request.operationName) ?? 0) + 1);
     try {
-      const delay = request.operationName.startsWith('ToggleFavorite')
+      const delay = request.operationName.startsWith('SetFavorite')
         ? (options.toggleDelayMs ?? options.delayMs ?? 0)
         : (options.delayMs ?? 0);
       if (delay > 0) {
@@ -314,6 +315,16 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
     },
     pending(operationName) {
       return inFlight.get(operationName) ?? 0;
+    },
+    favoriteIds() {
+      return [...favorites].toSorted((left, right) => left - right);
+    },
+    writeFavorite(id, favorite) {
+      if (favorite) {
+        favorites.add(id);
+      } else {
+        favorites.delete(id);
+      }
     },
     countPage(cursor) {
       return calls.filter((call) => {

@@ -99,6 +99,7 @@ function applyResolvers(schema: GraphQLSchema, context: PokedexContext): void {
   attach(schema, 'Query', 'pokemon', resolvers.Query.pokemon);
   attach(schema, 'Query', 'favorites', resolvers.Query.favorites);
   attach(schema, 'Mutation', 'toggleFavorite', resolvers.Mutation.toggleFavorite);
+  attach(schema, 'Mutation', 'setFavorite', resolvers.Mutation.setFavorite);
   attach(schema, 'Species', 'pokedexNumber', resolvers.Species.pokedexNumber);
   attach(schema, 'Species', 'name', resolvers.Species.name);
   attach(schema, 'Species', 'types', resolvers.Species.types);

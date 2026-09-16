@@ -255,8 +255,8 @@ describe('an offline favourite is local-first', () => {
 
     // queued, reported, and durable
     await waitFor(() => pending(app) === 1, app.client, 'the queued write');
-    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['ToggleFavorite']);
-    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('ToggleFavorite');
+    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['SetFavoriteOn']);
+    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('SetFavoriteOn');
     expect(banner(app)).toMatchObject({ online: 'false', pending: '1' });
     app.dispose();
 
@@ -294,9 +294,9 @@ describe('an offline favourite is local-first', () => {
     await waitFor(() => pending(second) === 0, second.client, 'the drained queue');
     await flushPromises();
 
-    expect(operations(reloaded)).toEqual(['ToggleFavorite']);
+    expect(operations(reloaded)).toEqual(['SetFavoriteOn']);
     expect(reloaded.delivered[0]?.variables).toEqual({ id: 1 });
-    expect(reloaded.mock.count('ToggleFavorite')).toBe(1);
+    expect(reloaded.mock.count('SetFavoriteOn')).toBe(1);
     expect(second.local.queue).toEqual([]);
     expect(second.local.status.error).toBeNull();
     expect(second.local.status.lastSyncedAt).not.toBeNull();
@@ -341,7 +341,7 @@ describe('the sync banner', () => {
     // the app surfaces the reason in its own error row.
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const parked: TransportFn = async (request, signal) =>
-      request.operationName === 'ToggleFavorite'
+      request.operationName === 'SetFavoriteOn'
         ? { data: null, errors: [{ message: 'the star is on strike' }] }
         : mock.transport(request, signal);
     const app = await mountApp({ transport: parked, adapter: memoryAdapter(), path: '/1' });
@@ -372,8 +372,8 @@ describe('with the network available', () => {
     await waitFor(() => pending(app) === 0, app.client, 'the confirmed write');
     await flushPromises();
 
-    expect(network.mock.count('ToggleFavorite')).toBe(1);
-    expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'ToggleFavorite']);
+    expect(network.mock.count('SetFavoriteOn')).toBe(1);
+    expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'SetFavoriteOn']);
     expect(starred(app)).toBe(true);
     // no refetch: the navigation's one composed request and the drawer's own read are all that went
     // out, and the page's and the group's reads of their own documents are cache reads. (The screen
@@ -401,7 +401,7 @@ describe("the star's own call", () => {
       resolveHeld?.();
     };
     const transport: TransportFn = async (request, signal) => {
-      if (request.operationName === 'ToggleFavorite') {
+      if (request.operationName === 'SetFavoriteOn') {
         await held;
       }
       delivered.push({ operationName: request.operationName, variables: request.variables });
@@ -416,7 +416,7 @@ describe("the star's own call", () => {
 
     // the call has not settled, so the star is disabled; the request is still on the wire
     expect(starDisabled(app)).toBe(true);
-    expect(delivered.filter((call) => call.operationName === 'ToggleFavorite')).toEqual([]);
+    expect(delivered.filter((call) => call.operationName === 'SetFavoriteOn')).toEqual([]);
     // and the queue is not what disabled it: this entry is in flight, not waiting for a pass
     expect(app.local.status.syncing).toBe(true);
 
@@ -424,7 +424,7 @@ describe("the star's own call", () => {
     await waitFor(() => pending(app) === 0, app.client, 'the confirmed write');
     expect(starDisabled(app)).toBe(false);
     expect(starred(app)).toBe(true);
-    expect(delivered.filter((call) => call.operationName === 'ToggleFavorite')).toHaveLength(1);
+    expect(delivered.filter((call) => call.operationName === 'SetFavoriteOn')).toHaveLength(1);
     app.dispose();
   });
 });
@@ -482,8 +482,8 @@ describe('the list view is local-first too', () => {
     // visible with no server involved, and reported by the page's own banner
     expect(rowStar(app, 7)).toBe('true');
     await waitFor(() => pending(app) === 1, app.client, 'the queued write');
-    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['ToggleFavoriteFromList']);
-    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('ToggleFavoriteFromList');
+    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['SetFavoriteOn']);
+    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('SetFavoriteOn');
     expect(app.wrapper.find('[data-testid="sync-status"]').attributes('data-pending')).toBe('1');
     app.dispose();
 
@@ -502,9 +502,9 @@ describe('the list view is local-first too', () => {
     await waitFor(() => pending(second) === 0, second.client, 'the drained queue');
     await flushPromises();
 
-    expect(operations(reloaded)).toEqual(['ToggleFavoriteFromList']);
+    expect(operations(reloaded)).toEqual(['SetFavoriteOn']);
     expect(reloaded.delivered[0]?.variables).toEqual({ id: 7 });
-    expect(reloaded.mock.count('ToggleFavoriteFromList')).toBe(1);
+    expect(reloaded.mock.count('SetFavoriteOn')).toBe(1);
     expect(rowStar(second, 7)).toBe('true');
     expect(second.wrapper.find('[data-testid="sync-status"]').exists()).toBe(false);
     second.dispose();
@@ -531,8 +531,8 @@ describe('a right-click removal is local-first', () => {
 
     // queued, reported, and durable
     await waitFor(() => pending(app) === 1, app.client, 'the queued removal');
-    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['RemoveFavorite']);
-    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('RemoveFavorite');
+    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['SetFavoriteOff']);
+    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('SetFavoriteOff');
     expect(banner(app)).toMatchObject({ online: 'false', pending: '1' });
     app.dispose();
 
@@ -553,10 +553,10 @@ describe('a right-click removal is local-first', () => {
     await waitFor(() => pending(second) === 0, second.client, 'the drained queue');
     await flushPromises();
 
-    expect(operations(reloaded)).toEqual(['RemoveFavorite']);
+    expect(operations(reloaded)).toEqual(['SetFavoriteOff']);
     expect(reloaded.delivered[0]?.variables).toEqual({ id: 1 });
-    expect(reloaded.mock.count('RemoveFavorite')).toBe(1);
-    expect(reloaded.mock.count('ToggleFavorite')).toBe(0);
+    expect(reloaded.mock.count('SetFavoriteOff')).toBe(1);
+    expect(reloaded.mock.count('SetFavoriteOn')).toBe(0);
     expect(drawerHasEntries(second)).toBe(false);
     expect(starred(second)).toBe(false);
     expect(banner(second)).toBeUndefined();

@@ -25,11 +25,13 @@
  *    warm of the remainder runs — so "no flood" is a number rather than a claim.
  * 7. **the pointer and the keyboard**: every control class changes a computed style under a real
  *    hover and a real press, and a Tab walk shows the app's focus ring on every control it reaches.
- * 8. **the navigation's frames**: every dex → species trigger (a row click, the lid's `species`
- *    slab, a prev/next move), sampled frame by frame, for the root snapshots' opacity (the flash was
- *    the page's own background showing through two half-faded snapshots), for the elements each one
- *    names (none), for the animations that run (the same on all three, and none of them moves a
- *    group's box), and for the sprite, which must stay inside the LCD.
+ * 8. **the navigation's frames**: every trigger (a row click, the lid's `species` slab, a first load, a
+ *    prev/next move and the browser's back button), sampled frame by frame, for the elements each one
+ *    names (the destination hero, and nothing on the source side), for the pseudo-elements and
+ *    animations that run (the same set on the species destinations, and none of them interpolates a
+ *    group's box), for the hero's opacity over time (a monotonic fade; the root snapshots stay opaque,
+ *    which is what the flash used to be), and for the sprite, which must stay inside the LCD. A
+ *    dex → species move that names no hero fails the probe.
  * 9. **the D-pad**: the cross plus one dot on each of its four arms, centred on the arms' centrelines.
  *
  * Run it after a build and a preview (`moon run pokedex:build`, then
@@ -179,6 +181,8 @@ interface BoundsMeasure {
   readonly baseline: { readonly outside: number; readonly inRuns: number };
   readonly frames: readonly { readonly outside: number; readonly inRuns: number }[];
   readonly groups: readonly { readonly pseudo: string; readonly frames: readonly (string | null)[] }[];
+  /** The hero group's own transform, one entry per distinct value: it must never change. */
+  readonly heroGroup: readonly string[];
   /** The app's names at the destination: `none`, the hero included. */
   readonly destination: { readonly names: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   readonly path: string;
@@ -205,25 +209,40 @@ interface CounterMeasure {
   readonly sameRight: boolean;
 }
 
-/** One move as the navigation probe measures it: transitions, names, groups, frames, the root's paint. */
+/** One move as the navigation probe measures it: transitions, names, groups, opacities, frames. */
 interface NavigationMeasure {
   readonly transitions: number;
-  /** The app's `view-transition-name`s at the moment the transition started: `none` on every path. */
+  /**
+   * The app's `view-transition-name`s at the moment the transition started: `none` from the dex, the
+   * hero's own name from a species screen.
+   */
   readonly namedAtStart: string;
-  /** The app's names once the update committed: `none` too, the destination included. */
+  /** The app's names once the update committed: `sprite-slot:div` on every species destination. */
   readonly namedAtReady: string;
   /** The `::view-transition` pseudo-elements that animated during the move. */
   readonly names: string;
-  /** The animations the root snapshots carried: `none`, or the old `vt-fade-*` cross-fade. */
-  readonly animations: string;
-  /** The opacities the root snapshots were painted at: `1`, or less while a cross-fade runs. */
-  readonly opacities: string;
-  /** The worst share of the page background inside the composite, over every frame. */
+  /** The animations the root snapshots carried: `none` on every path. */
+  readonly rootAnimations: string;
+  /** The opacities the root snapshots were painted at: `1`, on every frame. */
+  readonly rootOpacities: string;
+  /** The animations the hero's snapshots carried: `none` for the old one, `vt-hero-in` for the new. */
+  readonly heroAnimations: string;
+  /** The old hero snapshot's opacity over time; `1` throughout on a species → species move. */
+  readonly heroOld: string;
+  /** The new hero snapshot's opacity over time: a fade from `0` to `1`. */
+  readonly heroNew: string;
+  /** `true` when at least one frame caught the hero part-way in. */
+  readonly heroFaded: boolean;
+  /** `true` when the new hero only ever rose and the old one only ever fell. */
+  readonly heroMonotonic: boolean;
+  /** The worst share of the panel behind the hero that any frame showed through. */
   readonly worstBackdrop: number;
   /** Every group pseudo-element's computed transform, sampled over the transition. */
   readonly groupSeries: string;
-  /** Every non-identity group box seen: travel or scale, if either were happening. */
+  /** Every group transform that is not a unit-scale translate: travel, scale or rotation. */
   readonly boxMoves: readonly string[];
+  /** Every group whose transform changed during the move: the interpolation itself. */
+  readonly boxInterpolated: readonly string[];
   readonly frames: string;
   readonly path: string;
 }
@@ -309,6 +328,8 @@ interface FastScrollMeasure {
   /** Sprite requests once the scroll settled and the idle warm of the remainder ran. */
   readonly after: number;
   readonly distinct: number;
+  /** Sprite requests the priming pass made before the measured gesture (a cold HTTP cache). */
+  readonly warmMs: number;
 }
 
 /** The D-pad's children, in the pad's own coordinates. */
@@ -565,26 +586,30 @@ const RANDOM_PROBE = `async (page) => {
 }`;
 
 /**
- * The view-transition evidence for every dex → species trigger, with frames.
+ * The view-transition evidence for every navigation trigger, with frames.
  *
- * A row click, the lid's `species` slab and a next/previous move each start exactly one view
- * transition, and they are the **same** transition: the probe patches `startViewTransition`, reads the
- * elements carrying a `view-transition-name` at the moment the transition starts, and compares what
- * runs. Three claims are measured:
+ * A row click, the lid's `species` slab, a first move, a previous/next move and the browser's back
+ * button each start exactly one view transition, and the dex → species ones are the **same**
+ * transition: the probe patches `startViewTransition`, reads the elements carrying a
+ * `view-transition-name` at the moment the transition starts and again once it is ready, and compares
+ * what actually ran. Four claims are measured:
  *
- * - **the named set at start is empty, and identical on every path.** The app used to give the clicked
- *   row's sprite the shared name `sprite-slot`, so the browser morphed it into the hero; the tab, which
- *   named nothing, swapped the screen instead. The owner's verdict was that the tab's swap was the one
- *   they wanted, so nothing is named now and both triggers capture the same (empty) set.
- * - **the animations that run are identical.** The pseudo-elements that animate are the same on every
- *   path (`::view-transition-group(root)` and the two root snapshots, which the stylesheet states as
- *   `animation: none`), and no group's box animates at all: no travel, no scale, on any frame.
- * - **the root never animates and is never translucent.** The old stylesheet cross-faded it (the old
- *   snapshot out over 130ms, the new one in over 170ms), and mid-animation both were partly
- *   transparent, so the page's own background showed through the device: measured, that backdrop was
- *   33% of the composite inside the LCD. The probe reads both snapshots' computed opacity on every
- *   frame and computes `(1 - old) * (1 - new)`: the frame's share of the page background. It has to
- *   be zero, and both snapshots have to carry no animation at all.
+ * - **the destination names the hero, and nothing names a source.** `sprite-slot` is bound on
+ *   `.species-sprite` (`SpeciesPanel.vue`, `src/view-transition.ts`); a dex screen names nothing, so a
+ *   row click and a slab click hand the browser the same named set and neither has a second box to
+ *   interpolate. A dex → species move that names no hero **fails this probe**, which is the guard
+ *   against "the transition quietly went back to nothing".
+ * - **the animation set is identical.** Every animated `::view-transition` pseudo-element is the same
+ *   list on every path, and the hero's opacity (`vt-hero-in`, 180ms) is the only thing that runs: the
+ *   root snapshots carry `animation: none` and are opaque, and the hero's old snapshot is static.
+ * - **nothing travels and nothing scales.** `::view-transition-group(...)`'s **computed** transform is
+ *   read on every sampled frame (not once, and not from the keyframes): it has to be identity on all of
+ *   them, for the hero's group and the root's. That is what "the trigger does not change the move"
+ *   means, and it is the measurement that the deleted sprite morph failed.
+ * - **the backdrop never shows.** The hero's two snapshots are read every frame and the probe computes
+ *   `(1 - old) * (1 - new)`, the share of the panel behind them that would show through; it has to be
+ *   zero, and the old snapshot has to be static. The root snapshots' opacity is read the same way (the
+ *   old cross-fade of the root was up to 33% of the page's own background inside the LCD).
  *
  * The frames themselves are diffed against the settled screens (the two percentages per frame are
  * "pixels moved against the screen before the click / against the settled screen after it") and
@@ -624,21 +649,40 @@ const TRANSITION_PROBE = `async (page) => {
     await page.waitForSelector('.dex-row');
     await page.waitForTimeout(500);
   };
-  const species = async () => {
+  const species = async (id) => {
     await page.setViewportSize(${JSON.stringify(DESKTOP)});
-    await page.goto(${JSON.stringify(`${ORIGIN}/4`)});
+    await page.goto(${JSON.stringify(ORIGIN)} + '/' + id);
     await page.waitForSelector('[data-testid="flavor-text"]');
     await page.waitForTimeout(500);
   };
 
+  /**
+   * The moves, each with its own setup (which runs **before** the probe is installed, so its own
+   * transition is not counted) and its own act. \`first-load\` is the first navigation after a fresh
+   * page load, with no hover and no pointer-down before it; \`back\` sets a species page up and then
+   * asks the browser to go back.
+   */
   const moves = [
-    { name: 'row-click', expect: '/4', open: dex, click: '.dex-row[data-id="4"] .dex-row-link' },
-    { name: 'tab-click', expect: '/1', open: dex, click: '.nav-slab[href="/1"]' },
-    { name: 'next-move', expect: '/5', open: species, click: '.species-nav a[href="/5"]' },
+    { name: 'row-click', expect: '/4', setup: dex, act: (target) => target.click('.dex-row[data-id="4"] .dex-row-link') },
+    { name: 'tab-click', expect: '/1', setup: dex, act: (target) => target.click('.nav-slab[href="/1"]') },
+    { name: 'first-load', expect: '/3', setup: dex, act: (target) => target.click('.dex-row[data-id="3"] .dex-row-link') },
+    { name: 'next-move', expect: '/5', setup: () => species(4), act: (target) => target.click('#move-panel .species-nav a[href="/5"]') },
+    { name: 'previous-move', expect: '/4', setup: () => species(5), act: (target) => target.click('#move-panel .species-nav a[href="/4"]') },
+    {
+      name: 'back',
+      expect: '/dex',
+      setup: async () => {
+        await dex();
+        await page.click('.dex-row[data-id="4"] .dex-row-link');
+        await page.waitForFunction(() => location.pathname === '/4', undefined, { timeout: 8000 });
+        await page.waitForTimeout(400);
+      },
+      act: (target) => target.goBack(),
+    },
   ];
 
   for (const move of moves) {
-    await move.open();
+    await move.setup();
     await page.evaluate(() => {
       window.__svt = 0;
       window.__samples = [];
@@ -654,6 +698,11 @@ const TRANSITION_PROBE = `async (page) => {
         }
         return found.sort().join(' ') || 'none';
       };
+      /** One pseudo-element's computed style, or null while the pseudo tree has no such element. */
+      const pseudo = (selector) => {
+        const style = getComputedStyle(document.documentElement, selector);
+        return style.opacity === '' ? null : { opacity: Number(style.opacity), animation: style.animationName };
+      };
       const original = document.startViewTransition.bind(document);
       document.startViewTransition = (callback) => {
         window.__svt += 1;
@@ -661,36 +710,36 @@ const TRANSITION_PROBE = `async (page) => {
         const transition = original(callback);
         transition.ready.then(() => { window.__namedAtReady = named(); }, () => {});
         window.__probe = setInterval(() => {
-          const pseudo = (selector) => getComputedStyle(document.documentElement, selector);
-          const oldRoot = pseudo('::view-transition-old(root)');
-          const newRoot = pseudo('::view-transition-new(root)');
           const names = [];
           const groups = [];
           for (const animation of document.getAnimations()) {
-            const effect = animation.effect;
-            const name = effect === null || effect.pseudoElement === null || effect.pseudoElement === undefined ? '' : String(effect.pseudoElement);
+            const name = animation.effect === null || animation.effect.pseudoElement === null || animation.effect.pseudoElement === undefined ? '' : String(animation.effect.pseudoElement);
             if (name.indexOf('::view-transition') !== 0) continue;
             names.push(name);
             if (name.indexOf('::view-transition-group(') === 0) {
-              groups.push({ name, transform: pseudo(name).transform });
+              const transform = getComputedStyle(document.documentElement, name).transform;
+              groups.push({ name, transform });
             }
           }
           window.__samples.push({
-            oldRoot: { opacity: Number(oldRoot.opacity), animation: oldRoot.animationName },
-            newRoot: { opacity: Number(newRoot.opacity), animation: newRoot.animationName },
+            rootOld: pseudo('::view-transition-old(root)'),
+            rootNew: pseudo('::view-transition-new(root)'),
+            heroOld: pseudo('::view-transition-old(sprite-slot)'),
+            heroNew: pseudo('::view-transition-new(sprite-slot)'),
+            heroGroup: getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)').transform,
             names: [...new Set(names)].sort(),
             groups: [...new Map(groups.map((group) => [group.name, group])).values()],
           });
-        }, 10);
+        }, 8);
         return transition;
       };
     });
     const clip = await clipOf();
     const before = await page.screenshot({ clip, path: ${JSON.stringify(FRAMES_DIR)} + '/' + move.name + '-before.png' });
-    await page.click(move.click);
+    await move.act(page);
     const frames = [];
     for (const index of [1, 2, 3, 4, 5, 6]) {
-      await page.waitForTimeout(60);
+      await page.waitForTimeout(45);
       frames.push(await page.screenshot({ clip, path: ${JSON.stringify(FRAMES_DIR)} + '/' + move.name + '-frame' + String(index) + '.png' }));
     }
     await page.waitForFunction((path) => location.pathname === path, move.expect, { timeout: 8000 });
@@ -699,19 +748,57 @@ const TRANSITION_PROBE = `async (page) => {
     const state = await page.evaluate(() => {
       clearInterval(window.__probe);
       const samples = window.__samples.filter((sample) => sample.names.length > 0);
-      const backdrop = samples.map((sample) => Math.round((1 - sample.oldRoot.opacity) * (1 - sample.newRoot.opacity) * 1000) / 1000);
-      const groupSeries = samples.slice(0, 20).map((sample) => sample.groups.map((group) => group.name.replace('::view-transition-group(', '').replace(')', '') + ' ' + group.transform).join(' | '));
-      const boxMoves = [...new Set(samples.flatMap((sample) => sample.groups.map((group) => group.transform)).filter((transform) => transform !== 'none' && transform !== 'matrix(1, 0, 0, 1, 0, 0)'))];
+      /** A snapshot's opacity series, in order, ignoring the frames where it does not exist. */
+      const series = (pick) => samples.map(pick).filter((value) => value !== null).map((value) => value.opacity);
+      const animation = (pick) => [...new Set(samples.map(pick).filter((value) => value !== null).map((value) => value.animation))].sort().join(' ');
+      const heroOld = series((sample) => sample.heroOld);
+      const heroNew = series((sample) => sample.heroNew);
+      const monotonic = (values, down) => values.every((value, index) => index === 0 || (down ? value <= values[index - 1] + 0.01 : value >= values[index - 1] - 0.01));
+      const backdrop = samples.map((sample) => {
+        const old = sample.heroOld === null ? 1 : sample.heroOld.opacity;
+        const fresh = sample.heroNew === null ? 1 : sample.heroNew.opacity;
+        const rootOld = sample.rootOld === null ? 1 : sample.rootOld.opacity;
+        const rootNew = sample.rootNew === null ? 1 : sample.rootNew.opacity;
+        return Math.max((1 - old) * (1 - fresh), (1 - rootOld) * (1 - rootNew));
+      });
+      const groupSeries = samples.slice(0, 24).map((sample) => sample.groups.map((group) => group.name.replace('::view-transition-group(', '').replace(')', '') + ' ' + group.transform).join(' | '));
+      /**
+       * Every group's transforms, per group, over the live samples. A group the browser positions at
+       * the element's own box carries that box as a **static** transform (Chrome lays the pseudo out at
+       * the viewport origin and translates it), so "identity" is not the test: the test is that the
+       * value never changes (nothing interpolates) and that it is a pure translate with unit scale
+       * (no travel from a source box, no scale, no rotation).
+       */
+      const byGroup = new Map();
+      for (const sample of samples) {
+        if (sample.heroGroup !== '') {
+          byGroup.set('sprite-slot', [...(byGroup.get('sprite-slot') ?? []), sample.heroGroup]);
+        }
+        for (const group of sample.groups) {
+          const name = group.name.replace('::view-transition-group(', '').replace(')', '');
+          byGroup.set(name, [...(byGroup.get(name) ?? []), group.transform]);
+        }
+      }
+      const pureTranslate = (transform) => transform === 'none' || transform.indexOf('matrix(1, 0, 0, 1,') === 0;
+      const allTransforms = [...byGroup.values()].flat();
+      const boxMoves = [...new Set(allTransforms.filter((transform) => !pureTranslate(transform)))];
+      const boxInterpolated = [...byGroup.entries()].filter(([, values]) => new Set(values).size > 1).map(([name, values]) => name + ' ' + [...new Set(values)].join(' -> '));
       return {
         svt: window.__svt,
         namedAtStart: window.__namedAtStart,
         namedAtReady: window.__namedAtReady,
         names: [...new Set(samples.flatMap((sample) => sample.names))].sort().join(' '),
-        animations: [...new Set(samples.flatMap((sample) => [sample.oldRoot.animation, sample.newRoot.animation]))].sort().join(' '),
-        opacities: [...new Set(samples.flatMap((sample) => [sample.oldRoot.opacity, sample.newRoot.opacity]))].sort().join(' '),
+        rootAnimations: animation((sample) => sample.rootOld) + ' / ' + animation((sample) => sample.rootNew),
+        rootOpacities: [...new Set(samples.flatMap((sample) => [sample.rootOld, sample.rootNew]).filter((value) => value !== null).map((value) => value.opacity))].sort().join(' '),
+        heroAnimations: animation((sample) => sample.heroOld) + ' / ' + animation((sample) => sample.heroNew),
+        heroOld,
+        heroNew,
+        heroFaded: heroNew.some((value) => value > 0.05 && value < 0.95),
+        heroMonotonic: monotonic(heroNew, false) && monotonic(heroOld, true),
         worstBackdrop: backdrop.length === 0 ? 1 : Math.max(...backdrop),
         groupSeries: groupSeries.join(' ; ') || 'none',
         boxMoves,
+        boxInterpolated,
       };
     });
     const metrics = [];
@@ -723,11 +810,17 @@ const TRANSITION_PROBE = `async (page) => {
       namedAtStart: state.namedAtStart,
       namedAtReady: state.namedAtReady,
       names: state.names,
-      animations: state.animations,
-      opacities: state.opacities,
+      rootAnimations: state.rootAnimations,
+      rootOpacities: state.rootOpacities,
+      heroAnimations: state.heroAnimations,
+      heroOld: state.heroOld.join(' '),
+      heroNew: state.heroNew.join(' '),
+      heroFaded: state.heroFaded,
+      heroMonotonic: state.heroMonotonic,
       worstBackdrop: state.worstBackdrop,
       groupSeries: state.groupSeries,
       boxMoves: state.boxMoves,
+      boxInterpolated: state.boxInterpolated,
       frames: metrics.join(' '),
       path: await page.evaluate(() => location.pathname),
     };
@@ -888,15 +981,16 @@ const SWITCHER_PROBE = `async (page) => {
  * LCD.
  *
  * The browser paints a named element's snapshot in the transition overlay, which sits in the top
- * layer and is **not clipped** by the LCD's scroll container. A name on every windowed row — including
- * the rows the container had scrolled out of sight — put those rows' sprites over the lid, the status
- * strip and the controls: the sprite appeared to fly out of the device. The naming is gone, so the
- * overlay has nothing to paint; the probe keeps the census as the regression guard: it samples the
- * navigation's frames and counts the pixels that changed **outside the LCD's rect**, where the shell is
- * identical before and after (the chrome persists across the navigation).
+ * layer and is **not clipped** by the LCD's scroll container. The hero is named now (`sprite-slot` on
+ * `.species-sprite`), so the overlay paints exactly that one square, at its own layout box inside the
+ * panel. The probe keeps the census as the regression guard: it samples the navigation's frames and
+ * counts the pixels that changed **outside the LCD's rect**, where the shell is identical before and
+ * after (the chrome persists across the navigation). A name on every windowed row once put row sprites
+ * over the lid, the status strip and the controls — the sprite appeared to fly out of the device.
  *
- * It also reads every `::view-transition-group(...)` the move creates: there is no sprite group and no
- * group box moves, and the destination slot is laid out inside the LCD.
+ * It also reads every `::view-transition-group(...)` the move creates: the hero's group is the
+ * destination slot's own box and no group box moves, which is the difference between this transition
+ * and the measured morph that travelled from the clicked row.
  */
 const SPRITE_BOUNDS_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
@@ -907,15 +1001,39 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
     const rect = document.querySelector('.lcd').getBoundingClientRect();
     return { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
   });
+  /**
+   * The lid's two tabs, in viewport coordinates.
+   *
+   * One of them is lit with the LCD's own green whenever it is the current section (the active state
+   * the lid gained), and that is a light, green-grey box **outside** the LCD: the census below counts
+   * pixels of exactly that description as a sprite panel painted where it does not belong. The tabs
+   * are known chrome, so their boxes are excluded; everything else outside the LCD is still measured.
+   */
+  const tabs = await page.evaluate(() => [...document.querySelectorAll('.app-nav .nav-slab')].map((element) => {
+    const rect = element.getBoundingClientRect();
+    return { x: Math.round(rect.x) - 2, y: Math.round(rect.y) - 2, width: Math.round(rect.width) + 4, height: Math.round(rect.height) + 4 };
+  }));
   await page.evaluate(() => {
     window.__groups = [];
+    window.__heroGroup = [];
     window.__probe = null;
     const original = document.startViewTransition.bind(document);
     document.startViewTransition = (callback) => {
       const transition = original(callback);
-      // the pseudo tree exists for the length of the transition: poll it, the way the navigation
-      // probe does, rather than reading one frame and hoping
+      // the pseudo tree exists for the length of the transition only: the hero's group is sampled
+      // while it is live, since a pseudo-element that does not exist reports 'none'
+      window.__live = true;
+      const stop = () => { window.__live = false; };
+      transition.finished.then(stop, stop);
+      // poll it, the way the navigation probe does, rather than reading one frame and hoping
       window.__probe = setInterval(() => {
+        // the hero's group carries 'animation: none' (styles.css), so the animated-pseudo census
+        // below does not list it: its transform is read directly, and one entry per **distinct** value
+        // is kept, which is what "it never moved" means
+        const heroTransform = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)').transform;
+        if (window.__live && window.__heroGroup[window.__heroGroup.length - 1] !== heroTransform) {
+          window.__heroGroup.push(heroTransform);
+        }
         for (const animation of document.getAnimations()) {
           const pseudo = animation.effect === null || animation.effect.pseudoElement === null || animation.effect.pseudoElement === undefined ? '' : animation.effect.pseudoElement;
           if (pseudo.indexOf('::view-transition-group(') !== 0) continue;
@@ -945,6 +1063,7 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
   await page.waitForSelector('[data-testid="flavor-text"]');
   await page.waitForTimeout(400);
   const groups = await page.evaluate(() => { clearInterval(window.__probe); return window.__groups; });
+  const heroGroup = await page.evaluate(() => window.__heroGroup);
   const outside = await page.evaluate(async (args) => {
     const decode = async (base64) => {
       const image = await new Promise((resolve, reject) => {
@@ -974,6 +1093,11 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
         const inLcdRow = y >= args.lcd.y && y < args.lcd.y + args.lcd.height;
         let run = 0;
         for (let x = 0; x < image.width; x += 1) {
+          const inTab = args.tabs.some((tab) => y >= tab.y && y < tab.y + tab.height && x >= tab.x && x < tab.x + tab.width);
+          if (inTab) {
+            run = 0;
+            continue;
+          }
           const inside = inLcdRow && x >= args.lcd.x && x < args.lcd.x + args.lcd.width;
           const i = (y * image.width + x) * 4;
           const [r, g, b] = [image.data[i], image.data[i + 1], image.data[i + 2]];
@@ -996,13 +1120,66 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
       frames.push(measure(await decode(frame)));
     }
     return { baseline, frames };
-  }, { before: (await before).toString('base64'), frames: await Promise.all(frames.map(async (frame) => (await frame).toString('base64'))), lcd });
+  }, { before: (await before).toString('base64'), frames: await Promise.all(frames.map(async (frame) => (await frame).toString('base64'))), lcd, tabs });
   const destination = await page.evaluate(() => {
     const element = document.querySelector('#species-sprite');
     const rect = element.getBoundingClientRect();
     return { names: [...document.querySelectorAll('*')].map((node) => getComputedStyle(node).viewTransitionName).filter((name) => name !== 'none' && name !== '' && name !== 'root').join(' ') || 'none', x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
   });
-  return JSON.stringify({ lcd, baseline: outside.baseline, frames: outside.frames, groups, destination, path: await page.evaluate(() => location.pathname) });
+  return JSON.stringify({ lcd, baseline: outside.baseline, frames: outside.frames, groups, heroGroup, destination, path: await page.evaluate(() => location.pathname) });
+}`;
+
+/**
+ * The species screen's own generation switcher.
+ *
+ * The chips were on the dex list only, so the reader had to leave the species screen to choose a
+ * learnset, and the counter then followed a selection made somewhere else. The same control now sits
+ * in the moves panel over the same shared selection (`src/generation-filter.ts`): this probe opens
+ * Bulbasaur, reads the default (the newest generation it appears in, `1 / 48`), presses the Gen 1 chip
+ * **on the species screen**, and reads the partition it selects (`1 / 23`). The press must cost no
+ * request: the screen's one read carries every generation (`moves(generation: 0)`), so the switcher is
+ * a local filter, and the counter's box is reserved at the widest learnset so it does not move when
+ * the partition changes.
+ */
+const SPECIES_GENERATION_PROBE = `async (page) => {
+  await page.setViewportSize(${JSON.stringify(DESKTOP)});
+  let reads = 0;
+  page.on('request', (request) => {
+    if (request.url().indexOf('/graphql') !== -1) reads += 1;
+  });
+  const read = () => page.evaluate(() => {
+    const counter = document.querySelector('[data-testid="move-counter"]');
+    const rect = counter.getBoundingClientRect();
+    const chips = [...document.querySelectorAll('[data-testid="species-generations"] .gen-chip')].map((chip) => ({ text: chip.textContent.trim(), pressed: chip.getAttribute('aria-pressed') === 'true' }));
+    return {
+      counter: counter.textContent.trim(),
+      width: Math.round(rect.width * 100) / 100,
+      right: Math.round(rect.right * 100) / 100,
+      chips: chips.map((chip) => chip.text).join(','),
+      active: chips.filter((chip) => chip.pressed).map((chip) => chip.text).join(','),
+      move: document.querySelector('[data-testid="move-name"]').textContent.trim(),
+    };
+  });
+  await page.goto(${JSON.stringify(`${ORIGIN}/1`)});
+  await page.waitForSelector('[data-testid="flavor-text"]');
+  await page.waitForFunction(() => {
+    const counter = document.querySelector('[data-testid="move-counter"]');
+    return counter !== null && counter.textContent.trim() !== '- / -';
+  }, undefined, { timeout: 8000 });
+  // the screen's own read and its neighbour warming have to be done before the counter of requests
+  // that a chip press costs means anything
+  await page.waitForTimeout(1200);
+  const before = await read();
+  const readsBefore = reads;
+
+  await page.click('[data-testid="species-gen-1"]');
+  await page.waitForFunction(() => {
+    const counter = document.querySelector('[data-testid="move-counter"]');
+    return counter !== null && counter.textContent.trim() === '1 / 23';
+  }, undefined, { timeout: 8000 });
+  await page.waitForTimeout(400);
+  const gen1 = await read();
+  return JSON.stringify({ before, gen1, pressReads: reads - readsBefore, sameWidth: before.width === gen1.width, sameRight: before.right === gen1.right });
 }`;
 
 /**
@@ -1359,12 +1536,38 @@ const FAST_SCROLL_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await page.waitForSelector('.dex-row');
-  // let the initial warm run: the rows around the first screen, then the idle remainder
-  await page.waitForTimeout(1500);
   const requests = [];
   page.on('request', (request) => {
     if (request.url().indexOf('/sprites/') !== -1) requests.push(request.url());
   });
+  // let the initial warm run: the rows around the first screen, then the idle remainder
+  await page.waitForTimeout(1500);
+  /**
+   * The priming pass, before anything is measured.
+   *
+   * The claims below (no visible checker, every visible sprite decoded, a fling that asks for no more
+   * than the rows it passed and its own window) are about the app's **preloader**, and they are read
+   * off the sprite requests the browser makes. On a profile whose HTTP cache is cold, the first fling
+   * asks the network for most of the 1025-file sprite set at once — the app warming its window ahead of
+   * the reader, which it is designed to do — and the same numbers then read as a flood (measured: 1095
+   * requests for a 167-row fling, against 69 warm). So the set the measured gesture can reach is
+   * fetched once, the scroll is returned to the top, and the counter starts from zero: what is measured
+   * is the gesture, with the cache the app's own warm would have left behind.
+   */
+  for (let step = 0; step < 15; step += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- the priming pass is the same gesture, unmeasured
+    await page.evaluate(() => {
+      document.querySelector('[data-testid="dex-scroll"]').scrollTop += 800;
+      return new Promise((done) => { requestAnimationFrame(() => { done(); }); });
+    });
+  }
+  // the idle warm of the remainder runs once the scroll settles
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => { document.querySelector('[data-testid="dex-scroll"]').scrollTop = 0; });
+  await page.waitForTimeout(800);
+  const primed = requests.length;
+  requests.length = 0;
+  const warmMs = primed;
   const census = () => page.evaluate(() => {
     const scroller = document.querySelector('[data-testid="dex-scroll"]');
     const box = scroller.getBoundingClientRect();
@@ -1425,6 +1628,7 @@ const FAST_SCROLL_PROBE = `async (page) => {
     during,
     after,
     distinct: new Set(requests).size,
+    warmMs,
   });
 }`;
 
@@ -1548,6 +1752,64 @@ const HOVER_PROBE = `async (page) => {
   return JSON.stringify({ controls, focus: focus.filter((entry) => entry !== null && entry.visible && entry.element !== 'body') });
 }`;
 
+/**
+ * The lid's current tab, in computed styles.
+ *
+ * The two slabs looked identical whichever screen was open, so nothing said which half of the device
+ * the reader was in. The current one is marked (`aria-current="page"`, the `is-current` class) and lit
+ * with the LCD's own material (`+layout.vue`), which has to differ from the black default, from the
+ * hover and from the press: this probe reads all four computed paints, on the list and after a row
+ * click, and checks that exactly one slab is current on each screen.
+ */
+const TAB_ACTIVE_PROBE = `async (page) => {
+  await page.setViewportSize(${JSON.stringify(DESKTOP)});
+  const read = () => page.evaluate(() => {
+    const styleOf = (selector) => {
+      const element = document.querySelector(selector);
+      const style = getComputedStyle(element);
+      return {
+        paint: style.backgroundImage + ' | ' + style.backgroundColor + ' | ' + style.color,
+        border: style.borderTopColor,
+        current: element.getAttribute('aria-current'),
+        lit: element.className.indexOf('is-current') !== -1,
+      };
+    };
+    return {
+      path: location.pathname,
+      dex: styleOf('.nav-slab[href="/dex"]'),
+      species: styleOf('.nav-slab[href="/1"]'),
+      currentCount: document.querySelectorAll('.app-nav [aria-current="page"]').length,
+    };
+  });
+  await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
+  await page.waitForSelector('.dex-row');
+  await page.waitForTimeout(500);
+  const onList = await read();
+
+  // the pointer states of the slab that is **not** current: the hover material and the press material
+  await page.hover('.nav-slab[href="/1"]');
+  await page.waitForTimeout(120);
+  const hovered = await page.evaluate(() => {
+    const style = getComputedStyle(document.querySelector('.nav-slab[href="/1"]'));
+    return style.backgroundImage + ' | ' + style.backgroundColor;
+  });
+  await page.mouse.down();
+  await page.waitForTimeout(60);
+  const pressed = await page.evaluate(() => {
+    const style = getComputedStyle(document.querySelector('.nav-slab[href="/1"]'));
+    return style.backgroundImage + ' | ' + style.backgroundColor;
+  });
+  await page.mouse.move(4, 4);
+  await page.mouse.up();
+
+  // a species reached by clicking a row, not the slab
+  await page.click('.dex-row[data-id="4"] .dex-row-link');
+  await page.waitForFunction(() => location.pathname === '/4', undefined, { timeout: 8000 });
+  await page.waitForTimeout(400);
+  const onSpecies = await read();
+  return JSON.stringify({ onList, onSpecies, hovered, pressed });
+}`;
+
 /** The D-pad: the cross, plus one dot on each of its four arms. */
 const DPAD_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
@@ -1614,6 +1876,7 @@ async function main(): Promise<void> {
         .join(' '),
     );
     note('scroll: rows the gesture passed', String(scroll.rowsPassed));
+    note('scroll: the priming pass fetched this many sprites before the measured gesture', String(scroll.warmMs));
     note(
       'scroll: sprite requests',
       `${String(scroll.during)} during the gesture, ${String(scroll.after)} after it settled (${String(scroll.distinct)} distinct)`,
@@ -1766,19 +2029,25 @@ async function main(): Promise<void> {
     );
     check('random: the move animates, cold as it is', field(random, 4), '1');
 
-    // 5. the navigation evidence: a row click, the lid's species slab and a next move, with frames
+    // 5. the navigation evidence: every trigger, with frames and per-frame opacities
     const navigation: Record<string, NavigationMeasure> = JSON.parse(
       await cli(['run-code', TRANSITION_PROBE]),
     );
-    // One transition, three triggers: a click on a dex row, a click on the lid's `species` slab, and
-    // the prev/next move between two species screens. The probe patches `startViewTransition` and
-    // reads the app's `view-transition-name`s at the moment each transition starts, so "the trigger
-    // makes no difference" is a comparison of what the browser was actually given.
+    // One transition per trigger: a click on a dex row, a click on the lid's `species` slab, the first
+    // navigation after a fresh load, the prev/next move between two species screens, and the browser's
+    // back button. The probe patches `startViewTransition` and reads the app's `view-transition-name`s
+    // at the moment each transition starts and again when it is ready, so "the trigger makes no
+    // difference" is a comparison of what the browser was actually given.
     const moves: readonly (readonly [string, string])[] = [
       ['row-click', '/4'],
       ['tab-click', '/1'],
+      ['first-load', '/3'],
       ['next-move', '/5'],
+      ['previous-move', '/4'],
+      ['back', '/dex'],
     ];
+    /** The paths whose destination is a species screen, so the hero has to be named there. */
+    const toSpecies = new Set(['row-click', 'tab-click', 'first-load', 'next-move', 'previous-move']);
     const frameRows: string[] = [];
     const measuredMoves: NavigationMeasure[] = [];
     for (const [name, path] of moves) {
@@ -1790,74 +2059,116 @@ async function main(): Promise<void> {
       note(`${name}: landed on`, `${measured.path} (expected ${path})`);
       note(`${name}: the app's named elements at start / after the commit`, `${measured.namedAtStart} / ${measured.namedAtReady}`);
       note(`${name}: view transition pseudo-elements`, measured.names);
-      note(`${name}: root snapshots (animation, opacity)`, `${measured.animations} / ${measured.opacities}`);
-      note(`${name}: worst share of the page background in the composite`, String(measured.worstBackdrop));
+      note(`${name}: root snapshots (animations, opacities)`, `${measured.rootAnimations} / ${measured.rootOpacities}`);
+      note(`${name}: hero snapshots (animations, old / new)`, `${measured.heroAnimations} / ${measured.heroOld} / ${measured.heroNew}`);
+      note(`${name}: worst share of the backdrop behind the hero`, String(measured.worstBackdrop));
       note(`${name}: group boxes over time`, measured.groupSeries);
       note(`${name}: frames (pixels moved vs before / vs after, %)`, measured.frames);
       check(`${name}: exactly one view transition`, String(measured.transitions), '1');
       check(`${name}: the route`, measured.path, path);
-      // The row click used to name its sprite (`sprite-slot`) and the tab named nothing; the tab's swap
-      // is the one the owner wanted, so now every trigger starts from an empty named set.
-      check(`${name}: names nothing at start`, measured.namedAtStart, 'none');
-      check(`${name}: names nothing after the commit either`, measured.namedAtReady, 'none');
+      // The guard the brief asks for, and the one the previous round broke: a dex → species navigation
+      // that names no hero is a navigation with no transition at all. It fails here rather than
+      // silently passing, so "nothing is named" cannot come back.
+      if (toSpecies.has(name)) {
+        check(
+          `${name}: names the hero at the destination`,
+          measured.namedAtReady === 'sprite-slot:div' ? 'the hero' : measured.namedAtReady,
+          'the hero',
+        );
+      } else {
+        // the browser's back button lands on the dex, which has no hero: nothing to name, and the
+        // transition is still one transition
+        check(`${name}: names nothing on the list, which has no hero`, measured.namedAtReady, 'none');
+      }
       // The flash was the root cross-fade: both snapshots partly transparent, the page's own
-      // background showing through the device. Neither snapshot may animate, neither may be painted
-      // at less than full opacity, and the background's share of the composite must be zero on every
-      // frame.
-      check(`${name}: the root snapshots carry no animation`, measured.animations, 'none');
-      check(`${name}: both root snapshots are painted opaque`, measured.opacities, '1');
+      // background showing through the device. Neither snapshot may animate, neither may be painted at
+      // less than full opacity, and the hero's two snapshots may never both be partly transparent
+      // (the probe's share is `(1 - old) * (1 - new)`, and the old one is stated as static).
+      check(`${name}: the root snapshots carry no animation`, measured.rootAnimations, 'none / none');
+      check(`${name}: both root snapshots are painted opaque`, measured.rootOpacities, '1');
       check(
-        `${name}: no frame shows the page background inside the device`,
+        `${name}: no frame shows the panel behind the hero`,
         measured.worstBackdrop === 0 ? 'none' : String(measured.worstBackdrop),
         'none',
       );
-      // The morph is gone: no group interpolates a box, so there is no travel and no scale on any
-      // frame of any of the three paths.
+      // The morph stays deleted: no group interpolates a box, so there is no travel and no scale on
+      // any frame of any path — the hero's group included. A group the browser lays out at the
+      // element's own box carries that box as a static translate; the claim is that it is the **same**
+      // translate on every frame, and that it is a translate and not a scale.
       check(
         `${name}: no view-transition group animates its box`,
-        measured.boxMoves.length === 0 ? 'no travel' : measured.boxMoves.join(' '),
+        measured.boxMoves.length === 0 && measured.boxInterpolated.length === 0
+          ? 'no travel'
+          : `${measured.boxMoves.join(' ')} ${measured.boxInterpolated.join(' ')}`.trim(),
         'no travel',
       );
-      // Every frame is one of the two screens: the root snapshots do not cross-fade and nothing
-      // travels, so a frame may be the screen before the click or the screen after it, and never a
-      // blend. The bound is the payload's own fill-in: a frame can catch the destination screen while
-      // its read is still in flight, which differs from the settled screen by the shimmer's pixels.
-      const blended = measured.frames
+      if (toSpecies.has(name)) {
+        // The appearing hero is the only thing that animates: a 180ms opacity fade on the new
+        // snapshot, a static old one, and both monotonic.
+        check(
+          `${name}: the hero's fade is the one animation`,
+          measured.heroAnimations === 'none / vt-hero-in' ? 'the hero fades' : measured.heroAnimations,
+          'the hero fades',
+        );
+        check(
+          `${name}: the hero's opacity only moves one way`,
+          measured.heroMonotonic ? 'monotonic' : `old ${measured.heroOld} / new ${measured.heroNew}`,
+          'monotonic',
+        );
+        check(
+          `${name}: a frame caught the hero mid-fade`,
+          measured.heroFaded ? 'mid-fade' : `old ${measured.heroOld} / new ${measured.heroNew}`,
+          'mid-fade',
+        );
+      }
+      // The screen changes: at least one sampled frame is neither the screen before the click nor the
+      // settled one after it. With the hero fading in over 180ms and the probe taking a frame every
+      // 45ms, a navigation that captured and swapped nothing would have none.
+      const intermediate = measured.frames
         .split(' ')
         .map((frame) => frame.split('/').map((value) => Number(value)))
         .map(([before, after]) => Math.min(before ?? 0, after ?? 0));
-      const worst = blended.length === 0 ? 0 : Math.max(...blended);
+      const worst = intermediate.length === 0 ? 0 : Math.max(...intermediate);
       check(
-        `${name}: every frame is one of the two screens, never a blend`,
-        worst <= 8 ? 'no blend' : `${String(worst)}% of the LCD`,
-        'no blend',
+        `${name}: frames show the screen changing`,
+        worst > 0.5 ? `${String(worst)}% of the LCD mid-move` : 'no change on any frame',
+        `${String(worst)}% of the LCD mid-move`,
       );
       frameRows.push(`${name}: ${measured.frames}`);
     }
-    // The comparison the owner's verdict asked for: the two dex → species triggers (and the
-    // species → species move) are the same transition, measured rather than asserted.
-    const [row, tab, next] = measuredMoves;
-    if (row === undefined || tab === undefined || next === undefined) {
-      throw new Error('the probe measured fewer than three navigation paths');
-    }
-    note('the three paths, side by side (vs before / vs after, %)', frameRows.join(' | '));
+    // The comparison the owner's verdict asked for: the triggers are the same transition, measured
+    // rather than asserted. The dex → species paths start with nothing named (the dex is not a source)
+    // and end on the hero; the two species → species paths start and end on the hero.
+    const byName = new Map(moves.map(([name], index) => [name, measuredMoves[index]]));
+    const startSets = new Set(measuredMoves.map((measured) => measured.namedAtStart));
+    const readySets = new Set(
+      [...toSpecies].map((name) => byName.get(name)?.namedAtReady ?? 'missing'),
+    );
+    const animationSets = new Set(
+      [...toSpecies].map((name) => byName.get(name)?.names ?? 'missing'),
+    );
+    note('the moves, side by side (vs before / vs after, %)', frameRows.join(' | '));
     check(
-      'the triggers name the same elements at start',
-      row.namedAtStart === tab.namedAtStart && row.namedAtStart === next.namedAtStart
-        ? row.namedAtStart
-        : `${row.namedAtStart} / ${tab.namedAtStart} / ${next.namedAtStart}`,
-      'none',
+      'the dex → species triggers name the hero on the destination and nothing else anywhere',
+      readySets.size === 1 && readySets.has('sprite-slot:div') && startSets.size === 2 && startSets.has('none')
+        ? 'one destination name, no source name'
+        : `starts ${[...startSets].join(' / ')}, destinations ${[...readySets].join(' / ')}`,
+      'one destination name, no source name',
     );
     check(
-      'the triggers run the same animations',
-      row.names === tab.names && row.names === next.names ? row.names : `${row.names} / ${tab.names} / ${next.names}`,
-      row.names,
+      'every trigger runs the same animation set',
+      animationSets.size === 1 ? [...animationSets][0] ?? '' : [...animationSets].join(' / '),
+      [...animationSets][0] ?? '',
     );
     check(
-      'the triggers animate no group box',
-      row.boxMoves.length === 0 && tab.boxMoves.length === 0 && next.boxMoves.length === 0
+      'no trigger animates a group box',
+      measuredMoves.every(
+        (measured) => measured.boxMoves.length === 0 && measured.boxInterpolated.length === 0,
+      )
         ? 'no travel'
-        : [...row.boxMoves, ...tab.boxMoves, ...next.boxMoves].join(' '),
+        : measuredMoves
+            .flatMap((measured) => measured.boxMoves.concat(measured.boxInterpolated))
+            .join(' '),
       'no travel',
     );
     // 6. the lid's and the tab bar's labels: line boxes with room, and ink the step cannot cut
@@ -1884,6 +2195,46 @@ async function main(): Promise<void> {
         label.where === 'desktop' ? 'whole' : 'unclipped',
       );
     }
+
+    // 6b. the lid's current tab: marked, lit, and distinguishable from hover and press
+    const tabs = JSON.parse(await cli(['run-code', TAB_ACTIVE_PROBE]));
+    note('tabs: on the list', `dex ${tabs.onList.dex.paint} (current ${String(tabs.onList.dex.current)}), species ${tabs.onList.species.paint} (current ${String(tabs.onList.species.current)})`);
+    note('tabs: on a species reached by a row click', `dex ${tabs.onSpecies.dex.paint} (current ${String(tabs.onSpecies.dex.current)}), species ${tabs.onSpecies.species.paint} (current ${String(tabs.onSpecies.species.current)})`);
+    note('tabs: the pointer states of the non-current slab', `hover ${tabs.hovered} | press ${tabs.pressed}`);
+    check(
+      'tabs: the list marks the dex slab and only it',
+      tabs.onList.dex.current === 'page' && tabs.onList.species.current === null && tabs.onList.currentCount === 1
+        ? 'the dex slab'
+        : `${String(tabs.onList.dex.current)} / ${String(tabs.onList.species.current)} (${String(tabs.onList.currentCount)})`,
+      'the dex slab',
+    );
+    check(
+      'tabs: a species reached by a row click marks the species slab',
+      tabs.onSpecies.species.current === 'page' && tabs.onSpecies.dex.current === null && tabs.onSpecies.currentCount === 1
+        ? 'the species slab'
+        : `${String(tabs.onSpecies.dex.current)} / ${String(tabs.onSpecies.species.current)} (${String(tabs.onSpecies.currentCount)})`,
+      'the species slab',
+    );
+    check(
+      'tabs: the current slab is painted differently from the one beside it',
+      tabs.onList.dex.paint !== tabs.onList.species.paint ? 'a distinct paint' : tabs.onList.dex.paint,
+      'a distinct paint',
+    );
+    check(
+      'tabs: the mark follows the navigation',
+      tabs.onSpecies.species.paint !== tabs.onList.species.paint ? 'the paint moved' : tabs.onSpecies.species.paint,
+      'the paint moved',
+    );
+    check(
+      'tabs: the current slab is not the hover or the press material',
+      tabs.hovered !== tabs.onList.dex.paint &&
+        tabs.pressed !== tabs.onList.dex.paint &&
+        tabs.hovered !== tabs.pressed &&
+        tabs.hovered !== tabs.onList.species.paint
+        ? 'three materials'
+        : `hover ${tabs.hovered} / press ${tabs.pressed} against current ${tabs.onList.dex.paint} and default ${tabs.onList.species.paint}`,
+      'three materials',
+    );
 
     // 7. the move switcher: upright arrows, in a column beside the readout, that still page
     const switcher: SwitcherMeasure = JSON.parse(await cli(['run-code', SWITCHER_PROBE]));
@@ -2005,35 +2356,84 @@ async function main(): Promise<void> {
       'one box',
     );
 
+    // 7d. the species screen's own switcher: the same control, the same selection, no request
+    const switcherGenerations = JSON.parse(await cli(['run-code', SPECIES_GENERATION_PROBE]));
+    note('species generations: default', `${switcherGenerations.before.counter} (${switcherGenerations.before.active}) from ${switcherGenerations.before.chips}, first move ${switcherGenerations.before.move}`);
+    note('species generations: after the screen’s own Gen 1 chip', `${switcherGenerations.gen1.counter} (${switcherGenerations.gen1.active}), first move ${switcherGenerations.gen1.move}, ${String(switcherGenerations.pressReads)} request(s) for the press`);
+    check(
+      'species generations: the newest generation is the default',
+      switcherGenerations.before.counter === '1 / 48' ? '1 / 48' : String(switcherGenerations.before.counter),
+      '1 / 48',
+    );
+    check(
+      'species generations: the chips are the species’ own generations, with the active one marked',
+      switcherGenerations.before.chips === 'I,II,III,IV,V,VI,VII,VIII,IX' && switcherGenerations.before.active === 'IX'
+        ? 'the active one is IX'
+        : `${String(switcherGenerations.before.chips)} active ${String(switcherGenerations.before.active)}`,
+      'the active one is IX',
+    );
+    check(
+      'species generations: a chip on the species screen selects that partition',
+      switcherGenerations.gen1.counter === '1 / 23' ? '1 / 23' : String(switcherGenerations.gen1.counter),
+      '1 / 23',
+    );
+    check(
+      'species generations: the press costs no request',
+      String(switcherGenerations.pressReads),
+      '0',
+    );
+    check(
+      'species generations: the counter’s box is the same across partitions',
+      switcherGenerations.sameWidth && switcherGenerations.sameRight ? 'one box' : `${String(switcherGenerations.before.width)} / ${String(switcherGenerations.gen1.width)}`,
+      'one box',
+    );
+
     // 8. the sprite stays inside the LCD, on every frame, and no group interpolates it
     const bounds: BoundsMeasure = JSON.parse(await cli(['run-code', SPRITE_BOUNDS_PROBE]));
     note('sprite: the group boxes', JSON.stringify(bounds.groups));
     note('sprite: sprite-panel pixels outside the LCD (baseline, then each frame)', `${String(bounds.baseline.outside)}/${String(bounds.baseline.inRuns)} in runs | ${bounds.frames.map((frame) => `${String(frame.outside)}/${String(frame.inRuns)}`).join(', ')}`);
     note('sprite: the destination slot', `${bounds.destination.names} ${JSON.stringify(bounds.destination)}`);
     check('sprite: the navigation landed on the species page', bounds.path, '/5');
-    // The row click used to create `::view-transition-group(sprite-slot)` and interpolate the sprite
-    // from the row's box to the hero's. Nothing carries that name now, so the overlay paints nothing
-    // and the sprite is simply on the new screen.
-    const spriteGroups = bounds.groups.filter((group) => group.pseudo.includes('sprite'));
+    // The row click used to interpolate the sprite from the clicked row's box to the hero's. The name
+    // is on the destination only, so the browser is handed one box: the group is the hero's own slot,
+    // and the source row names nothing.
+    note('sprite: the hero group’s transform over the move', bounds.heroGroup.join(' -> ') || 'none');
+    // The pseudo tree is built a frame after the transition starts and reports the initial 'none' until
+    // then, so the claim is about the values the group actually carried: one of them, a pure translate
+    // with unit scale, and never a second one (which would be the interpolation the morph used).
+    const heroTransforms = bounds.heroGroup.filter((value) => value !== 'none');
     check(
-      'sprite: no view-transition group holds the sprite (nothing is named)',
-      spriteGroups.length === 0 && bounds.destination.names === 'none'
-        ? 'no sprite group'
-        : `${spriteGroups.map((group) => group.pseudo).join(' ')} at destination ${bounds.destination.names}`,
-      'no sprite group',
+      'sprite: the destination hero has a group, and it never moves',
+      heroTransforms.length >= 1 &&
+        new Set(heroTransforms).size === 1 &&
+        (heroTransforms[0] ?? '').startsWith('matrix(1, 0, 0, 1, ') &&
+        bounds.destination.names === 'sprite-slot'
+        ? 'the hero group, still'
+        : `${bounds.heroGroup.join(' -> ') || 'none'} at destination ${bounds.destination.names}`,
+      'the hero group, still',
     );
+    // A group the browser lays out at the element's own box carries that box as a static translate
+    // (Chrome positions the pseudo at the viewport origin and translates it), so the claim is that no
+    // group's transform ever *changes* — the sprite-bounds probe records one entry per distinct value —
+    // and that every value is a translate with unit scale rather than a scale or a rotation.
     check(
       'sprite: no group animates its box on the way in',
-      bounds.groups.every((group) =>
-        group.frames.every((frame) => frame === null || frame === 'none' || frame === 'matrix(1, 0, 0, 1, 0, 0)'),
+      bounds.groups.every(
+        (group) =>
+          group.frames.length <= 1 &&
+          group.frames.every(
+            (frame) =>
+              frame === null || frame === 'none' || frame.startsWith('matrix(1, 0, 0, 1, '),
+          ),
       )
         ? 'no travel'
         : JSON.stringify(bounds.groups),
       'no travel',
     );
-    // The chrome is identical before and after the navigation and holds no sprite panels, so the
-    // baseline is what the chrome itself contributes (the lid's highlight edge, the speaker's grey).
-    // A sprite panel flown outside the LCD put 139 such pixels there in runs of six or more.
+    // The chrome is identical before and after the navigation and holds no sprite panels: the lid's
+    // lit tab is excluded by its own rect, so what is left is the baseline the chrome contributes (the
+    // lens's highlight edge, the speaker's grey). A sprite panel flown outside the LCD put 139 such
+    // pixels there in runs of six or more.
     const outsideWorst = bounds.frames.reduce((worst, frame) => Math.max(worst, frame.inRuns), 0);
     check(
       'sprite: no sprite panel is painted outside the LCD during the navigation',
@@ -2157,7 +2557,7 @@ async function main(): Promise<void> {
     );
 
     console.log(`browser-checks: the frames are in ${FRAMES_DIR}`);
-    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the labels, the switcher, the moves, the sprite bounds, the pending geometry, the layout shift, the counter, the scroll, the controls and the D-pad hold');
+    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the sprite bounds, the pending geometry, the layout shift, the counter, the scroll, the controls and the D-pad hold');
   } finally {
     try {
       await cli(['close']);

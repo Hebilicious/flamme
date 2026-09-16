@@ -105,6 +105,11 @@ export interface SpeciesFavoriteToggledPayload {
   species: SpeciesRecord | undefined;
 }
 
+/** The answer both favourite writes give: the species, whose `favorite` is its state *after* the write. */
+export interface SetFavoritePayload {
+  species: SpeciesRecord | undefined;
+}
+
 export interface PokedexResolvers {
   Query: {
     species: (
@@ -129,6 +134,17 @@ export interface PokedexResolvers {
       args: { id: number },
       context: PokedexContext | undefined,
     ) => SpeciesFavoriteToggledPayload;
+    /**
+     * The idempotent write. `favorite` is the state to reach, not a delta: the resolver writes that
+     * value into the set and answers with the species, so a client that sends the same write twice
+     * (a double click, a replay after a reload) ends in the state it asked for rather than the
+     * opposite of it.
+     */
+    setFavorite: (
+      source: unknown,
+      args: { id: number; favorite: boolean },
+      context: PokedexContext | undefined,
+    ) => SetFavoritePayload;
   };
   Subscription: {
     speciesFavoriteToggled: {
@@ -260,6 +276,31 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         }
         const species = speciesAt(id);
         mutationContext.events.publish({ species });
+        return { species };
+      },
+
+      /**
+       * Sets the state. The set is the single source of membership, so `favorite: true` adds the id
+       * and `favorite: false` removes it; both are no-ops when the set already holds that state, which
+       * is what makes the write safe to replay. The answer is the species read back through the same
+       * `favorite` resolver the queries use, so the client's reconcile compares against the truth
+       * rather than against an echo of its own request.
+       */
+      setFavorite(_source, { id, favorite }, executionContext) {
+        const mutationContext = pickContext(executionContext);
+        const changed = favorite
+          ? !mutationContext.favorites.has(id)
+          : mutationContext.favorites.has(id);
+        if (favorite) {
+          mutationContext.favorites.add(id);
+        } else {
+          mutationContext.favorites.delete(id);
+        }
+        const species = speciesAt(id);
+        // the subscription is a change channel: a write that changed nothing publishes nothing
+        if (changed) {
+          mutationContext.events.publish({ species });
+        }
         return { species };
       },
     },

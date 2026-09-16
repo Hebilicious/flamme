@@ -4,9 +4,10 @@
  *
  * Its `Info` document is the colocated `[[id]]/+page.gql` next to it, which the route generator
  * finds and turns into the route's loader: the `[[id]]` segment is coerced from the URL's string to
- * the document's `$id: Int!` by name, with no call-site wiring (REQ-2). The `ToggleFavorite`
- * mutation is colocated as a `graphql()` tagged template and the layout's favourites query is a
- * `.gql` file, so both document surfaces of the app are exercised.
+ * the document's `$id: Int!` by name, with no call-site wiring (REQ-2). The layout's favourites query
+ * is a `.gql` file and the favourite **write** is a `graphql()` tagged template in
+ * `src/favorite-write.ts` (one idempotent `setFavorite` per direction, shared with the list and the
+ * drawer), so both document surfaces of the app are exercised.
  *
  * The page's **second** document, `SpeciesTypes`, is a **route group**: `[[id]]/(types)/+page.gql`
  * with its own component, `[[id]]/(types)/+page.vue`, which this page renders through the
@@ -25,12 +26,12 @@
  * connectivity returns, and the page shows one status banner while it waits. The component imports
  * nothing from `@flamme/local` to get that.
  */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
-import { isLoaded, useMutation } from '@flamme/vue';
+import { isLoaded } from '@flamme/vue';
 import { RouterView, useRoute } from 'vue-router';
-import { graphql, SpriteInfo, type Info$result } from '$flamme';
+import { SpriteInfo, type Info$result } from '$flamme';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
 import { newestGeneration } from '../../shared/learnset.js';
@@ -40,7 +41,14 @@ import { speciesIdOf } from '../species-id.js';
 import type { MoveEntry } from '../species-types.js';
 import { useDexNavigation } from '../dex-navigation.js';
 import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../device-message.js';
-import { favoritePopping, withFavoriteFeedback } from '../favorite-feedback.js';
+import { favoritePopping } from '../favorite-feedback.js';
+import {
+  favoriteBusy,
+  favoriteFailure,
+  favoriteValue,
+  reconcileFavorite,
+} from '../favorite-machine.js';
+import { useFavoriteWrite } from '../favorite-write.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadSprite } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
@@ -75,43 +83,16 @@ const id = computed(() => speciesIdOf(route.params['id']));
 const query = usePageQuery<Info$result>();
 const { data, errors, fetching, refetch } = query;
 
-const toggleFavoriteDocument = graphql(`
-	mutation ToggleFavorite($id: Int!) {
-		toggleFavorite(id: $id) {
-			species {
-				id
-				favorite
-				...FavoriteSpecies_toggle
-			}
-		}
-	}
-`);
-
-
-/** The star's own call, not the queue's state: `pending` here is true only from this click's call
- * until its outcome is known, and `errors` carries what the server said if the write was refused.
- * The queue-wide `pending` above counts entries waiting for a delivery pass, which is not what a
- * disabled control means.
- */
-const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
-const mutationError = shallowRef<string | null>(null);
-
 /**
- * What this screen has to report, published to the device's status strip rather than rendered above
- * the panels. A paragraph in the page's flow moved the whole screen by 67px every time a write was
- * refused or parked; the strip is always there and always the same height.
+ * What this screen has to report about its **read**, published to the device's status strip rather
+ * than rendered above the panels. A paragraph in the page's flow moved the whole screen by 67px
+ * every time a read came back partial; the strip is always there and always the same height. A
+ * refused **write** is reported to the same strip by `src/favorite-write.ts`.
  */
 watch(
-  [mutationError, () => errors.value?.[0]?.message],
-  () => {
-    const refused = mutationError.value;
-    const partial = errors.value?.[0]?.message ?? null;
-    if (refused === null) {
-      clearDeviceMessage('mutation');
-    } else {
-      setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: refused });
-    }
-    if (partial === null) {
+  () => errors.value?.[0]?.message,
+  (partial) => {
+    if (partial === undefined) {
       clearDeviceMessage('read');
     } else {
       setDeviceMessage({ id: 'read', testid: 'partial-warning', text: partial });
@@ -125,6 +106,33 @@ const species = computed(() => {
   const value = data.value?.species ?? null;
   return value !== null && isLoaded(value) ? value : null;
 });
+
+/**
+ * The star, from the **favourite state machine** rather than from `species.favorite`.
+ *
+ * The write lives in `src/favorite-write.ts` (one idempotent `setFavorite` per direction, one path
+ * through the local store's own mutate), and the value the star renders, its disabled state and its
+ * parked failure all come from the machine (`src/favorite-machine.ts`). The read below is only a
+ * **reconcile** input: it seeds the machine and, once the machine has an opinion, it cannot overwrite
+ * it — which is what stops a stale `favorite: false` read from untoggling a star the drawer shows.
+ */
+const favoriteWrite = useFavoriteWrite();
+
+/** The value the star renders: the machine's, or this screen's read while the machine has no entry. */
+const favorite = computed(() => favoriteValue(id.value, species.value?.favorite ?? false));
+const favoriteIsBusy = computed(() => favoriteBusy(id.value));
+const favoriteHasFailed = computed(() => favoriteFailure(id.value) !== null);
+
+/** The **reconcile** transition: every answer this screen reads seeds the machine. */
+watch(
+  () => (species.value === null ? null : ([species.value.id, species.value.favorite] as const)),
+  (answer) => {
+    if (answer !== null) {
+      reconcileFavorite(answer[0], answer[1]);
+    }
+  },
+  { immediate: true },
+);
 
 /** The error row of §12.3: no data, no request in flight, and at least one error. */
 const failed = computed(
@@ -149,13 +157,15 @@ const learnset = computed<readonly MoveEntry[]>(() =>
 );
 
 /**
- * The generation on screen: the chips' choice (`src/generation-filter.ts`, the same chips that filter
- * the dex list), or the newest generation the species appears in — the default the fixture API itself
- * answers with (`shared/learnset.ts`), so an untouched screen shows `3 / 48` for Bulbasaur rather
- * than the 86 moves the nine generations union to.
+ * The generation on screen: the chips' choice (`src/generation-filter.ts`, the selection the dex
+ * list's chips and this screen's own `GenerationChips` share), or the newest generation the species
+ * appears in — the default the fixture API itself answers with (`shared/learnset.ts`), so an
+ * untouched screen shows `1 / 48` for Bulbasaur rather than the 86 moves the nine generations union
+ * to.
  *
  * A chosen generation the species is not in falls back to its newest: a learnset panel that shows
- * nothing is not a learnset, and 248 of the 1025 species were last printed before Gen 9.
+ * nothing is not a learnset, and 248 of the 1025 species were last printed before Gen 9. The chips
+ * render this effective generation, so the fallback is visible rather than silent.
  */
 const generation = computed(() => {
   const chosen = selectedGeneration.value;
@@ -169,6 +179,15 @@ const generation = computed(() => {
 const moves = computed<readonly MoveEntry[]>(() =>
   learnset.value.filter((entry) => entry.generation === generation.value),
 );
+
+/**
+ * The generations this species has a learnset in, for the moves panel's chips: the partitions the one
+ * read answered with, in order. The dex list's chips are the generations the *dex* covers; these are
+ * the species' own, because a species' learnset only has the games it appears in.
+ */
+const generations = computed<readonly number[]>(() => [
+  ...new Set(learnset.value.map((entry) => entry.generation)),
+].toSorted((left, right) => left - right));
 
 /**
  * The counter's denominator: the filtered list's own length.
@@ -327,56 +346,49 @@ onBeforeUnmount(() => {
 });
 
 /**
- * Nothing on this screen is named for a view transition.
- *
- * The hero slot used to carry the app's one slot name, paired with the activated list row's sprite.
- * That pairing is gone (`src/styles.css`): every dex → species move is the same transition whatever
- * the trigger was, and the hero's geometry is the same pending and loaded (`.species-sprite` is a
- * fixed 10.5rem box in a fixed panel), so there is nothing left for a name to pair.
+ * The hero is this screen's **one named element** for a view transition (`HERO_TRANSITION_NAME`, bound
+ * in `SpeciesPanel.vue`, `src/view-transition.ts`), and the destination is the only side that names
+ * anything: a list row names no source, so no trigger has a box to travel from. Its geometry is the
+ * same pending and loaded (`.species-sprite` is a fixed 10.5rem box in a fixed panel), which is what
+ * makes the name safe while the read is still in flight.
  */
 const starPopping = computed(() => favoritePopping(species.value?.id));
 
 /**
  * Writes one favourite state. Both the star's click and its right-click come through here, so the
- * two carry the same optimistic payload, the same local-first queueing and the same star feedback.
+ * two carry the same machine transition, the same optimistic payload and the same star feedback.
  *
- * The optimistic payload writes `favorite` into a cache layer before anything is sent, so the star
- * turns immediately; the mutation's `...FavoriteSpecies_toggle` spread updates the `FavoriteSpecies`
- * list in the same layer, which is why the bar needs no refetch (§8.5).
- *
- * Because the app is local-first, this call queues the write durably: the star survives a reload
- * while offline and is replayed in order when the server is reachable again. A GraphQL rejection
- * parks the entry instead of rejecting the call, so the server's reason arrives in `errors` and the
- * queue-wide `pending` (the banner's count) keeps the entry visible until the app resolves it.
+ * The optimistic value lives in **the machine** (`src/favorite-machine.ts`), which is also what the
+ * drawer's membership is derived from: the write itself only applies the cache layer. The write is
+ * idempotent (`setFavorite(id, favorite)`, `src/favorite-write.ts`), so a duplicated or replayed one
+ * cannot invert the star, and a refusal parks the reader's intent with a retry rather than flipping
+ * the star back.
  */
-async function writeFavorite(speciesId: number, favorite: boolean): Promise<void> {
-  mutationError.value = null;
-  // the star's own feedback: the pop keyframe on that one button, nothing document-wide
-  await withFavoriteFeedback(speciesId, () =>
-    mutate({
-      variables: { id: speciesId },
-      optimistic: { toggleFavorite: { species: { id: speciesId, favorite } } },
-    }),
-  );
-  mutationError.value = mutationErrors.value?.[0]?.message ?? null;
+async function writeFavorite(speciesId: number, next: boolean): Promise<void> {
+  await favoriteWrite.write(speciesId, next);
 }
 
 /** Flips the star. */
 async function toggleFavorite(): Promise<void> {
-  const current = species.value;
-  if (current === null) {
+  if (species.value === null) {
     return;
   }
-  await writeFavorite(current.id, !current.favorite);
+  await writeFavorite(species.value.id, !favorite.value);
 }
 
 /** Right-click on a filled star: the same write, one direction. Nothing to remove on an empty one. */
 async function removeFavorite(): Promise<void> {
-  const current = species.value;
-  if (current === null || !current.favorite) {
+  if (species.value === null || !favorite.value) {
     return;
   }
-  await writeFavorite(current.id, false);
+  await writeFavorite(species.value.id, false);
+}
+
+/** The parked write, sent again from the panel's retry control. */
+async function retryFavorite(): Promise<void> {
+  if (species.value !== null) {
+    await favoriteWrite.retry(species.value.id);
+  }
 }
 </script>
 
@@ -388,10 +400,13 @@ async function removeFavorite(): Promise<void> {
     <SpeciesPanel
       :species="species"
       :loading="loading"
-      :favorite-pending="favoritePending"
+      :favorite="favorite"
+      :favorite-busy="favoriteIsBusy"
+      :favorite-failed="favoriteHasFailed"
       :star-popping="starPopping"
       @toggle="toggleFavorite"
       @remove="removeFavorite"
+      @retry="retryFavorite"
     >
       <!-- The route group's section: `(types)/+page.vue` renders its own document here. -->
       <template #types><RouterView /></template>
@@ -403,6 +418,8 @@ async function removeFavorite(): Promise<void> {
       :position="movePosition"
       :total="moveTotal"
       :loading="loading"
+      :generations="generations"
+      :generation="generation"
       @next="showNextMove"
       @previous="showPreviousMove"
     >

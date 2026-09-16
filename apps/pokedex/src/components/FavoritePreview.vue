@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * One element of the favourites drawer (`FavoritePreview.tsx`). Its fragment is spread by the
- * `favorites @list(name: "FavoriteSpecies")` field, and the generated `FavoriteSpecies_toggle`
- * fragment in the `ToggleFavorite` payload carries exactly this selection, which is what makes the
- * drawer update from the mutation response with no refetch (PoC behaviour 5).
+ * `favorites @list(name: "FavoriteSpecies")` field, and the generated `FavoriteSpecies_insert` /
+ * `_remove` spreads in the favourite write (`src/favorite-write.ts`) carry exactly this selection,
+ * which is what makes the drawer update from the mutation response with no refetch (PoC behaviour 5).
+ * Its **membership** is the state machine's (`src/favorite-machine.ts`), so the drawer and the stars
+ * cannot disagree.
  *
  * The entry is the target of the drawer's **removal**: a right-click removes this one favourite.
  * The id travels up as an event because the drawer's own component cannot read it: the list's

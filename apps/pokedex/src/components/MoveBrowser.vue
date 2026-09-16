@@ -34,6 +34,7 @@ import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
 import type { MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
+import GenerationChips from './GenerationChips.vue';
 import MoveDisplay from './MoveDisplay.vue';
 import NavLink from './NavLink.vue';
 import Panel from './Panel.vue';
@@ -49,6 +50,10 @@ const props = defineProps<{
   /** `true` while the route's documents are in flight: the readout is a skeleton. */
   readonly loading: boolean;
   readonly id: number;
+  /** The generations this species has a learnset in, for the chips. */
+  readonly generations?: readonly number[] | undefined;
+  /** The generation whose learnset is on screen: the shared choice, or the species' newest. */
+  readonly generation?: number | null | undefined;
 }>();
 
 const emit = defineEmits<{ readonly next: []; readonly previous: [] }>();
@@ -77,6 +82,11 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
     <!-- The evolution chain, in the slot the page fills: the original's right panel is "what this
          species becomes, and what it learns", and the chain is what fills the panel's upper half. -->
     <slot name="chain" />
+
+    <!-- The learnset's generation, the same control the dex list's filter bar carries over the same
+         shared selection (`src/generation-filter.ts`): the reader picks a generation here and the
+         counter under it follows that partition. -->
+    <GenerationChips :generations="props.generations ?? []" :active="props.generation ?? null" />
 
     <!-- The reference's move summary: the readout, and the two round paging arrows beside it. -->
     <div class="move-summary">

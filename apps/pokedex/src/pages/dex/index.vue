@@ -12,23 +12,19 @@
  * nothing, online or off. Rows render through their own `DexRow` fragment and hover prefetches their
  * page, so opening a species from here is at most one request.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
-import { useMutation } from '@flamme/vue';
-import { graphql, type SpeciesList$result } from '$flamme';
+import { type SpeciesList$result } from '$flamme';
 import { useRoute } from 'vue-router';
 
 import DexList from '../../components/DexList.vue';
 import ErrorPanel from '../../components/ErrorPanel.vue';
 import { loadedSpeciesList, type DexNode, type SpeciesType } from '../../dex-types.js';
 import { useDexNavigation } from '../../dex-navigation.js';
-import {
-  clearDeviceMessage,
-  clearDeviceMessages,
-  setDeviceMessage,
-} from '../../device-message.js';
-import { favoritePopping, withFavoriteFeedback } from '../../favorite-feedback.js';
+import { clearDeviceMessages } from '../../device-message.js';
+import { favoritePopping } from '../../favorite-feedback.js';
+import { useFavoriteWrite } from '../../favorite-write.js';
 
 /**
  * The route's read, sourced from the generated loader and therefore from the cache. `usePageQuery()`
@@ -65,48 +61,23 @@ const failed = computed(
 /** The list, so `/dex?focus=search` can put the cursor in the search box. */
 const dex = ref<InstanceType<typeof DexList> | null>(null);
 
-const toggleFavoriteDocument = graphql(`
-	mutation ToggleFavoriteFromList($id: Int!) {
-		toggleFavorite(id: $id) {
-			species {
-				id
-				favorite
-				...FavoriteSpecies_toggle
-			}
-		}
-	}
-`);
-
-const { mutate, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
-
 /**
- * A refused star is published to the device's status strip rather than to a paragraph in this page's
- * flow: the strip is always rendered at a fixed height, so the reason appears without moving the
- * list under it. The list is long and the strip is one line, which is the whole surface a write from
- * a row needs.
+ * The star's write, from the shared favourite path: one idempotent `setFavorite` per direction
+ * through the local store, and the machine (`src/favorite-machine.ts`) as the value both this list's
+ * stars and the drawer render.
  */
-watch(
-  () => mutationErrors.value?.[0]?.message,
-  (message) => {
-    if (message === undefined) {
-      clearDeviceMessage('mutation');
-    } else {
-      setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: message });
-    }
-  },
-);
+const favoriteWrite = useFavoriteWrite();
 
 /**
  * Writes one row's favourite state. It is the same write the species screen makes, against the same
- * cache: the optimistic payload updates the `Species:<id>` record the row reads and the
- * `FavoriteSpecies` list the drawer renders, so both move in the same frame. The call goes through
- * the star's own feedback (`src/favorite-feedback.ts`): that button pops, and no document-level view
- * transition is started.
+ * machine and the same cache: the optimistic payload updates the `Species:<id>` record the row reads
+ * and the `FavoriteSpecies` list the drawer renders, and both the row's star and the drawer's
+ * membership are derived from `src/favorite-machine.ts`. The call goes through the star's own
+ * feedback (`src/favorite-feedback.ts`): that button pops, and no document-level view transition is
+ * started.
  */
 async function writeFavorite(id: number, favorite: boolean): Promise<void> {
-  await withFavoriteFeedback(id, () =>
-    mutate({ variables: { id }, optimistic: { toggleFavorite: { species: { id, favorite } } } }),
-  );
+  await favoriteWrite.write(id, favorite);
 }
 
 /** A click on a row's star. */

@@ -129,6 +129,14 @@ watch(
   },
 );
 
+/**
+ * The lid's two sections, for the slabs' active state: the dex list is its own screen, and every
+ * other route renders a species (an out-of-range id renders the error panel, which is still reached
+ * from the species section). `route.path` rather than the route name, because a query change
+ * (`/dex?focus=search`) stays on the same screen.
+ */
+const currentSection = computed(() => (route.path === '/dex' ? 'dex' : 'species'));
+
 onMounted(() => {
   const root = lcd.value;
   const target = endOfScreen.value;
@@ -172,8 +180,10 @@ onBeforeUnmount(() => {
         </p>
         <h1 class="device-title"><NavLink to="/dex">Pokédex</NavLink></h1>
         <nav class="app-nav" aria-label="Sections">
-          <NavLink class="nav-slab" to="/dex">dex</NavLink>
-          <NavLink class="nav-slab" to="/1">species</NavLink>
+          <NavLink class="nav-slab" to="/dex" :current="currentSection === 'dex'">dex</NavLink>
+          <NavLink class="nav-slab" to="/1" :current="currentSection === 'species'">
+            species
+          </NavLink>
         </nav>
       </header>
 
@@ -404,6 +414,21 @@ onBeforeUnmount(() => {
   background: var(--ink-soft);
   border-top-color: var(--shell-light);
   border-right-color: var(--shell-light);
+}
+/*
+ * The tab the reader is on. The two slabs used to be identical on both screens, so nothing said
+ * which half of the device was open. The lit one is the same "this destination is live" material the
+ * mobile tab bar uses (`.tab.is-on`, `MobileTabBar.vue`): the LCD's own green, with dark ink, which
+ * is distinct from the black default (`--outline`), from the hover (`--ink-soft`) and from the press
+ * (`--shell-deep`), and it is the one state the hover cannot reach.
+ */
+.nav-slab.is-current {
+  border-color: var(--lcd-border);
+  background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
+  color: var(--ink);
+}
+.nav-slab.is-current:hover {
+  background: linear-gradient(14deg, var(--lcd-dim) 60%, #fff 65%);
 }
 .nav-slab:active {
   background: var(--shell-deep);

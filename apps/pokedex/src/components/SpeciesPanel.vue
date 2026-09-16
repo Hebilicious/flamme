@@ -18,6 +18,7 @@
  */
 import { type InfoSpecies } from '../species-types.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
+import { HERO_TRANSITION_NAME } from '../view-transition.js';
 import Display from './Display.vue';
 import Icon from './Icon.vue';
 import Panel from './Panel.vue';
@@ -28,19 +29,34 @@ import Sprite from './Sprite.vue';
 const props = defineProps<{
   readonly species: InfoSpecies | null;
   readonly loading: boolean;
-  readonly favoritePending: boolean;
+  /**
+   * The value the star renders, from the favourite **state machine** (`src/favorite-machine.ts`),
+   * not from `species.favorite`: the machine holds the reader's intent while a write is in flight,
+   * queued or parked, and the drawer's membership is derived from the same object, so the star and
+   * the drawer cannot disagree.
+   */
+  readonly favorite: boolean;
+  /** `true` while this species' write is on the wire: the star disables itself. */
+  readonly favoriteBusy: boolean;
+  /** `true` when the server refused the write and it is parked with a retry. */
+  readonly favoriteFailed?: boolean | undefined;
   /** `true` while this species' star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly starPopping?: boolean | undefined;
 }>();
 
-const emit = defineEmits<{ readonly toggle: []; readonly remove: [] }>();
+const emit = defineEmits<{
+  readonly toggle: [];
+  readonly remove: [];
+  /** The parked write, sent again. */
+  readonly retry: [];
+}>();
 
 /**
  * Right-click on the star removes the favourite. Only when there is one to remove: otherwise the
  * browser's own menu is the reader's (`preventDefault` is not called).
  */
 function onContextMenu(event: MouseEvent): void {
-  if (props.species?.favorite !== true) {
+  if (!props.favorite) {
     return;
   }
   event.preventDefault();
@@ -51,17 +67,31 @@ function onContextMenu(event: MouseEvent): void {
 <template>
   <Panel side="left" id="species-panel" title="Species data">
     <template #actions>
+      <!-- The parked write's retry. It sits in the panel's head, which reserves its height whether or
+           not the button is rendered, so a refusal appears as a word rather than as a shift. -->
+      <button
+        v-if="props.favoriteFailed === true"
+        type="button"
+        class="favorite-retry"
+        data-testid="favorite-retry"
+        title="Send the refused favourite write again"
+        @click="emit('retry')"
+      >
+        retry
+      </button>
       <button
         id="favorite"
         type="button"
         class="favorite-button"
         :class="{ [FAVORITE_POP_CLASS]: props.starPopping === true }"
         data-testid="favorite"
-        :disabled="props.favoritePending || props.species === null"
+        :data-favorite="String(props.favorite)"
+        :data-state="props.favoriteFailed === true ? 'failed' : props.favoriteBusy ? 'writing' : 'synced'"
+        :disabled="props.favoriteBusy || props.species === null"
         @click="emit('toggle')"
         @contextmenu="onContextMenu"
       >
-        <Icon name="star" :filled="props.species?.favorite === true" />
+        <Icon name="star" :filled="props.favorite" />
       </button>
     </template>
 
@@ -72,9 +102,22 @@ function onContextMenu(event: MouseEvent): void {
     </p>
 
     <!-- The framed slot is the **frame**; the sprite inside it is a square that tightly wraps the
-         bitmap, so the hero keeps the sprite's own aspect whatever the panel's width is. -->
+         bitmap, so the hero keeps the sprite's own aspect whatever the panel's width is.
+
+         The sprite square is also the app's **one named element** for a view transition
+         (`HERO_TRANSITION_NAME`, `src/view-transition.ts`): the destination of a dex → species or a
+         species → species move, and nothing on the source side carries a name, so there is no second
+         box to interpolate and the hero appears at its final box on every trigger. The name is bound
+         rather than declared in CSS so the tests can read it, and it is on the square rather than on
+         the wide frame: naming the frame once made the browser scale a 578x168 picture of the panel
+         into a row. -->
     <div class="species-sprite-frame sprite-panel">
-      <Sprite id="species-sprite" :species="props.species" class="species-sprite" />
+      <Sprite
+        id="species-sprite"
+        :species="props.species"
+        class="species-sprite"
+        :style="{ viewTransitionName: HERO_TRANSITION_NAME }"
+      />
     </div>
 
     <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
@@ -140,7 +183,8 @@ function onContextMenu(event: MouseEvent): void {
  *
  * The square keeps the sprite at the sprite's own aspect: naming the whole wide slot once made the
  * browser scale a 578x168 picture of the panel down to a 52px row, which was the "random zoom" this
- * app had. The sprite is not named any more (`src/styles.css`), so nothing is snapshotted here.
+ * app had. The square is the app's one named element (`src/view-transition.ts`), and the name is
+ * bound in the template rather than declared here.
  */
 .species-sprite-frame {
   display: flex;
@@ -206,6 +250,31 @@ function onContextMenu(event: MouseEvent): void {
 .favorite-button:active:not(:disabled) {
   background: var(--lcd-dim);
   transform: scale(0.9);
+}
+/*
+ * The retry slab. It is the panel head's second control and it is short (1.6rem against the head's
+ * 2.5rem reserved height), so a refusal appearing changes a word on the strip rather than moving the
+ * readouts under it. A refused write is the one state the reader has to be able to act on.
+ */
+.favorite-retry {
+  display: grid;
+  place-items: center;
+  height: 1.6rem;
+  padding: 0 0.4rem;
+  border: 2px solid var(--outline);
+  border-radius: 3px;
+  background: var(--light-yellow);
+  color: var(--ink);
+  font-family: var(--readout);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.favorite-retry:hover {
+  background: var(--lcd);
+}
+.favorite-retry:active {
+  background: var(--lcd-dim);
 }
 @media (max-width: 48rem) {
   .species-sprite-frame {

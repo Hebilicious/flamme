@@ -93,12 +93,15 @@ export const MoveDisplayHarness = defineComponent({
   },
 });
 
-/** Mounts `SpeciesPanel` with the query's species; `favoritePending` is injectable. */
+/** Mounts `SpeciesPanel` with the query's species; the favourite machine's props are injectable. */
 export const SpeciesPanelHarness = defineComponent({
   name: 'SpeciesPanelHarness',
   props: {
     id: { type: Number, required: true },
-    favoritePending: { type: Boolean, default: false },
+    /** The machine's `writing` state: the star disables itself while a write is on the wire. */
+    favoriteBusy: { type: Boolean, default: false },
+    /** The value the machine renders (`src/favorite-machine.ts`). */
+    favorite: { type: Boolean, default: false },
   },
   setup(props) {
     const species = useSpecies(() => props.id);
@@ -106,7 +109,8 @@ export const SpeciesPanelHarness = defineComponent({
       h(SpeciesPanel, {
         species: species.value,
         loading: species.value === null,
-        favoritePending: props.favoritePending,
+        favorite: props.favorite,
+        favoriteBusy: props.favoriteBusy,
       });
   },
 });

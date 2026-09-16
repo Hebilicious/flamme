@@ -15,13 +15,14 @@
  * and a stripe down the left edge in the species' primary type colour (the one thing this app takes
  * from pokedex.org, whose tiles are painted by type).
  */
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql, type DexRow$key } from '$flamme';
 
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
+import { favoriteValue, reconcileFavorite } from '../favorite-machine.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
 import Icon from './Icon.vue';
@@ -99,6 +100,27 @@ const row = computed(() => {
 });
 
 /**
+ * The star's value, from the favourite **state machine** (`src/favorite-machine.ts`) rather than from
+ * the fragment's `favorite` leaf: the machine holds the reader's intent while a write is in flight,
+ * queued or parked, and the drawer's membership is derived from the same object. The leaf is only a
+ * **reconcile** input, watched below.
+ */
+const favorite = computed(() =>
+  row.value === null ? false : favoriteValue(row.value.id, row.value.favorite),
+);
+
+/** Every answer a row reads seeds the machine; the machine's own opinion is never overwritten by it. */
+watch(
+  row,
+  (value) => {
+    if (value !== null) {
+      reconcileFavorite(value.id, value.favorite);
+    }
+  },
+  { immediate: true },
+);
+
+/**
  * The species' primary type, which is the row's stripe colour. The palette itself stays in
  * `styles.css` (`[data-type]`), so this only publishes the attribute.
  */
@@ -110,7 +132,7 @@ const primaryType = computed(() => row.value?.typeNames[0]?.toLowerCase());
  */
 function onContextMenu(event: MouseEvent): void {
   const value = row.value;
-  if (value === null || !value.favorite) {
+  if (value === null || !favorite.value) {
     return;
   }
   event.preventDefault();
@@ -155,14 +177,15 @@ function onContextMenu(event: MouseEvent): void {
       v-if="row"
       type="button"
       class="dex-row-favorite"
-      :class="{ 'is-filled': row.favorite, [FAVORITE_POP_CLASS]: props.favoritePopping === true }"
-      :aria-pressed="row.favorite"
-      :aria-label="`${row.favorite ? 'Remove' : 'Add'} ${row.name} ${row.favorite ? 'from' : 'to'} favourites`"
+      :class="{ 'is-filled': favorite, [FAVORITE_POP_CLASS]: props.favoritePopping === true }"
+      :aria-pressed="favorite"
+      :aria-label="`${favorite ? 'Remove' : 'Add'} ${row.name} ${favorite ? 'from' : 'to'} favourites`"
       :data-testid="`dex-favorite-${row.id}`"
-      @click="emit('toggle', row.id, row.favorite)"
+      :data-favorite-state="favorite"
+      @click="emit('toggle', row.id, favorite)"
       @contextmenu="onContextMenu"
     >
-      <Icon name="star" :filled="row.favorite" />
+      <Icon name="star" :filled="favorite" />
     </button>
   </li>
 </template>

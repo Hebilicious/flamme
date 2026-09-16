@@ -2,20 +2,21 @@
 /**
  * The favourites ribbon (`FavoritesContainer.tsx`). The query lives in the layout, not the page, so
  * the ribbon outlives navigation between species (spec §14.1 row 8). Its `favorites @list(name:
- * "FavoriteSpecies")` field is what the `ToggleFavorite` payload's `...FavoriteSpecies_toggle`
- * spread updates in place, with no refetch (behaviour 5).
+ * "FavoriteSpecies")` field is what the favourite write's `...FavoriteSpecies_insert`/`_remove`
+ * spreads update in place, with no refetch (behaviour 5).
  *
  * This is the app's one **component-level** read, and deliberately so: the ribbon is rendered by the
  * layout, which is the record for `/` and outlives the page, so the document has no route of its own
  * to hang a generated loader on. A layout that *does* want a loader puts its document in
  * `+layout.gql` beside the file, which the generator picks up exactly like a page's `+page.gql`.
  *
- * The document is a `.gql` file imported here, alongside the `graphql()` tags a component uses for
- * its own fragments.
+ * The document is a `.gql` file imported here. It is also the **membership read** of the favourite
+ * state machine (`src/favorite-machine.ts`): the ids it answers with are what the stars and this
+ * drawer both derive from, so the drawer is a view of one state rather than a second source of it.
  *
  * The ribbon is also where a favourite is **removed**: a right-click on an entry removes that one
- * favourite (a plain click follows the link, as before). The write is this component's own mutation
- * document and the ordinary local-first path, so it is optimistic, durable and replayed exactly once.
+ * favourite (a plain click follows the link, as before). The write is the shared one
+ * (`src/favorite-write.ts`): idempotent, optimistic, durable and replayed exactly once.
  *
  * The ribbon is a **fixed-height** strip on the device, and its three states (loading, empty, some)
  * are laid out inside that height. Favouriting the first species therefore changes words, not
@@ -24,58 +25,58 @@
  */
 import { computed, watch } from 'vue';
 
-import { useMutation, useQuery } from '@flamme/vue';
-import { graphql } from '$flamme';
+import { useQuery } from '@flamme/vue';
 
 import FavoritesQuery from '../documents/Favorites.gql';
-import { setDeviceMessage, clearDeviceMessage } from '../device-message.js';
-import { withFavoriteFeedback } from '../favorite-feedback.js';
+import { inFavorites, reconcileFavorites } from '../favorite-machine.js';
+import { useFavoriteWrite } from '../favorite-write.js';
 import FavoritePreview from './FavoritePreview.vue';
 import Shimmer from './Shimmer.vue';
 
 const { data, fetching, source } = useQuery(FavoritesQuery);
 
 /**
- * The drawer's own write. The star on a page uses `ToggleFavorite`; this is the same mutation under
- * a third operation name (the runtime keys the queue and the cache by document), and it carries the
- * same `...FavoriteSpecies_toggle` spread, which is what makes a right-click remove the entry from
- * this list in the same frame, with no refetch.
+ * The membership **read**: the ids the server's favourites list holds. It is the transition that
+ * makes the list the truth about membership (`src/favorite-machine.ts`): a per-species boolean that
+ * says "not a favourite" while this list holds the id is ignored, which is the reported bug's exact
+ * shape (a star untoggled while the species sat in this drawer).
  */
-const removeFavoriteDocument = graphql(`
-	mutation RemoveFavorite($id: Int!) {
-		toggleFavorite(id: $id) {
-			species {
-				id
-				favorite
-				...FavoriteSpecies_toggle
-			}
-		}
-	}
-`);
+const allFavorites = computed(() => {
+  const value = data.value?.favorites;
+  return Array.isArray(value) ? value : [];
+});
 
-const { mutate, errors: mutationErrors } = useMutation(removeFavoriteDocument);
-
-/** A refused removal is published to the device's status strip, like every other write. */
 watch(
-  () => mutationErrors.value?.[0]?.message,
-  (message) => {
-    if (message === undefined) {
-      clearDeviceMessage('favorite');
-    } else {
-      setDeviceMessage({ id: 'favorite', testid: 'favorite-error', text: message });
-    }
+  () => allFavorites.value.map((entry) => entry.id),
+  (ids) => {
+    reconcileFavorites(ids);
   },
+  { immediate: true },
 );
 
 /**
- * Removes one favourite, local-first: the optimistic payload clears `favorite` and drops the entry
- * from `FavoriteSpecies` before anything is sent, so it works with the network gone, is queued
- * durably and is replayed exactly once when the server is reachable again.
+ * The entry's own write: the same idempotent `setFavorite(id, false)` the stars use, through the
+ * same machine (`src/favorite-write.ts`). The right-click is one direction: the drawer removes, it
+ * never stars.
+ */
+const favoriteWrite = useFavoriteWrite();
+
+/**
+ * The rendered list: the membership read filtered by the machine, so the drawer is a **view** of the
+ * favourite state rather than a second source of it. A species the machine says is off (an in-flight
+ * removal, a parked removal) leaves the drawer in the same frame the star empties, and one it says is
+ * on cannot be missing from the list's own order.
+ */
+const favorites = computed(() => allFavorites.value.filter((entry) => inFavorites(entry.id)));
+
+/**
+ * Removes one favourite, local-first: the optimistic layer clears `favorite` and drops the entry from
+ * `FavoriteSpecies` before anything is sent, so it works with the network gone, is queued durably and
+ * is replayed exactly once when the server is reachable again. The machine is what the drawer and the
+ * stars both read while that happens.
  */
 async function removeFavorite(id: number): Promise<void> {
-  await withFavoriteFeedback(id, () =>
-    mutate({ variables: { id }, optimistic: { toggleFavorite: { species: { id, favorite: false } } } }),
-  );
+  await favoriteWrite.write(id, false);
 }
 
 /**
@@ -84,19 +85,6 @@ async function removeFavorite(id: number): Promise<void> {
  * acted on) before the first response.
  */
 const settled = computed(() => source.value !== null);
-
-/**
- * The list elements; the loaded objects and a loading frame both satisfy the fragment's `$key`.
- *
- * `Array.isArray` is load-bearing and the compiler's types say so: a bare list loading frame is a
- * `LoadingType`, not an array (`Favorites$result` is the union of the answered shape and
- * `{ favorites: LoadingType }`), and `v-for` over the frame object would render one child per key.
- * The guard keeps the ribbon on its shimmer until a real array arrives.
- */
-const favorites = computed(() => {
-  const value = data.value?.favorites;
-  return Array.isArray(value) ? value : [];
-});
 
 /** The slot counter, chrome on the ribbon's right edge. */
 const count = computed(() => favorites.value.length);
