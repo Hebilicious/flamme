@@ -35,6 +35,11 @@ export function listRecordId(name: string): RecordId {
   return `${LIST_PREFIX}${name}`;
 }
 
+/** The list name a `List:<name>` record id holds, or `null` when the id is not a list record. */
+export function listNameOf(recordId: RecordId): string | null {
+  return recordId.startsWith(LIST_PREFIX) ? recordId.slice(LIST_PREFIX.length) : null;
+}
+
 /**
  * The opaque id `@includeListID` exposes as `__id` and `@listID(value:)` accepts: the record that
  * holds the list field plus the list name (`lists.ts:14-16`, e.g. `User:1::All_Items`).
@@ -85,6 +90,13 @@ export interface ListManagerOptions {
   readonly onChange?: (refs: readonly FieldRef[]) => void;
   /** Records removed from the cache entirely, which dirties every key touching them (rule 3). */
   readonly onRecordsChanged?: (recordIds: readonly RecordId[]) => void;
+  /**
+   * A list's registration changed: the name is new, or its `type`/`connection` was replaced.
+   *
+   * Registration is part of the serialized `lists` section even when membership never moves, so a
+   * consumer that encodes a snapshot incrementally has to hear about it (§6.10).
+   */
+  readonly onRegister?: (name: string) => void;
   /**
    * A connection gained a member: synthesize the edge Houdini writes so `edges` reflects a
    * local insert before any refetch (§6.7, `cache/lists.ts:310-362`).
@@ -145,6 +157,7 @@ export class ListManager {
   readonly #storage: InMemoryStorage;
   readonly #onChange: ((refs: readonly FieldRef[]) => void) | undefined;
   readonly #onRecordsChanged: ((recordIds: readonly RecordId[]) => void) | undefined;
+  readonly #onRegister: ((name: string) => void) | undefined;
   readonly #onConnectionInsert: ((info: ConnectionInsert) => void) | undefined;
   readonly #onConnectionRemove: ((info: ConnectionRemove) => void) | undefined;
   readonly #lists = new Map<string, ListSpec>();
@@ -165,6 +178,7 @@ export class ListManager {
     this.#storage = storage;
     this.#onChange = options.onChange;
     this.#onRecordsChanged = options.onRecordsChanged;
+    this.#onRegister = options.onRegister;
     this.#onConnectionInsert = options.onConnectionInsert;
     this.#onConnectionRemove = options.onConnectionRemove;
   }
@@ -192,9 +206,16 @@ export class ListManager {
     if (existing !== undefined && existing.type !== spec.type) {
       return;
     }
+    const changed =
+      existing === undefined ||
+      existing.connection !== spec.connection ||
+      existing.type !== spec.type;
     this.#lists.set(name, spec);
     if (filters !== undefined) {
       this.#filters.set(name, filters);
+    }
+    if (changed) {
+      this.#onRegister?.(name);
     }
   }
 

@@ -27,11 +27,33 @@ import type {
   WriteResult,
 } from '../cache.js';
 import { SnapshotVersionMismatchError } from '../errors.js';
-import type { PageKey, SerializedCache, SerializedPage } from '../serialize.js';
+import type {
+  PageKey,
+  SerializedCache,
+  SerializedChanges,
+  SerializedList,
+  SerializedPage,
+} from '../serialize.js';
 import { GarbageCollector } from './gc.js';
 import type { ReadContext, WriteContext } from './internal.js';
-import { asRecord, evaluateKey, fieldNameOf, isRecord, keyFieldsForType, recordIdFor, responseKeyFor } from './keys.js';
-import { ListManager, type ConnectionInsert, type ConnectionRemove, type ConnectionSite } from './lists.js';
+import {
+  asRecord,
+  evaluateKey,
+  fieldNameOf,
+  isRecord,
+  keyFieldsForType,
+  recordIdFor,
+  responseKeyFor,
+} from './keys.js';
+import {
+  LIST_IDS_FIELD,
+  ListManager,
+  listNameOf,
+  listRecordId,
+  type ConnectionInsert,
+  type ConnectionRemove,
+  type ConnectionSite,
+} from './lists.js';
 import {
   buildConnection,
   fromSerializedPage,
@@ -103,6 +125,19 @@ export class Cache {
   readonly #fragments = new Map<string, SubscriptionSelection>();
   /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
   readonly #pages = new Map<PageKey, PageEntry>();
+  /**
+   * List names whose **registration** changed since the previous {@link Cache.serializeChanges}.
+   *
+   * Membership changes arrive through the storage (the `List:<name>` record), but a registration
+   * alone changes the snapshot's `lists` section, so it is tracked here (§6.10).
+   */
+  readonly #dirtyLists = new Set<string>();
+  /** Page keys whose serialized entry changed since the previous `serializeChanges()`. */
+  readonly #dirtyPages = new Set<PageKey>();
+  /** The records one page's snapshot points at, so a record's existence change can find it. */
+  readonly #recordsByPage = new Map<PageKey, Set<RecordId>>();
+  /** The reverse of {@link #recordsByPage}: a record → the pages whose snapshot points at it. */
+  readonly #pagesByRecord = new Map<RecordId, Set<PageKey>>();
 
   constructor(config: CacheConfig, clock: () => number = systemClock) {
     this.config = config;
@@ -119,6 +154,9 @@ export class Cache {
       },
       onRecordsChanged: (records) => {
         this.#markRecordsDirty(records);
+      },
+      onRegister: (name) => {
+        this.#dirtyLists.add(name);
       },
       onConnectionInsert: (info) => {
         this.#synthesizeEdge(info);
@@ -312,6 +350,11 @@ export class Cache {
       }
     }
     layer.deleted.delete(from);
+    if (layer === this.storage.baseLayer()) {
+      // this method edits the layer's maps directly, so the storage cannot see the rewrite: a base
+      // rename changes `from`, `to` and every record whose links pointed at `from`
+      this.storage.markDirty([...layer.fields.keys(), ...layer.links.keys(), from, to]);
+    }
     this.#markRecordsDirty([from, to]);
     return found;
   }
@@ -326,46 +369,127 @@ export class Cache {
   serialize(): SerializedCache {
     const base = this.storage.baseLayer();
     const snapshot = this.storage.serialize(base);
-
-    const lists: Record<
-      string,
-      { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
-    > = {};
-    for (const name of this.lists.names) {
-      const spec = this.lists.spec(name);
-      if (spec === null) {
-        continue;
-      }
-      lists[name] = {
-        type: spec.type,
-        connection: spec.connection,
-        ids: [...this.lists.ids(name, base)],
-      };
-    }
-
-    const pages: Record<PageKey, SerializedPage> = {};
-    for (const key of [...this.#pages.keys()].toSorted()) {
-      const entry = this.#pages.get(key);
-      if (entry === undefined || entry.current === null) {
-        continue;
-      }
-      // a page built while an optimistic layer was open can point at layer-only records; it is not
-      // part of the persisted base state until the layer resolves (rule 6, C1)
-      if (!this.#pageIsBaseOnly(entry.current, base)) {
-        continue;
-      }
-      pages[key] = toSerializedPage(entry.current, entry.mode);
-    }
-
     return {
       v: SNAPSHOT_VERSION,
       compiler: COMPILER_VERSION,
       records: snapshot.records,
       links: snapshot.links,
+      lists: this.#serializeLists(base),
+      pages: this.#serializePages(base),
+      fetchedAt: this.stale.fetchedAt(base.id),
+    };
+  }
+
+  /**
+   * The changes since the previous drain, in {@link Cache.serialize}'s shape (§6.10).
+   *
+   * A consumer that keeps the previous snapshot can replace only these entries instead of walking
+   * the whole cache, which is what keeps a durable write proportional to what changed. The change
+   * sets are **drained**: one change is reported once, and a `full` result carries the whole
+   * snapshot so a consumer can never miss one. {@link Cache.hasSerializedChanges} answers the same
+   * question without draining.
+   */
+  serializeChanges(): SerializedChanges {
+    const drained = this.storage.drainBaseChanges();
+    if (drained.full) {
+      const snapshot = this.serialize();
+      this.#dirtyLists.clear();
+      this.#dirtyPages.clear();
+      return { full: true, snapshot };
+    }
+    const base = this.storage.baseLayer();
+
+    // a list's membership lives in the storage as the `List:<name>` record, so a change to that
+    // record is a change to the `lists` section too
+    const lists = new Map<string, SerializedList | null>();
+    for (const recordId of drained.records.keys()) {
+      const name = listNameOf(recordId);
+      if (name !== null) {
+        lists.set(name, this.#serializeList(name, base));
+      }
+    }
+    for (const name of this.#dirtyLists) {
+      lists.set(name, this.#serializeList(name, base));
+    }
+    this.#dirtyLists.clear();
+
+    // a page may only reference base-layer records (rule 6), so a record that appeared or vanished
+    // can change whether the pages pointing at it belong in the snapshot
+    const dirtyPages = new Set(this.#dirtyPages);
+    this.#dirtyPages.clear();
+    for (const recordId of drained.existence) {
+      for (const key of this.#pagesByRecord.get(recordId) ?? []) {
+        dirtyPages.add(key);
+      }
+    }
+    const pages = new Map<PageKey, SerializedPage | null>();
+    for (const key of dirtyPages) {
+      pages.set(key, this.#serializePage(key, base));
+    }
+
+    return {
+      full: false,
+      v: SNAPSHOT_VERSION,
+      compiler: COMPILER_VERSION,
+      records: drained.records,
+      links: drained.links,
       lists,
       pages,
-      fetchedAt: this.stale.fetchedAt(this.storage.baseLayer().id),
+      fetchedAt: this.stale.fetchedAt(base.id),
     };
+  }
+
+  /** `true` when {@link Cache.serializeChanges} would report anything. */
+  hasSerializedChanges(): boolean {
+    return this.storage.hasChanges || this.#dirtyLists.size > 0 || this.#dirtyPages.size > 0;
+  }
+
+  /** The `lists` section: one entry per registered list, in registration order. */
+  #serializeLists(base: CacheLayer): Record<string, SerializedList> {
+    const lists: Record<string, SerializedList> = {};
+    for (const name of this.lists.names) {
+      const entry = this.#serializeList(name, base);
+      if (entry !== null) {
+        lists[name] = entry;
+      }
+    }
+    return lists;
+  }
+
+  /** One list's serialized entry, or `null` when nothing registers the name. */
+  #serializeList(name: string, base: CacheLayer): SerializedList | null {
+    const spec = this.lists.spec(name);
+    if (spec === null) {
+      return null;
+    }
+    return { type: spec.type, connection: spec.connection, ids: [...this.lists.ids(name, base)] };
+  }
+
+  /** The `pages` section, keys sorted. */
+  #serializePages(base: CacheLayer): Record<PageKey, SerializedPage> {
+    const pages: Record<PageKey, SerializedPage> = {};
+    for (const key of [...this.#pages.keys()].toSorted()) {
+      const entry = this.#serializePage(key, base);
+      if (entry !== null) {
+        pages[key] = entry;
+      }
+    }
+    return pages;
+  }
+
+  /**
+   * One page's serialized entry, or `null` when it is not in the snapshot: no current page, or a
+   * current page that points at a record outside the base layer (rule 6, C1).
+   */
+  #serializePage(key: PageKey, base: CacheLayer): SerializedPage | null {
+    const entry = this.#pages.get(key);
+    if (entry === undefined || entry.current === null) {
+      return null;
+    }
+    if (!this.#pageIsBaseOnly(entry.current, base)) {
+      return null;
+    }
+    return toSerializedPage(entry.current, entry.mode);
   }
 
   /**
@@ -384,6 +508,7 @@ export class Cache {
     }
 
     this.#pages.clear();
+    this.#clearPageTracking();
     for (const [key, page] of Object.entries(validated.pages)) {
       const hydrated = fromSerializedPage(page);
       const entry = createPageEntry(hydrated, page.mode);
@@ -394,9 +519,79 @@ export class Cache {
         before: null,
       });
       this.#pages.set(key, entry);
+      // the indexes are rebuilt for the hydrated pages too: a later write that creates or removes
+      // one of their records has to re-open them (the storage reported this hydrate as a full change)
+      this.#trackPage(key);
     }
 
     this.stale.setSnapshotTime(validated.fetchedAt);
+  }
+
+  /**
+   * Fills the cache from a snapshot **without replacing** what it already holds (§6.10 rule 4).
+   *
+   * The mirror image of {@link Cache.hydrate}, and the precedence a durable local snapshot needs: a
+   * record, link, list or page the cache already carries wins, and the snapshot supplies only what
+   * is missing. A device's snapshot is a page load behind the fresh SSR payload that was hydrated
+   * into the same cache, so it must fill the gaps around it, never overwrite it. The payload also
+   * keeps its snapshot time when the cache was not empty, so a restore cannot make fresh data look
+   * as old as the device's copy.
+   *
+   * Validation is exactly `hydrate`'s: a malformed or foreign snapshot raises
+   * `SnapshotVersionMismatchError` (FLM4005) and leaves the cache untouched, which is what keeps an
+   * older build's payload from being merged into a new build's cache.
+   */
+  hydrateMissing(snapshot: SerializedCache): void {
+    const validated = validateSnapshot(snapshot);
+    const base = this.storage.baseLayer();
+    const hadRecords = this.storage.knownRecords().size > 0;
+
+    // a record the base layer already holds is the payload's: record-level precedence, so a field
+    // the payload did not select stays unknown rather than coming back from the older snapshot
+    const records: Record<RecordId, Record<string, unknown>> = {};
+    const links: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
+    for (const [recordId, fields] of Object.entries(validated.storage.records)) {
+      if (!this.storage.hasRecord(recordId, base)) {
+        records[recordId] = fields;
+      }
+    }
+    for (const [recordId, fields] of Object.entries(validated.storage.links)) {
+      if (!this.storage.hasRecord(recordId, base)) {
+        links[recordId] = fields;
+      }
+    }
+    this.storage.fillMissing({ records, links });
+
+    for (const [name, list] of Object.entries(validated.lists)) {
+      const spec: ListSpec = { name, type: list.type, connection: list.connection };
+      this.lists.register(name, spec);
+      // Membership lives in the storage as the `List:<name>` record, so a list whose array the
+      // fill skipped is one the payload answered: seeding the snapshot's ids over it would undo it.
+      if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
+        this.lists.seed(name, list.ids, base);
+      }
+    }
+
+    for (const [key, page] of Object.entries(validated.pages)) {
+      if (this.#pages.has(key)) {
+        continue;
+      }
+      const hydrated = fromSerializedPage(page);
+      const entry = createPageEntry(hydrated, page.mode);
+      entry.known.set(pageSignature(null, null), {
+        snapshot: hydrated,
+        after: null,
+        before: null,
+      });
+      this.#pages.set(key, entry);
+      this.#trackPage(key);
+    }
+
+    if (!hadRecords) {
+      // nothing was hydrated before this restore: the snapshot is the whole cache, so its write
+      // time is the cache's, exactly as `hydrate` stamps it
+      this.stale.setSnapshotTime(validated.fetchedAt);
+    }
   }
 
   /** Delivers pending notifications now instead of on the next microtask (§6.6). */
@@ -447,6 +642,7 @@ export class Cache {
       after: cursors.after,
       before: cursors.before,
     });
+    this.#trackPage(key);
   }
 
   /** The current connection snapshot of an artifact's paginated field, read unmasked (§6.8). */
@@ -498,6 +694,7 @@ export class Cache {
         after: entry.after,
         before: entry.before,
       });
+      this.#trackPage(key);
     }
     if (refetch.mode === 'Infinite') {
       // every page merged into one record, so there is nothing to adopt: only the snapshot moves
@@ -546,6 +743,7 @@ export class Cache {
     installed.after = target.after;
     installed.before = target.before;
     installed.known.set(pageSignature(target.after, target.before), target);
+    this.#trackPage(key);
     this.#markRecordsDirty([located.parentId, pageId]);
     return true;
   }
@@ -607,6 +805,58 @@ export class Cache {
     return true;
   }
 
+  /**
+   * Notes that a page's serialized entry may have changed, and re-indexes the records it points at.
+   *
+   * The reverse index is what makes the page check incremental: a page belongs in the snapshot only
+   * while every record it points at exists in the base layer (§6.10 rule 6), and a record that
+   * appears or vanishes has to re-open exactly the pages that reference it.
+   */
+  #trackPage(key: PageKey): void {
+    this.#dirtyPages.add(key);
+    const previous = this.#recordsByPage.get(key);
+    if (previous !== undefined) {
+      this.#recordsByPage.delete(key);
+      for (const recordId of previous) {
+        const keys = this.#pagesByRecord.get(recordId);
+        keys?.delete(key);
+        if (keys !== undefined && keys.size === 0) {
+          this.#pagesByRecord.delete(recordId);
+        }
+      }
+    }
+    const current = this.#pages.get(key)?.current ?? null;
+    if (current === null) {
+      return;
+    }
+    const records = new Set<RecordId>();
+    for (const id of current.ids) {
+      records.add(id);
+    }
+    for (const edge of current.edges) {
+      records.add(edge.id);
+    }
+    if (records.size === 0) {
+      return;
+    }
+    this.#recordsByPage.set(key, records);
+    for (const recordId of records) {
+      let keys = this.#pagesByRecord.get(recordId);
+      if (keys === undefined) {
+        keys = new Set();
+        this.#pagesByRecord.set(recordId, keys);
+      }
+      keys.add(key);
+    }
+  }
+
+  /** Forgets every page mark and the indexes behind them. */
+  #clearPageTracking(): void {
+    this.#dirtyPages.clear();
+    this.#recordsByPage.clear();
+    this.#pagesByRecord.clear();
+  }
+
   /** Drops every record, listener, list, page and fragment registration. */
   reset(): void {
     this.storage.reset();
@@ -616,6 +866,8 @@ export class Cache {
     this.gc.clear();
     this.#pages.clear();
     this.#fragments.clear();
+    this.#dirtyLists.clear();
+    this.#clearPageTracking();
   }
 
   /** The SSR teardown: `reset()`, leaving the instance empty and reusable (§6.10, D6). */
@@ -651,9 +903,7 @@ export class Cache {
       return;
     }
     const nodeType =
-      typeof node.data['__typename'] === 'string'
-        ? node.data['__typename']
-        : located.nodeSpec.type;
+      typeof node.data['__typename'] === 'string' ? node.data['__typename'] : located.nodeSpec.type;
     // the edges field's own spec carries the edge type; Houdini's literal `${nodeType}Edge` is only
     // the fallback for a spec the compiler never typed
     const edgeType = located.edgesSpec.type === '' ? `${nodeType}Edge` : located.edgesSpec.type;
@@ -814,7 +1064,10 @@ interface PageEntry {
   readonly known: Map<string, KnownPage>;
 }
 
-function createPageEntry(current: ConnectionSnapshot | null, mode: 'SinglePage' | 'Infinite'): PageEntry {
+function createPageEntry(
+  current: ConnectionSnapshot | null,
+  mode: 'SinglePage' | 'Infinite',
+): PageEntry {
   return { current, after: null, before: null, mode, known: new Map() };
 }
 
@@ -851,9 +1104,7 @@ function neighbourPage(
       continue;
     }
     const matches =
-      direction === 'forward'
-        ? page.after === wanted
-        : page.snapshot.pageInfo.endCursor === wanted;
+      direction === 'forward' ? page.after === wanted : page.snapshot.pageInfo.endCursor === wanted;
     if (matches) {
       return page;
     }
@@ -900,7 +1151,10 @@ function validateSnapshot(snapshot: unknown): ValidatedSnapshot {
   }
   const version = root['v'];
   if (version !== SNAPSHOT_VERSION) {
-    fail(typeof version === 'number' ? version : Number.NaN, `expected snapshot version ${SNAPSHOT_VERSION}`);
+    fail(
+      typeof version === 'number' ? version : Number.NaN,
+      `expected snapshot version ${SNAPSHOT_VERSION}`,
+    );
   }
   const compiler = root['compiler'];
   if (typeof compiler !== 'string') {
@@ -958,7 +1212,10 @@ function validateLinks(
       } else if (Array.isArray(target) && target.every((entry) => typeof entry === 'string')) {
         links[field] = [...target];
       } else {
-        fail(SNAPSHOT_VERSION, `link "${recordId}.${field}" is not a record id, an id array or null`);
+        fail(
+          SNAPSHOT_VERSION,
+          `link "${recordId}.${field}" is not a record id, an id array or null`,
+        );
       }
     }
     out[recordId] = links;
@@ -968,7 +1225,10 @@ function validateLinks(
 
 function validateLists(
   value: unknown,
-): Record<string, { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }> {
+): Record<
+  string,
+  { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[] }
+> {
   const table = asObject(value);
   if (table === null) {
     fail(SNAPSHOT_VERSION, 'the lists table is not an object');
@@ -976,7 +1236,11 @@ function validateLists(
   const out: Record<string, { type: string; connection: boolean; ids: readonly RecordId[] }> = {};
   for (const [name, list] of Object.entries(table)) {
     const entry = asObject(list);
-    if (entry === null || typeof entry['type'] !== 'string' || typeof entry['connection'] !== 'boolean') {
+    if (
+      entry === null ||
+      typeof entry['type'] !== 'string' ||
+      typeof entry['connection'] !== 'boolean'
+    ) {
       fail(SNAPSHOT_VERSION, `list "${name}" has no type/connection`);
     }
     const ids = entry['ids'];

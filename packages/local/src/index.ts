@@ -90,6 +90,8 @@ export type {
   LocalMutationOutcome,
   /** The options of one local mutation: its variables and its optimistic payload. */
   LocalMutateOptions,
+  /** How a burst of cache writes is coalesced into one adapter write. */
+  LocalPersistOptions,
   /** The backoff of a retryable transport failure. */
   LocalRetryOptions,
   /** Schedules one delayed callback and returns its canceller; tests inject a fake timer. */

@@ -182,6 +182,29 @@ export type LocalEvent = {
 /** What {@link LocalFirstOptions.online} overrides. */
 export type OnlineSource = () => boolean;
 
+/**
+ * How a burst of cache writes is coalesced into one adapter write.
+ *
+ * A navigation writes several payloads into the cache (the route's loader, a route group, a bar),
+ * each in its own task, so a per-task persist wrote the whole snapshot several times per navigation.
+ * The window is **trailing**: the write happens `delayMs` after the last change, but never later
+ * than `maxDelayMs` after the first one, so a stream of changes cannot defer durability forever. A
+ * mutation's own queue write and `pagehide`/`freeze`/a hidden tab do not wait for the window at all:
+ * they call {@link LocalFirst.persist} directly.
+ */
+export interface LocalPersistOptions {
+  /** The trailing window. Default `250`. `0` writes as soon as the current task ends. */
+  readonly delayMs?: number;
+  /** The ceiling on the deferral, however many changes arrive. Default `1000`. */
+  readonly maxDelayMs?: number;
+  /**
+   * Schedules the window and returns its canceller; tests inject a fake. The default is the window
+   * (`setTimeout(delayMs)`), and the write then runs at the first idle moment when the host offers
+   * `requestIdleCallback`, with `delayMs` as that callback's own deadline.
+   */
+  readonly schedule?: LocalScheduler;
+}
+
 /** Everything {@link createLocalFirst} accepts. */
 export interface LocalFirstOptions {
   /**
@@ -198,6 +221,8 @@ export interface LocalFirstOptions {
   readonly online?: OnlineSource;
   /** The backoff of a retryable transport failure. */
   readonly retry?: LocalRetryOptions;
+  /** How a burst of cache writes is coalesced. Defaults to a 250 ms trailing window. */
+  readonly persist?: LocalPersistOptions;
   /** Attempts before a retryable failure parks the entry. Default `Infinity`. */
   readonly maxAttempts?: number;
   /** The clock every timestamp comes from. Default `Date.now`. */
@@ -234,6 +259,12 @@ export interface LocalFirst {
    * Restores the durable snapshot: the confirmed cache is hydrated, the queue is adopted, and every
    * queued local write is re-applied into its own optimistic layer.
    *
+   * The restore **fills, it does not replace**: a record, link, list or page this page load's fresh
+   * payload already carries wins, and the snapshot supplies what it does not. `createFlamme({
+   * hydrate })` hydrates that payload before `ready` (which is this promise), so the device's copy
+   * of a record can never outrank the server's: after a deploy the page renders the new build's
+   * values and still paints from the device whatever the payload never carried.
+   *
    * Named `restore`, not `hydrate`: `hydrate` is SSR cache hydration throughout Flamme
    * (`createFlamme({ hydrate })`, `Client.hydrate`, `Cache.hydrate`), and this method does something
    * else — it brings back what this device persisted and replays it.
@@ -245,9 +276,14 @@ export interface LocalFirst {
    * @deprecated Use {@link LocalFirst.restore}. This member only names its replacement.
    */
   readonly hydrate: never;
-  /** Coalesces a write to the adapter into the next microtask; a no-op until a client is bound. */
+  /**
+   * Opens (or re-arms) the coalescing window; the adapter is written once, when it closes.
+   *
+   * A no-op until a client is bound, and a no-op when the cache and the queue hold nothing the
+   * adapter does not already have, so a read that writes an identical payload schedules nothing.
+   */
   schedulePersist(): void;
-  /** Writes the confirmed cache plus the queue to the adapter. */
+  /** Writes the confirmed cache plus the queue to the adapter, now rather than at the window. */
   persist(): Promise<void>;
   /** Sends the queued mutations in order; a no-op while offline, syncing, or parked. */
   flush(): Promise<void>;

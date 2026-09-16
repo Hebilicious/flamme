@@ -49,14 +49,18 @@ export interface RecordingAdapter extends LocalAdapter {
   read(key: string): string | null;
   /** Every key the adapter holds. */
   keys(): string[];
+  /** How many `set` calls the adapter has taken, for the assertions about coalescing. */
+  writes(): number;
 }
 
 /** Builds a {@link RecordingAdapter}, optionally seeded. */
 export function recordingAdapter(initial: Readonly<Record<string, string>> = {}): RecordingAdapter {
   const records = new Map<string, string>(Object.entries(initial));
+  let writes = 0;
   return {
     get: async (key: string): Promise<string | null> => records.get(key) ?? null,
     set: async (key: string, value: string): Promise<void> => {
+      writes += 1;
       records.set(key, value);
     },
     remove: async (key: string): Promise<void> => {
@@ -64,6 +68,7 @@ export function recordingAdapter(initial: Readonly<Record<string, string>> = {})
     },
     read: (key: string): string | null => records.get(key) ?? null,
     keys: (): string[] => [...records.keys()],
+    writes: (): number => writes,
   };
 }
 

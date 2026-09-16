@@ -26,7 +26,7 @@ import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';
-import type { SerializedCache } from './serialize.js';
+import type { SerializedCache, SerializedChanges } from './serialize.js';
 import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
 import { RequestRegistry } from './requests.js';
@@ -496,10 +496,41 @@ export class Client {
     return this.cache.serialize();
   }
 
+  /**
+   * The changes since the previous call, for a consumer that already holds the snapshot (§6.10).
+   *
+   * `{ full: true }` carries the whole snapshot (the cache was hydrated or reset); otherwise the
+   * delta names exactly the records, lists and pages that changed. Drain semantics: one change is
+   * reported once.
+   */
+  serializeChanges(): SerializedChanges {
+    assertAlive(this, 'serializeChanges');
+    return this.cache.serializeChanges();
+  }
+
+  /** `true` when {@link Client.serializeChanges} would report anything, without draining it. */
+  hasSerializedChanges(): boolean {
+    assertAlive(this, 'hasSerializedChanges');
+    return this.cache.hasSerializedChanges();
+  }
+
   /** Replaces the cache with a serialized snapshot; a malformed one is ignored with FLM4005. */
   hydrate(snapshot: SerializedCache): void {
     assertAlive(this, 'hydrate');
     this.cache.hydrate(snapshot);
+  }
+
+  /**
+   * Fills the cache from a serialized snapshot without replacing what it already holds (§6.10).
+   *
+   * The records, links, lists and pages the cache already carries win; the snapshot supplies only
+   * what is missing. A durable local snapshot is restored this way (`LocalFirst.restore`), so the
+   * fresh payload hydrated into the same client outranks a device's older copy of those records.
+   * A malformed or foreign snapshot is refused with FLM4005, leaving the cache untouched.
+   */
+  hydrateMissing(snapshot: SerializedCache): void {
+    assertAlive(this, 'hydrateMissing');
+    this.cache.hydrateMissing(snapshot);
   }
 
   /** Deliver coalesced notifications now instead of on the next microtask. */
