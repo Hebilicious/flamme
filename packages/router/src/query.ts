@@ -17,7 +17,12 @@ import { useRoute } from 'vue-router';
 import { useQuery, type QueryHandle } from '@flamme/vue';
 import type { GraphQLResponseError } from '@flamme/runtime';
 
-import { QueryLoaderError, pauseLoaderFor, type RouteQueryLoader } from './loader.js';
+import {
+  QueryLoaderError,
+  isBackgroundLoaderPending,
+  pauseLoaderFor,
+  type RouteQueryLoader,
+} from './loader.js';
 
 /** The `useRouteQuery` options: the two `useQuery` switches that do not change the read itself. */
 export interface UseRouteQueryOptions {
@@ -108,11 +113,27 @@ export function useRouteQuery<TData>(
   const errors = computed<readonly GraphQLResponseError[] | null>(() =>
     mergeErrors(query.errors.value, loaderError.value),
   );
+  /**
+   * A **background** loader's read is a navigation-level request the page's own store may never have
+   * joined (a composed record's own document read is paused while the composed request is open), so
+   * the loader's own `isLoading` is part of what "a read has not answered yet" means here. For an
+   * awaited loader the navigation has settled before the page mounts, `isLoading` is `false`, and
+   * this is the store's own `fetching`.
+   */
+  const fetching = computed(() => {
+    if (query.fetching.value) {
+      return true;
+    }
+    if (!loader.background) {
+      return false;
+    }
+    return isBackgroundLoaderPending(loader) && (state?.isLoading.value ?? false);
+  });
 
   return {
     data: query.data,
     errors,
-    fetching: query.fetching,
+    fetching,
     partial: query.partial,
     stale: query.stale,
     hasNext: query.hasNext,

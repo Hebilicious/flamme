@@ -13,6 +13,7 @@
  * goes through `client.query` so the §5.6 in-flight table and the cache subscription do the work.
  */
 import type { RouteLocation } from 'vue-router';
+import { reactive } from 'vue';
 import {
   DataLoaderPlugin,
   defineBasicLoader,
@@ -73,6 +74,15 @@ export interface RouteQueryDefinition<TData> {
   readonly policy: CachePolicy | undefined;
   /** The predicate that skips the request, or `undefined` when the loader always runs. */
   readonly enabled: ((route: RouteLocation) => boolean) | undefined;
+  /**
+   * `true` when this loader's read is **background**: the navigation it belongs to does not wait for
+   * it, and the page renders its own pending state until the payload lands.
+   *
+   * A page's handle adds the loader's own `isLoading` to its `fetching` while this is set, because
+   * the loader's read is then the only thing that knows a navigation-level request is still open
+   * (see {@link QueryLoaderOptions.background}).
+   */
+  readonly background: boolean;
 }
 
 /**
@@ -104,6 +114,27 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
    * record, so without it a layout and a page would each issue their own composed request.
    */
   readonly claim?: (route: RouteLocation) => boolean | Promise<boolean>;
+  /**
+   * `true` makes this loader's read **background**: the navigation guard commits the navigation
+   * without waiting for the response, the page renders its own pending state, and the payload lands
+   * in the cache when it arrives, updating the page.
+   *
+   * The read itself is unchanged: the same one request, deduplicated and joinable through the
+   * client's in-flight table (§5.6), started by the guard exactly as an awaited loader's is. What
+   * changes is who waits. The page's handle (`usePageQuery()`/`useRouteQuery()`) reports `fetching`
+   * while the response is outstanding and `data` stays `null`, which is precisely the read that has
+   * not answered yet, and a failure arrives on `errors` once the request settles instead of
+   * cancelling the navigation that already completed.
+   *
+   * **SSR still awaits.** A server render cannot paint a pending state, so on the server this option
+   * has no effect: vue-router's loader guard awaits a lazy loader on the server whatever its `lazy`
+   * value, and the loader's own read settles before the navigation does, which is what the SSR
+   * payload is rendered from.
+   *
+   * A route whose loader must answer before the page can render anything (an authorization check, a
+   * redirect keyed on the response) keeps the default and stays awaited.
+   */
+  readonly background?: boolean;
 }
 
 /** The typed error a failed query surfaces through the loader's `error` ref and `router.onError`. */
@@ -147,6 +178,41 @@ export function pauseLoaderFor<TData, TResult>(
   } finally {
     pausedLoaders.delete(loader);
   }
+}
+
+/**
+ * The background loaders whose navigation-level request is still open, and the predicate the page's
+ * handle reads through.
+ *
+ * A background loader is the only thing that knows its navigation-level read is outstanding: the
+ * guard has already committed, so vue-router reports the navigation as done, and the page's own read
+ * of the same document may legitimately never have started (a composed record's own document read is
+ * paused while the composed request is open, `research/route-composition-design.md` §3.3). `fetching`
+ * on the handle therefore unions the loader's own `isLoading` in while the entry is marked here,
+ * which is what makes "the page renders its own pending state" true rather than nearly true.
+ *
+ * The set is `reactive` rather than a `WeakSet`, so the handle's `computed` re-evaluates when it
+ * changes, and it is keyed by the loader, so it can never leak across apps.
+ */
+const pendingBackgroundLoaders = reactive(new Set<object>());
+
+/** Marks a background loader's navigation-level request as open, and returns the undo. */
+function markBackgroundPending(loader: object): () => void {
+  pendingBackgroundLoaders.add(loader);
+  return () => {
+    pendingBackgroundLoaders.delete(loader);
+  };
+}
+
+/**
+ * `true` while a **background** loader's navigation-level request is still open.
+ *
+ * `useRouteQuery()` reads it to include the loader's own `isLoading` in the handle's `fetching`: for
+ * an awaited loader the navigation has always settled before a page mounts, so its `isLoading` is
+ * already `false` and the union changes nothing.
+ */
+export function isBackgroundLoaderPending(loader: object): boolean {
+  return pendingBackgroundLoaders.has(loader);
 }
 
 /**
@@ -267,6 +333,10 @@ export function queryLoader<A extends Artifact<'query'>>(
       }
       const signal = context.signal;
       const pending = nextPayload();
+      // A background read is outstanding until its response settles, which is exactly how long the
+      // loader's own `isLoading` is true and the page's handle must report `fetching`
+      // (`pendingBackgroundLoaders`). The mark covers the whole read, `finally` below releases it.
+      const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
         const request = client.query<ArtifactData<A>>(
           query,
@@ -284,7 +354,8 @@ export function queryLoader<A extends Artifact<'query'>>(
           void request.catch(() => undefined);
           // The same rule `failuresOf` applies, over the first payload the runtime handed us: a
           // cache miss is not a failure, and a partial read reports through `partial`.
-          const failures = firstPayload === null ? [] : failuresOf(firstPayload, query.partial === true);
+          const failures =
+            firstPayload === null ? [] : failuresOf(firstPayload, query.partial === true);
           if (failures.length > 0) {
             throw new QueryLoaderError(failures);
           }
@@ -313,6 +384,8 @@ export function queryLoader<A extends Artifact<'query'>>(
           throw error;
         }
         throw new QueryLoaderError(errorList(error), { cause: error });
+      } finally {
+        unmark?.();
       }
       // `errors: true` opts this loader into `DataLoaderPlugin`'s `errors` list. vue-router only
       // consults that list when the loader's own `options.errors === true`; without the opt-in an
@@ -320,7 +393,12 @@ export function queryLoader<A extends Artifact<'query'>>(
       // species) from cancelling the navigation. With no such list configured, the rejection still
       // fails the navigation exactly as before.
     },
-    { errors: true },
+    // `lazy` is vue-router's own spelling for "do not hold the client-side navigation on this
+    // loader". It is deliberately **not** mirrored into the loader body: the body still awaits its
+    // read, which keeps `isLoading` honest for the page's `fetching`, keeps a failure on the loader's
+    // `error` ref, and is what the server awaits (vue-router's guard awaits a lazy loader on the
+    // server whatever this says), which is the SSR guarantee `background` documents.
+    { errors: true, lazy: options.background === true },
   );
   // The loader stays callable and stays the value `meta.loaders` holds; the definition rides on it
   // so `useRouteQuery(loader)` can render the same read without the page naming the document again.
@@ -336,6 +414,7 @@ function definitionOf<A extends Artifact<'query'>>(
     variables: (route) => resolveVariables(options.variables, route),
     policy: options.policy,
     enabled: options.enabled,
+    background: options.background === true,
   };
 }
 

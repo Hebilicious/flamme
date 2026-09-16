@@ -128,6 +128,16 @@ export interface ResolvedRoutingConfig {
    * (`research/route-composition-design.md`).
    */
   readonly compose: 'route' | 'document';
+  /**
+   * `await` (the default) makes the navigation guard hold the navigation until each generated
+   * loader's read has answered; `background` makes every generated loader **background**, so the
+   * guard commits the navigation and the page renders its own pending state while the read is on
+   * the wire (`QueryLoaderOptions.background`). Default `await`.
+   *
+   * The option is ignored on the server whatever it says: a server render cannot paint a pending
+   * state, so vue-router's guard awaits a background loader there.
+   */
+  readonly loaders: 'await' | 'background';
   /** Per-route param renames, keyed by route path pattern. */
   readonly params: RouteParamOverrides;
 }
@@ -233,6 +243,11 @@ export interface RoutePlan {
   readonly documentFiles: readonly string[];
   /** Every document file name a layout may declare, one per configured extension. */
   readonly layoutDocumentFiles: readonly string[];
+  /**
+   * Whether the generated loaders are awaited (`'await'`) or background (`'background'`), from
+   * `routing.loaders`. The emitter writes the option into every generated loader call.
+   */
+  readonly loaders: 'await' | 'background';
   /** Warnings, sorted by file then code. */
   readonly warnings: readonly RouteWarning[];
 }
@@ -362,8 +377,21 @@ export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingCon
     layoutDocumentFiles,
     documentExtensions: documentExtensionsOf(record),
     compose: composeOption(record),
+    loaders: loadersOption(record),
     params: paramsOption(record),
   };
+}
+
+/**
+ * The `routing.loaders` option, defaulting to `'await'`.
+ *
+ * The option is validated at config load (`assertRouting` accepts `'await'` and `'background'`), and
+ * anything that is not exactly `'background'` keeps the awaited behavior: a hand-built config object
+ * that reaches the planner without validation should get the product default, never a silently
+ * background route.
+ */
+function loadersOption(record: object): 'await' | 'background' {
+  return Reflect.get(record, 'loaders') === 'background' ? 'background' : 'await';
 }
 
 /**
@@ -1523,6 +1551,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
     layoutDocumentFile: routing.layoutDocumentFile,
     documentFiles: routing.documentFiles,
     layoutDocumentFiles: routing.layoutDocumentFiles,
+    loaders: routing.loaders,
     warnings: warnings.toSorted((a, b) => {
       if (a.file !== b.file) {
         return a.file < b.file ? -1 : 1;

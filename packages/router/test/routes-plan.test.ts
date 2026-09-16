@@ -397,6 +397,40 @@ describe('the planned route table', () => {
   });
 });
 
+describe('the routing.loaders option', () => {
+  it('awaits the generated loaders by default', () => {
+    expect(plan().loaders).toBe('await');
+  });
+
+  it('carries routing.loaders: "background" into the plan', () => {
+    const planned = plan({
+      config: resolveConfig(
+        { schema: SCHEMA, include: ['src/**/*'], routing: { loaders: 'background' } },
+        '/app',
+      ),
+    });
+
+    expect(planned.loaders).toBe('background');
+  });
+
+  it('falls back to awaiting for a value the config never validated', () => {
+    // A config object `assertRouting` never saw reaches the planner as-is (the router re-resolves
+    // the shape defensively, because a config file may be loaded by an older compiler). The product
+    // default is the awaited behavior, never a silently background route.
+    const config = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, '/app');
+    const unvalidated: unknown = {
+      ...config,
+      routing: { ...config.routing, loaders: 'immediate' },
+    };
+    const planned = plan({
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this is exactly the unvalidated config the defensive read exists for
+      config: unvalidated as typeof config,
+    });
+
+    expect(planned.loaders).toBe('await');
+  });
+});
+
 describe('a tree with no layout at all', () => {
   it('leaves every page a record of its own, with the absolute path as its segment', () => {
     const files = Object.fromEntries(

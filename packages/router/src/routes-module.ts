@@ -199,9 +199,16 @@ export function emitRoutesModule(plan: RoutePlan, composition?: RouteComposition
   };
 
   const routeLines: string[] = [];
+  const background = plan.loaders === 'background';
   for (const route of plan.routes) {
     routeLines.push(
-      recordSource(route, componentOf, artifactOf, composition?.records.get(route.name)),
+      recordSource(
+        route,
+        componentOf,
+        artifactOf,
+        composition?.records.get(route.name),
+        background,
+      ),
     );
   }
   const composes = plan.routes.some((route) => composition?.records.has(route.name) === true);
@@ -527,6 +534,7 @@ function recordSource(
   componentOf: (specifier: string) => string,
   artifactOf: (name: string) => string,
   composed?: ComposedRecord,
+  background = false,
 ): string {
   const lines: string[] = ['  {'];
   lines.push(`    name: ${quote(route.name)},`);
@@ -554,7 +562,7 @@ function recordSource(
     } else {
       lines.push('    loaders: [');
       for (const loader of route.loaders) {
-        lines.push(...loaderSource(loader, artifactOf));
+        lines.push(...loaderSource(loader, artifactOf, background));
       }
       lines.push('    ],');
     }
@@ -566,12 +574,12 @@ function recordSource(
   // first, so a component still reads (and masks) its own document and refetch/paginate still send
   // the participant artifact.
   lines.push('    loaders: [');
-  lines.push(...composedLoaderSource(composed, artifactOf));
+  lines.push(...composedLoaderSource(composed, artifactOf, background));
   lines.push('    ],');
   if (route.loaders.length > 0) {
     lines.push('    unattachedLoaders: [');
     for (const loader of route.loaders) {
-      lines.push(...loaderSource(loader, artifactOf));
+      lines.push(...loaderSource(loader, artifactOf, background));
     }
     lines.push('    ],');
   }
@@ -584,12 +592,17 @@ function recordSource(
 function composedLoaderSource(
   composed: ComposedRecord,
   artifactOf: (name: string) => string,
+  background = false,
 ): readonly string[] {
   const params = `[${composed.params.map(paramLiteral).join(', ')}]`;
   const chain = `[${composed.chain.map((name) => quote(name)).join(', ')}]`;
+  // `routing.loaders: 'background'` writes the fifth argument on every generated loader, so the
+  // route's own documents (the composed operation and each participant) agree on how the
+  // navigation treats them.
+  const backgroundArg = background ? ', true' : '';
   const call =
     `(client) => createComposedPageLoader(client, ${artifactOf(composed.name)}, ` +
-    `${params}, ${chain})`;
+    `${params}, ${chain}${backgroundArg})`;
   const single = `        load: ${call},`;
   const lines = ['      {'];
   if (single.length <= MAX_SINGLE_LINE) {
@@ -603,6 +616,9 @@ function composedLoaderSource(
   lines.push(`            ${artifactOf(composed.name)},`);
   lines.push(`            ${params},`);
   lines.push(`            ${chain},`);
+  if (background) {
+    lines.push('            true,');
+  }
   lines.push('          ),');
   lines.push('      },');
   return lines;
@@ -618,10 +634,13 @@ const MAX_SINGLE_LINE = 140;
 function loaderSource(
   loader: PlannedLoader,
   artifactOf: (name: string) => string,
+  background = false,
 ): readonly string[] {
+  // The policy parameter is `undefined` when the document declares none, which is the only way to
+  // reach the background argument positionally.
   const call =
     `(client) => createPageLoader(client, ${artifactOf(loader.document)}, ` +
-    `${paramsLiteral(loader)})`;
+    `${paramsLiteral(loader)}${background ? ', undefined, true' : ''})`;
   const single = `        load: ${call},`;
   const lines = ['      {'];
   if (single.length <= MAX_SINGLE_LINE) {
@@ -633,6 +652,10 @@ function loaderSource(
     lines.push('            client,');
     lines.push(`            ${artifactOf(loader.document)},`);
     lines.push(`            ${paramsLiteral(loader)},`);
+    if (background) {
+      lines.push('            undefined,');
+      lines.push('            true,');
+    }
     lines.push('          ),');
   }
   lines.push('      },');

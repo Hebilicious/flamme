@@ -184,7 +184,7 @@ function withComposedFailure<TData>(
   handle: RouteQueryHandle<TData>,
   route: RouteLocation,
 ): RouteQueryHandle<TData> {
-  const states: ReturnType<RouteQueryLoader<unknown>>[] = [];
+  const composed: { readonly loader: RouteQueryLoader<unknown>; readonly state: ReturnType<RouteQueryLoader<unknown>> }[] = [];
   for (const record of route.matched) {
     const meta = record.meta;
     if (Reflect.get(meta, 'composed') !== true) {
@@ -192,16 +192,16 @@ function withComposedFailure<TData>(
     }
     const loader = firstLoader(meta, 'loaders');
     if (loader !== undefined) {
-      states.push(loader());
+      composed.push({ loader, state: loader() });
     }
   }
-  if (states.length === 0) {
+  if (composed.length === 0) {
     return handle;
   }
   const errors = computed<readonly GraphQLResponseError[] | null>(() => {
     const merged = [...(handle.errors.value ?? [])];
     const seen = new Set(merged.map((error) => error.message));
-    for (const state of states) {
+    for (const { state } of composed) {
       const error: unknown = state.error.value;
       if (!(error instanceof QueryLoaderError)) {
         continue;
@@ -215,7 +215,18 @@ function withComposedFailure<TData>(
     }
     return merged.length === 0 ? null : merged;
   });
-  return { ...handle, errors };
+  // A **background** composed request is the record's read while it is open: the record's own
+  // document loader is paused by the composed claim (`pauseWhileComposed`), so the page's handle has
+  // no store request of its own to report and the guard has already committed the navigation. The
+  // composed loader's `isLoading` is what says the page's fields are still on their way.
+  const background = composed.filter(({ loader }) => loader.background);
+  if (background.length === 0) {
+    return { ...handle, errors };
+  }
+  const fetching = computed(
+    () => handle.fetching.value || background.some(({ state }) => state.isLoading.value),
+  );
+  return { ...handle, errors, fetching };
 }
 
 /**

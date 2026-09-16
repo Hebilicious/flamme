@@ -107,6 +107,15 @@ export interface RoutingConfig {
    */
   readonly compose?: 'route' | 'document';
   /**
+   * Whether a generated route's loaders hold the navigation (`await`, the default) or are
+   * **background**: the guard commits the navigation and the page renders its own pending state
+   * while the read is on the wire (`@flamme/router`'s `QueryLoaderOptions.background`).
+   *
+   * A server render cannot paint a pending state, so the option is ignored on the server: the guard
+   * awaits a background loader there whatever this says.
+   */
+  readonly loaders?: 'await' | 'background';
+  /**
    * Per-route param renames, keyed by the route's path pattern: `{ '/pokemon/:id': { pokemonId:
    * 'id' } }` reads `params.pokemonId` into `$id`. The convention (a param named like the variable)
    * covers everything else.
@@ -480,6 +489,10 @@ function assertRouting(value: unknown): void {
   if (compose !== undefined) {
     assertOneOf(compose, 'routing.compose', ['route', 'document']);
   }
+  const loaders = Reflect.get(value, 'loaders');
+  if (loaders !== undefined) {
+    assertOneOf(loaders, 'routing.loaders', ['await', 'background']);
+  }
   const extensions = Reflect.get(value, 'documentExtensions');
   if (extensions !== undefined) {
     if (!Array.isArray(extensions) || extensions.length === 0) {
@@ -539,6 +552,7 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
     documentExtensions: documentExtensionsOf(configured),
     document: configured.document ?? 'auto',
     compose: configured.compose ?? 'route',
+    loaders: configured.loaders ?? 'await',
     params: configured.params ?? {},
   };
 }

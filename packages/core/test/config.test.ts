@@ -73,7 +73,11 @@ describe('config', () => {
   });
 
   it('honours overrides and keeps defineConfig an identity function', () => {
-    const user = defineConfig({ include: ['app/**/*.gql'], runtimeDir: 'gen/out', logLevel: 'debug' });
+    const user = defineConfig({
+      include: ['app/**/*.gql'],
+      runtimeDir: 'gen/out',
+      logLevel: 'debug',
+    });
     expect(user.include).toEqual(['app/**/*.gql']);
     const config = resolveConfig(user, root);
     // the user's glob stays first, and the convention adds its page-query globs under the default
@@ -143,6 +147,18 @@ describe('config', () => {
     expect(documentFileNames(custom.routing, 'page')).toEqual(['query.graphqls']);
   });
 
+  it('carries routing.loaders through resolution, defaulting to await', () => {
+    const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
+    expect(config.routing?.loaders).toBe('await');
+
+    const background = resolveConfig(
+      { schemaPath: './schema.graphql', routing: { loaders: 'background' } },
+      root,
+    );
+    // the resolved object is what the route planner reads, so the option has to survive it
+    expect(background.routing?.loaders).toBe('background');
+  });
+
   it('falls back to ./schema.graphql when it exists and fails without a schema source', () => {
     const fallback = resolveConfig({}, root);
     expect(fallback.schemaPath).toBe('./schema.graphql');
@@ -173,6 +189,8 @@ describe('config', () => {
       { routing: { documentExtensions: ['.gql', 'not an extension'] } },
       { routing: { documentExtensions: '.gql' } },
       { routing: { documentExtensions: [1] } },
+      // the loader mode: only the two documented spellings are accepted
+      { routing: { loaders: 'immediate' } },
     ];
     for (const config of cases) {
       expect(() => resolveConfig(config, root)).toThrow(ConfigError);

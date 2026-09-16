@@ -59,6 +59,8 @@ interface MountQueryOptions {
   readonly fetchOnMount?: boolean;
   readonly withPlugin?: boolean;
   readonly provideLoaders?: boolean;
+  /** `true` to make the loader background: the handle reports `fetching` until the payload lands. */
+  readonly background?: boolean;
 }
 
 /**
@@ -85,6 +87,7 @@ async function mountQuery(options: MountQueryOptions): Promise<MountedQuery> {
     variables: options.variables ?? (() => ({ id: 1 })),
     ...(options.policy === undefined ? {} : { policy: options.policy }),
     ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
+    ...(options.background === undefined ? {} : { background: options.background }),
   });
 
   let captured: RouteQueryHandle<HelloData> | null = null;
@@ -321,6 +324,32 @@ describe('useRouteQuery', () => {
     expect(() => app.runWithContext(() => useRouteQuery(loader))).toThrow(/DataLoaderPlugin/);
 
     client.dispose();
+  });
+
+  it('reports fetching and no data while a background loader’s read is on the wire', async () => {
+    let answer: ((value: { readonly data: Record<string, unknown> }) => void) | undefined;
+    const mounted = await mountQuery({
+      path: '/hello/1',
+      background: true,
+      respond: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const handle = mounted.handle();
+
+    // the navigation committed with the request still unanswered
+    expect(mounted.router.currentRoute.value.path).toBe('/hello/1');
+    expect(mounted.requests).toHaveLength(1);
+    expect(handle.data.value).toBeNull();
+    expect(handle.fetching.value).toBe(true);
+
+    answer?.({ data: helloPayload('hi') });
+    await settle();
+
+    expect(handle.data.value).toEqual({ message: 'hi' });
+    expect(handle.fetching.value).toBe(false);
+    mounted.dispose();
   });
 });
 
