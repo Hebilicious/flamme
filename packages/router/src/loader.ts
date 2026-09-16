@@ -12,7 +12,7 @@
  * object kept in sync with a cache read (`./view.js`), not a one-shot snapshot, and every request
  * goes through `client.query` so the §5.6 in-flight table and the cache subscription do the work.
  */
-import type { RouteLocationNormalizedLoaded } from 'vue-router';
+import type { RouteLocation } from 'vue-router';
 import {
   DataLoaderPlugin,
   defineBasicLoader,
@@ -39,7 +39,6 @@ import type {
   GraphQLResponseError,
   QueryOptions,
   QueryResult,
-  TransportFn,
   Variables,
 } from '@flamme/runtime';
 
@@ -69,11 +68,11 @@ export interface RouteQueryDefinition<TData> {
   /** The generated query artifact this loader runs. */
   readonly artifact: Artifact<'query', TData>;
   /** The variables for a resolved route, exactly as the loader resolves them. */
-  readonly variables: (route: RouteLocationNormalizedLoaded) => Variables;
+  readonly variables: (route: RouteLocation) => Variables;
   /** The policy this loader's request uses, or `undefined` for the artifact's own. */
   readonly policy: CachePolicy | undefined;
   /** The predicate that skips the request, or `undefined` when the loader always runs. */
-  readonly enabled: ((route: RouteLocationNormalizedLoaded) => boolean) | undefined;
+  readonly enabled: ((route: RouteLocation) => boolean) | undefined;
 }
 
 /**
@@ -90,11 +89,11 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
   readonly artifact: A;
   /** Static variables, or a function of the resolved route. */
   readonly variables?:
-    ArtifactInput<A> | ((route: RouteLocationNormalizedLoaded) => ArtifactInput<A>);
+    ArtifactInput<A> | ((route: RouteLocation) => ArtifactInput<A>);
   /** Overrides the artifact's and the client's cache policy for this loader's request. */
   readonly policy?: CachePolicy;
   /** Skip the request for routes that cannot satisfy a precondition. */
-  readonly enabled?: (route: RouteLocationNormalizedLoaded) => boolean;
+  readonly enabled?: (route: RouteLocation) => boolean;
   /**
    * Decides whether this loader issues the request, after the cache subscription is attached and
    * before anything is sent. Returning `false` makes the loader resolve with its own cache view and
@@ -104,7 +103,7 @@ export interface QueryLoaderOptions<A extends Artifact<'query'>> {
    * (`research/route-composition-design.md` §3.2): vue-router unions the loader sets of every matched
    * record, so without it a layout and a page would each issue their own composed request.
    */
-  readonly claim?: (route: RouteLocationNormalizedLoaded) => boolean | Promise<boolean>;
+  readonly claim?: (route: RouteLocation) => boolean | Promise<boolean>;
 }
 
 /** The typed error a failed query surfaces through the loader's `error` ref and `router.onError`. */
@@ -154,9 +153,9 @@ export function pauseLoaderFor<TData, TResult>(
  * Builds a vue-router basic data loader that seeds and follows the client's cache for one query.
  *
  * During navigation the loader resolves its variables from the route, subscribes to the document's
- * cache read, calls `client.query({ variables, policy, signal })` and returns the stable reactive
- * data object; a cancelled navigation's `signal` aborts the request and its rejection is rethrown
- * unchanged so the loader machinery swallows it (§11.2).
+ * cache read, calls `client.query({ variables, policy, signal, onFirstPayload })` and returns the
+ * stable reactive data object; a cancelled navigation's `signal` aborts the request and its rejection
+ * is rethrown unchanged so the loader machinery swallows it (§11.2).
  *
  * ## The loader resolves at the first payload
  *
@@ -166,19 +165,19 @@ export function pauseLoaderFor<TData, TResult>(
  * what makes the deferral visible in an app: the page renders the boundary's fallback at first paint
  * and fills in as the patches land, from the same one request.
  *
- * The signal is anchored to this request, and that matters: the cache subscription alone cannot tell
- * "my response's first payload" from "another document wrote a record my selection also reads" (two
- * documents on one route routinely write the same `id`/`__typename` fields), and resolving on the
- * second would paint a half-filled page. So the loader passes `client.query` a per-request transport
- * ({@link QueryOptions.fetch}, the client's own `fetch`, wrapped) that notes when **our** response
- * answers `hasNext: true`; the cache notification that the first payload's write raises right after
- * it is what resolves the loader. A single-payload response never arms the signal, so its behaviour
- * is exactly what it was: the request settles with its one payload.
+ * The signal is the runtime's own per-request first-payload channel (`QueryOptions.onFirstPayload`,
+ * §7.13), which fires for the request this loader **leads** and for one it **joins**. Joining is the
+ * default for an identical read (§5.6: same `(hash, variables)`, `@dedupe` defaults to sharing), so a
+ * navigation whose document is already being warmed settles on that warm's first payload rather than
+ * issuing, or waiting for, a second request. The channel is anchored to the request, not to the
+ * cache: another document writing the records this selection reads raises cache notifications but
+ * never this loader's payload.
  *
  * Two consequences are deliberate. A failure that arrives **after** the first payload cannot fail
  * the loader any more (the navigation is complete); it rides on the page's own read, which joined
- * the same in-flight request and receives its errors. And a streaming response whose first payload
- * writes nothing new raises no notification, so the loader falls back to waiting for the request.
+ * the same in-flight request and receives its errors. And the read itself still settles with the
+ * whole response, so the request keeps streaming into the cache and every other reader of it, the
+ * page's own document read above all, keeps finding the fields as they were deferred.
  *
  * The returned object is the loader itself, with the read's definition attached
  * ({@link RouteQueryDefinition}), so a component can render the same read through
@@ -193,41 +192,29 @@ export function queryLoader<A extends Artifact<'query'>>(
   let resolved: Variables = {};
   let attached: string | null = null;
   let stop: (() => void) | null = null;
-  /** The current navigation's first-payload resolver, armed by {@link firstPayloadFetch}. */
+  /** The current navigation's first-payload resolver, armed by {@link nextPayload}. */
   let settleFirstPayload: (() => void) | null = null;
-  /** `true` once this request's own response announced more payloads (`hasNext: true`). */
-  let streaming = false;
-  /**
-   * The errors the first payload carried, when it announced more.
-   *
-   * A streaming response can fail while it still has patches to send (`data: { species: null }` with
-   * an error and `hasNext: true`): the loader settles on that first payload, so the settled result
-   * `failuresOf` inspects never arrives and the failure would be dropped. The errors are read off the
-   * response here and re-checked in the first-payload branch.
-   */
-  let firstPayloadErrors: readonly GraphQLResponseError[] | null = null;
+  /** The request's first-payload result, once it has one (the leader's, when this read joined). */
+  let firstPayload: QueryResult<ArtifactData<A>> | null = null;
 
-  /** Resolves when the current request's first streaming payload has reached the cache. */
+  /** Resolves when the current request's first payload has reached the cache. */
   function nextPayload(): Promise<void> {
-    streaming = false;
+    firstPayload = null;
     return new Promise<void>((resolve) => {
       settleFirstPayload = resolve;
     });
   }
 
   /**
-   * The client's own transport, wrapped for one request: when **this** response answers with
-   * `hasNext: true`, the cache plugin writes its first payload next and the notification that write
-   * raises resolves the loader. Passing the client's `fetch` through unchanged keeps every transport
-   * concern (auth, persisted queries, the app's own wrapper) exactly where it was.
+   * The runtime's first-payload channel for the request this read uses: the response announces more
+   * payloads (`hasNext: true`), the cache has the first of them, and the navigation is answerable.
    */
-  const firstPayloadFetch: TransportFn = async (request, signal) => {
-    const response = await client.config.fetch(request, signal);
-    if (response.hasNext === true && settleFirstPayload !== null) {
-      streaming = true;
-      firstPayloadErrors = response.errors ?? null;
-    }
-    return response;
+  const onFirstPayload = (result: QueryResult): void => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the read is this loader's own artifact, so the result is this loader's data
+    firstPayload = result as QueryResult<ArtifactData<A>>;
+    const settle = settleFirstPayload;
+    settleFirstPayload = null;
+    settle?.();
   };
 
   /** Re-reads the cache into the view with the variables the current navigation resolved. */
@@ -236,7 +223,7 @@ export function queryLoader<A extends Artifact<'query'>>(
   }
 
   /** Points the subscription at this navigation's variables (re-subscribing only when they change). */
-  function attach(route: RouteLocationNormalizedLoaded): Variables {
+  function attach(route: RouteLocation): Variables {
     resolved = marshalInputs(artifact, resolveVariables(options.variables, route));
     const key = stableStringify(resolved);
     if (key !== attached) {
@@ -254,13 +241,6 @@ export function queryLoader<A extends Artifact<'query'>>(
         variables: () => resolved,
         onMessage: () => {
           sync();
-          if (!streaming) {
-            return;
-          }
-          streaming = false;
-          const settle = settleFirstPayload;
-          settleFirstPayload = null;
-          settle?.();
         },
       });
       attached = key;
@@ -290,7 +270,7 @@ export function queryLoader<A extends Artifact<'query'>>(
       try {
         const request = client.query<ArtifactData<A>>(
           query,
-          requestOptions(variables, options.policy, signal, firstPayloadFetch),
+          requestOptions(variables, options.policy, signal, onFirstPayload),
         );
         const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
           // The first payload reached the cache: the navigation is answerable now, and the request
@@ -302,14 +282,14 @@ export function queryLoader<A extends Artifact<'query'>>(
           // Nothing may throw after the navigation settled: the page's own read of this document
           // joined the request and carries whatever it reports next.
           void request.catch(() => undefined);
-          // The same rule `failuresOf` applies, over the errors the first payload carried: a cache
-          // miss is not a failure, and a partial read reports through `partial`.
-          const firstPayloadFailures =
-            firstPayloadErrors === null || query.partial === true
-              ? []
-              : firstPayloadErrors.filter((error) => !isCacheMiss(error));
-          if (firstPayloadFailures.length > 0) {
-            throw new QueryLoaderError(firstPayloadFailures);
+          // The same rule `failuresOf` applies, over the first payload the runtime handed us: a
+          // cache miss is not a failure, and a partial read reports through `partial`.
+          const failures = firstPayload === null ? [] : failuresOf(firstPayload, query.partial === true);
+          if (failures.length > 0) {
+            throw new QueryLoaderError(failures);
+          }
+          if (firstPayload !== null && firstPayload.data !== null) {
+            view.sync(firstPayload.data);
           }
           return view.value;
         }
@@ -468,7 +448,7 @@ function readFragment<F extends Artifact<'fragment'>>(
 /** The variable option of this artifact as a plain `Variables` record. */
 function resolveVariables<A extends Artifact<'query'>>(
   option: QueryLoaderOptions<A>['variables'],
-  route: RouteLocationNormalizedLoaded,
+  route: RouteLocation,
 ): Variables {
   if (option === undefined) {
     return {};
@@ -482,7 +462,7 @@ function resolveVariables<A extends Artifact<'query'>>(
 /** `true` when the variable option is a function of the route. */
 function isVariablesGetter<A extends Artifact<'query'>>(
   option: unknown,
-): option is (route: RouteLocationNormalizedLoaded) => ArtifactInput<A> {
+): option is (route: RouteLocation) => ArtifactInput<A> {
   return typeof option === 'function';
 }
 
@@ -543,11 +523,11 @@ function requestOptions(
   variables: Variables,
   policy: CachePolicy | undefined,
   signal: AbortSignal | undefined,
-  fetch?: TransportFn,
+  onFirstPayload?: (result: QueryResult) => void,
 ): QueryOptions {
   return {
     variables,
-    ...(fetch === undefined ? {} : { fetch }),
+    ...(onFirstPayload === undefined ? {} : { onFirstPayload }),
     ...(policy === undefined ? {} : { policy }),
     ...(signal === undefined ? {} : { signal }),
   };

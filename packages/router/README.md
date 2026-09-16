@@ -217,6 +217,45 @@ await loaders.prefetch(Info, { id: 25 })
 await loaders.prefetch(Info, { id: 25 }, { policy: 'NetworkOnly' })
 ```
 
+## Warm the route a link points at
+
+`prefetchRoute` warms what a **navigation** will read, from a location, outside any navigation:
+
+```ts
+import { prefetchRoute } from '@flamme/router'
+
+// a row's hover, a viewport entry, idle time
+prefetchRoute(client, router, router.resolve(`/${id}`))
+void prefetchRoute(client, router, { name: '[id]', params: { id } })
+```
+
+A record's documents compile into **one composed operation** and the record's loader reads it, so the
+warm is that loader's own read: the composed artifact with the variables the loader's own resolver
+produces for the target (the route's params, coerced by the document's variable types). The loaders
+come from the matched records' own meta (`meta.loaders`, else `meta.pageLoaders`), so the call site
+names no document and the table stays the single source of truth.
+
+| call | warms |
+| --- | --- |
+| `prefetchRoute(client, router, to, { signal? })` | the document a **navigation** of `to` reads, variables included |
+| `prefetch(artifact, variables)` | one query artifact you name, with variables you resolve yourself |
+| `prefetchFragment(fragment, reference, …)` | one fragment's data for a known parent reference |
+
+The difference matters, and it is a request count. A warm through `prefetchRoute` is the *same*
+`(artifact, variables)` the guard will read, so the navigation that follows is either a cache read or
+a **join** of the request the warm started (dedupe is the default: same document and variables, no
+`@dedupe(cancelFirst:)` opt-in). A loader settles on its own response's **first payload** for a
+`@defer` document, and a read that joins one settles on the same payload, so a warm still in flight
+when the reader moves costs the navigation no second request and no wait for the deferred patches.
+Warming a participant document instead leaves the composed read incomplete, and warming a fragment
+may not run the parent at all, and both are cache writes the navigation can still decide to fetch
+around.
+
+A target the cache already answers completely costs no request: each read runs under its loader's own
+policy (`CacheOrNetwork` unless the loader or artifact says otherwise). A location a record
+**redirects** is the one case the warm cannot follow: a redirect record carries no loader of its own,
+and `router.resolve` does not follow the redirect, so warm the location the redirect names.
+
 ## Errors and redirects
 
 A query that fails with a transport error, or that settles with any non-`CacheOnly`-miss error,

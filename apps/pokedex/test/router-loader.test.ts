@@ -55,9 +55,11 @@ function abortAwareTransport(delayMs: number, species = FIXTURE_SPECIES) {
     readonly operation: string;
     readonly signal: AbortSignal | undefined;
   }[] = [];
+  /** Every request the fixture answered, and whether its signal had already been aborted. */
+  const answered: { readonly id: unknown; readonly aborted: boolean }[] = [];
   const transport: TransportFn = async (request, signal) => {
-    // the operation name is part of the record: the species screen also warms its neighbours, so
-    // "the request for id 2" is ambiguous without it
+    // the operation name is part of the record: the species screen also warms the species beside it,
+    // so "the request for id 2" is ambiguous without it
     signals.push({ id: request.variables['id'], operation: request.operationName, signal });
     if (request.operationName === COMPOSED_PAGE_OPERATION) {
       await new Promise<void>((resolve) => {
@@ -67,13 +69,20 @@ function abortAwareTransport(delayMs: number, species = FIXTURE_SPECIES) {
         throw signal.reason ?? new Error('aborted');
       }
     }
-    return mock.transport(request, signal);
+    const response = await mock.transport(request, signal);
+    answered.push({ id: request.variables['id'], aborted: signal?.aborted ?? false });
+    return response;
   };
   return {
     transport,
     signals,
-    /** How many composed requests reached the fixture, i.e. were not aborted. */
-    answered: (): number => mock.count(COMPOSED_PAGE_OPERATION),
+    /** How many requests the fixture answered for one id (the navigation's read of it). */
+    answeredFor: (id: number): number => answered.filter((entry) => entry.id === id).length,
+    /**
+     * How many requests the fixture answered although the navigation that started them had already
+     * been cancelled. Zero is the claim: an aborted request never reaches the wire.
+     */
+    abortedButAnswered: (): number => answered.filter((entry) => entry.aborted).length,
   };
 }
 
@@ -100,16 +109,16 @@ describe('the route loaders', () => {
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     // the group's section rendered from the composed request, with the same testids as before
     expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
-    // for the species on screen, that is: the screen also warms its neighbours in the background
-    // (`src/pages/[[id]].vue`), and those are `Info`/`SpeciesTypes` requests for *other* ids
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
+    // for the species on screen, that is: the screen also warms the species beside it in the
+    // background (`src/pages/[[id]].vue`), which is a composed request for *another* id
     expect(countForId(mock, 'Info', 1)).toBe(0);
     expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
 
     // The components' own reads did read their documents (the page renders `Info` data, the group
     // its types) and still no second request went out: the composed request served both.
     await flushPromises();
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(speciesRequestsFor(mock, 1)).toHaveLength(1);
     expect(speciesRequestsFor(mock, 1)[0]?.['id']).toBe(1);
 
@@ -118,7 +127,8 @@ describe('the route loaders', () => {
     const infoTwoBefore = countForId(mock, 'Info', 2);
     await app.router.push('/2');
     expect(dexOf(app)).toBe('2');
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(2);
+    // one composed read of species 2 in total: the warm the first screen started for it
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     // the new screen's own read joined the navigation's request: the only `Info` traffic for id 2
     // is the neighbour warming the first screen had already started, and it is not repeated
     expect(countForId(mock, 'Info', 2)).toBe(infoTwoBefore);
@@ -191,7 +201,7 @@ describe('the route loaders', () => {
     const slow = abortAwareTransport(60, dexFixture(8));
     const app = await mountApp({ transport: slow.transport, path: '/1' });
     expect(dexOf(app)).toBe('1');
-    expect(slow.answered()).toBe(1);
+    expect(slow.answeredFor(1)).toBe(1);
 
     // `/4` starts and its loader request is in flight; `/5` supersedes it, which aborts the pending
     // navigation's controller and with it the request.
@@ -207,9 +217,9 @@ describe('the route loaders', () => {
       (entry) => entry.id === 4 && entry.operation === COMPOSED_PAGE_OPERATION,
     );
     expect(cancelled?.signal?.aborted).toBe(true);
-    // Only the two navigations that settled were answered; the aborted request never reached the
-    // fixture. (The neighbour warming is not a composed request, so it is not part of this count.)
-    expect(slow.answered()).toBe(2);
+    // The aborted navigation never reached the fixture: no request whose navigation was cancelled
+    // was answered, whatever the mounted screens warmed in the meantime.
+    expect(slow.abortedButAnswered()).toBe(0);
 
     // The cancelled navigation left nothing behind: no shimmer, no page stuck in a loading state,
     // and the loader's own refs are settled.

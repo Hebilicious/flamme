@@ -137,14 +137,15 @@ function coldNextFixture(): readonly SpeciesFixture[] {
   ];
 }
 
-/** Mounts the page at `path` and asserts the loader asked for `id`. */
+/** Mounts the page at `path` and asserts the loader asked for `id` exactly once. */
 async function expectRouteId(mock: MockTransport, path: string, id: number): Promise<void> {
+  // counted as a delta: an earlier mount's neighbour warming may already have asked for this id
+  const before = countForId(mock, COMPOSED_PAGE_OPERATION, id);
   const app = await mountRoute({ transport: mock.transport, path });
   await waitFor(() => dexOf(app.wrapper) === String(id), app.client, `dex ${id}`);
-  // the *composed* request is the navigation's: the last request overall may be the neighbour
-  // warming the screen started after it mounted
-  const composed = mock.calls.filter((call) => call.operationName === COMPOSED_PAGE_OPERATION);
-  expect(composed.at(-1)?.variables['id']).toBe(id);
+  // the navigation's composed request names its own id, once; the warming the screen starts after
+  // it mounted issues composed requests of its own, and always for the species beside it
+  expect(countForId(mock, COMPOSED_PAGE_OPERATION, id)).toBe(before + 1);
   expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
   app.dispose();
 }
@@ -330,10 +331,10 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
     await entries[1]?.trigger('mouseenter');
     await flushPromises();
-    // Everything species 2 needed was already on the wire: the screen warms both neighbours on
-    // mount, so the hover's fragment read is a cache read and adds nothing.
-    const afterMount = countForId(mock, 'Info', 2) + countForId(mock, 'SpeciesTypes', 2);
-    expect(afterMount).toBeGreaterThan(0);
+    // Everything species 2 needed was already on the wire: the screen warms the species beside it on
+    // mount (one composed request per neighbour), so the hover's fragment read is a cache read and
+    // adds nothing.
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
     const warm = app.client.readFragment(SpeciesPreviewFragment, {
@@ -364,8 +365,7 @@ describe('REQ-4: fragment-aware prefetch', () => {
       'the neighbour warming',
     );
     const warmed = mock.calls.length;
-    expect(countForId(mock, 'Info', 2)).toBe(1);
-    expect(countForId(mock, 'SpeciesTypes', 2)).toBe(1);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
 
     // Hovering `next` therefore finds the fragment warm and issues nothing of its own…
     const next = app.wrapper.find('nav a');
@@ -374,15 +374,13 @@ describe('REQ-4: fragment-aware prefetch', () => {
     await flushPromises();
     expect(mock.calls.length).toBe(warmed);
 
-    // …and the navigation the hover was for is served from the same warm data: not one request for
-    // species 2's documents, because the composed loader read both participants out of the cache.
-    expect(countForId(mock, 'Info', 2)).toBe(1);
-    expect(countForId(mock, 'SpeciesTypes', 2)).toBe(1);
+    // …and the navigation the hover was for is served from the same warm data: one composed request
+    // for species 2 in total, the one the screen's warm started.
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     await next.trigger('click');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
 
-    expect(countForId(mock, 'Info', 2)).toBe(1);
-    expect(countForId(mock, 'SpeciesTypes', 2)).toBe(1);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
     app.dispose();
   });
@@ -396,7 +394,9 @@ describe('REQ-5: route params to variables', () => {
     await expectRouteId(mock, '/', 1);
     await expectRouteId(mock, '/2', 2);
     await expectRouteId(mock, '/bulbasaur', 1);
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(3);
+    // three navigations (one composed request each, asserted per id above) and the one-step warming
+    // each mounted screen starts: `/` and `/bulbasaur` open species 1 and warm 2, `/2` warms 1 and 3
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(7);
   });
 
   it('refetches when the id changes on the same route, without remounting the page', async () => {
@@ -411,16 +411,15 @@ describe('REQ-5: route params to variables', () => {
 
     // the same component instance rendered the new id: no remount, no blank frame
     expect(app.wrapper.findComponent(SpeciesPage).vm.$.uid).toBe(uid);
-    // one new composed request for the new id, and the components' own reads of `Info` and
-    // `SpeciesTypes` joined it instead of issuing one each. Species 2's only other traffic is the
-    // neighbour warming the *first* screen did for it (id 2 is next to id 1), which is why the
-    // composed request is the claim and not the raw count.
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(2);
+    // one composed read of the new id in total: the *first* screen warmed species 2 (it is next to
+    // 1), so the navigation that follows is a cache read or a join rather than a request of its own.
+    // The rest of the composed traffic is the species the two screens warmed beside themselves.
     expect(
       mock.calls.filter(
         (call) => call.variables['id'] === 2 && call.operationName === COMPOSED_PAGE_OPERATION,
       ),
     ).toHaveLength(PAGE_OPERATIONS.length);
+    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(3);
     expect(countForId(mock, 'Info', 1)).toBe(0);
     expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
@@ -487,7 +486,13 @@ describe('REQ-3: navigation edge cases', () => {
     await app.router.push('/2');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
     const afterForward = mock.calls.length;
-    expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(PAGE_OPERATIONS.length * 2);
+    // the two visited species cost one composed read each (species 2's is the warm screen 1 started)
+    expect(
+      mock.calls.filter(
+        (call) =>
+          call.operationName === COMPOSED_PAGE_OPERATION && (call.variables['id'] === 1 || call.variables['id'] === 2),
+      ),
+    ).toHaveLength(PAGE_OPERATIONS.length * 2);
 
     app.router.back();
     await waitFor(() => dexOf(app.wrapper) === '1', app.client, 'dex 1 again');

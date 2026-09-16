@@ -20,6 +20,10 @@
  * const { data, errors, fetching } = useRouteQuery(useRouteLoaders(LOADERS_KEY).info)
  * </script>
  * ```
+ * ```ts
+ * // a row's hover: the record's composed document, warmed for the navigation that may follow
+ * prefetchRoute(client, router, router.resolve(speciesPath(id)))
+ * ```
  */
 
 /** The plugin that registers the loader navigation guards; install it before the router. */
@@ -46,6 +50,10 @@ export type {
   RouteQueryDefinition,
   RouteQueryLoader,
 } from './loader.js';
+
+/** Warming what a navigation will read, from a location, outside a navigation (`prefetchRoute`). */
+export { prefetchRoute } from './prefetch-route.js';
+export type { PrefetchRouteOptions } from './prefetch-route.js';
 
 /** The client-bound factory and the accessor that hands a page its own loaders. */
 export { createRouteLoaders, routeLoadersKey, useRouteLoaders } from './loaders.js';

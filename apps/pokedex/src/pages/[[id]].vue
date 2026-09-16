@@ -165,23 +165,21 @@ const swipe = useSwipeNavigation({ next: goNext, previous: goPrevious });
  * warmed page is then a cache read with its bitmap already in memory: the move does no request, and
  * what the reader sees is the sprite morph, not a spinner.
  *
- * **Two steps, not one.** A warm is not instant: the document has to arrive (and, with `@defer`, its
- * chain patch after it). Walking the dex presses a key roughly every time a move settles, so a
- * neighbour warmed when *this* screen appeared only has that long to land — and a reader holding the
- * arrow key would outrun a one-step warm and fetch every other species. Reaching two steps ahead
- * gives every step a full move's worth of lead, which is what makes the walk a run of cache reads.
- * The wider reach costs nothing when it is already warm: `client.query` runs under `CacheOrNetwork`,
- * so a species the cache can answer completely is not requested again.
+ * **One step each way is enough.** The warm is the route's own composed read (`prefetchRoute` in
+ * `src/prefetch.ts`), and the read a navigation does is identical to it, so a reader who outruns the
+ * warm does not pay for it: the navigation's loader joins the request already in flight and settles
+ * on its first payload. The reach is one step because that is the species the next move opens; a
+ * wider reach would only start requests earlier than the reader can ask for them.
  *
  * The sprite URL is **read back from the cache** once the prefetch has written it, not guessed from a
- * URL pattern: `Info` is the document that selects `sprites.front`, so the preload uses exactly the
+ * URL pattern: the composed document is what selects `sprites.front`, so the preload uses exactly the
  * URL the API answered with.
  */
 const prefetchSpecies = useSpeciesPrefetch();
 const spriteUrl = useSpriteUrl();
 
-/** How many species either side of this one are warmed: the next two moves, and the last two. */
-const WARM_REACH = 2;
+/** How many species either side of this one are warmed: the next move, and the last one. */
+const WARM_REACH = 1;
 
 /** `true` once this screen has been left: a preload that outlives it must not touch the client. */
 const disposed = ref(false);

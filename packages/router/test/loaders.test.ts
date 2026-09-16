@@ -7,7 +7,7 @@
  */
 import { createClient, type TransportFn, type TransportRequest } from '@flamme/runtime';
 import { describe, expect, it } from 'vitest';
-import type { RouteLocationNormalizedLoaded } from 'vue-router';
+import type { RouteLocation } from 'vue-router';
 
 import { createRouteLoaders } from '../src/loaders.js';
 import {
@@ -24,13 +24,13 @@ import { createDeferredTransport, flush } from './transport.js';
  * A resolved-route stand-in: the loader's variables getter only reads `params`, and building a real
  * routed location for it would test vue-router rather than the factory.
  */
-function routeWith(params: Readonly<Record<string, string>>): RouteLocationNormalizedLoaded {
+function routeWith(params: Readonly<Record<string, string>>): RouteLocation {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a `{ params }` stand-in is all the getter under test reads
-  return { params } as unknown as RouteLocationNormalizedLoaded;
+  return { params } as unknown as RouteLocation;
 }
 
 /** The predicate the factory tests hand the loader and read back off its definition. */
-function idPresent(route: RouteLocationNormalizedLoaded): boolean {
+function idPresent(route: RouteLocation): boolean {
   return route.params['id'] !== undefined;
 }
 

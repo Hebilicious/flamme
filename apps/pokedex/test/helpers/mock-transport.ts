@@ -470,18 +470,19 @@ export { isRecord };
 /**
  * `true` for a request that warms a species *other than* `pageId` within the screen's reach of it.
  *
- * The species screen prefetches the species around it (`src/pages/[[id]].vue`, two steps each way)
- * so that walking the dex costs no request, which means a whole-app mount on `/5` issues `Info` and
- * `SpeciesTypes` for 3, 4, 6 and 7 in the background. A test that counts what a **navigation** or a
- * **page read** costs filters these out: they are the screen's preload, not the read under test.
+ * The species screen warms the species either side of it (`src/pages/[[id]].vue`, one step each way)
+ * through the route's own composed document (`prefetchRoute`, `src/prefetch.ts`), so a whole-app
+ * mount on `/5` issues that composed request for 4 and 6 in the background. A test that counts what a
+ * **navigation** or a **page read** costs filters these out: they are the screen's preload, not the
+ * read under test.
  */
 export function isWarmRequest(call: RecordedCall, pageId: number): boolean {
   const id = call.variables['id'];
   return (
-    (call.operationName === 'Info' || call.operationName === 'SpeciesTypes') &&
+    call.operationName === COMPOSED_PAGE_OPERATION &&
     typeof id === 'number' &&
     id !== pageId &&
-    Math.abs(id - pageId) <= 2
+    Math.abs(id - pageId) <= 1
   );
 }
 

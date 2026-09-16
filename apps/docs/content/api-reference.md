@@ -37,7 +37,7 @@ Notes:
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 151, `@flamme/runtime` 204, `@flamme/vue` 55, `@flamme/vite` 74, `@flamme/cli` 31, `@flamme/router` 20, `@flamme/effect` 41, `@flamme/local` 39, `@flamme/core/sfc` 7, `@flamme/router/auto` 25, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 6. Total 721.
+Export counts: `@flamme/core` 151, `@flamme/runtime` 204, `@flamme/vue` 55, `@flamme/vite` 74, `@flamme/cli` 31, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 39, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 6. Total 725.
 
 ## `@flamme/core`
 
@@ -589,8 +589,10 @@ The vue-router data-loader adapter and the loader-backed query handle.
 | `PrefetchOptions`         | interface | `interface PrefetchOptions { readonly policy?: CachePolicy; readonly signal?: AbortSignal; }`                                                            | src/loader.ts           |
 | `QueryLoader`             | type      | `type QueryLoader<TData> = UseDataLoaderBasic_LaxData<TData \| null>;`                                                                                   | src/loader.ts           |
 | `QueryLoaderOptions`      | interface | `interface QueryLoaderOptions<A extends Artifact<'query'>> { readonly client: Client; readonly artifact: A; readonly variables?: ArtifactInput<A> \|…`   | src/loader.ts           |
-| `RouteQueryDefinition`    | interface | `interface RouteQueryDefinition<TData> { readonly artifact: Artifact<'query', TData>; readonly variables: (route: RouteLocationNormalizedLoaded) =>…`    | src/loader.ts           |
+| `RouteQueryDefinition`    | interface | `interface RouteQueryDefinition<TData> { readonly artifact: Artifact<'query', TData>; readonly variables: (route: RouteLocation) => Variables;…`         | src/loader.ts           |
 | `RouteQueryLoader`        | type      | `type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;`                                                                       | src/loader.ts           |
+| `prefetchRoute`           | function  | `function prefetchRoute(client: Client, router: Router, to: RouteLocationRaw, options: PrefetchRouteOptions = {})`                                       | src/prefetch-route.ts   |
+| `PrefetchRouteOptions`    | interface | `interface PrefetchRouteOptions { readonly signal?: AbortSignal; }`                                                                                      | src/prefetch-route.ts   |
 | `createRouteLoaders`      | function  | `function createRouteLoaders(client: Client)`                                                                                                            | src/loaders.ts          |
 | `routeLoadersKey`         | function  | `function routeLoadersKey<TMap extends object>()`                                                                                                        | src/loaders.ts          |
 | `useRouteLoaders`         | function  | `function useRouteLoaders<TMap extends object>(key: InjectionKey<TMap>)`                                                                                 | src/loaders.ts          |
@@ -736,7 +738,7 @@ Re-exported from `@flamme/runtime`, documented in that section: `SerializedCache
 | `createRouter`             | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router     |
 | `createWebHistory`         | external  | `re-exported from vue-router, whose source is outside this repository`                                                                                    | vue-router     |
 
-Documented in the `@flamme/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `RouteQueryHandle`, `UseRouteQueryOptions`.
+Documented in the `@flamme/router` section: `DataLoaderPlugin`, `QueryLoaderError`, `reroute`, `RouteQueryDefinition`, `RouteQueryLoader`, `prefetchRoute`, `PrefetchRouteOptions`, `RouteQueryHandle`, `UseRouteQueryOptions`.
 
 ## `@flamme/router/codegen`
 

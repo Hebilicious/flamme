@@ -83,8 +83,8 @@ the type list and all 1025 rows (105 KB of JSON). Everything after that is local
 | open `/dex` (cold) | 1 (plus the layout's `Favorites`, which every route renders) |
 | type in the search box | **0** - the cached rows are filtered with `shared/dex-search.ts` |
 | tap a type or generation chip | **0** |
-| open a species from a row | 1 (its `Info` + `SpeciesTypes` composed document), or **0** when the hover/press prefetch warmed it first |
-| arrow through species | **0** per step: the screen warms two species each way, so the walk is a run of cache reads |
+| open a species from a row | 1 (the route's composed `Info` + `SpeciesTypes` document), or **0** when the hover/press warm answered it first |
+| arrow through species | **0** per step: the screen warms the species either side through its route's own composed read, so the walk is a run of cache reads |
 | reload with the network off | **0** - the document comes from the durable store |
 
 The same rules run server-side (`Query.speciesList(search:, type:, generation:, limit:, offset:)`,
@@ -323,9 +323,11 @@ one-request count, the layout fragment alongside the page fragment, the param ch
 remount, the loader error on the handle, the aborted navigation and the cache-only back navigation;
 `test/router-loader.test.ts` keeps the navigation-level loader assertions.
 
-Hovering a species link warms that species through `prefetchFragment`
-(`useSpeciesPrefetch` in `src/prefetch.ts`): the fragment the target page renders first is in the
-cache, and the navigation's loader joins the same request.
+Hovering a species link warms that species' **route** through `prefetchRoute`
+(`useSpeciesPrefetch` in `src/prefetch.ts`): the record's own composed document is requested with the
+variables its loader resolves, so the navigation that follows is a cache read, or, when the warm is
+still in flight, a **join** of the request the warm started. The loader settles on that request's
+first payload, exactly as it does on its own.
 
 ## Layout
 
@@ -353,7 +355,7 @@ src/use-virtual-window.ts the list's windowing arithmetic
 src/use-swipe.ts          the species page's touch gesture
 src/pwa.ts                the service worker registration (production only)
 src/species-id.ts         the [[id]] → { id } mapping the generator's coercion shares
-src/prefetch.ts           the hover/press prefetch that warms a species' two documents
+src/prefetch.ts           the hover/press warm of a species' route (`prefetchRoute`)
 src/species-cache.ts      "can the cache pay for this move?" (the transition decision)
 src/sprite-preload.ts     the bounded sprite registry the list warms around the viewport
 src/sprite-url.ts         reading `sprites.front` through the fragment that selects it
@@ -384,16 +386,6 @@ same fixture API mounted. `FavoritesContainer`'s `Array.isArray` guard is still 
 loading frame is a `LoadingType`, not an array.
 
 ## Known limitations
-
-**A one-step warm is not enough for a document with a deferred branch.** When a warm has settled, a
-composed route read is answered from it: warming `Info` + `SpeciesTypes` for a species and then reading
-the route's composed document reports `partial: false` (checked at the client level against the real
-fixture handler). In the browser a warm that is still in flight leaves the composed read partial, and
-this fixture's species document is a `@defer` one: its first payload arrives after the simulated 500ms
-and its `evolution_chain` patch 600ms after that, so a one-step warm only makes the move free if the
-reader waits ~1.1s. Two steps of reach is the app's answer, and it is why the arrow-key walk is free
-today. A library change that let the app warm a route's composed document directly (or that made a
-composed read ignore a deferred branch that has not patched yet) would let one step suffice.
 
 **A cold navigation still costs one round trip.** The app cannot answer a species the cache has never
 held; `src/species-cache.ts` makes that case skip the transition rather than freeze on it, and the

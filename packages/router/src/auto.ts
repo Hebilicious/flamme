@@ -34,7 +34,7 @@ import { computed, inject } from 'vue';
 
 import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme/runtime';
 import type {
-  RouteLocationNormalizedLoaded,
+  RouteLocation,
   RouteRecordNormalized,
   Router,
   RouterHistory,
@@ -55,6 +55,8 @@ import {
 
 export { DataLoaderPlugin, QueryLoaderError, reroute } from './loader.js';
 export type { RouteQueryDefinition, RouteQueryLoader } from './loader.js';
+export { prefetchRoute } from './prefetch-route.js';
+export type { PrefetchRouteOptions } from './prefetch-route.js';
 export { createComposedPageLoader, createPageLoader, defineFlammeRoutes } from './define.js';
 export type { FlammeLoaderDefinition, FlammeRoute, FlammeRouteMeta, PageLoader } from './define.js';
 export { composeFlammeRoutes } from './compose.js';
@@ -180,7 +182,7 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
  */
 function withComposedFailure<TData>(
   handle: RouteQueryHandle<TData>,
-  route: RouteLocationNormalizedLoaded,
+  route: RouteLocation,
 ): RouteQueryHandle<TData> {
   const states: ReturnType<RouteQueryLoader<unknown>>[] = [];
   for (const record of route.matched) {

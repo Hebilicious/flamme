@@ -4,7 +4,16 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { createClient, type Client, type QueryResult } from '../../src/index.js';
+import {
+  createClient,
+  type Artifact,
+  type Client,
+  type FieldSpec,
+  type IncrementalPatch,
+  type QueryResult,
+  type TransportFn,
+  type TransportResponse,
+} from '../../src/index.js';
 import { createMockTransport, flush, requestsFor, type MockTransport } from '../helpers/mockTransport.js';
 import {
   KEYS,
@@ -84,6 +93,75 @@ describe('behaviour 3 — two concurrent identical requests produce exactly one 
     await Promise.all([a, b]);
     expect(first.state.data?.species?.id).toBe(1);
     expect(second.state.data?.species?.id).toBe(2);
+  });
+});
+
+/**
+ * The read a navigation does not start: it finds an identical request already in flight, shares it,
+ * and learns that request's **first payload** (§7.13) without waiting for the stream to end. That is
+ * the whole reason the hook exists: a route loader settles at the first payload of a `@defer`
+ * response, so a read that joins the loader's own request has to be able to do the same.
+ */
+describe('behaviour 3b: a read that joins an in-flight request', () => {
+  it('shares one one-shot read between two callers and answers both with the same data', async () => {
+    const { client: runtime, mock } = client();
+
+    // the loader's own read path: `client.query` twice for one `(hash, variables)`
+    const first = runtime.query(infoArtifact(), { variables: INFO_VARIABLES });
+    const second = runtime.query(infoArtifact(), { variables: INFO_VARIABLES });
+    await flush();
+
+    expect(requestsFor(mock, 'Info')).toHaveLength(1);
+    mock.respond('Info', () => ({ data: infoPayload({ moveName: 'joined' }) }));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(requestsFor(mock, 'Info')).toHaveLength(1);
+    expect(firstMoveName(a.data)).toBe('joined');
+    expect(firstMoveName(b.data)).toBe('joined');
+  });
+
+  it('hands both readers the first payload of the streaming response, then the whole response', async () => {
+    const stream = parkedStream();
+    const runtime = createClient({ fetch: stream.fetch });
+    const artifact = deferredMessageArtifact();
+    const seen: QueryResult[] = [];
+    const onFirstPayload = (result: QueryResult): void => {
+      seen.push(result);
+    };
+
+    // the warm: the request that leads
+    const warm = runtime.query(artifact, { onFirstPayload });
+    await flush();
+    expect(stream.count()).toBe(1);
+
+    // the read that follows while the warm is unanswered: it joins, and it never sends
+    const joined = runtime.query(artifact, { onFirstPayload });
+    await flush();
+    expect(stream.count()).toBe(1);
+
+    stream.answer({ message: 'from the warm' });
+    await flush();
+
+    // both readers learned the first payload while the patch is still on the wire, and the
+    // document's declared target is `pending` rather than answered
+    expect(stream.count()).toBe(1);
+    expect(seen).toHaveLength(2);
+    for (const result of seen) {
+      expect(result.hasNext).toBe(true);
+      expect(result.deferred).toEqual({ extra: 'pending' });
+      expect(result.data).toMatchObject({ message: 'from the warm' });
+    }
+
+    // the read itself still settles with the whole response: the hook is an observation, not a
+    // second settle point for every caller
+    stream.release({ path: [], data: { extra: 'patched' }, label: 'extra', hasNext: false });
+    const [warmResult, joinedResult] = await Promise.all([warm, joined]);
+
+    expect(stream.count()).toBe(1);
+    expect(warmResult.hasNext).toBe(false);
+    expect(warmResult.data).toMatchObject({ message: 'from the warm', extra: 'patched' });
+    expect(joinedResult.data).toMatchObject({ message: 'from the warm', extra: 'patched' });
+    expect(joinedResult.deferred).toEqual({ extra: 'ready' });
   });
 });
 
@@ -183,3 +261,93 @@ describe('behaviour 5 — disposing a store aborts its in-flight request and wri
     expect(result.data?.species?.name).toBe('Bulbasaur');
   });
 });
+
+/* ------------------------------------------------------- the deferred read of behaviour 3b */
+
+/** The masked result of `query DeferredMessage { message extra }`. */
+interface DeferredMessage {
+  readonly message: string;
+  readonly extra?: string;
+}
+
+/**
+ * `... @defer(label: "extra")` at the root, which is the shape an inline deferred fragment has in a
+ * composed route document: the root object exists on the first payload and one response key arrives
+ * in a patch.
+ */
+const EXTRA_DEFER = { label: 'extra', path: [], kind: 'fragment' as const, fragment: 'Extra' };
+
+const nested = (type: string, keyRaw: string, extra: Partial<FieldSpec> = {}): FieldSpec => ({
+  type,
+  modifiers: type,
+  keyRaw,
+  visible: true,
+  ...extra,
+});
+
+/** `query DeferredMessage { message extra }`, with `extra` deferred behind `@defer(label: "extra")`. */
+function deferredMessageArtifact(): Artifact<'query', DeferredMessage> {
+  return {
+    name: 'DeferredMessage',
+    kind: 'query',
+    hash: 'deferred-message-hash',
+    raw: 'query DeferredMessage { message ... @defer(label: "extra") { extra } }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    deferred: [EXTRA_DEFER],
+    selection: {
+      fields: {
+        message: nested('String!', 'message'),
+        extra: nested('String', 'extra', { defer: EXTRA_DEFER }),
+      },
+    },
+  };
+}
+
+/** A transport whose one response is answered in two steps by the test. */
+interface ParkedStream {
+  readonly fetch: TransportFn;
+  /** How many wire requests were issued. */
+  count(): number;
+  /** Answers the parked request with a first payload that announces one more part. */
+  answer(data: Readonly<Record<string, unknown>>): void;
+  /** Delivers the deferred patch, ending the response. */
+  release(patch: IncrementalPatch): void;
+}
+
+/** Parks every request, so the test owns both the first payload and the patch that follows it. */
+function parkedStream(): ParkedStream {
+  const waiting: ((response: TransportResponse) => void)[] = [];
+  const queued: ((patch: IncrementalPatch) => void)[] = [];
+  let calls = 0;
+
+  const fetch: TransportFn = () => {
+    calls += 1;
+    return new Promise<TransportResponse>((resolve) => {
+      waiting.push(resolve);
+    });
+  };
+
+  return {
+    fetch,
+    count: () => calls,
+    answer(data) {
+      const resolve = waiting.shift();
+      resolve?.({
+        data,
+        hasNext: true,
+        patches: (async function* stream(): AsyncGenerator<IncrementalPatch> {
+          const patch = await new Promise<IncrementalPatch>((settle) => {
+            queued.push(settle);
+          });
+          yield patch;
+        })(),
+      });
+    },
+    release(patch) {
+      const settle = queued.shift();
+      settle?.(patch);
+    },
+  };
+}

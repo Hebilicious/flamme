@@ -286,7 +286,7 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
 
     // The first page came with the navigation's one composed request and the second from the
     // handle's own `Info` page request; nothing else asked for data.
-    expect(fixture.composedIds()).toEqual([789]);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 789)).toBe(1);
     expect(fixture.infoAfterCursors()).toHaveLength(1);
 
     const atLastPage = fixture.total();
@@ -318,7 +318,7 @@ describe('behaviour 4: one move per page, and no page is fetched twice', () => {
     // four forward pages for four requests: the navigation's composed document carried page one,
     // and the handle paged three times with distinct cursors (`Info`); the page's own document read
     // is a cache read, so it cost none
-    expect(fixture.composedIds()).toEqual([1]);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.countFor('Info', 1)).toBe(3);
     expect(new Set(fixture.infoAfterCursors()).size).toBe(3);
 
@@ -374,7 +374,9 @@ describe('behaviour 5: the favourite toggle updates the star and the bar with no
       'the confirmed bar',
       SLOW,
     );
-    expect(fixture.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    // the species on screen was read once, by the navigation's composed request (the screen's
+    // warming is a composed request for the species beside it)
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.count('Favorites')).toBe(1);
     // the species on screen was read exactly once, by the navigation's composed request
     expect(fixture.countFor('Info', 1)).toBe(0);
@@ -403,7 +405,7 @@ describe('behaviour 7: navigating away and back sends no duplicate request', () 
   it('serves the return to dex 1 from the cache', async () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
-    expect(fixture.composedIds()).toEqual([1]);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
 
     await clickNav(app, 'next');
     await waitForDex(app, 2);
@@ -413,8 +415,10 @@ describe('behaviour 7: navigating away and back sends no duplicate request', () 
     await clickNav(app, 'previous');
     await waitForDex(app, 1);
 
-    // one composed request per navigation, and the return to dex 1 issued none at all
-    expect(fixture.composedIds()).toEqual([1, 2]);
+    // one composed read per species: species 2's is the warm screen 1 had already started for it, so
+    // the forward move issued none of its own, and the return to dex 1 issued nothing at all
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
+    expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(fixture.total()).toBe(afterForward);
     app.dispose();
   });

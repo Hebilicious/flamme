@@ -354,8 +354,9 @@ describe('with the network available', () => {
     expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'ToggleFavorite']);
     expect(starred(app)).toBe(true);
     // no refetch: the navigation's one composed request and the drawer's own read are all that went
-    // out, and the page's and the group's reads of their own documents are cache reads
-    expect(network.mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
+    // out, and the page's and the group's reads of their own documents are cache reads. (The screen
+    // warms the species beside it with a composed request for another id.)
+    expect(countForId(network.mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(network.mock, 'Info', 1)).toBe(0);
     expect(countForId(network.mock, 'SpeciesTypes', 1)).toBe(0);
     expect(network.mock.count('Favorites')).toBe(1);

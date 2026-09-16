@@ -19,7 +19,7 @@ import type {
   QueryOptions,
   QueryResult,
 } from '@flamme/runtime';
-import type { RouteLocationNormalizedLoaded, RouteRecordRaw } from 'vue-router';
+import type { RouteLocation, RouteRecordRaw } from 'vue-router';
 
 import { queryLoader, type RouteQueryLoader } from './loader.js';
 import { resolveRouteVariables, type RouteParamSource } from './variables.js';
@@ -137,7 +137,7 @@ export function createPageLoader<A extends Artifact<'query'>>(
   return queryLoader<A>({
     client: deduped(client),
     artifact,
-    variables: (route: RouteLocationNormalizedLoaded) => routeVariables<A>(params, route),
+    variables: (route: RouteLocation) => routeVariables<A>(params, route),
     ...(policy === undefined ? {} : { policy }),
   });
 }
@@ -165,7 +165,7 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
 ): RouteQueryLoader<ArtifactData<A>> {
   const shared = deduped(client);
   /** The route the arbitration last claimed on, so the request can mark the same navigation. */
-  let claimed: RouteLocationNormalizedLoaded | undefined;
+  let claimed: RouteLocation | undefined;
   // Every request this loader issues is marked on the navigation's claim while it is open. A read of
   // one of the record's own documents (what `usePageQuery()` renders) consults that mark: while the
   // composed request is still streaming its `@defer` patches the cache read is partial, and fetching
@@ -187,8 +187,8 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
   return queryLoader<A>({
     client: tracked,
     artifact,
-    variables: (route: RouteLocationNormalizedLoaded) => routeVariables<A>(params, route),
-    claim: (route: RouteLocationNormalizedLoaded) => {
+    variables: (route: RouteLocation) => routeVariables<A>(params, route),
+    claim: (route: RouteLocation) => {
       claimed = route;
       return claimLongest(route, chain);
     },
@@ -237,7 +237,7 @@ function isComposedClaim(value: unknown): value is ComposedClaim {
  * for a second request to fetch, and once the composed request settles the mark drops and the read
  * fetches only if the cache really cannot answer it.
  */
-export function composedRequestInFlight(route: RouteLocationNormalizedLoaded): boolean {
+export function composedRequestInFlight(route: RouteLocation): boolean {
   return (claimOf(route.meta)?.pending.value ?? 0) > 0;
 }
 
@@ -267,7 +267,7 @@ function markComposed(meta: unknown, chain: readonly string[], delta: number): v
  * loser sends nothing and returns its own cache view.
  */
 function claimLongest(
-  route: RouteLocationNormalizedLoaded,
+  route: RouteLocation,
   chain: readonly string[],
 ): Promise<boolean> {
   const meta: unknown = route.meta;
@@ -290,7 +290,7 @@ function claimLongest(
  */
 function routeVariables<A extends Artifact<'query'>>(
   params: readonly RouteParamSource[],
-  route: RouteLocationNormalizedLoaded,
+  route: RouteLocation,
 ): ArtifactInput<A> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a generated param list names the document's own variables, which the phantom type carries
   return resolveRouteVariables(params, route.params) as ArtifactInput<A>;
@@ -358,8 +358,8 @@ function pauseWhileComposed(
   return queryLoader({
     client: deduped(client),
     artifact: loader.artifact,
-    variables: (route: RouteLocationNormalizedLoaded) => loader.variables(route),
-    enabled: (route: RouteLocationNormalizedLoaded) => !composedRequestInFlight(route),
+    variables: (route: RouteLocation) => loader.variables(route),
+    enabled: (route: RouteLocation) => !composedRequestInFlight(route),
   });
 }
 

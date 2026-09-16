@@ -20,7 +20,8 @@ the escape hatch: it reads a loader you built rather than one the compiler gener
 | --- | --- |
 | A page under `src/pages/` with a query in it, in `+page.gql` or in `+page.ts` | the convention: `usePageQuery()`, nothing else |
 | Chrome that must exist before the page paints | the convention: a layout's `+layout.gql`, read with `useQuery(Chrome)` |
-| A component that must warm a second document on hover or on mount | `prefetchFragment` or `prefetch` (this page) |
+| A link that must be free to follow, on hover or in view | `prefetchRoute` (this page) |
+| A component that must warm one document or one fragment it names | `prefetch` or `prefetchFragment` (this page) |
 | A route table you build yourself, or routes outside `src/pages/` | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page) |
 | A page that must render only after an explicit `refetch()` | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery` |
 | A page with a second, independent document | the convention: a route group, `(name)/+page.gql` + `(name)/+page.vue`, read with `usePageQuery()` there and rendered through `<RouterView />` |
@@ -201,16 +202,24 @@ take that record over deliberately.
 
 ## Prefetching
 
-`prefetch` warms a whole query; `prefetchFragment` warms one fragment for a known parent reference.
-Both go through `client.query`, so both share the client's in-flight table: a prefetch that races the
-navigation's loader, or a component's own read, still costs one wire request.
+`prefetchRoute` warms what a navigation will read, so following the link costs nothing; `prefetch`
+warms one query you name; `prefetchFragment` warms one fragment for a parent reference you hold. All
+three go through `client.query` and share the client's in-flight table, so a warm that races the
+navigation's loader, or a component's own read, is one wire request: the second caller joins the
+request in flight and settles at its first payload.
 
 ```ts:src/prefetch.ts
-import { prefetch, prefetchFragment } from '@flamme/router';
+import { prefetch, prefetchFragment, prefetchRoute } from '@flamme/router';
 import type { Client, QueryResult } from '@flamme/runtime';
+import type { Router } from 'vue-router';
 import { Info, SpeciesCard, type Info$result, type SpeciesCard$key } from '$flamme';
 
-// Hover on a link: the next route's own document, warmed into the cache.
+// Hover on a link: the route's own documents, with the variables the loader will use.
+export function warmRoute(client: Client, router: Router, href: string): Promise<readonly QueryResult[]> {
+  return prefetchRoute(client, router, href);
+}
+
+// Warm one document you name, when the target is not a route.
 export function warmSpecies(client: Client, id: number): Promise<QueryResult<Info$result>> {
   return prefetch(client, Info, { id });
 }
@@ -221,7 +230,12 @@ export function warmCard(client: Client, species: SpeciesCard$key): Promise<unkn
 }
 ```
 
-The bound forms on `createRouteLoaders(client)` are the same two calls with the client already held.
+`prefetchRoute` resolves the location with vue-router, takes the deepest matched record that carries
+loaders, and issues each loader's own read: the same artifact, the same coerced variables, the same
+policy the navigation would use. A record whose loader is disabled for that location is skipped, and
+a location a redirect record answers warms nothing, because a redirect has no loader and resolution
+does not follow it. `prefetch` and `prefetchFragment` are the bound forms' two calls with the client
+already held.
 
 ## Related pages
 

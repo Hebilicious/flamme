@@ -605,6 +605,17 @@ export interface QueryOptions {
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  /**
+   * Observe the first payload of the response this read uses (§7.13, additive).
+   *
+   * A `@defer`/`@stream` response is several payloads on one request: this read's own when it leads,
+   * the leader's when it joins an identical in-flight one. The hook runs with that request's result
+   * (`hasNext: true`, every declared target `pending`) while the remaining patches are still on
+   * the wire, which is what a route loader settles its navigation on (`@flamme/router`'s
+   * `queryLoader`). The read itself still settles with the whole response, so a caller that awaits
+   * it sees the last patch like any other read.
+   */
+  readonly onFirstPayload?: (result: QueryResult) => void;
   /** The store-level §5.3 send fields `DocumentStore.send` forwards (additive). */
   readonly sendOptions?: {
     readonly silenceEcho?: boolean;
@@ -783,6 +794,7 @@ function queryOptionsOf(options: QueryOptions): QueryOptions {
     ...(options.setup === true ? { setup: true } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.onFirstPayload === undefined ? {} : { onFirstPayload: options.onFirstPayload }),
     ...(options.sendOptions === undefined ? {} : { sendOptions: options.sendOptions }),
   };
 }
