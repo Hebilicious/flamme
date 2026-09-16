@@ -46,21 +46,18 @@ export function setTransitionDirection(direction: TransitionDirection): void {
 export interface ViewTransitionOptions {
   /** Default `forward`. */
   readonly direction?: TransitionDirection;
-  /**
-   * Run the update without a transition.
-   *
-   * A transition is worth having when the DOM swap is immediate: the browser captures both screens
-   * and animates between them. When the update has to wait — a route whose loader has to fetch —
-   * wrapping it means the snapshot of the old screen is held for the whole request, which is what
-   * makes a key press or a tap feel stuck. `src/species-cache.ts` is where the app decides, and this
-   * is the switch it pulls.
-   */
-  readonly skip?: boolean;
 }
 
 /**
  * Runs `update` inside a view transition, or plainly when the API is unavailable or motion is
  * reduced. Resolves `true` when a transition actually ran, which is what the browser check asserts.
+ *
+ * There is no "skip this one" option any more. There used to be, so that a species page whose data
+ * the cache could not answer navigated *outside* a transition: `router.push` did not resolve until
+ * the route's loader had fetched, and a transition around that held the browser's snapshot of the
+ * old screen for the whole round trip. Route documents now load in the background
+ * (`flamme.config.ts`: `routing.loaders: 'background'`), so the push commits immediately and every
+ * move animates.
  *
  * The update callback is where the DOM changes: `runViewTransition` awaits it and a `nextTick`, so
  * Vue's render is part of the same transition and the new snapshot is the committed one.
@@ -71,7 +68,7 @@ export async function runViewTransition(
 ): Promise<boolean> {
   setTransitionDirection(options.direction ?? 'forward');
 
-  if (options.skip === true || !viewTransitionsSupported() || prefersReducedMotion()) {
+  if (!viewTransitionsSupported() || prefersReducedMotion()) {
     await update();
     await nextTick();
     return false;

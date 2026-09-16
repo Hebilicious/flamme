@@ -2,9 +2,9 @@
 /**
  * One row of the dex list. It declares its own fragment (`DexRow`), which spreads `SpriteInfo`, so
  * the row renders from a masked object and the page it belongs to never reads the row's fields. The
- * sprite and the star carry `view-transition-name`s: the sprite's matches the species screen's (the
- * shared element of the list → detail morph) and the star's is registered only while that row's
- * favourite toggle is animating (`src/favorite-transition.ts`).
+ * sprite carries a `view-transition-name` (the shared element of the list → detail morph) and the
+ * star carries the pop class only while that row's favourite write is in flight
+ * (`src/favorite-feedback.ts`).
  *
  * The row is deliberately **one line per field** and a fixed height: the list is windowed by
  * arithmetic (`src/use-virtual-window.ts`) that assumes a constant row height, and a two-line name
@@ -21,6 +21,7 @@ import { isPending, useFragment } from '@flamme/vue';
 import { graphql, type DexRow$key } from '$flamme';
 
 import { formatDexNumber } from '../../shared/dex-search.js';
+import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { speciesPath } from '../species-path.js';
 import Icon from './Icon.vue';
@@ -35,11 +36,15 @@ const props = defineProps<{
   readonly position: number;
   /** `true` for the row the keyboard is on. */
   readonly active?: boolean;
-  /** The star's `view-transition-name` while this row's toggle animates. */
-  readonly favoriteTransitionName?: string | undefined;
+  /** `true` while this row's star is popping (its own feedback, `src/favorite-feedback.ts`). */
+  readonly favoritePopping?: boolean | undefined;
 }>();
 
-const emit = defineEmits<{ readonly toggle: [id: number, favorite: boolean] }>();
+const emit = defineEmits<{
+  readonly toggle: [id: number, favorite: boolean];
+  /** Right-click on a filled star removes that favourite (same write as a toggle, one direction). */
+  readonly remove: [id: number];
+}>();
 
 const document = graphql(`
 	fragment DexRow on Species @loading {
@@ -92,11 +97,18 @@ const row = computed(() => {
  */
 const primaryType = computed(() => row.value?.typeNames[0]?.toLowerCase());
 
-const starStyle = computed(() =>
-  props.favoriteTransitionName === undefined
-    ? undefined
-    : { viewTransitionName: props.favoriteTransitionName },
-);
+/**
+ * Right-click on a filled star removes the favourite, through the same local-first write as the
+ * click. An empty star has nothing to remove, so there the browser's menu is the reader's.
+ */
+function onContextMenu(event: MouseEvent): void {
+  const value = row.value;
+  if (value === null || !value.favorite) {
+    return;
+  }
+  event.preventDefault();
+  emit('remove', value.id);
+}
 </script>
 
 <template>
@@ -131,12 +143,12 @@ const starStyle = computed(() =>
       v-if="row"
       type="button"
       class="dex-row-favorite"
-      :class="{ 'is-filled': row.favorite }"
-      :style="starStyle"
+      :class="{ 'is-filled': row.favorite, [FAVORITE_POP_CLASS]: props.favoritePopping === true }"
       :aria-pressed="row.favorite"
       :aria-label="`${row.favorite ? 'Remove' : 'Add'} ${row.name} ${row.favorite ? 'from' : 'to'} favourites`"
       :data-testid="`dex-favorite-${row.id}`"
       @click="emit('toggle', row.id, row.favorite)"
+      @contextmenu="onContextMenu"
     >
       <Icon name="star" :filled="row.favorite" />
     </button>
@@ -149,10 +161,11 @@ const starStyle = computed(() =>
   display: flex;
   align-items: center;
   border-bottom: 2px solid rgb(0 0 0 / 18%);
-  /* the species' primary type, painted down the left edge */
-  --type-color: transparent;
   contain: layout paint;
 }
+/* the species' primary type, painted down the left edge. The fallback lives in the `var()`
+   reference: a `--type-color` declaration here would be a scoped rule (specificity 0,2,0) and would
+   beat the global `[data-type]` palette (0,1,0), leaving the stripe invisible for every species. */
 .dex-row::before {
   content: '';
   position: absolute;
@@ -160,7 +173,7 @@ const starStyle = computed(() =>
   top: 0;
   bottom: 0;
   width: 0.4rem;
-  background: var(--type-color);
+  background: var(--type-color, transparent);
 }
 .dex-row:hover {
   background: rgb(255 255 255 / 30%);

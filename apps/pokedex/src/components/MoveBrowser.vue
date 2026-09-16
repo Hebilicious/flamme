@@ -93,9 +93,15 @@ const nextDisabled = computed(() => props.loading || props.loadingNextPage || !p
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   align-self: stretch;
+  /* The arrows are 40px circles drawn rotated 60deg, so each one's **painted box** is
+     40 * (cos 60 + sin 60) = 54.6px wide: a 40px column made the rotated corners stick 7.3px out on
+     each side, which is the horizontal overflow (`scrollWidth` 47 against `clientWidth` 40) that put
+     a scrollbar under the prev/next slabs. 3.6rem holds the painted box with a margin to spare. */
+  width: 3.6rem;
 }
 /* The original's two black slabs, pinned to the bottom of the panel. */
 .species-nav {

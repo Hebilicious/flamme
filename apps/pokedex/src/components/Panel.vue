@@ -6,6 +6,10 @@
  * readouts under it mean ("species data", "moves") and holds the panel's controls — the star on the
  * data panel, the move paging arrows on the moves panel. The head is rendered whenever the panel has
  * a title or an action, so a bare panel (`ErrorPanel`) is not given a decoration it does not use.
+ *
+ * The body is **not** a scroll container. It was one (`overflow-y: auto`), and a screen shorter than
+ * the readouts turned each panel into its own clipped scroller with no affordance: the LCD scrolls,
+ * the panel fits its content (`Container.vue` has the measurements and the model).
  */
 defineProps<{
   readonly side: 'left' | 'right';
@@ -63,12 +67,9 @@ defineProps<{
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
-}
-@media (max-width: 48rem) {
-  .panel-body {
-    overflow: visible;
-  }
+  /* No `overflow`: the panel is exactly as tall as its content (see `Container.vue`), and the LCD is
+     the one scroll container. An `auto` body here was an inner scroll region that clipped the
+     readouts with no affordance of its own. */
 }
 @media (max-width: 48rem) {
   .panel-left {

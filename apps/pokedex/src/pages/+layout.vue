@@ -32,7 +32,7 @@
  * the only breakpoint strategy (see `styles.css` for why the shell uses viewport queries rather than
  * container queries).
  */
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 import { useSyncStatus } from '@flamme/vue';
 import { RouterView, useRouter } from 'vue-router';
@@ -88,6 +88,49 @@ const readout = computed(() => {
   }
   return online.value ? 'ready · synced' : 'offline';
 });
+
+/**
+ * The LCD's scroll cue.
+ *
+ * The LCD is the app's one scroll container, so a species screen whose readouts are taller than the
+ * screen continues *below the fold*, and the reader has to be told. A platform scrollbar is not
+ * something to rely on for that: an overlay scrollbar (macOS, touch, and this app's headless
+ * Chromium) is invisible until the reader has already scrolled, which is exactly when the cue is no
+ * longer needed. So the layout draws its own: a shadow along the LCD's bottom edge, visible while
+ * there is more to read.
+ *
+ * The state comes from an `IntersectionObserver` against the LCD, watching a zero-height sentinel
+ * after the routed page. It is the browser's own layout that decides, so a species' data landing, a
+ * deferred patch filling in and a resize all update the cue without the layout measuring anything.
+ */
+const lcd = ref<HTMLElement | null>(null);
+const endOfScreen = ref<HTMLElement | null>(null);
+const moreBelow = ref(false);
+let endObserver: IntersectionObserver | null = null;
+
+onMounted(() => {
+  const root = lcd.value;
+  const target = endOfScreen.value;
+  // jsdom has neither layout nor the API; the cue is a browser affordance and stays hidden there
+  if (root === null || target === null || typeof IntersectionObserver !== 'function') {
+    return;
+  }
+  endObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries.at(-1);
+      moreBelow.value = entry !== undefined && !entry.isIntersecting;
+    },
+    // the sentinel is a zero-height line: the 1px margin keeps the cue from flickering when it
+    // touches the bottom edge exactly
+    { root, rootMargin: '0px 0px 1px 0px', threshold: 0 },
+  );
+  endObserver.observe(target);
+});
+
+onBeforeUnmount(() => {
+  endObserver?.disconnect();
+  endObserver = null;
+});
 </script>
 
 <template>
@@ -115,9 +158,13 @@ const readout = computed(() => {
 
       <div class="screen">
         <div class="bezel">
-          <div class="lcd">
+          <div ref="lcd" class="lcd">
             <RouterView />
+            <!-- The cue's sentinel: no box, no paint, just the line the observer watches. -->
+            <span ref="endOfScreen" class="lcd-end" aria-hidden="true"></span>
           </div>
+          <!-- Drawn over the LCD's bottom edge while the sentinel is out of view. -->
+          <span class="lcd-more" :data-visible="String(moreBelow)" aria-hidden="true"></span>
         </div>
         <p class="status" :data-message="deviceMessages.length > 0">
           <span class="light" :class="`${led}-light`" aria-hidden="true"></span>
@@ -314,6 +361,7 @@ const readout = computed(() => {
   padding: 0.6rem 1rem 0.4rem;
 }
 .bezel {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -326,6 +374,11 @@ const readout = computed(() => {
 /*
  * The LCD: the routed page renders here and scrolls here. The document never scrolls, so a
  * navigation cannot add or remove a scrollbar and cannot reflow the viewport.
+ *
+ * This is the app's **only** scroll container: a species screen whose readouts are taller than the
+ * screen scrolls here (the panels fit their content, `Container.vue`), under a styled scrollbar, and
+ * `scrollbar-gutter: stable` reserves its width at every size, so a screen that crosses the threshold
+ * cannot shift the readouts sideways.
  */
 .lcd {
   flex: 1 1 auto;
@@ -340,7 +393,33 @@ const readout = computed(() => {
   color: var(--ink);
   font-family: var(--readout);
   scrollbar-color: var(--shell-mid) transparent;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
+}
+
+/* The observation sentinel: a zero-height line after the routed page, in the LCD's flow. */
+.lcd-end {
+  flex: 0 0 auto;
+  height: 0;
+}
+/*
+ * The scroll cue: a shadow along the LCD's bottom edge, shown while the routed page continues below
+ * the fold (`moreBelow`, from the sentinel's intersection). It sits inside the LCD's border, over the
+ * content, and never takes a pointer event.
+ */
+.lcd-more {
+  position: absolute;
+  left: calc(0.5rem + 3px);
+  right: calc(0.5rem + 3px);
+  bottom: calc(0.5rem + 3px);
+  height: 2.2rem;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0%), rgb(0 0 0 / 28%));
+  opacity: 0;
+  pointer-events: none;
+}
+.lcd-more[data-visible='true'] {
+  opacity: 1;
 }
 
 /* ------------------------------------------------------------------ the status line */
@@ -535,6 +614,11 @@ const readout = computed(() => {
   .bezel {
     padding: 0.35rem;
     border-radius: 0.4rem;
+  }
+  .lcd-more {
+    left: calc(0.35rem + 3px);
+    right: calc(0.35rem + 3px);
+    bottom: calc(0.35rem + 3px);
   }
   /* The tab bar is the bottom of the device on a phone, so the decorative controls step aside and
      the status line sits directly above it. The safe-area inset is the tab bar's own padding. */

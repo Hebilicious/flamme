@@ -52,15 +52,17 @@ const types = computed<readonly string[]>(() => {
   margin: 0.4rem 0 0;
   list-style: none;
 }
-/* the same badge `TypeBadge` renders; the colours come from the global palette in `styles.css` */
+/* The same badge `TypeBadge` renders; the colours come from the global palette in `styles.css`.
+ * The fallback lives in the `var()` reference, not in a `--type-color` declaration: a scoped
+ * declaration here is specificity 0,2,0 and would beat `[data-type='fire']` (0,1,0), which is how
+ * this chip rendered `#a8a878` for every type. */
 .type-badge {
-  --type-color: #a8a878;
   display: inline-flex;
   align-items: center;
   padding: 0.14rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--type-color) 70%, black);
+  border: 1px solid color-mix(in srgb, var(--type-color, #a8a878) 70%, black);
   border-radius: 0.25rem;
-  background: var(--type-color);
+  background: var(--type-color, #a8a878);
   color: white;
   font-family: var(--readout);
   font-size: 1rem;

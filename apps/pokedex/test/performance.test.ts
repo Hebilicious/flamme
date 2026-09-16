@@ -146,30 +146,56 @@ describe('the shell keeps its geometry', () => {
 });
 
 describe('a cold navigation says so', () => {
-  it('reads “loading” in the strip while the loader is fetching, and settles back', async () => {
-    // A species the cache cannot answer takes a round trip, and the router does not swap the screen
-    // until it lands. Without a word about it, a cold click is half a second of nothing happening.
-    const mock = createMockTransport({ species: dexFixture(12), delayMs: 30 });
+  it('paints the page’s own pending state while its documents load in the background', async () => {
+    // A species the cache cannot answer takes a round trip. The route's documents load in the
+    // **background** (`flamme.config.ts`: `routing.loaders: 'background'`), so the navigation commits
+    // at once and the screen the reader asked for is what reports "not yet": the panels' own
+    // shimmers, in the page's flow, exactly as they render for a page-owned read (behaviour 6).
+    //
+    // The strip is not the place for it any more. It used to read `loading…` because the router held
+    // the whole navigation for the request; now the guard commits in a frame, so the readout never
+    // has time to say it (and it is right not to: nothing is queued and nothing is offline).
+    const mock = createMockTransport({ species: dexFixture(12), delayMs: 120 });
     const app = await mountApp({ transport: mock.transport, path: '/5' });
     await waitFor(
       () => app.wrapper.find('[data-testid="device-status"]').text() === 'ready · synced',
       app.client,
       'the settled readout',
     );
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').exists(),
+      app.client,
+      'the species on screen',
+    );
 
     // species 2 is outside the screen's warm reach, so this navigation fetches
     void app.router.push('/2');
     await waitFor(
-      () => app.wrapper.find('[data-testid="device-status"]').text() === 'loading…',
+      () => app.router.currentRoute.value.path === '/2',
       app.client,
-      'the loading readout',
+      'the committed route',
     );
+
+    // the new screen is mounted with placeholders, and it is already the screen the reader asked for
+    // (nothing about the species is known yet, so the number is the panel's own `-` placeholder)
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('-');
+    expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
+    expect(
+      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
+    ).toBe(true);
+    expect(app.wrapper.find('[data-testid="device-status"]').text()).toBe('ready · synced');
+
+    // and the payload lands in place, with no second request
     await waitFor(
-      () => app.wrapper.find('[data-testid="device-status"]').text() === 'ready · synced',
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
       app.client,
-      'the readout after the navigation',
+      'the species data',
     );
-    expect(app.router.currentRoute.value.path).toBe('/2');
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
+    expect(
+      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
+    ).toBe(false);
+    expect(app.wrapper.find('[data-testid="device-status"]').text()).toBe('ready · synced');
     app.dispose();
   });
 });

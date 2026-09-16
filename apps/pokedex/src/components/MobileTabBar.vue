@@ -19,6 +19,7 @@ import { useRoute } from 'vue-router';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
 import { useDexNavigation } from '../dex-navigation.js';
+import { useSpeciesPrefetch } from '../prefetch.js';
 import NavLink from './NavLink.vue';
 
 const route = useRoute();
@@ -34,8 +35,34 @@ const onSearch = computed(() => onList.value && route.query['focus'] === 'search
  * the pick is always inside the dataset (and the naive `Math.random` is deliberate: a dex is not
  * reproducible and a seeded pick would visit the same "random" species on every reload).
  */
-function randomSpecies(): void {
-  void navigation.openSpecies(1 + Math.floor(Math.random() * DEX_SIZE));
+const prefetchSpecies = useSpeciesPrefetch();
+
+/**
+ * Opens a random species, **warmed from the press**.
+ *
+ * Every other move in the app is warmed before the reader asks for it: the hover and the pointer-down
+ * warm a row (`NavLink`), and a species screen warms the two either side of it (`[[id]].vue`). The
+ * random pick cannot be warmed in advance, because nobody knows the target until the button is
+ * pressed, so the warm starts *with the press*: `prefetchRoute` runs exactly the read the
+ * navigation's loader and the page's own `usePageQuery()` will make (the record's composed `Info` +
+ * `SpeciesTypes` document, same variables), and both **join** it instead of opening requests of
+ * their own.
+ *
+ * Because the route's documents load in the background (`flamme.config.ts`: `routing.loaders:
+ * 'background'`), the push commits on the next tick and `[[id]].vue` mounts with its own pending
+ * state: the reader sees the species screen (the shimmers the panels already had) as soon as they
+ * press, not after a round trip, and the warmed payload fills it in place.
+ *
+ * The warm is not awaited before the push: its promise settles when the document has finished
+ * streaming, deferred parts included, which the fixture makes ~1.6s. Nothing waits on it but the
+ * cache.
+ */
+async function openRandom(): Promise<void> {
+  const id = 1 + Math.floor(Math.random() * DEX_SIZE);
+  const warm = prefetchSpecies(id);
+  await navigation.openSpecies(id);
+  // the read outlives the navigation: it is what fills the screen the route just committed to
+  await warm;
 }
 </script>
 
@@ -53,7 +80,7 @@ function randomSpecies(): void {
       <span class="tab-icon" aria-hidden="true">⌕</span>
       <span class="tab-label">Search</span>
     </NavLink>
-    <button type="button" class="tab" data-testid="mobile-random" @click="randomSpecies()">
+    <button type="button" class="tab" data-testid="mobile-random" @click="openRandom">
       <span class="tab-icon" aria-hidden="true">✦</span>
       <span class="tab-label">Random</span>
     </button>

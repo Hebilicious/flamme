@@ -54,8 +54,11 @@ interface GatedNetwork {
  * recorded as delivered while the gate is shut: "zero network requests" counts what the server saw,
  * not what the store attempted.
  */
-function gatedNetwork(species: readonly SpeciesFixture[] = FIXTURE_SPECIES): GatedNetwork {
-  const mock = createMockTransport({ species });
+function gatedNetwork(
+  species: readonly SpeciesFixture[] = FIXTURE_SPECIES,
+  favorites: readonly number[] = [],
+): GatedNetwork {
+  const mock = createMockTransport({ species, favorites });
   const delivered: RecordedCall[] = [];
   const network: GatedNetwork = {
     online: true,
@@ -98,6 +101,25 @@ function operations(network: GatedNetwork, pageId = 1): string[] {
 /** Clicks the star of the page under test, as the browser would. */
 async function clickStar(app: MountedApp): Promise<void> {
   await app.wrapper.find('#favorite').trigger('click');
+}
+
+/**
+ * Right-clicks a drawer entry, as the browser does. `contextmenu` is dispatched by hand: the event
+ * has to be cancelable for "the browser's own menu is suppressed" to be observable, and the handler
+ * runs synchronously, so the optimistic removal is readable after one flush.
+ */
+async function rightClickDrawerEntry(app: MountedApp): Promise<void> {
+  const entry = app.wrapper.find('[data-testid="favorites-list"] .favorite-entry');
+  expect(entry.exists()).toBe(true);
+  entry.element.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
+  );
+  await flushPromises();
+}
+
+/** `true` while the drawer holds an entry, i.e. the favourites list is non-empty. */
+function drawerHasEntries(app: MountedApp): boolean {
+  return app.wrapper.find('[data-testid="favorites-list"] .favorite-entry').exists();
 }
 
 /** The star is filled only when the cache holds `favorite: true` for the species on screen. */
@@ -485,6 +507,59 @@ describe('the list view is local-first too', () => {
     expect(reloaded.mock.count('ToggleFavoriteFromList')).toBe(1);
     expect(rowStar(second, 7)).toBe('true');
     expect(second.wrapper.find('[data-testid="sync-status"]').exists()).toBe(false);
+    second.dispose();
+  });
+});
+
+describe('a right-click removal is local-first', () => {
+  it('drops the drawer entry with the network gone, queues one write, and replays it once', async () => {
+    const adapter = memoryAdapter();
+    const network = gatedNetwork(FIXTURE_SPECIES, [1]);
+    const app = await open(network, adapter);
+    await waitForSpecies(app);
+    await waitFor(() => drawerHasEntries(app), app.client, 'the drawer entry');
+    expect(starred(app)).toBe(true);
+
+    setOnline(network, false);
+    await rightClickDrawerEntry(app);
+
+    // gone with no server involved: the entry and the star can only have moved in the local layer
+    expect(drawerHasEntries(app)).toBe(false);
+    expect(app.wrapper.find('[data-testid="favorites-empty"]').exists()).toBe(true);
+    expect(starred(app)).toBe(false);
+    expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS]);
+
+    // queued, reported, and durable
+    await waitFor(() => pending(app) === 1, app.client, 'the queued removal');
+    expect(app.local.queue.map((entry) => entry.artifact.name)).toEqual(['RemoveFavorite']);
+    expect(await adapter.get(LOCAL_SNAPSHOT_KEY)).toContain('RemoveFavorite');
+    expect(banner(app)).toMatchObject({ online: 'false', pending: '1' });
+    app.dispose();
+
+    // the reload: same adapter, still offline, a brand new client and router
+    const reloaded = gatedNetwork(FIXTURE_SPECIES, [1]);
+    setOnline(reloaded, false);
+    const second = await open(reloaded, adapter, true);
+    await waitForSpecies(second);
+
+    expect(drawerHasEntries(second)).toBe(false);
+    expect(starred(second)).toBe(false);
+    expect(pending(second)).toBe(1);
+    expect(operations(reloaded)).toEqual([]);
+
+    // reconnecting delivers the one removal, and the drawer stays empty: the write is confirmed,
+    // not re-applied
+    setOnline(reloaded, true);
+    await waitFor(() => pending(second) === 0, second.client, 'the drained queue');
+    await flushPromises();
+
+    expect(operations(reloaded)).toEqual(['RemoveFavorite']);
+    expect(reloaded.delivered[0]?.variables).toEqual({ id: 1 });
+    expect(reloaded.mock.count('RemoveFavorite')).toBe(1);
+    expect(reloaded.mock.count('ToggleFavorite')).toBe(0);
+    expect(drawerHasEntries(second)).toBe(false);
+    expect(starred(second)).toBe(false);
+    expect(banner(second)).toBeUndefined();
     second.dispose();
   });
 });

@@ -135,7 +135,14 @@ describe('the deferred evolution chain', () => {
     // `@loading` frame as a delivered key (`packages/runtime/src/incremental.ts`). The fallback slot
     // needs that runtime fix; what this test proves is the router half, which is what makes the
     // deferral observable at all (see `research/parity-router-report.md`).
-    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('1');
+    // The route's documents load in the background, so the page mounts before the first payload:
+    // wait for it, then read the first paint. The patch is still gated, so the species is here and
+    // the chain is not.
+    await waitFor(
+      () => app.wrapper.find('[data-testid="dex-number"]').text() === '1',
+      app.client,
+      'the first payload',
+    );
     expect(chainLinks(app)).toHaveLength(0);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
     expect(app.wrapper.find('[data-testid="favorite"]').exists()).toBe(true);

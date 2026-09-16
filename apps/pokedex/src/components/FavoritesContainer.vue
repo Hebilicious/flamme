@@ -13,20 +13,70 @@
  * The document is a `.gql` file imported here, alongside the `graphql()` tags a component uses for
  * its own fragments.
  *
+ * The ribbon is also where a favourite is **removed**: a right-click on an entry removes that one
+ * favourite (a plain click follows the link, as before). The write is this component's own mutation
+ * document and the ordinary local-first path, so it is optimistic, durable and replayed exactly once.
+ *
  * The ribbon is a **fixed-height** strip on the device, and its three states (loading, empty, some)
  * are laid out inside that height. Favouriting the first species therefore changes words, not
  * geometry: the old `min-height` let the row grow by 17px the moment it filled, which moved the whole
  * list under it.
  */
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 
-import { useQuery } from '@flamme/vue';
+import { useMutation, useQuery } from '@flamme/vue';
+import { graphql } from '$flamme';
 
 import FavoritesQuery from '../documents/Favorites.gql';
+import { setDeviceMessage, clearDeviceMessage } from '../device-message.js';
+import { withFavoriteFeedback } from '../favorite-feedback.js';
 import FavoritePreview from './FavoritePreview.vue';
 import Shimmer from './Shimmer.vue';
 
 const { data, fetching, source } = useQuery(FavoritesQuery);
+
+/**
+ * The drawer's own write. The star on a page uses `ToggleFavorite`; this is the same mutation under
+ * a third operation name (the runtime keys the queue and the cache by document), and it carries the
+ * same `...FavoriteSpecies_toggle` spread, which is what makes a right-click remove the entry from
+ * this list in the same frame, with no refetch.
+ */
+const removeFavoriteDocument = graphql(`
+	mutation RemoveFavorite($id: Int!) {
+		toggleFavorite(id: $id) {
+			species {
+				id
+				favorite
+				...FavoriteSpecies_toggle
+			}
+		}
+	}
+`);
+
+const { mutate, errors: mutationErrors } = useMutation(removeFavoriteDocument);
+
+/** A refused removal is published to the device's status strip, like every other write. */
+watch(
+  () => mutationErrors.value?.[0]?.message,
+  (message) => {
+    if (message === undefined) {
+      clearDeviceMessage('favorite');
+    } else {
+      setDeviceMessage({ id: 'favorite', testid: 'favorite-error', text: message });
+    }
+  },
+);
+
+/**
+ * Removes one favourite, local-first: the optimistic payload clears `favorite` and drops the entry
+ * from `FavoriteSpecies` before anything is sent, so it works with the network gone, is queued
+ * durably and is replayed exactly once when the server is reachable again.
+ */
+async function removeFavorite(id: number): Promise<void> {
+  await withFavoriteFeedback(id, () =>
+    mutate({ variables: { id }, optimistic: { toggleFavorite: { species: { id, favorite: false } } } }),
+  );
+}
 
 /**
  * `source` is `null` until a result exists, which is what separates "the ribbon has not answered yet"
@@ -68,7 +118,7 @@ const count = computed(() => favorites.value.length);
       </p>
       <ul v-else class="favorites-row" data-testid="favorites-list">
         <li v-for="(favorite, index) in favorites" :key="index" class="favorites-item">
-          <FavoritePreview :species="favorite" />
+          <FavoritePreview :species="favorite" @remove="removeFavorite" />
         </li>
       </ul>
     </div>

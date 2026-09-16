@@ -1,18 +1,22 @@
 /**
  * The app's own animations, asserted through the app: a row click navigates **inside**
  * `document.startViewTransition`, the list row's sprite and the species page's sprite register the
- * same `view-transition-name` (the shared element), and the favourite toggle registers its own.
+ * same `view-transition-name` (the shared element), and a favourite toggle starts **no** transition
+ * at all: it pops the star it was pressed on.
  *
  * The stub replaces the API rather than the code under test, so the assertions are about what the
  * app asked the browser to do. What the browser then paints is asserted in the real browser
- * (`playwright-cli`: the `::view-transition` pseudo-element tree, see the README).
+ * (`test/browser-checks.ts`: frame sampling across a toggle, the pseudo-element tree, the computed
+ * type colours; see the README).
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { DOMWrapper } from '@vue/test-utils';
+import { flushPromises, type DOMWrapper } from '@vue/test-utils';
 
 import { Info } from '$flamme';
 
+import { FAVORITE_POP_CLASS } from '../src/favorite-feedback.js';
+import { TRANSITION_DIRECTION_ATTRIBUTE } from '../src/view-transition.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import { createMockTransport, dexFixture } from './helpers/mock-transport.js';
 
@@ -61,6 +65,20 @@ function transitionName(wrapper: DOMWrapper<Element>): string {
   return element.style.viewTransitionName;
 }
 
+/**
+ * Every element in the document that carries a `view-transition-name`, sorted.
+ *
+ * A name is what puts an element into the browser's snapshot tree, so this is the list of things a
+ * transition can capture. Outside a navigation it has to hold nothing but the sprite: a toggle that
+ * left a name behind would be capturing part of the page for a state change.
+ */
+function namedElements(app: MountedApp): string[] {
+  return [...app.wrapper.element.querySelectorAll('*')]
+    .map((element) => (element instanceof HTMLElement ? element.style.viewTransitionName : ''))
+    .filter((name) => name !== '')
+    .toSorted();
+}
+
 /** The species page, painted. */
 async function openSpecies(app: MountedApp): Promise<void> {
   await waitFor(
@@ -75,8 +93,8 @@ describe('navigating from the list to a species', () => {
     const calls = installViewTransitions();
     const { app } = await openDex();
 
-    // the row's sprite carries the name the detail page will use
-    const rowSprite = app.wrapper.find('.dex-row[data-id="1"] .dex-row-sprite img');
+    // the row's sprite slot carries the name the detail page will use
+    const rowSprite = app.wrapper.find('.dex-row[data-id="1"] .dex-row-sprite');
     expect(transitionName(rowSprite)).toBe('sprite-1');
 
     // The transition is for a move the cache can pay for: the hover (or the pointer-down) warms the
@@ -99,27 +117,67 @@ describe('navigating from the list to a species', () => {
     // client-side: the same document, a new route
     expect(app.router.currentRoute.value.path).toBe('/1');
     // the other half of the shared element
-    expect(transitionName(app.wrapper.find('#species-sprite img'))).toBe('sprite-1');
+    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe('sprite-1');
     // a forward navigation publishes its direction for the stylesheet
     expect(document.documentElement.getAttribute('data-vt-direction')).toBe('forward');
     app.dispose();
   });
 
-  it('navigates without a transition when the species would have to be fetched', async () => {
-    // The rule the old version got wrong: `router.push` does not resolve until the route's loader
-    // has answered, so a transition around a cold navigation holds the old screen's snapshot for the
-    // whole request (500ms against this app's fixture) and the click feels stuck. A cold move
-    // therefore navigates plainly: the state change happens, the animation does not.
+  it('animates a cold move too, because the route no longer waits for its data', async () => {
+    // The rule this replaces: `router.push` did not resolve until the route's loader had answered, so
+    // a cold navigation ran **outside** a view transition (one around it held the old screen's
+    // snapshot for the whole round trip, and the click felt stuck). Route documents load in the
+    // background now (`flamme.config.ts`: `routing.loaders: 'background'`), so the push commits as
+    // soon as the request is on the wire and the morph runs for a cold move exactly as it does for a
+    // warm one. What the reader sees arrive is the target *screen* with its own pending state, and
+    // the payload fills it in place.
     const calls = installViewTransitions();
     const { app } = await openDex();
 
-    await app.wrapper.find('.dex-row[data-id="2"] .dex-row-link').trigger('click');
+    // no hover, no pointer-down: this row is clicked cold
+    const link = app.wrapper.find('.dex-row[data-id="2"] .dex-row-link');
+    await link.trigger('click');
     await openSpecies(app);
 
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.ran).toBe(true);
+    expect(document.documentElement.getAttribute('data-vt-direction')).toBe('forward');
     expect(app.router.currentRoute.value.path).toBe('/2');
-    expect(calls).toEqual([]);
-    // the other half of the shared element is still named: a later warm navigation morphs it
-    expect(transitionName(app.wrapper.find('#species-sprite img'))).toBe('sprite-2');
+    // the other half of the shared element is named on the cold arrival too: the target's slot is
+    // there from its first render, which is what lets the browser pair the two sides before the
+    // payload has answered
+    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe('sprite-2');
+    app.dispose();
+  });
+
+  it('commits the route before the data, so a cold screen shows its own pending state', async () => {
+    // The other half of the same change, without any transition stub: the page is on screen while
+    // its documents are still on the wire, and what fills it is the panels' own placeholder path.
+    const mock = createMockTransport({ species: dexFixture(20), delayMs: 120 });
+    const app = await mountApp({ transport: mock.transport, path: '/1' });
+    await openSpecies(app);
+
+    // species 7 is outside the screen's warm reach (`/1` warms `/2`), so this move is genuinely cold
+    void app.router.push('/7');
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/7',
+      app.client,
+      'the committed route',
+    );
+
+    // the panels' own placeholder path is what a cold screen shows: the species' number is not known
+    // until its payload lands, and the panels shimmer in the meantime
+    expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
+    expect(
+      app.wrapper.find('#species-panel .nameplate [data-testid="shimmer"]').exists(),
+    ).toBe(true);
+
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
+      app.client,
+      'the species data',
+    );
+    expect(app.wrapper.find('[data-testid="dex-number"]').text()).toBe('7');
     app.dispose();
   });
 
@@ -161,53 +219,63 @@ describe('navigating from the list to a species', () => {
   });
 });
 
-describe('the favourite toggle', () => {
-  it('names the star for its own state change and runs the write inside the transition', async () => {
+describe("the favourite star's feedback", () => {
+  it('pops the pressed star and never snapshots the document', async () => {
     const calls = installViewTransitions();
-    const mock = createMockTransport({ species: dexFixture(20) });
+    // a write that is observably in flight, so the star's mark is readable while it waits
+    const mock = createMockTransport({ species: dexFixture(20), toggleDelayMs: 60 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
     await openSpecies(app);
 
     const star = app.wrapper.find('#favorite');
-    expect(transitionName(star)).toBe('');
+    expect(star.classes()).not.toContain(FAVORITE_POP_CLASS);
+    // the sprite is the document's only named element, before and after
+    expect(namedElements(app)).toEqual(['sprite-1']);
 
     await star.trigger('click');
-    await waitFor(
-      () => app.wrapper.find('#favorite svg').attributes('fill') === 'goldenrod',
-      app.client,
-      'the optimistic star',
-    );
+    await flushPromises();
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.ran).toBe(true);
-    // a state change does not travel, so it does not slide the page
-    expect(document.documentElement.getAttribute('data-vt-direction')).toBe('none');
-    // the write went out (one mutation) and the name is released afterwards
+    // the star is marked, and it is the only thing marked: the feedback is one control's
+    expect(star.classes()).toContain(FAVORITE_POP_CLASS);
+    expect(app.wrapper.findAll(`.${FAVORITE_POP_CLASS}`)).toHaveLength(1);
+    // the optimistic payload already turned it, so the reader sees the change, not a spinner
+    expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
+    // a toggle starts no transition at all: no snapshot of the page, no direction, no new name
+    expect(calls).toEqual([]);
+    expect(document.documentElement.getAttribute(TRANSITION_DIRECTION_ATTRIBUTE)).toBeNull();
+    expect(namedElements(app)).toEqual(['sprite-1']);
+
+    // the write went out (one mutation) and the mark is released when it settles
     expect(mock.count('ToggleFavorite')).toBe(1);
     await waitFor(
-      () => transitionName(app.wrapper.find('#favorite')) === '',
+      () => !star.classes().includes(FAVORITE_POP_CLASS),
       app.client,
-      'the released transition name',
+      'the released star',
     );
+    expect(app.wrapper.find(`.${FAVORITE_POP_CLASS}`).exists()).toBe(false);
     app.dispose();
   });
 
-  it('toggles from a list row through the same transition', async () => {
+  it('pops a list row star the same way', async () => {
     const calls = installViewTransitions();
-    const { app, mock } = await openDex();
+    const mock = createMockTransport({ species: dexFixture(20), toggleDelayMs: 60 });
+    const app = await mountApp({ transport: mock.transport, path: '/dex' });
+    await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
 
     const star = app.wrapper.find('[data-testid="dex-favorite-4"]');
     await star.trigger('click');
-    await waitFor(
-      () =>
-        app.wrapper.find('[data-testid="dex-favorite-4"]').attributes('aria-pressed') === 'true',
-      app.client,
-      'the optimistic row star',
-    );
+    await flushPromises();
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.ran).toBe(true);
+    expect(star.classes()).toContain(FAVORITE_POP_CLASS);
+    expect(app.wrapper.findAll(`.${FAVORITE_POP_CLASS}`)).toHaveLength(1);
+    expect(calls).toEqual([]);
+    expect(document.documentElement.getAttribute(TRANSITION_DIRECTION_ATTRIBUTE)).toBeNull();
     expect(mock.count('ToggleFavoriteFromList')).toBe(1);
+    await waitFor(
+      () => !star.classes().includes(FAVORITE_POP_CLASS),
+      app.client,
+      'the released row star',
+    );
     app.dispose();
   });
 });
