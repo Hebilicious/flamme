@@ -108,14 +108,15 @@ void fragment
 
 | member | purpose |
 | --- | --- |
-| `query({ artifact, variables, policy?, enabled? })` | the route loader: list it in `meta.loaders` |
+| `query({ artifact, variables, policy?, enabled?, background? })` | the route loader: list it in `meta.loaders` |
 | `prefetch(artifact, variables, { policy?, signal? }?)` | warm a whole query (hover, idle, a guard) |
 | `prefetchFragment(fragment, reference, { parent, variables, policy?, signal? })` | warm one fragment for a known parent reference |
 | `client` | the client the factory bound |
 
 `variables` is either a static object or a function of the resolved route; `enabled(route)` skips the
 request for routes that cannot satisfy a precondition; `policy` overrides the artifact's cache policy
-for this loader's request.
+for this loader's request; `background: true` lets the navigation commit before the read answers
+(see [Background documents](#background-documents)).
 
 `client.queryLoader({ client, … })` remains the client-first form the factory delegates to. Use it
 directly only when the client must be named per loader.
@@ -138,6 +139,61 @@ child under it) issues **no** further request: the page reads the warm cache.
 `DataLoaderPlugin` must be installed (it is what creates the per-router loader entry). A route that
 does not list the loader still works: the page's handle triggers the loader at mount, so the first
 paint is the loading state and the request is still the loader's one.
+
+## Background documents
+
+By default the navigation guard awaits every loader, so a cold move to a route holds the old screen
+for the whole round trip. `background: true` (or `await: false` on `queryLoader`/`loaders.query`)
+starts the read and commits the navigation immediately: the page renders its own pending state, the
+payload lands in the cache when it arrives, and the page updates.
+
+```ts
+const info = loaders.query({
+  artifact: Info,
+  variables: (route) => ({ id: route.params.id }),
+  background: true, // the guard does not wait for the response
+})
+```
+
+```vue
+<script setup lang="ts">
+const { data, errors, fetching } = usePageQuery()
+// `fetching` is true from the first paint until the payload lands; `data` is null until then
+</script>
+```
+
+What a background loader guarantees:
+
+- **The read is the same one request.** The guard calls `client.query` exactly as it does for an
+  awaited loader, so the request is deduplicated and joinable through the client's in-flight table
+  (§5.6): the page's own read joins it, a `prefetchRoute` warm either answers it from the cache or is
+  joined by it, and a second navigation to a warm route costs nothing.
+- **The handle is honest.** `usePageQuery()`/`useRouteQuery()` reports `fetching` while the response
+  is outstanding and `data` stays `null`, which is exactly a read that has not answered yet. On a
+  **composed** record the guard's composed request is the read, so its `isLoading` is what the handle
+  reports while the record's own document read waits for the composed claim to end.
+- **A failure lands on the page.** The navigation has already committed, so a failed background read
+  cannot cancel it: the failure arrives in the handle's `errors` (and on the loader's `error` ref,
+  which is also `loaderError`). `DataLoaderPlugin`'s `errors: [QueryLoaderError]` is still what keeps
+  an *awaited* route's failure from cancelling its navigation.
+- **SSR still awaits.** A server render cannot paint a pending state, so the option has no effect
+  there: vue-router's guard awaits a background loader on the server, and the loader's own read
+  settles before the navigation does, which is what the server renders from.
+- **The composed claim still ends.** A background composed loader marks its request on the
+  navigation exactly as an awaited one does, so the participant reads it pauses are released when the
+  request settles; the claim is never left open.
+
+For a generated app the whole table is one setting (`flamme.config.ts`):
+
+```ts
+export default defineConfig({
+  routing: { loaders: 'background' }, // every generated loader is background
+})
+```
+
+The generator writes the option into the composed loader and into every per-document loader, so a
+record's own read agrees with the composed one. `routing.loaders: 'await'` (the default) reproduces
+the previous behavior exactly.
 
 ## Route params to variables
 
@@ -280,6 +336,10 @@ is what vue-router requires before it consults the plugin-level list; without th
 still fails exactly as it did before. The failure reaches the page through the handle:
 `useRouteQuery(loader)` merges the loader's error into `errors` (deduplicated, so a page whose own
 read reports the same GraphQL error renders one message) and exposes it alone as `loaderError`.
+
+A **background** loader's failure cannot cancel a navigation that already committed: it arrives on
+the handle's `errors` (and the loader's `error`) once the request settles. The `errors` list is still
+what keeps an awaited route's expected failure from cancelling its navigation.
 
 ```ts
 import { reroute } from '@flamme/router'

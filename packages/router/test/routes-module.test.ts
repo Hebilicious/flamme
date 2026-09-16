@@ -264,6 +264,87 @@ describe('the generated route module', () => {
     expect(emitted.code).toContain('        load: (client) =>\n          createPageLoader(\n');
   });
 
+  it('writes the background argument on the generated loaders of a background project', () => {
+    const config = resolveConfig(
+      { schema: SCHEMA, include: ['src/**/*'], routing: { loaders: 'background' } },
+      '/app',
+    );
+    const background = emitRoutesModule(
+      planRoutes({
+        config,
+        projectDir: '/app',
+        runtimeDir: '/app/.flamme',
+        files: {
+          '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
+          '/app/src/pages/index.vue': '<template><p /></template>',
+        },
+        documents: [
+          document('src/pages/index.vue', 'Home', 'query Home { species(id: 1) { id } }', 'tag'),
+        ],
+        artifacts: ['Home'],
+      }),
+    );
+
+    // the document loader passes the policy slot it does not use, then `true`
+    expect(background.code).toContain('undefined, true),');
+  });
+
+  it('writes the background argument on the composed loader too, and on its participants', () => {
+    const config = resolveConfig(
+      { schema: SCHEMA, include: ['src/**/*'], routing: { loaders: 'background' } },
+      '/app',
+    );
+    const planned = planRoutes({
+      config,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        '/app/src/pages/[id].vue': '<template><p /></template>',
+        '/app/src/pages/[id]/+page.gql': 'query Species($id: Int! = 1) { species(id: $id) { id } }',
+      },
+      documents: [
+        document(
+          'src/pages/[id]/+page.gql',
+          'Species',
+          'query Species($id: Int! = 1) { species(id: $id) { id } }',
+          'file',
+        ),
+      ],
+      artifacts: ['Species'],
+    });
+    const emitted = emitRoutesModule(planned, {
+      documents: [],
+      warnings: [],
+      errors: [],
+      records: new Map([
+        [
+          '[id]',
+          {
+            record: '[id]',
+            name: 'RouteSpecies',
+            chain: ['Species'],
+            params: [{ variable: 'id', param: 'id', coercion: 'int' }],
+          },
+        ],
+      ]),
+    });
+
+    const code = emitted.code;
+    // the guard's loader: the composed artifact, the params, the chain, then `true` (wrapped,
+    // because the line budget is what keeps a generated file readable)
+    expect(code).toContain(
+      '          createComposedPageLoader(\n' +
+        '            client,\n' +
+        '            DocRouteSpecies,\n' +
+        "            [{ variable: 'id', param: 'id', coercion: 'int' }],\n" +
+        "            ['Species'],\n" +
+        '            true,\n' +
+        '          ),',
+    );
+    // and the record's own document loader (`meta.pageLoaders`) agrees
+    expect(code).toContain('undefined, true),');
+  });
+
   it('emits a tree with no layout as top-level records', () => {
     const emitted = emitRoutesModule(
       planRoutes({

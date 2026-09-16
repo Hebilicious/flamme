@@ -123,6 +123,9 @@ export type PageLoader = RouteQueryLoader<unknown>;
  * ```ts
  * // what the generated module writes, once per document a page declares
  * createPageLoader(client, Info, [{ variable: 'id', param: 'id', coercion: 'int' }])
+ * // `routing.loaders: 'background'`: the page renders its own pending state while the read is on
+ * // the wire (the policy slot is unused here, so `undefined` holds its place)
+ * createPageLoader(client, Info, [{ variable: 'id', param: 'id', coercion: 'int' }], undefined, true)
  * ```
  *
  * The loader carries {@link RouteQueryDefinition}, so a page renders exactly the same read through
@@ -133,12 +136,14 @@ export function createPageLoader<A extends Artifact<'query'>>(
   artifact: A,
   params: readonly RouteParamSource[],
   policy?: Parameters<typeof queryLoader<A>>[0]['policy'],
+  background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
   return queryLoader<A>({
     client: deduped(client),
     artifact,
     variables: (route: RouteLocation) => routeVariables<A>(params, route),
     ...(policy === undefined ? {} : { policy }),
+    ...(background === undefined ? {} : { background }),
   });
 }
 
@@ -155,6 +160,8 @@ export function createPageLoader<A extends Artifact<'query'>>(
  * ```ts
  * // what the generated module writes for a composed record
  * createComposedPageLoader(client, RouteSpecies_id_1a2b3c, [...], ['Chrome', 'Species'])
+ * // a background route: the guard commits the navigation and the page renders its pending state
+ * createComposedPageLoader(client, RouteSpecies_id_1a2b3c, [...], ['Chrome', 'Species'], true)
  * ```
  */
 export function createComposedPageLoader<A extends Artifact<'query'>>(
@@ -162,6 +169,7 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
   artifact: A,
   params: readonly RouteParamSource[],
   chain: readonly string[],
+  background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
   const shared = deduped(client);
   /** The route the arbitration last claimed on, so the request can mark the same navigation. */
@@ -175,7 +183,10 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
       if (property !== 'query') {
         return Reflect.get(target, property, receiver);
       }
-      return (requestArtifact: Artifact<'query'>, options: QueryOptions = {}): Promise<QueryResult> => {
+      return (
+        requestArtifact: Artifact<'query'>,
+        options: QueryOptions = {},
+      ): Promise<QueryResult> => {
         const meta = claimed?.meta;
         markComposed(meta, chain, 1);
         return target.query(requestArtifact, options).finally(() => {
@@ -188,6 +199,7 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
     client: tracked,
     artifact,
     variables: (route: RouteLocation) => routeVariables<A>(params, route),
+    ...(background === undefined ? {} : { background }),
     claim: (route: RouteLocation) => {
       claimed = route;
       return claimLongest(route, chain);
@@ -266,10 +278,7 @@ function markComposed(meta: unknown, chain: readonly string[], delta: number): v
  * participant documents) is won by the later registration, which is the deeper record, and the
  * loser sends nothing and returns its own cache view.
  */
-function claimLongest(
-  route: RouteLocation,
-  chain: readonly string[],
-): Promise<boolean> {
+function claimLongest(route: RouteLocation, chain: readonly string[]): Promise<boolean> {
   const meta: unknown = route.meta;
   if (typeof meta === 'object' && meta !== null) {
     const existing = claimOf(meta);
@@ -360,6 +369,10 @@ function pauseWhileComposed(
     artifact: loader.artifact,
     variables: (route: RouteLocation) => loader.variables(route),
     enabled: (route: RouteLocation) => !composedRequestInFlight(route),
+    // The pause changes *whether* this read sends, never how the navigation treats it: a background
+    // document loader stays background, so the page's handle still reports `fetching` while the
+    // composed request that carries its fields is open.
+    ...(loader.background ? { background: true } : {}),
   });
 }
 
