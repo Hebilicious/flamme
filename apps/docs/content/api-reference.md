@@ -37,7 +37,7 @@ Notes:
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 151, `@flamme/runtime` 200, `@flamme/vue` 55, `@flamme/vite` 74, `@flamme/cli` 31, `@flamme/router` 20, `@flamme/effect` 41, `@flamme/local` 38, `@flamme/core/sfc` 7, `@flamme/router/auto` 25, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 6. Total 716.
+Export counts: `@flamme/core` 151, `@flamme/runtime` 204, `@flamme/vue` 55, `@flamme/vite` 74, `@flamme/cli` 31, `@flamme/router` 20, `@flamme/effect` 41, `@flamme/local` 39, `@flamme/core/sfc` 7, `@flamme/router/auto` 25, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 6. Total 721.
 
 ## `@flamme/core`
 
@@ -278,7 +278,10 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `Client.fetchPreviousPage`     | method    | `fetchPreviousPage(artifact: Artifact, variables: Variables): Promise<void>`                                                                                 | src/client.ts               |
 | `Client.fetchFragmentPage`     | method    | `async fetchFragmentPage(companion: Artifact, reference: FragmentReference, direction: 'forward' \| 'backward', pageVariables: Variables): Promise<void>`    | src/client.ts               |
 | `Client.serialize`             | method    | `serialize(): SerializedCache`                                                                                                                               | src/client.ts               |
+| `Client.serializeChanges`      | method    | `serializeChanges(): SerializedChanges`                                                                                                                      | src/client.ts               |
+| `Client.hasSerializedChanges`  | method    | `hasSerializedChanges(): boolean`                                                                                                                            | src/client.ts               |
 | `Client.hydrate`               | method    | `hydrate(snapshot: SerializedCache): void`                                                                                                                   | src/client.ts               |
+| `Client.hydrateMissing`        | method    | `hydrateMissing(snapshot: SerializedCache): void`                                                                                                            | src/client.ts               |
 | `Client.flushNow`              | method    | `flushNow(): void`                                                                                                                                           | src/client.ts               |
 | `Client.retain`                | method    | `retain(disposable: { dispose(): void }): void`                                                                                                              | src/client.ts               |
 | `Client.dispose`               | method    | `dispose(): void`                                                                                                                                            | src/client.ts               |
@@ -374,7 +377,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `Cache`                        | class     | `class Cache { readonly config: CacheConfig; readonly storage = new InMemoryStorage(); readonly lists: ListManager; readonly subscriptions:…`                | src/cache/index.ts          |
 | `CacheSubscriptions`           | class     | `class CacheSubscriptions { readonly #entries = new Map<FragmentKey, Entry>(); readonly #fieldSubs = new Map<RecordId, Map<string,…`                         | src/cache/subscriptions.ts  |
 | `GarbageCollector`             | class     | `class GarbageCollector { readonly #maxRecords: number; readonly #records: (() => Iterable<RecordId>) \| undefined; readonly #pins: (() =>…`                 | src/cache/gc.ts             |
-| `InMemoryStorage`              | class     | `class InMemoryStorage { readonly layers: CacheLayer[] = []; constructor() { const base = emptyLayer(0, false); this.layers.push(base);…`                    | src/cache/storage.ts        |
+| `InMemoryStorage`              | class     | `class InMemoryStorage { readonly layers: CacheLayer[] = []; constructor() { const base = emptyLayer(0, false); this.layers.push(base); this.#base =…`       | src/cache/storage.ts        |
 | `ListManager`                  | class     | `class ListManager { readonly #storage: InMemoryStorage; readonly #onChange: ((refs: readonly FieldRef[]) => void) \| undefined; readonly…`                  | src/cache/lists.ts          |
 | `StaleManager`                 | class     | `class StaleManager { readonly #clock: () => number; readonly #typeIndex: (() => ReadonlyMap<string, ReadonlySet<RecordId>>) \| undefined; readonly…`        | src/cache/stale.ts          |
 | `computeID`                    | function  | `function computeID(config: CacheConfig, type: string, data: unknown)`                                                                                       | src/cache/keys.ts           |
@@ -401,8 +404,12 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `WriteOptions`                 | interface | `interface WriteOptions { readonly selection: SubscriptionSelection; readonly data: unknown; readonly parent?: RecordId; readonly variables?:…`              | src/cache.ts                |
 | `WriteResult`                  | interface | `interface WriteResult { readonly records: readonly RecordId[]; readonly fields: readonly string[]; readonly dirty: readonly FragmentKey[]; }`               | src/cache.ts                |
 | `PageKey`                      | type      | `type PageKey = string;`                                                                                                                                     | src/serialize.ts            |
-| `SerializedCache`              | interface | `interface SerializedCache { readonly v: 1; readonly compiler: string; readonly records: Readonly<Record<RecordId, Readonly<Record<string,…`                 | src/serialize.ts            |
+| `SerializedCache`              | interface | `interface SerializedCache { readonly v: 1; readonly compiler: string; readonly records: Readonly<Record<RecordId, SerializedRecordFields>>; readonly…`      | src/serialize.ts            |
+| `SerializedChanges`            | type      | `type SerializedChanges = \| { readonly full: true; readonly snapshot: SerializedCache; } \| { readonly full: false; readonly v: 1; readonly compiler:…`     | src/serialize.ts            |
+| `SerializedList`               | interface | `interface SerializedList { readonly type: string; readonly connection: boolean; readonly ids: readonly RecordId[]; }`                                       | src/serialize.ts            |
 | `SerializedPage`               | interface | `interface SerializedPage { readonly path: readonly string[]; readonly ids: readonly RecordId[]; readonly edges: readonly { readonly cursor: string \|…`     | src/serialize.ts            |
+| `SerializedRecordFields`       | type      | `type SerializedRecordFields = Readonly<Record<string, unknown>>;`                                                                                           | src/serialize.ts            |
+| `SerializedRecordLinks`        | type      | `type SerializedRecordLinks = Readonly<Record<string, string \| readonly string[] \| null>>;`                                                                | src/serialize.ts            |
 | `FlammeRuntimeErrorOptions`    | interface | `interface FlammeRuntimeErrorOptions { readonly hint?: string; readonly cause?: unknown; }`                                                                  | src/errors.ts               |
 
 ## `@flamme/vue`
@@ -680,6 +687,7 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `LocalFirstOptions`          | interface | `interface LocalFirstOptions { readonly client?: Client; readonly adapter?: LocalAdapter; readonly key?: string; readonly online?: OnlineSource;…`        | src/types.ts    |
 | `LocalMutationOutcome`       | type      | `type LocalMutationOutcome<TData = unknown> = \| { readonly status: 'confirmed'; readonly id: string; readonly data: TData } \| { readonly status:…`      | src/types.ts    |
 | `LocalMutateOptions`         | interface | `interface LocalMutateOptions { readonly variables: Variables; readonly optimistic?: Variables; }`                                                        | src/types.ts    |
+| `LocalPersistOptions`        | interface | `interface LocalPersistOptions { readonly delayMs?: number; readonly maxDelayMs?: number; readonly schedule?: LocalScheduler; }`                          | src/types.ts    |
 | `LocalRetryOptions`          | interface | `interface LocalRetryOptions { readonly initialDelayMs?: number; readonly maxDelayMs?: number; readonly factor?: number; }`                               | src/types.ts    |
 | `LocalScheduler`             | type      | `type LocalScheduler = (run: () => void, delayMs: number) => () => void;`                                                                                 | src/types.ts    |
 | `LocalSnapshot`              | interface | `interface LocalSnapshot { readonly v: 1; readonly cache: SerializedCache; readonly queue: readonly StoredMutation[]; readonly lastSyncedAt: number \|…`  | src/types.ts    |

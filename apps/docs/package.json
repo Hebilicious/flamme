@@ -18,7 +18,9 @@
     "checks": "vitest run --config vitest.config.ts test/checks.test.ts",
     "typecheck": "vue-tsc -p tsconfig.json",
     "offline:check": "node --experimental-strip-types scripts/offline-check.ts",
-    "interaction:check": "node --experimental-strip-types scripts/interaction-check.ts"
+    "interaction:check": "node --experimental-strip-types scripts/interaction-check.ts",
+    "transition:check": "node --experimental-strip-types scripts/transition-check.ts",
+    "update:check": "node --experimental-strip-types scripts/update-check.ts"
   },
   "dependencies": {
     "@flamme/core": "workspace:*",

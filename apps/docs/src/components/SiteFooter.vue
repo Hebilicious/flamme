@@ -61,7 +61,6 @@ const footer = computed(() => {
   border-top: 1px solid var(--border);
   color: var(--text-soft);
   font-size: 0.85rem;
-  view-transition-name: footer;
 }
 .footer-line {
   display: flex;

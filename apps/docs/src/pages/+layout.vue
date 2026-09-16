@@ -20,7 +20,6 @@ import { Chrome } from '$flamme';
 import SiteFooter from '../components/SiteFooter.vue';
 import SiteHeader from '../components/SiteHeader.vue';
 import SiteNav from '../components/SiteNav.vue';
-import UpdatePrompt from '../components/UpdatePrompt.vue';
 
 /**
  * The layout's own read of its document.
@@ -43,7 +42,6 @@ const site = computed(() => data.value?.site ?? null);
 <template>
   <div class="shell">
     <a class="skip-link" href="#content">Skip to content</a>
-    <UpdatePrompt />
     <SiteHeader v-if="site" :site="site" />
     <div class="shell-body">
       <SiteNav v-if="site" :site="site" />
@@ -71,12 +69,12 @@ const site = computed(() => data.value?.site ?? null);
   padding: 2rem 1.5rem 4rem;
 }
 .doc {
-  /* The reserved height is what keeps the footer still while a route's content resolves; the view
-     transition name is what the stylesheet's `doc-content` animation moves. */
+  /* The reserved height is what keeps the footer still while a route's content resolves. This is the
+     element `src/navigation.ts` fades in, and the only thing a route change animates; it is not a
+     scroll container and it is not named for a view transition, so nothing here is ever snapshotted. */
   flex: 1;
   min-width: 0;
   min-height: 60vh;
-  view-transition-name: doc-content;
 }
 .skip-link {
   position: absolute;

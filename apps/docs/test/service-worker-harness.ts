@@ -77,6 +77,10 @@ export class WorkerHarness {
   readonly caches = new Map<string, FakeCache>();
   readonly fetched: string[] = [];
   readonly skipped: boolean[] = [];
+  /** One entry per `clients.claim()`, so "the worker took the open pages" is an observation. */
+  readonly claimed: boolean[] = [];
+  /** Every message the worker sent to a page, in order. */
+  readonly posted: unknown[] = [];
   /** When false, every `fetch` rejects: the browser is offline. */
   online = true;
 
@@ -97,7 +101,18 @@ export class WorkerHarness {
     };
     const self = {
       location: { origin: 'http://localhost' },
-      clients: { claim: async (): Promise<void> => {} },
+      clients: {
+        claim: async (): Promise<void> => {
+          this.claimed.push(true);
+        },
+        matchAll: async (): Promise<{ postMessage: (message: unknown) => void }[]> => [
+          {
+            postMessage: (message: unknown): void => {
+              this.posted.push(message);
+            },
+          },
+        ],
+      },
       skipWaiting: (): void => {
         this.skipped.push(true);
       },

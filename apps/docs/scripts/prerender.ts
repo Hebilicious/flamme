@@ -14,13 +14,12 @@
  * activation.
  */
 
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { appDir, searchIndexPath } from './build-content.ts';
-import { renderServiceWorker } from './service-worker.ts';
+import { planPrecache, stampBuild, writePrecache } from './precache.ts';
 
 /** What {@link render} produced, as this script reads it. */
 interface RenderResult {
@@ -79,66 +78,6 @@ function inject(template: string, result: RenderResult): string {
     );
 }
 
-/** Every file under `dir`, as POSIX paths relative to it, sorted. */
-async function listFiles(dir: string, base: string = dir): Promise<string[]> {
-  const entries = await readdir(dir, { withFileTypes: true });
-  const found = await Promise.all(
-    entries.map(async (entry): Promise<string[]> => {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        return listFiles(full, base);
-      }
-      return entry.isFile() ? [relative(base, full).split(sep).join('/')] : [];
-    }),
-  );
-  return found.flat().toSorted((left, right) => left.localeCompare(right));
-}
-
-/**
- * The URLs to precache: every file the build produced, minus the service worker, its manifest and the
- * source maps (a reader never needs a map offline, and they are the largest files in the build).
- * `x/index.html` is reachable as both `/x` and `/x/`, so both spellings are cached.
- */
-function precacheUrls(files: readonly string[]): string[] {
-  const urls = new Set<string>();
-  for (const file of files) {
-    if (file === 'sw.js' || file === 'precache-manifest.json' || file.endsWith('.map')) continue;
-    if (file === 'index.html') {
-      urls.add('/');
-      urls.add('/index.html');
-      continue;
-    }
-    if (file.endsWith('/index.html')) {
-      const dir = file.slice(0, -'index.html'.length).replace(/\/$/, '');
-      urls.add(`/${dir}`);
-      urls.add(`/${dir}/`);
-      continue;
-    }
-    urls.add(`/${file}`);
-  }
-  return [...urls].toSorted((left, right) => left.localeCompare(right));
-}
-
-/** The file a cached URL is served from: a directory route is its `index.html`, anything else itself. */
-function fileFor(url: string): string {
-  const path = url.replace(/^\//, '').replace(/\/$/, '');
-  if (path === '') return 'index.html';
-  return extname(path) === '' ? `${path}/index.html` : path;
-}
-
-/** The cache version: a hash of every precached file's path and bytes. */
-async function versionOf(dist: string, urls: readonly string[]): Promise<string> {
-  const hash = createHash('sha256');
-  const parts = await Promise.all(
-    urls.map(async (url) => [url, await readFile(resolve(dist, fileFor(url)))] as const),
-  );
-  for (const [url, bytes] of parts) {
-    hash.update(url);
-    hash.update(bytes);
-  }
-  return hash.digest('hex').slice(0, 16);
-}
-
 /** Renders one route and writes its file. Each call has its own client and cache (§8.11). */
 async function writeRoute(entry: ServerEntry, template: string, route: string): Promise<void> {
   const result = await entry.render(route);
@@ -168,17 +107,15 @@ export async function prerender(): Promise<PrerenderResult> {
     'utf8',
   );
 
-  const files = await listFiles(DIST);
-  const urls = precacheUrls(files);
-  const version = await versionOf(DIST, urls);
-  await writeFile(
-    resolve(DIST, 'precache-manifest.json'),
-    `${JSON.stringify({ version, files: urls }, null, 2)}\n`,
-    'utf8',
-  );
-  await writeFile(resolve(DIST, 'sw.js'), renderServiceWorker({ version }), 'utf8');
+  // `scripts/precache.ts` owns what the worker caches and the version its cache is named after; the
+  // update check rebuilds a served tree from the same two functions. The stamp comes between them:
+  // every page carries the version of the build it was rendered from, and the version itself was
+  // computed with that tag normalised, so it does not depend on itself.
+  const plan = await planPrecache(DIST);
+  await stampBuild(DIST, plan.version);
+  await writePrecache(DIST, plan);
 
-  return { routes, files: urls, version };
+  return { routes, files: plan.urls, version: plan.version };
 }
 
 /** The CLI: `node --experimental-strip-types scripts/prerender.ts`. */

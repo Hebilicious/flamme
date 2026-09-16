@@ -15,11 +15,13 @@
  *   5. mount: `createSSRApp` hydrates the prerendered markup when the page carries a payload, and
  *      `createApp` renders from scratch when it does not (a dev server, an unprerendered route);
  *   6. `installClientNavigation` (`src/navigation.ts`): plain `<a>` links in the rendered content
- *      route through the router, prefetch on hover and on viewport entry, and animate through the
- *      View Transitions API where the browser has it.
+ *      route through the router, prefetch on hover and on viewport entry, and fade the content area in
+ *      once the new page is in the DOM.
  *
  * The service worker is registered last and only in a production build: it is what makes the *next*
- * load work with the network off, and a dev server has no `dist/sw.js` to register.
+ * load work with the network off, and a dev server has no `dist/sw.js` to register. `checkForUpdate`
+ * is the other half of that: a client-side route change never asks the browser for `sw.js`, so every
+ * completed navigation asks it whether a newer build has been deployed.
  */
 import { DataLoaderPlugin } from '@flamme/router';
 import { createApp, createSSRApp, h } from 'vue';
@@ -30,7 +32,7 @@ import { readHydratePayload } from './hydrate.js';
 import { installClientNavigation } from './navigation.js';
 import { createAppRouter } from './routes.js';
 import { installStyleSwitch } from './style-switch.js';
-import { registerServiceWorker } from './sw.js';
+import { registerServiceWorker, checkForUpdate } from './sw.js';
 
 // Vite's CSS pipeline is entered through a bare import, and there is no binding to assign.
 // oxlint-disable-next-line import/no-unassigned-import
@@ -54,7 +56,7 @@ async function start(): Promise<void> {
   app.use(router);
   await router.isReady();
   app.mount('#app');
-  installClientNavigation(router);
+  installClientNavigation(router, { afterNavigate: checkForUpdate });
   installStyleSwitch();
   if (import.meta.env.PROD) {
     registerServiceWorker();

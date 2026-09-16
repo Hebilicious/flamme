@@ -14,9 +14,11 @@
  *     reader expects of each.
  *   - **Prefetch.** The target's lazy route components are imported on hover and on viewport entry, so
  *     the click does not wait for a chunk.
- *   - **Transitions.** The route change runs inside `document.startViewTransition` when the browser
- *     has it, which is what the `::view-transition-*` rules in `styles.css` animate. A browser without
- *     the API, or a reader who asked for reduced motion, gets the same navigation with no animation.
+ *   - **Transitions.** The route change fades the content area in, through the Web Animations API.
+ *     Nothing is snapshotted: a view transition paints the page from bitmaps, and the sidebar and the
+ *     page are scroll containers, so a bitmap taken at one scroll offset is shown while the element it
+ *     came from has moved on. The fade is a decoration on the content element, it starts after the new
+ *     page is in the DOM, and the reader can scroll and click throughout it.
  *   - **Scroll.** A new path starts at the top; a URL with a fragment scrolls to that element once the
  *     new page is in the DOM. vue-router's own `scrollBehavior` is not reachable through the generated
  *     router factory, so the rule lives here.
@@ -98,35 +100,49 @@ function scrollToTarget(): void {
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 }
 
-/** The document, as the View Transitions API extends it. */
-type TransitionDocument = Document & {
-  startViewTransition?: (callback: () => Promise<void>) => { readonly finished: Promise<void> };
-};
+/**
+ * How long the content area takes to fade in after a route change.
+ *
+ * Short on purpose. The reader has already decided where they are going; the fade only softens the
+ * swap, and anything longer reads as the page being slow. Nothing outside `#content` is touched: the
+ * top bar, the sidebar and the footer are never named, never snapshotted and never animated.
+ */
+const CONTENT_FADE_MS = 110;
 
-/** Pushes `to` and waits until the new page is in the DOM. */
+/**
+ * Fades the content area in, once the new page is in the DOM.
+ *
+ * This is the whole transition. It is started after `router.push` and Vue's flush, so the new page is
+ * in the DOM and interactive before the first animation frame, and it animates exactly one property on
+ * exactly one element. A reader who asked for reduced motion gets no animation at all.
+ */
+function fadeContentIn(): void {
+  if (reducedMotion()) return;
+  const content = document.getElementById('content');
+  if (content === null || typeof content.animate !== 'function') return;
+  content.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: CONTENT_FADE_MS,
+    easing: 'ease-out',
+  });
+}
+
+/** Pushes `to`, waits until the new page is in the DOM, and fades it in. */
 async function pushAndSettle(router: Router, to: string): Promise<void> {
   await router.push(to);
   await nextTick();
   scrollToTarget();
+  // Last, and deliberately not awaited: the navigation is over when the new page is in the DOM.
+  fadeContentIn();
 }
 
-/** Routes one link click, animated when the browser and the reader allow it. */
+/**
+ * Routes one link click.
+ *
+ * The promise resolves when the new page is in the DOM. The fade in {@link fadeContentIn} is not part
+ * of it: a caller that awaits this gets an interactive page, never the end of an animation.
+ */
 export async function navigateTo(router: Router, to: string): Promise<void> {
-  const documentWithTransitions = document as TransitionDocument;
-  const start = documentWithTransitions.startViewTransition;
-  if (start === undefined || reducedMotion()) {
-    await pushAndSettle(router, to);
-    return;
-  }
-  // The callback's promise is what the API waits for before it takes the new snapshot, so the DOM
-  // update (router.push, then Vue's flush) happens inside it. The transition is a decoration: a
-  // browser that skips it, or a rejected `finished`, is not a failed navigation.
-  const transition = start.call(documentWithTransitions, () => pushAndSettle(router, to));
-  try {
-    await transition.finished;
-  } catch {
-    // A transition interrupted by a second navigation is expected; the push already happened.
-  }
+  await pushAndSettle(router, to);
 }
 
 /** Prefetches the route one anchor points at, when the anchor is a same-origin link. */
@@ -146,11 +162,24 @@ function prefetchFromEvent(router: Router, event: Event): void {
 }
 
 /**
+ * What the caller can hook into a navigation, without this module knowing why.
+ *
+ * The app passes `checkForUpdate` (`src/sw.ts`): a deploy is invisible to a page that never asks for
+ * it, and a client-side route change is the one moment the reader is between pages, so it is where the
+ * worker is asked whether a newer build exists. Keeping it a callback is what lets this module stay
+ * about links.
+ */
+export interface NavigationOptions {
+  /** Called after every completed route change, including the first one. Never awaited. */
+  readonly afterNavigate?: (() => void) | undefined;
+}
+
+/**
  * Turns every link in the document into a router link, and warms the ones a reader is about to press.
  *
  * Returns a disposer, so a test (or a hot reload) can leave the page as it found it.
  */
-export function installClientNavigation(router: Router): () => void {
+export function installClientNavigation(router: Router, options: NavigationOptions = {}): () => void {
   const onClick = (event: MouseEvent): void => {
     const link = routedLink(event);
     if (link === null) return;
@@ -210,6 +239,7 @@ export function installClientNavigation(router: Router): () => void {
 
   const stopAfterEach = router.afterEach(() => {
     observeLinks(document);
+    options.afterNavigate?.();
   });
 
   return () => {

@@ -14,11 +14,16 @@
  *     unchanged navigation entry count are the three ways to tell a route change from a document
  *     load, and the sidebar's `scrollTop` plus its node identity are what "the shell does not move"
  *     means for a reader who is halfway down the list.
- *   - **The view transition**: the script wraps `document.startViewTransition` before the click, so
- *     "the route change ran inside a transition" is a counted call and not an assumption about the
- *     browser.
+ *   - **The transition, or its absence**: the script wraps `document.startViewTransition` before the
+ *     click, so "the route change did not snapshot the page" is a counted call and not an assumption
+ *     about the browser, and it wrappers `Element.prototype.animate` so "the only thing a route change
+ *     animates is the content area, for a fifth of a second" is a recorded call rather than a claim
+ *     about a stylesheet.
  *   - **The sidebar order**: the rendered sections and links, compared with the front matter, which is
  *     the same oracle `test/sidebar-order.test.ts` uses in-process.
+ *   - **The chrome's participation in a transition**: none. Every element that scrolls, and every
+ *     element at all, is checked for a `view-transition-name`, because a name is what puts an element
+ *     into a snapshot, and a snapshot of a scroll container is a bitmap of the wrong scroll offset.
  *
  * The page answers in flat, delimited strings rather than JSON, because the values are read one field
  * at a time and a string is what `playwright-cli eval` already returns.
@@ -179,7 +184,10 @@ const ARM_AND_MEASURE = `async (page) => {
 
 /**
  * The `eval` that arms the click's own observations and reads the sidebar the page rendered. It
- * answers: the sections as `group=path,path` lines, then `navScroll|startViewTransition|clsBefore`.
+ * answers: the sections as `group=path,path` lines, then
+ * `navScroll|startViewTransition|clsBefore|namedScrollers|namedElements|scrollers`. The counts
+ * exclude the root element, which carries the browser's own name from the UA stylesheet; every
+ * element the app renders has to be its own business and none of the transition's.
  */
 const ARM_CLICK = `(() => {
   window.__marker = 'kept';
@@ -191,21 +199,44 @@ const ARM_CLICK = `(() => {
       return original(callback);
     };
   }
+  window.__animations = [];
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (keyframes, options) {
+    window.__animations.push([
+      this.id || this.className || this.tagName,
+      typeof options === 'object' && options !== null ? options.duration : null,
+    ]);
+    return animate.call(this, keyframes, options);
+  };
   const nav = document.querySelector('[data-testid=site-nav]');
   window.__navNode = nav;
   nav.scrollTop = 150;
   window.__clsBefore = window.__cls;
   window.__timeline = performance.timeOrigin;
+  const scrollers = [...document.querySelectorAll('*')].filter((element) => (
+    element.scrollHeight > element.clientHeight + 1 &&
+    /(auto|scroll)/.test(getComputedStyle(element).overflowY)
+  ));
+  window.__namedScrollers = scrollers.filter((element) => getComputedStyle(element).viewTransitionName !== 'none').length;
+  window.__namedElements = [...document.querySelectorAll('*')].filter((element) => element !== document.documentElement && getComputedStyle(element).viewTransitionName !== 'none').length;
   const sections = [...nav.querySelectorAll('section')].map((section) => (
     section.querySelector('.section-title').textContent.trim() + '=' +
     [...section.querySelectorAll('a')].map((anchor) => anchor.getAttribute('href')).join(',')
   ));
-  return sections.join('\\n') + '\\n' + [nav.scrollTop, typeof document.startViewTransition, window.__clsBefore].join('|');
+  return sections.join('\\n') + '\\n' + [
+    nav.scrollTop,
+    typeof document.startViewTransition,
+    window.__clsBefore,
+    window.__namedScrollers,
+    window.__namedElements,
+    scrollers.length,
+  ].join('|');
 })()`;
 
 /** The `eval` that reads the state a click starts from, so every observation below is a delta. */
 const ARM_CLICK_COUNTERS = `(() => {
   window.__transitionsBefore = window.__transitions || 0;
+  window.__animationsBefore = (window.__animations || []).length;
   window.__clsBefore = window.__cls;
   const nav = document.querySelector('[data-testid=site-nav]');
   window.__navScrollBefore = nav ? nav.scrollTop : 0;
@@ -227,6 +258,9 @@ const OBSERVE_CLICK = `(() => {
     performance.getEntriesByType('navigation').length,
     window.__cls.toFixed(5),
     (window.__cls - window.__clsBefore).toFixed(5),
+    (window.__animations || []).length - (window.__animationsBefore || 0),
+    (window.__animations || []).slice(-1).map((entry) => entry.join(':')).join(''),
+    nav !== null && getComputedStyle(nav).viewTransitionName === 'none',
   ].join('|');
 })()`;
 
@@ -246,7 +280,9 @@ async function clickAndObserve(
     check(`${label}: the fragment is in the URL`, field(parts, 1), expected.hash);
   }
   check(`${label}: the document did not reload (window marker survived)`, field(parts, 2), 'kept');
-  check(`${label}: one view transition for this click`, field(parts, 3), '1');
+  // A view transition paints the page from bitmaps. The sidebar and the page scroll, so a snapshot of
+  // either one is a bitmap of one scroll offset shown while the live element has moved on.
+  check(`${label}: no view transition for this click`, field(parts, 3), '0');
   check(`${label}: the sidebar kept its scroll position`, field(parts, 4), field(parts, 5));
   check(`${label}: the sidebar had scrolled before the click`, String(numberField(parts, 5) > 0), 'true');
   check(`${label}: the sidebar is the same node`, field(parts, 6), 'true');
@@ -255,6 +291,11 @@ async function clickAndObserve(
   const delta = numberField(parts, 10);
   console.log(`      observed: cls ${field(parts, 9)} (+${figure(delta)})`);
   check(`${label}: no layout shift`, delta < 0.02 ? 'yes' : 'no', 'yes');
+  // The animation is a decoration on one element and nothing else: one `animate()` call, on the
+  // content area, and short enough that the new page is being read before it ends.
+  check(`${label}: one animation for this click`, field(parts, 11), '1');
+  check(`${label}: the animation is the content fade`, field(parts, 12), 'content:110');
+  check(`${label}: the sidebar carries no view transition name`, field(parts, 13), 'true');
 }
 
 async function main(): Promise<void> {
@@ -298,6 +339,17 @@ async function main(): Promise<void> {
     const expected = frontMatterOrder();
     check('navigation: the browser has the View Transitions API', field(counters, 1), 'function');
     check('sidebar: the list scrolls before the click', String(numberField(counters, 0) > 0), 'true');
+    check(
+      'navigation: no scroll container is named for a view transition',
+      field(counters, 3),
+      '0',
+    );
+    check('navigation: no element the app renders is named for a view transition', field(counters, 4), '0');
+    check(
+      'navigation: the sidebar and the page are the scroll containers the check assumes',
+      String(numberField(counters, 5) >= 1),
+      'true',
+    );
     check(
       'sidebar: the rendered groups are the front matter order',
       JSON.stringify(rendered.map((section) => section.group)),
@@ -346,7 +398,7 @@ async function main(): Promise<void> {
       '0',
     );
     console.log(
-      'interaction-check: four links routed in one document, one view transition each, no reload and no shift',
+      'interaction-check: four links routed in one document, one content fade each, no snapshot, no reload and no shift',
     );
   } finally {
     server.close();

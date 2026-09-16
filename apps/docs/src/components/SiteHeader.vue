@@ -104,7 +104,6 @@ function toggleTheme(): void {
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: saturate(160%) blur(12px);
-  view-transition-name: topbar;
 }
 .brand {
   display: flex;
