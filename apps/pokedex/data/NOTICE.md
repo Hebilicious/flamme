@@ -1,7 +1,7 @@
 # Fixture dataset provenance
 
-`data/dataset.json` and `data/pokeapi.json` are **generated** by `data/generate.ts` and committed, so
-the fixture API has a stable dataset and the app has something to render offline.
+`data/pokeapi.json` is **generated** by `data/generate.ts` and committed, so the fixture API has a
+stable dataset and the app has something to render offline.
 
 ## Where the data comes from
 
@@ -10,9 +10,16 @@ the fixture API has a stable dataset and the app has something to render offline
   (decimetres), weight (hectograms), the generation a species was introduced in, one English flavour
   line per species, evolution families, move sets with their learn method and level, and each move's
   type, power, accuracy and PP.
-- `data/pokeapi.json` is the committed **extraction** of those responses: the fields the app renders,
-  nothing else. `data/dataset.json` is the app's own shape derived from it (local sprite paths, the
-  stat record in render order, moves keyed by slug).
+- `data/pokeapi.json` is the committed **fixture**: that extraction in a compact encoding, documented
+  in `data/compact.ts` (interned learn details and generation masks, one move name table, integer ids
+  for the moves, learn methods and types, and one tuple per species). It is the only data file the
+  repository holds for the app: the app-shaped dataset, with its local sprite paths and its stat record
+  in render order, is derived from it at import by `server/dataset.ts`, so the two can never disagree.
+  `generate --dump` writes that expanded form to `data/dataset.json` (gitignored) for inspection.
+- A learnset is stored **per generation**, because it is per game rather than per species: Bulbasaur
+  learns 23 moves in Red/Blue and 48 in Scarlet/Violet. The generation of a version group is PokeAPI's
+  own (`/version-group/{name}`), fetched and cached like every other response, never a table this
+  generator keeps in step by hand.
 - `data/.cache/` holds the raw responses keyed by URL. It is gitignored and is what makes `--fetch`
   re-runnable offline: a second run replays the cache instead of the network. Deleting it only costs
   one fetch.
@@ -32,11 +39,14 @@ fan-maintained mirror above; check its terms before reusing them anywhere public
 ## Regenerating
 
 ```bash
-pnpm --filter ./apps/pokedex generate          # derive data/dataset.json from data/pokeapi.json
-pnpm --filter ./apps/pokedex generate:fetch    # refresh the extraction AND the sprites (network)
-pnpm --filter ./apps/pokedex generate:report   # print the footprints
+pnpm --filter ./apps/pokedex generate              # decode + derive the committed fixture, report
+pnpm --filter ./apps/pokedex generate -- --dump    # also write the expanded data/dataset.json
+pnpm --filter ./apps/pokedex generate:fetch        # refresh the fixture AND the sprites (network)
+pnpm --filter ./apps/pokedex generate:report       # print the footprints
 ```
 
-`apps/pokedex/server/test/dataset.test.ts` fails when `dataset.json` drifts from a fresh derivation,
-and `apps/pokedex/server/test/sprites.test.ts` fails when a sprite the dataset points at is missing or
-when the set outgrows its budget.
+`apps/pokedex/server/test/dataset.test.ts` pins the decoded dataset (whole records for Ditto,
+Bulbasaur's Gen 1 and Gen 9 learnsets, and Mew's Gen 8) and the generation rule, and
+`apps/pokedex/server/test/compact.test.ts` fails when the fixture stops round-tripping or outgrows its
+size budget, and `apps/pokedex/server/test/sprites.test.ts` fails when a sprite the dataset points at
+is missing or when the set outgrows its budget.

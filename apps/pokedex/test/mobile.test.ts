@@ -265,7 +265,7 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).toContain('Why media queries and not container queries');
   });
 
-  it('promotes the view-transition choreography and the star keyframe, with their reduced-motion opt-out', () => {
+  it('promotes the one view transition and the star keyframe, with their reduced-motion opt-out', () => {
     const styles = read('../src/styles.css');
     // The root group is stated, and stated as **still**: both snapshots stay opaque, so no frame of a
     // navigation blends the device with the page's own background. The cross-fade that used to be
@@ -274,15 +274,13 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).toContain('::view-transition-old(root)');
     expect(styles).toContain('::view-transition-new(root)');
     expect(styles).not.toContain('@keyframes vt-fade');
-    // The app's one shared element, and the explicit morph that replaces the browser's default zoom:
-    // the old snapshot is hidden, the new one fills the group, and the group travels between the two
-    // measured rects on the app's own curve.
-    expect(styles).toContain('::view-transition-old(sprite-slot)');
-    expect(styles).toContain('::view-transition-new(sprite-slot)');
-    expect(styles).toContain('@keyframes sprite-morph');
-    expect(styles).toContain(
-      ":root[data-sprite-morph][data-vt-direction='back']::view-transition-group(sprite-slot)",
-    );
+    // The app has exactly one transition and it carries **no** shared element: the `sprite-slot`
+    // naming, the measured travel and the `sprite-morph` keyframe are gone, so a row click and the
+    // lid's `species` slab are the same swap (test/browser-checks.ts asserts it in a real browser).
+    expect(styles).not.toMatch(/::view-transition-(?:old|new|group)\(\s*sprite/);
+    expect(styles).not.toMatch(/@keyframes\s+sprite-morph/);
+    expect(styles).not.toMatch(/--sprite-travel/);
+    expect(styles).not.toMatch(/data-sprite-morph/);
     expect(styles).toContain('@keyframes favorite-pop');
     expect(styles).toContain('.favorite-pop {');
     expect(styles).toContain('prefers-reduced-motion: reduce');
@@ -290,10 +288,10 @@ describe('the mobile breakpoint contract', () => {
     // that group was a snapshot of the whole document cross-fading on every star click, which is what
     // made the page blink. The star's feedback is the keyframe above and nothing else.
     expect(styles).not.toContain('favorite-toggle');
-    // The chrome is never named: the app's one named group is the sprite, so the lid, the drawer, the
-    // status strip and the controls are painted by the root snapshot exactly as they were. A
-    // `dex-list` group (the old filter slide) is deliberately gone.
-    expect(styles).not.toContain('view-transition-name: dex-list');
+    // The chrome is never named: no element is, so the lid, the drawer, the status strip and the
+    // controls are painted by the root snapshot exactly as they were. A `dex-list` group (the old
+    // filter slide) is deliberately gone.
+    expect(styles).not.toMatch(/^\s*view-transition-name:/m);
     expect(styles).not.toContain('translateX');
   });
 

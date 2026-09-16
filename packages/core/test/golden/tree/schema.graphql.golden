@@ -30,7 +30,13 @@ type Species {
 	base_stats: Map!
 	favorite: Boolean!
 	evolution_chain: [Species!]!
-	moves(first: Int, after: String, last: Int, before: String): SpeciesMoveConnection!
+	# The learnset of **one** generation: a species' moves differ per game, so the connection is
+	# partitioned rather than unioned. `generation` (1..9) picks the partition; absent, it is the
+	# newest generation the species appears in (248 species stop before Gen 9); and `0` asks for every
+	# generation at once, which is what a client that filters the partitions in memory wants (the app's
+	# one read per species, with the generation chips free). `totalCount` is the served count, so a
+	# client can show "3 / 48" without reading every generation.
+	moves(first: Int, after: String, last: Int, before: String, generation: Int): SpeciesMoveConnection!
 	types: [Type!]!
 	sprites: SpeciesSprites!
 	# Decimetres and hectograms, as PokeAPI reports them; the app renders both units.
@@ -48,6 +54,9 @@ type SpeciesSprites {
 type SpeciesMove {
 	learned_at: Int!
 	method: String!
+	# The generation whose games list this entry, 1..9. A move can appear in several generations (with
+	# a different method or level in each), so the entry carries the games it belongs to.
+	generation: Int!
 	move: Move!
 }
 

@@ -17,7 +17,8 @@ import { GraphQLError } from 'graphql';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { filterDex } from '../shared/dex-search.js';
-import type { MoveRecord, SpeciesRecord } from '../data/generate.js';
+import { EVERY_GENERATION, newestGeneration } from '../shared/learnset.js';
+import type { MoveRecord, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
 
 import {
   connectionFromArray,
@@ -60,11 +61,29 @@ export interface SpeciesConnectionPayload extends Connection<SpeciesRecord> {
 export interface SpeciesMoveNode {
   learned_at: number;
   method: string;
+  /** The generation whose games list this entry, 1..9. */
+  generation: number;
   move: MoveRecord | undefined;
 }
 
 export interface SpeciesMoveConnectionPayload extends Connection<SpeciesMoveNode> {
   totalCount: number;
+}
+
+/**
+ * `Species.moves`' arguments: the connection window plus the generation filter.
+ *
+ * `generation` is a filter, not a window: a value the species has no learnset for answers an empty
+ * connection rather than an error, and `totalCount` is the count **after** the filter.
+ */
+export interface SpeciesMoveQueryArgs extends ConnectionArgs {
+  /**
+   * The generation whose learnset to serve, 1..9. Absent, it is the newest generation the species
+   * appears in (`shared/learnset.ts`), which is what a client that does not care about the partition
+   * wants: Gen 9's own learnset where there is one, the last games the species was printed in
+   * otherwise. `0` ({@link EVERY_GENERATION}) serves every generation, oldest first.
+   */
+  generation?: number | null;
 }
 
 export interface SpeciesQueryArgs {
@@ -131,7 +150,7 @@ export interface PokedexResolvers {
       context: PokedexContext | undefined,
     ) => boolean;
     evolution_chain: (source: SpeciesRecord) => (SpeciesRecord | undefined)[];
-    moves: (source: SpeciesRecord, args: ConnectionArgs) => SpeciesMoveConnectionPayload;
+    moves: (source: SpeciesRecord, args: SpeciesMoveQueryArgs) => SpeciesMoveConnectionPayload;
   };
   Move: {
     type: (source: MoveRecord) => string;
@@ -153,6 +172,26 @@ function matchesFor(args: SpeciesListQueryArgs): SpeciesRecord[] {
     type: args.type === undefined || args.type === null ? null : args.type.toLowerCase(),
     generation: args.generation ?? null,
   });
+}
+
+/**
+ * The learnset references one `Species.moves` call serves.
+ *
+ * Three cases, in the order the argument's own documentation gives them: a generation (`1..9`) is
+ * that partition; {@link EVERY_GENERATION} is all of them (the app's one read per species, whose
+ * generation chips then filter in memory); absent is the newest generation the species appears in
+ * (`shared/learnset.ts`), which is what a client that does not care about the partition wants.
+ * A generation the species is not in is an empty connection, not an error: it is a filter.
+ */
+function servedMoves(
+  source: SpeciesRecord,
+  generation: number | null,
+): readonly SpeciesMoveRecord[] {
+  if (generation === EVERY_GENERATION) {
+    return source.moves;
+  }
+  const wanted = generation ?? newestGeneration(source.moves);
+  return source.moves.filter((move) => move.generation === wanted);
 }
 
 export function createResolvers(context: PokedexContext): PokedexResolvers {
@@ -256,12 +295,16 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
       },
 
       moves(source, args) {
-        const nodes: SpeciesMoveNode[] = source.moves.map(({ name, ...info }) => ({
-          ...info,
-          move: dataset.moves[name],
-        }));
+        const nodes: SpeciesMoveNode[] = servedMoves(source, args.generation ?? null).map(
+          (move) => ({
+            learned_at: move.learned_at,
+            method: move.method,
+            generation: move.generation,
+            move: dataset.moves[move.name],
+          }),
+        );
         const connection = connectionFromArray(nodes, args);
-        return { ...connection, totalCount: source.moves.length };
+        return { ...connection, totalCount: nodes.length };
       },
     },
 

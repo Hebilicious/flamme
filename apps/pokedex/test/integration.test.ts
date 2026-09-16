@@ -6,8 +6,8 @@
  * are the app's, over real HTTP, against the vendored schema and dataset (spec §13.3, §13.4).
  *
  * Each acceptance behaviour asserts both what is rendered and how many requests it took. The data
- * it asserts against is the real National Dex (`data/dataset.json`, generated from PokeAPI), so the
- * species, moves, chains and sprite paths below are the fixture's own.
+ * it asserts against is the real National Dex (`data/pokeapi.json`, generated from PokeAPI and
+ * decoded at import), so the species, moves, chains and sprite paths below are the fixture's own.
  */
 import { createServer, type Server } from 'node:http';
 
@@ -263,11 +263,12 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
 
 describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
   it('walks a two-move species and disables the arrows at both ends', async () => {
-    // Cosmog is one of the two species in the dex with exactly two moves (Teleport, Splash).
+    // Cosmog learns two moves (Splash, Teleport) in every generation it appears in, so its newest
+    // learnset is two moves in level order.
     const { app, fixture } = await open('/789');
     await waitForDex(app, 789);
     await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Teleport',
+      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Splash',
       app.client,
       'move 1',
       SLOW,
@@ -275,13 +276,13 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
 
     const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
     const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
-    // the counter is the reader's place in the species' whole learnset
+    // the counter is the reader's place in the generation on screen (Gen 9 for Cosmog)
     expect(counter()).toBe('1 / 2');
     expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
     expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
 
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Splash', app.client, 'move 2', SLOW);
+    await waitFor(() => moveName() === 'Teleport', app.client, 'move 2', SLOW);
     expect(counter()).toBe('2 / 2');
 
     // last move: the down arrow is disabled and the up arrow is live
@@ -297,7 +298,7 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
 
     const atLastPage = fixture.total();
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Teleport', app.client, 'move 1 again', SLOW);
+    await waitFor(() => moveName() === 'Splash', app.client, 'move 1 again', SLOW);
     expect(counter()).toBe('1 / 2');
     // the way back is free too
     expect(fixture.total()).toBe(atLastPage);
@@ -308,7 +309,7 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
     await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Tackle',
+      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Growl',
       app.client,
       'move 1',
       SLOW,
@@ -316,15 +317,17 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
     const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
     const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
 
-    // Bulbasaur learns 86 moves in this dataset. The screen read all of them once and the reader can
-    // reach any of them without another read; the old document carried eight and paged one per press.
+    // Bulbasaur learns 48 moves in Scarlet/Violet, the newest generation it appears in, and its nine
+    // generations union to 86. The screen read every generation once and shows one partition, so the
+    // counter is the filtered count and the reader can reach any of the 48 without another read; the
+    // old document carried eight and paged one per press.
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Growl', app.client, 'move 2', SLOW);
+    await waitFor(() => moveName() === 'Tackle', app.client, 'move 2', SLOW);
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3', SLOW);
     await app.wrapper.find('[data-testid="move-next"]').trigger('click');
     await waitFor(() => moveName() === 'Growth', app.client, 'move 4', SLOW);
-    expect(counter()).toBe('4 / 86');
+    expect(counter()).toBe('4 / 48');
 
     // four presses, one request (the navigation's composed document), no page reads at all
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
@@ -335,9 +338,9 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3 again', SLOW);
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Growl', app.client, 'move 2 again', SLOW);
+    await waitFor(() => moveName() === 'Tackle', app.client, 'move 2 again', SLOW);
     await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Tackle', app.client, 'move 1 again', SLOW);
+    await waitFor(() => moveName() === 'Growl', app.client, 'move 1 again', SLOW);
 
     // the way back is free
     expect(fixture.total()).toBe(atLastPage);
@@ -464,6 +467,64 @@ describe('behaviour 8: a navigation resets the LCD and nothing else', () => {
     expect(scrollTop).toBe(0);
     expect(app.wrapper.find('.lcd').element).toBe(lcd);
     expect(app.wrapper.find('.shell').exists()).toBe(true);
+    app.dispose();
+  });
+});
+
+describe('behaviour 9: the generation chips choose the learnset', () => {
+  it('follows the chips from the list to the species page, and the counter reads the filtered count', async () => {
+    const { app } = await open('/dex');
+    // The dex list's own read: the chips are rendered from the rows once they arrive.
+    await waitFor(
+      () => app.wrapper.findAll('.dex-row').length > 0,
+      app.client,
+      'the dex list',
+      SLOW,
+    );
+
+    // Gen 1 (Red/Blue) is the partition the reader picks on the list: Bulbasaur learns 23 moves in it.
+    await app.wrapper.find('[data-testid="dex-gen-1"]').trigger('click');
+    await flushPromises();
+
+    await app.router.push('/1');
+    await waitForDex(app, 1);
+    await waitFor(
+      () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 23',
+      app.client,
+      'the Gen 1 counter',
+      SLOW,
+    );
+
+    const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
+    const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
+    // The 23 move Gen 1 learnset, not the 86 moves the nine generations union to.
+    expect(counter()).toBe('1 / 23');
+    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
+    await waitFor(() => moveName() === 'Tackle', app.client, 'the second Gen 1 move', SLOW);
+    expect(counter()).toBe('2 / 23');
+
+    // Back on the list, "all gens" clears the choice: the same species now shows its newest
+    // generation, Scarlet/Violet, and the counter its 48 moves.
+    await app.router.push('/dex');
+    await waitFor(
+      () => app.wrapper.findAll('.dex-row').length > 0,
+      app.client,
+      'the dex list again',
+      SLOW,
+    );
+    await app.wrapper.find('[data-testid="dex-gen-all"]').trigger('click');
+    await flushPromises();
+    await app.router.push('/1');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 48',
+      app.client,
+      'the newest generation counter',
+      SLOW,
+    );
+    expect(moveName()).toBe('Growl');
+    // The whole learnset travelled with the navigation's one composed request; the chip presses and
+    // the arrow press after it asked for nothing.
+    expect(app.wrapper.findAll('[data-testid="move-counter"]')).toHaveLength(1);
     app.dispose();
   });
 });

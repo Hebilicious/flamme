@@ -1,9 +1,9 @@
 /**
- * The sprite set is part of the app's offline contract: every species' `sprites.front`/`back` in
- * `data/dataset.json` must point at a file that is actually on disk, and the set must stay small
- * enough to ship. This test checks the filesystem, the manifest and the dataset against each other,
- * so a generator run that forgot to download, or a dataset that points at a remote URL, fails here
- * rather than in a browser with the network off.
+ * The sprite set is part of the app's offline contract: every species' `sprites.front`/`back` in the
+ * dataset derived from `data/pokeapi.json` must point at a file that is actually on disk, and the set
+ * must stay small enough to ship. This test checks the filesystem, the manifest and the dataset
+ * against each other, so a generator run that forgot to download, or a dataset that points at a
+ * remote URL, fails here rather than in a browser with the network off.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

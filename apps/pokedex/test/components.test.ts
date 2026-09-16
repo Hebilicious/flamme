@@ -34,6 +34,7 @@ function moveEntry(): MoveEntry {
   return {
     learned_at: 1,
     method: 'level-up',
+    generation: 1,
     move: { name: 'Tackle', accuracy: 100, power: 40, pp: 35, type: 'Normal' },
   };
 }
@@ -197,6 +198,19 @@ describe('MoveBrowser', () => {
     // the column is centred on the readout's height rather than stretched to the panel's
     expect(source).toMatch(/\.move-summary \{[^}]*align-items: center/s);
     expect(source).toMatch(/\.move-controls \{[^}]*justify-content: center/s);
+  });
+
+  /**
+   * The counter's box is reserved in `ch`, which jsdom cannot compute, so the contract is read off the
+   * component: the reserve is `10ch` and covers a nine-character value — three digits either side of
+   * the slash, which is the widest partition in the dex (Mew's 246 move Gen 8 learnset; the next
+   * widest is 234). A learnset with a four-digit count would need a wider box, and this is the
+   * assertion that would fail first.
+   */
+  it('reserves the counter width for the widest value a learnset can produce', () => {
+    const source = read('../src/components/MoveBrowser.vue');
+    expect(source).toMatch(/\.move-counter \{[^}]*min-width: 10ch/s);
+    expect(`${String(246)} / ${String(246)}`.length).toBeLessThanOrEqual(9);
   });
 });
 

@@ -10,7 +10,7 @@ export type { Connection, ConnectionArgs, Edge } from './connections.js';
 export { createContext } from './context.js';
 export type { PokedexContext, SpeciesFavoriteToggledEvent } from './context.js';
 export { dataset } from './dataset.js';
-export type { MoveRecord, PokedexDataset, SpeciesMoveRecord, SpeciesRecord } from '../data/generate.js';
+export type { MoveRecord, PokedexDataset, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
 export { createGraphqlHandler, graphqlHandler } from './handler.js';
 export type { GraphQLHandler, GraphQLHandlerOptions } from './handler.js';
 export { createPubSub } from './pubsub.js';

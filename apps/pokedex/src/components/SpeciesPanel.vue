@@ -8,8 +8,7 @@
  *
  * The nameplate is the original's `.species-name`: one LCD strip with the name on the left and the
  * dex number on the right, letter-spaced VT323. The sprite below it is the largest element on the
- * screen — the hero — on the original's framed `.sprite-panel`, which is why the sprite is what the
- * list → species View Transition morphs.
+ * screen — the hero — on the original's framed `.sprite-panel`.
  *
  * Its `types` slot is where the page puts `<RouterView />`: the species' types are a route group of
  * their own (`(types)/+page.vue`), so this panel stays a presentation component with no second read.
@@ -30,8 +29,6 @@ const props = defineProps<{
   readonly species: InfoSpecies | null;
   readonly loading: boolean;
   readonly favoritePending: boolean;
-  /** The sprite's `view-transition-name`: the shared element of the list → species morph. */
-  readonly spriteTransitionName?: string | undefined;
   /** `true` while this species' star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly starPopping?: boolean | undefined;
 }>();
@@ -74,17 +71,10 @@ function onContextMenu(event: MouseEvent): void {
       <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
     </p>
 
-    <!-- The framed slot is the **frame**; the sprite inside it is the shared element, and it is a
-         square that tightly wraps the bitmap. That split is what makes the morph a sprite growing
-         rather than a snapshot of the whole wide panel being scaled: the browser snapshots the named
-         element, so the named element has to be the sprite's own box. -->
+    <!-- The framed slot is the **frame**; the sprite inside it is a square that tightly wraps the
+         bitmap, so the hero keeps the sprite's own aspect whatever the panel's width is. -->
     <div class="species-sprite-frame sprite-panel">
-      <Sprite
-        id="species-sprite"
-        :species="props.species"
-        class="species-sprite"
-        :transition-name="props.spriteTransitionName"
-      />
+      <Sprite id="species-sprite" :species="props.species" class="species-sprite" />
     </div>
 
     <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
@@ -148,11 +138,9 @@ function onContextMenu(event: MouseEvent): void {
 /*
  * The hero slot: a framed panel as wide as the panel, with the sprite's own square box centred in it.
  *
- * The square is the element the browser snapshots for the shared-element morph (`#species-sprite`
- * carries the app's one `view-transition-name`), so what travels from a list row into this panel is
- * the **sprite**, at the sprite's own aspect: the version that named the whole wide slot made the
- * browser scale a 578x168 picture of the panel down to a 52px row, which is the "random zoom" this
- * app had. The frame itself is not part of the transition.
+ * The square keeps the sprite at the sprite's own aspect: naming the whole wide slot once made the
+ * browser scale a 578x168 picture of the panel down to a 52px row, which was the "random zoom" this
+ * app had. The sprite is not named any more (`src/styles.css`), so nothing is snapshotted here.
  */
 .species-sprite-frame {
   display: flex;

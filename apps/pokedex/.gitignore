@@ -3,9 +3,13 @@
 .flamme/
 
 # The generator's raw PokeAPI responses (`data/generate.ts --fetch`). Re-runs replay them, so the
-# generator stays re-runnable offline; they are a cache, not a source. `data/pokeapi.json` is the
-# committed extraction, and `data/dataset.json` the committed derivation.
+# generator stays re-runnable offline; they are a cache, not a source.
 data/.cache/
+
+# `generate --dump` writes the expanded dataset here for inspection. The fixture is
+# `data/pokeapi.json`, and `server/dataset.ts` derives the same records from it at import, so this is
+# an artifact: committing it would put the same information in the tree twice.
+data/dataset.json
 
 # Build and test output.
 dist/

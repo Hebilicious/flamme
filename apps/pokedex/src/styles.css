@@ -35,22 +35,24 @@
  *
  * ## View Transitions
  *
- * One animation exists, and it is one element becoming the next:
+ * There is **one** transition, and it carries no shared element: every navigation swaps the screen in
+ * place, whoever started it. A click on a dex row, a click on the lid's `species` slab, the arrow keys
+ * and the swipe all reach `runViewTransition` (`src/view-transition.ts`) and produce the same
+ * pseudo-element tree.
  *
- * - `sprite-slot`: the **only** shared element, and the same name on both sides of every move
- *   (`src/sprite-slot.ts` owns the name). A dex row's sprite and the species screen's sprite are the
- *   same slot, so the browser interpolates one box into the other: the sprite that was in the list
- *   becomes the sprite on the detail screen, and the species screen's sprite *stays the same slot*
- *   when the reader walks to the next species. The morph itself is stated below: the old snapshot is
- *   hidden, the new one fills the group, and the group travels from the measured source rect to the
- *   destination rect.
- * - the `root` group **does not animate**. It used to cross-fade (the old snapshot out over 130ms,
- *   the new one in over 170ms), and mid-animation both were partly transparent, so the page's own
+ * - **nothing is named.** There used to be a `sprite-slot` shared element: a dex row's sprite and the
+ *   species screen's hero carried the same `view-transition-name`, and the app measured both boxes and
+ *   drove the travel with its own keyframe. That made the same move look different depending on the
+ *   trigger, because only a row press named the source; the owner's verdict was that the tab's plain
+ *   swap was the good one. The name, the measurement and the morph are gone, so the row click and the
+ *   tab click are the same transition by construction.
+ * - the `root` group **does not animate**. It used to cross-fade (the old snapshot out over 130ms, the
+ *   new one in over 170ms), and mid-animation both were partly transparent, so the page's own
  *   background showed through the device: measured, up to 33% of the composite inside the LCD was
  *   background. `test/browser-checks.ts` samples every frame of both navigation kinds and asserts the
- *   root's share of the composite stays zero, and that no frame inside the LCD contains the page
- *   background. The shell holds still and stays opaque: it is the same chrome before and after, so
- *   there is nothing for a cross-fade to say.
+ *   root's share of the composite stays zero, that no frame inside the LCD contains the page
+ *   background, and that no group's box moves or scales. The shell holds still and stays opaque: it is
+ *   the same chrome before and after, so there is nothing for a cross-fade to say.
  *
  * A favourite toggle starts **no** view transition: it is a state change of one control, and a
  * document transition snapshots the whole page and cross-fades it, which is what made every toggle
@@ -63,9 +65,8 @@
  * never animated, so the lid, the drawer, the status strip and the controls are painted by the `root`
  * snapshot exactly as they were.
  *
- * `data-vt-direction` still records how an update travels (`src/view-transition.ts`); it now chooses
- * the *timing* of the shared-element morph (a return settles faster than a push) rather than moving
- * the chrome in the direction of travel.
+ * `data-vt-direction` records how an update travels (`src/view-transition.ts`: `forward` for a push,
+ * `back` for a return). With no travel left to time, nothing in this file keys off it.
  */
 
 /* VT323, the original's readout face (SIL Open Font License, `public/fonts/OFL.txt`). Shipped from
@@ -336,60 +337,17 @@ button {
 }
 
 /*
- * The shared sprite slot. The browser's default for a shared element is a cross-fade of the two
- * snapshots inside a box that is interpolated separately, which reads as a zoom of two pictures
- * rather than one thing moving. So:
- *
- * - the **old** snapshot is hidden: there is one sprite on screen during the move, not two;
- * - the **new** snapshot fills the group and keeps its aspect (`object-fit: contain`), so it is the
- *   sprite that travels and grows, not a picture of a sprite;
- * - the **group** carries the travel. By default it animates the box from the source rect to the
- *   destination rect; `src/sprite-slot.ts` measures both ends and publishes the difference as
- *   `--sprite-travel-*`, and the `sprite-morph` keyframe below turns that into one short move with a
- *   settle at the end. `data-sprite-morph` on `<html>` is set for the length of that move only, so a
- *   navigation with nothing measured (a direct URL, a history move) keeps the browser's plain box
- *   interpolation and a species → species move, where the slot does not move at all, is a swap.
+ * There is no shared element to style. The `sprite-slot` rules that used to live here (the old
+ * snapshot hidden, the new one filling the group, the group travelling from the activated row's
+ * measured box to the hero's) are gone with the naming that fed them: nothing carries a
+ * `view-transition-name`, so the browser has no group to interpolate and every navigation is the same
+ * in-place swap.
  */
-::view-transition-old(sprite-slot) {
-  animation: none;
-  opacity: 0;
-}
-::view-transition-new(sprite-slot) {
-  animation: none;
-  opacity: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  image-rendering: pixelated;
-}
-::view-transition-group(sprite-slot) {
-  transform-origin: top left;
-}
-@keyframes sprite-morph {
-  from {
-    transform: translate(var(--sprite-travel-x, 0px), var(--sprite-travel-y, 0px))
-      scale(var(--sprite-travel-scale, 1));
-  }
-  to {
-    transform: translate(0, 0) scale(1);
-  }
-}
-/* The app's measured morph, when there is one. */
-:root[data-sprite-morph]::view-transition-group(sprite-slot) {
-  animation: sprite-morph 240ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-/* A return settles faster than a push: the reader is going back to something they have seen. */
-:root[data-sprite-morph][data-vt-direction='back']::view-transition-group(sprite-slot) {
-  animation-duration: 190ms;
-}
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
-    animation: none !important;
-  }
-  :root[data-sprite-morph]::view-transition-group(sprite-slot) {
     animation: none !important;
   }
   .favorite-pop {

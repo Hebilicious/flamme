@@ -12,16 +12,23 @@
 					...SpeciesPreview
 				}
 			}
-			# The **whole** learnset, in the screen's one read. The list is not paginated over the
-			# wire any more: `first: 1` + `@paginate` made every arrow press a round trip and hid the
-			# moves the reader had not reached, so the species screen reads every edge once and
-			# `MoveBrowser` moves a local index over them (zero requests per press). `totalCount` is
-			# the counter's denominator, which is the server's own count rather than the array's.
-			moves {
+			# The **whole** learnset, every generation of it, in the screen's one read. The list is
+			# not paginated over the wire any more: `first: 1` + `@paginate` made every arrow press a
+			# round trip and hid the moves the reader had not reached, so the species screen reads
+			# every edge once and `MoveBrowser` moves a local index over them (zero requests per
+			# press).
+			#
+			# `generation: 0` is "every generation" (`shared/learnset.ts`): a learnset is per game
+			# and the connection is partitioned, so one read of every partition is what makes the
+			# generation chips a local filter instead of a request per chip. (The argument is left
+			# out by a client that wants the newest generation only; the counter reads the filtered
+			# list's length, not this connection's `totalCount`, which counts every generation.)
+			moves(generation: 0) {
 				edges @loading(count: 1) {
 					node {
 						learned_at
 						method
+						generation
 						move {
 							name
 							accuracy
@@ -32,7 +39,6 @@
 						...MoveDisplay
 					}
 				}
-				totalCount
 			}
 		}
 	}
