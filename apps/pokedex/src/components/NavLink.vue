@@ -52,7 +52,7 @@ import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { speciesIdOf } from '../species-id.js';
 import { prepareSpriteMorph } from '../sprite-slot.js';
-import { runViewTransition, type TransitionDirection } from '../view-transition.js';
+import { runViewTransition, viewTransitionInFlight, type TransitionDirection } from '../view-transition.js';
 
 const props = withDefaults(
   defineProps<{
@@ -156,10 +156,19 @@ async function navigate(pressed: Element | null): Promise<void> {
   } else {
     prepareSpriteMorph(destination, destination === null ? null : pressed);
   }
+  // An intermediate press of a rapid sequence (a held arrow key, a fast finger) does not start its
+  // own transition: the browser would capture a snapshot the next press discards, and the screen the
+  // reader asked for would land frames late. The press is still a real navigation and the plate is
+  // still prepared; the sequence animates again once the reader settles
+  // (`viewTransitionInFlight`, `src/view-transition.ts`).
+  const animate = !viewTransitionInFlight();
   // the prepared DOM (the shared element's name) has to be in place before the snapshot
   await nextTick();
   try {
-    await runViewTransition(() => router.push(props.to), { direction: props.direction });
+    await runViewTransition(() => router.push(props.to), {
+      direction: props.direction,
+      transition: animate,
+    });
   } catch {
     // A cancelled or duplicated navigation is not an error a link reports.
   }

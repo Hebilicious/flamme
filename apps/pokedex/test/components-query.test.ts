@@ -139,21 +139,24 @@ describe('EvolutionChain', () => {
     mounted.dispose();
   });
 
-  it('renders three skeletons while the defer has not landed, and never an empty chain', async () => {
-    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+  it('renders its three reserved boxes while the species read has not answered, and never an empty chain', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 20 });
     const mounted = mountWithClient(EvolutionChainHarness, {
       transport: mock.transport,
-      // a patch that has not landed yet, on a stream that is still open
-      props: { id: 1, pending: true, hasNext: true },
+      props: { id: 1 },
     });
 
+    // the read is in flight: the row is the loaded row's own three boxes, empty, not a collapsed row
+    expect(mounted.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
+    expect(mounted.wrapper.findAll('[data-testid="evolution-chain"] a')).toHaveLength(0);
+
     await waitFor(
-      () => mounted.wrapper.find('[data-testid="evolution-chain-fallback"]').exists(),
+      () => mounted.wrapper.find('[data-testid="evolution-chain"]').findAll('a').length === 3,
       mounted.client,
-      'the chain skeleton',
+      'the chain',
     );
 
-    expect(mounted.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
+    expect(mounted.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     mounted.dispose();
   });
 });

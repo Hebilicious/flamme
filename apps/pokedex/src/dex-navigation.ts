@@ -17,17 +17,28 @@
  * it is opened as soon as the push settles. A held key walks the dex at the speed the router
  * commits, and no press is silently dropped.
  *
+ * What "settles" means here is the **route**, not the animation ({@link runViewTransition}'s
+ * `settle: 'update'`): the queue used to wait for `transition.finished`, so a held key moved one
+ * species per 260ms of animation, and the second press of a sequence waited out the first press's
+ * whole transition before it was even opened. The first press animates, the presses after it are
+ * plain route changes ({@link viewTransitionInFlight}), and the plate morphs again once the reader
+ * stops.
+ *
  * Every move here is animated. The route's documents load in the background
- * (`routing.loaders: 'background'`), so a push commits as soon as its request is on the wire and a
- * transition around it never holds the old screen for a round trip; `src/species-cache.ts`, which
- * used to answer "can the cache pay for this move?", is gone.
+ * (`routing.loaders: 'background'`), so a push commits as soon as its read is answered — a warm
+ * neighbour is a cache read, so that is the next frame; `src/species-cache.ts`, which used to answer
+ * "can the cache pay for this move?", is gone.
  */
 import { nextTick } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { speciesPath } from './species-path.js';
 import { prepareSpriteMorph } from './sprite-slot.js';
-import { runViewTransition, type TransitionDirection } from './view-transition.js';
+import {
+  runViewTransition,
+  viewTransitionInFlight,
+  type TransitionDirection,
+} from './view-transition.js';
 
 /** The navigation surface the list, the species page and the mobile bar share. */
 export interface DexNavigation {
@@ -46,10 +57,20 @@ export function useDexNavigation(): DexNavigation {
   let queued: { readonly to: RouteLocationRaw; readonly direction: TransitionDirection } | null =
     null;
 
-  /** One push, inside its own transition. */
+  /**
+   * One push. It resolves when the **route has committed**, not when the animation has finished: the
+   * queue below is drained at the speed the router commits, so a held arrow key walks the dex instead
+   * of waiting out the 260ms transition of every screen it passes through. A press that arrives while
+   * a transition is already running does not start another one ({@link viewTransitionInFlight}), which
+   * is what keeps an intermediate press down to a frame.
+   */
   async function push(to: RouteLocationRaw, direction: TransitionDirection): Promise<void> {
     try {
-      await runViewTransition(() => router.push(to), { direction });
+      await runViewTransition(() => router.push(to), {
+        direction,
+        transition: !viewTransitionInFlight(),
+        settle: 'update',
+      });
     } catch {
       // A cancelled or duplicated navigation is not an error a caller renders.
     }

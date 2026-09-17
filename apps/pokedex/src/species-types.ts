@@ -13,9 +13,9 @@ export type InfoSpecies = NonNullable<LoadedBranchOf<Info$result['species']>>;
 /**
  * One loaded evolution-chain entry, as `...SpeciesPreview` sees it.
  *
- * The chain lives in a deferred inline fragment (`@defer(label: "evolutionChain")`), so the field is
- * optional in the generated type until the patch lands; `NonNullable` names the entry the boundary
- * renders once `Deferred` says the label is ready.
+ * The chain is a plain field of the species screen's one read (`src/pages/[[id]]/+page.gql`), so it
+ * is there whenever the species is; `NonNullable` is what names one entry of it, since the generated
+ * type allows the field to be absent for a document that does not select it.
  */
 export type EvolutionForm = NonNullable<InfoSpecies['evolution_chain']>[number];
 
