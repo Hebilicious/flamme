@@ -52,6 +52,18 @@
  *    much of the destination the flight has not covered yet (a count that falls to zero), which is the
  *    same claim as "the frames catch the plate in flight" read against that geometry.
  * 9. **the D-pad**: the cross plus one dot on each of its four arms, centred on the arms' centrelines.
+ * 10. **the sprite on every animation frame of a move between species**: the hero plate and the three
+ *    evolution-chain boxes, sampled once per frame across a neighbour step (`/17` → `/18`), an
+ *    evolution entry (`/133` → `/135`), a step whose chain differs (`/9` → `/10`) and a move whose
+ *    destination was not warmed (the phone's random button). No frame may show a plate without a
+ *    bitmap (`naturalWidth > 0`, painted opaque) or a chain box without one, and the cold case has to
+ *    show the boxes keeping the previous chain while the new one is on the wire.
+ * 11. **the move back into the list**: the hero plate shrinking into the row it came from, with the
+ *    group's box interpolating from the hero down to the row's 52px plate, and the list returning to
+ *    the species the reader left rather than to the top. A fresh visit still starts at the top.
+ * 12. **the selection rule**: every control class resolves to `user-select: none` and the prose (the
+ *    flavour text, the move readout, the counters) does not, on both screens and at both viewports,
+ *    with `body`, `.shell` and `.device` left selectable.
  *
  * Run it after a build and a preview (`moon run pokedex:build`, then
  * `vite preview --port 5312 --strictPort`), or point it elsewhere with `POKEDEX_ORIGIN`:
@@ -204,6 +216,44 @@ function check(label: string, observed: string, expected: string): void {
 /** A note with an observation that is not an assertion. */
 function note(label: string, observed: string): void {
   console.log(`     ${label}: ${observed}`);
+}
+
+/** How many frames of a move showed this state: `none, on any frame` is the assertion's target. */
+function paintedForever(count: number, frames: number): string {
+  return count === 0 ? 'none, on any frame' : `${String(count)} of ${String(frames)}`;
+}
+
+/** A box's area, for the "the plate only ever shrinks" series. */
+function areaOf(box: ProbeBox): number {
+  return box.width * box.height;
+}
+
+/** One screen's `user-select` readings, as `selector=value` pairs for the ones that exist. */
+function selectionState(read: Readonly<Record<string, string>>): string {
+  return Object.entries(read)
+    .filter(([, value]) => value !== 'absent')
+    .map(([selector, value]) => `${selector}=${value}`)
+    .join(' ');
+}
+
+/** The selectors whose reading is not `wanted`: `every one` when they all are. */
+function selectionWrong(read: Readonly<Record<string, string>>, wanted: string): string {
+  return (
+    Object.entries(read)
+      .filter(([, value]) => value !== 'absent' && value !== wanted)
+      .map(([selector, value]) => `${selector}=${value}`)
+      .join(' ') || 'every one'
+  );
+}
+
+/** The prose selectors that came back unselectable: `none of it` when the rule left them alone. */
+function proseWrong(read: Readonly<Record<string, string>>): string {
+  return (
+    Object.entries(read)
+      .filter(([, value]) => value === 'none')
+      .map(([selector]) => selector)
+      .join(' ') || 'none of it'
+  );
 }
 
 /** One field of a delimited answer from the page. */
@@ -532,6 +582,76 @@ interface HeroPaintMeasure {
   readonly reads: number;
   /** The frames as one character each: `P` placeholder, `e` an image without its bitmap, `X` painted. */
   readonly series: string;
+}
+
+/**
+ * One move's sprite presence, frame by frame: what the hero plate and the three chain boxes painted.
+ *
+ * A frame is counted as empty when its plate holds no `<img>`, or one whose bitmap is not there
+ * (`naturalWidth === 0`) or not painted yet (an opacity below 1). `before`/`after` are the source and
+ * destination chains, which is what tells a frame that kept painting the previous chain (`staleFrames`)
+ * from one that swapped early.
+ */
+interface SpritePresenceMeasure {
+  readonly from: string;
+  readonly to: string;
+  readonly landed: string;
+  readonly before: { readonly hero: string; readonly chain: string };
+  readonly after: { readonly hero: string; readonly chain: string };
+  readonly frames: number;
+  readonly fetched: readonly string[];
+  readonly cold: boolean;
+  readonly emptyHeroFrames: number;
+  readonly unpaintedChainFrames: number;
+  readonly checkerFrames: number;
+  readonly boxCounts: readonly number[];
+  readonly staleFrames: number;
+  readonly states: readonly string[];
+}
+
+/** The list's own state: where it sits, which rows the window renders, and where species 1000 is. */
+interface ListState {
+  readonly scrollTop: number;
+  readonly rows: readonly string[];
+  readonly firstVisibleId: string;
+  readonly row: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
+  readonly visible: boolean;
+  readonly inLcd: boolean;
+  readonly lcd: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+}
+
+/** One transition as the return probe sampled it: the named sets and the group's boxes. */
+interface ReturnTransition {
+  readonly start: string;
+  readonly ready: string;
+  readonly hero: string | null;
+  readonly boxes: readonly string[];
+}
+
+/** The move back to the list, from the list's own row and from a species reached by URL. */
+interface ReturnMorphMeasure {
+  readonly fromList: {
+    readonly atTop: ListState;
+    readonly scrolled: ListState;
+    readonly measured: ReturnTransition;
+    readonly list: ListState;
+  };
+  readonly fromUrl: { readonly measured: ReturnTransition; readonly list: ListState };
+  readonly fresh: ListState;
+}
+
+/** One screen's control and prose classes, as the computed `user-select` the browser resolved. */
+interface SelectionMeasure {
+  readonly species: {
+    readonly controls: Readonly<Record<string, string>>;
+    readonly prose: Readonly<Record<string, string>>;
+  };
+  readonly list: {
+    readonly controls: Readonly<Record<string, string>>;
+    readonly prose: Readonly<Record<string, string>>;
+  };
+  readonly phone: { readonly controls: Readonly<Record<string, string>> };
+  readonly shell: { readonly body: string; readonly shell: string; readonly device: string };
 }
 
 /** The lid's `species` slab across a walk to the list and back, before and after a reload. */
@@ -2402,6 +2522,322 @@ const HERO_PAINT_PROBE = `async (page) => {
 }`;
 
 /**
+ * The sprite, **every animation frame**, across a move between two species.
+ *
+ * The owner's report: on a move from one species to the next, the hero plate and the evolution-chain
+ * boxes were caught empty. Whatever produced that frame, the app's answer is that an empty plate must
+ * be impossible by construction, and this is the measurement of it:
+ *
+ * - the hero plate must hold an `<img>` with a **bitmap** (`naturalWidth > 0`) painted at full
+ *   opacity on every frame of the destination, with no `.sprite-placeholder` anywhere in it;
+ * - each of the chain's three boxes must hold one too, whichever state the chain is in: the loaded
+ *   forms, or the previous species' forms painted in the boxes while the new chain is in flight
+ *   (`EvolutionChain.vue`).
+ *
+ * The moves are the owner's own examples and the boundary between them:
+ *
+ * | case | move | what it exercises |
+ * | --- | --- | --- |
+ * | `neighbour` | `/17` → `/18` | the owner's example: a warm step to the next species |
+ * | `chain` | `/133` → `/135` | the owner's example: an evolution entry, which paints the destination |
+ * | `family` | `/9` → `/10` | a step where the **chain differs** (Squirtle's forms → Caterpie's) |
+ * | `cold` | `/9` → a random species | a move whose destination was **not** warmed: the boxes hold the previous chain while the new one is on the wire |
+ *
+ * The `cold` case is the one that proves the chain rule: the reader's own moves are warm, so their
+ * boxes swap straight to the new forms, and only an unwarmed destination shows the previous chain. Its
+ * `staleFrames` count is asserted, so a mechanism that quietly stopped painting would fail here rather
+ * than pass vacuously.
+ */
+const SPRITE_PRESENCE_PROBE = `async (page) => {
+  const cases = [
+    { name: 'neighbour', from: '/17', to: '/18', how: 'neighbour', viewport: ${JSON.stringify(DESKTOP)} },
+    { name: 'chain', from: '/133', to: '/135', how: 'chain', viewport: ${JSON.stringify(DESKTOP)} },
+    { name: 'family', from: '/9', to: '/10', how: 'neighbour', viewport: ${JSON.stringify(DESKTOP)} },
+    { name: 'cold', from: '/9', to: null, how: 'random', viewport: ${JSON.stringify(PHONE)} },
+  ];
+  const out = {};
+  /** Sprite requests, which is where "everything the destination paints was warmed" is measurable. */
+  let sprites = [];
+  /** The species ids a GraphQL read asked for during the move: the destination's own coldness. */
+  let reads = [];
+  const watchRequests = (request) => {
+    if (request.url().indexOf('/sprites/') !== -1) {
+      sprites.push(request.url().split('/').pop());
+      return;
+    }
+    if (request.url().indexOf('/graphql') === -1) return;
+    const match = /"id"\\s*:\\s*(\\d+)/.exec(request.postData() ?? '');
+    if (match !== null) reads.push(Number(match[1]));
+  };
+  page.on('request', watchRequests);
+  /**
+   * Makes the next destination genuinely cold: the durable snapshot ('@flamme/local') carries records
+   * from the probes that ran before this one, and a restored record answers the destination's read
+   * without a request. Clearing it is best effort; whether it worked is measured, not assumed.
+   */
+  const forgetSnapshot = async () => {
+    await page.goto(${JSON.stringify(ORIGIN)} + '/dex');
+    await page.evaluate(async () => {
+      localStorage.clear();
+      const databases = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
+      for (const database of databases) {
+        if (database.name !== undefined) indexedDB.deleteDatabase(database.name);
+      }
+    });
+  };
+  /** The settle probe: what the hero plate and the three boxes are painting, slot by slot. */
+  const settled = () => page.evaluate(() => {
+    const state = (el) => {
+      const img = el.querySelector('img');
+      if (img === null) return 'none';
+      if (img.naturalWidth === 0) return 'z';
+      return getComputedStyle(img).opacity === '1' ? img.src.split('/').pop() : 'e';
+    };
+    const plate = document.querySelector('.species-sprite-frame');
+    const boxes = [...document.querySelectorAll('[data-testid="evolution-chain"] .preview, [data-testid="evolution-chain"] .preview-placeholder')];
+    return { hero: plate === null ? 'no-plate' : state(plate), chain: boxes.map(state).join(',') };
+  });
+  /** Waits for a screen to be painted, which is what "settled" means for the frames either side. */
+  const paintedScreen = async () => {
+    await page.waitForFunction(() => {
+      const state = (el) => {
+        const img = el.querySelector('img');
+        return img !== null && img.naturalWidth > 0 && getComputedStyle(img).opacity === '1';
+      };
+      const plate = document.querySelector('.species-sprite-frame');
+      const boxes = [...document.querySelectorAll('[data-testid="evolution-chain"] .preview, [data-testid="evolution-chain"] .preview-placeholder')];
+      return plate !== null && state(plate) && boxes.length === 3 && boxes.every((box) => box.querySelector('img') === null || state(box));
+    }, undefined, { timeout: 3000 }).catch(() => undefined);
+  };
+  for (const item of cases) {
+    if (item.how === 'random') {
+      await forgetSnapshot();
+    }
+    await page.setViewportSize(item.viewport);
+    await page.goto(${JSON.stringify(ORIGIN)} + item.from);
+    // the chain is what the boxes paint, so the source screen has to have its own before the move
+    await page.waitForSelector('#move-panel .evolution a');
+    await paintedScreen();
+    await page.waitForTimeout(150);
+    const before = await settled();
+    await page.evaluate(() => {
+      window.__presence = [];
+      window.__pressAt = 0;
+      /** One chain box's paint state: 'none' (no image), 'z' (no bitmap), 'e' (undecoded), else the file. */
+      const state = (el) => {
+        const img = el.querySelector('img');
+        if (img === null) return 'none';
+        if (img.naturalWidth === 0) return 'z';
+        return getComputedStyle(img).opacity === '1' ? img.src.split('/').pop() : 'e';
+      };
+      const sample = () => {
+        const plate = document.querySelector('.species-sprite-frame');
+        const boxes = [...document.querySelectorAll('[data-testid="evolution-chain"] .preview, [data-testid="evolution-chain"] .preview-placeholder')];
+        window.__presence.push({
+          path: location.pathname,
+          hero: plate === null ? 'no-plate' : state(plate),
+          chain: boxes.map(state).join(','),
+          boxes: boxes.length,
+          checkers: document.querySelectorAll('.sprite-placeholder').length,
+        });
+        window.__raf = requestAnimationFrame(sample);
+      };
+      window.__raf = requestAnimationFrame(sample);
+    });
+    await page.evaluate(() => { window.__pressAt = Math.round(performance.now()); });
+    sprites = [];
+    reads = [];
+    if (item.how === 'random') {
+      await page.click('[data-testid="mobile-random"]');
+    } else if (item.how === 'chain') {
+      await page.click('#move-panel .evolution a[href="' + item.to + '"]');
+    } else {
+      await page.click('#move-panel .species-nav a[href="' + item.to + '"]');
+    }
+    // the cold case's chain patch is on the wire for its whole fixture round trip
+    await page.waitForTimeout(item.to === null ? 4000 : 2500);
+    const landed = await page.evaluate(() => location.pathname);
+    const frames = await page.evaluate(() => { cancelAnimationFrame(window.__raf); return window.__presence; });
+    await paintedScreen();
+    const after = await settled();
+    const onDestination = frames.filter((frame) => frame.path === landed);
+    const empty = (frame) => frame.hero === 'none' || frame.hero === 'z' || frame.hero === 'e';
+    /**
+     * A frame's chain is painted when it is one of the two chains the move is between: the source's,
+     * held while the destination's is on the wire, or the destination's own. A slot neither chain
+     * fills is the skeleton a short chain always shows, which is not an empty box in this sense.
+     */
+    const chainUnpainted = (frame) => frame.boxes !== 3 || (frame.chain !== before.chain && frame.chain !== after.chain);
+    out[item.name] = {
+      from: item.from,
+      to: item.to === null ? landed : item.to,
+      landed,
+      before,
+      after,
+      frames: onDestination.length,
+      /** The sprite files the move itself fetched: a warm destination fetches none of its own. */
+      fetched: [...new Set(sprites)],
+      /**
+       * 'true' when the destination's own document was on the wire during the move: the only state in
+       * which the boxes have to hold the previous chain while the new one arrives.
+       */
+      cold: reads.includes(Number(landed.slice(1))),
+      emptyHeroFrames: onDestination.filter(empty).length,
+      unpaintedChainFrames: onDestination.filter(chainUnpainted).length,
+      checkerFrames: onDestination.filter((frame) => frame.checkers > 0).length,
+      boxCounts: [...new Set(onDestination.map((frame) => frame.boxes))],
+      staleFrames: onDestination.filter((frame) => frame.chain === before.chain && before.chain !== after.chain).length,
+      /** Every distinct state of the destination, in order: \`hero|chain\`. */
+      states: [...new Set(onDestination.map((frame) => frame.hero + '|' + frame.chain))],
+    };
+  }
+  page.off('request', watchRequests);
+  return JSON.stringify(out);
+}`;
+
+/**
+ * The move **back**: the hero plate shrinking into the row it came from.
+ *
+ * Requirement 3's cause is requirement 2's: the destination of a species → dex move is a list row,
+ * and a row the window does not hold cannot be named. The probe walks the reader's path — the list
+ * scrolled deep, the row of species 1000 opened, the lid's `dex` slab — and measures both halves:
+ * the list comes back showing species 1000's neighbourhood, and the transition has a **destination**
+ * row to interpolate into (the hero's box at the start, the row's own 52px plate at the commit, the
+ * group's box in between).
+ *
+ * It repeats the walk from a species reached by URL, which is where the memory of the list does not
+ * exist and the species on screen is what the list has to reveal. The last step is a fresh visit:
+ * a reload of `/dex` has no memory at all and starts at the top.
+ */
+const RETURN_MORPH_PROBE = `async (page) => {
+  await page.setViewportSize(${JSON.stringify(DESKTOP)});
+  /** The list's own state: where it is scrolled to, and the rows the window renders. */
+  const listState = () => page.evaluate(() => {
+    const scroll = document.querySelector('.dex-scroll');
+    const target = document.querySelector('.dex-row[data-id="1000"] .dex-row-sprite');
+    const lcd = document.querySelector('.lcd').getBoundingClientRect();
+    const frame = scroll.getBoundingClientRect();
+    const box = target === null ? null : target.getBoundingClientRect();
+    return {
+      scrollTop: Math.round(scroll.scrollTop),
+      rows: [...document.querySelectorAll('.dex-row')].map((row) => row.dataset.id),
+      row: box === null ? null : { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) },
+      /** \`true\` when the row is inside the list's own viewport, not merely in the document. */
+      visible: box !== null && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1,
+      inLcd: box !== null && box.top >= lcd.top - 1 && box.bottom <= lcd.bottom + 1,
+      /** The species of the topmost row the scroll viewport actually shows: the reader's own place. */
+      firstVisibleId: (() => {
+        const rows = [...document.querySelectorAll('.dex-row')];
+        for (const row of rows) {
+          const r = row.getBoundingClientRect();
+          if (r.bottom > frame.top + 1) return row.dataset.id;
+        }
+        return 'none';
+      })(),
+      lcd: { x: Math.round(lcd.x), y: Math.round(lcd.y), width: Math.round(lcd.width), height: Math.round(lcd.height) },
+    };
+  });
+  /** Installs the transition probe: the named sets and the group's box on every sampled frame. */
+  const watchTransition = () => page.evaluate(() => {
+    window.__return = { start: 'none', ready: 'none', hero: null, boxes: [] };
+    const boxOf = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((value) => Math.round(value)).join(','); };
+    const named = () => [...document.querySelectorAll('*')]
+      .filter((el) => { const name = getComputedStyle(el).viewTransitionName; return name !== 'none' && name !== '' && name !== 'root'; })
+      .map((el) => getComputedStyle(el).viewTransitionName + '@' + boxOf(el))
+      .sort()
+      .join(' ') || 'none';
+    const original = document.startViewTransition.bind(document);
+    document.startViewTransition = (callback) => {
+      window.__return.start = named();
+      const hero = document.querySelector('.species-sprite-frame');
+      window.__return.hero = hero === null ? null : boxOf(hero);
+      const transition = original(callback);
+      transition.ready.then(() => { window.__return.ready = named(); }, () => {});
+      const poll = setInterval(() => {
+        const style = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)');
+        const width = Number.parseFloat(style.width);
+        const match = /matrix\\(([^)]+)\\)/.exec(style.transform);
+        if (match === null || Number.isNaN(width)) return;
+        const parts = match[1].split(',').map((value) => Number.parseFloat(value));
+        const entry = [parts[4], parts[5], width, Number.parseFloat(style.height)].map((value) => Math.round(value * 100) / 100).join(',');
+        if (window.__return.boxes[window.__return.boxes.length - 1] !== entry) window.__return.boxes.push(entry);
+      }, 8);
+      const stop = () => { clearInterval(poll); };
+      transition.finished.then(stop, stop);
+      return transition;
+    };
+  });
+  /** The reader's own walk: the list, scrolled deep, the row opened, then the lid's \`dex\` slab. */
+  const walk = async (open) => {
+    await open();
+    await page.waitForSelector('[data-testid="flavor-text"]');
+    await page.waitForTimeout(400);
+    await watchTransition();
+    await page.click('[data-testid="dex-slab"]');
+    await page.waitForFunction(() => location.pathname === '/dex', undefined, { timeout: 8000 });
+    await page.waitForTimeout(700);
+    const measured = await page.evaluate(() => window.__return);
+    return { measured, list: await listState() };
+  };
+  const fromList = await (async () => {
+    await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
+    await page.waitForSelector('.dex-row');
+    await page.waitForTimeout(600);
+    const atTop = await listState();
+    await page.evaluate(() => { document.querySelector('.dex-scroll').scrollTop = 1000 * 72; });
+    await page.waitForTimeout(500);
+    const scrolled = await listState();
+    const walked = await walk(() => page.click('.dex-row[data-id="1000"] .dex-row-link'));
+    return { atTop, scrolled, ...walked };
+  })();
+  const fromUrl = await walk(async () => {
+    await page.goto(${JSON.stringify(`${ORIGIN}/1000`)});
+  });
+  // a fresh visit: no memory of the list at all, so the top is where it starts
+  await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
+  await page.waitForSelector('.dex-row');
+  await page.waitForTimeout(600);
+  const fresh = await listState();
+  return JSON.stringify({ fromList, fromUrl, fresh });
+}`;
+
+/**
+ * The controls are not text, the prose is.
+ *
+ * The owner's screenshot showed `NEXT` selected after a tap. The rule is one block in
+ * \`src/styles.css\`, listing the device's controls by class, and it is deliberately not on \`body\` or
+ * on the device: the flavour text, the move readout and the counters stay selectable. This reads the
+ * **computed** style in the real browser, on both screens and at both viewports, which is the only
+ * place a cascade mistake (\`body\`, a scoped override, a missing class) would show up.
+ */
+const SELECTION_PROBE = `async (page) => {
+  const controls = ['.nav-slab', '.device-title', '.tab', '.dex-chip', '.gen-chip', '.dex-clear', '.favorite-button', '.dex-row', '.preview', '.preview-placeholder', '.species-nav a', '.page-button', '.dpad', '.hinge', '.buttons', '.speaker', '.favorites'];
+  const prose = ['.flavor-text', '.move', '.move-counter', '.dex-count', '.dex-search-input'];
+  const read = (selectors) => Object.fromEntries(selectors.map((selector) => {
+    const element = document.querySelector(selector);
+    return [selector, element === null ? 'absent' : getComputedStyle(element).userSelect];
+  }));
+  await page.setViewportSize(${JSON.stringify(DESKTOP)});
+  await page.goto(${JSON.stringify(`${ORIGIN}/1`)});
+  await page.waitForSelector('[data-testid="flavor-text"]');
+  await page.waitForTimeout(400);
+  const species = { controls: await page.evaluate(read, controls), prose: await page.evaluate(read, prose) };
+  const shell = await page.evaluate(() => ({
+    body: getComputedStyle(document.body).userSelect,
+    shell: getComputedStyle(document.querySelector('.shell')).userSelect,
+    device: getComputedStyle(document.querySelector('.device')).userSelect,
+  }));
+  await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
+  await page.waitForSelector('.dex-row');
+  await page.waitForTimeout(400);
+  const list = { controls: await page.evaluate(read, controls), prose: await page.evaluate(read, prose) };
+  await page.setViewportSize(${JSON.stringify(PHONE)});
+  await page.waitForTimeout(300);
+  const phone = { controls: await page.evaluate(read, controls) };
+  return JSON.stringify({ species, list, phone, shell });
+}`;
+
+/**
  * The lid's `species` slab: it reopens the species the reader looked at last, across a reload.
  *
  * The slab was hard-wired to `/1`, so leaving the species half of the device and coming back always
@@ -3618,7 +4054,204 @@ async function main(): Promise<void> {
       );
     }
 
-    // 16. the lid's `species` slab: the species the reader looked at last, across a reload
+    // 16. the sprite, every animation frame, across a move between two species: an empty hero plate
+    //     or an empty chain box must be impossible, on the owner's own examples and on a cold move
+    const presence: Record<string, SpritePresenceMeasure> = JSON.parse(
+      await cli(['run-code', SPRITE_PRESENCE_PROBE]),
+    );
+    for (const [name, measured] of Object.entries(presence)) {
+      note(
+        `${name}: the move`,
+        `${measured.from} → ${measured.landed}, ${String(measured.frames)} frames, chain ${measured.before.chain} → ${measured.after.chain}`,
+      );
+      note(`${name}: what the destination painted, in order`, measured.states.join(' | ') || 'none');
+      note(
+        `${name}: the sprites the move itself fetched`,
+        measured.fetched.join(' ') || 'none',
+      );
+      note(
+        `${name}: the chain the boxes kept while the new one was on the wire`,
+        `${String(measured.staleFrames)} of ${String(measured.frames)} frames${measured.cold ? ' (the destination had to be read)' : ' (the destination was already held)'}`,
+      );
+      check(`${name}: the move lands where it said`, measured.landed, measured.to);
+      check(
+        `${name}: the sampler caught the destination`,
+        measured.frames > 4 ? 'enough frames' : `${String(measured.frames)} frames`,
+        'enough frames',
+      );
+      check(
+        `${name}: the chain has three boxes on every frame`,
+        measured.boxCounts.length === 1 && measured.boxCounts[0] === 3
+          ? 'three boxes'
+          : measured.boxCounts.join(', '),
+        'three boxes',
+      );
+      check(
+        `${name}: no frame of the move shows an empty hero plate`,
+        paintedForever(measured.emptyHeroFrames, measured.frames),
+        'none, on any frame',
+      );
+      check(
+        `${name}: every frame’s chain is one of the two chains the move is between`,
+        paintedForever(measured.unpaintedChainFrames, measured.frames),
+        'none, on any frame',
+      );
+      check(
+        `${name}: no frame of the move shows the checkerboard`,
+        paintedForever(measured.checkerFrames, measured.frames),
+        'none, on any frame',
+      );
+      if (name !== 'cold') {
+        // requirement: everything the destination screen paints is warmed **and decoded** before the
+        // move is committed. A move that had to fetch one of the bitmaps it paints would show it here,
+        // and the frames above would be the ones with an empty plate.
+        const destination = new Set([measured.after.hero, ...measured.after.chain.split(',')]);
+        const late = measured.fetched.filter((file) => destination.has(file));
+        check(
+          `${name}: the move paints only bitmaps the warm had already decoded`,
+          late.length === 0 ? 'none of the destination’s sprites' : late.join(' '),
+          'none of the destination’s sprites',
+        );
+      }
+      if (name === 'cold' && measured.cold) {
+        // The mechanism itself. The destination's own document is on the wire here, so the boxes have
+        // to be painting the previous chain while it arrives; a run whose destination the durable
+        // snapshot answered has nothing to hold and says so above instead of failing on it.
+        check(
+          'cold: the boxes keep painting the previous chain while the new one is in flight',
+          measured.staleFrames > 0
+            ? `${String(measured.staleFrames)} frames of ${measured.before.chain}`
+            : 'never: the previous chain was replaced before the new one arrived',
+          `${String(measured.staleFrames)} frames of ${measured.before.chain}`,
+        );
+      }
+    }
+
+    // 17. the move back: the hero shrinking into the row it came from, and the list's own place
+    const back: ReturnMorphMeasure = JSON.parse(await cli(['run-code', RETURN_MORPH_PROBE]));
+    const returnBoxes = back.fromList.measured.boxes
+      .map((entry) => boxOf(entry))
+      .filter((box): box is ProbeBox => box !== null);
+    const heroBox = boxOf(back.fromList.measured.hero);
+    const listRow = back.fromList.list.row;
+    const rowBox = listRow === null ? null : { x: listRow.x, y: listRow.y, width: listRow.width, height: listRow.height };
+    const source = namedBoxOf(back.fromList.measured.start);
+    const destination = namedBoxOf(back.fromList.measured.ready);
+    const urlDestination = namedBoxOf(back.fromUrl.measured.ready);
+    note(
+      'return: the list, scrolled by the reader and after the return',
+      `top ${String(back.fromList.atTop.scrollTop)} → scrolled ${String(back.fromList.scrolled.scrollTop)} (first row ${back.fromList.scrolled.firstVisibleId}) → back at ${String(back.fromList.list.scrollTop)} (first row ${back.fromList.list.firstVisibleId})`,
+    );
+    note(
+      'return: the named elements at start / after the commit',
+      `${back.fromList.measured.start} / ${back.fromList.measured.ready}`,
+    );
+    note('return: the group’s box over the move (x,y,w,h)', returnBoxes.map((box) => [box.x, box.y, box.width, box.height].join(',')).join(' -> ') || 'none');
+    note(
+      'return: from a URL, the named elements at start / after the commit',
+      `${back.fromUrl.measured.start} / ${back.fromUrl.measured.ready}`,
+    );
+    check(
+      'return: a fresh visit to the list starts at the top',
+      back.fromList.atTop.scrollTop === 0 ? 'the top' : String(back.fromList.atTop.scrollTop),
+      'the top',
+    );
+    check(
+      'return: the reader scrolled deep into the list',
+      Number(back.fromList.scrolled.firstVisibleId) >= 990
+        ? 'deep in the dex'
+        : `species ${back.fromList.scrolled.firstVisibleId}`,
+      'deep in the dex',
+    );
+    check(
+      'return: the list comes back on the species the reader left, not at the top',
+      back.fromList.list.visible &&
+        back.fromList.list.inLcd &&
+        Math.abs(Number(back.fromList.list.firstVisibleId) - 1000) <= 8
+        ? `species 1000 is on screen, window top ${back.fromList.list.firstVisibleId}`
+        : `scrollTop ${String(back.fromList.list.scrollTop)}, first row ${back.fromList.list.firstVisibleId}, visible ${String(back.fromList.list.visible)}`,
+      `species 1000 is on screen, window top ${back.fromList.list.firstVisibleId}`,
+    );
+    check(
+      'return: the source is the hero plate the reader is leaving',
+      source !== null && source.name === 'sprite-slot' && sameBox(source.box, heroBox)
+        ? 'the hero plate'
+        : back.fromList.measured.start,
+      'the hero plate',
+    );
+    check(
+      'return: the destination is the row’s own plate',
+      destination !== null &&
+        destination.name === 'sprite-slot' &&
+        sameBox(destination.box, rowBox) &&
+        destination.box.width === 52 &&
+        destination.box.height === 52
+        ? 'the row’s 52px plate'
+        : back.fromList.measured.ready,
+      'the row’s 52px plate',
+    );
+    check(
+      'return: the group’s box interpolates from the hero down to the row',
+      returnBoxes.length >= 5 &&
+        sameBox(returnBoxes[0] ?? null, heroBox) &&
+        sameBox(returnBoxes[returnBoxes.length - 1] ?? null, rowBox)
+        ? `${String(returnBoxes.length)} boxes, ${[returnBoxes[0]?.x, returnBoxes[0]?.y, returnBoxes[0]?.width].join(',')} down to ${[rowBox?.x, rowBox?.y, rowBox?.width].join(',')}`
+        : `${String(returnBoxes.length)} boxes, first ${back.fromList.measured.boxes[0] ?? 'none'}, last ${back.fromList.measured.boxes[back.fromList.measured.boxes.length - 1] ?? 'none'}`,
+      `${String(returnBoxes.length)} boxes, ${[returnBoxes[0]?.x, returnBoxes[0]?.y, returnBoxes[0]?.width].join(',')} down to ${[rowBox?.x, rowBox?.y, rowBox?.width].join(',')}`,
+    );
+    check(
+      'return: the plate only ever shrinks, and never leaves the LCD',
+      returnBoxes.every((box, index) => {
+        const previous = returnBoxes[index - 1];
+        return (previous === undefined || areaOf(box) <= areaOf(previous) + 1) && insideLcd(box, back.fromList.list.lcd);
+      })
+        ? 'shrinking, inside the LCD'
+        : returnBoxes.map((box) => String(Math.round(areaOf(box)))).join(' '),
+      'shrinking, inside the LCD',
+    );
+    check(
+      'return: from a URL, the list still reveals the species being left',
+      urlDestination !== null &&
+        urlDestination.name === 'sprite-slot' &&
+        urlDestination.box.width === 52 &&
+        back.fromUrl.list.visible
+        ? 'the row is named and on screen'
+        : `named ${back.fromUrl.measured.ready}, visible ${String(back.fromUrl.list.visible)}`,
+      'the row is named and on screen',
+    );
+    check(
+      'return: a reload of the list has no memory and starts at the top',
+      back.fresh.scrollTop === 0 ? 'the top' : String(back.fresh.scrollTop),
+      'the top',
+    );
+
+    // 18. the controls are not text, the prose is
+    const selection: SelectionMeasure = JSON.parse(await cli(['run-code', SELECTION_PROBE]));
+    note('selection: the species screen’s controls', selectionState(selection.species.controls));
+    note('selection: the species screen’s prose', selectionState(selection.species.prose));
+    note('selection: the list’s controls', selectionState(selection.list.controls));
+    note('selection: the phone’s tab bar', selectionState(selection.phone.controls));
+    check(
+      'selection: every control on the species screen is unselectable',
+      selectionWrong(selection.species.controls, 'none'),
+      'every one',
+    );
+    check('selection: every control on the list is unselectable', selectionWrong(selection.list.controls, 'none'), 'every one');
+    check('selection: the phone’s tabs are unselectable', selectionWrong(selection.phone.controls, 'none'), 'every one');
+    check(
+      'selection: the prose stays selectable',
+      `${proseWrong(selection.species.prose)} / ${proseWrong(selection.list.prose)}`,
+      'none of it / none of it',
+    );
+    check(
+      'selection: the rule is on the controls, not on the page',
+      selection.shell.body !== 'none' && selection.shell.shell !== 'none' && selection.shell.device !== 'none'
+        ? 'the page itself selects'
+        : `body=${selection.shell.body} shell=${selection.shell.shell} device=${selection.shell.device}`,
+      'the page itself selects',
+    );
+
+    // 19. the lid's `species` slab: the species the reader looked at last, across a reload
     const slab: SpeciesSlabMeasure = JSON.parse(await cli(['run-code', SPECIES_SLAB_PROBE]));
     note(
       'species slab: on /742, on the list, and back',
@@ -3791,7 +4424,7 @@ async function main(): Promise<void> {
     );
 
     console.log(`browser-checks: the frames are in ${FRAMES_DIR}`);
-    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the navigation plate, the pending geometry, the layout shift, the counter, the scroll, the controls, the D-pad, the hero plate’s frames, the lid’s remembered species and the filters as URL state hold');
+    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the navigation plate, the pending geometry, the layout shift, the counter, the scroll, the controls, the D-pad, the hero plate’s frames, the sprite on every frame of a move between species, the move back into the list, the selection rule, the lid’s remembered species and the filters as URL state hold');
   } finally {
     try {
       await cli(['close']);

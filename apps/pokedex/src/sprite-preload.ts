@@ -111,6 +111,29 @@ function usable(url: string | null | undefined): url is string {
 }
 
 /**
+ * The decode probes in flight, by URL: one `decode()` per URL, shared by every asker.
+ *
+ * A probe is what lets a caller **hold** the bitmap it is painting until the next one can be
+ * painted (`components/Sprite.vue`): an `<img>` whose `src` is swapped for a bitmap the browser has
+ * not decoded yet paints nothing for a frame or two, and on the species hero that gap is an empty
+ * plate in the middle of a move.
+ */
+const probing = new Map<string, Promise<boolean>>();
+
+/**
+ * Whether this engine reports bitmap readiness at all, asked once.
+ *
+ * `Image.prototype.decode` is the signal, and it is the same one `Sprite.vue` reads off its own
+ * element: an engine without it loads no bitmap this registry can wait for, so a caller is told to
+ * paint rather than held forever.
+ */
+let decodes: boolean | null = null;
+function engineDecodes(): boolean {
+  decodes ??= typeof Image !== 'undefined' && typeof new Image().decode === 'function';
+  return decodes;
+}
+
+/**
  * `true` when the URL needs no more work from the registry at this tier.
  *
  * The tiers want different things. The scroll window and the urgent warms want the **bitmap**: a URL
@@ -275,6 +298,93 @@ export function preloadRest(urls: Iterable<string | null | undefined>): void {
   replaceQueue('rest', urls);
 }
 
+/**
+ * `true` when the registry is holding this URL's **decoded bitmap** right now.
+ *
+ * It is the synchronous half of {@link decodeSprite}, for a caller that has to decide *in this
+ * frame* whether a bitmap can be painted: the evolution chain swaps from the previous species'
+ * forms to the new ones only when every new sprite is already decoded, so the boxes never show a
+ * half-painted frame.
+ */
+export function decodedSprite(url: string | null | undefined): boolean {
+  return typeof url === 'string' && decoded.has(url);
+}
+
+/**
+ * Resolves once this URL can be painted (`true`), or once its file has failed (`false`).
+ *
+ * This is the promise form of the bitmap question, and it goes through the registry rather than
+ * bypassing it: a URL already held resolves immediately (and is touched in the LRU, because it is
+ * about to be painted), a URL already probed is shared, and a URL whose file has failed is never
+ * asked for again. A URL the registry has never seen is fetched at the priority the visible sprites
+ * use, and its bitmap is kept alive under {@link DECODED_LIMIT} like any other: a caller that waits
+ * for this is a plate the reader is looking at, not a speculative warm.
+ */
+export function decodeSprite(url: string | null | undefined): Promise<boolean> {
+  if (!usable(url)) {
+    return Promise.resolve(false);
+  }
+  if (failed.has(url)) {
+    return Promise.resolve(false);
+  }
+  const held = decoded.get(url);
+  if (held !== undefined) {
+    // the LRU touch: the bitmap a caller is about to paint is the most recently wanted one
+    decoded.delete(url);
+    decoded.set(url, held);
+    return Promise.resolve(true);
+  }
+  const existing = probing.get(url);
+  if (existing !== undefined) {
+    return existing;
+  }
+  // An engine that cannot decode on demand (jsdom, an old WebKit) never reports a bitmap either, so
+  // there is nothing to wait for: the caller paints, which is the same rule `Sprite.vue` states for
+  // its own `<img>`. Without this a caller that holds a bitmap until the next one is ready would
+  // hold it forever in a test environment.
+  if (!engineDecodes()) {
+    return Promise.resolve(true);
+  }
+  const probe = new Promise<boolean>((resolve) => {
+    const image = new Image();
+    image.decoding = 'async';
+    image.fetchPriority = 'high';
+    const finish = (ready: boolean): void => {
+      probing.delete(url);
+      resolve(ready);
+    };
+    image.addEventListener('load', () => {
+      fetched.add(url);
+      if (typeof image.decode !== 'function') {
+        keepDecoded(url, image);
+        finish(true);
+        return;
+      }
+      // a decode that rejects (a broken file, a browser without a decoder for it) still has bytes
+      // that can be painted, and showing them is better than holding the previous bitmap forever
+      image.decode().then(
+        () => {
+          keepDecoded(url, image);
+          finish(true);
+          return true;
+        },
+        () => {
+          keepDecoded(url, image);
+          finish(true);
+          return false;
+        },
+      );
+    });
+    image.addEventListener('error', () => {
+      failed.add(url);
+      finish(false);
+    });
+    image.src = url;
+  });
+  probing.set(url, probe);
+  return probe;
+}
+
 /** How many sprites the registry holds: started plus queued; the test seam for the bound. */
 export function preloadedSpriteCount(): number {
   return count();
@@ -314,5 +424,7 @@ export function resetPreloadedSprites(): void {
   decoded.clear();
   fetched.clear();
   failed.clear();
+  probing.clear();
+  decodes = null;
   dropped = 0;
 }

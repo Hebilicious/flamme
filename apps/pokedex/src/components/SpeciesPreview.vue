@@ -119,7 +119,11 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
     :prefetch="prefetchThisForm"
   >
     <span class="preview-numeral" data-testid="preview-number">{{ numeral }}</span>
-    <Sprite class="preview-sprite sprite-panel" :species="form.masked" />
+    <!-- `eager`: the chain is on screen when the species screen is, and an `<img>` that waits for an
+         `IntersectionObserver` callback is an empty plate in the frames a move between species is
+         animating. `EvolutionChain.vue` only swaps to these entries once their bitmaps are decoded,
+         so the eager image paints in the frame it mounts. -->
+    <Sprite class="preview-sprite sprite-panel" :species="form.masked" :eager="true" />
     <Display class="preview-name" :message="form.name" />
   </NavLink>
 </template>

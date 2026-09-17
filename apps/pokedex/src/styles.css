@@ -293,6 +293,48 @@ button {
   text-transform: uppercase;
 }
 
+/* ---------------------------------------------------------------- selection */
+
+/*
+ * The device's **controls** are not text. They are pressed with a thumb, and a press that lands on a
+ * label used to select it: the reader's screenshot shows `NEXT` highlighted after a tap, and the next
+ * tap in the panel cleared it. Every control the device has is listed here, by the class its own
+ * component gives it.
+ *
+ * It is deliberately **not** on `body`, on `.shell` or on `.device`: the app also contains prose the
+ * reader may well want to copy — the flavour text, the move readout with its numbers, the learnset
+ * counter, the dex count — and a blanket rule would take the selection away from all of it. The list
+ * below is the whole rule, and `test/selection.test.ts` fails if a control class leaves it or a prose
+ * class enters it.
+ *
+ * The search box is not here either: an `<input>` is text by definition, and `user-select: none` on
+ * one is what stops a reader from selecting what they typed.
+ */
+.nav-slab,
+.device-title,
+.tab,
+.dex-chip,
+.gen-chip,
+.dex-clear,
+.favorite-button,
+.favorite-retry,
+.dex-row,
+.favorite-preview,
+.favorite-entry,
+.preview,
+.preview-placeholder,
+.species-nav a,
+.species-nav [data-disabled='true'],
+.page-button,
+.dpad,
+.hinge,
+.buttons,
+.speaker,
+.favorites {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* ---------------------------------------------------------------- view transitions */
 
 /*

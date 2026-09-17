@@ -9,16 +9,34 @@
  * shift a list → detail navigation still recorded after the panels had been reserved: the deferred
  * chain's fallback is three of these slots, and the real chain that replaced it was 23px taller per
  * slot, so everything under the chain moved when the patch landed.
+ *
+ * A slot waiting for the **next** species' chain is not empty either: `sprite` is the form this index
+ * held before the move, and the panel paints that form's bitmap until the new chain's own sprites are
+ * decoded (`EvolutionChain.vue`). The box, the numeral and the empty name strip are the same in both
+ * states, so nothing about the slot's geometry depends on what is painted in it.
  */
 import { computed } from 'vue';
 
+import type { SpriteInfo$key } from '$flamme';
+
 import Display from './Display.vue';
 import Shimmer from './Shimmer.vue';
+import Sprite from './Sprite.vue';
 
 const props = withDefaults(
-  defineProps<{ readonly number: number; readonly loading?: boolean }>(),
+  defineProps<{
+    readonly number: number;
+    readonly loading?: boolean;
+    /**
+     * The sprite the slot keeps painting while the chain it waits for is in flight: the previous
+     * species' form at this index, or `null` for a slot that has nothing to show (a cold load, or a
+     * chain shorter than three forms).
+     */
+    readonly sprite?: SpriteInfo$key | null | undefined;
+  }>(),
   {
     loading: false,
+    sprite: null,
   },
 );
 
@@ -30,7 +48,16 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
 <template>
   <div class="preview-placeholder" data-testid="species-preview-placeholder">
     <span class="preview-number" data-testid="preview-number">{{ numeral }}</span>
-    <span class="preview-slot">
+    <!-- The previous chain's bitmap, painted in this box: a move never shows an empty chain. It is
+         eager for the same reason the hero is: an `<img>` that waits for an observer callback is an
+         empty panel in the frames the move is animating. -->
+    <Sprite
+      v-if="props.sprite !== null && props.sprite !== undefined"
+      class="preview-sprite sprite-panel"
+      :species="props.sprite"
+      :eager="true"
+    />
+    <span v-else class="preview-slot">
       <Shimmer width="100%" height="100%" radius="4px" background="transparent" />
     </span>
     <!-- The name strip `SpeciesPreview` renders once the chain lands: the same `Display` line, with
@@ -65,6 +92,13 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   background: rgb(255 255 255 / 25%);
   font-size: 1.1rem;
   color: transparent;
+}
+/* The sprite box, stated exactly as `SpeciesPreview` states its own: the two states of one slot are
+   the same box, whether it holds a bitmap or a skeleton. */
+.preview-sprite {
+  width: 100%;
+  height: 4.75rem;
+  min-height: 3.5rem;
 }
 .preview-slot {
   display: block;

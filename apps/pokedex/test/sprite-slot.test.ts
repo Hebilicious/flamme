@@ -17,6 +17,7 @@ import {
   heroPendingSprite,
   prepareSpriteMorph,
   spriteSlotSource,
+  spriteSlotTarget,
 } from '../src/sprite-slot.js';
 
 /** One box, as `getBoundingClientRect` would report it. */
@@ -186,6 +187,67 @@ describe('prepareSpriteMorph', () => {
     prepareSpriteMorph(null);
     expect(spriteSlotSource.value).toBeNull();
     expect(heroPendingSprite.value).toBeNull();
+  });
+
+  it('hands the hero the bitmap of the hero it is leaving on a species to species move', () => {
+    // A species → species move has no row to take a bitmap from (the destination's own documents are
+    // in flight and there is no list on screen), so the plate the reader is looking at keeps painting
+    // until the destination's own bitmap is decoded (`components/Sprite.vue` holds it across the
+    // hand-over). Leaving the plate empty instead is the flash this exists to prevent.
+    const hero = document.querySelector('.species-sprite-frame');
+    paintSlot(hero ?? document.body, '/sprites/17.png', 'Pidgeotto sprite');
+    prepareSpriteMorph(299);
+    expect(spriteSlotSource.value).toBe(299);
+    expect(heroPendingSprite.value?.src.endsWith('/sprites/17.png')).toBe(true);
+    expect(heroPendingSprite.value?.alt).toBe('Pidgeotto sprite');
+  });
+
+  it('prefers the pressed element’s bitmap to the hero it is leaving', () => {
+    // a chain entry is a link into that form's screen and it is painting exactly that form's sprite:
+    // the destination's own bitmap beats the species the reader is leaving
+    const hero = document.querySelector('.species-sprite-frame');
+    paintSlot(hero ?? document.body, '/sprites/133.png', 'Eevee sprite');
+    const entry = chainEntry('/135', 135);
+    stubRect(entry, { x: 500, y: 300, width: 96, height: 96 });
+    paintSlot(entry.querySelector('.preview-sprite') ?? entry, '/sprites/135.png', 'Jolteon sprite');
+    prepareSpriteMorph(135, entry);
+    expect(heroPendingSprite.value?.src.endsWith('/sprites/135.png')).toBe(true);
+  });
+
+  it('names the row of the species being left as the destination of a move back to the list', () => {
+    // The morph is symmetric: a move whose destination is not a species lands on a list row, and that
+    // row is the one the sprite shrinks into. The page publishes which species it is showing; the list
+    // is what decides whether that row is rendered and on screen (`DexList.isSpriteSlotTarget`).
+    const page = document.createElement('div');
+    page.dataset['speciesId'] = '1000';
+    document.body.append(page);
+    prepareSpriteMorph(null);
+    expect(spriteSlotTarget.value).toBe(1000);
+    expect(spriteSlotSource.value).toBeNull();
+  });
+
+  it('names no destination row for a move that lands on a species', () => {
+    const page = document.createElement('div');
+    page.dataset['speciesId'] = '1000';
+    document.body.append(page);
+    prepareSpriteMorph(1001);
+    expect(spriteSlotTarget.value).toBeNull();
+  });
+
+  it('names no destination row on a screen that is not a species', () => {
+    prepareSpriteMorph(null);
+    expect(spriteSlotTarget.value).toBeNull();
+  });
+
+  it('gives the destination name back when the move ends', () => {
+    const page = document.createElement('div');
+    page.dataset['speciesId'] = '1000';
+    document.body.append(page);
+    prepareSpriteMorph(null);
+    expect(spriteSlotTarget.value).toBe(1000);
+    clearSpriteMorph();
+    // two rows sharing the name would abort the next transition
+    expect(spriteSlotTarget.value).toBeNull();
   });
 });
 
