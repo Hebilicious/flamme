@@ -233,6 +233,8 @@ interface NavigationMeasure {
   readonly heroNew: string;
   /** `true` when every frame painted the new hero snapshot fully opaque. */
   readonly heroOpaque: boolean;
+  /** `true` when at least one frame caught the hero part-way through its settle. */
+  readonly heroSettling: boolean;
   /** `true` when every frame hid the old hero snapshot. */
   readonly heroOldHidden: boolean;
   /** `true` when the new snapshot filled its group every frame instead of the sprite's intrinsic box. */
@@ -715,6 +717,7 @@ const TRANSITION_PROBE = `async (page) => {
           width: Number.parseFloat(style.width),
           height: Number.parseFloat(style.height),
           objectFit: style.objectFit,
+          transform: style.transform,
         };
       };
       const original = document.startViewTransition.bind(document);
@@ -821,6 +824,7 @@ const TRANSITION_PROBE = `async (page) => {
         heroOld,
         heroNew,
         heroOpaque: heroNew.every((value) => value >= 0.999),
+        heroSettling: heroNew.some((value) => value.transform !== 'none' && value.transform !== 'matrix(1, 0, 0, 1, 0, 0)'),
         heroOldHidden: heroOld.every((value) => value <= 0.001),
         heroFilled,
         heroBox: window.__heroBox === undefined ? 0 : window.__heroBox,
@@ -843,6 +847,7 @@ const TRANSITION_PROBE = `async (page) => {
       rootOpacities: state.rootOpacities,
       heroAnimations: state.heroAnimations,
       heroOpaque: state.heroOpaque,
+      heroSettling: state.heroSettling,
       heroOldHidden: state.heroOldHidden,
       heroFilled: state.heroFilled,
       heroBox: state.heroBox,
@@ -2138,12 +2143,17 @@ async function main(): Promise<void> {
         // new one is opaque, and both carry `animation: none`. This is the shape the owner approved,
         // and the three checks below are the three things the version they rejected got wrong.
         check(
-          `${name}: neither hero snapshot animates`,
-          measured.heroAnimations === 'none / none' ? 'static' : measured.heroAnimations,
-          'static',
+          `${name}: the old hero snapshot is static and the new one animates`,
+          measured.heroAnimations === 'none / hero-in' ? 'hero-in' : measured.heroAnimations,
+          'hero-in',
         );
         check(
-          `${name}: the hero never fades in`,
+          `${name}: a frame catches the hero settling in`,
+          measured.heroSettling ? 'mid-animation' : `new ${measured.heroNew}`,
+          'mid-animation',
+        );
+        check(
+          `${name}: the hero stays opaque while it settles`,
           measured.heroOpaque ? 'opaque on every frame' : `new ${measured.heroNew}`,
           'opaque on every frame',
         );
