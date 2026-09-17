@@ -1,20 +1,19 @@
 /**
- * The shared sprite slot's own arithmetic (`src/sprite-slot.ts`), without a browser.
+ * The shared sprite slot's own bookkeeping (`src/sprite-slot.ts`), without a browser.
  *
- * The module is the app's side of the View Transition: it names the slot the reader is leaving,
- * measures it, and publishes the travel between that box and the destination's as the custom
- * properties `styles.css` animates. jsdom has no layout, so the elements' rects are stubbed: the test
- * is about which element is measured, which numbers come out, and what happens when there is nothing
- * to measure (a direct URL, a first load, a history move, a row the reader cannot see), not about
- * layout.
+ * The module is the app's side of the View Transition, and it is deliberately small now: it owns the
+ * one constant `view-transition-name` (`SPRITE_SLOT_NAME`), decides which row wears it for a move, and
+ * hands the row's own bitmap to the hero so a cold route's plate is not empty when the browser captures
+ * it. The browser does the rest: it interpolates the group's box between the row's plate and the hero's
+ * plate, which is the whole animation. jsdom has no layout, so the elements' rects are stubbed: the
+ * test is about which row is chosen and what is handed over, not about geometry.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  SPRITE_MORPH_ATTRIBUTE,
   SPRITE_SLOT_NAME,
   clearSpriteMorph,
-  morphSpriteSlot,
+  heroPendingSprite,
   prepareSpriteMorph,
   spriteSlotSource,
 } from '../src/sprite-slot.js';
@@ -40,25 +39,18 @@ function stubRect(
   });
 }
 
-/**
- * The morph the app published, as CSS would read it: the group is laid out at the viewport origin, so
- * both the first frame (`--sprite-travel-*`) and the last (`--sprite-end-*`) are viewport coordinates.
- */
-function morph(): {
-  readonly x: string;
-  readonly y: string;
-  readonly scale: string;
-  readonly endX: string;
-  readonly endY: string;
-} {
-  const style = document.documentElement.style;
-  return {
-    x: style.getPropertyValue('--sprite-travel-x'),
-    y: style.getPropertyValue('--sprite-travel-y'),
-    scale: style.getPropertyValue('--sprite-travel-scale'),
-    endX: style.getPropertyValue('--sprite-end-x'),
-    endY: style.getPropertyValue('--sprite-end-y'),
-  };
+/** A row's sprite, painted and decoded, so it can be handed to the hero. */
+function paintRow(id: number, src: string): void {
+  const sprite = document.querySelector(`.dex-row[data-id="${String(id)}"] .dex-row-sprite`);
+  if (sprite === null) {
+    throw new Error('the fixture row is missing');
+  }
+  const image = document.createElement('img');
+  Object.defineProperty(image, 'complete', { value: true });
+  Object.defineProperty(image, 'naturalWidth', { value: 96 });
+  image.src = src;
+  image.alt = 'a sprite';
+  sprite.append(image);
 }
 
 beforeEach(() => {
@@ -67,128 +59,75 @@ beforeEach(() => {
       <li class="dex-row" data-id="4"><span class="dex-row-sprite"></span></li>
       <li class="dex-row" data-id="299"><span class="dex-row-sprite"></span></li>
     </ul>
-    <div id="species-sprite"></div>
+    <div class="species-sprite-frame"></div>
   `;
   spriteSlotSource.value = null;
+  heroPendingSprite.value = null;
   clearSpriteMorph();
 });
 
 describe('prepareSpriteMorph', () => {
-  it('names the row and measures it, so the transition has a source box', () => {
+  it('offers the name to the row the reader pressed', () => {
     stubRect(document.querySelector('.dex-row[data-id="4"] .dex-row-sprite'), {
       x: 191,
       y: 580,
       width: 52,
       height: 52,
     });
-    stubRect(document.querySelector('#species-sprite'), { x: 87, y: 297, width: 168, height: 168 });
-
     prepareSpriteMorph(4);
+    // the list decides whether that row actually wears the name (`DexList.isSpriteSlotSource`)
     expect(spriteSlotSource.value).toBe(4);
+  });
 
-    morphSpriteSlot();
-    // The row's own box for the first frame (the row is 52 of the hero's 168, so the scale is 52/168
-    // and the group's centre lands on the row's centre) and the hero's own position for the last.
-    expect(morph()).toEqual({
-      x: '191px',
-      y: '580px',
-      scale: '0.30952380952380953',
-      endX: '87px',
-      endY: '297px',
+  it('hands the destination its own bitmap while its payload is in flight', () => {
+    // a background route mounts the hero before its documents land: without this the plate the browser
+    // captures is empty and the move is a frame travelling rather than a sprite growing
+    stubRect(document.querySelector('.dex-row[data-id="4"] .dex-row-sprite'), {
+      x: 191,
+      y: 580,
+      width: 52,
+      height: 52,
     });
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(true);
+    paintRow(4, '/sprites/4.png');
+    prepareSpriteMorph(4);
+    // jsdom resolves `src` against the document base, so the handed-over URL is absolute
+    expect(heroPendingSprite.value?.src.endsWith('/sprites/4.png')).toBe(true);
+    expect(heroPendingSprite.value?.alt).toBe('a sprite');
   });
 
-  it('falls back to the species hero when the row is not rendered (a species to species move)', () => {
-    // a species screen: this id has no row anywhere in the document
-    document.querySelector('.dex-row[data-id="299"]')?.remove();
-    stubRect(document.querySelector('#species-sprite'), { x: 87, y: 297, width: 168, height: 168 });
-    prepareSpriteMorph(299);
-    morphSpriteSlot();
-    // the hero does not move between two species screens: the move is a swap at scale 1, placed on the
-    // hero's own position
-    expect(morph()).toEqual({ x: '87px', y: '297px', scale: '1', endX: '87px', endY: '297px' });
-    // the row of that id does not exist, so nothing wears the name; the measured source is the hero
-    expect(spriteSlotSource.value).toBe(299);
-  });
-
-  it('measures the hero the reader is leaving when the caller has no id (a history move)', () => {
-    stubRect(document.querySelector('#species-sprite'), { x: 87, y: 297, width: 168, height: 168 });
-    prepareSpriteMorph(null);
-    morphSpriteSlot();
-    expect(morph()).toEqual({ x: '87px', y: '297px', scale: '1', endX: '87px', endY: '297px' });
-  });
-
-  it('measures nothing for a row the reader cannot see, so nothing flies in from off screen', () => {
-    // the dex screen: the only source is a row, and a row scrolled above the viewport still has a rect
-    // whose distance from the hero is exactly the travel that would fly the sprite over the device's
-    // chrome. The name is still offered to that row (`DexList.isSpriteSlotSource` is what refuses it,
-    // because a named snapshot is painted unclipped), but nothing is measured, so no morph runs.
-    document.querySelector('#species-sprite')?.remove();
+  it('hands nothing over for a row the reader cannot see', () => {
+    // a row scrolled above the viewport would fly in over the device's chrome, so it is not a source
     stubRect(document.querySelector('.dex-row[data-id="4"] .dex-row-sprite'), {
       x: 120,
       y: -400,
       width: 52,
       height: 52,
     });
-
+    paintRow(4, '/sprites/4.png');
     prepareSpriteMorph(4);
-    morphSpriteSlot();
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
-    expect(document.documentElement.style.getPropertyValue('--sprite-travel-scale')).toBe('');
+    expect(heroPendingSprite.value).toBeNull();
+  });
+
+  it('hands nothing over when the id has no row at all (a species to species move)', () => {
+    document.querySelector('.dex-row[data-id="299"]')?.remove();
+    prepareSpriteMorph(299);
+    expect(spriteSlotSource.value).toBe(299);
+    expect(heroPendingSprite.value).toBeNull();
+  });
+
+  it('hands nothing over when the caller has no id (a history move)', () => {
+    prepareSpriteMorph(null);
+    expect(spriteSlotSource.value).toBeNull();
+    expect(heroPendingSprite.value).toBeNull();
   });
 });
 
-describe('morphSpriteSlot', () => {
-  it('leaves the default in place when nothing was measured', () => {
-    morphSpriteSlot();
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
-  });
-
-  it('does not morph when the destination cannot be measured', () => {
-    // the source is measured, the destination is not: a sprite flown to a guessed rect is the defect
-    // this guards, so the slot swaps in place instead
-    stubRect(document.querySelector('.dex-row[data-id="4"] .dex-row-sprite'), {
-      x: 191,
-      y: 580,
-      width: 52,
-      height: 52,
-    });
-    prepareSpriteMorph(4);
-    morphSpriteSlot();
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
-  });
-
-  it('consumes the measured rect: a second transition cannot reuse it', () => {
-    stubRect(document.querySelector('.dex-row[data-id="4"] .dex-row-sprite'), {
-      x: 191,
-      y: 580,
-      width: 52,
-      height: 52,
-    });
-    stubRect(document.querySelector('#species-sprite'), { x: 87, y: 297, width: 168, height: 168 });
-    prepareSpriteMorph(4);
-    morphSpriteSlot();
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(true);
-
-    clearSpriteMorph();
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
-
-    morphSpriteSlot();
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
-  });
-
-  it('names the slot the app shares between the two screens', () => {
+describe('the shared name', () => {
+  it('is the one constant the list and the hero both wear', () => {
     expect(SPRITE_SLOT_NAME).toBe('sprite-slot');
   });
 
-  it('releases the source row when the morph ends, so no name can be captured twice', () => {
-    stubRect(document.querySelector('.dex-row[data-id="4"] .dex-row-sprite'), {
-      x: 191,
-      y: 580,
-      width: 52,
-      height: 52,
-    });
+  it('is released when the move ends, so no two elements can wear it at once', () => {
     prepareSpriteMorph(4);
     expect(spriteSlotSource.value).toBe(4);
     clearSpriteMorph();

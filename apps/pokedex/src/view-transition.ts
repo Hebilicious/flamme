@@ -22,7 +22,7 @@
  */
 import { nextTick } from 'vue';
 
-import { clearSpriteMorph, morphSpriteSlot, prepareSpriteMorph } from './sprite-slot.js';
+import { clearSpriteMorph, prepareSpriteMorph } from './sprite-slot.js';
 
 /** The attribute `styles.css` reads to pick the slide direction of the `root` group. */
 export const TRANSITION_DIRECTION_ATTRIBUTE = 'data-vt-direction';
@@ -98,11 +98,6 @@ export async function runViewTransition(
     try {
       await update();
       await nextTick();
-      // The destination screen is in the DOM now and the new snapshot has not been taken yet: placing
-      // the shared sprite group here is what makes the transition's **first painted frame** the row's
-      // own box. `ready` resolves a rendering opportunity later, and a group placed only then would
-      // paint once at the viewport origin, with the sprite in the page's top-left corner.
-      morphSpriteSlot();
     } catch (error) {
       failure = { error };
       throw error;
@@ -119,19 +114,6 @@ export async function runViewTransition(
     clearSpriteMorph();
     return false;
   }
-
-  transition.ready.then(
-    () => {
-      // The last moment before the animations start: measure the destination again, so a payload that
-      // landed between the update and the capture cannot leave the travel stale.
-      morphSpriteSlot();
-      return true;
-    },
-    () => {
-      // a skipped transition has no pseudo tree to morph
-      return false;
-    },
-  );
 
   try {
     await transition.finished;
@@ -179,7 +161,7 @@ export function installHistoryTransitions(
     // it is still on screen (`id: null` says "measure the hero I am on, I do not know where the
     // browser is taking me"). A back move onto a species screen then morphs the hero it left into
     // the hero it arrives at, exactly like the prev/next slabs; a move back to the list has no
-    // destination slot at all, so `morphSpriteSlot` declines and the sprite swaps in place.
+    // destination slot at all, so nothing is named and the sprite swaps in place.
     prepareSpriteMorph(null);
     void runViewTransition(
       () =>

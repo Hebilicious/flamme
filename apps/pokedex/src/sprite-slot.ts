@@ -18,12 +18,9 @@
  *   rows the scroll container has clipped away can no longer leak into the transition overlay: they
  *   are not named at all.
  *
- * The morph itself is the app's, not the browser's default. The default group animation interpolates
- * the box while the two snapshots cross-fade, which reads as a zoom; `styles.css` hides the old
- * snapshot, lets the new one fill the group, and (when {@link SPRITE_MORPH_ATTRIBUTE} is set) runs an
- * explicit `sprite-morph` keyframe from the measured source rect to the destination rect. The rects
- * are measured here because only the app knows them: the source is gone by the time the pseudo tree
- * exists.
+ * The animation itself is the browser's: it interpolates the group's box between the row's plate and
+ * the hero's plate while the two snapshots cross-fade, and `styles.css` only states the duration and the
+ * easing. Nothing is measured here, because nothing needs to be: the two named boxes are the two ends.
  *
  * ## The flying side has to have a sprite in it
  *
@@ -52,9 +49,6 @@ import { shallowRef } from 'vue';
 
 /** The shared name: the list row's sprite slot and the species screen's hero are the same element. */
 export const SPRITE_SLOT_NAME = 'sprite-slot';
-
-/** Set on `<html>` while an explicit morph runs; `styles.css` keys the group animation off it. */
-export const SPRITE_MORPH_ATTRIBUTE = 'data-sprite-morph';
 
 /** The row that is becoming (or has become) the species screen's sprite slot. */
 export const spriteSlotSource = shallowRef<number | null>(null);
@@ -88,12 +82,6 @@ interface SlotRect {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-}
-
-/** The box of one element, or `null` when it is not rendered. */
-function rectOf(element: Element | null): SlotRect | null {
-  const box = boxOf(element);
-  return box !== null && box.width > 0 && box.height > 0 ? box : null;
 }
 
 /**
@@ -131,24 +119,11 @@ function offScreen(box: SlotRect): boolean {
   );
 }
 
-/**
- * The side of the sprite inside a slot: the bitmap fills the slot's shorter side (`object-fit:
- * contain` on a square image), which is what the morph has to grow, not the slot's own box.
- */
-function spriteSize(rect: SlotRect): number {
-  return Math.min(rect.width, rect.height);
-}
-
 /** The rendered list row of one species, if the window holds it. */
 function rowSlot(id: number): Element | null {
   return typeof document === 'undefined'
     ? null
     : document.querySelector(`.dex-row[data-id="${String(id)}"] .dex-row-sprite`);
-}
-
-/** The species screen's own slot, if this screen is the species screen. */
-function speciesSlot(): Element | null {
-  return typeof document === 'undefined' ? null : document.querySelector('#species-sprite');
 }
 
 /**
@@ -165,9 +140,6 @@ function rowSprite(id: number): { readonly src: string; readonly alt: string } |
   const src = image.currentSrc === '' ? image.src : image.currentSrc;
   return src === '' ? null : { src, alt: image.alt };
 }
-
-/** The rect the last morph left from: the row the reader clicked. Consumed by the next morph. */
-let sourceRect: SlotRect | null = null;
 
 /**
  * Names and measures the sprite slot the reader is leaving, for a navigation that is about to start.
@@ -193,108 +165,16 @@ export function prepareSpriteMorph(id: number | null): void {
   spriteSlotSource.value = id;
   const row = id === null ? null : boxOf(rowSlot(id));
   const leaving = row !== null && !offScreen(row);
-  // No visible row to leave from: the source of a species → species move is the hero itself, and the
-  // source of a move that starts anywhere else is nothing at all (the documented in-place fallback).
-  sourceRect = leaving ? row : rectOf(speciesSlot());
+  // No visible row to leave from: nothing is handed over, and the hero paints its own slot.
   heroPendingSprite.value = leaving && id !== null ? rowSprite(id) : null;
 }
 
 /**
- * Runs the explicit morph for a transition that is about to take its new snapshot: the source box
- * (measured above) is where the sprite is now, the destination slot is where it lands.
+ * Ends the move: no row keeps a name between navigations.
  *
- * ## The group is placed by the app, in viewport coordinates
- *
- * A `::view-transition-group(name)` is laid out at the **viewport origin** with the destination
- * element's size; what puts it on screen at the element's box is the browser's own group animation,
- * which also carries the box interpolation and the cross-fade. The moment the app states an
- * `animation` on the group it replaces that animation, position included, so every number written
- * here is a viewport coordinate: the keyframe lays the group out itself.
- *
- * That is why the values are what they are. The sprite is centred in its slot on both sides
- * (`object-fit: contain`), so the two ends are the **sprites' own boxes**:
- *
- * - `--sprite-end-x/y` is the destination box's own position, and the last frame of the keyframe is
- *   `translate(end) scale(1)`: the group's box lands **on the hero**, which is the only place the
- *   sprite may end;
- * - `--sprite-travel-x/y` moves the group's **centre** onto the source sprite's centre under a uniform
- *   `--sprite-travel-scale` about the group's top-left corner, so the first frame is the row's own
- *   sprite box. Walking those two frames is the whole move: the sprite grows from the row into the
- *   hero without a second animation anywhere.
- *
- * ## When it runs, and why twice
- *
- * The pseudo tree exists from the moment the new snapshot is taken, but `transition.ready` resolves a
- * rendering opportunity later (`runViewTransition`): a group with the stylesheet's default placement
- * would be painted at the viewport origin for that frame, with the sprite in the page's top-left
- * corner. So this runs **inside the transition's own update**, after the route has committed and the
- * destination screen is in the DOM, and that first painted frame already carries the travel. It runs
- * again on `ready`, which is the last moment before the animations start: the destination is measured
- * a second time, so a payload that landed in between cannot leave the travel stale.
- *
- * The destination is measured from the DOM: a cold route mounts its pending screen in the transition's
- * own update, and the pending hero is the same fixed box as the loaded one (`SpeciesPanel.vue`), so
- * the sprite that flies in has a real slot to land in and the payload fills it when it arrives. When
- * the destination cannot be measured there is no morph and no placement: a sprite that flew to a
- * guessed rect is the defect this guards.
- */
-export function morphSpriteSlot(): void {
-  if (typeof document === 'undefined') {
-    return;
-  }
-  const root = document.documentElement;
-  const destination =
-    speciesSlot() ?? (spriteSlotSource.value === null ? null : rowSlot(spriteSlotSource.value));
-  const to = rectOf(destination);
-  // a source with no size is a document without layout, and there is nothing to travel from
-  const measured = sourceRect;
-  const from = measured !== null && measured.width > 0 && measured.height > 0 ? measured : null;
-  root.removeAttribute(SPRITE_MORPH_ATTRIBUTE);
-  if (to === null) {
-    // No measurable destination: nothing to place, nothing to travel to. The slot swaps in place,
-    // which is the default the stylesheet already states for a group with nothing to travel between.
-    return;
-  }
-  root.style.setProperty('--sprite-end-x', `${String(to.x)}px`);
-  root.style.setProperty('--sprite-end-y', `${String(to.y)}px`);
-  if (from === null) {
-    // A trigger with no visible source (a direct URL, a first load, the dex tab, a row the scroll
-    // container clipped away): the sprite appears at the hero, and it is the placement above that puts
-    // it there rather than at the viewport origin.
-    return;
-  }
-  const scale = spriteSize(from) / spriteSize(to);
-  // The destination sprite's centre, in the group's own coordinates (its box starts at the origin).
-  const centreX = to.width / 2;
-  const centreY = to.height / 2;
-  const fromCentreX = from.x + from.width / 2;
-  const fromCentreY = from.y + from.height / 2;
-  root.style.setProperty('--sprite-travel-x', `${String(fromCentreX - scale * centreX)}px`);
-  root.style.setProperty('--sprite-travel-y', `${String(fromCentreY - scale * centreY)}px`);
-  root.style.setProperty('--sprite-travel-scale', String(scale));
-  root.setAttribute(SPRITE_MORPH_ATTRIBUTE, '');
-}
-
-/**
- * Ends the explicit morph: the keyframe is off again until the next measured move, and no row keeps a
- * name between navigations.
- *
- * Both halves matter. A name left on a row is a name the browser validates on the **next** transition,
- * and two elements sharing one name abort it entirely. Every published number goes with it, so no
- * custom property outlives the move it describes and the next transition starts from the stylesheet's
- * own defaults rather than from the last move's geometry.
+ * A name left on a row is a name the browser validates on the **next** transition, and two elements
+ * sharing one name abort it entirely.
  */
 export function clearSpriteMorph(): void {
-  if (typeof document === 'undefined') {
-    return;
-  }
-  const root = document.documentElement;
-  root.removeAttribute(SPRITE_MORPH_ATTRIBUTE);
-  root.style.removeProperty('--sprite-travel-x');
-  root.style.removeProperty('--sprite-travel-y');
-  root.style.removeProperty('--sprite-travel-scale');
-  root.style.removeProperty('--sprite-end-x');
-  root.style.removeProperty('--sprite-end-y');
   spriteSlotSource.value = null;
-  sourceRect = null;
 }
