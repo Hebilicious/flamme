@@ -21,8 +21,10 @@
  * measured in `test/browser-checks.ts`:
  *
  * - **bounded concurrency**: at most {@link MAX_IN_FLIGHT} speculative requests exist at any moment,
- *   in queue order, each with `fetchpriority='low'`, so a warm can never occupy the browser's
- *   connections and leave the sprite the reader is looking at waiting behind a tail;
+ *   in queue order, each speculative tier fetched at the priority it deserves (`fetchpriority='high'`
+ *   for the urgent warms — the screen the reader is about to be on — and `'low'` for the scroll window
+ *   and the idle remainder), so a warm can never occupy the browser's connections and leave the sprite
+ *   the reader is looking at waiting behind a tail;
  * - **one network request per URL**: a URL whose bytes are cached is never asked for over the network
  *   again, a URL that has failed is never asked for at all, and a URL already queued is not queued
  *   twice, so a fling that hands over a new window every frame asks for the rows it passed exactly
@@ -42,9 +44,9 @@
 /**
  * How many sprite requests the registry may have in flight at once.
  *
- * The browser opens six connections per origin, and the rows' own `<img>` elements (the sprites the
- * reader can see) are marked `fetchpriority="high"`. Six speculative requests is the whole budget:
- * more than that and the visible sprites wait behind them.
+ * The browser opens six connections per origin, and the sprites the reader can see (a row's own
+ * `<img>`, the hero plate's) are marked `fetchpriority="high"`. Six speculative requests is the whole
+ * budget: more than that and the visible sprites wait behind them.
  */
 const MAX_IN_FLIGHT = 6;
 
@@ -135,12 +137,17 @@ function count(): number {
 }
 
 /** Fetches one URL, decodes it, and releases its slot. `remember` keeps the bitmap under the cap. */
-function start(url: string, remember: boolean): void {
+function start(url: string, remember: boolean, priority: 'high' | 'low'): void {
   const image = new Image();
   image.decoding = 'async';
-  // A preload is speculative by definition: the browser must be able to fetch the sprite the reader
-  // is *looking at* first, and the rows' own images are marked `fetchpriority="high"`.
-  image.fetchPriority = 'low';
+  // The two tiers fetch at different priorities, and they are the reader's own words for what they
+  // want: an **urgent** warm is the sprite of the screen the reader is about to be on (the species
+  // either side of this one, an evolution form, a hovered row), so it is as urgent as the sprite the
+  // reader is looking at, and it is marked `high` the way the rows' own `<img>` elements are. The
+  // **scroll window** and the idle remainder are speculative by definition: they stay `low`, so a
+  // warm can never occupy the browser's connections and leave the visible sprite waiting behind a
+  // tail.
+  image.fetchPriority = priority;
   const release = (): void => {
     inFlight.delete(url);
     pump();
@@ -197,7 +204,9 @@ function pump(): void {
     if (settled(url, decode)) {
       continue;
     }
-    start(url, decode);
+    // the urgent tier is the reader's next screen, so it fetches at the priority the reader's own
+    // sprites use; the scroll window and the remainder stay deliberately low (see `start`)
+    start(url, decode, urgentUrl === undefined ? 'low' : 'high');
   }
 }
 

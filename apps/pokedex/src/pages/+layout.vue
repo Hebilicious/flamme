@@ -41,6 +41,13 @@ import FavoritesContainer from '../components/FavoritesContainer.vue';
 import MobileTabBar from '../components/MobileTabBar.vue';
 import NavLink from '../components/NavLink.vue';
 import { deviceMessages } from '../device-message.js';
+import {
+  generationFromQuery,
+  generationLinkQuery,
+  GENERATION_QUERY_KEY,
+} from '../generation-filter.js';
+import { lastSpeciesId } from '../last-species.js';
+import { speciesLocation } from '../species-path.js';
 
 const { online, pending } = useSyncStatus();
 
@@ -65,11 +72,17 @@ const led = computed(() => (!online.value ? 'red' : pending.value > 0 ? 'yellow'
  * the screen until it lands (that is what route loaders are for). The readout says so: without it a
  * cold click looks like a click that did nothing for half a second. This is a word in a strip that is
  * always rendered, so saying it moves nothing.
+ *
+ * Only a **different screen** counts. The filters are URL state now (`src/dex-query.ts`), so typing in
+ * the search box or pressing a chip is a query-only navigation that commits in the same tick, and
+ * flagging those would strobe the strip on every keystroke.
  */
 const router = useRouter();
 const navigating = ref(false);
-router.beforeEach(() => {
-  navigating.value = true;
+router.beforeEach((to, from) => {
+  if (to.path !== from.path) {
+    navigating.value = true;
+  }
 });
 router.afterEach(() => {
   navigating.value = false;
@@ -137,6 +150,26 @@ watch(
  */
 const currentSection = computed(() => (route.path === '/dex' ? 'dex' : 'species'));
 
+/**
+ * Where the lid's slabs go.
+ *
+ * The **species** slab reopens the species the reader looked at last (`src/last-species.ts`, kept in
+ * `sessionStorage` so a reload keeps it), instead of always landing on `/1`; the id it carries is
+ * whatever the species screen remembered, and the slab's `is-current` state is still the section's, so
+ * the mark is unchanged.
+ *
+ * The **dex** slab carries the generation the reader has chosen (`src/generation-filter.ts`), which is
+ * URL state on both screens: a trip to a species screen and back through the slabs keeps the list
+ * filtered the way the reader left it.
+ */
+const speciesTarget = computed(() =>
+  speciesLocation(lastSpeciesId.value, generationFromQuery(route.query[GENERATION_QUERY_KEY])),
+);
+const dexTarget = computed(() => ({
+  path: '/dex',
+  query: generationLinkQuery(generationFromQuery(route.query[GENERATION_QUERY_KEY])),
+}));
+
 onMounted(() => {
   const root = lcd.value;
   const target = endOfScreen.value;
@@ -180,8 +213,15 @@ onBeforeUnmount(() => {
         </p>
         <h1 class="device-title"><NavLink to="/dex">Pokédex</NavLink></h1>
         <nav class="app-nav" aria-label="Sections">
-          <NavLink class="nav-slab" to="/dex" :current="currentSection === 'dex'">dex</NavLink>
-          <NavLink class="nav-slab" to="/1" :current="currentSection === 'species'">
+          <NavLink class="nav-slab" :to="dexTarget" :current="currentSection === 'dex'" data-testid="dex-slab">
+            dex
+          </NavLink>
+          <NavLink
+            class="nav-slab"
+            :to="speciesTarget"
+            :current="currentSection === 'species'"
+            data-testid="species-slab"
+          >
             species
           </NavLink>
         </nav>

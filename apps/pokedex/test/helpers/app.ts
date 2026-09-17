@@ -28,7 +28,7 @@ import type { Client, TransportFn } from '@flamme/runtime';
 
 import { createAppClient } from '../../src/client.js';
 import { resetFavoriteState } from '../../src/favorite-machine.js';
-import { selectGeneration } from '../../src/generation-filter.js';
+import { resetLastSpecies } from '../../src/last-species.js';
 import { createAppRouter, type FlammeRoute } from '../../src/routes.js';
 
 /** The plugin list test-utils takes, named once so fragment mounts can reuse the app's list. */
@@ -101,12 +101,21 @@ export async function mountApp(options: {
   readonly restore?: boolean;
   /** The connectivity source; the store defaults to `navigator.onLine`. */
   readonly online?: OnlineSource;
+  /**
+   * Keep the lid's remembered species (`src/last-species.ts`) instead of resetting it. A test that
+   * mounts a **second page load on the same tab** passes this: the storage it wrote is exactly what
+   * the reload has to read.
+   */
+  readonly keepLastSpecies?: boolean;
 }): Promise<MountedApp> {
-  // The generation chips' choice (`src/generation-filter.ts`) and the favourite state machine
-  // (`src/favorite-machine.ts`) are app-wide module state, so a mounted app starts with no chip
-  // pressed and no favourite opinion, exactly as it does after a page load.
-  selectGeneration(null);
+  // The favourite state machine (`src/favorite-machine.ts`) and the lid's remembered species
+  // (`src/last-species.ts`) are app-wide state, so a mounted app starts with no favourite opinion and
+  // with the `species` slab on `/1`, exactly as a fresh session does. The generation choice is **not**
+  // reset: it lives in the route's query, and each mount builds its own router.
   resetFavoriteState();
+  if (options.keepLastSpecies !== true) {
+    resetLastSpecies();
+  }
   const flamme = createAppClient({
     fetch: options.transport,
     adapter: options.adapter ?? memoryAdapter(),

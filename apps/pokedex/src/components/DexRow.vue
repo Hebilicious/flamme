@@ -24,7 +24,7 @@ import { formatDexNumber } from '../../shared/dex-search.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { favoriteValue, reconcileFavorite } from '../favorite-machine.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
-import { speciesPath } from '../species-path.js';
+import { speciesLocation } from '../species-path.js';
 import { prepareSpriteMorph } from '../sprite-slot.js';
 import Icon from './Icon.vue';
 import NavLink from './NavLink.vue';
@@ -55,6 +55,12 @@ const props = defineProps<{
   readonly eager?: boolean | undefined;
   /** `true` while this row's star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly favoritePopping?: boolean | undefined;
+  /**
+   * The generation the list is filtered to, which the row's link carries on to the species screen
+   * (`src/species-path.ts`): the choice is URL state, so a link that dropped it would silently reset
+   * the learnset to the species' newest generation.
+   */
+  readonly speciesGeneration?: number | null | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -177,7 +183,7 @@ function onContextMenu(event: MouseEvent): void {
     <NavLink
       v-else
       class="dex-row-link"
-      :to="speciesPath(row.id)"
+      :to="speciesLocation(row.id, props.speciesGeneration ?? null)"
       :prefetch="prefetchRow"
       :prepare="prepareRowMorph"
     >

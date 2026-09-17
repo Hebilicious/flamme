@@ -34,12 +34,18 @@
  * ## The shared sprite slot is prepared here, for every link
  *
  * A navigation into a species screen has to name and measure its **source** before the browser
- * captures the old screen (`src/sprite-slot.ts`), and the source is the row the reader pressed when
- * the list is on screen, or the hero they are leaving when it is not. Every link that lands on a
- * species page therefore prepares the morph here, from the destination's own `:id` param: a dex row,
- * the lid's `species` slab (`/1`, so it travels from row 1 exactly like a row click), a prev/next
- * slab, the tab bar's species tab and an evolution link all take the same path, and none of them can
- * forget. A link that is not a species page (the dex slab, a favourite) prepares nothing.
+ * captures the old screen (`src/sprite-slot.ts`), and the source is the element the reader pressed
+ * when it is painting the destination's sprite (a list row, an evolution-chain entry), or the hero
+ * they are leaving when it is not. Every link that lands on a species page therefore prepares the
+ * morph here, from the destination's own `:id` param: a dex row, the lid's `species` slab, a
+ * prev/next slab, the tab bar, an evolution link and the favourites drawer all take the same path,
+ * and none of them can forget. A link that is not a species page (the dex slab, a favourite)
+ * prepares nothing.
+ *
+ * The pressed element travels with the call: a chain entry is painting the destination species'
+ * sprite by construction, and `src/sprite-slot.ts` takes the `<img>` it holds as the bitmap the
+ * destination hero paints until its own read lands. A link whose element paints something else (a
+ * slab, a tab) hands nothing over, and the hero shows its own slot.
  */
 import { computed, nextTick, onBeforeUnmount } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
@@ -138,14 +144,17 @@ function cancelPrefetch(): void {
 onBeforeUnmount(cancelPrefetch);
 
 /** The navigation itself, kept out of the handler so the handler stays synchronous. */
-async function navigate(): Promise<void> {
+async function navigate(pressed: Element | null): Promise<void> {
   // The shared sprite slot, before the browser captures anything. The row's own `prepare` wins when
-  // the link has one (it knows which row was pressed); otherwise the destination's species is enough,
-  // because a source that is not a row is the hero the reader is leaving.
+  // the link has one (it knows which row was pressed); otherwise the destination's species and the
+  // element the reader pressed are enough: an entry that is painting that species' sprite hands its
+  // bitmap over, and a source that is not (a slab, the hero being left) hands nothing. A link that is
+  // not a species page (the dex slab) names nothing and hands nothing over, whatever it contains.
+  const destination = destinationSpecies.value;
   if (props.prepare !== undefined) {
     props.prepare();
   } else {
-    prepareSpriteMorph(destinationSpecies.value);
+    prepareSpriteMorph(destination, destination === null ? null : pressed);
   }
   // the prepared DOM (the shared element's name) has to be in place before the snapshot
   await nextTick();
@@ -161,7 +170,10 @@ function onClick(event: MouseEvent): void {
     return;
   }
   event.preventDefault();
-  void navigate();
+  // The element under the press, which is the link itself for every plain click. `currentTarget` is
+  // the `<a>` this handler is bound to, so the lookup cannot be fooled by a click on a child.
+  const pressed = event.currentTarget;
+  void navigate(pressed instanceof Element ? pressed : null);
 }
 </script>
 

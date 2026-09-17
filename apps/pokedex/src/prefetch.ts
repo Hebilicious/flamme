@@ -20,8 +20,11 @@
 import { prefetchRoute } from '@flamme/router';
 import { useFlamme } from '@flamme/vue';
 import { useRouter } from 'vue-router';
+import { SpriteInfo } from '$flamme';
 
 import { speciesPath } from './species-path.js';
+import { preloadSprite } from './sprite-preload.js';
+import { useSpriteUrl } from './sprite-url.js';
 
 /**
  * Returns the prefetch this app's components call on hover, on pointer-down, and for the species
@@ -41,5 +44,29 @@ export function useSpeciesPrefetch(): (id: number) => Promise<void> {
     } catch {
       // a failed warm is not a failure the reader sees: the navigation reads (or fetches) it again
     }
+  };
+}
+
+/**
+ * Returns the warm the species screen's own navigation uses: a species' **page and its sprite**.
+ *
+ * The sprite is the half that matters for the screen the reader lands on. A neighbour's documents
+ * being warm is not enough: the destination hero paints its own `<img>`, and an `<img>` whose bytes
+ * are not in the cache yet is an empty plate in the frames the reader is looking at — precisely the
+ * frames a view transition is animating. So the page is read first (the URL of the sprite is what
+ * that read answers with: `sprites.front` is a field, not a pattern the app may guess) and the bitmap
+ * is then fetched and `decode()`d through the app's preloader (`src/sprite-preload.ts`), which keeps
+ * it in the concurrency budget and in the decoded LRU. By the time the reader presses the slab, the
+ * chain entry or the arrow key, the bitmap is decoded rather than on its way.
+ *
+ * The warm is idempotent per species: the route read is deduplicated by the client and the sprite by
+ * the registry, so mount, hover, focus and pointer-down can all ask for the same species.
+ */
+export function useSpeciesWarm(): (id: number) => Promise<void> {
+  const prefetch = useSpeciesPrefetch();
+  const spriteUrl = useSpriteUrl();
+  return async (id: number): Promise<void> => {
+    await prefetch(id);
+    preloadSprite(spriteUrl({ parent: `${SpriteInfo.rootType}:${String(id)}`, variables: {} }));
   };
 }

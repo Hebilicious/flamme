@@ -9,9 +9,15 @@
  *
  * The value is `pages`'s own `path` field, so a change to the page's file name changes the path and
  * the app follows it. `speciesIdOf` supplies the default when the caller has no id.
+ *
+ * A species link also has to decide what happens to the reader's **generation choice**, which lives in
+ * the URL (`/:id?gen=`, `src/generation-filter.ts`): {@link speciesLocation} is that spelling, and it
+ * is what the app's links use.
  */
 import { pages } from '$flamme/routes';
+import type { RouteLocationRaw } from 'vue-router';
 
+import { generationLinkQuery } from './generation-filter.js';
 import { speciesIdOf } from './species-id.js';
 
 /** The route's own path pattern (`/:id?`). */
@@ -26,6 +32,19 @@ const SPECIES_ROUTE = pages['[[id]]'].path;
  */
 export function speciesPath(id: number): string {
   return `/${String(speciesIdOf(id))}`;
+}
+
+/**
+ * The location of one species page, carrying the reader's generation choice.
+ *
+ * The choice is URL state, so a link between two species screens has to carry it: otherwise the
+ * reader picks Gen 1 on Bulbasaur, presses `next`, and the learnset silently falls back to Ivysaur's
+ * newest games. The choice is omitted when there is none, so the canonical URL of an unfiltered
+ * screen stays `/<id>`.
+ */
+export function speciesLocation(id: number, generation: number | null): RouteLocationRaw {
+  const query = generationLinkQuery(generation);
+  return Object.keys(query).length === 0 ? speciesPath(id) : { path: speciesPath(id), query };
 }
 
 /** The route path the app's page declares; exported so a test can assert the pair. */

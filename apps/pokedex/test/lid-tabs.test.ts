@@ -1,5 +1,5 @@
 /**
- * The lid's two slabs mark the screen the reader is on.
+ * The lid's two slabs: which screen is current, and where the `species` slab goes.
  *
  * The dex and species slabs looked identical on both screens, so the device never said which half was
  * open. The current one now carries `aria-current="page"` and the `is-current` class, whose material
@@ -7,12 +7,16 @@
  * (`--ink-soft`) and from the press (`--shell-deep`). `test/browser-checks.ts` measures the computed
  * styles in a real browser; this file pins the attribute to the route, including the case the brief
  * names: a species reached by clicking a row rather than the slab.
+ *
+ * The `species` slab also reopens the species the reader looked at **last** (`src/last-species.ts`,
+ * `sessionStorage`), instead of always landing on `/1`, and defaulting to `/1` when there is none.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flushPromises } from '@vue/test-utils';
+import { memoryAdapter, type LocalAdapter } from '@flamme/local';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
@@ -30,22 +34,35 @@ afterEach(() => {
   }
 });
 
-/** Mounts the app at `path` over a small dex. */
-async function open(path: string): Promise<MountedApp> {
+/** Mounts the app at `path` over a small dex, on `adapter` when one is given (the reload case). */
+async function open(
+  path: string,
+  options: { readonly adapter?: LocalAdapter; readonly keepLastSpecies?: boolean } = {},
+): Promise<MountedApp> {
   const mock = createMockTransport({ species: dexFixture(20) });
-  const app = await mountApp({ transport: mock.transport, path });
+  const app = await mountApp({
+    transport: mock.transport,
+    path,
+    ...(options.adapter === undefined ? {} : { adapter: options.adapter }),
+    ...(options.keepLastSpecies === undefined
+      ? {}
+      : { keepLastSpecies: options.keepLastSpecies }),
+  });
   mounted.push(app);
   return app;
 }
 
 /** The lid's `dex` slab. */
 function dexSlab(app: MountedApp) {
-  return app.wrapper.find('.nav-slab[href="/dex"]');
+  return app.wrapper.find('[data-testid="dex-slab"]');
 }
 
-/** The lid's `species` slab. */
+/**
+ * The lid's `species` slab. It is found by its testid rather than by `href="/1"`: the slab reopens the
+ * species the reader looked at last (`src/last-species.ts`), so its `href` is whatever that was.
+ */
 function speciesSlab(app: MountedApp) {
-  return app.wrapper.find('.nav-slab[href="/1"]');
+  return app.wrapper.find('[data-testid="species-slab"]');
 }
 
 /** Which slab is marked as the current page: `'dex'`, `'species'` or `null`. */
@@ -118,6 +135,47 @@ describe('the lid’s tabs', () => {
     );
     await flushPromises();
     expect(currentSlab(app)).toBe('dex');
+  });
+
+  it('reopens the species the reader looked at last, and defaults to /1', async () => {
+    const app = await open('/dex');
+    await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
+    // no species has been opened in this session: the slab is the documented default
+    expect(speciesSlab(app).attributes('href')).toBe('/1');
+
+    await app.wrapper.find('.dex-row[data-id="4"] .dex-row-link').trigger('click');
+    await waitFor(() => app.router.currentRoute.value.path === '/4', app.client, 'species 4');
+    await flushPromises();
+    // the species screen remembered itself, and the slab follows without a reload
+    expect(speciesSlab(app).attributes('href')).toBe('/4');
+
+    // leaving the section and coming back lands on the species the reader was on, not on Bulbasaur
+    await dexSlab(app).trigger('click');
+    await waitFor(() => app.router.currentRoute.value.path === '/dex', app.client, 'the list');
+    expect(speciesSlab(app).attributes('href')).toBe('/4');
+    await speciesSlab(app).trigger('click');
+    await waitFor(() => app.router.currentRoute.value.path === '/4', app.client, 'species 4 again');
+  });
+
+  it('keeps the remembered species across a reload, in sessionStorage', async () => {
+    const adapter = memoryAdapter();
+    const first = await open('/7', { adapter });
+    await waitFor(
+      () => first.wrapper.find('[data-testid="flavor-text"]').exists(),
+      first.client,
+      'species 7',
+    );
+    first.dispose();
+
+    // a second page load, the same tab: the slab opens where the reader left off
+    const second = await open('/dex', { adapter, keepLastSpecies: true });
+    await waitFor(
+      () => second.wrapper.findAll('.dex-row').length > 0,
+      second.client,
+      'the dex rows',
+    );
+    expect(speciesSlab(second).attributes('href')).toBe('/7');
+    second.dispose();
   });
 
   it('keeps the marks off every other control', async () => {

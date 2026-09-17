@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
  * The generation chips, on the **species** screen: the same control the dex list's filter bar has,
- * over the same selection (`src/generation-filter.ts`).
+ * over the same URL key (`src/generation-filter.ts`).
  *
  * The learnset is per generation (`Species.moves(generation: Int)`): Bulbasaur learns 23 moves in
  * Red/Blue and 48 in Scarlet/Violet, and the moves panel pages one partition. The chips pick it. The
- * selection is deliberately **shared** with the list's chips rather than owned here, so the two
- * screens agree: press Gen 1 on the list, open a species, and its learnset is Gen 1 too.
+ * key is **shared** with the list's chips rather than owned here, so the two screens agree: press
+ * Gen 1 on the list, open a species, and its learnset is Gen 1 too (the links between the screens
+ * carry the choice, `src/species-path.ts`).
  *
  * The chips are the generations the **species** appears in, not the generations the dex covers, and
  * the active one is the generation whose learnset is on screen — the choice, or the species' newest
@@ -15,12 +16,14 @@
  * fallback is why the active chip is passed in rather than derived here: the page owns the fallback
  * rule, and the chips only render it.
  *
+ * A press is **emitted**, not applied: the choice is the route's query, and the page is what writes it
+ * (`router.push`, so Back steps between the learnsets the reader looked at).
+ *
  * The control **reserves its height** whether or not it has chips: a species screen shows it while
  * its read is in flight, and the row must not appear and push the readout down when the learnset
  * lands.
  */
 import { generationLabel, generationRegion } from '../../shared/dex-search.js';
-import { toggleGeneration } from '../generation-filter.js';
 
 const props = defineProps<{
   /** The generations this species has a learnset in, in order. */
@@ -28,6 +31,8 @@ const props = defineProps<{
   /** The generation whose learnset is on screen: the page's choice, or the species' newest. */
   readonly active: number | null;
 }>();
+
+const emit = defineEmits<{ readonly select: [generation: number] }>();
 </script>
 
 <template>
@@ -46,7 +51,7 @@ const props = defineProps<{
       :aria-pressed="generation === props.active"
       :title="`${generationRegion(generation)} learnset`"
       :data-testid="`species-gen-${generation}`"
-      @click="toggleGeneration(generation)"
+      @click="emit('select', generation)"
     >
       {{ generationLabel(generation) }}
     </button>

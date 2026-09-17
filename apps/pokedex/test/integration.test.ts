@@ -485,9 +485,13 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     // Gen 1 (Red/Blue) is the partition the reader picks on the list: Bulbasaur learns 23 moves in it.
     await app.wrapper.find('[data-testid="dex-gen-1"]').trigger('click');
     await flushPromises();
+    expect(app.router.currentRoute.value.fullPath).toBe('/dex?gen=1');
 
-    await app.router.push('/1');
+    // The row's link carries the choice (`src/species-path.ts`): the reader's generation follows them
+    // between the screens because it is URL state, not because a module still remembers it.
+    await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
     await waitForDex(app, 1);
+    expect(app.router.currentRoute.value.fullPath).toBe('/1?gen=1');
     await waitFor(
       () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 23',
       app.client,
@@ -503,9 +507,9 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     await waitFor(() => moveName() === 'Tackle', app.client, 'the second Gen 1 move', SLOW);
     expect(counter()).toBe('2 / 23');
 
-    // Back on the list, "all gens" clears the choice: the same species now shows its newest
-    // generation, Scarlet/Violet, and the counter its 48 moves.
-    await app.router.push('/dex');
+    // Back on the list through the lid's slab, which carries the choice with it, "all gens" clears it:
+    // the same species then shows its newest generation, Scarlet/Violet, and the counter its 48 moves.
+    await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
     await waitFor(
       () => app.wrapper.findAll('.dex-row').length > 0,
       app.client,
@@ -514,7 +518,7 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     );
     await app.wrapper.find('[data-testid="dex-gen-all"]').trigger('click');
     await flushPromises();
-    await app.router.push('/1');
+    await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
     await waitFor(
       () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 48',
       app.client,

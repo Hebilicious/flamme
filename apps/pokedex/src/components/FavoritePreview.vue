@@ -16,13 +16,23 @@ import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
 import type { FavoritePreview$key } from '$flamme';
 import { computed } from 'vue';
+import { useRoute } from 'vue-router';
 
-import { speciesPath } from '../species-path.js';
+import { generationFromQuery, GENERATION_QUERY_KEY } from '../generation-filter.js';
+import { speciesLocation } from '../species-path.js';
 import NavLink from './NavLink.vue';
 
 const props = defineProps<{ readonly species: FavoritePreview$key }>();
 
 const emit = defineEmits<{ readonly remove: [id: number] }>();
+
+/**
+ * The generation the reader has chosen, which the link carries on to the favourite's screen: the
+ * choice is URL state (`src/species-path.ts`), so opening a favourite keeps the learnset the reader
+ * was reading rather than resetting it to that species' newest games.
+ */
+const route = useRoute();
+const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
 
 const document = graphql(`
 	fragment FavoritePreview on Species @loading {
@@ -69,7 +79,10 @@ function onContextMenu(event: MouseEvent): void {
 
 <template>
   <span v-if="preview" class="favorite-entry" @contextmenu="onContextMenu">
-    <NavLink class="favorite-preview" :to="speciesPath(preview.pokedexNumber)">
+    <NavLink
+      class="favorite-preview"
+      :to="speciesLocation(preview.pokedexNumber, chosenGeneration)"
+    >
       <img
         class="favorite-sprite"
         :src="preview.front"

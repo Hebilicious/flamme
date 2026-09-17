@@ -11,10 +11,14 @@
 import { isPending, useFragment } from '@flamme/vue';
 import { graphql } from '$flamme';
 import type { SpeciesPreview$key } from '$flamme';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
+import { useRoute } from 'vue-router';
 
-import { useSpeciesPrefetch } from '../prefetch.js';
-import { speciesPath } from '../species-path.js';
+import { generationFromQuery, GENERATION_QUERY_KEY } from '../generation-filter.js';
+import { useSpeciesWarm } from '../prefetch.js';
+import { preloadSprite } from '../sprite-preload.js';
+import { speciesLocation } from '../species-path.js';
+import { useSpriteUrl } from '../sprite-url.js';
 import Display from './Display.vue';
 import NavLink from './NavLink.vue';
 import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
@@ -36,8 +40,14 @@ const document = graphql(`
 
 const { data, pending } = useFragment(() => props.species, document);
 
-/** Hovering this entry warms that species' page through its own `SpeciesPreview` fragment. */
-const prefetchSpecies = useSpeciesPrefetch();
+/**
+ * Hovering this entry warms that form's page **and its sprite**.
+ *
+ * The entry is painting the destination's sprite already, which is what the press hands to the hero
+ * (`src/sprite-slot.ts`); the warm is what puts the bitmap in the registry's decoded LRU and the
+ * document in the cache, so the screen that arrives has its nameplate and its learnset ready too.
+ */
+const warmSpecies = useSpeciesWarm();
 
 /**
  * The hover handler `NavLink` calls. It is guarded because the template's `form` is nullable while
@@ -46,9 +56,17 @@ const prefetchSpecies = useSpeciesPrefetch();
 function prefetchThisForm(): void {
   const value = form.value;
   if (value !== null) {
-    prefetchSpecies(value.pokedexNumber);
+    warmSpecies(value.pokedexNumber);
   }
 }
+
+/**
+ * The generation the reader has chosen, which the link carries on to the form's screen: the choice is
+ * URL state (`src/species-path.ts`), and the chain is a way of continuing the same browsing rather
+ * than of resetting the learnset.
+ */
+const route = useRoute();
+const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
 
 /** The loaded leaves plus the masked object `Sprite` needs, or `null` while pending. */
 const form = computed(() => {
@@ -64,6 +82,29 @@ const form = computed(() => {
   return { name, pokedexNumber, masked: value };
 });
 
+/**
+ * The entry warms its **own** sprite through the app's preloader (`src/sprite-preload.ts`) once its
+ * fragment is readable.
+ *
+ * The entry is painting that bitmap already, so this costs no network request — it is a cache read of
+ * the `SpriteInfo` fragment the entry holds plus a `decode()`, and what it buys is the registry's
+ * **decoded** copy: the destination species screen's own `<img>` then paints in the frame it mounts,
+ * whether the reader pressed this entry or arrived some other way. The reference is the entry's own
+ * (`props.species`), so the URL warmed is exactly the one the entry renders, at the species the link
+ * opens.
+ */
+const spriteUrl = useSpriteUrl();
+
+watch(
+  form,
+  (value) => {
+    if (value !== null) {
+      preloadSprite(spriteUrl(props.species[' $fragments'].SpriteInfo));
+    }
+  },
+  { immediate: true },
+);
+
 /** The slot's roman numeral. There are three slots, so three literals. */
 const ROMAN = ['I', 'II', 'III'] as const;
 const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
@@ -71,7 +112,12 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
 
 <template>
   <SpeciesPreviewPlaceholder v-if="!form" :number="props.number" loading />
-  <NavLink v-else class="preview" :to="speciesPath(form.pokedexNumber)" :prefetch="prefetchThisForm">
+  <NavLink
+    v-else
+    class="preview"
+    :to="speciesLocation(form.pokedexNumber, chosenGeneration)"
+    :prefetch="prefetchThisForm"
+  >
     <span class="preview-numeral" data-testid="preview-number">{{ numeral }}</span>
     <Sprite class="preview-sprite sprite-panel" :species="form.masked" />
     <Display class="preview-name" :message="form.name" />
