@@ -53,6 +53,7 @@ import type { DexNode } from '../dex-types.js';
 import { selectedGeneration, toggleGeneration } from '../generation-filter.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
+import { SPRITE_SLOT_NAME, spriteSlotSource } from '../sprite-slot.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexRow from './DexRow.vue';
@@ -411,6 +412,26 @@ function nearViewport(index: number): boolean {
   );
 }
 
+/**
+ * `true` when the reader can actually see the row at `index`.
+ *
+ * Only these rows may carry a `view-transition-name`: the transition overlay paints a named element
+ * unclipped, so a row the scroll container has clipped away would fly over the device's chrome (see
+ * `DexRow`'s `transitionName`). Naming the source row alone makes that impossible by construction, and
+ * `src/sprite-slot.ts` is where the name itself and the measured morph are decided.
+ */
+function onScreen(index: number): boolean {
+  return index >= virtual.firstVisible.value && index < virtual.lastVisible.value;
+}
+
+/**
+ * `true` when this row is the sprite slot the reader is leaving: the row the app measured and named in
+ * `prepareSpriteMorph`, and one the reader can see.
+ */
+function isSpriteSlotSource(index: number): boolean {
+  return onScreen(index) && rows.value[index]?.id === spriteSlotSource.value;
+}
+
 /** The active species, or `undefined` when the filter matched nothing. */
 const active = computed(() => rows.value[activeIndex.value]);
 
@@ -666,6 +687,7 @@ defineExpose({ focusSearch });
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
+          :transition-name="isSpriteSlotSource(entry.index) ? SPRITE_SLOT_NAME : undefined"
           :eager="nearViewport(entry.index)"
           :favorite-popping="props.favoritePopping?.(entry.row.id)"
           @toggle="(id, favorite) => emit('toggle', id, favorite)"

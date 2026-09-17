@@ -274,19 +274,26 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).toContain('::view-transition-old(root)');
     expect(styles).toContain('::view-transition-new(root)');
     expect(styles).not.toContain('@keyframes vt-fade');
-    // The app names **one** element: the destination hero. `::view-transition-new(sprite-slot)` is the
-    // one animation, and the group and the old snapshot are stated as static, so the appearing sprite
-    // is the only thing that moves. The measured travel (`sprite-morph`, `--sprite-travel-*`) and the
-    // row-side naming that fed it stay deleted, and a screen-wide name would be a different transition
-    // from the one the owner approved.
+    // The app names **one** element and both ends of a move wear it: the shared sprite slot. The
+    // morph is the app's (`sprite-morph` on the group, driven by the travel `src/sprite-slot.ts`
+    // measures) because the browser's own group animation cross-fades the two snapshots; the new
+    // snapshot fills its group and the old one is hidden and static, so the sprite is opaque on every
+    // frame. The one-shot substitutes that stood in while the morph was missing (`hero-in` on the new
+    // snapshot, `sprite-settle` on the bitmap) are gone: one effect, one move.
     expect(styles).toContain('::view-transition-new(sprite-slot)');
     expect(styles).toContain('::view-transition-group(sprite-slot)');
-    expect(styles).toContain('::view-transition-new(sprite-slot)');
+    expect(styles).toContain('::view-transition-old(sprite-slot)');
     expect(styles).toContain('object-fit: contain');
+    expect(styles).toContain('@keyframes sprite-morph');
+    expect(styles).toMatch(/--sprite-travel-x/);
+    expect(styles).toMatch(/--sprite-travel-y/);
+    expect(styles).toMatch(/--sprite-travel-scale/);
+    expect(styles).toMatch(/data-sprite-morph/);
+    expect(styles).not.toMatch(/@keyframes\s+hero-in/);
+    expect(styles).not.toMatch(/@keyframes\s+sprite-settle/);
+    // no fade anywhere on the sprite: opacity animation is what let the panel behind it show through
+    expect(styles).not.toMatch(/sprite-slot\)\s*\{[^}]*animation:\s*(fade|hero)/s);
     expect(styles).not.toMatch(/::view-transition-\w+\(\s*lcd-screen/);
-    expect(styles).not.toMatch(/@keyframes\s+sprite-morph/);
-    expect(styles).not.toMatch(/--sprite-travel/);
-    expect(styles).not.toMatch(/data-sprite-morph/);
     expect(styles).toContain('@keyframes favorite-pop');
     expect(styles).toContain('.favorite-pop {');
     expect(styles).toContain('prefers-reduced-motion: reduce');
@@ -296,7 +303,8 @@ describe('the mobile breakpoint contract', () => {
     expect(styles).not.toContain('favorite-toggle');
     // The chrome is never named: the lid, the drawer, the status strip and the controls are painted by
     // the root snapshot exactly as they were. A `dex-list` group (the old filter slide) is deliberately
-    // gone too. The one name is bound in `SpeciesPanel.vue`, not declared in the stylesheet.
+    // gone too. The one name is bound in `SpeciesPanel.vue`/`Sprite.vue`, not declared in the
+    // stylesheet.
     expect(styles).not.toMatch(/^\s*view-transition-name:/m);
     expect(styles).not.toContain('translateX');
   });

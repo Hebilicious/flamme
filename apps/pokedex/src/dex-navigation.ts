@@ -22,9 +22,11 @@
  * transition around it never holds the old screen for a round trip; `src/species-cache.ts`, which
  * used to answer "can the cache pay for this move?", is gone.
  */
+import { nextTick } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
 import { speciesPath } from './species-path.js';
+import { prepareSpriteMorph } from './sprite-slot.js';
 import { runViewTransition, type TransitionDirection } from './view-transition.js';
 
 /** The navigation surface the list, the species page and the mobile bar share. */
@@ -81,10 +83,17 @@ export function useDexNavigation(): DexNavigation {
 
   return {
     open,
-    openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
-      // No source element to name or measure: the transition is the same one a link click starts
-      // (`src/view-transition.ts`), whatever screen the reader is on.
-      return open(speciesPath(id), direction);
+    async openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
+      // The sprite slot is named and measured before the move, whichever screen the reader is on: the
+      // list row this id occupies (the keyboard's Enter, the random pick from the list) or the species
+      // hero they are leaving (the arrows, the swipe, the random pick from a species screen). Without
+      // it the transition has no source box to travel from and the sprite would swap in place.
+      prepareSpriteMorph(id);
+      // The name the prepared row wears is a DOM write, and it has to be in place before the browser
+      // captures the old screen: a ref that is only set is a name the snapshot does not have. A row
+      // the reader cannot see measures nothing, so this flush is only ever observable on a list.
+      await nextTick();
+      await open(speciesPath(id), direction);
     },
   };
 }

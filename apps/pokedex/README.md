@@ -19,7 +19,7 @@ real data.
 | 1025 species of real data, generated from PokeAPI | `data/generate.ts`, `data/pokeapi.ts` |
 | The sprite set, local and offline (1.93 MB, 2051 files) | `public/sprites/**` + `manifest.json` |
 | The list view, its window and its filters | `src/pages/dex/`, `src/components/DexList.vue`, `src/components/DexRow.vue`, `shared/dex-search.ts` |
-| View Transitions | `src/view-transition.ts`, `src/favorite-feedback.ts`, `src/styles.css` |
+| View Transitions | `src/view-transition.ts`, `src/sprite-slot.ts`, `src/favorite-feedback.ts`, `src/styles.css` |
 | The mobile shell | `src/pages/+layout.vue`, `src/components/MobileTabBar.vue`, `src/use-swipe.ts` |
 | Installable + cold-start offline | `public/manifest.webmanifest`, `public/sw.js`, `src/pwa.ts` |
 
@@ -100,23 +100,36 @@ the app filters locally because that is what makes search work with the network 
 ### View Transitions
 
 `src/view-transition.ts` owns `document.startViewTransition`, the direction attribute, the fallback for
-a browser without the API, and the `prefers-reduced-motion` skip. There is **one** transition and it
-names **one** element: the destination species screen's hero sprite (`sprite-slot`, bound on
+a browser without the API, and the `prefers-reduced-motion` skip. `src/sprite-slot.ts` owns the app's
+**one** shared element: the sprite slot (`sprite-slot`), which **both ends** of a move wear — the row
+the reader activated, or the hero they are leaving, and the destination species hero (bound on
 `.species-sprite` in `SpeciesPanel.vue`).
 
-- **Only the destination is named.** A click on a dex row, a click on the lid's `species` slab, the
-  prev/next slabs, the swipe, the arrow keys, the first navigation after a load and the browser's back
-  button all reach `runViewTransition` and produce the same pseudo-element tree. The list never names
-  the row it activated, so the browser has no source box to interpolate: the hero appears at its final
-  box whoever started the move. The measured morph (`--sprite-travel-*`, the row measurement, the
-  `sprite-morph` keyframe) is gone; naming both sides is what made the same move look different
-  depending on the trigger.
-- **The hero fades in.** `::view-transition-new(sprite-slot)` runs a 180ms opacity fade, the old
-  snapshot is stated as static and the group is stated as static (both boxes are the hero's own), so
-  the appearing sprite is the only thing that animates. `browser-checks.ts` reads the pseudo-elements,
-  the group's transform and both snapshots' opacities on every frame of **six** paths and asserts the
-  fade is monotonic, that no group's box ever changes, and that a dex → species move names the hero (a
-  navigation that names nothing fails the probe).
+- **One element, one movement.** A click on a dex row (warm or cold), a click on the lid's `species`
+  slab (which travels from row 1), the prev/next slabs, the arrow keys, the swipe and the first
+  navigation after a load all reach `runViewTransition`; every one of them measures its source before
+  the browser captures the old screen. The travel is published as `--sprite-travel-x/y/scale` plus
+  `--sprite-end-x/y` on `<html>`, and the `sprite-morph` keyframe runs the group from the row's own
+  52px box to the hero's: **the sprite grows up and moves to its next home in one movement**. A
+  trigger with no visible source (a direct URL, the dex tab, a row the scroll container clipped away)
+  names nothing, measures nothing and shows the sprite at the hero; a cold route's pending hero is the
+  same fixed box as the loaded one, so the morph has a destination to fly into and the payload fills
+  it.
+- **The group is placed by the app.** The browser lays a `::view-transition-group` out at the viewport
+  origin and positions it with its own group animation, so the moment the app states an `animation` on
+  the group it has to carry the position too: `--sprite-end-*` is the destination's own position, and
+  the stylesheet's default is off screen. `browser-checks.ts` derives the painted box from the group's
+  computed matrix on every sampled frame (every 8ms) and asserts it starts at the row's box, passes
+  through boxes strictly between the two, ends on the hero's, and never leaves the LCD — a group left
+  at the origin paints the sprite in the page's top-left corner, over the lid.
+- **The frames show it.** With the morph slowed to 4.2s, the probe photographs four triggers
+  mid-flight: the pixels outside the hero's box that differ from the settled screen are the sprite on
+  its way, and their box has to grow, stay inside the LCD, move from the row's centre to the hero's,
+  and leave nothing behind once the move is over.
+- **The sprite is opaque on every frame.** The old snapshot is hidden, the new one fills the group,
+  and neither animates its own opacity: a fade was tried and rejected, because a translucent sprite
+  lets the panel behind it show through (the probe computes that share on every frame and requires
+  zero). A species → species move is the same slot on both sides, so it swaps in place at scale 1.
 - **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
   over 170ms) and mid-animation both were partly transparent, so the page's own background showed
   through the device: measured, 33% of the composite inside the LCD. Both snapshots are painted opaque
@@ -368,7 +381,9 @@ prints every measurement. What it asserts:
 | the scroll model holds | the census: at 1280x720 and on a phone the **LCD** is the only species-page scroller (450>364 and 868>610); the list's windowed `.dex-scroll` is its own; nothing else scrolls |
 | the cue is honest | `.lcd-more` shown while the LCD overflows, hidden when the whole page fits and once the reader reaches the end |
 | the random button warms its target and paints it | exactly one read of the landed species, issued 3ms after the press (with the press, not with the push) and joined by the navigation: one request, not two. Click-to-first-paint ~70-110ms (the target screen is on display with its placeholders), click-to-content ~520ms (the fixture's own `Info` latency), and the move animates |
-| the trigger makes no difference | a row click, the lid's `species` slab, a first load, a next/previous move and the browser's back button each start exactly one view transition; the species destinations name exactly the hero (`sprite-slot`) and no source, all of them run the same pseudo-elements, and no group's box ever changes (no travel, no scale, measured frame by frame); the hero's fade is the one animation and it is monotonic; the root snapshots carry no animation, are painted at opacity 1, and the panel behind the hero never shows through |
+| the trigger makes no difference | a warm and a cold row click, the lid's `species` slab, a next/previous move, an arrow key, a first load and the browser's back button each start exactly one view transition, name the hero at the destination, and run the same `sprite-morph` keyframe (240ms forward, 190ms back); the root snapshots carry no animation, are painted at opacity 1, and the panel behind the sprite never shows through |
+| the sprite grows and moves, on every trigger | the group's painted box, derived from its computed matrix every 8ms, starts at the source box (a dex row's 52px slot, or the hero), passes through boxes strictly between the two, ends on the hero's box, and stays inside the LCD on every frame |
+| the frames catch it in flight | four triggers photographed with the morph slowed to 4.2s: the sprite's own pixels outside the hero's box appear in more than one frame, grow, move from the row's centre toward the hero's, and are gone once the move is over |
 | the whole learnset, paged in memory | Bulbasaur in Gen 9: `1 / 48` -> `5 / 48` over four presses with **0** GraphQL reads and 36-49ms per press (the fixture's own latency is 500ms); the arrows walk to `48 / 48` and disable there |
 | one counter box across generations | the counter holds `1 / 234` (Mew's Gen 9 default), `1 / 246` (Mew's Gen 8, the widest partition in the dex) and `1 / 23` (Bulbasaur in Gen 1) at the same width and the same right edge, selected with the dex list's own generation chip |
 | a visible row is never imageless | the fast gesture (15 steps of 800px, one frame apart, ~167 rows): 0 visible checkerboards and 0 visible undecoded sprites at every step, in both directions, and 73 sprite requests during the gesture against 167 rows passed (one per URL, six in flight). The checkerboard is now the *failure* state only: a row whose sprite is on its way shows its framed panel |
@@ -456,6 +471,7 @@ src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loa
 src/dex-types.ts          the list row's type, narrowed from the generated artifact
 src/dex-navigation.ts     the one place a programmatic navigation goes through a transition
 src/view-transition.ts    startViewTransition, direction, fallback, reduced motion, history
+src/sprite-slot.ts        the one shared element: its name, the measured travel, the pending bitmap
 src/favorite-feedback.ts  the star's own feedback (the pop class, never a view transition)
 src/use-virtual-window.ts the list's windowing arithmetic
 src/use-swipe.ts          the species page's touch gesture

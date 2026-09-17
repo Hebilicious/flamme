@@ -16,9 +16,11 @@
  * The evolution chain is *not* here: it belongs to the moves panel, which is where the original puts
  * it (left: the species; right: what it becomes, what it learns). `EvolutionChain.vue` renders it.
  */
+import { computed } from 'vue';
+
 import { type InfoSpecies } from '../species-types.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
-import { HERO_TRANSITION_NAME } from '../view-transition.js';
+import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import Display from './Display.vue';
 import Icon from './Icon.vue';
 import Panel from './Panel.vue';
@@ -43,6 +45,13 @@ const props = defineProps<{
   /** `true` while this species' star is popping (its own feedback, `src/favorite-feedback.ts`). */
   readonly starPopping?: boolean | undefined;
 }>();
+
+/**
+ * The bitmap the hero paints while its own read is in flight: the sprite of the row the reader
+ * pressed, which is this species' own sprite (`heroPendingSprite`, `src/sprite-slot.ts`). A move whose
+ * source was not a row leaves this `null`, and the hero shows its own placeholder instead.
+ */
+const pendingSprite = computed(() => heroPendingSprite.value);
 
 const emit = defineEmits<{
   readonly toggle: [];
@@ -105,18 +114,31 @@ function onContextMenu(event: MouseEvent): void {
          bitmap, so the hero keeps the sprite's own aspect whatever the panel's width is.
 
          The sprite square is also the app's **one named element** for a view transition
-         (`HERO_TRANSITION_NAME`, `src/view-transition.ts`): the destination of a dex → species or a
-         species → species move, and nothing on the source side carries a name, so there is no second
-         box to interpolate and the hero appears at its final box on every trigger. The name is bound
-         rather than declared in CSS so the tests can read it, and it is on the square rather than on
-         the wide frame: naming the frame once made the browser scale a 578x168 picture of the panel
-         into a row. -->
+         (`SPRITE_SLOT_NAME`, `src/sprite-slot.ts`): it is the destination of every move into a
+         species screen, and on a species → species move it is the source as well (the hero the reader
+         is leaving). The name is bound rather than declared in CSS so the tests can read it, and it is
+         on the square rather than on the wide frame: naming the frame once made the browser scale a
+         578x168 picture of the panel into a row.
+
+         It is bound **from the first paint**, before the route's documents answer, because the slot's
+         geometry does not depend on them: the box is the same 10.5rem frame whether the readouts
+         beside it are skeletons or data. A name that only appeared once the payload landed would leave
+         a cold navigation with no destination to fly into.
+
+         Two things make sure the slot has a **bitmap** in it at the moment the browser captures it,
+         because an empty slot is a frame moving rather than a sprite growing:
+         `:pending` is the source row's own bitmap (this species' sprite, decoded in this document)
+         for as long as the route's documents are in flight, and `eager` puts the slot's own `<img>` in
+         the DOM in the frame it mounts instead of waiting for an `IntersectionObserver` callback that
+         arrives after the snapshot. -->
     <div class="species-sprite-frame sprite-panel">
       <Sprite
         id="species-sprite"
         :species="props.species"
         class="species-sprite"
-        :style="{ viewTransitionName: HERO_TRANSITION_NAME }"
+        :pending="pendingSprite"
+        :eager="true"
+        :style="{ viewTransitionName: SPRITE_SLOT_NAME }"
       />
     </div>
 
@@ -183,7 +205,7 @@ function onContextMenu(event: MouseEvent): void {
  *
  * The square keeps the sprite at the sprite's own aspect: naming the whole wide slot once made the
  * browser scale a 578x168 picture of the panel down to a 52px row, which was the "random zoom" this
- * app had. The square is the app's one named element (`src/view-transition.ts`), and the name is
+ * app had. The square is the app's one named element (`src/sprite-slot.ts`), and the name is
  * bound in the template rather than declared here.
  */
 .species-sprite-frame {
