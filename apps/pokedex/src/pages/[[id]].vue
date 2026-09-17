@@ -420,7 +420,7 @@ async function retryFavorite(): Promise<void> {
   <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
   <!-- The swipe handlers live on the page, not on a panel: the gesture is the page's, and it has to
        work wherever the finger lands. -->
-  <Container v-else @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
+  <Container v-else :data-species-id="id" @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
     <SpeciesPanel
       :species="species"
       :loading="loading"

@@ -20,10 +20,10 @@
 import { prefetchRoute } from '@flamme/router';
 import { useFlamme } from '@flamme/vue';
 import { useRouter } from 'vue-router';
-import { SpriteInfo } from '$flamme';
+import { Info, SpriteInfo } from '$flamme';
 
 import { speciesPath } from './species-path.js';
-import { preloadSprite } from './sprite-preload.js';
+import { preloadSprite, preloadSprites } from './sprite-preload.js';
 import { useSpriteUrl } from './sprite-url.js';
 
 /**
@@ -48,7 +48,8 @@ export function useSpeciesPrefetch(): (id: number) => Promise<void> {
 }
 
 /**
- * Returns the warm the species screen's own navigation uses: a species' **page and its sprite**.
+ * Returns the warm the species screen's own navigation uses: a species' **page, its sprite and the
+ * sprites of its evolution chain**.
  *
  * The sprite is the half that matters for the screen the reader lands on. A neighbour's documents
  * being warm is not enough: the destination hero paints its own `<img>`, and an `<img>` whose bytes
@@ -59,14 +60,59 @@ export function useSpeciesPrefetch(): (id: number) => Promise<void> {
  * it in the concurrency budget and in the decoded LRU. By the time the reader presses the slab, the
  * chain entry or the arrow key, the bitmap is decoded rather than on its way.
  *
- * The warm is idempotent per species: the route read is deduplicated by the client and the sprite by
+ * The **chain** is the screen's other painted sprite surface: the moves panel shows the species'
+ * forms, each with its own bitmap, and a neighbour's chain is a different set of species from its own
+ * (`133` is Eevee's chain, `135` is a different one). The chain lives in a `@defer` field of the same
+ * `Info` read, so it is read back **from the cache** once the read has finished streaming: the ids
+ * are the read's own answer, and each form's sprite is warmed by the id the cache names. A chain the
+ * response has not patched yet warms nothing extra; the plate's own warm still stands.
+ *
+ * The warm is idempotent per species: the route read is deduplicated by the client and the sprites by
  * the registry, so mount, hover, focus and pointer-down can all ask for the same species.
  */
 export function useSpeciesWarm(): (id: number) => Promise<void> {
   const prefetch = useSpeciesPrefetch();
   const spriteUrl = useSpriteUrl();
+  const client = useFlamme();
   return async (id: number): Promise<void> => {
     await prefetch(id);
     preloadSprite(spriteUrl({ parent: `${SpriteInfo.rootType}:${String(id)}`, variables: {} }));
+    preloadSprites(chainSprites(client, id, spriteUrl));
   };
+}
+
+/**
+ * The sprite URLs of the forms in one species' evolution chain, read from the cache.
+ *
+ * The chain is a deferred field of the species page's own `Info` document, and `prefetch` has
+ * already awaited that document (deferred patches included), so this is a cache read: no request, and
+ * no second source of truth about which forms the species evolves into. A read that throws (a client
+ * disposed while the warm was in flight), a species with no chain yet, or a leaf that is still a
+ * loading frame all answer with nothing to warm rather than an error.
+ */
+function chainSprites(
+  client: ReturnType<typeof useFlamme>,
+  id: number,
+  spriteUrl: ReturnType<typeof useSpriteUrl>,
+): string[] {
+  const urls: string[] = [];
+  try {
+    const chain = client.readQuery(Info, { id }).data?.species?.evolution_chain ?? [];
+    for (const form of chain) {
+      const formId = form.id;
+      if (typeof formId !== 'number') {
+        continue;
+      }
+      const url = spriteUrl({
+        parent: `${SpriteInfo.rootType}:${String(formId)}`,
+        variables: {},
+      });
+      if (url !== null) {
+        urls.push(url);
+      }
+    }
+  } catch {
+    // a warm that cannot read the cache has nothing to preload; the navigation reads it itself
+  }
+  return urls;
 }

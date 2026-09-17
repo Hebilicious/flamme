@@ -38,6 +38,13 @@
  * rows on screen. The warm is scheduled on the frame's own animation callback, coalescing a burst of
  * scroll events into one pass: it advances **during** the scroll, not after it settles.
  *
+ * The window is also what the reader returns to. The list unmounts when a species screen opens, so
+ * without remembering it every trip to a species and back started at the top of the dex; the list now
+ * records its window as it moves (`src/dex-scroll.ts`) and, when it arrives from a species screen,
+ * scrolls that species' row into view before the browser captures the new screen — which is what both
+ * puts the reader back in their place and gives the return morph a row plate to name
+ * (`isSpriteSlotTarget`). A fresh visit with no memory still starts at the top.
+ *
  * Keyboard navigation is on the search box: Down/Up move the active row, Home/End jump, Enter opens
  * it, Escape clears the query, and `/` focuses the box from anywhere on the page.
  *
@@ -67,10 +74,11 @@ import {
   dexFilterFromQuery,
   dexQueryFromFilter,
 } from '../dex-query.js';
+import { rememberDexPosition, rememberedDexPosition } from '../dex-scroll.js';
 import { sameQuery } from '../query-value.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
-import { SPRITE_SLOT_NAME, spriteSlotSource } from '../sprite-slot.js';
+import { SPRITE_SLOT_NAME, spriteSlotSource, spriteSlotTarget } from '../sprite-slot.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexRow from './DexRow.vue';
@@ -223,6 +231,72 @@ const virtual = useVirtualWindow({
   // `nearViewport`).
   overscan: 6,
 });
+
+/**
+ * The species the list has to reveal as it arrives: the one the reader was on, for a move back from a
+ * species screen (`spriteSlotTarget`, `src/sprite-slot.ts`). It is read **once**, at setup, because
+ * the module clears it when the move's transition ends and the rows may arrive after that.
+ */
+const revealId = spriteSlotTarget.value;
+
+/** `true` once the remembered position has been applied. One arrival, one restore. */
+let restored = false;
+
+/** Centres one row in the scroll container, so the reader sees the rows around it. */
+function centreRow(index: number): void {
+  const element = scrollRef.value;
+  if (element === null) {
+    return;
+  }
+  const height = element.clientHeight > 0 ? element.clientHeight : ROW_HEIGHT;
+  element.scrollTop = Math.max(0, index * ROW_HEIGHT - (height - ROW_HEIGHT) / 2);
+  virtual.update();
+}
+
+/**
+ * Puts the reader back where they were, once, as soon as the list has rows to scroll.
+ *
+ * The species the reader is coming back from is the target (`revealId`), because that is the row the
+ * return morph has to shrink the hero into (`isSpriteSlotTarget`) as well as the row the reader
+ * recognises. The remembered offset is the fallback, for a memory whose species the reader's filters
+ * no longer keep. With no memory at all (a fresh visit to `/dex`) both are absent and the list starts
+ * at the top, which is the documented default.
+ */
+function restorePosition(): void {
+  if (restored || scrollRef.value === null || rows.value.length === 0) {
+    return;
+  }
+  restored = true;
+  const index = revealId === null ? -1 : rows.value.findIndex((row) => row.id === revealId);
+  if (index >= 0) {
+    centreRow(index);
+    return;
+  }
+  const memory = rememberedDexPosition();
+  if (memory !== null) {
+    scrollRef.value.scrollTop = memory.offset;
+    virtual.update();
+  }
+}
+
+onMounted(restorePosition);
+// a list whose rows arrive after it mounted (a cold read) still restores: the reveal is view state,
+// not something the route's document has to be there for
+watch(rows, restorePosition);
+
+/**
+ * Remembers the window the reader is looking at, on every move of it.
+ *
+ * The rows the viewport shows are the list's whole state as far as the reader is concerned: the first
+ * one is what they recognise, and its offset is where the window sat. Both are recorded, because a
+ * filter that no longer keeps the species has to fall back to the offset.
+ */
+watch(
+  () => virtual.firstVisible.value,
+  (first) => {
+    rememberDexPosition(first * ROW_HEIGHT, rows.value[first]?.id ?? null);
+  },
+);
 
 /**
  * Bumped by a filter change only, and used as the row list's `key`.
@@ -552,6 +626,25 @@ function isSpriteSlotSource(index: number): boolean {
   return onScreen(index) && rows.value[index]?.id === spriteSlotSource.value;
 }
 
+/**
+ * `true` when this row is the sprite slot the move is **arriving** at: the row of the species the
+ * reader is leaving, for a move back to the list (`spriteSlotTarget`, `src/sprite-slot.ts`).
+ *
+ * It is the other half of the shared element. A dex → species move grows a row's plate into the hero;
+ * the return shrinks that hero back into the row it came from, and the browser can only interpolate
+ * the group's box between the two plates if each side names one. The source side names the hero (it
+ * always wears the name), so this is the destination side, and the scroll restore below is what makes
+ * the row exist and be on screen in the frame the browser captures.
+ */
+function isSpriteSlotTarget(index: number): boolean {
+  return onScreen(index) && rows.value[index]?.id === spriteSlotTarget.value;
+}
+
+/** `true` when this row wears the app's one shared name, from either end of a move. */
+function isSpriteSlot(index: number): boolean {
+  return isSpriteSlotSource(index) || isSpriteSlotTarget(index);
+}
+
 /** The active species, or `undefined` when the filter matched nothing. */
 const active = computed(() => rows.value[activeIndex.value]);
 
@@ -773,7 +866,7 @@ defineExpose({ focusSearch });
           :species="entry.row"
           :position="entry.index"
           :active="entry.index === activeIndex"
-          :transition-name="isSpriteSlotSource(entry.index) ? SPRITE_SLOT_NAME : undefined"
+          :transition-name="isSpriteSlot(entry.index) ? SPRITE_SLOT_NAME : undefined"
           :eager="nearViewport(entry.index)"
           :species-generation="chosenGeneration"
           :favorite-popping="props.favoritePopping?.(entry.row.id)"

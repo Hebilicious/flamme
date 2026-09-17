@@ -18,6 +18,12 @@
  *   image is one of the ways a fast scroll shows blank panels. Until then the panel shows its own
  *   frame, and the sprite fades in. The one exception is a bitmap a move handed over (`props.pending`),
  *   which is decoded by definition because the element it came from is on screen in this document;
+ * - **a painted bitmap is never dropped for one that cannot be painted yet**. When the read a move was
+ *   waiting for lands, its file is decoded *first* (`decodeSprite`, `src/sprite-preload.ts`) and the
+ *   element's `src` changes only then. A species → species move therefore keeps painting the hero the
+ *   reader is leaving until the destination's own bitmap is there, and the plate is never empty in
+ *   between. The old version swapped the `src` first and hid the element until its `load` event, which
+ *   is a blank frame or two in the middle of the animation;
  * - the image is requested as soon as the panel is on screen. Two things decide that, and neither is
  *   a settle: the list passes `eager` for the rows the viewport intersects (`DexList.vue`), so a row
  *   the reader can see renders its `<img>` in the same frame it enters the window, and an
@@ -40,6 +46,7 @@ import { graphql } from '$flamme';
 import type { SpriteInfo$key } from '$flamme';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
+import { decodeSprite } from '../sprite-preload.js';
 import Shimmer from './Shimmer.vue';
 
 const props = defineProps<{
@@ -76,10 +83,12 @@ const props = defineProps<{
    * The species hero's destination is captured by the browser at the moment the route committed and
    * its documents are still loading, so the hero holds no `<img>` yet: the slot the morph flies would
    * be empty. The row that started the move is painting the destination's own sprite already
-   * (`heroPendingSprite`, `src/sprite-slot.ts`), and this is that bitmap. It is painted without the
-   * decode gate below, because it is not a new request: the element it came from is on screen in this
-   * same document, so the bitmap is decoded and paints in the frame it mounts. A failure is still a
-   * failure and still shows the checker.
+   * (`heroPendingSprite`, `src/sprite-slot.ts`), and this is that bitmap. On a species → species move
+   * the bitmap is the **outgoing** hero's, which is what keeps the plate full until the destination's
+   * own read lands; the hold rule above is what then hands the plate over without a blank frame. It is
+   * painted without the decode gate below, because it is not a new request: the element it came from
+   * is on screen in this same document, so the bitmap is decoded and paints in the frame it mounts. A
+   * failure is still a failure and still shows the checker.
    */
   readonly pending?: { readonly src: string; readonly alt: string } | null | undefined;
 }>();
@@ -142,15 +151,18 @@ const handedOver = computed(
   () => info.value === null && props.pending !== null && props.pending !== undefined,
 );
 
+/** One bitmap this slot can paint: the file and the text that describes it. */
+interface Bitmap {
+  readonly src: string;
+  readonly alt: string;
+}
+
 /**
- * The bitmap this slot paints: its own read's once the leaves are readable, and the handed-over one
- * until then. `null` while there is nothing to paint, which is when the slot shows its placeholder.
- *
- * Both states are the **same** `<img>` on purpose. When a move's payload lands, the element is not
- * replaced, so the bitmap it is already painting (the same URL) does not blink through a second decode
- * gate.
+ * The bitmap this slot **wants** to paint: its own read's once the leaves are readable, and the
+ * handed-over one until then. `null` while there is nothing to paint, which is when the slot shows
+ * its placeholder.
  */
-const painted = computed<{ readonly src: string; readonly alt: string } | null>(() => {
+const painted = computed<Bitmap | null>(() => {
   const value = info.value;
   if (value !== null) {
     return { src: value.front, alt: `${value.name} sprite` };
@@ -159,45 +171,84 @@ const painted = computed<{ readonly src: string; readonly alt: string } | null>(
 });
 
 /**
+ * The bitmap the `<img>` is painting **right now**, which is not always the one it wants.
+ *
+ * Swapping an `<img>`'s `src` for a bitmap the browser has not decoded yet paints nothing until the
+ * decode lands: one or two frames of an empty plate, and on the species hero those are exactly the
+ * frames a view transition is animating. So an older bitmap is kept until the new one can be painted
+ * (`decodeSprite`, the app's own preloader), and only then does the element's `src` change. The two
+ * are the same file when a move hands over the destination's own sprite (a row, a chain entry), so
+ * the common path swaps nothing at all.
+ */
+const shown = ref<Bitmap | null>(null);
+
+/**
  * `true` when the image belongs in the DOM: the slot paints a bitmap a move handed over, the list says
  * the row is on screen (`eager`), the observer has seen the panel, or there is no observer to ask. It
  * is a computed, so a row that scrolls into view renders its `<img>` in the same render pass that puts
  * the row there.
  */
-const shouldDraw = computed(() => painted.value !== null && (handedOver.value || shouldLoad.value));
+const shouldDraw = computed(() => shown.value !== null && (handedOver.value || shouldLoad.value));
 
 /**
- * The `<img>` element, and whether the panel is waiting for its bytes. Declared before the watches
- * that read it.
+ * The `<img>` element. Declared before the watches that read it.
  */
 const image = ref<HTMLImageElement | null>(null);
 
-/** The URL the element currently paints, so a payload that confirms it does not reset the gate. */
-let paintedSrc: string | null = null;
+/**
+ * Adopts `next` as the painted bitmap. A bitmap that is already here (a hand-over, which came off
+ * this document's own screen) paints in the frame it mounts; its own read's bitmap is checked for
+ * completeness as soon as the element exists, because a cached image can be complete before Vue
+ * attached the `load` listener.
+ */
+async function adopt(next: Bitmap): Promise<void> {
+  shown.value = next;
+  if (handedOver.value) {
+    decoded.value = true;
+    return;
+  }
+  await nextTick();
+  if (image.value?.complete === true && image.value.naturalWidth > 0) {
+    decoded.value = true;
+  }
+}
 
-// A new species is a new image: the old bitmap must not stand in for it. The one bitmap that is not a
-// new request is the one a move handed over (the row's, decoded in this document): it is painted from
-// the frame it mounts, which is the frame the browser captures for the morph.
+// A new species is a new image, and the old bitmap must not stand in for it: but it must not blink
+// out either. The bitmap in flight stays painted while the next one is decoded, so the slot is never
+// empty once it has painted anything at all.
 watch(
-  () => painted.value?.src ?? null,
-  async (src) => {
-    if (src === paintedSrc) {
+  painted,
+  async (next) => {
+    if (next === null) {
+      shown.value = null;
+      decoded.value = false;
+      broken.value = false;
       return;
     }
-    paintedSrc = src;
-    decoded.value = false;
+    const current = shown.value;
+    if (current !== null && current.src === next.src) {
+      // the same file: the element is already painting it, so only the description can change
+      if (current.alt !== next.alt) {
+        shown.value = next;
+      }
+      return;
+    }
     broken.value = false;
-    if (handedOver.value) {
-      decoded.value = true;
+    if (current === null) {
+      // nothing is painted yet, so there is nothing to hold: the load and decode gates below decide
+      // when this bitmap appears
+      await adopt(next);
       return;
     }
-    // A cached image can be complete before Vue attached the `load` listener (a row remounting over
-    // a sprite the browser already holds): a missed event would leave the checker up over a bitmap
-    // that is ready. The element is checked as soon as it exists, not on the next frame.
-    await nextTick();
-    if (image.value?.complete === true && image.value.naturalWidth > 0) {
-      decoded.value = true;
+    const ready = await decodeSprite(next.src);
+    // a move that overtook this one owns the slot now, and a failure shows the checker rather than
+    // hiding the plate: `broken` is the one state the reader has to be told about
+    if (painted.value?.src !== next.src) {
+      return;
     }
+    shown.value = next;
+    decoded.value = ready;
+    broken.value = !ready;
   },
   { immediate: true },
 );
@@ -288,9 +339,10 @@ onMounted(() => {
     :data-ready="String(decoded)"
     :style="props.transitionName === undefined ? undefined : { viewTransitionName: props.transitionName }"
   >
-    <!-- The read has no species yet and no move handed a bitmap over: the fragment's own skeleton. -->
+    <!-- The read has no species yet, no move handed a bitmap over, and nothing is painted: the
+         fragment's own skeleton. -->
     <Shimmer
-      v-if="painted === null"
+      v-if="shown === null"
       width="60%"
       height="60%"
       radius="4px"
@@ -304,8 +356,8 @@ onMounted(() => {
       ref="image"
       class="sprite-image"
       :class="{ 'is-hidden': !decoded || broken }"
-      :src="painted?.src"
-      :alt="painted?.alt ?? ''"
+      :src="shown?.src"
+      :alt="shown?.alt ?? ''"
       width="96"
       height="96"
       decoding="async"

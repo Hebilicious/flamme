@@ -107,6 +107,15 @@ export async function mountApp(options: {
    * the reload has to read.
    */
   readonly keepLastSpecies?: boolean;
+  /**
+   * Attach the mounted tree to this element instead of a detached div.
+   *
+   * The app has two module-scope lookups that read the **document** rather than a template ref
+   * (`src/sprite-slot.ts`: the row of a species, the hero on screen, the species the page is showing),
+   * because the browser is where they run and the source screen is the element the reader pressed. A
+   * test that exercises them has to attach, or `document.querySelector` finds nothing at all.
+   */
+  readonly attachTo?: Element;
 }): Promise<MountedApp> {
   // The favourite state machine (`src/favorite-machine.ts`) and the lid's remembered species
   // (`src/last-species.ts`) are app-wide state, so a mounted app starts with no favourite opinion and
@@ -135,6 +144,7 @@ export async function mountApp(options: {
   const wrapper = mount(
     { render: () => h(RouterView) },
     {
+      ...(options.attachTo === undefined ? {} : { attachTo: options.attachTo }),
       global: {
         plugins: [flamme.plugin, [DataLoaderPlugin, dataLoader()], router],
       },
