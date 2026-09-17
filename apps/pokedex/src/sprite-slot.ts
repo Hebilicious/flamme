@@ -44,6 +44,15 @@
  * A source the reader cannot see is deliberately **not** measured. Naming a row the scroll container
  * has clipped away would lift its snapshot into the transition overlay, which is not clipped, and the
  * sprite would fly in from somewhere off screen, over the device's chrome.
+ *
+ * ## The bitmap comes from any element that is painting the destination's sprite
+ *
+ * The source is not always a list row. An **evolution-chain entry** is a link into that form's species
+ * screen, and the entry is painting exactly that species' sprite; a link press inside a species screen
+ * is the same shape of hand-over. So the bitmap lookup asks the **pressed element** first (whatever it
+ * is: an `<a>`, a slab, a slot) and takes the `<img>` it holds, and falls back to the list row of
+ * `id` for the moves that carry no element (the keyboard, the swipe, a history move). A source whose
+ * box the reader cannot see is refused in both cases.
  */
 import { shallowRef } from 'vue';
 
@@ -60,17 +69,18 @@ export const spriteSlotSource = shallowRef<number | null>(null);
  * A dex → species move commits its route at once and lets the destination's documents load in the
  * background (`flamme.config.ts`: `routing.loaders: 'background'`), so at the moment the browser
  * captures the two sides the hero's own `<img>` does not exist yet: the slot it captures is empty,
- * and a morph of an empty slot is not the sprite growing and moving. The row the reader pressed,
+ * and a morph of an empty slot is not the sprite growing and moving. The element the reader pressed,
  * however, is already painting exactly the destination's sprite, and this module keeps that bitmap's
  * URL for the hero to paint until the payload lands.
  *
- * It is the **destination's own** sprite by construction: a row of species N only ever travels to
- * species N, so the bitmap is the one the settled screen shows, at its own resolution, with no
- * hand-off artefact. A move whose source is not a row (a species → species move, the arrows, the
- * swipe, the random button, a history move) clears it, because the hero there would otherwise paint
- * the species the reader just left. It is deliberately not cleared when the morph ends: the payload
- * may land after the transition, and an empty slot in the meantime is the flash this exists to
- * prevent. The next navigation resets it.
+ * It is the **destination's own** sprite by construction: a list row of species N, or an evolution
+ * entry for species N, only ever travels to species N, so the bitmap is the one the settled screen
+ * shows, at its own resolution, with no hand-off artefact. A move whose source is not painting the
+ * destination (a species → species move from the arrow keys, the swipe or the random button, and a
+ * history move, where the hero on screen belongs to the species the reader is leaving) clears it,
+ * because the hero would otherwise paint the species the reader just left. It is deliberately not
+ * cleared when the morph ends: the payload may land after the transition, and an empty slot in the
+ * meantime is the flash this exists to prevent. The next navigation resets it.
  */
 export const heroPendingSprite = shallowRef<{ readonly src: string; readonly alt: string } | null>(
   null,
@@ -127,13 +137,17 @@ function rowSlot(id: number): Element | null {
 }
 
 /**
- * The sprite bitmap a row is painting right now, if it has one, as the hero would paint it.
+ * The bitmap one element is painting right now, if it has one, as the hero would paint it.
  *
- * A row whose bytes are still in flight (or whose file failed) has nothing to hand over: the hero
- * then keeps its own placeholder, which is the state a cold move has always shown.
+ * The element **is** the source, whether it is a slot with an `<img>` inside it (a row's sprite, an
+ * evolution slot) or the `<img>` itself, and it is the destination's own sprite by construction: a
+ * chain entry for species N only ever travels to species N. An element whose bytes are still in
+ * flight (or whose file failed) has nothing to hand over: the hero then keeps its own placeholder,
+ * which is the state a cold move has always shown.
  */
-function rowSprite(id: number): { readonly src: string; readonly alt: string } | null {
-  const image = rowSlot(id)?.querySelector('img');
+function elementSprite(element: Element | null): { readonly src: string; readonly alt: string } | null {
+  const image =
+    element instanceof HTMLImageElement ? element : (element?.querySelector('img') ?? null);
   if (!(image instanceof HTMLImageElement) || !image.complete || image.naturalWidth === 0) {
     return null;
   }
@@ -150,6 +164,8 @@ function rowSprite(id: number): { readonly src: string; readonly alt: string } |
  *
  * `id` is the species being opened, or `null` when the caller only knows it is leaving the screen it
  * is on (a `popstate`: the destination is the browser's business, the source is this screen's hero).
+ * `source` is the element the reader pressed, when there is one; the list row of `id` is the fallback
+ * for the moves that carry no element (the keyboard, the swipe, a history move).
  *
  * Naming and measuring are two decisions, and they are deliberately separate:
  *
@@ -157,16 +173,20 @@ function rowSprite(id: number): { readonly src: string; readonly alt: string } |
  *   and whether the reader can see it (`DexList.isSpriteSlotSource`). A row the scroll container has
  *   clipped away is in the DOM but not on screen, and it must not be named: the transition overlay
  *   paints a named element unclipped, so its snapshot would fly over the device's chrome;
- * - the **rect** is measured only for a row the reader can actually see ({@link offScreen}). An
- *   invisible row measures nothing, and a morph with no source is declined rather than flown in from
- *   somewhere off screen.
+ * - the **rect** is measured only for a source the reader can actually see ({@link offScreen}). A
+ *   source that is invisible measures nothing, and a morph with no source is declined rather than
+ *   flown in from somewhere off screen.
  */
-export function prepareSpriteMorph(id: number | null): void {
+export function prepareSpriteMorph(id: number | null, source?: Element | null): void {
   spriteSlotSource.value = id;
-  const row = id === null ? null : boxOf(rowSlot(id));
-  const leaving = row !== null && !offScreen(row);
-  // No visible row to leave from: nothing is handed over, and the hero paints its own slot.
-  heroPendingSprite.value = leaving && id !== null ? rowSprite(id) : null;
+  // The element the reader pressed is the source when the caller has one (a chain entry, a slab, a
+  // row's own link); the row of `id` is the fallback, so a move from a screen with no such element
+  // (the arrow keys, the swipe, a history move) still measures the hero the reader is leaving.
+  const element = source ?? (id === null ? null : rowSlot(id));
+  const box = boxOf(element);
+  const leaving = box !== null && !offScreen(box);
+  // No visible source to leave from: nothing is handed over, and the hero paints its own slot.
+  heroPendingSprite.value = leaving ? elementSprite(element) : null;
 }
 
 /**

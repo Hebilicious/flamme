@@ -514,6 +514,95 @@ interface DpadMeasure {
   }[];
 }
 
+/** One of the species screen's own moves, as the hero-plate probe measured it frame by frame. */
+interface HeroPaintMeasure {
+  readonly from: string;
+  readonly to: string;
+  readonly landed: string;
+  /** The destination's frames the sampler caught, after the press. */
+  readonly frames: number;
+  /** Frames with no `<img>` in the plate at all: the pending state, which is an empty plate. */
+  readonly placeholderFrames: number;
+  /** Frames with an `<img>` whose bitmap is not there (or not decoded) yet. */
+  readonly undecodedFrames: number;
+  /** Which destination frame first painted the sprite, and how long after the press it was. */
+  readonly framesToPainted: number;
+  readonly msToPainted: number;
+  /** The GraphQL reads the move cost, which is where "warmed before the press" is measurable. */
+  readonly reads: number;
+  /** The frames as one character each: `P` placeholder, `e` an image without its bitmap, `X` painted. */
+  readonly series: string;
+}
+
+/** The lid's `species` slab across a walk to the list and back, before and after a reload. */
+interface SpeciesSlabMeasure {
+  readonly first: {
+    readonly atSpecies: { readonly href: string | null; readonly current: string | null };
+    readonly atList: { readonly href: string | null; readonly current: string | null };
+    readonly landed: string;
+    readonly number: string;
+  };
+  readonly stored: string | null;
+  readonly afterReload: {
+    readonly atSpecies: { readonly href: string | null; readonly current: string | null };
+    readonly atList: { readonly href: string | null; readonly current: string | null };
+    readonly landed: string;
+    readonly number: string;
+  };
+}
+
+/** One view of the dex list: its URL, its readouts, its chips, and the reads it cost. */
+interface UrlFilterView {
+  readonly url: string;
+  readonly count: string;
+  readonly search: string | null;
+  readonly grass: string | null;
+  readonly fire: string | null;
+  readonly allTypes: string | null;
+  readonly gen1: string | null;
+  readonly allGens: string | null;
+  readonly clear: boolean;
+  readonly names: readonly string[];
+  readonly reads: number;
+}
+
+/** The history entry vue-router is on: whether the last navigation replaced it, and its position. */
+interface UrlHistoryEntry {
+  readonly replaced: boolean;
+  readonly position: number;
+}
+
+/** The filters as URL state, as the probe walked them. */
+interface UrlFilterMeasure {
+  readonly pasted: UrlFilterView;
+  readonly typed: UrlFilterView & {
+    readonly historyBefore: UrlHistoryEntry;
+    readonly historyAfter: UrlHistoryEntry;
+  };
+  readonly chipped: UrlFilterView & {
+    readonly historyBefore: UrlHistoryEntry;
+    readonly historyAfter: UrlHistoryEntry;
+  };
+  readonly back: UrlFilterView;
+  readonly forward: UrlFilterView;
+  readonly reloaded: UrlFilterView;
+  readonly cleared: UrlFilterView;
+  readonly unknown: UrlFilterView;
+  readonly species: {
+    readonly url: string;
+    readonly counter: string;
+    readonly gen1: string | null;
+    readonly reads: number;
+  };
+  readonly speciesChip: {
+    readonly url: string;
+    readonly counter: string;
+    readonly gen1: string | null;
+    readonly reads: number;
+  };
+  readonly speciesCounters: readonly string[];
+}
+
 /** The palette, as the games define it and `src/styles.css` writes it. */
 const PALETTE: readonly (readonly [string, string])[] = [
   ['fire', 'rgb(240, 128, 48)'],
@@ -832,6 +921,13 @@ const TRANSITION_PROBE = `async (page) => {
     await page.waitForSelector('[data-testid="flavor-text"]');
     await page.waitForTimeout(500);
   };
+  /**
+   * Seeds the lid's remembered species (src/last-species.ts). The app reads it as it loads, so a
+   * caller seeds it and then navigates: the slab then opens the species the case is about.
+   */
+  const remember = (id) => page.evaluate((value) => {
+    sessionStorage.setItem('flamme.pokedex.last-species', String(value));
+  }, id);
 
   /**
    * The moves. \`frames\` marks the four the reader is asked to see mid-flight; the others are the
@@ -847,7 +943,16 @@ const TRANSITION_PROBE = `async (page) => {
       act: (target) => target.click('.dex-row[data-id="4"] .dex-row-link'),
     },
     { name: 'cold-row', expect: '/6', frames: true, setup: dex, act: (target) => target.click('.dex-row[data-id="6"] .dex-row-link') },
-    { name: 'tab-click', expect: '/1', frames: true, setup: dex, act: (target) => target.click('.nav-slab[href="/1"]') },
+    {
+      name: 'tab-click',
+      expect: '/1',
+      frames: true,
+      // The lid's \`species\` slab reopens the species the reader looked at last
+      // (\`src/last-species.ts\`), so the probe seeds that memory and reloads: this case measures row
+      // 1's plate travelling into the hero, which is what the hard-wired slab did.
+      setup: async () => { await remember(1); await dex(); },
+      act: (target) => target.click('[data-testid="species-slab"]'),
+    },
     { name: 'next-move', expect: '/5', frames: true, setup: () => species(4), act: (target) => target.click('#move-panel .species-nav a[href="/5"]') },
     { name: 'previous-move', expect: '/4', frames: false, setup: () => species(5), act: (target) => target.click('#move-panel .species-nav a[href="/4"]') },
     // the arrow keys are the same imperative move the swipe is (src/dex-navigation.ts), and this one
@@ -859,16 +964,17 @@ const TRANSITION_PROBE = `async (page) => {
       expect: '/1',
       frames: false,
       setup: async () => {
+        // the slab opens species 1, and row 1 is far above the window by the time it is pressed: a
+        // trigger with no visible source, which is the documented in-place fallback
+        await remember(1);
         await dex();
-        // Row 1 is far above the window now: a trigger with no visible source, which is the documented
-        // in-place fallback
         await page.evaluate(() => {
           const scroller = document.querySelector('.dex-scroll');
           scroller.scrollTop = scroller.scrollHeight;
         });
         await page.waitForTimeout(400);
       },
-      act: (target) => target.click('.nav-slab[href="/1"]'),
+      act: (target) => target.click('[data-testid="species-slab"]'),
     },
     {
       name: 'back',
@@ -954,6 +1060,23 @@ const TRANSITION_PROBE = `async (page) => {
         if (match === null) return null;
         return { x: Number(match[1]), y: Number(match[2]), width: Number(match[3]), height: Number(match[4]) };
       };
+      /** One sample of the pseudo tree: the group's box and what the four snapshots are painting. */
+      const sample = () => {
+        const names = [];
+        for (const animation of document.getAnimations()) {
+          const pseudoName = animation.effect === null || animation.effect.pseudoElement === null || animation.effect.pseudoElement === undefined ? '' : String(animation.effect.pseudoElement);
+          if (pseudoName.indexOf('::view-transition') === 0) names.push(pseudoName);
+        }
+        window.__samples.push({
+          box: groupBox(),
+          rootOld: pseudo('::view-transition-old(root)'),
+          rootNew: pseudo('::view-transition-new(root)'),
+          heroOld: pseudo('::view-transition-old(sprite-slot)'),
+          heroNew: pseudo('::view-transition-new(sprite-slot)'),
+          groupAnimation: (() => { const style = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)'); return style.animationName + ' ' + style.animationDuration; })(),
+          names: [...new Set(names)].sort().join(' '),
+        });
+      };
       const original = document.startViewTransition.bind(document);
       document.startViewTransition = (callback) => {
         window.__svt += 1;
@@ -986,23 +1109,14 @@ const TRANSITION_PROBE = `async (page) => {
                   width: Math.max(source.x + source.width, window.__heroBox.x + window.__heroBox.width) - Math.min(source.x, window.__heroBox.x),
                   height: Math.max(source.y + source.height, window.__heroBox.y + window.__heroBox.height) - Math.min(source.y, window.__heroBox.y),
                 };
+          // **The first frame of the move**, sampled the moment the pseudo tree is ready: this is the
+          // state the browser paints before the group's animation advances, and it is what the box
+          // series has to start on. A sampler that only polled on a timer could miss it entirely on a
+          // busy main thread, which would make "the plate starts at the row's own box" a claim about
+          // the timer rather than about the browser.
+          sample();
         }, () => {});
-        window.__probe = setInterval(() => {
-          const names = [];
-          for (const animation of document.getAnimations()) {
-            const pseudoName = animation.effect === null || animation.effect.pseudoElement === null || animation.effect.pseudoElement === undefined ? '' : String(animation.effect.pseudoElement);
-            if (pseudoName.indexOf('::view-transition') === 0) names.push(pseudoName);
-          }
-          window.__samples.push({
-            box: groupBox(),
-            rootOld: pseudo('::view-transition-old(root)'),
-            rootNew: pseudo('::view-transition-new(root)'),
-            heroOld: pseudo('::view-transition-old(sprite-slot)'),
-            heroNew: pseudo('::view-transition-new(sprite-slot)'),
-            groupAnimation: (() => { const style = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)'); return style.animationName + ' ' + style.animationDuration; })(),
-            names: [...new Set(names)].sort().join(' '),
-          });
-        }, 8);
+        window.__probe = setInterval(sample, 8);
         return transition;
       };
     }, move.frames);
@@ -1249,7 +1363,7 @@ const LABEL_PROBE = `async (page) => {
     return { ...box, ink };
   };
 
-  const selectors = ['.nav-slab[href="/dex"]', '.nav-slab[href="/1"]', '.device-title', '.brand-mark', '.brand-model'];
+  const selectors = ['.nav-slab[href="/dex"]', '[data-testid="species-slab"]', '.device-title', '.brand-mark', '.brand-model'];
   const labels = [];
   for (const selector of selectors) {
     // oxlint-disable-next-line no-await-in-loop -- one element at a time: each measures a screenshot
@@ -1851,9 +1965,12 @@ const LEARNSET_GENERATIONS_PROBE = `async (page) => {
   states.newest = await read();
 
   // 2. a chip on the list selects the generation, and the same species then shows that partition:
-  //    Gen 1 is Bulbasaur's 23 move learnset, not the 48 of its newest generation
+  //    Gen 1 is Bulbasaur's 23 move learnset, not the 48 of its newest generation. The search is URL
+  //    state now, so Back returns to the *filtered* list: the filter is cleared to reach the whole dex.
   await page.goBack();
   await page.waitForSelector('.dex-row');
+  await page.click('[data-testid="dex-clear"]');
+  await page.waitForSelector('.dex-row[data-id="1"]');
   await page.click('[data-testid="dex-gen-1"]');
   await page.waitForTimeout(300);
   await page.click('.dex-row[data-id="1"] .dex-row-link');
@@ -2138,7 +2255,7 @@ const TAB_ACTIVE_PROBE = `async (page) => {
     return {
       path: location.pathname,
       dex: styleOf('.nav-slab[href="/dex"]'),
-      species: styleOf('.nav-slab[href="/1"]'),
+      species: styleOf('[data-testid="species-slab"]'),
       currentCount: document.querySelectorAll('.app-nav [aria-current="page"]').length,
     };
   });
@@ -2148,16 +2265,16 @@ const TAB_ACTIVE_PROBE = `async (page) => {
   const onList = await read();
 
   // the pointer states of the slab that is **not** current: the hover material and the press material
-  await page.hover('.nav-slab[href="/1"]');
+  await page.hover('[data-testid="species-slab"]');
   await page.waitForTimeout(120);
   const hovered = await page.evaluate(() => {
-    const style = getComputedStyle(document.querySelector('.nav-slab[href="/1"]'));
+    const style = getComputedStyle(document.querySelector('[data-testid="species-slab"]'));
     return style.backgroundImage + ' | ' + style.backgroundColor;
   });
   await page.mouse.down();
   await page.waitForTimeout(60);
   const pressed = await page.evaluate(() => {
-    const style = getComputedStyle(document.querySelector('.nav-slab[href="/1"]'));
+    const style = getComputedStyle(document.querySelector('[data-testid="species-slab"]'));
     return style.backgroundImage + ' | ' + style.backgroundColor;
   });
   await page.mouse.move(4, 4);
@@ -2195,9 +2312,258 @@ const DPAD_PROBE = `async (page) => {
   });
 }`;
 
+/**
+ * The hero plate after the **species screen's own** moves: what it paints, frame by frame.
+ *
+ * The reader's complaint was that pressing next/previous, an evolution entry or the arrow keys landed
+ * on a screen whose sprite was not loaded: the destination hero painted an empty plate while its
+ * bitmap arrived. The destination's documents load in the background, so at the moment the browser
+ * captures the new side the hero has no `<img>` of its own yet — everything depends on what the app
+ * hands over (`src/sprite-slot.ts`, the pressed element's own bitmap) and on what the registry has
+ * already decoded (`src/prefetch.ts` + `src/sprite-preload.ts`, the neighbour's and each chain form's
+ * sprite, fetched and decoded before the press).
+ *
+ * The probe samples the plate on every animation frame from the press to the settled screen and
+ * classifies each **destination** frame: no `<img>` at all is the placeholder, an `<img>` without its
+ * bytes or without `data-ready` is an empty plate, and `data-ready` with its bytes is the sprite. The
+ * `chain` case is the one the app cannot answer by warming alone: Eevee's chain panel renders forms
+ * 133/134/135 and 135 is **nobody's neighbour**, so its document is not prefetched — the bitmap has to
+ * come from the entry the reader pressed.
+ */
+const HERO_PAINT_PROBE = `async (page) => {
+  const cases = [
+    { name: 'next', from: '/4', to: '/5', act: (target) => target.click('#move-panel .species-nav a[href="/5"]') },
+    {
+      name: 'previous',
+      from: '/25',
+      to: '/24',
+      act: (target) => target.click('#move-panel .species-nav a[href="/24"]'),
+    },
+    { name: 'arrow', from: '/4', to: '/5', act: (target) => target.keyboard.press('ArrowRight') },
+    {
+      name: 'chain',
+      from: '/133',
+      to: '/135',
+      act: (target) => target.click('#move-panel .evolution a[href="/135"]'),
+    },
+  ];
+  const out = {};
+  const reads = [];
+  page.on('request', (request) => {
+    if (request.url().indexOf('/graphql') !== -1) reads.push(request.postData() ?? '');
+  });
+  for (const item of cases) {
+    await page.setViewportSize(${JSON.stringify(DESKTOP)});
+    await page.goto(${JSON.stringify(ORIGIN)} + item.from);
+    await page.waitForSelector('[data-testid="flavor-text"]');
+    // settled: the screen is readable and its neighbour warm (documents and sprites) has been issued
+    await page.waitForTimeout(1800);
+    reads.length = 0;
+    await page.evaluate(() => {
+      window.__paint = [];
+      window.__press = 0;
+      const sample = () => {
+        const plate = document.querySelector('.species-sprite-frame');
+        const sprite = plate === null ? null : plate.querySelector('.sprite');
+        const image = plate === null ? null : plate.querySelector('img');
+        window.__paint.push({
+          t: window.__press === 0 ? -1 : Math.round(performance.now() - window.__press),
+          path: location.pathname,
+          img: image !== null,
+          bytes: image === null ? 0 : image.naturalWidth,
+          ready: sprite === null ? null : sprite.dataset.ready,
+          opacity: image === null ? null : getComputedStyle(image).opacity,
+        });
+        window.__raf = requestAnimationFrame(sample);
+      };
+      window.__raf = requestAnimationFrame(sample);
+    });
+    await page.evaluate(() => { window.__press = performance.now(); });
+    await item.act(page);
+    await page.waitForTimeout(1400);
+    const sampled = await page.evaluate(() => { cancelAnimationFrame(window.__raf); return window.__paint; });
+    const frames = sampled.filter((frame) => frame.t >= 0 && frame.path === item.to);
+    const painted = (frame) => frame.ready === 'true' && frame.bytes > 0 && frame.opacity === '1';
+    const first = frames.findIndex(painted);
+    out[item.name] = {
+      from: item.from,
+      to: item.to,
+      landed: await page.evaluate(() => location.pathname),
+      frames: frames.length,
+      placeholderFrames: frames.filter((frame) => !frame.img).length,
+      undecodedFrames: frames.filter((frame) => frame.img && !painted(frame)).length,
+      framesToPainted: first,
+      msToPainted: first === -1 ? -1 : frames[first].t,
+      reads: reads.length,
+      series: frames.slice(0, 16).map((frame) => (frame.img ? (painted(frame) ? 'X' : 'e') : 'P')).join(''),
+    };
+  }
+  return JSON.stringify(out);
+}`;
+
+/**
+ * The lid's `species` slab: it reopens the species the reader looked at last, across a reload.
+ *
+ * The slab was hard-wired to `/1`, so leaving the species half of the device and coming back always
+ * landed on Bulbasaur. The probe walks the reader's own path — `/742`, the `dex` slab, the `species`
+ * slab — and then repeats it after a **reload**, which is where `sessionStorage` (rather than a ref)
+ * is what is being measured.
+ */
+const SPECIES_SLAB_PROBE = `async (page) => {
+  await page.setViewportSize(${JSON.stringify(DESKTOP)});
+  const slab = () => page.evaluate(() => {
+    const element = document.querySelector('[data-testid="species-slab"]');
+    return { href: element.getAttribute('href'), current: element.getAttribute('aria-current') };
+  });
+  const walk = async () => {
+    const atSpecies = await slab();
+    await page.click('[data-testid="dex-slab"]');
+    await page.waitForFunction(() => location.pathname === '/dex', undefined, { timeout: 8000 });
+    await page.waitForTimeout(300);
+    const atList = await slab();
+    await page.click('[data-testid="species-slab"]');
+    await page.waitForFunction((expected) => location.pathname === expected, '/742', { timeout: 8000 });
+    await page.waitForSelector('[data-testid="flavor-text"]');
+    const number = await page.evaluate(() => document.querySelector('[data-testid="dex-number"]').textContent.trim());
+    return { atSpecies, atList, landed: await page.evaluate(() => location.pathname), number };
+  };
+  await page.goto(${JSON.stringify(`${ORIGIN}/742`)});
+  await page.waitForSelector('[data-testid="flavor-text"]');
+  await page.waitForTimeout(300);
+  const first = await walk();
+  const stored = await page.evaluate(() => sessionStorage.getItem('flamme.pokedex.last-species'));
+  await page.reload();
+  await page.waitForSelector('[data-testid="flavor-text"]');
+  await page.waitForTimeout(300);
+  const afterReload = await walk();
+  return JSON.stringify({ first, stored, afterReload });
+}`;
+
+/**
+ * The filters as URL state: a pasted URL, a reload, the history the two write modes produce, and the
+ * request count that proves filtering stays local.
+ *
+ * The search box, the type chips and the generation chips write the route's query now
+ * (`/dex?q=&type=&gen=`, `src/dex-query.ts`): typing **replaces** (one entry, no step per letter) and
+ * a chip **pushes** (Back steps between views). The probe types a word one character at a time, reads
+ * `history.length` before and after, presses a chip, walks back and forward, reloads the URL, and
+ * counts the GraphQL requests every step of the way: the list's one document is the only read there is.
+ */
+const URL_FILTER_PROBE = `async (page) => {
+  await page.setViewportSize(${JSON.stringify(DESKTOP)});
+  const reads = [];
+  page.on('request', (request) => {
+    if (request.url().indexOf('/graphql') !== -1) reads.push(request.postData() ?? '');
+  });
+  const view = () => page.evaluate(() => {
+    const chip = (testid) => {
+      const element = document.querySelector('[data-testid="' + testid + '"]');
+      return element === null ? null : element.getAttribute('aria-pressed');
+    };
+    const box = document.querySelector('[data-testid="dex-search"]');
+    return {
+      url: location.pathname + location.search,
+      count: document.querySelector('[data-testid="dex-count"]').textContent.trim(),
+      search: box === null ? null : box.value,
+      grass: chip('dex-type-grass'),
+      fire: chip('dex-type-fire'),
+      allTypes: chip('dex-type-all'),
+      gen1: chip('dex-gen-1'),
+      allGens: chip('dex-gen-all'),
+      clear: document.querySelector('[data-testid="dex-clear"]') !== null,
+      names: [...document.querySelectorAll('.dex-row-name')].slice(0, 3).map((row) => row.textContent.trim()),
+    };
+  });
+  /**
+   * The history entry the reader is on: vue-router's own state, which says whether the last
+   * navigation **replaced** the entry or pushed a new one, and where in the history it is. The length
+   * is not usable here: the browser caps history.length, and a long check session has long since
+   * reached the cap, so a push would look like nothing.
+   */
+  const entry = () => page.evaluate(() => ({
+    replaced: history.state !== null && history.state.replaced === true,
+    position: history.state === null ? -1 : Number(history.state.position),
+  }));
+  const out = {};
+  const waitRows = () => page.waitForSelector('.dex-row');
+  const settle = () => page.waitForTimeout(400);
+
+  // 1. a pasted URL reproduces the view, and reading it costs the list's one document
+  reads.length = 0;
+  await page.goto(${JSON.stringify(`${ORIGIN}/dex?q=bulba&type=grass&gen=1`)});
+  await waitRows();
+  await settle();
+  out.pasted = { ...(await view()), reads: reads.length };
+
+  // 2. typing writes the URL and **replaces** the entry: one character at a time, one entry
+  await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
+  await waitRows();
+  await settle();
+  const historyBefore = await entry();
+  await page.click('[data-testid="dex-search"]');
+  await page.keyboard.type('charizard', { delay: 40 });
+  await page.waitForFunction(() => location.search.indexOf('q=charizard') !== -1, undefined, { timeout: 8000 });
+  await settle();
+  out.typed = { ...(await view()), historyBefore, historyAfter: await entry(), reads: reads.length };
+
+  // 3. a chip **pushes**: the history grows by one, and Back restores the view it was pressed from
+  const historyBeforeChip = await entry();
+  await page.click('[data-testid="dex-type-fire"]');
+  await page.waitForFunction(() => location.search.indexOf('type=Fire') !== -1, undefined, { timeout: 8000 });
+  await settle();
+  out.chipped = {
+    ...(await view()),
+    historyBefore: historyBeforeChip,
+    historyAfter: await entry(),
+    reads: reads.length,
+  };
+  await page.goBack();
+  await page.waitForFunction((expected) => location.pathname + location.search === expected, out.typed.url, { timeout: 8000 });
+  await settle();
+  out.back = { ...(await view()), reads: reads.length };
+  await page.goForward();
+  await page.waitForFunction((expected) => location.pathname + location.search === expected, out.chipped.url, { timeout: 8000 });
+  await settle();
+  out.forward = { ...(await view()), reads: reads.length };
+
+  // 4. a reload keeps the view, and Clear writes the canonical URL back
+  await page.reload();
+  await waitRows();
+  await settle();
+  out.reloaded = { ...(await view()), reads: reads.length };
+  await page.click('[data-testid="dex-clear"]');
+  await page.waitForFunction(() => location.search === '', undefined, { timeout: 8000 });
+  await settle();
+  out.cleared = { ...(await view()), reads: reads.length };
+
+  // 5. an unknown value is no choice at all, and the URL is left exactly as the reader wrote it
+  await page.goto(${JSON.stringify(`${ORIGIN}/dex?q=bulba&type=Banana&gen=99`)});
+  await waitRows();
+  await settle();
+  out.unknown = { ...(await view()), reads: reads.length };
+
+  // 6. the species screen's own generation: \`?gen=1\` is the partition on screen, and a chip press
+  //    writes the URL without a request
+  reads.length = 0;
+  await page.goto(${JSON.stringify(`${ORIGIN}/1?gen=1`)});
+  await page.waitForSelector('[data-testid="move-counter"]');
+  await page.waitForTimeout(600);
+  const counter = () => page.evaluate(() => document.querySelector('[data-testid="move-counter"]').textContent.trim());
+  const speciesGen = () => page.evaluate(() => {
+    const element = document.querySelector('[data-testid="species-gen-1"]');
+    return { url: location.pathname + location.search, counter: document.querySelector('[data-testid="move-counter"]').textContent.trim(), gen1: element === null ? null : element.getAttribute('aria-pressed') };
+  });
+  out.species = { ...(await speciesGen()), reads: reads.length };
+  await page.click('[data-testid="species-gen-9"]');
+  await page.waitForFunction(() => location.search.indexOf('gen=9') !== -1, undefined, { timeout: 8000 });
+  await page.waitForTimeout(400);
+  out.speciesChip = { ...(await speciesGen()), reads: reads.length };
+  out.speciesCounters = [await counter()];
+  return JSON.stringify(out);
+}`;
+
 /** Opens a route at a viewport and flushes the shell's census. */
-async function censusAt(width: number, height: number, path: string): Promise<string> {  await cli(['run-code', `async (page) => {
-    await page.setViewportSize({ width: ${String(width)}, height: ${String(height)} });
+async function censusAt(width: number, height: number, path: string): Promise<string> {  await cli(['run-code', `async (page) => {    await page.setViewportSize({ width: ${String(width)}, height: ${String(height)} });
     await page.goto(${JSON.stringify(`${ORIGIN}${path}`)});
     await page.waitForSelector('.shell');
     await page.waitForTimeout(600);
@@ -3212,8 +3578,220 @@ async function main(): Promise<void> {
       'up, down, left, right',
     );
 
+    // 15. the hero plate after the species screen's own moves: next, previous, the arrow keys and an
+    //     evolution entry, frame by frame
+    const paint: Record<string, HeroPaintMeasure> = JSON.parse(await cli(['run-code', HERO_PAINT_PROBE]));
+    for (const [name, measured] of Object.entries(paint)) {
+      note(
+        `${name}: landed on`,
+        `${measured.landed} (expected ${measured.to}), ${String(measured.frames)} frames measured`,
+      );
+      note(
+        `${name}: frames (P = no img, e = img without its bitmap, X = the sprite)`,
+        measured.series || 'none',
+      );
+      note(
+        `${name}: the plate's sprite`,
+        `${String(measured.framesToPainted)} frame(s) after the destination committed, ${String(measured.msToPainted)} ms after the press, ${String(measured.reads)} read(s) for the move`,
+      );
+      check(`${name}: the move lands on the species it opened`, measured.landed, measured.to);
+      check(
+        `${name}: no frame of the destination shows the placeholder`,
+        measured.placeholderFrames === 0
+          ? 'none, on any frame'
+          : `${String(measured.placeholderFrames)} of ${String(measured.frames)}`,
+        'none, on any frame',
+      );
+      check(
+        `${name}: the hero plate paints its sprite in the first frame or two`,
+        measured.framesToPainted >= 0 && measured.framesToPainted <= 1
+          ? `${String(measured.msToPainted)} ms after the press`
+          : measured.series || 'never painted',
+        `${String(measured.msToPainted)} ms after the press`,
+      );
+      check(
+        `${name}: the plate is never left with an image that has no bitmap`,
+        measured.undecodedFrames === 0
+          ? 'no frame'
+          : `${String(measured.undecodedFrames)} of ${String(measured.frames)}`,
+        'no frame',
+      );
+    }
+
+    // 16. the lid's `species` slab: the species the reader looked at last, across a reload
+    const slab: SpeciesSlabMeasure = JSON.parse(await cli(['run-code', SPECIES_SLAB_PROBE]));
+    note(
+      'species slab: on /742, on the list, and back',
+      `${slab.first.atSpecies.href} → ${slab.first.atList.href} → ${slab.first.landed} (No. ${slab.first.number}), stored ${JSON.stringify(slab.stored)}`,
+    );
+    note(
+      'species slab: after a reload, on the list, and back',
+      `${slab.afterReload.atSpecies.href} → ${slab.afterReload.atList.href} → ${slab.afterReload.landed} (No. ${slab.afterReload.number})`,
+    );
+    check(
+      'species slab: the species screen remembers itself',
+      slab.first.atSpecies.href === '/742' ? 'the species it is on' : String(slab.first.atSpecies.href),
+      'the species it is on',
+    );
+    check(
+      'species slab: it is still marked as the current section',
+      slab.first.atSpecies.current === 'page' ? 'marked' : String(slab.first.atSpecies.current),
+      'marked',
+    );
+    check(
+      'species slab: dex, then species, lands on the species the reader looked at last',
+      slab.first.landed === '/742' && slab.first.number === '742'
+        ? 'the reader’s own species'
+        : `${slab.first.landed} (No. ${slab.first.number})`,
+      'the reader’s own species',
+    );
+    check(
+      'species slab: the choice is in sessionStorage, so a reload keeps it',
+      slab.stored === '742' ? 'stored' : String(slab.stored),
+      'stored',
+    );
+    check(
+      'species slab: after a reload, dex then species still lands on it',
+      slab.afterReload.landed === '/742' && slab.afterReload.number === '742'
+        ? 'the same species'
+        : `${slab.afterReload.landed} (No. ${slab.afterReload.number})`,
+      'the same species',
+    );
+
+    // 17. the filters as URL state: a pasted URL, a reload, replace-versus-push, and no request
+    const filters: UrlFilterMeasure = JSON.parse(await cli(['run-code', URL_FILTER_PROBE]));
+    note('url: pasted', JSON.stringify(filters.pasted));
+    note(
+      'url: typed one character at a time',
+      `${filters.typed.url}: entry ${String(filters.typed.historyBefore.position)} -> ${String(filters.typed.historyAfter.position)}, replaced ${String(filters.typed.historyAfter.replaced)}, ${String(filters.typed.reads)} reads`,
+    );
+    note(
+      'url: the chip press',
+      `${filters.chipped.url}: entry ${String(filters.chipped.historyBefore.position)} -> ${String(filters.chipped.historyAfter.position)}, replaced ${String(filters.chipped.historyAfter.replaced)}, ${String(filters.chipped.reads)} reads`,
+    );
+    note('url: back / forward', `${filters.back.url} / ${filters.forward.url}`);
+    note('url: after a reload', JSON.stringify(filters.reloaded));
+    note('url: cleared', JSON.stringify(filters.cleared));
+    note('url: an unknown value', JSON.stringify(filters.unknown));
+    note(
+      'url: the species screen',
+      `${filters.species.url} ${filters.species.counter} (chip I ${String(filters.species.gen1)}) → ${filters.speciesChip.url} ${String(filters.speciesCounters[0])} (chip I ${String(filters.speciesChip.gen1)}), ${String(filters.speciesChip.reads)} reads`,
+    );
+    check(
+      'url: a pasted URL reproduces the view exactly',
+      filters.pasted.search === 'bulba' &&
+        filters.pasted.grass === 'true' &&
+        filters.pasted.allTypes === 'false' &&
+        filters.pasted.gen1 === 'true' &&
+        filters.pasted.allGens === 'false' &&
+        filters.pasted.clear &&
+        filters.pasted.count === '1 of 1025'
+        ? 'the box, both chips, the Clear control and the count'
+        : JSON.stringify(filters.pasted),
+      'the box, both chips, the Clear control and the count',
+    );
+    // The device store is warm by the time this probe runs (earlier checks have read the dex), so the
+    // list may answer from IndexedDB with no request at all: what matters is that reading the URL
+    // costs **the list's one document and nothing more**.
+    check(
+      'url: reading a pasted URL costs the list’s one document, or none when the device has it',
+      filters.pasted.reads <= 1 ? 'one document, or none' : String(filters.pasted.reads),
+      'one document, or none',
+    );
+    check(
+      'url: typing writes the query and replaces the entry (no step per character)',
+      filters.typed.url === '/dex?q=charizard' &&
+        filters.typed.historyAfter.replaced &&
+        filters.typed.historyAfter.position === filters.typed.historyBefore.position
+        ? 'one entry, nine characters'
+        : `${filters.typed.url} at ${String(filters.typed.historyAfter.position)} (replaced ${String(filters.typed.historyAfter.replaced)})`,
+      'one entry, nine characters',
+    );
+    check(
+      'url: the view follows what was typed (only the Charizard line matches)',
+      filters.typed.count === '1 of 1025' && (filters.typed.names[0] ?? '').toLowerCase() === 'charizard'
+        ? '1 of 1025, Charizard'
+        : `${filters.typed.count} ${JSON.stringify(filters.typed.names)}`,
+      '1 of 1025, Charizard',
+    );
+    check(
+      'url: a chip pushes one entry',
+      filters.chipped.url === '/dex?q=charizard&type=Fire' &&
+        !filters.chipped.historyAfter.replaced &&
+        filters.chipped.historyAfter.position === filters.chipped.historyBefore.position + 1
+        ? 'one entry for the chip'
+        : `${filters.chipped.url} at ${String(filters.chipped.historyAfter.position)} (replaced ${String(filters.chipped.historyAfter.replaced)})`,
+      'one entry for the chip',
+    );
+    check(
+      'url: Back restores the view the chip was pressed from',
+      filters.back.url === filters.typed.url && filters.back.allTypes === 'true' && filters.back.fire === 'false'
+        ? 'the pre-chip view'
+        : `${filters.back.url} (all types ${String(filters.back.allTypes)})`,
+      'the pre-chip view',
+    );
+    check(
+      'url: Forward restores the chip’s view',
+      filters.forward.url === filters.chipped.url && filters.forward.fire === 'true'
+        ? 'the chip’s view'
+        : filters.forward.url,
+      'the chip’s view',
+    );
+    check(
+      'url: a reload keeps the view',
+      filters.reloaded.url === filters.forward.url &&
+        filters.reloaded.count === filters.forward.count &&
+        filters.reloaded.search === filters.forward.search
+        ? 'the same view, for one more read'
+        : JSON.stringify(filters.reloaded),
+      'the same view, for one more read',
+    );
+    check(
+      'url: Clear writes the canonical URL back',
+      filters.cleared.url === '/dex' &&
+        filters.cleared.count === '1025 of 1025' &&
+        !filters.cleared.clear
+        ? '/dex, with no filter keys at all'
+        : `${filters.cleared.url} (${filters.cleared.count})`,
+      '/dex, with no filter keys at all',
+    );
+    check(
+      'url: an unknown value is no choice, and the URL is left alone',
+      filters.unknown.url === '/dex?q=bulba&type=Banana&gen=99' &&
+        filters.unknown.allTypes === 'true' &&
+        filters.unknown.allGens === 'true' &&
+        filters.unknown.count === '1 of 1025' &&
+        filters.unknown.search === 'bulba'
+        ? 'the whole dex, filtered by the search only'
+        : JSON.stringify(filters.unknown),
+      'the whole dex, filtered by the search only',
+    );
+    check(
+      'url: no filter change costs a request',
+      String(filters.cleared.reads) === String(filters.pasted.reads)
+        ? 'the list’s one document, however many times the reader filters'
+        : `${String(filters.pasted.reads)} → ${String(filters.cleared.reads)}`,
+      'the list’s one document, however many times the reader filters',
+    );
+    check(
+      'url: the species screen reads ?gen= as its learnset',
+      filters.species.url === '/1?gen=1' && filters.species.counter === '1 / 23' && filters.species.gen1 === 'true'
+        ? '/1?gen=1, 1 / 23'
+        : `${filters.species.url} ${filters.species.counter}`,
+      '/1?gen=1, 1 / 23',
+    );
+    check(
+      'url: a species chip press writes the URL and costs no request',
+      filters.speciesChip.url === '/1?gen=9' &&
+        filters.speciesChip.reads === filters.species.reads &&
+        String(filters.speciesCounters[0]) === '1 / 48'
+        ? 'the newest generation, with no read'
+        : `${filters.speciesChip.url} ${String(filters.speciesCounters[0])}, ${String(filters.species.reads)} → ${String(filters.speciesChip.reads)}`,
+      'the newest generation, with no read',
+    );
+
     console.log(`browser-checks: the frames are in ${FRAMES_DIR}`);
-    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the navigation plate, the pending geometry, the layout shift, the counter, the scroll, the controls and the D-pad hold');
+    console.log('browser-checks: the palette, the toggle, the shell, the random button, the one navigation transition, the lid’s current tab, the labels, the switcher, the moves, the species generations, the navigation plate, the pending geometry, the layout shift, the counter, the scroll, the controls, the D-pad, the hero plate’s frames, the lid’s remembered species and the filters as URL state hold');
   } finally {
     try {
       await cli(['close']);

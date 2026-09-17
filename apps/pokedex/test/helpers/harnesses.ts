@@ -14,7 +14,6 @@ import { Favorites, Info } from '$flamme';
 
 import { newestGeneration } from '../../shared/learnset.js';
 import EvolutionChain from '../../src/components/EvolutionChain.vue';
-import { selectedGeneration } from '../../src/generation-filter.js';
 import FavoritePreview from '../../src/components/FavoritePreview.vue';
 import MoveBrowser from '../../src/components/MoveBrowser.vue';
 import MoveDisplay from '../../src/components/MoveDisplay.vue';
@@ -161,13 +160,12 @@ export const MoveBrowserHarness = defineComponent({
       const value = handle.data.value?.species ?? null;
       return value !== null && isLoaded(value) ? value : null;
     });
-    // The page's own rule, mirrored: the chips' generation, or the newest the species appears in.
+    // The page's own rule, mirrored: the URL's generation (this harness has no route of its own, so
+    // there is no choice), or the newest the species appears in.
     const learnset = computed(() =>
       (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
     );
-    const generation = computed(
-      () => selectedGeneration.value ?? newestGeneration(learnset.value),
-    );
+    const generation = computed(() => newestGeneration(learnset.value));
     const moves = computed(() =>
       learnset.value.filter((entry) => entry.generation === generation.value),
     );

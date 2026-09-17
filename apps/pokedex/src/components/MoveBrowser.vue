@@ -30,8 +30,8 @@
  */
 import { computed } from 'vue';
 
-import { useSpeciesPrefetch } from '../prefetch.js';
-import { speciesPath } from '../species-path.js';
+import { useSpeciesWarm } from '../prefetch.js';
+import { speciesLocation } from '../species-path.js';
 import type { MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
 import GenerationChips from './GenerationChips.vue';
@@ -52,14 +52,29 @@ const props = defineProps<{
   readonly id: number;
   /** The generations this species has a learnset in, for the chips. */
   readonly generations?: readonly number[] | undefined;
-  /** The generation whose learnset is on screen: the shared choice, or the species' newest. */
+  /** The generation whose learnset is on screen: the URL's choice, or the species' newest. */
   readonly generation?: number | null | undefined;
+  /**
+   * The generation the **URL** asks for, before the fallback, which the prev/next links carry on to
+   * the species either side: the choice is URL state (`src/species-path.ts`), so a move that dropped
+   * it would silently reset the learnset to the next species' newest generation.
+   */
+  readonly speciesGeneration?: number | null | undefined;
 }>();
 
-const emit = defineEmits<{ readonly next: []; readonly previous: [] }>();
+const emit = defineEmits<{
+  readonly next: [];
+  readonly previous: [];
+  /** A generation chip was pressed: the page writes it to the URL. */
+  readonly selectGeneration: [generation: number];
+}>();
 
-/** Hovering a species link warms that species' page through its `SpeciesPreview` fragment. */
-const prefetchSpecies = useSpeciesPrefetch();
+/**
+ * Hovering a species link warms that species' page **and its sprite**: the destination hero paints its
+ * own `<img>` the frame the route commits, so the bitmap has to be decoded before the press rather
+ * than fetched after it (`useSpeciesWarm`, `src/prefetch.ts`).
+ */
+const warmSpecies = useSpeciesWarm();
 
 /**
  * The counter's text, `3 / 48`. The dash pair is the pending readout: the species has not answered, so
@@ -84,9 +99,13 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
     <slot name="chain" />
 
     <!-- The learnset's generation, the same control the dex list's filter bar carries over the same
-         shared selection (`src/generation-filter.ts`): the reader picks a generation here and the
-         counter under it follows that partition. -->
-    <GenerationChips :generations="props.generations ?? []" :active="props.generation ?? null" />
+         URL key (`src/generation-filter.ts`): the reader picks a generation here and the counter under
+         it follows that partition. The page owns the write, because the choice is the route's query. -->
+    <GenerationChips
+      :generations="props.generations ?? []"
+      :active="props.generation ?? null"
+      @select="(generation) => emit('selectGeneration', generation)"
+    />
 
     <!-- The reference's move summary: the readout, and the two round paging arrows beside it. -->
     <div class="move-summary">
@@ -103,14 +122,17 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 
     <nav class="species-nav">
       <NavLink
-        :to="speciesPath(props.id - 1)"
+        :to="speciesLocation(props.id - 1, props.speciesGeneration ?? null)"
         :disabled="props.id <= 1"
         direction="back"
-        :prefetch="() => prefetchSpecies(props.id - 1)"
+        :prefetch="() => warmSpecies(props.id - 1)"
       >
         previous
       </NavLink>
-      <NavLink :to="speciesPath(props.id + 1)" :prefetch="() => prefetchSpecies(props.id + 1)">
+      <NavLink
+        :to="speciesLocation(props.id + 1, props.speciesGeneration ?? null)"
+        :prefetch="() => warmSpecies(props.id + 1)"
+      >
         next
       </NavLink>
     </nav>

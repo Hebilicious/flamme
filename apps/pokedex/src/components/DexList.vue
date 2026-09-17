@@ -40,17 +40,34 @@
  *
  * Keyboard navigation is on the search box: Down/Up move the active row, Home/End jump, Enter opens
  * it, Escape clears the query, and `/` focuses the box from anywhere on the page.
+ *
+ * ## The filter is the URL
+ *
+ * `q`, `type` and `gen` are the reader's three filters and they live in the route's query
+ * (`src/dex-query.ts`), not in this component: `/dex?q=pika&type=electric&gen=1` is a view that can be
+ * shared, bookmarked, reloaded and returned to with the back button. The inputs read the query, and a
+ * change writes it — `router.replace` while the reader is typing (a history entry per keystroke would
+ * make Back undo letters), `router.push` for a chip or the Clear control, which are discrete choices
+ * the reader expects to be able to step back from. Empty and default values are omitted, so the
+ * canonical URL of the unfiltered list is `/dex`, and a value the URL carries that the loaded dex does
+ * not offer is no choice at all rather than a filter that keeps nothing.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+
+import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 
 import {
-  EMPTY_DEX_FILTER,
   filterDex,
   generationLabel,
   generationRegion,
+  type DexFilter,
 } from '../../shared/dex-search.js';
 import type { DexNode } from '../dex-types.js';
-import { selectedGeneration, toggleGeneration } from '../generation-filter.js';
+import {
+  dexFilterFromQuery,
+  dexQueryFromFilter,
+} from '../dex-query.js';
+import { sameQuery } from '../query-value.js';
 import { useSpeciesPrefetch } from '../prefetch.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
 import { SPRITE_SLOT_NAME, spriteSlotSource } from '../sprite-slot.js';
@@ -77,13 +94,6 @@ const emit = defineEmits<{
   readonly remove: [id: number];
   readonly select: [id: number];
 }>();
-
-/** The filter controls, mutable: `DexFilter` is the read-only shape the shared rules take. */
-interface MutableDexFilter {
-  search: string;
-  type: string | null;
-  generation: number | null;
-}
 
 /** The fixed row height the window's arithmetic uses; the rows render at exactly this height. */
 const ROW_HEIGHT = 72;
@@ -120,26 +130,85 @@ const SETTLE_MS = 160;
 const EAGER_AHEAD = 6;
 
 /**
- * The three filter controls, in one object so a chip can replace one field at a time.
- *
- * `generation` is the one control the species page shares (`src/generation-filter.ts`): it reads
- * through to the module-level selection, so a chip press here changes the learnset there too, and the
- * getter keeps every `filter.generation` in this component (the chips' `aria-pressed`, `filterDex`,
- * the "is anything filtered" flag) reactive with no second source of truth.
+ * The route, which is where the three filter controls live (`src/dex-query.ts`), and the router the
+ * changes are written through.
  */
-const filter = reactive<MutableDexFilter>({
-  search: EMPTY_DEX_FILTER.search,
-  type: EMPTY_DEX_FILTER.type,
-  get generation(): number | null {
-    return selectedGeneration.value;
-  },
-  set generation(value: number | null) {
-    selectedGeneration.value = value;
-  },
+const route = useRoute();
+const router = useRouter();
+
+/** How many species each generation holds, for the chips' counts. */
+const generationCounts = computed(() => {
+  const counts = new Map<number, number>();
+  for (const node of props.nodes) {
+    counts.set(node.generation, (counts.get(node.generation) ?? 0) + 1);
+  }
+  return counts;
 });
 
-/** The rows the current filter keeps, in dex order. */
-const rows = computed(() => filterDex(props.nodes, filter));
+/** How many species carry each type, for the chips' counts. */
+const typeCounts = computed(() => {
+  const counts = new Map<string, number>();
+  for (const node of props.nodes) {
+    for (const type of node.types) {
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+  }
+  return counts;
+});
+
+/** The generations the loaded dex actually covers, in order. */
+const generations = computed(() =>
+  [...generationCounts.value.keys()].toSorted((left, right) => left - right),
+);
+
+/**
+ * The reader's filter: the route's query, read through the write that is still in flight.
+ *
+ * It is a `computed`, not a mutable object: the URL is the state, so a filter change is a navigation
+ * (`writeFilter`) and this is what the navigation produces. A type the API does not offer, or a
+ * generation the loaded dex does not cover, is **no choice** — a pasted URL with a stale or invented
+ * value lands on the whole dex rather than on an empty list, and nothing writes the URL back (the
+ * reader's URL is left exactly as it was).
+ *
+ * The one qualification is a write the router has not committed yet ({@link pendingFilter}), which is
+ * an acknowledgement rather than a second source of truth. vue-router exposes no in-flight target, and
+ * the navigation that carries a keystroke settles a task or two after the keystroke; without the
+ * overlay two things go visibly wrong in that window — a re-render patches the box back to the
+ * previous query (a dropped character), and a second press merges against the *old* query (Clear
+ * followed by a chip resurrects the search Clear removed). The overlay is dropped the instant the URL
+ * spells it, and it never outlives the component.
+ */
+const routedFilter = computed<DexFilter>(() =>
+  dexFilterFromQuery(route.query, { types: props.types, generations: generations.value }),
+);
+
+/** The filter the reader has asked for and the router has not committed yet, if any. */
+const pendingFilter = shallowRef<DexFilter | null>(null);
+
+const filter = computed<DexFilter>(() => pendingFilter.value ?? routedFilter.value);
+
+/** The query a filter spells, as this component writes it. */
+function queryOf(next: DexFilter): LocationQueryRaw {
+  return dexQueryFromFilter(route.query, next);
+}
+
+// The write is settled once the route's query is the one it asked for: from then on the URL is the
+// whole truth again and the overlay has nothing left to say.
+watch(
+  () => route.query,
+  () => {
+    const pending = pendingFilter.value;
+    if (pending !== null && sameQuery(route.query, queryOf(pending))) {
+      pendingFilter.value = null;
+    }
+  },
+);
+
+/** The generation a species link from this list carries: the reader's choice, or nothing. */
+const chosenGeneration = computed(() => filter.value.generation);
+
+/** The chunk of the list the reader's filters keep, in dex order. */
+const rows = computed(() => filterDex(props.nodes, filter.value));
 
 /** The scroll container, the window's only browser input. */
 const scrollRef = shallowRef<HTMLElement | null>(null);
@@ -173,34 +242,85 @@ watch(rows, () => {
   }
 });
 
-/** How many species each generation holds, for the chips' counts. */
-const generationCounts = computed(() => {
-  const counts = new Map<number, number>();
-  for (const node of props.nodes) {
-    counts.set(node.generation, (counts.get(node.generation) ?? 0) + 1);
-  }
-  return counts;
-});
-
-/** How many species carry each type, for the chips' counts. */
-const typeCounts = computed(() => {
-  const counts = new Map<string, number>();
-  for (const node of props.nodes) {
-    for (const type of node.types) {
-      counts.set(type, (counts.get(type) ?? 0) + 1);
-    }
-  }
-  return counts;
-});
-
-/** The generations the loaded dex actually covers, in order. */
-const generations = computed(() =>
-  [...generationCounts.value.keys()].toSorted((left, right) => left - right),
-);
-
+/**
+ * `true` when a control is actually filtering, which is what the Clear button and the empty state read.
+ * It follows the **narrowed** filter, so an unknown value in the URL neither shows a Clear button nor
+ * claims the list is filtered.
+ */
 const filtered = computed(
-  () => filter.search.trim() !== '' || filter.type !== null || filter.generation !== null,
+  () => filter.value.search.trim() !== '' || filter.value.type !== null || filter.value.generation !== null,
 );
+
+/**
+ * Writes the next filter into the route's query, in the mode the change deserves.
+ *
+ * `replace` while the reader types: a history entry per keystroke would make Back undo letters, and
+ * the reader's Back should undo the *view* changes they made deliberately. `push` for a chip and for
+ * Clear: those are discrete choices, and stepping back through them is exactly what a reader expects.
+ *
+ * A write that would not change the query is not a navigation at all: pressing the chip that is
+ * already on, or typing a character an unknown `?type=` had made inert, must not add history entries.
+ *
+ * The whole filter is written, never a field merged from the URL: the filter the reader sees is what
+ * goes into the query, so two writes in one tick (Clear, then a chip) cannot combine a fresh choice
+ * with a value the first write had already removed.
+ */
+function writeFilter(next: DexFilter, mode: 'replace' | 'push'): void {
+  pendingFilter.value = next;
+  const query = queryOf(next);
+  if (sameQuery(route.query, query)) {
+    return;
+  }
+  void (mode === 'replace' ? router.replace({ query }) : router.push({ query }));
+}
+
+/** The filter with one field replaced, for the handlers below. */
+function withChange(change: Partial<DexFilter>): DexFilter {
+  return { ...filter.value, ...change };
+}
+
+/**
+ * The search box's input: the box's own text goes into the URL as it is typed.
+ *
+ * `filter.search` is read back from the query, so the input is `:value`-bound rather than `v-model`:
+ * the URL is the one writer, and the box renders what it holds.
+ */
+function onSearchInput(event: Event): void {
+  const target = event.target;
+  if (target instanceof HTMLInputElement) {
+    writeFilter(withChange({ search: target.value }), 'replace');
+  }
+}
+
+/** A type chip: the chosen type, or `null` when the reader presses the chosen one again. */
+function selectType(type: string | null): void {
+  writeFilter(withChange({ type: type === filter.value.type ? null : type }), 'push');
+}
+
+/** A generation chip: `null` clears the choice, a generation toggles it. */
+function selectGeneration(generation: number | null): void {
+  writeFilter(
+    withChange({
+      generation: generation === null || filter.value.generation === generation ? null : generation,
+    }),
+    'push',
+  );
+}
+
+/** The Clear control: every filter back to the default, which is an empty query. */
+function clearFilter(): void {
+  writeFilter({ search: '', type: null, generation: null }, 'push');
+  activeIndex.value = 0;
+}
+
+/**
+ * Bumped by a **discrete** filter change only (the declaration is above, next to the window): the
+ * remount is the list's identity change, and typing does not go through it — a remount per keystroke
+ * is a strobe — which is why it follows the type and the generation rather than the whole filter.
+ */
+watch([() => filter.value.type, () => filter.value.generation], () => {
+  filterEpoch.value += 1;
+});
 
 /** The rows the window actually renders, paired with their index in the filtered list. */
 const windowRows = computed(() =>
@@ -448,14 +568,6 @@ function focusSearch(): void {
   searchRef.value?.select();
 }
 
-function clearFilter(): void {
-  filter.search = '';
-  filter.type = null;
-  filter.generation = null;
-  activeIndex.value = 0;
-  filterEpoch.value += 1;
-}
-
 /** Moves the keyboard cursor and keeps it on screen. */
 function moveActive(delta: number): void {
   const last = rows.value.length - 1;
@@ -496,10 +608,13 @@ function onSearchKeydown(event: KeyboardEvent): void {
     }
     case 'Escape':
       event.preventDefault();
-      if (filter.search === '') {
-        clearFilter();
+      // Escape is part of the typing flow, so it rewrites the URL rather than adding a history entry:
+      // the reader's Back should step between views, not between cleared boxes.
+      if (filter.value.search === '') {
+        writeFilter({ search: '', type: null, generation: null }, 'replace');
+        activeIndex.value = 0;
       } else {
-        filter.search = '';
+        writeFilter(withChange({ search: '' }), 'replace');
       }
       break;
     default:
@@ -520,36 +635,6 @@ function onWindowKeydown(event: KeyboardEvent): void {
   }
 }
 
-/**
- * Applies a filter change. It bumps {@link filterEpoch}, which remounts the row list and replays its
- * own fade-in: the rows are what changed, so the rows are what animates. There is no transition, no
- * direction and no movement of the toolbar.
- *
- * Typing does **not** go through here: a fade per keystroke would make the list strobe, and the
- * filter is instantaneous anyway because the list is already in memory.
- */
-function applyFilter(change: () => void): void {
-  change();
-  filterEpoch.value += 1;
-}
-
-function selectType(type: string | null): void {
-  applyFilter(() => {
-    filter.type = filter.type === type ? null : type;
-  });
-}
-
-function selectGeneration(generation: number | null): void {
-  applyFilter(() => {
-    // The "all gens" chip (`null`) clears the choice; a generation chip toggles it.
-    if (generation === null) {
-      filter.generation = null;
-    } else {
-      toggleGeneration(generation);
-    }
-  });
-}
-
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown);
 });
@@ -568,7 +653,7 @@ defineExpose({ focusSearch });
           <span class="visually-hidden">Search the dex</span>
           <input
             ref="searchRef"
-            v-model="filter.search"
+            :value="filter.search"
             class="dex-search-input"
             type="search"
             name="dex-search"
@@ -579,6 +664,7 @@ defineExpose({ focusSearch });
             spellcheck="false"
             enterkeyhint="search"
             data-testid="dex-search"
+            @input="onSearchInput"
             @keydown="onSearchKeydown"
           />
         </label>
@@ -689,6 +775,7 @@ defineExpose({ focusSearch });
           :active="entry.index === activeIndex"
           :transition-name="isSpriteSlotSource(entry.index) ? SPRITE_SLOT_NAME : undefined"
           :eager="nearViewport(entry.index)"
+          :species-generation="chosenGeneration"
           :favorite-popping="props.favoritePopping?.(entry.row.id)"
           @toggle="(id, favorite) => emit('toggle', id, favorite)"
           @remove="(id) => emit('remove', id)"

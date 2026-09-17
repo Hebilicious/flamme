@@ -30,15 +30,21 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded } from '@flamme/vue';
-import { RouterView, useRoute } from 'vue-router';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 import { SpriteInfo, type Info$result } from '$flamme';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
-import { newestGeneration } from '../../shared/learnset.js';
-import { selectedGeneration } from '../generation-filter.js';
+import {
+  effectiveGeneration,
+  generationFromQuery,
+  GENERATION_QUERY_KEY,
+  toggledGeneration,
+  withGeneration,
+} from '../generation-filter.js';
+import { rememberSpecies } from '../last-species.js';
+import { sameQuery } from '../query-value.js';
 import Container from '../components/Container.vue';
 import { speciesIdOf } from '../species-id.js';
-import type { MoveEntry } from '../species-types.js';
 import { useDexNavigation } from '../dex-navigation.js';
 import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../device-message.js';
 import { favoritePopping } from '../favorite-feedback.js';
@@ -49,10 +55,11 @@ import {
   reconcileFavorite,
 } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
-import { useSpeciesPrefetch } from '../prefetch.js';
+import { useSpeciesWarm } from '../prefetch.js';
 import { preloadSprite } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useSwipeNavigation } from '../use-swipe.js';
+import type { MoveEntry } from '../species-types.js';
 import ErrorPanel from '../components/ErrorPanel.vue';
 import EvolutionChain from '../components/EvolutionChain.vue';
 import MoveBrowser from '../components/MoveBrowser.vue';
@@ -65,7 +72,37 @@ import SpeciesPanel from '../components/SpeciesPanel.vue';
  * prop would be a second source of truth.
  */
 const route = useRoute();
+const router = useRouter();
 const id = computed(() => speciesIdOf(route.params['id']));
+
+/**
+ * The generation the URL asks for, before any fallback, and the one the screen shows.
+ *
+ * The choice is **URL state** (`/:id?gen=1`, `src/generation-filter.ts`), so a species screen can be
+ * pasted, shared and reloaded with its learnset intact, and the history walks the generations the
+ * reader actually chose. The fallback is the same rule as before: a species with no learnset in the
+ * chosen generation shows its newest, and the chips render that effective generation so the fallback
+ * is visible rather than silent.
+ */
+const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
+
+/**
+ * Remembers this species as the one the lid's `species` slab reopens (`src/last-species.ts`), on mount
+ * and on every move to another species. An id the dex cannot open is refused there, so an
+ * out-of-range URL does not become the slab's destination.
+ */
+watch(id, rememberSpecies, { immediate: true });
+
+/**
+ * The chips' press: the same toggle as before (choosing the chosen generation clears it), written to
+ * the URL as a **discrete** choice, so Back steps between the learnsets the reader looked at.
+ */
+function selectGeneration(pressed: number): void {
+  const query = withGeneration(route.query, toggledGeneration(chosenGeneration.value, pressed));
+  if (!sameQuery(route.query, query)) {
+    void router.push({ query });
+  }
+}
 
 /**
  * The route's `Info` read, sourced from the loader and therefore from the cache.
@@ -157,23 +194,17 @@ const learnset = computed<readonly MoveEntry[]>(() =>
 );
 
 /**
- * The generation on screen: the chips' choice (`src/generation-filter.ts`, the selection the dex
- * list's chips and this screen's own `GenerationChips` share), or the newest generation the species
- * appears in — the default the fixture API itself answers with (`shared/learnset.ts`), so an
- * untouched screen shows `1 / 48` for Bulbasaur rather than the 86 moves the nine generations union
- * to.
+ * The generation on screen: the URL's choice, or the newest generation the species appears in — the
+ * default the fixture API itself answers with (`shared/learnset.ts`), so an untouched screen shows
+ * `1 / 48` for Bulbasaur rather than the 86 moves the nine generations union to.
  *
  * A chosen generation the species is not in falls back to its newest: a learnset panel that shows
  * nothing is not a learnset, and 248 of the 1025 species were last printed before Gen 9. The chips
- * render this effective generation, so the fallback is visible rather than silent.
+ * render this effective generation, so the fallback is visible rather than silent. The fallback rule
+ * itself lives in `src/generation-filter.ts`, next to the key it reads, because the dex list needs the
+ * same rule read against its own chips.
  */
-const generation = computed(() => {
-  const chosen = selectedGeneration.value;
-  if (chosen === null || !learnset.value.some((entry) => entry.generation === chosen)) {
-    return newestGeneration(learnset.value);
-  }
-  return chosen;
-});
+const generation = computed(() => effectiveGeneration(chosenGeneration.value, learnset.value));
 
 /** The chosen generation's moves: one partition of the learnset, in the server's order. */
 const moves = computed<readonly MoveEntry[]>(() =>
@@ -265,27 +296,17 @@ const swipe = useSwipeNavigation({ next: goNext, previous: goPrevious });
  * on its first payload. The reach is one step because that is the species the next move opens; a
  * wider reach would only start requests earlier than the reader can ask for them.
  *
- * The sprite URL is **read back from the cache** once the prefetch has written it, not guessed from a
- * URL pattern: the composed document is what selects `sprites.front`, so the preload uses exactly the
- * URL the API answered with.
+ * The sprite URL is **read back from the cache** once the page's read has written it, not guessed from
+ * a URL pattern: the composed document is what selects `sprites.front`, so the preload uses exactly the
+ * URL the API answered with. `useSpeciesWarm` is that pair (`src/prefetch.ts`), and it is what the
+ * neighbours, the chain entries and the slabs all use, so the sprite of the screen the reader is about
+ * to open is decoded **before** the press rather than fetched after it.
  */
-const prefetchSpecies = useSpeciesPrefetch();
+const warmSpecies = useSpeciesWarm();
 const spriteUrl = useSpriteUrl();
 
 /** How many species either side of this one are warmed: the next move, and the last one. */
 const WARM_REACH = 1;
-
-/** `true` once this screen has been left: a preload that outlives it must not touch the client. */
-const disposed = ref(false);
-
-/** Warms one neighbour's page and then its sprite, in that order. */
-async function warmNeighbour(neighbour: number): Promise<void> {
-  await prefetchSpecies(neighbour);
-  if (disposed.value) {
-    return;
-  }
-  preloadSprite(spriteUrl({ parent: `${SpriteInfo.rootType}:${String(neighbour)}`, variables: {} }));
-}
 
 watch(
   id,
@@ -293,7 +314,7 @@ watch(
     for (let step = 1; step <= WARM_REACH; step += 1) {
       for (const neighbour of [current - step, current + step]) {
         if (neighbour >= 1 && neighbour <= DEX_SIZE) {
-          void warmNeighbour(neighbour);
+          void warmSpecies(neighbour);
         }
       }
     }
@@ -305,6 +326,10 @@ watch(
  * The species on screen is already being displayed, so its own bitmap is only preloaded for the
  * *next* screen: the neighbour preloads above cover the species either side, and this covers the
  * current one when it arrives, which is what keeps a swap from landing on an empty panel.
+ *
+ * The **evolution chain's** forms warm their own sprites from `SpeciesPreview.vue`: the chain is a
+ * deferred field of this document, so the page never holds a form's own `SpriteInfo` reference, and
+ * the entry that renders it is the one place that does.
  */
 watch(
   () => (species.value === null ? null : `${SpriteInfo.rootType}:${String(species.value.id)}`),
@@ -340,7 +365,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
-  disposed.value = true;
   // the device outlives this screen: its messages must not
   clearDeviceMessages();
 });
@@ -420,6 +444,8 @@ async function retryFavorite(): Promise<void> {
       :loading="loading"
       :generations="generations"
       :generation="generation"
+      :species-generation="chosenGeneration"
+      @select-generation="selectGeneration"
       @next="showNextMove"
       @previous="showPreviousMove"
     >

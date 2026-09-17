@@ -697,6 +697,97 @@ describe('the species screen warms its neighbours', () => {
     app.dispose();
   });
 
+  it('warms the sprite of every evolution form, through the registry', async () => {
+    resetPreloadedSprites();
+    // The registry's own `Image` stub: the point is which URLs the *preloader* asks for, and at what
+    // priority. The chain entries' own `<img>` elements are separate (they are DOM elements, not
+    // `new Image()`), so anything recorded here was asked for by the warm.
+    const started: { readonly src: string; readonly priority: string }[] = [];
+    const original = globalThis.Image;
+    class RecordingImage {
+      public decoding = '';
+      public fetchPriority = '';
+      public onload: (() => void) | null = null;
+      public onerror: (() => void) | null = null;
+      public addEventListener(): void {
+        // nothing ever loads in jsdom, so the registry's budget holds and the URLs stay recorded
+      }
+      public removeEventListener(): void {
+        // no listener was added
+      }
+      public set src(value: string) {
+        started.push({ src: value, priority: this.fetchPriority });
+      }
+    }
+    Object.defineProperty(globalThis, 'Image', {
+      configurable: true,
+      writable: true,
+      value: RecordingImage,
+    });
+    try {
+      const mock = createMockTransport({ species: dexFixture(6) });
+      const app = await mountApp({ transport: mock.transport, path: '/1' });
+      await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+      await waitFor(
+        () => app.wrapper.findAll('#move-panel .evolution a').length === 3,
+        app.client,
+        'the evolution chain',
+      );
+
+      // Species 1's neighbours are 2 and 0: 3 is nobody's neighbour, so its sprite is warmed by the
+      // chain entry that renders it, which is the form a press opens.
+      await waitFor(
+        () => started.some((entry) => entry.src.endsWith('/3.png')),
+        app.client,
+        'the third form’s sprite',
+      );
+      const urls = started.map((entry) => entry.src);
+      expect(urls.some((url) => url.endsWith('/2.png'))).toBe(true);
+      expect(urls.some((url) => url.endsWith('/3.png'))).toBe(true);
+      // every one of them is an **urgent** warm: the sprite of the screen the reader is about to be on
+      // is fetched at the priority the reader's own sprites use, not at the scroll window's idle pace
+      expect(started.every((entry) => entry.priority === 'high')).toBe(true);
+      app.dispose();
+    } finally {
+      Object.defineProperty(globalThis, 'Image', {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
+      resetPreloadedSprites();
+    }
+  });
+
+  it('warms an evolution form’s page and sprite from the press on its entry', async () => {
+    resetPreloadedSprites();
+    const mock = createMockTransport({ species: dexFixture(6) });
+    const app = await mountApp({ transport: mock.transport, path: '/1' });
+    await waitFor(() => app.wrapper.find('[data-testid="dex-number"]').text() === '1', app.client);
+    await waitFor(
+      () => app.wrapper.findAll('#move-panel .evolution a').length === 3,
+      app.client,
+      'the evolution chain',
+    );
+
+    // Species 1's neighbours are 2 (and 0, which does not exist), so nothing has asked for form 3's
+    // *page* yet: the press on its entry is what opens that screen, and warming it from the press is
+    // what makes the arrival a cache read. The form's **sprite** is already in the registry — the
+    // entry that renders it warmed its own bitmap as it mounted, which is the previous case — so what
+    // the press adds is the document, and the plate then has both halves ready.
+    const sprite = preloadedSpriteCount();
+    expect(sprite).toBeGreaterThan(0);
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 3)).toBe(0);
+    await app.wrapper.find('#move-panel .evolution a[href="/3"]').trigger('pointerdown');
+    await waitFor(
+      () => countForId(mock, COMPOSED_PAGE_OPERATION, 3) > 0,
+      app.client,
+      'the form’s page',
+    );
+    expect(preloadedSpriteCount()).toBeGreaterThanOrEqual(sprite);
+    app.dispose();
+    resetPreloadedSprites();
+  });
+
   it('stops at the edges of the dex', async () => {
     resetPreloadedSprites();
     const mock = createMockTransport({ species: dexFixture(3) });

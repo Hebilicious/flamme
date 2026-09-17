@@ -19,7 +19,12 @@ import { useRoute } from 'vue-router';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
 import { useDexNavigation } from '../dex-navigation.js';
-import { useSpeciesPrefetch } from '../prefetch.js';
+import {
+  generationFromQuery,
+  generationLinkQuery,
+  GENERATION_QUERY_KEY,
+} from '../generation-filter.js';
+import { useSpeciesWarm } from '../prefetch.js';
 import NavLink from './NavLink.vue';
 
 const route = useRoute();
@@ -31,11 +36,18 @@ const onList = computed(() => route.name === 'dex');
 const onSearch = computed(() => onList.value && route.query['focus'] === 'search');
 
 /**
+ * The generation the reader has chosen, which the two list tabs carry: the choice is URL state
+ * (`src/generation-filter.ts`), so a tab that dropped it would come back to an unfiltered dex and
+ * silently change the learnset of the species the reader opens next.
+ */
+const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
+
+/**
  * A random species, the one-handed way to browse. `DEX_SIZE` is the shipped National Dex size, so
  * the pick is always inside the dataset (and the naive `Math.random` is deliberate: a dex is not
  * reproducible and a seeded pick would visit the same "random" species on every reload).
  */
-const prefetchSpecies = useSpeciesPrefetch();
+const warmSpecies = useSpeciesWarm();
 
 /**
  * Opens a random species, **warmed from the press**.
@@ -43,10 +55,10 @@ const prefetchSpecies = useSpeciesPrefetch();
  * Every other move in the app is warmed before the reader asks for it: the hover and the pointer-down
  * warm a row (`NavLink`), and a species screen warms the two either side of it (`[[id]].vue`). The
  * random pick cannot be warmed in advance, because nobody knows the target until the button is
- * pressed, so the warm starts *with the press*: `prefetchRoute` runs exactly the read the
+ * pressed, so the warm starts *with the press*: `useSpeciesWarm` runs exactly the read the
  * navigation's loader and the page's own `usePageQuery()` will make (the record's composed `Info` +
  * `SpeciesTypes` document, same variables), and both **join** it instead of opening requests of
- * their own.
+ * their own; the sprite follows the read into the preloader's decoded cache.
  *
  * Because the route's documents load in the background (`flamme.config.ts`: `routing.loaders:
  * 'background'`), the push commits on the next tick and `[[id]].vue` mounts with its own pending
@@ -59,7 +71,7 @@ const prefetchSpecies = useSpeciesPrefetch();
  */
 async function openRandom(): Promise<void> {
   const id = 1 + Math.floor(Math.random() * DEX_SIZE);
-  const warm = prefetchSpecies(id);
+  const warm = warmSpecies(id);
   await navigation.openSpecies(id);
   // the read outlives the navigation: it is what fills the screen the route just committed to
   await warm;
@@ -68,14 +80,18 @@ async function openRandom(): Promise<void> {
 
 <template>
   <nav class="tab-bar" aria-label="Primary" data-testid="mobile-tab-bar">
-    <NavLink class="tab" :class="{ 'is-on': onList && !onSearch }" to="/dex">
+    <NavLink
+      class="tab"
+      :class="{ 'is-on': onList && !onSearch }"
+      :to="{ path: '/dex', query: generationLinkQuery(chosenGeneration) }"
+    >
       <span class="tab-icon" aria-hidden="true">▦</span>
       <span class="tab-label">Dex</span>
     </NavLink>
     <NavLink
       class="tab"
       :class="{ 'is-on': onSearch }"
-      :to="{ path: '/dex', query: { focus: 'search' } }"
+      :to="{ path: '/dex', query: { ...generationLinkQuery(chosenGeneration), focus: 'search' } }"
     >
       <span class="tab-icon" aria-hidden="true">⌕</span>
       <span class="tab-label">Search</span>

@@ -3,10 +3,11 @@
  *
  * The module is the app's side of the View Transition, and it is deliberately small now: it owns the
  * one constant `view-transition-name` (`SPRITE_SLOT_NAME`), decides which row wears it for a move, and
- * hands the row's own bitmap to the hero so a cold route's plate is not empty when the browser captures
- * it. The browser does the rest: it interpolates the group's box between the row's plate and the hero's
- * plate, which is the whole animation. jsdom has no layout, so the elements' rects are stubbed: the
- * test is about which row is chosen and what is handed over, not about geometry.
+ * hands the **pressed element's** own bitmap to the hero so a cold route's plate is not empty when the
+ * browser captures it. The browser does the rest: it interpolates the group's box between the row's
+ * plate and the hero's plate, which is the whole animation. jsdom has no layout, so the elements'
+ * rects are stubbed: the test is about which element is chosen and what is handed over, not about
+ * geometry.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -45,12 +46,30 @@ function paintRow(id: number, src: string): void {
   if (sprite === null) {
     throw new Error('the fixture row is missing');
   }
+  paintSlot(sprite, src);
+}
+
+/** The evolution-chain entry for one form, as `SpeciesPreview.vue` renders it: a link with a slot. */
+function chainEntry(href: string, id: number): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.className = 'preview';
+  link.setAttribute('href', href);
+  const slot = document.createElement('span');
+  slot.className = 'preview-sprite sprite-panel';
+  slot.dataset['id'] = String(id);
+  link.append(slot);
+  document.body.append(link);
+  return link;
+}
+
+/** Paints the `<img>` inside `slot`, decoded, so it can be handed to the hero. */
+function paintSlot(slot: Element, src: string, alt = 'a sprite'): void {
   const image = document.createElement('img');
   Object.defineProperty(image, 'complete', { value: true });
   Object.defineProperty(image, 'naturalWidth', { value: 96 });
   image.src = src;
-  image.alt = 'a sprite';
-  sprite.append(image);
+  image.alt = alt;
+  slot.append(image);
 }
 
 beforeEach(() => {
@@ -112,6 +131,54 @@ describe('prepareSpriteMorph', () => {
     document.querySelector('.dex-row[data-id="299"]')?.remove();
     prepareSpriteMorph(299);
     expect(spriteSlotSource.value).toBe(299);
+    expect(heroPendingSprite.value).toBeNull();
+  });
+
+  it('hands over the bitmap of the element the reader pressed', () => {
+    // An evolution-chain entry is a link into that form's screen, and the entry is painting exactly
+    // that form's sprite: the destination hero paints it until its own read lands, which is what makes
+    // the plate full in the frame the browser captures.
+    const entry = chainEntry('/6', 6);
+    stubRect(entry, { x: 500, y: 300, width: 96, height: 96 });
+    paintSlot(entry.querySelector('.preview-sprite') ?? entry, '/sprites/6.png', 'Charizard sprite');
+    prepareSpriteMorph(6, entry);
+    expect(heroPendingSprite.value?.src.endsWith('/sprites/6.png')).toBe(true);
+    expect(heroPendingSprite.value?.alt).toBe('Charizard sprite');
+  });
+
+  it('hands over an element that is itself the image', () => {
+    const entry = chainEntry('/6', 6);
+    stubRect(entry, { x: 500, y: 300, width: 96, height: 96 });
+    paintSlot(entry, '/sprites/6.png');
+    const image = entry.querySelector('img');
+    if (!(image instanceof HTMLImageElement)) {
+      throw new Error('the fixture image is missing');
+    }
+    prepareSpriteMorph(6, image);
+    expect(heroPendingSprite.value?.src.endsWith('/sprites/6.png')).toBe(true);
+  });
+
+  it('hands nothing over for a pressed element the reader cannot see', () => {
+    // the same rule as a row's: a source outside the viewport would fly the sprite in over the
+    // device's chrome, and its bitmap is refused even though the element exists
+    const entry = chainEntry('/6', 6);
+    stubRect(entry, { x: 500, y: -300, width: 96, height: 96 });
+    paintSlot(entry, '/sprites/6.png');
+    prepareSpriteMorph(6, entry);
+    expect(spriteSlotSource.value).toBe(6);
+    expect(heroPendingSprite.value).toBeNull();
+  });
+
+  it('hands nothing over for a pressed element that paints no sprite (a slab)', () => {
+    // the lid's slabs and the prev/next links are species links too, and they paint text: the hero
+    // then keeps its own placeholder rather than being handed a bitmap that is not the destination's
+    const slab = document.createElement('a');
+    slab.className = 'nav-slab';
+    slab.textContent = 'species';
+    document.body.append(slab);
+    stubRect(slab, { x: 900, y: 40, width: 120, height: 36 });
+    prepareSpriteMorph(4, slab);
+    expect(spriteSlotSource.value).toBe(4);
     expect(heroPendingSprite.value).toBeNull();
   });
 

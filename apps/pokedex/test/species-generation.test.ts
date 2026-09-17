@@ -3,8 +3,9 @@
  *
  * A learnset is per generation (`Species.moves(generation: Int)`): the same species learns a
  * different list in Red/Blue than in Scarlet/Violet, and the moves panel pages one partition. The
- * chips pick it on the list screen and, since this change, on the species screen too, over the one
- * shared selection (`src/generation-filter.ts`), so the two screens agree.
+ * chips pick it on the list screen and on the species screen too, over the one URL key
+ * (`/?gen=1`, `src/generation-filter.ts`), so the two screens agree and a shared URL reproduces the
+ * view.
  *
  * The species screen's read carries **every** generation (`moves(generation: 0)`), which is what makes
  * a chip press a local filter: these tests count the requests across every press.
@@ -12,7 +13,6 @@
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { selectedGeneration } from '../src/generation-filter.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import {
   createMockTransport,
@@ -102,6 +102,12 @@ function moveName(app: MountedApp): string {
   return app.wrapper.find('[data-testid="move-name"]').text();
 }
 
+/** The `gen` key of the route's query, or `null` when the reader has no choice. */
+function chosenGeneration(app: MountedApp): string | null {
+  const value = app.router.currentRoute.value.query['gen'];
+  return typeof value === 'string' ? value : null;
+}
+
 /** The generation whose chip is pressed, or `null`. */
 function activeGeneration(app: MountedApp): number | null {
   for (const generation of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
@@ -139,6 +145,7 @@ describe('the learnset generation', () => {
 
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');
     await flushPromises();
+    expect(chosenGeneration(app)).toBe('1');
 
     // the Gen 1 partition: two moves, the first of them Growl, and the counter follows it
     expect(activeGeneration(app)).toBe(1);
@@ -161,34 +168,39 @@ describe('the learnset generation', () => {
     expect(pageReads(mock, 1)).toBe(reads);
   });
 
-  it('is the same selection the dex list’s chips show', async () => {
+  it('is the same URL key the dex list’s chips read, in both directions', async () => {
     const mock = createMockTransport({ species: SPECIES });
     const app = await openSpecies(mock.transport);
 
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');
     await flushPromises();
+    // the choice is in the URL, which is what makes it shareable and reloadable
+    expect(chosenGeneration(app)).toBe('1');
+    expect(app.router.currentRoute.value.path).toBe('/1');
 
-    await app.router.push('/dex');
+    // the lid's `dex` slab carries the choice back to the list, whose own chip is pressed
+    await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
     await waitFor(
       () => app.wrapper.findAll('.dex-row').length > 0,
       app.client,
       'the dex list',
     );
-    // the list's own chip is pressed: one selection, two screens
+    expect(app.router.currentRoute.value.fullPath).toBe('/dex?gen=1');
     expect(app.wrapper.find('[data-testid="dex-gen-1"]').attributes('aria-pressed')).toBe('true');
     expect(app.wrapper.find('[data-testid="dex-gen-all"]').attributes('aria-pressed')).toBe('false');
 
-    // and the reverse: clearing the choice on the list reaches the species screen
+    // and the reverse: clearing the choice on the list reaches the species screen through its link
     await app.wrapper.find('[data-testid="dex-gen-all"]').trigger('click');
     await flushPromises();
-    expect(selectedGeneration.value).toBeNull();
+    expect(chosenGeneration(app)).toBeNull();
 
-    await app.router.push('/1');
+    await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
     await waitFor(
       () => app.wrapper.find('[data-testid="move-name"]').text().length > 0,
       app.client,
       'the species screen again',
     );
+    expect(app.router.currentRoute.value.fullPath).toBe('/1');
     expect(activeGeneration(app)).toBe(9);
   });
 
@@ -196,10 +208,12 @@ describe('the learnset generation', () => {
     const mock = createMockTransport({ species: SPECIES });
     const app = await openSpecies(mock.transport);
 
-    // Gen 9 chosen, then a species that was last printed in Gen 1
+    // Gen 9 chosen, then a species that was last printed in Gen 1. The move carries the choice the
+    // way the app's own prev/next links do (src/species-path.ts); a bare `push('/2')` would be a URL
+    // with no choice at all, which is not a move the app can make.
     await app.wrapper.find('[data-testid="species-gen-9"]').trigger('click');
     await flushPromises();
-    await app.router.push('/2');
+    await app.router.push({ path: '/2', query: { gen: '9' } });
     await waitFor(
       () => app.wrapper.find('[data-testid="dex-number"]').text() === '2',
       app.client,
@@ -210,8 +224,9 @@ describe('the learnset generation', () => {
     expect(app.wrapper.find('[data-testid="species-gen-9"]').exists()).toBe(false);
     expect(activeGeneration(app)).toBe(1);
     expect(counter(app)).toBe('1 / 2');
-    // the choice itself is untouched: the reader's selection is still Gen 9 for the next species
-    expect(selectedGeneration.value).toBe(9);
+    // the choice itself is untouched in the URL: it still names Gen 9, and the next species that has
+    // one shows it
+    expect(chosenGeneration(app)).toBe('9');
   });
 
   it('reserves the chips’ height while the read is in flight', async () => {
