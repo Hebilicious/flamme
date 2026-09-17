@@ -8,9 +8,10 @@
  * `[[id]]` segment is coerced from the URL's string to the document's `$id: Int!` by name, and the
  * request is issued during the navigation by the group record's own loader.
  *
- * `usePageQuery()` takes **no argument**: it reads the loader of the record that renders *this*
- * component, which is the group's record. The parent page cannot read this document and this
- * component cannot read the parent's, which is what makes the two documents independent.
+ * `useScreenQuery()` takes **no argument**: it is the same read, and it registers this group's
+ * handle with the **ready gate** the page provides (`src/screen-gate.ts`). The parent page cannot
+ * read this document and this component cannot read the parent's, which is what makes the two
+ * documents independent; the gate is how the screen still paints both in one frame.
  *
  * The chips are drawn from the same global `[data-type]` palette `TypeBadge` uses, so a species'
  * types read identically wherever they appear.
@@ -18,24 +19,33 @@
  * While the document is in flight the row is **still there**: the same `<ul class="species-types">`
  * with the same chip boxes, empty. The row used to render nothing until the data arrived, and the
  * insertion moved the flavour readout under it down by the chips' own height — a layout shift on a
- * navigation whose shell never moved.
+ * navigation whose shell never moved. The empty row is also what the gate paints: the chips are held
+ * with the rest of the screen rather than appearing on their own frame.
  */
 import { computed } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded } from '@flamme/vue';
 
+import { useScreenQuery, useScreenReady } from '../../../screen-gate.js';
 import type { SpeciesTypes$result } from '$flamme';
 
 // `SpeciesTypes$result` is this record's own document: the generated registry holds every record's
-// data, so a group names its own. The runtime needs no argument at all.
-const { data } = usePageQuery<SpeciesTypes$result>();
+// data, so a group names its own. The runtime needs no argument at all, and `useScreenQuery` is that
+// same read registered with the screen's ready gate.
+const { data } = useScreenQuery<SpeciesTypes$result>();
+
+/** `true` once every read the screen paints from has settled, this group's included. */
+const ready = useScreenReady();
 
 /**
- * The types to render, or `[]` while the document is still a loading frame. `isLoaded` is the same
- * narrowing the page's primary read uses: a loading frame is not a readable species.
+ * The types to render, or `[]` while the gate is closed or the document is still a loading frame.
+ * `isLoaded` is the same narrowing the page's primary read uses: a loading frame is not a readable
+ * species.
  */
 const types = computed<readonly string[]>(() => {
+  if (!ready.value) {
+    return [];
+  }
   const value = data.value?.species ?? null;
   return value !== null && isLoaded(value) ? value.types : [];
 });

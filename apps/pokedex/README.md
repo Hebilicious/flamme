@@ -511,10 +511,18 @@ loading frame is a `LoadingType`, not an array.
 
 **A cold navigation still costs one round trip.** The app cannot answer a species the cache has never
 held: the route commits and the screen paints immediately (`routing.loaders: 'background'`), but the
-readouts inside it stay placeholders until the payload lands. Against this fixture, whose
-`species(id:, delay:)` argument simulates 500ms, that is half a second of shimmers on a cold click and
-near zero on a hovered row or an arrow-key step. The panels' own pending state is the feedback; the
-status strip reports the queue, not the read.
+readouts inside it stay placeholders until the payload lands. The app asks the fixture for no
+artificial latency (`species(id:, delay:)` still exists and still sleeps when a document asks it to,
+which no screen's document does), so that is one local round trip plus the sprites of the screen: the
+panels' own pending state is the feedback, and the status strip reports the queue, not the read.
+
+**The species screen paints from one read, held whole.** `[[id]]/+page.gql` selects everything the
+screen paints (species, flavour, sprite, evolution chain, the whole learnset, types) with no `delay`
+and no `@defer`, and the page renders its pending state until every read it paints from has settled
+and its bitmaps are decoded (`src/screen-gate.ts`). The screen therefore cannot assemble itself in
+stages in front of the reader: name, flavour, moves, chain, types and sprite land in one frame. The
+trade is that a cold load waits for its own sprites before painting text, which on a warm move costs
+nothing because `useSpeciesWarm` has already decoded them.
 
 `MoveDisplay` reads its move node from the parent's selection rather than through
 `useFragment` (`@mask_disable` was not available when the page was written); the fragment is still

@@ -3173,15 +3173,19 @@ async function main(): Promise<void> {
       landed !== '/dex' && landed.startsWith('/') ? 'species' : 'dex',
       'species',
     );
-    // Background route documents: the screen is on display well before the fixture answers, which is
-    // the whole difference between "the reader waits" and "the reader watches it fill". The bound is
-    // the payload's own latency: the screen has to be up in less than half of it.
+    // Background route documents: the target's own screen (its panels, with their reserved boxes) is
+    // on display with the press, and the payload fills it in afterwards. The app's documents no longer
+    // ask the fixture for `delay`, so the gap between the two is one round trip rather than half a
+    // second: what this asserts is the order, which is the whole difference between "the reader waits
+    // for a screen" and "the reader watches a screen fill in". A cache that already holds the target
+    // makes the two the same frame, which is faster still, so the paint may not be later than the
+    // content.
     const firstPaint = numberField(random, 0);
     const content = numberField(random, 1);
     check(
-      'random: the target screen paints with the press, not with the payload',
-      firstPaint * 2 < content ? `under half of ${content} ms` : `${firstPaint} ms`,
-      `under half of ${content} ms`,
+      'random: the target screen paints with the press, never after its payload',
+      firstPaint <= content ? `${firstPaint} ms, payload at ${content} ms` : `${firstPaint} ms`,
+      `${firstPaint} ms, payload at ${content} ms`,
     );
     check('random: exactly one read of the target, before the route changed', field(random, 5), '1');
     check('random: the navigation joined it instead of reading again', field(random, 6), '1');

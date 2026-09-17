@@ -12,14 +12,20 @@
  * The page's **second** document, `SpeciesTypes`, is a **route group**: `[[id]]/(types)/+page.gql`
  * with its own component, `[[id]]/(types)/+page.vue`, which this page renders through the
  * `SpeciesPanel`'s `types` slot (`<RouterView />`). The group's record nests inside this one at the
- * same URL and its loader is issued in the same navigation, so the two documents cost two requests
- * in one round trip; each component reads its own with `usePageQuery()` and neither can read the
- * other's.
+ * same URL and its document composes with this one into a single request per navigation
+ * (`$flamme/routes`); each component reads its own handle through the **ready gate** this page
+ * provides (`src/screen-gate.ts`) and neither can read the other's data.
  *
- * `usePageQuery()` takes **no argument**: it reads the loader of the page currently rendering from
- * vue-router's own route records, so this file names no document, no client and no variables. The
- * handle is `useQuery`'s, so the template renders, pages and refetches exactly as before, and the
- * loader's failed read arrives in the same `errors`.
+ * `useScreenQuery()` takes **no argument** either: it is `usePageQuery` plus the registration with
+ * the gate, it reads the loader of the page currently rendering from vue-router's own route records,
+ * so this file names no document, no client and no variables. The handle is `useQuery`'s, so the
+ * template renders, pages and refetches exactly as before, and the loader's failed read arrives in
+ * the same `errors`.
+ *
+ * **One read, one paint.** The document selects everything this screen paints (species, flavour,
+ * sprite, evolution chain, the whole learnset, types) with no `delay` and no `@defer`, and the screen
+ * renders its pending state until every read it paints from has settled
+ * ({@link loading}), so the screen cannot assemble itself in stages in front of the reader.
  *
  * The star is the ordinary `useMutation`, and it is local-first because the app installed a local
  * store (`createFlamme({ local })` in `src/client.ts`): the write is queued durably, replayed when
@@ -28,12 +34,12 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
-import { usePageQuery } from '@flamme/router/auto';
 import { isLoaded } from '@flamme/vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import { SpriteInfo, type Info$result } from '$flamme';
 
 import { DEX_SIZE } from '../../shared/dex-search.js';
+import { provideScreenGate, useScreenQuery } from '../screen-gate.js';
 import {
   effectiveGeneration,
   generationFromQuery,
@@ -56,7 +62,7 @@ import {
 } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
 import { useSpeciesWarm } from '../prefetch.js';
-import { preloadSprite } from '../sprite-preload.js';
+import { decodeSprite, decodedSprite, preloadSprite } from '../sprite-preload.js';
 import { useSpriteUrl } from '../sprite-url.js';
 import { useSwipeNavigation } from '../use-swipe.js';
 import type { MoveEntry } from '../species-types.js';
@@ -74,6 +80,13 @@ import SpeciesPanel from '../components/SpeciesPanel.vue';
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => speciesIdOf(route.params['id']));
+
+/**
+ * The screen's ready gate, provided here and read by every component that paints
+ * (`src/screen-gate.ts`). It is created before the reads below register with it.
+ */
+const screen = provideScreenGate();
+const screenReady = screen.ready;
 
 /**
  * The generation the URL asks for, before any fallback, and the one the screen shows.
@@ -116,8 +129,8 @@ function selectGeneration(pressed: number): void {
  * errors, merged and deduplicated by the composable.
  */
 // The type argument is the record's own document: with a route group in the table the generated
-// registry is a union of both records' data, and `usePageQuery()` picks its loader at runtime.
-const query = usePageQuery<Info$result>();
+// registry is a union of both records' data, and the read picks its loader at runtime.
+const query = useScreenQuery<Info$result>();
 const { data, errors, fetching, refetch } = query;
 
 /**
@@ -145,6 +158,21 @@ const species = computed(() => {
 });
 
 /**
+ * The species the screen **paints**, which is the one above only while the gate is open.
+ *
+ * The read can answer a frame before the screen can be painted whole (the types arrive with the same
+ * payload, but the chain's bitmaps have to be decoded, and the group's handle has to have settled),
+ * and rendering from `species` directly is exactly how a screen assembles itself in front of the
+ * reader: the move readout and the counter paint from the learnset, so they landed a frame before the
+ * nameplate they belong to. Every value below that feeds a pixel comes from this one instead, so the
+ * screen has a single source of "what may be painted" and a single frame in which it becomes true.
+ *
+ * It is deliberately not the source of the **warms**: the sprites are preloaded and decoded from
+ * `species` as soon as the read answers, because those decodes are what the gate is waiting for.
+ */
+const shown = computed(() => (screenReady.value ? species.value : null));
+
+/**
  * The star, from the **favourite state machine** rather than from `species.favorite`.
  *
  * The write lives in `src/favorite-write.ts` (one idempotent `setFavorite` per direction, one path
@@ -156,13 +184,13 @@ const species = computed(() => {
 const favoriteWrite = useFavoriteWrite();
 
 /** The value the star renders: the machine's, or this screen's read while the machine has no entry. */
-const favorite = computed(() => favoriteValue(id.value, species.value?.favorite ?? false));
+const favorite = computed(() => favoriteValue(id.value, shown.value?.favorite ?? false));
 const favoriteIsBusy = computed(() => favoriteBusy(id.value));
 const favoriteHasFailed = computed(() => favoriteFailure(id.value) !== null);
 
 /** The **reconcile** transition: every answer this screen reads seeds the machine. */
 watch(
-  () => (species.value === null ? null : ([species.value.id, species.value.favorite] as const)),
+  () => (shown.value === null ? null : ([shown.value.id, shown.value.favorite] as const)),
   (answer) => {
     if (answer !== null) {
       reconcileFavorite(answer[0], answer[1]);
@@ -176,8 +204,11 @@ const failed = computed(
   () => species.value === null && !fetching.value && (errors.value?.length ?? 0) > 0,
 );
 
-/** Shimmer state: no readable species and no error to show. */
-const loading = computed(() => species.value === null && !failed.value);
+/** Shimmer state: no readable species and no error to show, or a read the screen paints from that
+ * has not settled yet. The gate holds the pending screen while the group's own read is still on its
+ * way, so the species, its flavour and its types never land in different frames. */
+const loading = computed(() => !screenReady.value || (species.value === null && !failed.value));
+
 
 /**
  * The species' **whole** learnset, every generation of it, as the screen read it: `Info` selects the
@@ -190,7 +221,7 @@ const loading = computed(() => species.value === null && !failed.value);
  * loading frame between the old move and the new one.
  */
 const learnset = computed<readonly MoveEntry[]>(() =>
-  (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
+  (shown.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
 );
 
 /**
@@ -327,9 +358,10 @@ watch(
  * *next* screen: the neighbour preloads above cover the species either side, and this covers the
  * current one when it arrives, which is what keeps a swap from landing on an empty panel.
  *
- * The **evolution chain's** forms warm their own sprites from `SpeciesPreview.vue`: the chain is a
- * deferred field of this document, so the page never holds a form's own `SpriteInfo` reference, and
- * the entry that renders it is the one place that does.
+ * The **evolution chain's** forms are warmed here as well as by `SpeciesPreview.vue` (which warms
+ * the entry it paints): the chain is one of the fields this document selects, so the page holds a
+ * form's own `SpriteInfo` reference and can decode those bitmaps with the rest of the screen
+ * (`paintedBitmaps` below), which is what lets the whole screen, chain included, paint in one frame.
  */
 watch(
   () => (species.value === null ? null : `${SpriteInfo.rootType}:${String(species.value.id)}`),
@@ -340,6 +372,95 @@ watch(
   },
   { immediate: true },
 );
+
+/**
+ * The bitmaps this screen paints: the hero's own sprite and the three forms of the chain, as URLs.
+ *
+ * They are part of what the screen paints, so they are held with the rest of it. The hero plate is
+ * the obvious one; the chain is the subtle one. `EvolutionChain` only swaps to a new species' forms
+ * once their bitmaps are **decoded** (so the boxes never show a half-painted frame), which is one
+ * frame after the data on a load whose chain was not warmed — the one part of the screen that could
+ * still land late. Holding the same decoded question here means the chain's swap is already
+ * satisfied when the payload lands, and the whole screen goes up in one frame.
+ *
+ * A screen whose sprites the warm already decoded (`useSpeciesWarm`, `src/prefetch.ts`: the reader's
+ * own moves, a hovered row's page) waits for nothing here, which is why the reader's own presses stay
+ * a cache read painted on the next frame.
+ */
+const paintedBitmaps = computed<readonly string[]>(() => {
+  const current = species.value;
+  if (current === null) {
+    return [];
+  }
+  const urls: string[] = [];
+  const hero = spriteUrl({ parent: `${SpriteInfo.rootType}:${String(current.id)}`, variables: {} });
+  if (hero !== null) {
+    urls.push(hero);
+  }
+  for (const form of current.evolution_chain ?? []) {
+    const url = spriteUrl(form[' $fragments'].SpriteInfo);
+    if (url !== null && !urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+  return urls;
+});
+
+/**
+ * The bitmaps this screen has been told it can paint: the ones the registry already held, and the
+ * ones whose fetch settled while the payload was landing.
+ *
+ * `decodedSprite` is the synchronous question and it is not reactive (the registry is a plain map), so
+ * the answer is mirrored here as the promise settles. A URL whose file could not be read is settled
+ * too: a broken sprite must not hold the screen pending forever.
+ */
+const readyBitmaps = ref<ReadonlySet<string>>(new Set());
+const failedBitmaps = ref<ReadonlySet<string>>(new Set());
+
+/** `true` once every bitmap this screen paints can be painted, or has failed to arrive. */
+const bitmapsDecoded = computed(() =>
+  paintedBitmaps.value.every(
+    (url) => readyBitmaps.value.has(url) || failedBitmaps.value.has(url),
+  ),
+);
+
+watch(
+  paintedBitmaps,
+  (urls) => {
+    const held = urls.filter((url) => decodedSprite(url));
+    if (held.length > 0) {
+      readyBitmaps.value = new Set([...readyBitmaps.value, ...held]);
+    }
+    const missing = urls.filter(
+      (url) => !held.includes(url) && !failedBitmaps.value.has(url),
+    );
+    if (missing.length === 0) {
+      return;
+    }
+    // The urgent warm: these are the pictures of the screen the reader is looking at or about to be
+    // on (`src/sprite-preload.ts` drains the urgent tier first, ahead of the scroll window and the
+    // idle remainder).
+    for (const url of missing) {
+      preloadSprite(url);
+    }
+    void Promise.all(missing.map((url) => decodeSprite(url))).then((results) => {
+      const ready = new Set(readyBitmaps.value);
+      const broken = new Set(failedBitmaps.value);
+      for (const [index, decoded] of results.entries()) {
+        const url = missing[index] ?? '';
+        // `decodeSprite` answers `true` for an engine that cannot report a bitmap at all (jsdom, an
+        // old WebKit), which is the same rule `Sprite.vue` states: there is nothing to wait for.
+        (decoded ? ready : broken).add(url);
+      }
+      readyBitmaps.value = ready;
+      failedBitmaps.value = broken;
+      return true;
+    });
+  },
+  { immediate: true, flush: 'sync' },
+);
+
+screen.register(() => bitmapsDecoded.value);
 
 /** The arrow keys are the gesture's keyboard equivalent, not a second feature. */
 function onKeydown(event: KeyboardEvent): void {
@@ -376,7 +497,7 @@ onBeforeUnmount(() => {
  * same pending and loaded (`.species-sprite` is a fixed 10.5rem box in a fixed panel), which is what
  * makes the name safe while the read is still in flight.
  */
-const starPopping = computed(() => favoritePopping(species.value?.id));
+const starPopping = computed(() => favoritePopping(shown.value?.id));
 
 /**
  * Writes one favourite state. Both the star's click and its right-click come through here, so the
@@ -394,24 +515,24 @@ async function writeFavorite(speciesId: number, next: boolean): Promise<void> {
 
 /** Flips the star. */
 async function toggleFavorite(): Promise<void> {
-  if (species.value === null) {
+  if (shown.value === null) {
     return;
   }
-  await writeFavorite(species.value.id, !favorite.value);
+  await writeFavorite(shown.value.id, !favorite.value);
 }
 
 /** Right-click on a filled star: the same write, one direction. Nothing to remove on an empty one. */
 async function removeFavorite(): Promise<void> {
-  if (species.value === null || !favorite.value) {
+  if (shown.value === null || !favorite.value) {
     return;
   }
-  await writeFavorite(species.value.id, false);
+  await writeFavorite(shown.value.id, false);
 }
 
 /** The parked write, sent again from the panel's retry control. */
 async function retryFavorite(): Promise<void> {
-  if (species.value !== null) {
-    await favoriteWrite.retry(species.value.id);
+  if (shown.value !== null) {
+    await favoriteWrite.retry(shown.value.id);
   }
 }
 </script>
@@ -422,7 +543,7 @@ async function retryFavorite(): Promise<void> {
        work wherever the finger lands. -->
   <Container v-else :data-species-id="id" @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
     <SpeciesPanel
-      :species="species"
+      :species="shown"
       :loading="loading"
       :favorite="favorite"
       :favorite-busy="favoriteIsBusy"
@@ -449,8 +570,10 @@ async function retryFavorite(): Promise<void> {
       @next="showNextMove"
       @previous="showPreviousMove"
     >
-      <!-- The defer boundary's own state travels with the chain: the right panel is where it lives. -->
-      <template #chain><EvolutionChain :species="species" :result="query" /></template>
+      <!-- The chain is one of the fields this screen's one read carries, so it needs no boundary and
+           no state of its own: `EvolutionChain` holds the previous species' forms until the
+           destination's own are decoded. -->
+      <template #chain><EvolutionChain :species="shown" /></template>
     </MoveBrowser>
   </Container>
 </template>

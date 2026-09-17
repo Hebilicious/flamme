@@ -1,16 +1,32 @@
 	query Info($id: Int! = 1) @loading {
-		species(id: $id, delay: 500) {
+		# The screen's **one** read, with nothing artificial in it and nothing staged.
+		#
+		# No `delay`: the fixture's `Species.delay` argument still exists (`server/schema.graphql`) and
+		# its resolver still sleeps for it (tests drive it), but no document the reader looks at asks
+		# for latency. It used to be `delay: 500` here, which is why the name and the flavour arrived
+		# half a second after the sprite and the moves: this document's payload was the slow one.
+		#
+		# No `@defer`: the evolution chain used to be a deferred fragment, so the chain was a second
+		# stage by construction (the fixture holds a deferred patch back by `deferDelayMs`, 600ms by
+		# default). `@defer` is still supported and still covered -- the fixture's multipart writer and
+		# its delay in `server/test/incremental.test.ts`, the client's patch merging in
+		# `packages/runtime/test/incremental.test.ts`, the boundary in
+		# `packages/vue/test/deferred.test.ts` -- it is simply not used on a screen a reader looks at,
+		# because the reader must not be able to see the screen assemble itself.
+		#
+		# `types` is selected here as well as in the group's own document: this is the payload the
+		# screen paints the species from, and the types are one of the things it paints.
+		species(id: $id) {
 			id
 			pokedexNumber
 			name
 			flavor_text
 			favorite
+			types
 			...SpriteInfo
-			... @defer(label: "evolutionChain") {
-				evolution_chain @loading(count: 3) {
-					id
-					...SpeciesPreview
-				}
+			evolution_chain @loading(count: 3) {
+				id
+				...SpeciesPreview
 			}
 			# The **whole** learnset, every generation of it, in the screen's one read. The list is
 			# not paginated over the wire any more: `first: 1` + `@paginate` made every arrow press a

@@ -55,18 +55,57 @@ export function setTransitionDirection(direction: TransitionDirection): void {
 export interface ViewTransitionOptions {
   /** Default `forward`. */
   readonly direction?: TransitionDirection;
+  /**
+   * `false` runs the update **without** starting a transition. Default `true`.
+   *
+   * A press that arrives while a transition this app started is still running is an intermediate
+   * press: the reader is holding an arrow key, or walking the dex with a fast finger, and the screen
+   * between two of those presses is a frame on the way rather than a place they stopped. Starting a
+   * second transition there is what made the sequence slow: the browser has to capture a snapshot the
+   * new transition is about to discard, and the update waits for it, so the destination lands two or
+   * three frames late (and, while the fixture's `delay: 500` was still in the app's documents, a
+   * whole round trip late). `src/dex-navigation.ts` and `NavLink` ask
+   * {@link viewTransitionInFlight} and pass `false`, so an intermediate press is a plain, immediate
+   * route change; the plate morphs again on the next press the reader makes once it has settled. The
+   * shared element's name is still prepared and still cleared on every path.
+   */
+  readonly transition?: boolean;
+  /**
+   * When the returned promise resolves. Default `'transition'`: after the animation has finished.
+   *
+   * `'update'` resolves as soon as the update callback has run and Vue has rendered, and lets the
+   * animation keep running. It is for callers that are **queuing** moves rather than making one: a
+   * held arrow key must open its next species as soon as the route has committed, not wait 260ms for
+   * an animation of a screen the reader has already left (`src/dex-navigation.ts`). The morph is
+   * still cleared when the animation ends, on every path.
+   */
+  readonly settle?: 'transition' | 'update';
+}
+
+/** How many transitions this app has started and not yet seen finish. */
+let running = 0;
+
+/**
+ * `true` while a view transition this app started is still running.
+ *
+ * It counts the app's **own** transitions (`document.startViewTransition` calls made through
+ * {@link runViewTransition}), which is what a rapid sequence coalesces. A transition started by
+ * something else in the page is not something this app can reason about.
+ */
+export function viewTransitionInFlight(): boolean {
+  return running > 0;
 }
 
 /**
- * Runs `update` inside a view transition, or plainly when the API is unavailable or motion is
- * reduced. Resolves `true` when a transition actually ran, which is what the browser check asserts.
+ * Runs `update` inside a view transition, or plainly when the API is unavailable, motion is reduced,
+ * or the caller asked for a plain update ({@link ViewTransitionOptions.transition}). Resolves `true`
+ * when a transition actually ran, which is what the browser check asserts.
  *
- * There is no "skip this one" option any more. There used to be, so that a species page whose data
- * the cache could not answer navigated *outside* a transition: `router.push` did not resolve until
- * the route's loader had fetched, and a transition around that held the browser's snapshot of the
- * old screen for the whole round trip. Route documents now load in the background
- * (`flamme.config.ts`: `routing.loaders: 'background'`), so the push commits immediately and every
- * move animates.
+ * There is still no "skip this one because the cache cannot pay for it" option: route documents load
+ * in the background (`flamme.config.ts`: `routing.loaders: 'background'`), so `router.push` commits
+ * as soon as the request is on the wire and every move animates. What `transition: false` is for is
+ * the second and later press of a rapid sequence, where an animation would cost frames the reader
+ * has already moved past.
  *
  * The update callback is where the DOM changes: `runViewTransition` awaits it and a `nextTick`, so
  * Vue's render is part of the same transition and the new snapshot is the committed one.
@@ -84,7 +123,7 @@ export async function runViewTransition(
 ): Promise<boolean> {
   setTransitionDirection(options.direction ?? 'forward');
 
-  if (!viewTransitionsSupported() || prefersReducedMotion()) {
+  if (options.transition === false || !viewTransitionsSupported() || prefersReducedMotion()) {
     await update();
     await nextTick();
     // no transition ran, so there is nothing to morph and no name may stay behind
@@ -94,6 +133,11 @@ export async function runViewTransition(
 
   /** The update's own failure, kept out of the browser's promise chain so it can be re-thrown. */
   let failure: { error: unknown } | null = null;
+  /** Resolves once the update callback has run and Vue has rendered, success or failure. */
+  let markUpdated: (() => void) | null = null;
+  const updated = new Promise<void>((resolve) => {
+    markUpdated = resolve;
+  });
   const callback = async (): Promise<void> => {
     try {
       await update();
@@ -101,28 +145,46 @@ export async function runViewTransition(
     } catch (error) {
       failure = { error };
       throw error;
+    } finally {
+      markUpdated?.();
     }
   };
 
   let transition: ViewTransition;
+  running += 1;
   try {
     transition = document.startViewTransition(callback);
   } catch {
     // A browser that throws here (a disabled API, a document that is not displayed) still gets the
     // update: the animation is optional, the state change is not.
+    running -= 1;
     await callback();
     clearSpriteMorph();
     return false;
   }
 
-  try {
-    await transition.finished;
-  } catch {
-    // A skipped or interrupted transition rejects `finished`; the update it carried already ran.
-    // The callback's own failure is re-thrown below instead, so a caller still sees it.
-  } finally {
-    clearSpriteMorph();
+  /** The animation's own end: the name comes off the shared element on every path. */
+  const animationDone = transition.finished
+    .catch(() => {
+      // A skipped or interrupted transition rejects `finished`; the update it carried already ran.
+    })
+    .then(() => {
+      running -= 1;
+      clearSpriteMorph();
+      return true;
+    });
+
+  if (options.settle === 'update') {
+    await updated;
+    // the animation is left to run out; a caller that is walking the dex must not wait for it
+    void animationDone;
+    if (failure !== null) {
+      throw (failure as { error: unknown }).error;
+    }
+    return true;
   }
+
+  await animationDone;
   if (failure !== null) {
     throw (failure as { error: unknown }).error;
   }
