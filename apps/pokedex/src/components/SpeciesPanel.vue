@@ -131,14 +131,16 @@ function onContextMenu(event: MouseEvent): void {
          for as long as the route's documents are in flight, and `eager` puts the slot's own `<img>` in
          the DOM in the frame it mounts instead of waiting for an `IntersectionObserver` callback that
          arrives after the snapshot. -->
-    <div class="species-sprite-frame sprite-panel">
+    <div
+      class="species-sprite-frame sprite-panel"
+      :style="{ viewTransitionName: SPRITE_SLOT_NAME }"
+    >
       <Sprite
         id="species-sprite"
         :species="props.species"
         class="species-sprite"
         :pending="pendingSprite"
         :eager="true"
-        :style="{ viewTransitionName: SPRITE_SLOT_NAME }"
       />
     </div>
 

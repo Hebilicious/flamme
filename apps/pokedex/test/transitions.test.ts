@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { Info } from '$flamme';
 
 import { FAVORITE_POP_CLASS } from '../src/favorite-feedback.js';
-import { SPRITE_MORPH_ATTRIBUTE, SPRITE_SLOT_NAME } from '../src/sprite-slot.js';
+import { SPRITE_SLOT_NAME, spriteSlotSource } from '../src/sprite-slot.js';
 import { TRANSITION_DIRECTION_ATTRIBUTE } from '../src/view-transition.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import { createMockTransport, dexFixture } from './helpers/mock-transport.js';
@@ -107,7 +107,7 @@ function heroName(app: MountedApp): string | null {
     return null;
   }
   expect(names).toEqual([`${SPRITE_SLOT_NAME}:div`]);
-  expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(SPRITE_SLOT_NAME);
+  expect(transitionName(app.wrapper.find('.species-sprite-frame'))).toBe(SPRITE_SLOT_NAME);
   return names[0] ?? null;
 }
 
@@ -160,7 +160,7 @@ describe('navigating from the list to a species', () => {
     expect(heroName(app)).toBe(`${SPRITE_SLOT_NAME}:div`);
     // jsdom lays nothing out, so no box can be measured on either side: the morph is declined (the
     // documented "no measured destination, no morph" rule) and no attribute may stay behind either
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
+    expect(spriteSlotSource.value).toBeNull();
     app.dispose();
   });
 
@@ -235,7 +235,7 @@ describe('navigating from the list to a species', () => {
     // pending: no readouts, but the slot is there, named, and it is the destination
     expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
     expect(app.wrapper.find('#species-sprite').exists()).toBe(true);
-    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(SPRITE_SLOT_NAME);
+    expect(transitionName(app.wrapper.find('.species-sprite-frame'))).toBe(SPRITE_SLOT_NAME);
 
     // the payload fills the same slot in place, which is the cold-path content arrival
     await waitFor(
@@ -243,7 +243,7 @@ describe('navigating from the list to a species', () => {
       app.client,
       'the cold payload',
     );
-    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(SPRITE_SLOT_NAME);
+    expect(transitionName(app.wrapper.find('.species-sprite-frame'))).toBe(SPRITE_SLOT_NAME);
     app.dispose();
   });
 
@@ -346,7 +346,7 @@ describe('navigating from the list to a species', () => {
     // no transition ran, so the prepared source was released: a name left on a row would abort the
     // next transition on a duplicate
     expect(namedElements(app)).toEqual([`${SPRITE_SLOT_NAME}:div`]);
-    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
+    expect(spriteSlotSource.value).toBeNull();
     Reflect.deleteProperty(window, 'matchMedia');
     app.dispose();
   });
