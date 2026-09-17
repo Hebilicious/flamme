@@ -339,27 +339,33 @@ button {
 }
 
 /*
- * The named element, restored to the shape the owner approved: the old snapshot is hidden, the new one
- * is opaque and fills the group, and the group itself never animates. That is what makes a sprite
- * appear exactly where it belongs, at its final size, with nothing travelling and nothing fading.
+ * The one named element, and the one animation a navigation runs: the destination hero sprite settles
+ * into place.
  *
- * Three things here are load-bearing and were all missing in the version that looked broken:
- *  - `width`/`height`/`object-fit` on the new snapshot. A view-transition snapshot is the element's own
- *    bitmap, so without these it paints at the sprite's intrinsic 96px inside a much larger group and
- *    the reader sees a small sprite pop into a big frame.
- *  - `opacity: 1` with no animation on the new snapshot. A fade starting at zero paints nothing for the
- *    first frames, and on a background route (the screen mounts while its documents load) the fade is
- *    over before the sprite even arrives, so the sprite then appears with no transition at all.
- *  - `opacity: 0` on the old snapshot. It exists on a species to species move; leaving it visible shows
- *    two sprites at once for the length of the transition.
+ * The rules that matter, and why:
+ *  - `width`/`height`/`object-fit` on the new snapshot. A snapshot is the element's own bitmap, so
+ *    without these it paints at the sprite's intrinsic 96px inside a 370px frame: a small sprite where
+ *    a large one belongs.
+ *  - the scale and the fade are on the **snapshot**, not on the group. The group's box is the same box
+ *    on every species screen, so animating it would do nothing; a transform on the snapshot scales the
+ *    sprite inside that box, which is the motion the reader sees.
+ *  - no travel of any kind. A previous version measured the clicked row's rect and interpolated the
+ *    group's box from the row's 52px square to the hero's, which the owner called awful; the trigger
+ *    must not change the move, so a row click, a lid tab and a move all run this.
+ *  - the old snapshot is hidden. It exists on a species to species move, and leaving it visible shows
+ *    two sprites at once.
+ *  - **scale only, never opacity.** A fade was tried: it lets the panel behind the sprite show through
+ *    while the sprite is translucent (measured, 0.65 of the backdrop), which is the same flash the root
+ *    cross-fade was removed for. A scale keeps the sprite opaque on every frame and still moves.
+ *  - `animation-duration` is real. With every rule set to `none` the transition completes in a single
+ *    frame and the reader sees a hard cut, which is what "zero animation" meant.
  */
 ::view-transition-old(sprite-slot) {
   animation: none;
   opacity: 0;
 }
 ::view-transition-new(sprite-slot) {
-  animation: none;
-  opacity: 1;
+  animation: hero-in 200ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -368,7 +374,48 @@ button {
 }
 ::view-transition-group(sprite-slot) {
   animation: none;
-  transform-origin: top left;
+  transform-origin: 50% 50%;
+}
+@keyframes hero-in {
+  from {
+    transform: scale(0.86);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/*
+ * What a cold route does have: its own entrance. A background route paints a pending screen made of
+ * skeletons, and the payload replaces them in place, after the view transition has already finished.
+ * The frames, the panels and the sprite slot keep their geometry (that is the zero-layout-shift rule),
+ * so the arrival is animated on the content itself: the sprite settles, and the readouts rise the few
+ * pixels into place. Transform and opacity only, so nothing reflows.
+ */
+.settles {
+  animation: settle-in 200ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes settle-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.species-sprite img {
+  animation: sprite-settle 220ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+@keyframes sprite-settle {
+  from {
+    transform: scale(0.88);
+  }
+  to {
+    transform: scale(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -377,7 +424,9 @@ button {
   ::view-transition-new(*) {
     animation: none !important;
   }
-  .favorite-pop {
+  .favorite-pop,
+  .settles,
+  .species-sprite img {
     animation: none !important;
   }
 }

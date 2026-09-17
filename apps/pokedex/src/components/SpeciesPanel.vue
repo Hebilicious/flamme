@@ -97,7 +97,7 @@ function onContextMenu(event: MouseEvent): void {
 
     <p class="nameplate">
       <Shimmer v-if="props.loading || !props.species" width="60%" height="1.4rem" />
-      <Display v-else :message="props.species.name" />
+      <Display v-else class="settles" :message="props.species.name" />
       <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
     </p>
 
@@ -132,7 +132,7 @@ function onContextMenu(event: MouseEvent): void {
     <p v-if="props.loading || !props.species" class="flavor-text is-pending" aria-hidden="true">
       <Shimmer width="90%" height="1em" />
     </p>
-    <p v-else class="flavor-text" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
+    <p v-else class="flavor-text settles" data-testid="flavor-text">{{ props.species.flavor_text }}</p>
 
   </Panel>
 </template>
