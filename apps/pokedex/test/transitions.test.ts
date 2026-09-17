@@ -1,13 +1,15 @@
 /**
  * The app's own animations, asserted through the app: a row click navigates **inside**
- * `document.startViewTransition` and names **nothing** (the transition is the same one the lid's
- * `species` slab starts), and a favourite toggle starts **no** transition at all: it pops the star it
- * was pressed on.
+ * `document.startViewTransition`, names the row it leaves as the shared sprite slot's source and the
+ * hero it lands on as its destination, and a favourite toggle starts **no** transition at all: it pops
+ * the star it was pressed on.
  *
- * The stub replaces the API rather than the code under test, so the assertions are about what the
- * app asked the browser to do. What the browser then paints is asserted in the real browser
- * (`test/browser-checks.ts`: frame sampling across a toggle, the pseudo-element tree of both
- * navigation kinds and the group boxes over time, the computed type colours; see the README).
+ * The stub replaces the API rather than the code under test, so the assertions are about what the app
+ * asked the browser to do: the named set it handed over **at the moment the snapshot was taken** is
+ * read back out of the stub. What the browser then paints is asserted in the real browser
+ * (`test/browser-checks.ts`: frame sampling across a toggle, the pseudo-element tree of every
+ * navigation trigger, the group's transform series over time and the frames themselves; see the
+ * README).
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -20,10 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { Info } from '$flamme';
 
 import { FAVORITE_POP_CLASS } from '../src/favorite-feedback.js';
-import {
-  HERO_TRANSITION_NAME,
-  TRANSITION_DIRECTION_ATTRIBUTE,
-} from '../src/view-transition.js';
+import { SPRITE_MORPH_ATTRIBUTE, SPRITE_SLOT_NAME } from '../src/sprite-slot.js';
+import { TRANSITION_DIRECTION_ATTRIBUTE } from '../src/view-transition.js';
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import { createMockTransport, dexFixture } from './helpers/mock-transport.js';
 
@@ -72,32 +72,42 @@ function transitionName(wrapper: DOMWrapper<Element>): string {
   return element.style.viewTransitionName;
 }
 
-/**
- * Every element in the document that carries a `view-transition-name`, sorted.
- *
- * A name is what puts an element into the browser's snapshot tree, so this is the list of things a
- * transition can capture. There is exactly **one**, and it is on the destination species screen's hero
- * sprite (`HERO_TRANSITION_NAME`, `src/view-transition.ts`): a name on the source side as well would
- * give the browser two boxes to interpolate, which is the measured sprite morph the owner rejected. On
- * the dex list — the source of a row click, a lid tab's click and a browser back — this is empty, and
- * that is correct: a dex → dex move has nothing to capture. (The document element's own `root` name is
- * the browser's, not this app's, and jsdom does not set it.)
- */
-function namedElements(app: MountedApp): string[] {
-  return [...app.wrapper.element.querySelectorAll('*')]
-    .map((element) => (element instanceof HTMLElement ? element.style.viewTransitionName : ''))
-    .filter((name) => name !== '')
+/** Every element carrying a `view-transition-name` inside `root`, in document order, as `name:tag`. */
+function namedIn(root: ParentNode): string[] {
+  return [...root.querySelectorAll('*')]
+    .map((element) => {
+      if (!(element instanceof HTMLElement)) {
+        return '';
+      }
+      const name = element.style.viewTransitionName;
+      return name === '' ? '' : `${name}:${element.tagName.toLowerCase()}`;
+    })
+    .filter((entry) => entry !== '')
     .toSorted();
 }
 
-/** The one name the app may carry, on the hero, or `null` when nothing is named. */
+/**
+ * Every element in the app that carries a `view-transition-name`, sorted.
+ *
+ * A name is what puts an element into the browser's snapshot tree, so this is the list of things a
+ * transition captures. Both ends of a move into a species screen wear the app's one name
+ * (`SPRITE_SLOT_NAME`, `src/sprite-slot.ts`): the row the reader activated — or the hero they are
+ * leaving, which already wears it — and the destination hero. Nothing else is ever named. Between
+ * navigations the list is the hero alone on a species screen and empty on the dex, which is the
+ * documented fallback for a trigger with no visible source.
+ */
+function namedElements(app: MountedApp): string[] {
+  return namedIn(app.wrapper.element);
+}
+
+/** The name of the app's one named element, asserted to be the hero. */
 function heroName(app: MountedApp): string | null {
   const names = namedElements(app);
   if (names.length === 0) {
     return null;
   }
-  expect(names).toEqual([HERO_TRANSITION_NAME]);
-  expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(HERO_TRANSITION_NAME);
+  expect(names).toEqual([`${SPRITE_SLOT_NAME}:div`]);
+  expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(SPRITE_SLOT_NAME);
   return names[0] ?? null;
 }
 
@@ -111,13 +121,12 @@ async function openSpecies(app: MountedApp): Promise<void> {
 }
 
 describe('navigating from the list to a species', () => {
-  it('pushes a warm navigation inside a view transition, and names only the destination hero', async () => {
+  it('pushes a warm navigation inside a view transition, with the row and the hero sharing one name', async () => {
     const calls = installViewTransitions();
     const { app } = await openDex();
 
-    // At rest the row carries no name, and the press does not add one: a named source would give the
-    // browser two boxes to interpolate, which is the measured sprite morph the owner rejected
-    // (`src/styles.css`). One name, on the destination, on every trigger.
+    // At rest the row carries no name: nothing is captured on a dex → dex move, and a name that
+    // outlived its move would be a duplicate the browser refuses on the *next* transition.
     const rowSprite = app.wrapper.find('.dex-row[data-id="1"] .dex-row-sprite');
     expect(transitionName(rowSprite)).toBe('');
     expect(namedElements(app)).toEqual([]);
@@ -134,6 +143,11 @@ describe('navigating from the list to a species', () => {
     );
 
     await link.trigger('click');
+    // The source and the destination carry the **same** name across the move: the row the reader
+    // pressed wears it now, in the DOM the browser is about to capture, and the hero wears it on the
+    // other side. The list names exactly one row, and only while that move is running.
+    expect(transitionName(rowSprite)).toBe(SPRITE_SLOT_NAME);
+    expect(namedElements(app)).toEqual([`${SPRITE_SLOT_NAME}:div`]);
     await openSpecies(app);
 
     expect(calls).toHaveLength(1);
@@ -142,34 +156,40 @@ describe('navigating from the list to a species', () => {
     expect(app.router.currentRoute.value.path).toBe('/1');
     // a forward navigation publishes its direction for the stylesheet
     expect(document.documentElement.getAttribute('data-vt-direction')).toBe('forward');
-    // the row still carries no name after the move; the hero is the one named element, on the
-    // destination, and it is the same box it will fade in at
-    expect(transitionName(rowSprite)).toBe('');
-    expect(heroName(app)).toBe(HERO_TRANSITION_NAME);
+    // after the move the name is given back (the row left the document) and the hero holds it
+    expect(heroName(app)).toBe(`${SPRITE_SLOT_NAME}:div`);
+    // jsdom lays nothing out, so no box can be measured on either side: the morph is declined (the
+    // documented "no measured destination, no morph" rule) and no attribute may stay behind either
+    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
     app.dispose();
   });
 
-  it('starts the same transition from the lid’s species slab as from a row', async () => {
-    // The owner's verdict: the tab's swap was the good one. Both triggers go through `NavLink`, which
-    // goes through `runViewTransition`, and neither names a **source**: the two moves hand the browser
-    // the same named set (the destination hero, and nothing else), so they are the same transition by
-    // construction rather than by tuning.
+  it('starts the same transition from the lid’s species slab, travelling from row 1', async () => {
+    // The slab goes to `/1`, and row 1 is in the window, so it must travel from that row exactly like
+    // a row click: `NavLink` reads the destination's own `:id` param and prepares the morph, so no
+    // trigger can forget and none of them hands the browser a different named set.
     const calls = installViewTransitions();
     const { app } = await openDex();
 
+    // the slab is the source of a different row, and it is named by the same mechanism
     expect(transitionName(app.wrapper.find('.dex-row[data-id="1"] .dex-row-sprite'))).toBe('');
     const slab = app.wrapper.find('.nav-slab[href="/1"]');
     expect(slab.exists()).toBe(true);
-    // the source names nothing: this is what a row click and a slab click have in common
     expect(namedElements(app)).toEqual([]);
     await slab.trigger('click');
+    // the slab named row 1's sprite: `/1` is the destination's own id, so the slab travels from that
+    // row exactly like a click on the row itself
+    expect(transitionName(app.wrapper.find('.dex-row[data-id="1"] .dex-row-sprite'))).toBe(
+      SPRITE_SLOT_NAME,
+    );
     await openSpecies(app);
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.ran).toBe(true);
     expect(app.router.currentRoute.value.path).toBe('/1');
     expect(document.documentElement.getAttribute(TRANSITION_DIRECTION_ATTRIBUTE)).toBe('forward');
-    expect(heroName(app)).toBe(HERO_TRANSITION_NAME);
+    expect(app.wrapper.find('.dex-row[data-id="1"] .dex-row-sprite').exists()).toBe(false);
+    expect(heroName(app)).toBe(`${SPRITE_SLOT_NAME}:div`);
     app.dispose();
   });
 
@@ -179,8 +199,7 @@ describe('navigating from the list to a species', () => {
     // snapshot for the whole round trip, and the click felt stuck). Route documents load in the
     // background now (`flamme.config.ts`: `routing.loaders: 'background'`), so the push commits as
     // soon as the request is on the wire and the transition runs for a cold move exactly as it does
-    // for a warm one. What the reader sees arrive is the target *screen* with its own pending state,
-    // and the payload fills it in place.
+    // for a warm one. What flies is the slot; the payload fills it in place when it lands.
     const calls = installViewTransitions();
     const { app } = await openDex();
 
@@ -193,7 +212,38 @@ describe('navigating from the list to a species', () => {
     expect(calls[0]?.ran).toBe(true);
     expect(document.documentElement.getAttribute('data-vt-direction')).toBe('forward');
     expect(app.router.currentRoute.value.path).toBe('/2');
-    expect(heroName(app)).toBe(HERO_TRANSITION_NAME);
+    expect(heroName(app)).toBe(`${SPRITE_SLOT_NAME}:div`);
+    app.dispose();
+  });
+
+  it('has the hero slot in the pending markup of a cold move, so the morph has a destination', async () => {
+    // The cold path's rule: the click's destination documents are still on the wire, and what mounts
+    // is the **pending** screen. Its hero slot is part of that markup with the same name and the same
+    // fixed box (`SpeciesPanel.vue` reserves the geometry), so the morph has somewhere to land and the
+    // payload fills it when it arrives. A name that only appeared with the payload would leave the
+    // cold move with nothing to fly into, and a morph to a guessed rect is the defect this guards.
+    const mock = createMockTransport({ species: dexFixture(20), delayMs: 300 });
+    const app = await mountApp({ transport: mock.transport, path: '/dex' });
+    await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
+
+    await app.wrapper.find('.dex-row[data-id="2"] .dex-row-link').trigger('click');
+    await waitFor(
+      () => app.router.currentRoute.value.path === '/2',
+      app.client,
+      'the committed cold route',
+    );
+    // pending: no readouts, but the slot is there, named, and it is the destination
+    expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
+    expect(app.wrapper.find('#species-sprite').exists()).toBe(true);
+    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(SPRITE_SLOT_NAME);
+
+    // the payload fills the same slot in place, which is the cold-path content arrival
+    await waitFor(
+      () => app.wrapper.find('[data-testid="flavor-text"]').exists(),
+      app.client,
+      'the cold payload',
+    );
+    expect(transitionName(app.wrapper.find('#species-sprite'))).toBe(SPRITE_SLOT_NAME);
     app.dispose();
   });
 
@@ -208,14 +258,14 @@ describe('navigating from the list to a species', () => {
 
     // while the read is in flight: the panels are skeletons and the hero already carries the name
     expect(app.wrapper.find('#species-sprite').exists()).toBe(true);
-    expect(heroName(app)).toBe(HERO_TRANSITION_NAME);
+    expect(heroName(app)).toBe(`${SPRITE_SLOT_NAME}:div`);
 
     await waitFor(
       () => app.wrapper.find('[data-testid="flavor-text"]').exists(),
       app.client,
       'the loaded screen',
     );
-    expect(heroName(app)).toBe(HERO_TRANSITION_NAME);
+    expect(heroName(app)).toBe(`${SPRITE_SLOT_NAME}:div`);
 
     // the error path renders no hero at all, and names nothing
     void app.router.push('/999');
@@ -293,6 +343,10 @@ describe('navigating from the list to a species', () => {
 
     expect(app.router.currentRoute.value.path).toBe('/3');
     expect(calls).toEqual([]);
+    // no transition ran, so the prepared source was released: a name left on a row would abort the
+    // next transition on a duplicate
+    expect(namedElements(app)).toEqual([`${SPRITE_SLOT_NAME}:div`]);
+    expect(document.documentElement.hasAttribute(SPRITE_MORPH_ATTRIBUTE)).toBe(false);
     Reflect.deleteProperty(window, 'matchMedia');
     app.dispose();
   });
@@ -311,7 +365,7 @@ describe("the favourite star's feedback", () => {
     // the toggle's own state is all it changes: the hero is named as it was (a toggle starts no
     // transition at all, so the name is never captured), and neither star adds a name of its own
     const namedBefore = namedElements(app);
-    expect(namedBefore).toEqual([HERO_TRANSITION_NAME]);
+    expect(namedBefore).toEqual([`${SPRITE_SLOT_NAME}:div`]);
 
     await star.trigger('click');
     await flushPromises();

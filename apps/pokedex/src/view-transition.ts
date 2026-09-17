@@ -11,33 +11,21 @@
  *   gets the new state immediately, with no transition started at all;
  * - **direction**: the travel direction (`forward` for a push, `back` for a return, `none` for a
  *   change that does not travel) is published as an attribute on `<html>` before the transition
- *   starts, so the stylesheet can read how the reader moved even though nothing keys off it today.
+ *   starts, and `styles.css` reads it: a return settles faster than a push.
  *
- * There is **one** transition, and it names **one** element: the destination species screen's hero
- * sprite ({@link HERO_TRANSITION_NAME}, bound on `.species-sprite` in `SpeciesPanel.vue`). Nothing on
- * the source side is named — a dex row's sprite carries no name — so the browser has no second box to
- * interpolate and the hero simply appears at its final box, exactly as it does on a lid-tab click.
- * The measured sprite morph (`--sprite-travel-*`, the row measurement) stays deleted. The chrome is
- * never named and never moves.
+ * There is **one** transition and it names **one** element, the app's shared sprite slot
+ * (`src/sprite-slot.ts` owns the name and the measured travel). The source of the move (the row the
+ * reader activated, or the hero they are leaving) and its destination (the species screen's hero)
+ * both wear it, and every navigation that lands on a species screen goes through
+ * {@link prepareSpriteMorph} before the browser captures the old screen. The chrome is never named
+ * and never moves: the `root` group is stated as static in the stylesheet.
  */
 import { nextTick } from 'vue';
 
+import { clearSpriteMorph, morphSpriteSlot, prepareSpriteMorph } from './sprite-slot.js';
+
 /** The attribute `styles.css` reads to pick the slide direction of the `root` group. */
 export const TRANSITION_DIRECTION_ATTRIBUTE = 'data-vt-direction';
-
-/**
- * The app's **one** `view-transition-name`: the species hero sprite (`.species-sprite` in
- * `SpeciesPanel.vue`).
- *
- * Naming the **destination** and nothing else is the whole of the trigger-independence rule. The
- * owner's verdict was that the lid tab's swap was the good move and the list click's measured morph
- * was not, and the difference between them was that only the list click named a *source*: with a name
- * on both sides the browser interpolates the group's box from the row's 52px sprite to the hero's
- * 168px square, and with a name on one side there is nothing to interpolate. The hero is the same box
- * on every species screen (the frame around it is a fixed 10.5rem and the sprite inside is a square),
- * so a species → species move has two identical boxes and still no travel.
- */
-export const HERO_TRANSITION_NAME = 'sprite-slot';
 
 /** Which way an update travels: into a page, back out of it, or nowhere (a state change). */
 export type TransitionDirection = 'forward' | 'back' | 'none';
@@ -82,6 +70,13 @@ export interface ViewTransitionOptions {
  *
  * The update callback is where the DOM changes: `runViewTransition` awaits it and a `nextTick`, so
  * Vue's render is part of the same transition and the new snapshot is the committed one.
+ *
+ * The shared sprite slot's morph is set up the moment the pseudo tree exists
+ * ({@link morphSpriteSlot} on `ready`): that is the one moment both ends of the move can be read (the
+ * old DOM is gone, its box was measured before the navigation, and the new one is committed), and it
+ * is the last moment before the animations start, so the travel is in the keyframe's first frame
+ * rather than one frame late. The morph is cleared in the `finally`, on every path: a name left on a
+ * row would make the *next* transition abort on a duplicate.
  */
 export async function runViewTransition(
   update: () => unknown,
@@ -92,6 +87,8 @@ export async function runViewTransition(
   if (!viewTransitionsSupported() || prefersReducedMotion()) {
     await update();
     await nextTick();
+    // no transition ran, so there is nothing to morph and no name may stay behind
+    clearSpriteMorph();
     return false;
   }
 
@@ -101,6 +98,11 @@ export async function runViewTransition(
     try {
       await update();
       await nextTick();
+      // The destination screen is in the DOM now and the new snapshot has not been taken yet: placing
+      // the shared sprite group here is what makes the transition's **first painted frame** the row's
+      // own box. `ready` resolves a rendering opportunity later, and a group placed only then would
+      // paint once at the viewport origin, with the sprite in the page's top-left corner.
+      morphSpriteSlot();
     } catch (error) {
       failure = { error };
       throw error;
@@ -114,14 +116,30 @@ export async function runViewTransition(
     // A browser that throws here (a disabled API, a document that is not displayed) still gets the
     // update: the animation is optional, the state change is not.
     await callback();
+    clearSpriteMorph();
     return false;
   }
+
+  transition.ready.then(
+    () => {
+      // The last moment before the animations start: measure the destination again, so a payload that
+      // landed between the update and the capture cannot leave the travel stale.
+      morphSpriteSlot();
+      return true;
+    },
+    () => {
+      // a skipped transition has no pseudo tree to morph
+      return false;
+    },
+  );
 
   try {
     await transition.finished;
   } catch {
     // A skipped or interrupted transition rejects `finished`; the update it carried already ran.
     // The callback's own failure is re-thrown below instead, so a caller still sees it.
+  } finally {
+    clearSpriteMorph();
   }
   if (failure !== null) {
     throw (failure as { error: unknown }).error;
@@ -157,6 +175,12 @@ export function installHistoryTransitions(
 ): () => void {
   const timeoutMs = options.timeoutMs ?? 200;
   const onPopState = (): void => {
+    // The source of a history move is the screen the reader is leaving, and this is the last moment
+    // it is still on screen (`id: null` says "measure the hero I am on, I do not know where the
+    // browser is taking me"). A back move onto a species screen then morphs the hero it left into
+    // the hero it arrives at, exactly like the prev/next slabs; a move back to the list has no
+    // destination slot at all, so `morphSpriteSlot` declines and the sprite swaps in place.
+    prepareSpriteMorph(null);
     void runViewTransition(
       () =>
         new Promise<void>((resolve) => {

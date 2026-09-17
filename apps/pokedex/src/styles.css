@@ -35,29 +35,35 @@
  *
  * ## View Transitions
  *
- * There is **one** transition and it names **one** element: the destination species screen's hero
- * sprite (`.species-sprite` in `SpeciesPanel.vue`, `view-transition-name: sprite-slot` from
- * `src/view-transition.ts`). A click on a dex row, a click on the lid's `species` slab, a move's
- * prev/next, the arrow keys, the swipe, the browser's back button and the first navigation after a
- * load all reach `runViewTransition` (`src/view-transition.ts`), and every one of them hands the
- * browser the same named set and gets the same animation set.
+ * There is **one** transition, and it names **one** element that both ends of a move wear: the app's
+ * shared sprite slot (`sprite-slot`, `src/sprite-slot.ts`). A click on a dex row, a click on the
+ * lid's `species` slab, a move's prev/next, the arrow keys, the swipe, the browser's back button and
+ * the first navigation after a load all reach `runViewTransition` (`src/view-transition.ts`), and
+ * every one of them measures its source before the browser captures the old screen and hands the
+ * browser the same named set.
  *
- * - **the source is never named, so nothing travels.** There used to be a `sprite-slot` name on a dex
- *   row's sprite *and* on the species hero: the browser interpolated the group's box from the row's
- *   52px square to the hero's 168px square, and the app measured both rects and drove a keyframe of
- *   its own. That is what made a row click look different from the lid tab's swap, and the owner's
- *   verdict was that the tab's swap was the good one. The name is on the destination only now, so
- *   there is no second box for the group to interpolate: no travel, no scale, no zoom, on any trigger.
- *   On a species → species move both boxes are the hero's own, which is the same box.
- * - **the hero fades in.** `::view-transition-new(sprite-slot)` runs a 180ms opacity fade and the old
- *   snapshot is stated as static (`animation: none`), so the appearing sprite is the only thing that
- *   animates and the frame around it is painted by the `root` snapshot exactly as it was. The group is
- *   stated as static too: its two boxes are identical, so there is nothing to interpolate.
- * - the `root` group **does not animate**. It used to cross-fade (the old snapshot out over 130ms, the
- *   new one in over 170ms), and mid-animation both were partly transparent, so the page's own
- *   background showed through the device: measured, up to 33% of the composite inside the LCD was
- *   background. The shell holds still and stays opaque: it is the same chrome before and after, so
- *   there is nothing for a cross-fade to say.
+ * - **the sprite grows up and moves to its next home in one movement.** The source is the row the
+ *   reader activated (or, on a species screen, the hero they are leaving) and the destination is the
+ *   species screen's hero; both wear `sprite-slot`. `src/sprite-slot.ts` measures the two boxes and
+ *   publishes the travel as `--sprite-travel-x/y/scale` on `<html>` together with a
+ *   `data-sprite-morph` attribute, and the `sprite-morph` keyframe below runs the group from that
+ *   scaled translate to `translate(0, 0) scale(1)`. The group is the destination's own box, so the
+ *   move **ends at the hero** by construction. There is no second animation anywhere: one element,
+ *   one move.
+ * - **the sprite is opaque on every frame.** The old snapshot is hidden, the new one fills the group
+ *   (`width`/`height: 100%`, `object-fit: contain`, `image-rendering: pixelated`), and neither
+ *   snapshot animates its own opacity: a fade was tried and rejected for exactly that reason, because
+ *   a translucent sprite lets the panel behind it show through. `test/browser-checks.ts` samples every
+ *   frame and asserts the backdrop's share of the composite is zero.
+ * - **the chrome never moves and never fades.** The `root` group is stated as static: both snapshots
+ *   are the same shell, so the new one covers the old one. The cross-fade that used to live here (the
+ *   old snapshot out over 130ms, the new one in over 170ms) left up to 33% of the composite inside the
+ *   LCD showing the page's own background through the device.
+ * - **a trigger with no visible source swaps in place.** A direct URL, a first load, the dex tab and a
+ *   row the scroll container has clipped away all measure nothing, so `data-sprite-morph` is not set
+ *   and the group carries `animation: none`: the sprite appears at its final box. That is the
+ *   documented fallback, and it is also the cold route's rule: if the destination slot cannot be
+ *   measured, nothing morphs and nothing flies to a guessed rect.
  *
  * A favourite toggle starts **no** view transition: it is a state change of one control, and a
  * document transition snapshots the page and fades it, which is what made every toggle blink. The
@@ -68,7 +74,7 @@
  * rows are simply there, in the new order, at full opacity.
  *
  * `data-vt-direction` records how an update travels (`src/view-transition.ts`: `forward` for a push,
- * `back` for a return). With no travel left to time, nothing in this file keys off it.
+ * `back` for a return) and times the morph: a return settles faster than a push.
  */
 
 /* VT323, the original's readout face (SIL Open Font License, `public/fonts/OFL.txt`). Shipped from
@@ -339,58 +345,94 @@ button {
 }
 
 /*
- * The one named element, and the one animation a navigation runs: the destination hero sprite settles
- * into place.
+ * The one named element, and the one animation a navigation runs: the shared sprite slot, which grows
+ * from the row the reader activated into the species screen's hero.
  *
  * The rules that matter, and why:
  *  - `width`/`height`/`object-fit` on the new snapshot. A snapshot is the element's own bitmap, so
  *    without these it paints at the sprite's intrinsic 96px inside a 370px frame: a small sprite where
  *    a large one belongs.
- *  - the scale and the fade are on the **snapshot**, not on the group. The group's box is the same box
- *    on every species screen, so animating it would do nothing; a transform on the snapshot scales the
- *    sprite inside that box, which is the motion the reader sees.
- *  - no travel of any kind. A previous version measured the clicked row's rect and interpolated the
- *    group's box from the row's 52px square to the hero's, which the owner called awful; the trigger
- *    must not change the move, so a row click, a lid tab and a move all run this.
- *  - the old snapshot is hidden. It exists on a species to species move, and leaving it visible shows
- *    two sprites at once.
- *  - **scale only, never opacity.** A fade was tried: it lets the panel behind the sprite show through
- *    while the sprite is translucent (measured, 0.65 of the backdrop), which is the same flash the root
- *    cross-fade was removed for. A scale keeps the sprite opaque on every frame and still moves.
+ *  - **the group is placed by these rules, not by the browser.** A `::view-transition-group(name)` is
+ *    laid out at the viewport origin with the destination element's size; what puts it on the element's
+ *    box is the browser's own group animation, and stating an `animation` here replaces that animation
+ *    position included. So `--sprite-end-x/y` (published by `src/sprite-slot.ts` on the transition's
+ *    `ready`) places the group on the destination slot, and the travel carries it to the source on the
+ *    first frame. Without this the sprite paints in the page's top-left corner: measured, and caught by
+ *    `test/browser-checks.ts`, which reads every frame's box and requires it to be inside the LCD.
+ *  - `--sprite-travel-*` is the source sprite's own box: a uniform scale about the group's top-left
+ *    corner plus the translation that brings the group's centre onto the source sprite's centre.
+ *  - **no opacity animation on either snapshot.** A fade was tried: it lets the panel behind the sprite
+ *    show through while the sprite is translucent (measured, 0.65 of the backdrop), which is the same
+ *    flash the root cross-fade was removed for. The travel keeps the sprite opaque on every frame.
+ *  - the old snapshot is hidden. On a species to species move the two sides are the same slot, and
+ *    leaving the old one visible shows two sprites at once.
  *  - `animation-duration` is real. With every rule set to `none` the transition completes in a single
  *    frame and the reader sees a hard cut, which is what "zero animation" meant.
+ *
+ * A transition with nothing measured (a direct URL, a first load, a dex tab, a row the scroll container
+ * clipped away) sets no `data-sprite-morph`, and the group then runs the **placement** keyframe: one
+ * motionless frame that puts the sprite on the hero. That is the fallback, and it is why the travel is
+ * keyed off the attribute: a morph with no measured source would fly from a guessed rect.
  */
 ::view-transition-old(sprite-slot) {
   animation: none;
   opacity: 0;
 }
 ::view-transition-new(sprite-slot) {
-  animation: hero-in 200ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  animation: none;
+  opacity: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
   image-rendering: pixelated;
-  mix-blend-mode: normal;
 }
 ::view-transition-group(sprite-slot) {
-  animation: none;
-  transform-origin: 50% 50%;
+  animation: sprite-place 1ms linear both;
+  transform-origin: top left;
 }
-@keyframes hero-in {
+/*
+ * The fallback: the group is put where the destination is and nothing moves.
+ *
+ * The default position is **off screen** on purpose. The browser builds the pseudo tree before the
+ * app has measured anything, and the group is laid out at the viewport origin: a `0px` default would
+ * paint the sprite in the page's top-left corner, over the lid, in those first frames. The app
+ * publishes `--sprite-end-*` from inside the transition's own update (and again on `ready`), so the
+ * default is only ever painted by a transition that measured no destination at all, and that one
+ * shows nothing.
+ */
+@keyframes sprite-place {
   from {
-    transform: scale(0.86);
+    transform: translate(var(--sprite-end-x, -200vw), var(--sprite-end-y, 0px)) scale(1);
   }
   to {
-    transform: scale(1);
+    transform: translate(var(--sprite-end-x, -200vw), var(--sprite-end-y, 0px)) scale(1);
   }
+}
+@keyframes sprite-morph {
+  from {
+    transform: translate(var(--sprite-travel-x, 0px), var(--sprite-travel-y, 0px))
+      scale(var(--sprite-travel-scale, 1));
+  }
+  to {
+    transform: translate(var(--sprite-end-x, 0px), var(--sprite-end-y, 0px)) scale(1);
+  }
+}
+/* The app's measured morph, when there is one. */
+:root[data-sprite-morph]::view-transition-group(sprite-slot) {
+  animation: sprite-morph 240ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+/* A return settles faster than a push: the reader is going back to something they have seen. */
+:root[data-sprite-morph][data-vt-direction='back']::view-transition-group(sprite-slot) {
+  animation-duration: 190ms;
 }
 
 /*
  * What a cold route does have: its own entrance. A background route paints a pending screen made of
  * skeletons, and the payload replaces them in place, after the view transition has already finished.
  * The frames, the panels and the sprite slot keep their geometry (that is the zero-layout-shift rule),
- * so the arrival is animated on the content itself: the sprite settles, and the readouts rise the few
- * pixels into place. Transform and opacity only, so nothing reflows.
+ * so the arrival is animated on the **content** and never on the sprite: the morphed slot has already
+ * arrived, and a second entrance on the bitmap inside it would replay the scale the morph just ran.
+ * Transform and opacity on text only, so nothing reflows.
  */
 .settles {
   animation: settle-in 200ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
@@ -406,27 +448,21 @@ button {
   }
 }
 
-.species-sprite img {
-  animation: sprite-settle 220ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
-}
-@keyframes sprite-settle {
-  from {
-    transform: scale(0.88);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
   }
+  :root[data-sprite-morph]::view-transition-group(sprite-slot) {
+    animation: none !important;
+  }
+  /* Placement is not motion: the group still has to be put on the destination slot. */
+  ::view-transition-group(sprite-slot) {
+    animation: sprite-place 1ms linear both !important;
+  }
   .favorite-pop,
-  .settles,
-  .species-sprite img {
+  .settles {
     animation: none !important;
   }
 }

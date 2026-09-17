@@ -30,10 +30,22 @@
  * everything the reader could see (the sprite of the row they stopped on arrived ten seconds later).
  * So the hover prefetch waits out a short dwell and is cancelled when the pointer leaves; a press
  * (`pointerdown`) skips the wait, because a touch screen has no hover and the press *is* the intent.
+ *
+ * ## The shared sprite slot is prepared here, for every link
+ *
+ * A navigation into a species screen has to name and measure its **source** before the browser
+ * captures the old screen (`src/sprite-slot.ts`), and the source is the row the reader pressed when
+ * the list is on screen, or the hero they are leaving when it is not. Every link that lands on a
+ * species page therefore prepares the morph here, from the destination's own `:id` param: a dex row,
+ * the lid's `species` slab (`/1`, so it travels from row 1 exactly like a row click), a prev/next
+ * slab, the tab bar's species tab and an evolution link all take the same path, and none of them can
+ * forget. A link that is not a species page (the dex slab, a favourite) prepares nothing.
  */
-import { computed, onBeforeUnmount } from 'vue';
+import { computed, nextTick, onBeforeUnmount } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
+import { speciesIdOf } from '../species-id.js';
+import { prepareSpriteMorph } from '../sprite-slot.js';
 import { runViewTransition, type TransitionDirection } from '../view-transition.js';
 
 const props = withDefaults(
@@ -42,6 +54,17 @@ const props = withDefaults(
     readonly disabled?: boolean;
     /** Warms the destination on hover and on the way down; `useSpeciesPrefetch` goes here. */
     readonly prefetch?: () => void;
+    /**
+     * Runs immediately before the transition starts, and is flushed to the DOM before the browser
+     * captures the old screen.
+     *
+     * This is the seam the shared sprite slot needs for a source the destination cannot name: a
+     * **row** is not identified by the URL alone (`DexRow` passes its own id, because a row and the
+     * species it opens are not the same lookup), so the row's link measures itself here. A `prepare`
+     * that only set a ref would be too late: Vue writes the DOM on a microtask, so the click waits one
+     * tick for it.
+     */
+    readonly prepare?: (() => void) | undefined;
     /** Which way the transition travels. Default `forward`. */
     readonly direction?: TransitionDirection;
     /**
@@ -58,6 +81,18 @@ const router = useRouter();
 
 /** The destination as an `href`, so the anchor still works without the click handler. */
 const href = computed(() => router.resolve(props.to).href);
+
+/**
+ * The species this link opens, or `null` when it does not open one.
+ *
+ * The route's own `:id` param is the one source of truth: a link to `/1` and a link to
+ * `speciesPath(1)` resolve to the same param, so the lid's slab travels from row 1 without knowing
+ * anything about the list.
+ */
+const destinationSpecies = computed<number | null>(() => {
+  const id = router.resolve(props.to).params['id'];
+  return id === undefined ? null : speciesIdOf(id);
+});
 
 /** A plain left click: primary button, no modifier, nothing has handled it yet. */
 function isPlainClick(event: MouseEvent): boolean {
@@ -104,6 +139,16 @@ onBeforeUnmount(cancelPrefetch);
 
 /** The navigation itself, kept out of the handler so the handler stays synchronous. */
 async function navigate(): Promise<void> {
+  // The shared sprite slot, before the browser captures anything. The row's own `prepare` wins when
+  // the link has one (it knows which row was pressed); otherwise the destination's species is enough,
+  // because a source that is not a row is the hero the reader is leaving.
+  if (props.prepare !== undefined) {
+    props.prepare();
+  } else {
+    prepareSpriteMorph(destinationSpecies.value);
+  }
+  // the prepared DOM (the shared element's name) has to be in place before the snapshot
+  await nextTick();
   try {
     await runViewTransition(() => router.push(props.to), { direction: props.direction });
   } catch {
