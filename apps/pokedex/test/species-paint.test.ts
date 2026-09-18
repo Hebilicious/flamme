@@ -99,7 +99,6 @@ describe('the species screen paints from one read', () => {
     // one composed read of species 1, and no participant read of its own
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(mock, 'Info', 1)).toBe(0);
-    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     app.dispose();
   });
 
@@ -113,14 +112,15 @@ describe('the species screen paints from one read', () => {
     expect(during.number).toBe('-');
     expect(during.name).toBe('');
     expect(during.chainLinks).toBe(0);
+    expect(during.types).toBe(0);
 
     await waitFor(() => painted(paintOf(app)), app.client, 'the loaded screen', 4000);
     expect(paintOf(app).chainLinks).toBe(3);
-    // With the guard's loaders gone, each record reads its own document: one `Info` and one
-    // `SpeciesTypes`, and no composed request at all. The gate still holds the screen until both have
-    // settled, which is what keeps the chips from landing on their own frame.
+    // With the guard's loaders gone, the page reads its own document: one `Info`, which carries the
+    // chips row's `SpeciesTypes` fragment, and no composed request at all. The gate still holds the
+    // screen until that read has settled and the bitmaps are decoded, which is what keeps the chips
+    // from landing on their own frame.
     expect(countForId(mock, 'Info', 1)).toBe(1);
-    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(1);
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(0);
     app.dispose();
   });

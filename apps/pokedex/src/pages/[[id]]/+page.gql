@@ -14,15 +14,18 @@
 		# `packages/vue/test/deferred.test.ts` -- it is simply not used on a screen a reader looks at,
 		# because the reader must not be able to see the screen assemble itself.
 		#
-		# `types` is selected here as well as in the group's own document: this is the payload the
-		# screen paints the species from, and the types are one of the things it paints.
+		# `types` is selected exactly once, by the `SpeciesTypes` fragment the chips row declares
+		# next to itself (`src/components/SpeciesTypes.vue`) and which is spread here. Nothing else
+		# on the species screen reads the species' types (`SpeciesPanel` renders the row in its
+		# `types` slot, it does not read them itself), so the fragment is the field's one home and
+		# this payload resolves it once.
 		species(id: $id) {
 			id
 			pokedexNumber
 			name
 			flavor_text
 			favorite
-			types
+			...SpeciesTypes
 			...SpriteInfo
 			evolution_chain @loading(count: 3) {
 				id

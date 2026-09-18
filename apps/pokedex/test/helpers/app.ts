@@ -67,10 +67,7 @@ export interface MountedApp {
 
 /**
  * One generated page record's loader, by route name, or `undefined` when the table has no such
- * record.
- *
- * The name matters now that a route group is a `page` record of its own (`[[id]]/(types)` carries
- * the `SpeciesTypes` loader): "the page's loader" is the one the `[[id]]` record owns.
+ * record. The species page is `[[id]]` and the list is `dex`.
  */
 function pageLoaderOf(router: Router, name: string): (() => LoaderRefs) | undefined {
   const record = router.getRoutes().find((entry) => entry.name === name);

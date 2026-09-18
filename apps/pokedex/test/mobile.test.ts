@@ -310,7 +310,7 @@ describe('the mobile breakpoint contract', () => {
     // whole 1025-row spacer and every row rendered. The shell has to give it a definite height, and
     // the device is exactly one viewport tall at every size.
     const layout = read('../src/pages/+layout.vue');
-    const page = read('../src/pages/dex/index.vue');
+    const page = read('../src/pages/dex/+page.vue');
     const list = read('../src/components/DexList.vue');
 
     expect(layout).toContain('height: 100%');
@@ -398,8 +398,8 @@ describe('the mobile breakpoint contract', () => {
     // always rendered at a fixed height, and no page mounts a status paragraph of its own.
     const layout = read('../src/pages/+layout.vue');
     const drawer = read('../src/components/FavoritesContainer.vue');
-    const species = read('../src/pages/[[id]].vue');
-    const dex = read('../src/pages/dex/index.vue');
+    const species = read('../src/pages/[[id]]/+page.vue');
+    const dex = read('../src/pages/dex/+page.vue');
 
     expect(layout).toContain('data-testid="sync-status"');
     expect(layout).toContain('data-testid="device-status"');

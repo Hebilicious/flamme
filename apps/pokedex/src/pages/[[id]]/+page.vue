@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The species page (`src/routes/[[id]]/+page.tsx` in the example), as `src/pages/[[id]].vue`.
+ * The species page (`src/routes/[[id]]/+page.tsx` in the example), as `src/pages/[[id]]/+page.vue`.
  *
  * Its `Info` document is the colocated `[[id]]/+page.gql` next to it, which the route generator
  * finds and turns into the route's loader: the `[[id]]` segment is coerced from the URL's string to
@@ -9,12 +9,11 @@
  * `src/favorite-write.ts` (one idempotent `setFavorite` per direction, shared with the list and the
  * drawer), so both document surfaces of the app are exercised.
  *
- * The page's **second** document, `SpeciesTypes`, is a **route group**: `[[id]]/(types)/+page.gql`
- * with its own component, `[[id]]/(types)/+page.vue`, which this page renders through the
- * `SpeciesPanel`'s `types` slot (`<RouterView />`). The group's record nests inside this one at the
- * same URL and its document composes with this one into a single request per navigation
- * (`$flamme/routes`); each component reads its own handle through the **ready gate** this page
- * provides (`src/screen-gate.ts`) and neither can read the other's data.
+ * The species' **types** row is a **fragment**, not a second document: `SpeciesTypes` is declared
+ * next to the component that paints it (`src/components/SpeciesTypes.vue`), spread into this page's
+ * own `[[id]]/+page.gql` (`...SpeciesTypes`), and read there with `useFragment`. It arrives with the
+ * payload this screen paints, in the same frame, and this page hands it the same gate-held species it
+ * hands every other panel, so the chips cannot land on a frame of their own.
  *
  * `useScreenQuery()` takes **no argument** either: it is `usePageQuery` plus the registration with
  * the gate, it reads the loader of the page currently rendering from vue-router's own route records,
@@ -23,9 +22,10 @@
  * the same `errors`.
  *
  * **One read, one paint.** The document selects everything this screen paints (species, flavour,
- * sprite, evolution chain, the whole learnset, types) with no `delay` and no `@defer`, and the screen
- * renders its pending state until every read it paints from has settled
- * ({@link loading}), so the screen cannot assemble itself in stages in front of the reader.
+ * sprite, evolution chain, the whole learnset, and the types through the `SpeciesTypes` fragment)
+ * with no `delay` and no `@defer`, and the screen renders its pending state until that one read has
+ * settled and the bitmaps it paints are decoded ({@link loading}), so the screen cannot assemble
+ * itself in stages in front of the reader.
  *
  * The star is the ordinary `useMutation`, and it is local-first because the app installed a local
  * store (`createFlamme({ local })` in `src/client.ts`): the write is queued durably, replayed when
@@ -35,41 +35,42 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { isLoaded } from '@flamme/vue';
-import { RouterView, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { SpriteInfo, type Info$result } from '$flamme';
 
-import { DEX_SIZE } from '../../shared/dex-search.js';
-import { provideScreenGate, useScreenQuery } from '../screen-gate.js';
+import { DEX_SIZE } from '../../../shared/dex-search.js';
+import { provideScreenGate, useScreenQuery } from '../../screen-gate.js';
 import {
   effectiveGeneration,
   generationFromQuery,
   GENERATION_QUERY_KEY,
   toggledGeneration,
   withGeneration,
-} from '../generation-filter.js';
-import { rememberSpecies } from '../last-species.js';
-import { sameQuery } from '../query-value.js';
-import Container from '../components/Container.vue';
-import { speciesIdOf } from '../species-id.js';
-import { useDexNavigation } from '../dex-navigation.js';
-import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../device-message.js';
-import { favoritePopping } from '../favorite-feedback.js';
+} from '../../generation-filter.js';
+import { rememberSpecies } from '../../last-species.js';
+import { sameQuery } from '../../query-value.js';
+import Container from '../../components/Container.vue';
+import { speciesIdOf } from '../../species-id.js';
+import { useDexNavigation } from '../../dex-navigation.js';
+import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../../device-message.js';
+import { favoritePopping } from '../../favorite-feedback.js';
 import {
   favoriteBusy,
   favoriteFailure,
   favoriteValue,
   reconcileFavorite,
-} from '../favorite-machine.js';
-import { useFavoriteWrite } from '../favorite-write.js';
-import { useSpeciesWarm } from '../prefetch.js';
-import { decodeSprite, decodedSprite, preloadSprite } from '../sprite-preload.js';
-import { useSpriteUrl } from '../sprite-url.js';
-import { useSwipeNavigation } from '../use-swipe.js';
-import type { MoveEntry } from '../species-types.js';
-import ErrorPanel from '../components/ErrorPanel.vue';
-import EvolutionChain from '../components/EvolutionChain.vue';
-import MoveBrowser from '../components/MoveBrowser.vue';
-import SpeciesPanel from '../components/SpeciesPanel.vue';
+} from '../../favorite-machine.js';
+import { useFavoriteWrite } from '../../favorite-write.js';
+import { useSpeciesWarm } from '../../prefetch.js';
+import { decodeSprite, decodedSprite, preloadSprite } from '../../sprite-preload.js';
+import { useSpriteUrl } from '../../sprite-url.js';
+import { useSwipeNavigation } from '../../use-swipe.js';
+import type { MoveEntry } from '../../species-types.js';
+import ErrorPanel from '../../components/ErrorPanel.vue';
+import EvolutionChain from '../../components/EvolutionChain.vue';
+import MoveBrowser from '../../components/MoveBrowser.vue';
+import SpeciesPanel from '../../components/SpeciesPanel.vue';
+import SpeciesTypes from '../../components/SpeciesTypes.vue';
 
 /**
  * The route id, for the child that renders the move page. It comes from the route itself, not from
@@ -128,8 +129,8 @@ function selectGeneration(pressed: number): void {
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
  */
-// The type argument is the record's own document: with a route group in the table the generated
-// registry is a union of both records' data, and the read picks its loader at runtime.
+// The type argument is the record's own document: the generated registry holds every record's data
+// (the species page's `Info` and the list's `SpeciesList`), and the read picks its loader at runtime.
 const query = useScreenQuery<Info$result>();
 const { data, errors, fetching, refetch } = query;
 
@@ -160,12 +161,12 @@ const species = computed(() => {
 /**
  * The species the screen **paints**, which is the one above only while the gate is open.
  *
- * The read can answer a frame before the screen can be painted whole (the types arrive with the same
- * payload, but the chain's bitmaps have to be decoded, and the group's handle has to have settled),
- * and rendering from `species` directly is exactly how a screen assembles itself in front of the
- * reader: the move readout and the counter paint from the learnset, so they landed a frame before the
- * nameplate they belong to. Every value below that feeds a pixel comes from this one instead, so the
- * screen has a single source of "what may be painted" and a single frame in which it becomes true.
+ * The read can answer a frame before the screen can be painted whole (the types are in the same
+ * payload, but the chain's bitmaps have to be decoded), and rendering from `species` directly is
+ * exactly how a screen assembles itself in front of the reader: the move readout and the counter
+ * paint from the learnset, so they landed a frame before the nameplate they belong to. Every value
+ * below that feeds a pixel comes from this one instead, so the screen has a single source of "what
+ * may be painted" and a single frame in which it becomes true.
  *
  * It is deliberately not the source of the **warms**: the sprites are preloaded and decoded from
  * `species` as soon as the read answers, because those decodes are what the gate is waiting for.
@@ -205,8 +206,9 @@ const failed = computed(
 );
 
 /** Shimmer state: no readable species and no error to show, or a read the screen paints from that
- * has not settled yet. The gate holds the pending screen while the group's own read is still on its
- * way, so the species, its flavour and its types never land in different frames. */
+ * has not settled yet. The gate holds the pending screen while the read is on its way and while the
+ * bitmaps are decoded, so the species, its flavour, its types and its chain never land in different
+ * frames. */
 const loading = computed(() => !screenReady.value || (species.value === null && !failed.value));
 
 
@@ -553,8 +555,10 @@ async function retryFavorite(): Promise<void> {
       @remove="removeFavorite"
       @retry="retryFavorite"
     >
-      <!-- The route group's section: `(types)/+page.vue` renders its own document here. -->
-      <template #types><RouterView /></template>
+      <!-- The types row: a fragment of this page's payload, read by the component that paints it. It
+           is handed the same gate-held species the panels are, so the chips are painted in the frame
+           the rest of the screen is. -->
+      <template #types><SpeciesTypes :species="shown" /></template>
     </SpeciesPanel>
 
     <MoveBrowser

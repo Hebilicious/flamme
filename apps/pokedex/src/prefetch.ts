@@ -2,9 +2,9 @@
  * The hover/preload prefetch this app uses: warming the **route** a species link points at, so the
  * navigation that follows is answered by the cache.
  *
- * The route is the unit, not the document. A species page's documents compile into one composed
- * operation (`src/pages/[[id]]/+page.gql` is the `Info` query, `src/pages/[[id]]/(types)/+page.gql`
- * is the group's `SpeciesTypes`), and the navigation reads that composition. `prefetchRoute` runs
+ * The route is the unit, not the document. A species page's document compiles into one composed
+ * operation (`src/pages/[[id]]/+page.gql` is the `Info` query, which carries the `SpeciesTypes`
+ * fragment the types row reads), and the navigation reads that composition. `prefetchRoute` runs
  * exactly that read: the record's own composed artifact with the variables its own resolver
  * produces for the location. The navigation's loader finds either a complete cache answer or,
  * when the warm is still in flight, an identical request to join (one shared request, and the

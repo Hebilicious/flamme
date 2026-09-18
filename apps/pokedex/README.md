@@ -88,7 +88,7 @@ the type list and all 1025 rows (105 KB of JSON). Everything after that is local
 | open `/dex` (cold) | 1 (plus the layout's `Favorites`, which every route renders) |
 | type in the search box | **0** - the cached rows are filtered with `shared/dex-search.ts` |
 | tap a type or generation chip | **0** |
-| open a species from a row | 1 (the route's composed `Info` + `SpeciesTypes` document), or **0** when the hover/press warm answered it first |
+| open a species from a row | 1 (the route's composed `Info` document, which carries the chips row's `SpeciesTypes` fragment), or **0** when the hover/press warm answered it first |
 | arrow through species | **0** per step: the screen warms the species either side through its route's own composed read, so the walk is a run of cache reads |
 | scroll the dex fast | **0** per row for the reader: the sprites of 250 rows either side are fetched ahead of the viewport at six in flight, and the remainder of the list is warmed at idle once the scroll settles. Measured on the 15-step/800px fling: 73 requests during the gesture and 125 after it settled, one per URL, against 167 rows passed |
 | reload with the network off | **0** - the document comes from the durable store |
@@ -318,7 +318,7 @@ app.use(flamme.plugin)   // installs the client *and* the local store
 cache plus the **pending** queue; the optimistic layers are re-derived from the queue on restore, so
 a reload can neither lose a queued write nor apply one twice.
 
-**The page did not change shape.** `src/pages/[[id]].vue` still reads its query with `usePageQuery()`
+**The page did not change shape.** `src/pages/[[id]]/+page.vue` still reads its query with `usePageQuery()`
 (no argument, no document, no variables), its fragments through the components that declare them, and
 its mutation with the ordinary `useMutation`. It imports nothing from `@flamme/local`. Going
 local-first cost exactly one thing there:
@@ -429,7 +429,7 @@ pathless child, a path collision is `FLM4017`) are on
 and `test/handwritten-route.test.ts` drives the redirect through the app's own router and asserts the
 composed table.
 
-`src/pages/[[id]].vue` renders that read through `usePageQuery()` with **no argument**: it reads the
+`src/pages/[[id]]/+page.vue` renders that read through `usePageQuery()` with **no argument**: it reads the
 loader of the page currently rendering from vue-router's own records, so the component names no
 document, no client and no variables. The handle is `useQuery`'s (data, errors, fetching, partial,
 stale, pageInfo, refetch, the paging pair), so the page renders and pages exactly as before, and the
@@ -463,9 +463,9 @@ src/client.ts             createTransport('/graphql'), createFlamme({ local }), 
 src/main.ts               await flamme.ready before the router, app.use(flamme.plugin)
 src/routes.ts             createFlammeRouter over the generated records
 src/pages/+layout.vue     the shell (header, Favorites bar, mobile bottom bar)
-src/pages/dex/index.vue   the list view: usePageQuery() + useMutation + useSyncStatus
+src/pages/dex/+page.vue   the list view: usePageQuery() + useMutation + useSyncStatus
 src/pages/dex/+page.gql   the list's SpeciesList document, and therefore its route loader
-src/pages/[[id]].vue      the species page: usePageQuery() + useMutation + useSyncStatus,
+src/pages/[[id]]/+page.vue      the species page: usePageQuery() + useMutation + useSyncStatus,
                           the swipe gesture and the arrow keys
 src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loader
 src/dex-types.ts          the list row's type, narrowed from the generated artifact
@@ -517,12 +517,13 @@ which no screen's document does), so that is one local round trip plus the sprit
 panels' own pending state is the feedback, and the status strip reports the queue, not the read.
 
 **The species screen paints from one read, held whole.** `[[id]]/+page.gql` selects everything the
-screen paints (species, flavour, sprite, evolution chain, the whole learnset, types) with no `delay`
-and no `@defer`, and the page renders its pending state until every read it paints from has settled
-and its bitmaps are decoded (`src/screen-gate.ts`). The screen therefore cannot assemble itself in
-stages in front of the reader: name, flavour, moves, chain, types and sprite land in one frame. The
-trade is that a cold load waits for its own sprites before painting text, which on a warm move costs
-nothing because `useSpeciesWarm` has already decoded them.
+screen paints (species, flavour, sprite, evolution chain, the whole learnset, and the types through
+the `SpeciesTypes` fragment the chips row declares) with no `delay` and no `@defer`, and the page
+renders its pending state until that read has settled and its bitmaps are decoded
+(`src/screen-gate.ts`). The screen therefore cannot assemble itself in stages in front of the reader:
+name, flavour, moves, chain, types and sprite land in one frame. The trade is that a cold load waits
+for its own sprites before painting text, which on a warm move costs nothing because `useSpeciesWarm`
+has already decoded them.
 
 `MoveDisplay` reads its move node from the parent's selection rather than through
 `useFragment` (`@mask_disable` was not available when the page was written); the fragment is still
@@ -530,8 +531,9 @@ declared with `graphql()`, so the fragment graph is unchanged. The Vize compiler
 from `@vue/compiler-sfc` are upstream behaviour, not app configuration.
 
 The list's route is `/dex` rather than `/`, because `/` belongs to the species page (the app's
-original contract, and what the existing acceptance tests pin): the route generator hands `/` to the
-first *root-level static* page, and the list is therefore `dex/index.vue`. `speciesList`'s
+original contract, and what the existing acceptance tests pin): the route generator gives the root
+layout's `/` to the page that can serve it, which is the defaulted `[[id]]` page, so `/` redirects to
+`/1` and the list is `dex/+page.vue`. `speciesList`'s
 `search`/`type`/`generation`/`limit`/`offset` arguments are covered by the fixture's own suite; the app
 asks for the whole dex once and filters the cache, which is what makes the search work offline.
 

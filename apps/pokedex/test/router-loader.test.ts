@@ -1,13 +1,13 @@
 /**
  * REQ-4.1: the route's loaders, through the app's own wiring: the composed document of the deepest
- * matched record, which carries the page's `Info` and the `(types)` route group's `SpeciesTypes` in
- * one request.
+ * matched record, which is the species page's `Info` (the species' types included, through the
+ * `SpeciesTypes` fragment it spreads) in one request.
  *
  * `mountApp` mirrors `main.ts` (client, router with `meta.loaders`, `DataLoaderPlugin` before the
  * router), so these tests drive the same navigation guards the browser does. They assert the three
  * things the loader wiring has to deliver: the request is issued during navigation (the page renders
- * from a warm cache and issues none of its own), both records' documents are served by that one
- * request, and an aborted navigation cancels the request it started.
+ * from a warm cache and issues none of its own), the page's document is served by that one request,
+ * and an aborted navigation cancels the request it started.
  */
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
@@ -92,18 +92,13 @@ describe('the route loaders', () => {
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
     // The page record carries the composed document the navigation runs in `meta.loaders` and its
-    // own document in `meta.pageLoaders` (what `usePageQuery()` reads); the group record is the
-    // same. The navigation ran the deepest matched record's chain, so the page is already rendered
-    // without either component issuing a fetch of its own.
+    // own document in `meta.pageLoaders` (what `usePageQuery()` reads). The navigation ran that
+    // chain, so the page is already rendered without the component issuing a fetch of its own.
     const page = app.router.getRoutes().find((record) => record.name === '[[id]]');
-    const group = app.router.getRoutes().find((record) => record.name === '[[id]]/(types)');
     expect(page?.meta.loaders).toHaveLength(1);
-    expect(group?.meta.loaders).toHaveLength(1);
-    expect(typeof group?.meta.loaders?.[0]).toBe('function');
     expect(page?.meta['pageLoaders']).toHaveLength(1);
-    expect(group?.meta['pageLoaders']).toHaveLength(1);
     expect(page?.meta['composed']).toBe(true);
-    // the retired `documents` map is gone: a route's second document is a record of its own
+    // the retired `documents` map is gone: a route's sections are fragments of its own document
     expect(page?.meta['documents']).toBeUndefined();
     // The documents load in the background (`routing.loaders: 'background'`), so the page mounts
     // with its own pending state and the guard's one request fills it in place.
@@ -113,23 +108,22 @@ describe('the route loaders', () => {
       'the species data',
     );
     expect(dexOf(app)).toBe('1');
-    // the group's section rendered from the composed request, with the same testids as before
+    // the chips row rendered from that same composed request, with the same testids as before
     expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     // for the species on screen, that is: the screen also warms the species beside it in the
-    // background (`src/pages/[[id]].vue`), which is a composed request for *another* id
+    // background (`src/pages/[[id]]/+page.vue`), which is a composed request for *another* id
     expect(countForId(mock, 'Info', 1)).toBe(0);
-    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
 
-    // The components' own reads did read their documents (the page renders `Info` data, the group
-    // its types) and still no second request went out: the composed request served both.
+    // The page's own read did read its document (it renders `Info` data, the chips its fragment) and
+    // still no second request went out: the composed request served it.
     await flushPromises();
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(speciesRequestsFor(mock, 1)).toHaveLength(1);
     expect(speciesRequestsFor(mock, 1)[0]?.['id']).toBe(1);
 
     // Navigating to the next species reuses the component but is still one composed request:
-    // the loader fetches during navigation and the components' reads join it.
+    // the loader fetches during navigation and the page's read joins it.
     const infoTwoBefore = countForId(mock, 'Info', 2);
     await app.router.push('/2');
     await waitFor(() => dexOf(app) === '2', app.client, 'dex 2');
@@ -160,12 +154,11 @@ describe('the route loaders', () => {
   });
 
   it('issues the whole matched chain in one request, never a waterfall', async () => {
-    // The page (`Info`) and the `(types)` route group (`SpeciesTypes`) are two records nested under
-    // the same URL, and composition makes them **one** document: the deepest matched record's
-    // composed operation carries both, so a navigation is a single request and a sequential guard
-    // cannot even produce a second one. The barrier below watches the navigation's own request (the
-    // composed operation, for the species on screen) and asserts the peak in-flight count for it, so
-    // a regression that put a per-record request back on the wire (two composed requests, or a
+    // The species route is one record with one document (`Info`, which carries the chips row's
+    // `SpeciesTypes` fragment), so a navigation is a single request and a sequential guard cannot
+    // even produce a second one. The barrier below watches the navigation's own request (the composed
+    // operation, for the species on screen) and asserts the peak in-flight count for it, so a
+    // regression that put a per-section request back on the wire (a second composed request, or a
     // participant request racing the composed one) shows up as a peak of two rather than as a passing
     // arrival list. The screen's own traffic (the layout's `Favorites`, the neighbour it warms) is not
     // part of the claim and is filtered out.
@@ -199,14 +192,13 @@ describe('the route loaders', () => {
     await waitFor(
       () => app.wrapper.find('[data-testid="species-types"]').findAll('li').length === 2,
       app.client,
-      'the group section',
+      'the chips row',
     );
     expect(arrived).toEqual([COMPOSED_PAGE_OPERATION]);
     expect(peak).toBe(1);
     expect(dexOf(app)).toBe('1');
-    // and neither participant document sent a request of its own for this navigation
+    // and the participant document sent no request of its own for this navigation
     expect(countForId(mock, 'Info', 1)).toBe(0);
-    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     app.dispose();
   });
 

@@ -3,7 +3,7 @@
  * The dex list's page: the route's `SpeciesList` document, one `useMutation` for the stars, and the
  * one local-first status banner.
  *
- * The page is `dex/index.vue`, so its record is `/dex` and it is **not** a root-level page: the route
+ * The page is `dex/+page.vue`, so its record is `/dex` and it is **not** a root-level page: the route
  * generator gives `/` to the layout record through a static root page when one exists, and `/` must
  * stay the species page (`/` -> `/1`, the app's original URL contract). `dex/+page.gql` is the
  * colocated document and therefore the route's loader, so a navigation to `/dex` issues **one**

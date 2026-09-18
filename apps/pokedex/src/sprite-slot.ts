@@ -175,7 +175,7 @@ function heroSlot(): Element | null {
 }
 
 /**
- * The species the page on screen belongs to, read from the page's own root (`[[id]].vue` publishes
+ * The species the page on screen belongs to, read from the page's own root (`[[id]]/+page.vue` publishes
  * it), or `null` on a screen that is not a species.
  *
  * A move out of a species screen does not tell the app which species it is leaving: the lid's slab

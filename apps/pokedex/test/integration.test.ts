@@ -35,7 +35,7 @@ interface FixtureTransport {
   /**
    * How many requests this operation made **about `id` itself**.
    *
-   * The species screen warms the species either side of the one on screen (`src/pages/[[id]].vue`),
+   * The species screen warms the species either side of the one on screen (`src/pages/[[id]]/+page.vue`),
    * so `count` includes the preload; every "this navigation cost N requests" claim is about the
    * species under test, which is what this counts.
    */
