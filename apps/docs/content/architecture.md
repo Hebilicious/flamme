@@ -232,7 +232,7 @@ route-loading
 | page | `src/pages/**/*.vue` | Which component renders for a path, and which document is that path's query. |
 | route | generated from the page tree into `.flamme/routes.ts` | The path, the params, the nesting, and the loaders the guard runs. |
 | layout | `src/pages/**/+layout.vue` | Wraps the pages of its directory through a nested `<router-view>`, so it is not unmounted when the path changes inside it. |
-| route group | a parenthesised directory beside the page | A second document on the same URL, with its own record and its own loader. |
+| layout directory | `src/pages/(name)/+layout.vue` | Adds no URL segment: it wraps the routes declared inside it through a nested `<router-view>`, so the layout is shared without a second record. |
 | loader | generated from the page's document | Fetches that one document with the route's params as variables, before render, and cancels when the navigation is aborted. |
 
 A layout may own a query too, as a `+layout.gql` beside it. It then gets its own loader on the layout

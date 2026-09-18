@@ -28,6 +28,19 @@ export interface NavSectionContent {
   readonly items: readonly NavItemContent[];
 }
 
+/**
+ * One page that links to another.
+ *
+ * Derived rather than authored: the transport resolves `backlinks(slug:)` by reading the anchors out
+ * of the pages' rendered HTML, so there is no second list of links to keep in step with the prose.
+ */
+export interface BacklinkContent {
+  readonly __typename: 'Backlink';
+  readonly title: string;
+  readonly slug: string;
+  readonly path: string;
+}
+
 /** The site-wide facts the header, the nav and the footer read. */
 export interface SiteContent {
   readonly __typename: 'Site';

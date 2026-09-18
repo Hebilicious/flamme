@@ -8,7 +8,7 @@
  * stopped being called for a real request, or started being called for a cache hit, fails the check.
  */
 
-import { DocBody } from '$flamme';
+import { DocPage } from '$flamme';
 import type { ClientPlugin } from '@flamme/runtime';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';
@@ -34,12 +34,12 @@ export const clientPluginSeesRequests: ProofCheck = async (host): Promise<ProofO
     plugins: [plugin],
   });
   try {
-    await client.client.query(DocBody, { variables: { slug: SLUG } });
+    await client.client.query(DocPage, { variables: { slug: SLUG } });
     const afterFirst = [...seen];
-    const warm = client.client.readQuery(DocBody, { slug: SLUG });
+    const warm = client.client.readQuery(DocPage, { slug: SLUG });
     const afterSecond = [...seen];
 
-    const expected = ['start:DocBody', 'end:DocBody'];
+    const expected = ['start:DocPage', 'end:DocPage'];
     const ok =
       afterFirst.join(',') === expected.join(',') &&
       afterSecond.length === afterFirst.length &&

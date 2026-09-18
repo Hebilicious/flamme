@@ -15,7 +15,7 @@
  *      enough.
  */
 
-import { DocBody } from '$flamme';
+import { DocPage } from '$flamme';
 import type { SerializedCache } from '@flamme/runtime';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';
@@ -124,7 +124,7 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
     transport: () => Promise.reject(new Error('the hydrated client needed the network')),
   });
   try {
-    const read = hydrated.client.readQuery(DocBody, { slug: SLUG });
+    const read = hydrated.client.readQuery(DocPage, { slug: SLUG });
     const title = read.data?.page?.title ?? null;
     // The mask keeps the spread's fields out of the document's own read; the reference is what the
     // payload has to carry for the fragment that reads them.

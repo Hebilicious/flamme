@@ -24,7 +24,8 @@ the escape hatch: it reads a loader you built rather than one the compiler gener
 | A component that must warm one document or one fragment it names | `prefetch` or `prefetchFragment` (this page) |
 | A route table you build yourself, or routes outside `src/pages/` | `createRouteLoaders` + `queryLoader` + `meta.loaders` (this page) |
 | A page that must render only after an explicit `refetch()` | `usePageQuery({ fetchOnMount: false })`, or this page's `useRouteQuery` |
-| A page with a second, independent document | the convention: a route group, `(name)/+page.gql` + `(name)/+page.vue`, read with `usePageQuery()` there and rendered through `<RouterView />` |
+| Data a component renders that the route already loads | the convention: a fragment declared next to the component and spread by the route's document, read with `useFragment` |
+| A region whose data no loader selected, with variables of its own | a component-owned query: a document beside the component, read with `useQuery(Artifact, variables)` |
 | One route beside the file tree (a legacy URL, a redirect) | a hand-written record in `createFlammeRouter({ handwritten })`, composed with the generated table |
 
 Both layers share one runtime: the page's data comes from a cache the loader filled during navigation,
@@ -189,7 +190,7 @@ export const { router, dataLoader } = await createFlammeRouter({
 | its `parent` chain closes on itself | `FLM4019`, naming the cycle (`"A" -> "B" -> "A"`). Every record in a cycle nests under another record in it, so vue-router would install none of them |
 | its `path` is one a different record already owns | `FLM4017`, naming the path and both records. Ownership is read off the composed table, so the path a replacement moved away from is free. Empty paths are exempt |
 | it replaces a generated record and moves its `path` or its `parent`, while generated records still nest under that name | `FLM4020`, naming the record, the links it declares instead, and those children: the generator planned their URLs against the generated path and the generated parent link |
-| `path: ''` | a **pathless child**: it renders at its parent's URL, which is what a route group emits. Any number of pathless children may share one parent path |
+| `path: ''` | a **pathless child**: it renders at its parent's URL. Any number of pathless children may share one parent path |
 | neither a `component` nor a `redirect` | a **grouping record**: it has no view of its own and its children render through the nearest `<RouterView />` |
 | two hand-written records with one `name` | `FLM4018`: one `name` is what replacement and `parent` resolve through, so a duplicate would drop one of them |
 
@@ -239,7 +240,8 @@ already held.
 
 ## Related pages
 
-- [routing.md](/routing) for the convention, route groups, composition and the catch-all rules.
+- [routing.md](/routing) for the convention, fragments, component-owned queries and the catch-all rules.
 - [ssr.md](/ssr) for the server navigation and the hydration payload.
 - [errors.md](/errors) for `QueryLoaderError` and the `FLM4xxx` codes, including the `FLM4015`
-  failure of the removed `usePageQuery({ document })` option, whose replacement is a route group.
+  failure of the removed `usePageQuery({ document })` option, whose replacement is a fragment or a
+  component-owned query.

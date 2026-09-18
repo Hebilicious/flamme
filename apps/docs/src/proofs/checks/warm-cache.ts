@@ -2,14 +2,14 @@
  * Proof 1: a warm cache paints a page with zero requests.
  *
  * The claim is the app's whole reason for being local-first, and it is falsifiable in one place: the
- * transport's request log. The check reads the page's own document (`DocBody`, the artifact
- * `src/pages/[slug]/(body)/+page.vue` renders) through a cold client, takes the client's own
+ * transport's request log. The check reads the page's own document (`DocPage`, the artifact
+ * `src/pages/[slug]/+page.vue` renders) through a cold client, takes the client's own
  * `serialize()` output, and reads the same document again through a **new** client hydrated with it,
  * which is exactly what `createDocsClient({ hydrate })` does on a reload. The warm read must produce
  * the same title and must not reach the transport at all.
  */
 
-import { DocBody } from '$flamme';
+import { DocPage } from '$flamme';
 
 import type { ProofCheck, ProofOutcome } from '../types.js';
 
@@ -25,7 +25,7 @@ export const warmCachePaints: ProofCheck = async (host): Promise<ProofOutcome> =
   // "cold" read for free. The cold half of the claim is only meaningful from nothing.
   const cold = await host.createClient({ key: 'proof.warm-cache.cold', adapter: host.memoryAdapter() });
   try {
-    const first = await cold.client.query(DocBody, { variables: { slug: SLUG } });
+    const first = await cold.client.query(DocPage, { variables: { slug: SLUG } });
     const coldRequests = cold.requests().length;
     const coldTitle = first.data?.page?.title ?? null;
     const snapshot = cold.client.serialize();
@@ -36,7 +36,7 @@ export const warmCachePaints: ProofCheck = async (host): Promise<ProofOutcome> =
       hydrate: snapshot,
     });
     try {
-      const second = await warm.client.query(DocBody, { variables: { slug: SLUG } });
+      const second = await warm.client.query(DocPage, { variables: { slug: SLUG } });
       const warmRequests = warm.requests().length;
       const warmTitle = second.data?.page?.title ?? null;
       const ok =

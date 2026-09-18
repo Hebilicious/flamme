@@ -1,18 +1,18 @@
 /**
- * Proof: a navigation to a layout, a page and a route group is one composed request.
+ * Proof: a navigation to a layout and a page is one composed request.
  *
- * The app's own route table is the subject. `src/pages/+layout.vue`, `src/pages/[slug].vue` and the
- * two route groups under it each declare a document, and the compiler emits one composed operation per
- * record that merges the record's own document with every ancestor's. The generated loader carries the
- * participant names as its chain, and `createComposedPageLoader` arbitrates: the deepest matched record
- * wins, so a navigation issues one request no matter how many records matched.
+ * The app's own route table is the subject. `src/pages/+layout.vue` and `src/pages/[slug]/+page.vue` each
+ * declare a document, and the compiler emits one composed operation per record that merges the
+ * record's own document with every ancestor's. The generated loader carries the participant names as
+ * its chain, and `createComposedPageLoader` arbitrates: the deepest matched record wins, so a
+ * navigation issues one request no matter how many records matched.
  *
  * The check drives the real thing: the app's client over a transport that counts, the app's generated
  * route table, a real router with a memory history, `DataLoaderPlugin` installed ahead of the router
  * the way `src/main.ts` installs it, and a mount so the page components actually render and their own
  * reads run. It then asserts:
  *
- *   1. the navigation matched the layout, the page and the groups under the page;
+ *   1. the navigation matched the layout and the page;
  *   2. exactly one request went out;
  *   3. its operation name is the composed artifact of the deepest matched record;
  *   4. none of the participant documents was requested, which is what makes the claim about
@@ -34,14 +34,17 @@ import { records } from '$flamme/routes';
 import { createLocalTransport, type TransportRequestRecord } from '../../transport.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';
 
-/** The URL the proof navigates to: the page route, with both body groups nested under it. */
+/** The URL the proof navigates to: the page route. */
 const URL = '/proofs';
 
+/** The operation the app's "Linked from" region owns. Its requests are not a navigation's. */
+const REGION_OPERATION = 'LinkedFrom';
+
 /** The records the navigation matches, in chain order. */
-const MATCHED = ['+layout', '[slug]', '[slug]/(body)', '[slug]/(body)/(proofs)'] as const;
+const MATCHED = ['+layout', '[slug]'] as const;
 
 /** The documents the deepest composed operation merges, by artifact name. */
-const PARTICIPANTS = ['Chrome', 'DocPage', 'DocBody', 'DocProofs'] as const;
+const PARTICIPANTS = ['Chrome', 'DocPage'] as const;
 
 /** A transport that answers the app's documents and records what it was asked. */
 function countingTransport(): {
@@ -123,6 +126,18 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     await router.push(URL);
     await router.isReady();
 
+    /**
+     * The requests a navigation issued.
+     *
+     * `src/components/LinkedFrom.vue` owns a query of its own and starts it when the page mounts, so
+     * its request is in the log and is not the navigation's: the claim here is about the composed
+     * route request, and `component-query-owns-its-request` is the check that the region pays for its
+     * own read.
+     */
+    function navigationRequests(): readonly TransportRequestRecord[] {
+      return counter.requests().filter((request) => request.operationName !== REGION_OPERATION);
+    }
+
     const matched = router.currentRoute.value.matched;
     const names = matched.map((record) => String(record.name));
     const winner = matched.at(-1);
@@ -131,15 +146,15 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     const own = artifactOf(winnerMeta, 'pageLoaders');
     // A snapshot, not a live view: the navigations below add to the transport's log, and the
     // observation has to report the numbers this navigation produced.
-    const asked = counter.requests().map((request) => request.operationName);
+    const asked = navigationRequests().map((request) => request.operationName);
     const cold = asked.length;
 
     // A second navigation: a different route, then the same URL again. The route that was already
     // answered is answered from its records, so a return costs nothing.
     await router.push('/concepts');
-    const afterOther = counter.requests().length;
+    const afterOther = navigationRequests().length;
     await router.push(URL);
-    const afterReturn = counter.requests().length;
+    const afterReturn = navigationRequests().length;
 
     const ok =
       names.join(',') === MATCHED.join(',') &&
@@ -147,7 +162,7 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
       composed !== undefined &&
       composed.name.startsWith('Route') &&
       own !== undefined &&
-      own.name === 'DocProofs' &&
+      own.name === 'DocPage' &&
       cold === 1 &&
       asked[0] === composed.name &&
       !PARTICIPANTS.some((name) => asked.includes(name)) &&
