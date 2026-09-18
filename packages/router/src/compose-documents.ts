@@ -521,7 +521,7 @@ function paginateConflict(
       `The route "${route.name}" composes "${first.document.relativePath}" and ` +
       `"${second.document.relativePath}", which each paginate a field; a document paginates one ` +
       'field, so the route keeps one request per document (FLM3015). Keep one @paginate in the ' +
-      'chain, or move the other document into a route group.',
+      'chain, or move the other selection into a fragment.',
     related: relatedAt(first.document, first.node),
   });
 }
@@ -1045,7 +1045,7 @@ function mapSelections(
   };
 }
 
-/** The record's own path pattern, for the param overrides: a route group uses its enclosing one. */
+/** The record's own path pattern, for the param overrides: a record that owns no URL uses the nearest one. */
 function pathPatternOf(route: PlannedRoute, byName: ReadonlyMap<string, PlannedRoute>): string {
   let current: PlannedRoute | undefined = route;
   const seen = new Set<string>();

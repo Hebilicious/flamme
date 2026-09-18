@@ -129,8 +129,18 @@ describe('the Vite driver and the CLI driver', () => {
         expect(viteTree.has(file)).toBe(true);
         expect(cliTree.has(file)).toBe(false);
       }
+      // The Vite driver also owns the per-record modules of the records that declare a query, and
+      // the composed artifact of every composing record: the CLI driver without the routes plugin
+      // runs neither pass.
+      const routeOwned = (key: string): boolean =>
+        routeFiles.includes(key) ||
+        key.startsWith('records/') ||
+        /^artifacts\/Route[^/]*\.ts$/u.test(key);
+      const routeOwnedFiles = [...viteTree.keys()].filter((key) => routeOwned(key));
+      expect(routeOwnedFiles.length).toBeGreaterThan(0);
+      expect(routeOwnedFiles.filter((key) => cliTree.has(key))).toEqual([]);
       // Everything else is the compiler's, and it is identical.
-      const rest = [...viteTree.keys()].filter((key) => !routeFiles.includes(key)).toSorted();
+      const rest = [...viteTree.keys()].filter((key) => !routeOwned(key)).toSorted();
       expect([...cliTree.keys()].toSorted()).toEqual(rest);
     } finally {
       await created.cleanup();

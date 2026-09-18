@@ -244,6 +244,46 @@ async function prepareServer(project: TempProject) {
 }
 
 describe('the hotUpdate hook', () => {
+  it('treats a colocated `+page.vue` as a route component, not a generated or foreign file', async () => {
+    // The `+page.vue` spelling is the record's component beside its `+page.gql`. The dev server has
+    // to resolve it through the same path a flat page takes: it is an owned source file, so
+    // regeneration runs, `$flamme/records/<record>` stays the module its `usePageQuery()` import is
+    // rewritten to, and Vite's own cascade updates the component module.
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      {
+        path: 'src/pages/[[id]]/+page.vue',
+        content: '<template><h1>one</h1></template>\n',
+      },
+      {
+        path: 'src/pages/[[id]]/+page.gql',
+        content: 'query Info { favorites { id name } }\n',
+      },
+    ]);
+    try {
+      const { state } = await prepareServer(project);
+      const component = join(project.dir, 'src/pages/[[id]]/+page.vue');
+      expect(state.recordModules?.get(component)?.document).toBe('Info');
+
+      await project.write('src/pages/[[id]]/+page.vue', '<template><h1>two</h1></template>\n');
+      const result = await runHotUpdate(state, {
+        type: 'update',
+        file: component,
+        timestamp: 2,
+        read: async () => project.read('src/pages/[[id]]/+page.vue'),
+      });
+      // not a document file, so the component module keeps Vite's own cascade
+      expect(result).toBeUndefined();
+
+      await state.runner?.flush();
+      // the record module is still what the rewrite resolves for the changed component
+      expect(state.recordModules?.get(component)?.specifier).toBe('$flamme/records/__id__');
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('suppresses the cascade for generated paths and ignores foreign files', async () => {
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },

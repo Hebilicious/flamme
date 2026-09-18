@@ -2543,6 +2543,60 @@ fn specifier_is_document(extensions: &[String], specifier: &str) -> bool {
     candidates.iter().any(|extension| lower.ends_with(extension.as_str()))
 }
 
+/// True for a directory name wrapped in parentheses: a route group (`(types)`).
+///
+/// A route group shares a layout without adding a URL segment (`spec/spec.md` §11.3), so it
+/// declares no page; a `+page.*` file directly inside one is `FLM1050`.
+fn is_group_directory(name: &str) -> bool {
+    name.strip_prefix('(')
+        .and_then(|rest| rest.strip_suffix(')'))
+        .is_some_and(|inner| !inner.is_empty() && !inner.contains(['(', ')', '/']))
+}
+
+/// The route group a page file sits directly in, or `None` for every other file.
+///
+/// The page files are the convention's own: `+page.vue`, the `+page.ts` page module, and one
+/// name per configured document extension (`+page.gql`, `+page.graphql`). A file that merely
+/// starts with the stem (`+page.test.ts`) is not a page and is not reported.
+fn group_of_page_file<'a>(relative: &'a str, page_documents: &[String]) -> Option<&'a str> {
+    let (directory, file) = relative.rsplit_once('/')?;
+    let is_page = file == "+page.vue"
+        || file == crate::page_module::PAGE_MODULE_FILE
+        || page_documents.iter().any(|name| name == file);
+    if !is_page {
+        return None;
+    }
+    let last = directory.rsplit('/').next().unwrap_or(directory);
+    if is_group_directory(last) { Some(directory) } else { None }
+}
+
+/// `FLM1050`: a page file inside a parenthesised directory, which declares no page.
+///
+/// The route-group-as-second-document form is closed: a group shares a layout, and a selection
+/// a component renders is a fragment (`useFragment`) or a component-owned query (`useQuery`).
+/// The message names the file and the group, and the hint names both replacements, because the
+/// error is the only thing that tells the reader where the form went.
+fn group_page_diagnostic(relative: &str, group: &str, source: &SourceText) -> Diagnostic {
+    let group_path = group;
+    create_diagnostic(
+        DiagnosticInput::error(
+            "FLM1050",
+            format!(
+                "{relative} is a page file directly inside the route group \"{group_path}\"; a \
+                 parenthesised directory shares a layout without adding a URL segment, and \
+                 declares no page. Move the data to a fragment, or to a query the component owns."
+            ),
+            location_at(source, relative, 0, 1),
+        )
+        .with_hint(format!(
+            "move \"{relative}\" out of \"{group_path}\": if the data belongs to a component, \
+             declare a fragment beside it and read it with `useFragment`; if the component owns \
+             the request, put the query in a standalone document and read it with \
+             `useQuery(Document, variables)`."
+        )),
+    )
+}
+
 /// The existing sibling path of any document file name (`+page.gql`, `+page.graphql`).
 fn colocated_document_any(relative_path: &str, file_names: &[String]) -> Option<String> {
     file_names.iter().find_map(|name| colocated_document(relative_path, name))
@@ -2893,10 +2947,25 @@ pub fn extract_project_cached(
         }
     }
 
+    // FLM1050: a parenthesised directory shares a layout and declares no page. The check is on
+    // the file's own name and directory, so it fires whether or not the file's contents are a
+    // document the compiler accepts.
+    let pages_prefix = crate::page_module::routing_pages_prefix(config);
+    let page_documents = config.routing.document_file_names("page");
+    for entry in files.iter() {
+        if !entry.relative.starts_with(&pages_prefix) {
+            continue;
+        }
+        let Some(group) = group_of_page_file(&entry.relative, &page_documents) else {
+            continue;
+        };
+        let source = crate::offsets::SourceText::new(entry.text.clone());
+        diagnostics.push(group_page_diagnostic(&entry.relative, group, &source));
+    }
+
     // The programmatic page-query surface: the `Page` export of a `+page.ts`/
     // `+layout.ts` inside the pages directory.
     let file_set: HashSet<&str> = files.iter().map(|file| file.relative.as_str()).collect();
-    let pages_prefix = crate::page_module::routing_pages_prefix(config);
     for (index, entry) in files.iter().enumerate() {
         let Some(module_source) = residues[index].source.as_ref() else {
             continue;
