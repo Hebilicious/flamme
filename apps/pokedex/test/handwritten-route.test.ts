@@ -16,7 +16,6 @@ import { describe, expect, it } from 'vitest';
 import { mountApp, waitFor } from './helpers/app.js';
 import {
   COMPOSED_PAGE_OPERATION,
-  COMPOSED_SPECIES_OPERATION,
   FIXTURE_SPECIES,
   countForId,
   createMockTransport,
@@ -33,8 +32,7 @@ describe('a hand-written route beside the generated table', () => {
     const app = await mountApp({ transport: mock.transport, path: '/pokemon/2' });
 
     // The redirect names the `[[id]]` record, and vue-router resolves a named route to that record:
-    // the pathless `(types)` group nested below it is not part of this match, so the navigation
-    // composes that record's own chain only (`Info`) and the group's section does not render.
+    // the navigation runs that record's own chain (`Info`, the chips row's fragment inside it).
     await waitFor(() => dexOf(app) === '2', app.client);
     expect(app.router.currentRoute.value.path).toBe('/2');
     expect(app.router.currentRoute.value.name).toBe('[[id]]');
@@ -43,10 +41,9 @@ describe('a hand-written route beside the generated table', () => {
       '[[id]]',
     ]);
     // one request for the record the redirect resolved onto, and the page's own read of `Info` was a
-    // cache read. (The screen warms the species beside it, which is a `COMPOSED_PAGE_OPERATION`
-    // request for *another* id: the group is not part of this match, so nothing here requests it.)
-    expect(countForId(mock, COMPOSED_SPECIES_OPERATION, 2)).toBe(1);
-    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(0);
+    // cache read. (The screen warms the species beside it, which is another composed request, for
+    // *another* id.)
+    expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(countForId(mock, 'Info', 2)).toBe(0);
 
     app.dispose();
@@ -60,7 +57,6 @@ describe('a hand-written route beside the generated table', () => {
     expect(app.routes.map((route) => route.name)).toEqual([
       '+layout',
       '[[id]]',
-      '[[id]]/(types)',
       'dex',
       'legacy-species',
     ]);

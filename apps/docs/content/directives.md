@@ -90,9 +90,9 @@ project whose `defaultFragmentMasking` is `'disable'`; both directives on one sp
 
 ::: note Route-level chrome
 A sidebar, a favourites bar, a modal or a wizard step is better served by a route-level document: a
-layout's `+layout.gql` read through a fragment by the component that needs it, a route group whose own
-document loads before the route renders, or a nested route. `useRouteQuery` is the explicit-API escape
-hatch for an app that builds its own loaders.
+layout's `+layout.gql` read through a fragment by the component that needs it, or a nested route's
+document. A section whose data no loader selected reads it with a query of its own. `useRouteQuery` is
+the explicit-API escape hatch for an app that builds its own loaders.
 :::
 
 ## `@required`

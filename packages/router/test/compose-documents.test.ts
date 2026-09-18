@@ -100,9 +100,10 @@ const FILES: Readonly<Record<string, string>> = {
   '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
   '/app/src/pages/+layout.gql': '',
   '/app/src/pages/[slug].vue': '<template><RouterView /></template>',
-  '/app/src/pages/[slug]/+page.gql': '',
-  '/app/src/pages/[slug]/(body)/+page.vue': '<template><p /></template>',
-  '/app/src/pages/[slug]/(body)/+page.gql': '',
+  '/app/src/pages/[slug]/+layout.vue': '<template><slot /></template>',
+  '/app/src/pages/[slug]/+layout.gql': '',
+  '/app/src/pages/[slug]/(body)/+layout.vue': '<template><slot /></template>',
+  '/app/src/pages/[slug]/(body)/+layout.gql': '',
 };
 
 /** The documents of that tree, with the merge case under test applied to each. */
@@ -113,8 +114,8 @@ function documents(input: {
 }): readonly RawDocument[] {
   return [
     extractedDocument('Chrome', input.layout, 'src/pages/+layout.gql'),
-    extractedDocument('DocPage', input.page, 'src/pages/[slug]/+page.gql'),
-    extractedDocument('Body', input.group, 'src/pages/[slug]/(body)/+page.gql'),
+    extractedDocument('DocPage', input.page, 'src/pages/[slug]/+layout.gql'),
+    extractedDocument('Body', input.group, 'src/pages/[slug]/(body)/+layout.gql'),
   ];
 }
 
@@ -170,23 +171,23 @@ describe('the composed document', () => {
     });
 
     // the deepest record carries the whole chain
-    const deepest = composition.records.get('[slug]/(body)');
+    const deepest = composition.records.get('[slug].(body).+layout');
     expect(deepest?.chain).toEqual(['Chrome', 'DocPage', 'Body']);
-    const raw = composed(composition, '[slug]/(body)');
-    expect(raw).toContain('query Route_slug___body__');
+    const raw = composed(composition, '[slug].(body).+layout');
+    expect(raw).toContain('query Route_slug___body___layout_');
     expect(raw).toContain('site');
     expect(raw).toContain('species(id: 1)');
     // the page record's own composition is the layout plus the page, not the group
-    expect(composition.records.get('[slug]')?.chain).toEqual(['Chrome', 'DocPage']);
-    expect(composed(composition, '[slug]')).not.toContain('species');
+    expect(composition.records.get('[slug].+layout')?.chain).toEqual(['Chrome', 'DocPage']);
+    expect(composed(composition, '[slug].+layout')).not.toContain('species');
   });
 
   it('names the composed document Route<Sanitized(record)>_<base36(fnv1a32(record), 6)>', () => {
     // the hash covers the record name alone, so adding a route never renames an existing artifact
     expect(composedDocumentName('index')).toBe('Routeindex_1pcgrc');
-    expect(composedDocumentName('[slug]')).toMatch(/^Route_slug__[0-9a-z]{6}$/u);
-    expect(composedDocumentName('[slug]/(body)')).toMatch(/^Route_slug___body__[0-9a-z]{6}$/u);
-    expect(composedDocumentName('[slug]')).toBe(composedDocumentName('[slug]'));
+    expect(composedDocumentName('[slug].+layout')).toMatch(/^Route_slug___layout_[0-9a-z]{6}$/u);
+    expect(composedDocumentName('[slug].(body).+layout')).toMatch(/^Route_slug___body___layout_[0-9a-z]{6}$/u);
+    expect(composedDocumentName('[slug].+layout')).toBe(composedDocumentName('[slug].+layout'));
   });
 
   it('lives at <runtimeDir>/composed/<Name>.composed.gql and names its participants', () => {
@@ -194,7 +195,7 @@ describe('the composed document', () => {
       layout: 'query Chrome { site { name } }',
       page: 'query DocPage($slug: String!) { species(id: 1) { id } }',
     });
-    const source = composition.documents.find((entry) => entry.record === '[slug]');
+    const source = composition.documents.find((entry) => entry.record === '[slug].+layout');
     expect(source?.relativePath).toBe(`.flamme/composed/${String(source?.name)}.composed.gql`);
     expect(source?.participants).toEqual(['Chrome', 'DocPage']);
   });
@@ -246,7 +247,7 @@ describe('recursive merge', () => {
       group: 'query Body($slug: String!) { species(id: 1) { id } }',
     });
     expect(composition.warnings).toEqual([]);
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     // one `site` occurrence, both sub-selections in it, layout's first
     expect(raw.match(/site/gu)).toHaveLength(1);
     expect(raw).toMatch(/site \{\s*name\s*tagline\s*\}/u);
@@ -258,7 +259,7 @@ describe('recursive merge', () => {
       page: 'query DocPage($slug: String!) { site { tagline } }',
       group: 'query Body($slug: String!) { species(id: 1) { id } }',
     });
-    const raw = composed(composition, '[slug]/(body)');
+    const raw = composed(composition, '[slug].(body).+layout');
     expect(raw.match(/site/gu)).toHaveLength(1);
   });
 });
@@ -271,16 +272,16 @@ describe('a response-key conflict', () => {
       group: 'query Body($slug: String!) { site { name } }',
     });
     // neither the page nor the group composes: the page's conflict is in both chains
-    expect(composition.records.has('[slug]')).toBe(false);
-    expect(composition.records.has('[slug]/(body)')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
+    expect(composition.records.has('[slug].(body).+layout')).toBe(false);
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3013');
     expect(warning?.severity).toBe('warning');
     expect(warning?.message).toContain('response key "species"');
     expect(warning?.message).toContain('src/pages/+layout.gql');
-    expect(warning?.message).toContain('src/pages/[slug]/+page.gql');
+    expect(warning?.message).toContain('src/pages/[slug]/+layout.gql');
     expect(warning?.message).toContain('FLM3013');
     expect(warning?.location.file).toBe('src/pages/+layout.gql');
-    expect(warning?.related?.[0]?.location.file).toBe('src/pages/[slug]/+page.gql');
+    expect(warning?.related?.[0]?.location.file).toBe('src/pages/[slug]/+layout.gql');
     // the layout composes on its own: its chain has one participant
     expect(composition.records.get('+layout')?.chain).toEqual(['Chrome']);
   });
@@ -291,7 +292,7 @@ describe('a response-key conflict', () => {
       page: 'query DocPage($slug: String!) { site: species(id: 1) { id } }',
       group: 'query Body($slug: String!) { species(id: 1) { id } }',
     });
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
     expect(composition.warnings.some((entry) => entry.code === 'FLM3013')).toBe(true);
   });
 
@@ -302,7 +303,7 @@ describe('a response-key conflict', () => {
       group: 'query Body($slug: String!) { species(id: 1) { id } }',
     });
     expect(composition.warnings).toEqual([]);
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     // Both occurrences print, so the server's CollectFields includes the field for the
     // unconditional participant whatever `$x` is (design §2.6). Merging them into the
     // conditional occurrence would drop `name` from the layout's own read when `$x` is false.
@@ -318,7 +319,7 @@ describe('a response-key conflict', () => {
     // Identical field and arguments, different conditions: legal GraphQL, and the union of the
     // two occurrences is what each participant asked for. Not a response-key conflict.
     expect(composition.warnings).toEqual([]);
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     expect(raw).toContain('name @include(if: $x)');
     expect(raw).toContain('name @include(if: $y)');
   });
@@ -331,7 +332,7 @@ describe('a response-key conflict', () => {
     });
     // the conditions differ, so both occurrences would print; the arguments differ, so that is a
     // response-key conflict the composer still has to report (§2.1)
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
     expect(composition.warnings.some((entry) => entry.code === 'FLM3013')).toBe(true);
   });
 
@@ -344,7 +345,7 @@ describe('a response-key conflict', () => {
     // The two `site` occurrences print, and the server collects both into one response shape, so
     // the conflicting `species` under them would be an `OverlappingFieldsCanBeMerged` error the
     // composer's own probe has to surface as the FLM3013 fallback instead.
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3013');
     expect(warning?.message).toContain('response key "species"');
   });
@@ -356,7 +357,7 @@ describe('a response-key conflict', () => {
       group: 'query Body($slug: String!) { species(id: 1) { id } }',
     });
     expect(composition.warnings).toEqual([]);
-    expect(composed(composition, '[slug]').match(/name/gu)).toHaveLength(1);
+    expect(composed(composition, '[slug].+layout').match(/name/gu)).toHaveLength(1);
   });
 
   it('keeps both occurrences of different response keys', () => {
@@ -366,7 +367,7 @@ describe('a response-key conflict', () => {
       group: 'query Body($slug: String!) { species(id: 1) { id } }',
     });
     expect(composition.warnings).toEqual([]);
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     expect(raw).toContain('site');
     expect(raw).toContain('brand: site');
   });
@@ -381,7 +382,7 @@ describe('a variable conflict', () => {
     });
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3011');
     expect(warning?.message).toContain('$slug as String! and Int!');
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
   });
 
   it('keeps the default when only one participant declares one', () => {
@@ -391,7 +392,7 @@ describe('a variable conflict', () => {
       group: 'query Body($slug: String!) { site { tagline } }',
     });
     expect(composition.warnings).toEqual([]);
-    expect(composed(composition, '[slug]')).toContain('$slug: String! = "home"');
+    expect(composed(composition, '[slug].+layout')).toContain('$slug: String! = "home"');
   });
 
   it('keeps the first default and warns FLM3013 when two defaults disagree', () => {
@@ -403,7 +404,7 @@ describe('a variable conflict', () => {
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3013');
     expect(warning?.message).toContain('different defaults');
     // the composed document still exists: this warning keeps the first default and the route composes
-    expect(composed(composition, '[slug]')).toContain('$slug: String! = "home"');
+    expect(composed(composition, '[slug].+layout')).toContain('$slug: String! = "home"');
   });
 });
 
@@ -416,7 +417,7 @@ describe('a @defer label conflict', () => {
     });
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3012');
     expect(warning?.message).toContain('label "chrome"');
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
   });
 
   it('rewrites every unlabelled @defer to a participant-stable label', () => {
@@ -426,7 +427,7 @@ describe('a @defer label conflict', () => {
       group: 'query Body($slug: String!) { site { tagline } }',
     });
     expect(composition.warnings).toEqual([]);
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     expect(raw).toContain('label: "Chrome_1"');
     expect(raw).toContain('label: "DocPage_1"');
   });
@@ -440,7 +441,7 @@ describe('a @defer label conflict', () => {
     });
     // composing must not fail the build with FLM1026 (labels are unique in the composed document)
     expect(composition.warnings).toEqual([]);
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     expect(raw.match(/label: "DocPage_1"/gu)).toHaveLength(1);
     expect(raw).toContain('label: "DocPage_2"');
   });
@@ -453,7 +454,7 @@ describe('an operation-level directive', () => {
       page: 'query DocPage($slug: String!) @cache(policy: NetworkOnly) { species(id: 1) { id } }',
       group: 'query Body($slug: String!) { site { tagline } }',
     });
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     expect(raw).toContain('@cache(policy: NetworkOnly)');
     // a participant that always fetches is reported: its component read issues its own request
     expect(composition.warnings.some((entry) => entry.code === 'FLM3014')).toBe(true);
@@ -471,9 +472,9 @@ describe('an operation-level directive', () => {
     expect(warning?.message).toContain('carries none');
     // one request per navigation is the point of composition: the composed operation carries no
     // @dedupe and the runtime default applies, exactly as the warning and the design say
-    const raw = composed(composition, '[slug]');
+    const raw = composed(composition, '[slug].+layout');
     expect(raw).not.toContain('@dedupe');
-    expect(composition.records.get('[slug]')?.chain).toEqual(['Chrome', 'DocPage']);
+    expect(composition.records.get('[slug].+layout')?.chain).toEqual(['Chrome', 'DocPage']);
   });
 
   it('copies one participant’s @dedupe', () => {
@@ -482,8 +483,8 @@ describe('an operation-level directive', () => {
       page: 'query DocPage($slug: String!) { species(id: 1) { id } }',
       group: 'query Body($slug: String!) { site { tagline } }',
     });
-    expect(composition.records.has('[slug]')).toBe(true);
-    expect(composed(composition, '[slug]')).toContain('@dedupe(match: id)');
+    expect(composition.records.has('[slug].+layout')).toBe(true);
+    expect(composed(composition, '[slug].+layout')).toContain('@dedupe(match: id)');
   });
 });
 
@@ -496,7 +497,7 @@ describe('two @paginate fields', () => {
     });
     const warning = composition.warnings.find((entry) => entry.code === 'FLM3015');
     expect(warning?.message).toContain('each paginate a field');
-    expect(composition.records.has('[slug]')).toBe(false);
+    expect(composition.records.has('[slug].+layout')).toBe(false);
   });
 });
 
@@ -522,7 +523,8 @@ describe('a conditional selection on a shared response key', () => {
       'src/pages/+layout.vue': '<template><RouterView /></template>\n',
       'src/pages/+layout.gql': 'query Chrome { site { id name } }\n',
       'src/pages/[slug].vue': '<template><RouterView /></template>\n',
-      'src/pages/[slug]/+page.gql':
+      'src/pages/[slug]/+layout.vue': '<template><slot /></template>\n',
+      'src/pages/[slug]/+layout.gql':
         'query DocPage($x: Boolean!) { site { name @include(if: $x) } }\n',
     });
     try {
@@ -539,7 +541,7 @@ describe('a conditional selection on a shared response key', () => {
         documents: extraction.documents,
       });
       const composition = planComposition({ plan, documents: extraction.documents, config });
-      const source = composition.documents.find((entry) => entry.record === '[slug]');
+      const source = composition.documents.find((entry) => entry.record === '[slug].+layout');
       if (source === undefined) {
         throw new Error('the conditional fixture did not compose');
       }
@@ -597,9 +599,10 @@ describe('a chain whose participants are all queries', () => {
     expect([...composition.records.keys()].toSorted()).toEqual([
       '+layout',
       '[slug]',
-      '[slug]/(body)',
+      '[slug].(body).+layout',
+      '[slug].+layout',
       'index',
     ]);
-    expect(composition.documents).toHaveLength(4);
+    expect(composition.documents).toHaveLength(5);
   });
 });

@@ -7,16 +7,29 @@ slug: "routing"
 
 # Routing and route loaders
 
-`src/pages/**` is the route table, and every page's query loads itself. The convention needs a page in
-`src/pages/` and the query it reads in `+page.gql` in the same directory; the compiler writes the route
-record, the loader, the variables getter and the `meta.loaders` entry, and wires the navigation guard to
-them. The page reads its own data with `usePageQuery()`, which takes no argument.
+`src/pages/**` is the route table, and every route's query loads itself. The convention needs a page
+file and the query it reads as `+page.gql` in the directory the route names; the compiler writes the
+route record, the loader, the variables getter and the `meta.loaders` entry, and wires the navigation
+guard to them. The page reads its own data with `usePageQuery()`, which takes no argument.
+
+A route has two levels of data, and the difference is what decides where a piece of it lives:
+
+- The route's **document** (`+page.gql`) is the record's query. Its component is the `+page.vue`
+  beside it (or the flat spelling, `[slug].vue` for `/[slug]`), the navigation runs it in the guard,
+  and everything it selects arrives in the first payload.
+- A **fragment** is component data that rides that payload. A component declares the fields it
+  renders, the route's document spreads the fragment, and the component reads its own fields with
+  `useFragment`. One payload, one graph of components.
+- A **component-owned query** (`useQuery`) is for a region that genuinely needs its own request: its
+  own variables, its own loading state, data no loader in the chain selected. It is the escape hatch,
+  and [it is documented where it belongs](#a-query-a-component-owns).
+
+A parenthesised directory, `(name)`, adds no URL segment and exists to share a layout between the
+routes declared inside it. It declares no page of its own.
 
 A navigation issues **one composed GraphQL request**. The compiler merges the document of the record
-the router matched with every ancestor record's document into a single operation, so a layout, a page
-and a route group cost one round trip rather than one per document. A route that needs a **second**
-document nests a **route group**: a `(name)` directory with a document and a component of its own,
-which the parent renders where the section goes.
+the router matched with every ancestor record's document into a single operation, so a layout and a
+page cost one round trip rather than one per document.
 
 This is the default path. [router.md](/router) documents the explicit API for a route that does not
 follow the convention.
@@ -25,17 +38,21 @@ follow the convention.
 
 | File under `src/pages/` | Route | Document |
 | --- | --- | --- |
+| `+page.vue` | its directory's route, colocated with its `+page.gql` | the `+page.gql` beside it |
 | `index.vue` | `/` | the `+page.gql` of its directory |
 | `[id].vue` | `/:id` | `$id` from `params.id`, coerced by the variable's type |
 | `[[id]].vue` | `/:id?` | `$id`, optional |
 | `pokemon/[id].vue` | `/pokemon/:id` | a dynamic directory nests like any other |
 | `about.vue` | `/about` | none |
 | `+layout.vue` | wraps its directory's pages through a nested `<RouterView />` | its `+layout.gql` |
-| `+page.gql` | the query of the page beside it | it is that page's document |
-| `+page.ts` exporting `Page` | the same query, programmatic | it is that page's document |
-| `(name)/+page.vue` | a **route group**: no URL segment, a nested record rendered at its parent's URL | its `(name)/+page.gql` |
-| `(name)/+layout.vue` | composed around the group's component | its `(name)/+layout.gql` |
+| `+page.gql` | the query of the route beside it | it is that route's document |
+| `+page.ts` exporting `Page` | the same query, programmatic | it is that route's document |
+| `(name)/+layout.vue` | a **layout directory**: no URL segment, a record composed around the routes declared inside it | its `(name)/+layout.gql` |
 | `404.vue` | `/:pathMatch(.*)*`, nested under the record that owns its directory | its `+page.gql` |
+
+A directory's record has one component: `+page.vue`, which is the preferred spelling, then `index.vue`,
+then the flat `<directory>.vue` beside it. A directory that declares two of them is reported (`FLM3001`)
+and the earlier one wins.
 
 `[param]` is the canonical spelling and `:param` is an accepted alias. `routing.params` renames a
 param whose name differs from the variable it feeds:
@@ -66,7 +83,7 @@ import yourself needs its own `include` entry, and `FLM1017` names it if you for
 `routing.documentExtensions` lists every extension the compiler treats as a GraphQL document, `.gql`
 and `.graphql` by default. One list drives discovery, extraction, the document file names a route
 accepts, the ambient declarations and the import rewrite, so the two extensions cannot drift apart.
-`+page.graphql` beside `src/pages/index.vue` is the page's document exactly as `+page.gql` is.
+`+page.graphql` in a record's directory is the page's document exactly as `+page.gql` is.
 
 ```proof
 id: graphql-document-is-a-page-document
@@ -84,10 +101,8 @@ other matched record's, so the generated `createComposedPageLoader` lets the lon
 navigation issues exactly one request.
 
 ```text:why one request per record, not one per navigation
-/layout        Chrome            Route_layout_oy84b0        <- the layout's own record
-/[slug]        Chrome + DocPage  Route_slug__zcbseo         <- the page's record
-/[slug]/(body) Chrome + DocPage + DocBody
-                                 Route_slug___body__e7y1f8   <- the group's record, and the winner
+/settings        Chrome                 Route_layout_oy84b0          <- the layout's record
+/settings/[id]   Chrome + SettingsPage  Route_settings___id__ab12cd  <- the page's record, and the winner
 ```
 
 A record whose participants cannot be merged falls back to one loader per document, with a warning
@@ -102,7 +117,7 @@ is `FLM1032` and fails the build.
 
 ```proof
 id: one-composed-request-per-navigation
-claim: A navigation that matches a layout, a page and nested route groups issues one request, named after the composed artifact of the deepest record.
+claim: A navigation that matches a layout and a page issues one request, named after the composed artifact of the deepest record.
 check: composition-one-request
 expected: The navigation answers one request, named `Route<record>_<hash>`, no participant document is requested, and the record's own document loader is still on `meta.pageLoaders`.
 ```
@@ -151,7 +166,7 @@ and it stays honest: `fetching` is true from the first paint until the payload a
 `null` until then, and a failure arrives on `errors`, because a background read cannot cancel a
 navigation it has already committed.
 
-```vue:src/pages/[slug].vue
+```vue:src/pages/[slug]/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 
@@ -176,7 +191,7 @@ committed by the time a background response arrives.
 
 ## `usePageQuery()` reads the record that renders the component
 
-```vue:src/pages/[slug].vue
+```vue:src/pages/[slug]/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 
@@ -185,9 +200,9 @@ const { data, errors, fetching, hasNextPage, loadNextPage } = usePageQuery();
 ```
 
 The loader comes from the **record that renders the calling component**. vue-router provides that
-record to every component its `<RouterView />` renders, so a page and a route group nested inside it
-each read their own document. A component outside a `<RouterView />` falls back to the deepest matched
-record whose `meta.flamme` is `'page'`.
+record to every component its `<RouterView />` renders, so a page and a nested route each read their
+own document. A component outside a `<RouterView />` falls back to the deepest matched record whose
+`meta.flamme` is `'page'`.
 
 `meta.loaders` holds the composed loader the guard runs. `meta.pageLoaders` holds the record's own
 document loader, and that is what `usePageQuery()` reads: the record's own selection is what the
@@ -200,56 +215,180 @@ record's data names it, and an invented type is a compile error:
 
 ```ts
 import { type PageData } from '@flamme/router/auto';
-import { DocBody } from '$flamme';
+import { DocPage } from '$flamme';
 
-const { data } = usePageQuery<PageData<typeof DocBody>>();
+const { data } = usePageQuery<PageData<typeof DocPage>>();
 ```
 
 One record makes the union exact. An app with several pages often leaves the argument out and reads
 the fields the documents share, or narrows with a type guard.
 
-## A second document: a route group
+## A fragment is the component's data
 
-A directory whose name is wrapped in parentheses is a route group. It contributes no URL segment and
-declares a nested record at the URL of the route it sits in, with its own document, its own component
-and its own loader. Three files, and the parent gains one line.
+A component declares the fields it renders, next to itself, and the route's document spreads the
+fragment. The route's component then hands the masked object down, and each component reads its own
+fragment:
 
-```gql:src/pages/[slug]/(body)/+page.gql
-query DocBody($slug: String!) {
+```ts:src/components/PageArticle.vue (excerpt)
+import { useFragment } from '@flamme/vue';
+import { graphql } from '$flamme';
+import type { ArticleBody$key } from '$flamme';
+
+const props = defineProps<{ readonly page: ArticleBody$key }>();
+
+const articleBody = graphql(`
+	fragment ArticleBody on DocPage {
+		slug
+		title
+		html
+		headings {
+			id
+			text
+			depth
+		}
+	}
+`);
+
+const { data } = useFragment(() => props.page, articleBody);
+```
+
+```gql:src/pages/[slug]/+page.gql
+query DocPage($slug: String!) {
   page(slug: $slug) {
-    html
+    slug
+    title
+    group
+    prev {
+      title
+      slug
+      path
+    }
+    next {
+      title
+      slug
+      path
+    }
+    ...ArticleBody
+    proofs {
+      ...ProofCard
+    }
   }
 }
 ```
 
-```vue:src/pages/[slug]/(body)/+page.vue
+Three properties follow from the shape, and each one is the reason to prefer it over a section that
+queries for itself:
+
+- **One payload.** The prose, the outline and the proofs are fields of one request the navigation
+  already ran. A page with five fragment children is still one request, and nothing on the page has a
+  loading state of its own.
+- **The fragment is the contract.** `ArticleBody$key` is what `PageArticle` accepts, so the component
+  cannot read a field its own fragment did not name, and the document that spread it decides the
+  fields the reader pays for. Moving the markdown renderer, the outline or the proof list does not
+  move a query.
+- **The data is still one record.** Two fragments that name the same field read the same cached value;
+  a fragment read never issues a request of its own, it reads what the payload wrote.
+
+A fragment belongs to the component that renders it, so the field has one home: the component that
+paints `types` is the fragment that names `types`, and nothing else selects the field a second time
+for the same screen.
+
+## A query a component owns
+
+A region that needs data no loader in its chain selected, with variables the route does not have,
+owns a query. The document is a file next to the component, and `useQuery(Artifact, variables)` is
+the read:
+
+```gql:src/components/LinkedFrom.gql
+query LinkedFrom($slug: String!) {
+  backlinks(slug: $slug) {
+    title
+    slug
+    path
+  }
+}
+```
+
+```vue:src/components/LinkedFrom.vue (excerpt)
 <script setup lang="ts">
-import { usePageQuery } from '@flamme/router/auto';
+import { useQuery } from '@flamme/vue';
+import { computed, onMounted, ref } from 'vue';
 
-const { data } = usePageQuery();
+import LinkedFrom from './LinkedFrom.gql';
+
+const props = defineProps<{ readonly slug: string }>();
+
+const mounted = ref(false);
+const { data, errors } = useQuery(LinkedFrom, () => ({ slug: props.slug }), {
+  enabled: () => mounted.value,
+});
+
+const links = computed(() => data.value?.backlinks ?? []);
+
+onMounted(() => {
+  mounted.value = true;
+});
 </script>
-
-<template>
-  <article v-html="data.page?.html" />
-</template>
 ```
 
-```vue:src/pages/[slug].vue
-<template>
-  <h1>{{ data.page?.title }}</h1>
-  <RouterView />
-</template>
+This site's "Linked from" section under the pager is exactly that component. The pages that link to a
+page are a property of the whole corpus, not of the page record, so no route's document selects them:
+the region asks its own question, renders its own loading line while the request is open, and shows
+its own error if it fails. The request is the region's to time: enabled on mount, it starts when the
+region is in the document rather than during the navigation, and the default cache-first policy makes
+a second visit to a page a cache read with no request. A search box that fetches on the first
+keystroke is the same shape with another trigger, and a panel whose variables change with a filter is
+a third, because the variables getter is reactive and the handle switches with it.
+
+Reach for it when the region is genuinely a separate read: its own variables, its own failure, its own
+timing. Do not reach for it to split a route's data into sections: data a component renders and the
+route already pays for is a fragment, and a second request for a field the page's document could have
+selected is a round trip the reader notices.
+
+```proof
+id: component-query-owns-its-request
+claim: A region whose data no loader selected issues its own request, with its own loading state.
+check: component-query-owns-its-request
+expected: The route's document selects no `backlinks` field; mounting the region sends one `LinkedFrom` request with the page's slug, renders its loading line while that request is open, and renders the pages that link there when it answers.
 ```
 
-Neither component can read the other's document. A group nests inside a group, and the group's own
-record composes everything above it. Four diagnostics guard the shape: a group with no component is
-`FLM3005`, a group with no document is `FLM3006`, a file in a group's directory the convention does
-not use is `FLM3008`, and a group whose enclosing directory has no record to nest under is `FLM3009`.
+## A parenthesised directory shares a layout
+
+A directory whose name is wrapped in parentheses, `(name)`, contributes no URL segment. It exists for
+one job: to give the routes declared inside it a `+layout.vue` (and its optional `+layout.gql`)
+without adding a segment to their URLs.
+
+```text
+src/pages/
+  docs/
+    +layout.vue             <- the shell every route under /docs renders
+    +layout.gql
+    +page.vue               <- /docs, its +page.gql beside it
+    [id]/
+      +page.vue             <- /docs/:id
+    (wide)/
+      +layout.vue           <- adds no URL segment, and declares no page of its own
+      +layout.gql
+      tables/
+        +page.vue           <- /docs/tables, and it renders both layouts
+      matrix/
+        +page.vue           <- /docs/matrix, the same way
+```
+
+The layout in a layout directory is an ordinary layout: the navigation composes its document with
+every matched record's, its component is not unmounted when the path changes inside it, and a route
+below it reads its own document with `usePageQuery()` as always.
+
+A parenthesised directory declares **no page**: `+page.gql`, `+page.ts` or `+page.vue` directly inside
+one is `FLM1050`, a compile error, because a pathless second record on the same URL is a fake child
+record, and a section that needs data of its own is a fragment or a component-owned query, not a
+record. The routes inside the directory are ordinary routes of it: `(wide)/tables/+page.vue` is
+`/docs/tables`, planned under the group's layout.
 
 ## Route-level documents for the chrome
 
 A route-level document declares the query in the record instead of in a component, so every record of
-the chain fetches in the same request as the page. Three places hold one.
+the chain fetches in the same request as the page. Two places hold one.
 
 - A layout's `+layout.gql` is the layout's record document, and the layout component reads it. This is
   how the chrome (a header, a navigation, a footer) is available before the page paints rather than a
@@ -265,9 +404,6 @@ the chain fetches in the same request as the page. Three places hold one.
   </script>
   ```
 
-- A **route group's** `(name)/+page.gql` is the group's record document, read by the group's component
-  with `usePageQuery()`. A section that needs a selection of its own is a group, and the navigation
-  still issues one request.
 - A **nested route's** `+page.gql` is that record's document, composed with every ancestor's. Any
   route below the page composes on top of the page's own document, and the page's read is unchanged.
 
@@ -326,7 +462,7 @@ async function start(): Promise<void> {
 void start();
 ```
 
-```vue:src/pages/[id].vue
+```vue:src/pages/[id]/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 

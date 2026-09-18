@@ -1801,6 +1801,10 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1028 | a `+page.ts`/`+layout.ts` with no `Page` export | `src/pages/+page.ts:1:1 "src/pages/+page.ts" has no "Page" export; export the page's query as \`export const Page = graphql\`…\`\`, import it from a shared module, or delete the file.` |
 | FLM1029 | a `Page` export that does not resolve to a document | `src/pages/+page.ts:1:1 "src/pages/+page.ts" exports "Page" but it does not resolve to a document: "…" declares no document.` |
 | FLM1030 | a directory declares both a colocated document and a page module (`+page.gql` and `+page.ts`, or `+layout.gql` and `+layout.ts`) | `src/pages/+page.ts:1:1 this directory declares both "+page.gql" and "+page.ts"; "+page.gql" is the page's loader. Delete one of them.` |
+| FLM1050 | a `+page.*` file directly inside a parenthesised route-group directory, which declares a layout and no page | `src/pages/[id]/(types)/+page.gql is a page file directly inside the route group "src/pages/[id]/(types)"; a parenthesised directory shares a layout without adding a URL segment, and declares no page.` with the hint `move "…" out of "…": if the data belongs to a component, declare a fragment beside it and read it with \`useFragment\`; if the component owns the request, put the query in a standalone document and read it with \`useQuery(Document, variables)\`.` |
+
+`FLM1050` is the next free code after `FLM1049`; `FLM1048` stays retired with the TypeScript backend it
+belonged to. `FLM1005`…`FLM1049` are unchanged.
 
 `FLM1018` (the `<gql>`-block typed-access warning) is **retired** with the block surface it belonged to;
 the code is not reused, and no other diagnostic was renumbered.
@@ -4610,41 +4614,81 @@ const { data } = useQuery(Info, () => ({ id: props.id }))
 | SSR | loaders run during the server navigation; `SERVER_INITIAL_DATA_KEY` is never assigned by the experimental package (there is a skipped test for it), so payload serialization is ours: `client.serialize()` after render (§8.1) | `[router-loaders-and-rstore.md A.8]` |
 | Versioning | `vue-router` is pinned exactly (`5.3.1` at the time of writing; the minimum that has the loaders is `5.0.0`, D9); the experimental subpath carries no semver promise | `[router-loaders-and-rstore.md A.1, E; verification-findings.md §4]` |
 
-### 11.3 Filesystem routing and route groups
+### 11.3 Filesystem routing, route groups and the three document levels
 
 `src/pages` (`routing.pagesDir`) is the route table. `planRoutes` (`packages/router/src/routes-plan.ts`)
 turns the file tree, the extracted documents and the compiled artifact names into a flat plan of records
 with a `parent` name; `defineFlammeRoutes` nests them at runtime and `createFlammeRouter` installs them.
 A record's documents become its `meta.loaders`, and each loader resolves the record's params into the
 document's variables by name, coerced by the variable types (§11.2). `usePageQuery()` takes no argument:
-it reads the loader of the record that renders the calling component, so a page and a nested record each
-read their own document and neither call site names one.
+it reads the loader of the record that renders the calling component, so each page record reads its own
+document and no call site names one.
+
+The API has exactly three levels, and they do not overlap:
+
+| Level | Spelling | Read with |
+|---|---|---|
+| the route's document | `+page.gql` in the page's directory, or a `+page.ts` exporting `Page`; `+layout.gql`/`+layout.ts` for a layout record | `usePageQuery()` (a page record), `useQuery(Document)` (a record whose document its own component reads) |
+| a component's data | a fragment declared beside the component | `useFragment` (masked, composed into the record's request) |
+| a component's own query | a standalone `.gql`/`.graphql` document in the route directory (no `+page` prefix) | `useQuery(Document, variables)` |
+
+A standalone document is an ordinary artifact: it is compiled, exported from the `$flamme` barrel with
+its generated `$result`/`$input`/`$unmasked`/`$artifact` types, and read by the component that owns it.
+It is a loader of **no** record, so it never joins the route's request or its composition; its own
+request, loading state and cache read belong to `useQuery`.
 
 | Surface | Role |
 |---|---|
 | `index.vue`, `[id].vue`, `[[id]].vue`, `404.vue`, `[...rest].vue` | pages; a param becomes a variable of the same name, the container form included (`[id]/[id].vue`) |
-| `+layout.vue` | wraps the pages of its directory; `+layout.gql` (or `+layout.ts` exporting `Page`) is its own document and loader |
-| `+page.gql` in the page's directory, or `+page.ts` exporting `Page` | the page's **primary** query; both spellings in one directory is FLM1030 and the document file wins |
-| `(name)/+page.gql` or `(name)/+page.ts` exporting `Page` | a **route group**'s own document |
-| `(name)/+page.vue` | the component that renders the group's section and reads its document with `usePageQuery()` |
-| `(name)/+layout.vue` | optional; composed around the group's page component |
+| `+page.vue` | the record's component, colocated with its `+page.gql`; the preferred spelling for a directory's record |
+| `+layout.vue` | wraps the pages below its directory; `+layout.gql` (or `+layout.ts` exporting `Page`) is its own document and loader |
+| `+page.gql` in the record's directory, or `+page.ts` exporting `Page` | the record's **primary** query; both spellings in one directory is FLM1030 and the document file wins |
+| `(name)/+layout.vue` with `(name)/+layout.gql` | a **route group**: its layout wraps every route below `(name)`, at any depth |
+| any other `.gql`/`.graphql` in the tree | a standalone document: a component-owned query read with `useQuery(Document, variables)` |
 
-**Route groups** are how one route declares more than one document. A group contributes no URL segment:
-it plans a nested, pathless record (`path: ''`, name `<enclosing record>/(name)`) of the URL it sits in,
-with its own loader and its own component. Data flows downward only: the enclosing component renders
-`<RouterView />` where the section goes and cannot read the group's document, and the group cannot read
-the parent's. Every loader of the matched records is issued in the same navigation (`Promise.all` over
-the union of `meta.loaders`), so a page and its groups are one round trip, not a waterfall. A group that
-declares no component is FLM3005 and one that declares no document is FLM3006; neither plans a record. A
-file in a group's directory the convention does not use is FLM3008. Nothing is pruned: a declared
-document is always loaded, even when no component reads it.
+**One record per directory, three component spellings.** A directory's record has a component from
+`+page.vue`, else `index.vue`, else `<directory>.vue` beside it (`[id].vue` for `[id]/`); all three
+plan the same name and URL, and a directory that declares two of them is `FLM3001`, which names the
+loser and the winner (`+page.vue` wins, then `index.vue`, then the sibling). A record may declare a
+component and no document, or a document and no `+page.vue`: neither requires the other. Inside a
+parenthesised directory `+page.vue` is `FLM1050`, exactly like `+page.gql`: that is the pathless page
+record this API does not have.
+
+**`index` is a URL segment.** A directory named `index` is an ordinary segment, so
+`pages/index/+page.vue` and `pages/index/+page.gql` are the record for `/index`, not for `/`. The `/`
+mapping is the *file-name* rule: `index.vue` and `+page.vue` **are** the record of their own
+directory, so the landing page is `pages/+page.vue` (with `pages/+page.gql`), planned as the record
+named `index` at `/`. A root page declared by a directory's own record file is a root page for the
+root layout's `/` redirect too: `[[id]]/+page.vue` anchors the layout at its variable's default
+exactly as `[[id]].vue` does.
+
+**Route groups** share a layout without adding a URL segment. A group contributes no segment to the URLs
+of the routes below it (`(marketing)/about.vue` is `/about`, planned as an ordinary record whose layout
+chain includes the group's), and its layout is planned as a **pathless layout record** (`segment: ''`)
+under the nearest ancestor layout record, with the routes inside the group as its children. Sibling
+order is what makes that work at runtime: a page that owns a URL sorts before the pathless layout that
+renders at the same URL, so vue-router matches the page at `/` and reaches the layout at the URLs only
+it covers. A group whose layout has no ancestor record to nest under becomes a root record at its elided
+URL and obeys the root-layout rules: it is the record for `/` when it owns a page there (`index.vue` or
+`+page.vue` in its own directory), it otherwise redirects `/` to the page in its subtree that can **serve**
+`/` at that page's default-filled URL (`[[id]].vue` with `$id: Int! = 1` is `/1`; a static sibling such as
+`/dex` is a URL of its own and is never the target), and with neither it has no record at all and the
+records inside it render it themselves through `meta.layout`.
+
+**A group declares no page.** A `+page.*` file directly inside a parenthesised directory (the page
+document, the page module, the page component, or the retired `+page.<handle>.<ext>` spelling) is
+**FLM1050**, a compile error that names the file and the group: a `+page.*` there is a pathless page
+record where the API has a fragment (`useFragment`) or a component-owned query
+(`useQuery(Document, variables)`). Every loader of the matched records is issued in the same navigation
+(`Promise.all` over the union of `meta.loaders`), so a page and the layout of the group it sits in are
+one round trip, not a waterfall. Nothing is pruned: a declared document is always loaded, even when no
+component reads it.
 
 **The retired spelling.** The named-document handle API is gone: `+page.<handle>.gql` and
-`+layout.<handle>.gql` never become loaders, and the planner reports them as FLM3007 with the route group
-the document moves to (`(handle)/+page.gql`, read by `(handle)/+page.vue`). `usePageQuery({ document })`
-throws FLM4015 and names the same group. Two query documents among one record's loader candidates is
-FLM3004, and the first candidate wins. Both the route groups and the retirement are recorded in
-`decisions.md` D9.
+`+layout.<handle>.gql` never become loaders, and the planner reports them as FLM3007 naming the fragment
+or the standalone document that replaces them. `usePageQuery({ document })` throws FLM4015 with the same
+two replacements. Two query documents among one record's loader candidates is FLM3004, and the first
+candidate wins. The retirement of the named-document handle API is recorded in `decisions.md` D9.
 
 ---
 
@@ -4654,7 +4698,7 @@ FLM3004, and the first candidate wins. Both the route groups and the retirement 
 
 | Class | Codes | Where it surfaces | What the user sees |
 |---|---|---|---|
-| **Compile-time** | FLM1001–FLM1030 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
+| **Compile-time** | FLM1001–FLM1050 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
 | **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
 | **Transport** | FLM3001 `NetworkError` (fetch rejected), FLM3002 `HttpError` (non-2xx, carries `status` and `body`), FLM3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), FLM3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |

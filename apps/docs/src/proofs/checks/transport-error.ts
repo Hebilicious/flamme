@@ -11,7 +11,7 @@
  * `data: null` a caller might mistake for an empty answer.
  */
 
-import { DocBody } from '$flamme';
+import { DocPage } from '$flamme';
 import { NetworkError } from '@flamme/runtime';
 import type { TransportFn } from '@flamme/runtime';
 
@@ -40,7 +40,7 @@ async function rejectionOf(
 ): Promise<unknown> {
   const client = await host.createClient({ key, adapter: host.memoryAdapter(), transport, local: false });
   try {
-    await client.client.query(DocBody, { variables: { slug: SLUG } });
+    await client.client.query(DocPage, { variables: { slug: SLUG } });
     return null;
   } catch (error) {
     return error;

@@ -112,10 +112,10 @@ async function writeApp(dir: string): Promise<void> {
   await write(dir, 'src/pages/index/+page.gql', 'query Home { message(id: 1) }\n');
   await write(
     dir,
-    'src/pages/(types)/+page.vue',
+    'src/pages/(types)/panel.vue',
     page('@flamme/router/auto', 'const { data } = usePageQuery()\nvoid data'),
   );
-  await write(dir, 'src/pages/(types)/+page.gql', 'query Types { message(id: 2) }\n');
+  await write(dir, 'src/pages/(types)/panel/+page.gql', 'query Types { message(id: 2) }\n');
 
   const config = resolveConfig({ schema: './schema.graphql', include: ['src/**/*'] }, dir);
   const extraction = await extractProject(config, {});
@@ -132,11 +132,11 @@ async function writeApp(dir: string): Promise<void> {
     ),
   );
 
-  // the pages as the rewrite leaves them: the page and the group import their own record module,
-  // the layout keeps the untyped import (its record is not a page record)
+  // the pages as the rewrite leaves them: the index page and the page inside the group import
+  // their own record module, the layout keeps the untyped import (its record is not a page record)
   for (const [relative, record] of [
     ['src/pages/index.vue', '$flamme/records/index'],
-    ['src/pages/(types)/+page.vue', '$flamme/records/index__types_'],
+    ['src/pages/(types)/panel.vue', '$flamme/records/_types__panel'],
   ] as const) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- one file at a time, in order
     const source = await readFile(join(dir, relative), 'utf8');
@@ -166,7 +166,7 @@ async function writeApp(dir: string): Promise<void> {
       "export type ChromeData = import('../.flamme/artifacts/Chrome.js').ChromeData",
       '',
       'export type HomeQueryData = import("../.flamme/records/index.js").PageQueryData',
-      'export type TypesQueryData = import("../.flamme/records/index__types_.js").PageQueryData',
+      'export type TypesQueryData = import("../.flamme/records/_types__panel.js").PageQueryData',
       '',
       '// each record module is typed to its own record’s document, and to nothing else',
       'export type HomeIsExact = Assert<HomeQueryData extends HomeData ? true : false>',
@@ -270,7 +270,7 @@ describe('the record bindings, checked by vue-tsc', () => {
     expect(checked.code).toBe(0);
 
     // the emitted modules carry no cast and no `any` either
-    for (const file of ['index.ts', 'index__types_.ts']) {
+    for (const file of ['index.ts', '_types__panel.ts']) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- two files, read in order
       const source = await readFile(join(dir, '.flamme/records', file), 'utf8');
       expect(source).not.toMatch(/\bas any\b|\bas unknown\b|@ts-expect-error|@ts-ignore/u);

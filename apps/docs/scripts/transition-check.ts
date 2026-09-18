@@ -39,7 +39,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -61,6 +61,36 @@ const ROOT = process.env['DOCS_CHECK_ROOT'] ?? resolve(appDir, 'dist');
 const ORIGIN = `http://127.0.0.1:${String(PORT)}`;
 /** Report the figures and assert nothing: the before/after mode. */
 const REPORT_ONLY = process.env['DOCS_TRANSITION_REPORT'] === '1';
+
+/**
+ * The chunk the `[slug]` record's component is bundled into, as the built tree names it.
+ *
+ * `+page.vue` is the record's component, so a slug page and the landing page both build to
+ * `_page-<hash>.js` and the slug route can no longer be recognised by a file-name pattern (the flat
+ * `[slug].vue` used to give `_slug_-<hash>.js`). The generated route table knows which component each
+ * record renders, so the name is read off the built routes module instead of guessed.
+ */
+function slugChunk(): string {
+  const assets = resolve(ROOT, 'assets');
+  if (!existsSync(assets)) {
+    throw new Error(`no build at ${ROOT}: run \`pnpm --filter @flamme/docs run build\` first`);
+  }
+  const routes = readdirSync(assets).find(
+    (name) => name.startsWith('routes-') && name.endsWith('.js'),
+  );
+  if (routes === undefined) {
+    throw new Error(`no generated routes module in ${assets}: build the app first`);
+  }
+  const built = readFileSync(resolve(assets, routes), 'utf8');
+  const found = /name:`\[slug\]`[\s\S]{0,400}?import\(`\.\/(_page-[^`]+)`\)/.exec(built)?.[1];
+  if (found === undefined) {
+    throw new Error(`no component chunk for the "[slug]" record in ${routes}`);
+  }
+  return found;
+}
+
+/** The slug route's chunk, read once: the latency phase interpolates it into the browser script. */
+const SLUG_CHUNK = slugChunk();
 
 /** Runs one `playwright-cli` command in `session` and returns its trimmed output. */
 async function cli(args: readonly string[], session: string = SESSION): Promise<string> {
@@ -480,8 +510,10 @@ const LATENCY_PHASE = `async (page) => {
   const ORIGIN = ${JSON.stringify(ORIGIN)};
   const TARGET = '/cache';
   // The chunk every slug route needs and the landing page does not: the one chunk that can be kept
-  // cold while the page the reader starts on is fully loaded.
-  const CHUNK = '**/assets/_slug_*.js';
+  // cold while the page the reader starts on is fully loaded. Both records' components are +page.vue,
+  // so the name comes from the built route table rather than from a file-name pattern.
+  const CHUNK_NAME = ${JSON.stringify(SLUG_CHUNK)};
+  const CHUNK = '**/assets/' + CHUNK_NAME;
   // A worker registered on this origin would answer every asset from its precache, so a chunk could
   // never be cold behind it. Unregister first, then take the API away from the pages that follow:
   // the app registers a worker on every load, and this phase is about the network. The offline path
@@ -572,7 +604,7 @@ const LATENCY_PHASE = `async (page) => {
       await page.waitForTimeout(150);
       const observed = await page.evaluate(() => {
         const state = window.__latency;
-        const chunks = performance.getEntriesByType('resource').filter((entry) => /_slug_-/.test(entry.name));
+        const chunks = performance.getEntriesByType('resource').filter((entry) => entry.name.endsWith(${JSON.stringify(SLUG_CHUNK)}));
         const chunk = chunks.sort((left, right) => right.responseEnd - left.responseEnd)[0];
         const click = state.events.filter((entry) => entry[0] === 'click').sort((left, right) => right[1] - left[1])[0];
         return {
@@ -631,8 +663,12 @@ async function main(): Promise<void> {
 
     const phase: PhaseResult = parsePhase(await cli(['run-code', CHROME_PHASE]));
     console.log(`      observed: serving ${ROOT} at ${ORIGIN}`);
-    console.log(`      observed: scroll containers in the document: ${phase.names.scrollContainers.join(', ')}`);
-    console.log(`      observed: the root element's own view transition name: ${phase.names.rootName} (the browser's; no transition is ever started)`);
+    console.log(
+      `      observed: scroll containers in the document: ${phase.names.scrollContainers.join(', ')}`,
+    );
+    console.log(
+      `      observed: the root element's own view transition name: ${phase.names.rootName} (the browser's; no transition is ever started)`,
+    );
     check(
       'names: no element the app renders is named for a view transition',
       JSON.stringify(phase.names.namedElements),
@@ -669,13 +705,21 @@ async function main(): Promise<void> {
         `${String(round.scrollMin)}..${String(round.scrollMax)}`,
         `${String(round.scrollTop)}..${String(round.scrollTop)}`,
       );
-      check(`${round.href}: the sidebar had scrolled before the click`, String(round.scrollMin > 0), 'true');
+      check(
+        `${round.href}: the sidebar had scrolled before the click`,
+        String(round.scrollMin > 0),
+        'true',
+      );
       check(
         `${round.href}: the sidebar's box did not move`,
         `${String(round.topMin)}..${String(round.topMax)}`,
         `${String(round.topMin)}..${String(round.topMin)}`,
       );
-      check(`${round.href}: the sidebar showed no state that never existed`, String(round.ghostFrames), '0');
+      check(
+        `${round.href}: the sidebar showed no state that never existed`,
+        String(round.ghostFrames),
+        '0',
+      );
     }
 
     try {
@@ -694,7 +738,11 @@ async function main(): Promise<void> {
           (item.clicks > 0 ? '' : ' (the browser reported no event-timing entry for the click)'),
       );
       check(`${item.label}: the click routed in the page`, item.href, '/cache');
-      check(`${item.label}: the page is not controlled by a service worker`, item.controlled, 'gone');
+      check(
+        `${item.label}: the page is not controlled by a service worker`,
+        item.controlled,
+        'gone',
+      );
       // The browser's own interaction timing is not always reported for a synthetic-but-trusted
       // click in headless Chrome, so it is reported when it is there and never asserted on; the
       // click-to-interactive figure above is measured from the page's own DOM events either way.
@@ -715,7 +763,11 @@ async function main(): Promise<void> {
         'true',
       );
       if (!item.prefetched) {
-        check(`${item.label}: the cold chunk was held until the click`, String(item.held > 0), 'true');
+        check(
+          `${item.label}: the cold chunk was held until the click`,
+          String(item.held > 0),
+          'true',
+        );
       }
     }
     console.log(

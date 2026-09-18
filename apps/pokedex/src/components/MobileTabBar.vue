@@ -53,15 +53,15 @@ const warmSpecies = useSpeciesWarm();
  * Opens a random species, **warmed from the press**.
  *
  * Every other move in the app is warmed before the reader asks for it: the hover and the pointer-down
- * warm a row (`NavLink`), and a species screen warms the two either side of it (`[[id]].vue`). The
+ * warm a row (`NavLink`), and a species screen warms the two either side of it (`[[id]]/+page.vue`). The
  * random pick cannot be warmed in advance, because nobody knows the target until the button is
  * pressed, so the warm starts *with the press*: `useSpeciesWarm` runs exactly the read the
- * navigation's loader and the page's own `usePageQuery()` will make (the record's composed `Info` +
- * `SpeciesTypes` document, same variables), and both **join** it instead of opening requests of
+ * navigation's loader and the page's own `usePageQuery()` will make (the record's composed `Info`
+ * document, same variables), and both **join** it instead of opening requests of
  * their own; the sprite follows the read into the preloader's decoded cache.
  *
- * Because the route's documents load in the background (`flamme.config.ts`: `routing.loaders:
- * 'background'`), the push commits on the next tick and `[[id]].vue` mounts with its own pending
+ * Because the route's document loads in the background (`flamme.config.ts`: `routing.loaders:
+ * 'background'`), the push commits on the next tick and `[[id]]/+page.vue` mounts with its own pending
  * state: the reader sees the species screen (the shimmers the panels already had) as soon as they
  * press, not after a round trip, and the warmed payload fills it in place.
  *

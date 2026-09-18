@@ -143,6 +143,11 @@ describe('the species screen’s one payload, over HTTP', () => {
     expect(document).not.toContain('@defer');
     // and therefore no multipart, and no patch stream to wait for
     expect(fixture.incrementalFor(COMPOSED_PAGE_OPERATION, 1)).toBe(0);
+    // the species' `types` are selected exactly **once**, by the chips row's `SpeciesTypes` fragment
+    // (`src/components/SpeciesTypes.vue`), which this document spreads. The page used to select the
+    // field itself *and* a `(types)` route group selected it in its own document, so one composed
+    // request resolved it twice.
+    expect(document?.match(/\btypes\b/g)).toHaveLength(1);
 
     // The chain is in the first paint, from that one answer: the three links are there as soon as the
     // screen is, and no second request filled them in.
@@ -150,9 +155,8 @@ describe('the species screen’s one payload, over HTTP', () => {
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
-    // the components' own document reads are cache reads
+    // the component's own document read is a cache read
     expect(fixture.countFor('Info', 1)).toBe(0);
-    expect(fixture.countFor('SpeciesTypes', 1)).toBe(0);
     app.dispose();
   });
 
@@ -165,7 +169,6 @@ describe('the species screen’s one payload, over HTTP', () => {
     // first page's evolution chain wrote Species:2), and the first screen's neighbour warm has
     // already read species 2's composed document.
     const infoTwoBefore = fixture.countFor('Info', 2);
-    const typesTwoBefore = fixture.countFor('SpeciesTypes', 2);
     await app.router.push('/2');
 
     await waitFor(
@@ -177,12 +180,11 @@ describe('the species screen’s one payload, over HTTP', () => {
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the second chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
     // one composed read per species: the second navigation was answered by the warm the first screen
-    // had started for species 2 (it is next to 1), which is why neither of species 2's participant
-    // documents was requested on its own
+    // had started for species 2 (it is next to 1), which is why species 2's participant document was
+    // not requested on its own
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(fixture.countFor('Info', 2)).toBe(infoTwoBefore);
-    expect(fixture.countFor('SpeciesTypes', 2)).toBe(typesTwoBefore);
     app.dispose();
   });
 });

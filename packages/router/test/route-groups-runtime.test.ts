@@ -1,21 +1,23 @@
 // @vitest-environment jsdom
 /**
- * The runtime half of route groups: two records, two components, two loaders, one navigation.
+ * The runtime half of route groups for layouts: a page, a group layout and a page inside the group.
  *
- * A group is a **nested record**, not a second document on the page's record, so the page component
- * and the group component each read the loader their own record carries (`usePageQuery()` with no
- * argument). That is the whole point of the convention: the parent cannot read the group's document
- * and the group cannot read the parent's.
+ * A group contributes no URL segment, so its layout is a **pathless record** that renders at the
+ * page's own URL, and the pages inside it are records of their own. Each page component reads the
+ * loader its own record carries (`usePageQuery()` with no argument); a layout component reads its
+ * record's document with `useQuery(Document)`, which the navigation's loader has already written to
+ * the cache. That is the whole point of the convention: a record reads its own document and nothing
+ * else.
  *
- * The concurrency claim is measured here too: every loader of the matched records (the layout's, the
- * page's and the group's) is issued in the same round trip, which the transport below enforces by
- * refusing to answer until all three requests have arrived.
+ * The concurrency claim is measured here too: every loader of the matched records (the root
+ * layout's, the group layout's and the page's) is issued in the same round trip, which the transport
+ * below enforces by refusing to answer until all three requests have arrived.
  */
 import type { Artifact, Client, TransportFn } from '@flamme/runtime';
-import { createFlamme } from '@flamme/vue';
+import { createFlamme, useQuery } from '@flamme/vue';
 import { DataLoaderPlugin } from '@flamme/router';
 import { createApp, defineComponent, h, nextTick, type App, type Component } from 'vue';
-import { RouterView, createMemoryHistory, type Router } from 'vue-router';
+import { RouterView, createMemoryHistory, useRoute, type Router } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
 import { createFlammeRouter, usePageQuery } from '../src/auto.js';
@@ -121,7 +123,7 @@ function textOf(value: unknown): string {
   return 'cold';
 }
 
-/** The page component: its own loader, and the group's section through `<RouterView />`. */
+/** The page component inside the group: its own record's document, through `usePageQuery()`. */
 const Page = defineComponent({
   name: 'GroupPage',
   setup() {
@@ -134,28 +136,54 @@ const Page = defineComponent({
   },
 });
 
-/** The group component: no argument, its own record's loader. */
+/**
+ * The group layout component: its own record's document, read with `useQuery`.
+ *
+ * A layout record has no page handle (`usePageQuery()` skips layout records by contract), so the
+ * layout names its document. The navigation's loader for the same record has already written the
+ * payload, so the read costs no request.
+ */
 const Group = defineComponent({
   name: 'GroupSection',
   setup() {
-    const { data } = usePageQuery();
-    return () => h('span', { 'data-testid': 'group' }, textOf(data.value));
+    const route = useRoute();
+    const { data } = useQuery(TYPES, () => ({
+      id: Number(route.params['id'] ?? 1),
+    }));
+    return () =>
+      h('div', { 'data-testid': 'group-root' }, [
+        h('span', { 'data-testid': 'group' }, textOf(data.value)),
+        h(RouterView),
+      ]);
   },
 });
 
-/** The group component of the unread case: it renders, and never calls `usePageQuery()`. */
+/** The group layout component of the unread case: it renders its slot, and reads nothing. */
 const SilentGroup = defineComponent({
   name: 'SilentGroupSection',
-  render: () => h('span', { 'data-testid': 'silent-group' }, 'types'),
+  render: () =>
+    h('div', [
+      h('span', { 'data-testid': 'silent-group' }, 'types'),
+      h(RouterView),
+    ]),
 });
 
-/** The layout: its own loader, then the routed page. */
+/** The root layout: the routed page renders inside it. */
 const Layout = defineComponent({
-  name: 'GroupLayout',
+  name: 'RootLayout',
   render: () => h(RouterView),
 });
 
-/** The generated table of one page with one group nested under it. */
+/** The index page of the fixture: a page at `/`, so the root layout is a record of its own. */
+const Home = defineComponent({
+  name: 'HomePage',
+  render: () => h('span', { 'data-testid': 'home' }, 'home'),
+});
+
+/**
+ * The generated table of one group layout above one page: the shape `planRoutes` produces for
+ * `(types)/+layout.vue` and `(types)/[id].vue` beside an `index.vue`.
+ */
 function routes(page: Component, group: Component): readonly FlammeRoute[] {
   return [
     {
@@ -167,22 +195,36 @@ function routes(page: Component, group: Component): readonly FlammeRoute[] {
       loaders: [{ load: loaderOf(HELLO, []) }],
     },
     {
-      name: '[id]',
-      path: '/:id',
+      name: 'index',
+      path: '/',
       parent: '+layout',
+      segment: '',
+      component: Home,
+      params: [],
+      meta: { flamme: 'page' },
+      loaders: [],
+    },
+    {
+      // the group layout: no URL segment of its own, so it renders at the root layout's URL
+      name: '(types).+layout',
+      path: '/',
+      parent: '+layout',
+      segment: '',
+      component: group,
+      params: ['id'],
+      meta: { flamme: 'layout' },
+      loaders: [{ load: loaderOf(TYPES, ID_PARAM) }],
+    },
+    {
+      // a page inside the group: the group elides its segment, so its URL is `/:id`
+      name: '(types).[id]',
+      path: '/:id',
+      parent: '(types).+layout',
+      segment: ':id',
       component: page,
       params: ['id'],
       meta: { flamme: 'page' },
       loaders: [{ load: loaderOf(SPECIES, ID_PARAM) }],
-    },
-    {
-      name: '[id]/(types)',
-      path: '',
-      parent: '[id]',
-      component: group,
-      params: ['id'],
-      meta: { flamme: 'page' },
-      loaders: [{ load: loaderOf(TYPES, ID_PARAM) }],
     },
   ];
 }
@@ -197,7 +239,7 @@ interface Mounted {
   dispose(): void;
 }
 
-/** Mounts the fixture app and navigates to `/1`. */
+/** Mounts the fixture app and navigates to the page inside the group. */
 async function mountGroup(
   transport: TransportFn,
   page: Component = Page,
@@ -257,7 +299,7 @@ describe('a group’s loader belongs to the group’s record', () => {
   });
 
   it('loads a declared document no component reads', async () => {
-    // the group's component renders without calling `usePageQuery()`: the declaration is what the
+    // the group layout's component renders without reading: the declaration is what the
     // navigation's loader list is built from, so the request goes out anyway
     const transport = barrierTransport(DOCUMENTS);
     const mounted = await mountGroup(transport.fetch, Page, SilentGroup);
@@ -290,21 +332,21 @@ describe('a group’s loader belongs to the group’s record', () => {
 });
 
 describe('the retired document option', () => {
-  it('throws a message that points at route groups', async () => {
+  it('throws a message that points at fragments and component-owned queries', async () => {
     const mounted = await mountGroup(barrierTransport(DOCUMENTS).fetch);
     // the option is gone from the type, which is the point, so the call is forced through it
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an absent option is the case under test
     const retired = { document: 'types' } as unknown as Parameters<typeof usePageQuery>[0];
 
-    expect(() => mounted.run(() => usePageQuery(retired))).toThrowError(/route group/u);
+    expect(() => mounted.run(() => usePageQuery(retired))).toThrowError(/useFragment/u);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the indexed spelling is gone too
     const indexed = { document: 0 } as unknown as Parameters<typeof usePageQuery>[0];
-    expect(() => mounted.run(() => usePageQuery(indexed))).toThrowError(/route group/u);
+    expect(() => mounted.run(() => usePageQuery(indexed))).toThrowError(/useQuery\(Document/u);
 
     mounted.dispose();
   });
 
-  it('names the group the document moved to', async () => {
+  it('names both replacements at the call site', async () => {
     const mounted = await mountGroup(barrierTransport(DOCUMENTS).fetch);
     let message = '';
     mounted.run(() => {
@@ -317,8 +359,9 @@ describe('the retired document option', () => {
       return undefined;
     });
 
-    expect(message).toContain('(types)/+page.gql');
-    expect(message).toContain('usePageQuery()');
+    expect(message).toContain('+page.types.gql');
+    expect(message).toContain('useFragment');
+    expect(message).toContain('useQuery');
 
     mounted.dispose();
   });

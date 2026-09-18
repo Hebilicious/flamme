@@ -3,17 +3,19 @@
  * app issues with fixture data, so no test touches the network (D10, spec §13.5).
  *
  * Two families of operation reach it. A component's own read sends a **participant** document
- * (`Info`, `SpeciesTypes`, `Favorites`, `SetFavoriteOn`/`SetFavoriteOff`); a navigation sends the
- * **composed**
+ * (`Info`, `Favorites`, `SetFavoriteOn`/`SetFavoriteOff`); a navigation sends the **composed**
  * document of the deepest matched record (`routing.compose: 'route'`), whose selection is the union
  * of its participants'. The composed operations are matched by the generated artifact's own `name`,
  * because a composed name never collides with a participant's.
+ *
+ * The species route has one participant, `Info`, which carries the species' types through the
+ * `SpeciesTypes` fragment the chips row declares: a fragment is not an operation, so no request ever
+ * names it.
  */
 import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
 
 import DexComposed from '$flamme/artifacts/Routedex_pei7hc';
 import SpeciesComposed from '$flamme/artifacts/Route__id___5k7ygg';
-import TypesComposed from '$flamme/artifacts/Route__id____types__ewmnso';
 
 /** One move of a fixture species. */
 export interface MoveFixture {
@@ -39,7 +41,7 @@ export interface SpeciesFixture {
   readonly name: string;
   readonly flavorText: string;
   readonly sprite: string;
-  /** The types the page's second document (`SpeciesTypes`) and the list's rows select. */
+  /** The types the chips row's `SpeciesTypes` fragment and the list's rows select. */
   readonly types: readonly string[];
   readonly evolutionChain: readonly number[];
   readonly moves: readonly MoveFixture[];
@@ -120,7 +122,7 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   const calls: RecordedCall[] = [];
   const inFlight = new Map<string, number>();
   /** The composed operations, by the generated artifact's own name. */
-  const composed = new Set<string>([SpeciesComposed.name, TypesComposed.name]);
+  const composed = new Set<string>([SpeciesComposed.name]);
 
   /**
    * One species payload, with the connection paged exactly like the fixture. `read` distinguishes the
@@ -204,11 +206,11 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   function respond(request: TransportRequest): TransportResponse {
     const variables = request.variables;
     // A composed operation selects the union of its participants' selections, so one payload that
-    // satisfies the widest participant (`Info` plus `SpeciesTypes`) satisfies every composed
-    // document this app issues: the cache writer stores only the fields the selection names and
-    // ignores the rest. The layout's `Favorites` is a component-level read that no record composes
-    // (the layout owns no document), so no composed selection names it and it is not part of this
-    // payload either.
+    // satisfies the record's widest participant (`Info`, which carries the `SpeciesTypes` fragment
+    // the chips row reads) satisfies the composed document this app issues: the cache writer stores
+    // only the fields the selection names and ignores the rest. The layout's `Favorites` is a
+    // component-level read that no record composes (the layout owns no document), so no composed
+    // selection names it and it is not part of this payload either.
     if (composed.has(request.operationName)) {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
       const species = byId.get(id);
@@ -245,15 +247,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
           },
         },
       };
-    }
-
-    if (request.operationName === 'SpeciesTypes') {
-      const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
-      const species = byId.get(id);
-      if (species === undefined) {
-        return { data: null, errors: [{ message: `No Pokémon found with id ${id}` }] };
-      }
-      return { data: { species: { __typename: 'Species', id: species.id, types: species.types } } };
     }
 
     if (request.operationName === 'Favorites') {
@@ -433,33 +426,26 @@ export const TYPES = [
 export const COMPOSED_LIST_OPERATION = DexComposed.name;
 
 /**
- * The composed operation of the `[[id]]` record: its own `Info` plus its ancestors' documents (the
- * layout owns none, so the chain is `['Info']`).
- *
- * A navigation reaches the species page with the group below, so this one is issued only when the
- * group is not part of the match (the hand-written redirect, which navigates by record name).
+ * The composed operation one navigation of the species page issues: the `[[id]]` record's own
+ * document, whose chain is `['Info']`. `Info` carries the `SpeciesTypes` fragment the chips row
+ * reads, so the types are in this one payload; a fragment is not an operation and is never
+ * requested on its own.
  */
-export const COMPOSED_SPECIES_OPERATION = SpeciesComposed.name;
-
-/**
- * The composed operation one navigation of the species page issues: the `[[id]]/(types)` record's
- * document, whose chain is `['Info', 'SpeciesTypes']`.
- */
-export const COMPOSED_PAGE_OPERATION = TypesComposed.name;
+export const COMPOSED_PAGE_OPERATION = SpeciesComposed.name;
 
 /**
  * Every composed operation the route generator emitted for this app, named by its artifact, in the
  * order the records are declared.
  */
-export const COMPOSED_OPERATIONS = [COMPOSED_SPECIES_OPERATION, COMPOSED_PAGE_OPERATION] as const;
+export const COMPOSED_OPERATIONS = [COMPOSED_PAGE_OPERATION] as const;
 
 /**
  * The operations one navigation of the species page issues.
  *
  * The unit of composition is a **route record**: the deepest matched record's chain owns the
- * request, so `/1` (which matches both `[[id]]` and its `(types)` group) sends
- * `Route__id____types__ewmnso` **once**, carrying the page's `Info` and the group's `SpeciesTypes`
- * in one round trip. Neither component's own read costs a request afterwards.
+ * request, so `/1` (which matches `[[id]]`) sends `Route__id___5k7ygg` **once**, carrying the page's
+ * `Info` (and, inside it, the chips row's fragment). The components' own reads cost no request
+ * afterwards.
  */
 export const PAGE_OPERATIONS = [COMPOSED_PAGE_OPERATION] as const;
 
@@ -488,7 +474,7 @@ export { isRecord };
 /**
  * `true` for a request that warms a species *other than* `pageId` within the screen's reach of it.
  *
- * The species screen warms the species either side of it (`src/pages/[[id]].vue`, one step each way)
+ * The species screen warms the species either side of it (`src/pages/[[id]]/+page.vue`, one step each way)
  * through the route's own composed document (`prefetchRoute`, `src/prefetch.ts`), so a whole-app
  * mount on `/5` issues that composed request for 4 and 6 in the background. A test that counts what a
  * **navigation** or a **page read** costs filters these out: they are the screen's preload, not the

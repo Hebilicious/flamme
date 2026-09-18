@@ -196,12 +196,23 @@ One-directional, per `research/vize.md` F:
   `prefetch` for the PoC. A loader runs during navigation, outside any component, so it has no
   injection context: the client must be passed explicitly and an options object leaves room for
   `policy`/`enabled` without a fourth positional argument (spec §11.1, §14.2 row 32).
-- A route declares a second document by nesting a **route group**: `(name)/+page.gql` (or a
-  `(name)/+page.ts` exporting `Page`) plus `(name)/+page.vue` and an optional `(name)/+layout.vue`.
-  The planner gives the group a nested, pathless record with its own loader and its own component, the
-  parent renders it through `<RouterView />`, and every loader of the matched records runs in one
-  navigation. `usePageQuery()` takes no argument and each record's component reads its own document.
-  The alternative, keeping the named-document handle API (`+page.<handle>.gql` read with
+- A record's files are colocated under its directory: `+page.vue` is the component, `+page.gql` is the
+  record's document, and `+page.ts` exporting `Page` is the same document declared programmatically. The
+  flat spellings (`index.vue` in the directory, `<directory>.vue` beside it) still plan the same record,
+  and `+page.vue` is the preferred one, which is what both apps use. The compiler turns the document
+  into the record's loader, and `usePageQuery()` takes no argument: a component reads the record that
+  renders it.
+- A **fragment** is component data, not a second record: a component declares the fields it renders next
+  to itself, the record's document spreads the fragment, and the component reads its own fields with
+  `useFragment`. A **component-owned query** is a plain standalone document the component reads with
+  `useQuery(Document, variables)`, for a region whose request is genuinely its own. Neither is a
+  record.
+- A parenthesised directory, `(name)`, is a **route group**: it contributes no URL segment, so the
+  routes declared inside it keep their URLs and the group's `+layout.vue` (with its optional
+  `+layout.gql`) wraps every one of them. A group declares **no page**: a `+page.*` directly inside one
+  is `FLM1050`, because a pathless second record on the same URL is a fake child record, and a section
+  that needs data of its own is a fragment or a component-owned query.
+- The alternative, keeping the named-document handle API (`+page.<handle>.gql` read with
   `usePageQuery({ document })`), was rejected: the handle was a second source of truth for which
   document a component reads, it survived neither a rename nor a type-level lookup, and it let one
   component read a document it does not own. The retired spelling is FLM3007 and the retired option

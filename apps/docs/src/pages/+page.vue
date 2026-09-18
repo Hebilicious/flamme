@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The landing page, `src/pages/index.vue`, at `/`.
+ * The landing page, `src/pages/+page.vue`, at `/`.
  *
  * A real page rather than the content's `index` document rendered as prose: the hero states what
  * Flamme is, `ClaimCards` lists the three claims with a link to the proof that decides each one,
@@ -9,7 +9,7 @@
  * of it by the same `PageArticle` every other page uses: the landing page keeps its content, the app
  * owns the arrangement.
  *
- * Its document is the colocated `index.gql`. It selects the `index` page by literal slug (the route
+ * Its document is the colocated `+page.gql`. It selects the `index` page by literal slug (the route
  * has no parameter to coerce) and the site facts the hero reads.
  */
 import { usePageQuery } from '@flamme/router/auto';

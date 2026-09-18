@@ -1,9 +1,0 @@
-	query SpeciesTypes($id: Int! = 1) @loading {
-		# The group's own read, and it carries no latency either. It composes with the page's `Info`
-		# into one request per navigation (`$flamme/routes`), and a `delay` here held that composed
-		# payload back while the panels above the chips were already filled.
-		species(id: $id) {
-			id
-			types
-		}
-	}

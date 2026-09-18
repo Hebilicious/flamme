@@ -28,7 +28,14 @@ import type {
   Variables,
 } from '@flamme/runtime';
 
-import { pageBySlug, site as siteContent, type PageContent, type SiteContent } from './content.js';
+import {
+  backlinksFor,
+  pageBySlug,
+  site as siteContent,
+  type BacklinkContent,
+  type PageContent,
+  type SiteContent,
+} from './content.js';
 
 /** One write the harness recorded, in the order the transport saw it. */
 export interface ProofWrite {
@@ -44,10 +51,11 @@ export interface TransportRequestRecord {
   readonly variables: Variables;
 }
 
-/** Where the transport reads the content from: the two root fields of the schema, plus the mutation. */
+/** Where the transport reads the content from: the schema's root fields, plus the mutation. */
 export interface DocsSource {
   readonly site: SiteContent;
   readonly page: (slug: string) => PageContent | null;
+  readonly backlinks: (slug: string) => readonly BacklinkContent[];
   readonly recordProofWrite: (id: string, note: string) => ProofWrite;
   /** Every write {@link DocsSource.recordProofWrite} has recorded, oldest first. */
   readonly writes: readonly ProofWrite[];
@@ -79,6 +87,7 @@ export function createDocsSource(now: () => number = Date.now): DocsSource {
   return {
     site: siteContent,
     page: pageBySlug,
+    backlinks: backlinksFor,
     recordProofWrite: (id: string, note: string): ProofWrite => {
       const write: ProofWrite = { __typename: 'ProofWrite', id, note, at: now() };
       writes.push(write);
@@ -254,6 +263,8 @@ function queryRoot(source: DocsSource): Source {
     site: source.site,
     page: (args: Readonly<Record<string, unknown>>): PageContent | null =>
       source.page(typeof args['slug'] === 'string' ? args['slug'] : ''),
+    backlinks: (args: Readonly<Record<string, unknown>>): readonly BacklinkContent[] =>
+      source.backlinks(typeof args['slug'] === 'string' ? args['slug'] : ''),
   };
 }
 

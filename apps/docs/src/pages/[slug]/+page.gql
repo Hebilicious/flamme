@@ -13,5 +13,9 @@ query DocPage($slug: String!) {
 			slug
 			path
 		}
+		...ArticleBody
+		proofs {
+			...ProofCard
+		}
 	}
 }

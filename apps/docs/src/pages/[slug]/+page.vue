@@ -1,33 +1,41 @@
 <script setup lang="ts">
 /**
- * The page shell, `src/pages/[slug].vue`: the pager, the not-found case, and the two sections.
+ * The page, `src/pages/[slug]/+page.vue`: the prose, the proofs the page declares, and the pager.
  *
- * `src/pages/[slug]/+page.gql` is the route's own document, compiled by the generator and run by the
+ * `src/pages/[slug]/+page.gql` is the route's document, compiled by the generator and run by the
  * route's loader: `$slug: String!` is taken from the URL's `slug` segment, with no call-site wiring.
  * Its component is this file, which reads the same loader with `usePageQuery()`.
  *
- * The page's **sections** are route groups. `(body)` is a pathless record nested in this one, and the
- * proofs panel is a group nested inside it: each declares its own document and its own loader, each
- * is issued in the same navigation, and each renders through a `<RouterView />` - this record's, and
- * then the body's. (Two sibling groups under one record would be a mistake vue-router cannot report:
- * a `<RouterView />` renders one child, so the second group would never match.) A group cannot read
- * this record's document and this record cannot read a group's, which is what makes the sections
- * independent: the proofs panel is a document about proofs, not a field the page happened to select.
+ * The document selects the page's prose by spreading `...ArticleBody` and each proof by spreading
+ * `...ProofCard`, so one payload carries everything this route renders. Both fragments are declared
+ * next to the components that read them (`src/components/PageArticle.vue`, `src/components/ProofCard.vue`),
+ * which is where the fragment is the contract: a component reads only the fields its own fragment
+ * names, and the document decides which fragments a route pays for.
  */
 import { usePageQuery } from '@flamme/router/auto';
 import { computed } from 'vue';
-import { RouterView } from 'vue-router';
 import type { DocPage$result } from '$flamme';
+
+import LinkedFrom from '../../components/LinkedFrom.vue';
+import PageArticle from '../../components/PageArticle.vue';
+import ProofCard from '../../components/ProofCard.vue';
 
 const { data } = usePageQuery<DocPage$result>();
 
 const page = computed(() => data.value?.page ?? null);
+
+/** The proofs, or `[]`. The document declares no `@loading`, so a list is a list. */
+const proofs = computed(() => page.value?.proofs ?? []);
 </script>
 
 <template>
   <div class="page">
     <template v-if="page">
-      <RouterView />
+      <PageArticle :page="page" />
+      <section v-if="proofs.length > 0" class="proofs" aria-label="Proofs" data-testid="page-proofs">
+        <h2 class="proofs-title">Proofs</h2>
+        <ProofCard v-for="(proof, index) in proofs" :key="index" :proof="proof" />
+      </section>
       <nav class="pager" aria-label="Pagination">
         <a v-if="page.prev" class="pager-link" :href="page.prev.path" rel="prev">
           <span class="pager-label">Previous</span>
@@ -39,6 +47,7 @@ const page = computed(() => data.value?.page ?? null);
           <span class="pager-title">{{ page.next.title }}</span>
         </a>
       </nav>
+      <LinkedFrom :slug="page.slug" />
     </template>
     <section v-else class="not-found" data-testid="not-found">
       <h1>No such page</h1>
@@ -54,6 +63,12 @@ const page = computed(() => data.value?.page ?? null);
 <style scoped>
 .page {
   min-width: 0;
+}
+.proofs {
+  margin-top: 2rem;
+}
+.proofs-title {
+  font-size: 1.1rem;
 }
 .pager {
   display: grid;

@@ -10,26 +10,36 @@
  * | file                              | route path        | params        |
  * | --------------------------------- | ----------------- | ------------- |
  * | `index.vue`                       | the directory     | none          |
+ * | `+page.vue`                       | the directory     | none          |
  * | `[id].vue` / `:id.vue`            | `/<dir>/:id`      | required `id` |
  * | `[[id]].vue` / `:id?.vue`         | `/<dir>/:id?`     | optional `id` |
  * | `404.vue` / `[...notFound].vue`   | `/:pathMatch(.*)*`| `pathMatch`   |
  * | `about.vue`                       | `/<dir>/about`    | none          |
  * | `+layout.vue`                     | wraps the directory's pages through a nested `router-view` |
- * | `+page.gql`                       | the colocated query document of the page beside it |
+ * | `+page.gql`                       | the colocated query document of the record of that directory |
  * | `+layout.gql`                     | the colocated query document of the layout beside it |
- * | `(name)/+page.vue`                | a **route group**: a pathless nested record of the enclosing route |
- * | `(name)/+page.gql` / `(name)/+page.ts` | the group's own document, compiled like any page document |
- * | `(name)/+layout.vue`              | composed around the group's page component |
+ * | `(name)/+layout.vue`              | a **route group**: its layout wraps the routes below `(name)` |
  *
  * `[param]` is the canonical spelling (the Remix/SvelteKit one); `:param` is accepted as an alias
  * because it is the vue-router spelling. A directory whose name is dynamic nests like any other:
  * `pokemon/[id].vue` is `/pokemon/:id`.
  *
+ * ## The record of one directory
+ *
+ * A directory's record has a component from one of three spellings, in this order:
+ *
+ * 1. `+page.vue` in the directory, colocated with its `+page.gql`;
+ * 2. `index.vue` in the directory;
+ * 3. `<directory>.vue` beside it (`teams.vue` for `teams/`, `[id].vue` for `[id]/`).
+ *
+ * All three plan the same record (name and URL - the directory's), so a directory that declares two
+ * of them is reported (`FLM3001`) and the earlier spelling wins. `+page.gql` and `+page.vue` are
+ * independent: a record may declare either without the other.
+ *
  * A directory whose name is wrapped in parentheses is a **route group**: it contributes no URL
- * segment and declares a nested, pathless record of the URL of the route it sits in. It needs that
- * route's record to nest under, so a top-level group nests under the root `index.vue` and a group
- * whose enclosing directory has no record is `FLM3009` rather than a root record at `''`. See
- * {@link groupNameOf} and {@link nameOfGroup}.
+ * segment, so the routes declared below it keep their URLs and the group's `+layout.vue` (and its
+ * `+layout.gql`) wraps every one of them. A group declares no page: a `+page.*` file directly inside
+ * one is a compiler error (`FLM1050`). See {@link groupNameOf} and {@link isGroupDirectory}.
  */
 
 /** One dynamic path segment parsed from a file or directory name. */
@@ -48,6 +58,14 @@ export const PAGE_EXTENSIONS = ['.vue'] as const;
 /** The layout file name; it wraps its directory's pages. */
 export const LAYOUT_FILE = '+layout.vue';
 
+/**
+ * The page component file name: the record's component, colocated with its `+page.gql`.
+ *
+ * It is the preferred spelling for a directory's record; `index.vue` and `<directory>.vue` plan the
+ * same record and are reported when a directory declares one beside it (`FLM3001`).
+ */
+export const PAGE_COMPONENT_FILE = '+page.vue';
+
 /** The catch-all file names, in the order they are tried. */
 export const NOT_FOUND_FILES = ['404.vue', '[...notFound].vue'] as const;
 
@@ -57,19 +75,15 @@ export const PAGE_DOCUMENT_FILE = '+page.gql';
 /** The default colocated document file name for a layout. */
 export const LAYOUT_DOCUMENT_FILE = '+layout.gql';
 
-/** The component file a route group declares; it is required. */
-export const GROUP_PAGE_FILE = '+page.vue';
-
 /** A route-group directory: `(name)`, with the name captured. */
 const GROUP_DIRECTORY = /^\(([^()/]+)\)$/u;
 
 /**
  * The name of a route-group directory (`(types)` is `types`), or `undefined` for any other name.
  *
- * A route group contributes **no URL segment**: it declares a nested, pathless route record for the
- * URL of the route it sits in. Its `+page.gql`/`+page.ts` is compiled exactly like any other page
- * document (same variables, same route-param coercion by name) and its `+page.vue` renders the
- * section, reading its own loader with `usePageQuery()` and no argument.
+ * A route group contributes **no URL segment**: the routes declared below it keep their URLs, and
+ * its `+layout.vue`/`+layout.gql` wrap every one of them. It declares no page, so a `+page.*` file
+ * directly inside one is a compiler error (`FLM1050`).
  */
 export function groupNameOf(directory: string): string | undefined {
   return GROUP_DIRECTORY.exec(directory)?.[1];
@@ -81,23 +95,23 @@ export function isGroupDirectory(directory: string): boolean {
 }
 
 /**
- * The route name of one group record: the enclosing record's name and the group's own directory.
+ * The directory chain with its parenthesised route-group segments removed.
  *
- * Deterministic and derived from the file tree, like every other name in the table
- * (`[[id]]/(types)`, `index/(auth)`, `x/(a)/(b)`), so the generated module is stable. A group with
- * no enclosing record is `FLM3009` and plans nothing, so the bare `(name)` spelling is a fallback
- * the planner never emits.
+ * A group adds no URL segment, so `(marketing)/about.vue` is `/about` and
+ * `x/(a)/(b)/index.vue` is `/x`. Route *names* keep the directory (`nameOfPage`), because the name
+ * is the file path, not the URL.
  */
-export function nameOfGroup(parent: string | undefined, group: string): string {
-  return parent === undefined ? `(${group})` : `${parent}/(${group})`;
+export function urlSegments(segments: readonly string[]): readonly string[] {
+  return segments.filter((segment) => groupNameOf(segment) === undefined);
 }
 
 /**
  * The handle of a **retired** named-document file (`+page.<handle>.gql`), or `undefined`.
  *
- * `+page.<handle>.gql` and `+layout.<handle>.gql` were removed in favour of route groups. The
- * pattern is still recognised so the planner can report `FLM3007` naming the group the document
- * belongs in; it never produces a loader.
+ * `+page.<handle>.gql` and `+layout.<handle>.gql` were removed: a page declares one document, and a
+ * second selection is a fragment a component renders (`useFragment`) or a standalone document a
+ * component owns (`useQuery`). The pattern is still recognised so the planner can report `FLM3007`;
+ * it never produces a loader.
  */
 export function retiredDocumentHandle(file: string, documentFile: string): string | undefined {
   if (file === documentFile) {
@@ -123,6 +137,11 @@ export const NOT_FOUND_ROUTE_NAME = 'not-found';
 
 /** The parameter a catch-all record declares. */
 export const CATCH_ALL_PARAM = 'pathMatch';
+
+/** The route name of the record of one directory: the directory's own name (`index` at the root). */
+export function nameOfRecord(segments: readonly string[]): string {
+  return segments.length === 0 ? 'index' : segments.join('.');
+}
 
 /** Splits a posix path into its directory and file name. */
 function splitPath(path: string): { readonly dir: string; readonly file: string } {
@@ -184,26 +203,29 @@ export function pathOfSegments(segments: readonly string[]): string {
 
 /**
  * The route path and params of one page file, given its directory segments inside the pages tree.
- * `index` and the catch-all names have no segment of their own.
+ * `index.vue` and `+page.vue` have no segment of their own (they *are* their directory's record),
+ * the catch-all names have none either, and a route group (`(name)`) adds no segment, so the URL of
+ * `(marketing)/about.vue` is `/about`.
  */
 export function pathOfPage(
   segments: readonly string[],
   file: string,
 ): { readonly path: string; readonly params: readonly RouteSegment[] } {
+  const url = urlSegments(segments);
   if (isNotFoundFile(file)) {
     return {
-      path: pathOfSegments(segments),
-      params: [...dynamicSegments(segments), { name: CATCH_ALL_PARAM, optional: false, catchAll: true }],
+      path: pathOfSegments(url),
+      params: [...dynamicSegments(url), { name: CATCH_ALL_PARAM, optional: false, catchAll: true }],
     };
   }
   const base = file.replace(/\.vue$/, '');
-  const parts = pathSegments(segments);
-  if (base === 'index') {
-    return { path: pathOfSegments(parts), params: dynamicSegments(segments) };
+  const parts = pathSegments(url);
+  if (base === 'index' || file === PAGE_COMPONENT_FILE) {
+    return { path: pathOfSegments(parts), params: dynamicSegments(url) };
   }
   const self = parseSegment(base);
   const all = self === undefined ? [...parts, base] : [...parts, segmentPattern(self)];
-  const params = [...dynamicSegments(segments), ...(self === undefined ? [] : [self])];
+  const params = [...dynamicSegments(url), ...(self === undefined ? [] : [self])];
   return { path: pathOfSegments(all), params };
 }
 
@@ -238,8 +260,9 @@ export function nameOfPage(segments: readonly string[], file: string): string {
   if (isNotFoundFile(file)) {
     return [...segments, NOT_FOUND_ROUTE_NAME].join('.');
   }
-  if (base === 'index') {
-    return segments.length === 0 ? 'index' : segments.join('.');
+  // `index.vue` and `+page.vue` are the record of their directory, so the name is the directory's.
+  if (base === 'index' || file === PAGE_COMPONENT_FILE) {
+    return nameOfRecord(segments);
   }
   return [...segments, canonicalName(base)].join('.');
 }
@@ -261,8 +284,14 @@ export function nameOfLayout(segments: readonly string[]): string {
   return [...segments, '+layout'].join('.');
 }
 
-/** `true` when the file is a page (a `.vue` file that is neither a layout nor a document). */
+/**
+ * `true` when the file is a page component: `+page.vue`, or a `.vue` file that is neither a layout
+ * nor a document.
+ */
 export function isPageFile(file: string): boolean {
+  if (file === PAGE_COMPONENT_FILE) {
+    return true;
+  }
   if (file.startsWith('+')) {
     return false;
   }

@@ -95,11 +95,12 @@ query Species($id: Int!) {
 }
 ```
 
-This is the query of the page beside it. A page's query is the `+page.gql` of its directory, or the
-`+page.gql` of the directory named after the page (`src/pages/species/[id]/+page.gql` for
-`src/pages/species/[id].vue`). The same document can also be `src/pages/species/+page.ts` exporting
-`Page`, which is how several pages share one document. The compiler treats both as one document with one
-hash, so the choice is a layout decision, not a semantic one.
+This is the query of the page beside it: a page's query is the `+page.gql` of its directory, next to the
+`+page.vue` that renders it. The flat spelling reads the `+page.gql` of the directory named after the
+page (`src/pages/species/[id]/+page.gql` for `src/pages/species/[id].vue`). The same document can also be
+`src/pages/species/+page.ts` exporting `Page`, which is how several pages share one document. The
+compiler treats both as one document with one hash, so the choice is a layout decision, not a semantic
+one.
 
 ## 3. Generate and read the tree
 
@@ -252,8 +253,9 @@ app.use(router);
 `src/pages/**` is the route table, and the install order matters: the client first, then
 `DataLoaderPlugin`, then the router. Three conventions do the rest:
 
-- **The file is the route.** `index.vue` is `/`, `about.vue` is `/about`, `[id].vue` is `/:id`,
-  `[[id]].vue` is `/:id?`, `+layout.vue` wraps its directory, and `404.vue` is the catch-all.
+- **The file is the route.** `+page.vue` is its directory's route (the root one is `/`), `about.vue` is
+  `/about`, `[id].vue` is `/:id`, `[[id]].vue` is `/:id?`, `+layout.vue` wraps its directory, and
+  `404.vue` is the catch-all.
 - **The page's query is its own.** `+page.gql` in the page's directory, or `+page.ts` exporting `Page`:
   whichever it is, that document becomes the route's loader. `+page.gql` does not need an entry in
   `include`; the convention adds it.
@@ -267,7 +269,7 @@ mount issues nothing; a return navigation issues zero requests. `useRouteQuery` 
 
 ## 7. Read the data in the page
 
-```vue:src/pages/species/[id].vue
+```vue:src/pages/species/[id]/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 

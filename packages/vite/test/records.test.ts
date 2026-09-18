@@ -53,7 +53,10 @@ function context(): PluginContextLike & { readonly watched: string[] } {
   };
 }
 
-/** The pages of the plugin fixture: a page, a layout and a route group, each with a document. */
+/**
+ * The pages of the plugin fixture: a root layout, a page, and a page inside a route group whose
+ * layout wraps it. Each record's own document is what its `usePageQuery()` reads.
+ */
 const FILES = [
   { path: 'schema.graphql', content: FIXTURE_SCHEMA },
   { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
@@ -64,8 +67,16 @@ const FILES = [
   { path: 'src/pages/+layout.gql', content: 'query Favorites { favorites { id } }\n' },
   { path: 'src/pages/index.vue', content: page('<h1>Home</h1>') },
   { path: 'src/pages/index/+page.gql', content: 'query Home { favorites { id name } }\n' },
-  { path: 'src/pages/(types)/+page.vue', content: page('<p>types</p>') },
-  { path: 'src/pages/(types)/+page.gql', content: 'query Types { favorites { flavorText } }\n' },
+  {
+    path: 'src/pages/(types)/+layout.vue',
+    content: '<template><slot /></template>\n',
+  },
+  {
+    path: 'src/pages/(types)/+layout.gql',
+    content: 'query Chrome { favorites { id } }\n',
+  },
+  { path: 'src/pages/(types)/panel.vue', content: page('<p>types</p>') },
+  { path: 'src/pages/(types)/panel/+page.gql', content: 'query Types { favorites { flavorText } }\n' },
 ];
 
 /** One page component that reads its record's query with the untyped import the plugin rewrites. */
@@ -107,7 +118,7 @@ describe('the generated record modules', () => {
 
       // a page and a route group each get their own module
       await expect(project.exists('.flamme/records/index.ts')).resolves.toBe(true);
-      await expect(project.exists('.flamme/records/index__types_.ts')).resolves.toBe(true);
+      await expect(project.exists('.flamme/records/_types__panel.ts')).resolves.toBe(true);
       await expect(project.exists('.flamme/records.ts')).resolves.toBe(true);
       // the layout's `+layout.gql` gets no module: `usePageQuery()` never returns a layout record's
       // data (it runs in the guard, and the composable skips layout records by contract)
@@ -152,10 +163,12 @@ describe('the generated record modules', () => {
       const group = await runTransform(
         state,
         ctx,
-        await project.read('src/pages/(types)/+page.vue'),
-        join(project.dir, 'src/pages/(types)/+page.vue'),
+        await project.read('src/pages/(types)/panel.vue'),
+        join(project.dir, 'src/pages/(types)/panel.vue'),
       );
-      expect(group?.code).toContain("import { usePageQuery } from '$flamme/records/index__types_'");
+      expect(group?.code).toContain(
+        "import { usePageQuery } from '$flamme/records/_types__panel'",
+      );
 
       // a component that is not a route component keeps the untyped import and is left alone
       const panel = await runTransform(
@@ -179,6 +192,34 @@ describe('the generated record modules', () => {
     }
   });
 
+  it('rewrites a colocated +page.vue to its own record module, like any page component', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: FIXTURE_SCHEMA },
+      { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
+      { path: 'src/pages/[[id]]/+page.vue', content: page('<h1>one</h1>') },
+      { path: 'src/pages/[[id]]/+page.gql', content: 'query Info { favorites { id name } }\n' },
+    ]);
+    try {
+      const state = await stateFor(project.dir);
+      const ctx = context();
+      await runBuildStart(state, ctx);
+
+      await expect(project.exists('.flamme/records/__id__.ts')).resolves.toBe(true);
+      const component = join(project.dir, 'src/pages/[[id]]/+page.vue');
+      const rewritten = await runTransform(
+        state,
+        ctx,
+        await project.read('src/pages/[[id]]/+page.vue'),
+        component,
+      );
+      expect(rewritten?.code).toContain("import { usePageQuery } from '$flamme/records/__id__'");
+      // the record's document is on the component's watch list, reached through the record module
+      expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Info.ts'));
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('writes the emitter’s own files, banner included', async () => {
     const project = await createTempProject(FILES);
     try {
@@ -193,8 +234,8 @@ describe('the generated record modules', () => {
         artifacts: extraction.documents.map((entry) => entry.name),
       });
       expect([...run.records.keys()].map((file) => file.replace(project.dir, ''))).toEqual([
+        '/src/pages/(types)/panel.vue',
         '/src/pages/index.vue',
-        '/src/pages/(types)/+page.vue',
       ]);
       expect([...run.files.keys()]).toContain('records.ts');
       await writeRoutes(run, config.runtimeDir);

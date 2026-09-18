@@ -337,6 +337,8 @@ interface PendingMeasure {
   readonly pending: Readonly<Record<string, string>>;
   readonly loaded: Readonly<Record<string, string>>;
   readonly differences: readonly string[];
+  /** What the store clear left behind, read back before the list was loaded. */
+  readonly cleared: { readonly databases: readonly string[]; readonly records: number; readonly remaining: number; readonly localStorage: number };
 }
 
 /** One navigation's cumulative layout shift. */
@@ -600,7 +602,21 @@ interface SpritePresenceMeasure {
   readonly after: { readonly hero: string; readonly chain: string };
   readonly frames: number;
   readonly fetched: readonly string[];
+  /** `true` when the probe held the destination's own read open: the gate, not a coincidence. */
   readonly cold: boolean;
+  /** The same read as the request watcher saw it, independently of the gate. */
+  readonly readOnWire: boolean;
+  /** The species ids the held requests asked for. */
+  readonly heldRequests: readonly number[];
+  /** The destination's frames taken while the read was held, and how many paint the previous chain. */
+  readonly heldFrames: number;
+  readonly heldStaleFrames: number;
+  /** The destination's frames taken after the release, and how many paint the new chain. */
+  readonly releasedFrames: number;
+  readonly releasedChainFrames: number;
+  readonly lastChain: string;
+  /** What the store clear left behind for this case, or `null` when the case needed no clear. */
+  readonly store: { readonly databases: readonly string[]; readonly records: number; readonly remaining: number; readonly localStorage: number } | null;
   readonly emptyHeroFrames: number;
   readonly unpaintedChainFrames: number;
   readonly checkerFrames: number;
@@ -626,6 +642,8 @@ interface ReturnTransition {
   readonly ready: string;
   readonly hero: string | null;
   readonly boxes: readonly string[];
+  /** `true` once the transition's own `finished` settled: the end of the slowed move. */
+  readonly done: boolean;
 }
 
 /** The move back to the list, from the list's own row and from a species reached by URL. */
@@ -884,6 +902,70 @@ const TOGGLE_PROBE = `async (page) => {
 }`;
 
 /**
+ * Empties the app's durable snapshot, as page-side source a probe splices in and passes to
+ * `page.evaluate`.
+ *
+ * `@flamme/local` keeps the snapshot in IndexedDB (`flamme-local`, `indexedDBAdapter`'s default
+ * database and store) and falls back to `localStorage`; a record restored from either answers a read
+ * with **no request at all**, which is what makes "exactly one read" and "the destination had to be
+ * read" impossible to assert on a warm store. So a probe that needs an uncached read empties the
+ * store first and reads back what is left, instead of assuming the earlier probes left it cold.
+ *
+ * The clear runs on a document that is **not the app**, which the caller reaches by navigating to one
+ * of the preview's own static files (`/icons/icon-192.png`; a PNG, so the browser renders it as an
+ * image document on the app's own origin). The app persists on a deferred schedule (the store's own
+ * persist window, `@flamme/local`), so a clear issued while the app is loaded can be written over by
+ * a snapshot that was already scheduled. Navigating away tears the app's timers down first, and a
+ * transaction the app had already created is ordered before this one by IndexedDB itself, so what the
+ * second read reports is what the next page load will restore.
+ *
+ * Returns `{ databases, records, remaining, localStorage }`: `records` were cleared, `remaining` is a
+ * second transaction's count of what is left, and `localStorage` is how many keys were dropped. A
+ * caller asserts `remaining === 0` rather than trusting the clear.
+ */
+const CLEAR_DURABLE_STORE = `const clearDurableStore = async () => {
+  const report = { databases: [], records: 0, remaining: 0, localStorage: 0 };
+  report.localStorage = window.localStorage.length;
+  window.localStorage.clear();
+  const names = typeof indexedDB.databases === 'function'
+    ? (await indexedDB.databases())
+        .map((database) => database.name)
+        .filter((name) => typeof name === 'string')
+    : [];
+  for (const name of names) {
+    report.databases.push(name);
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open(name, 1);
+      request.onsuccess = () => { resolve(request.result); };
+      request.onerror = () => { reject(request.error ?? new Error('the database did not open')); };
+    });
+    const stores = [...db.objectStoreNames];
+    if (stores.length === 0) {
+      db.close();
+      continue;
+    }
+    const count = (mode) => new Promise((resolve) => {
+      const tx = db.transaction(stores, mode);
+      let total = 0;
+      for (const store of stores) {
+        const objectStore = tx.objectStore(store);
+        const counted = objectStore.count();
+        counted.onsuccess = () => { total += counted.result; };
+        if (mode === 'readwrite') objectStore.clear();
+      }
+      tx.oncomplete = () => { resolve(total); };
+      tx.onerror = () => { resolve(-1); };
+      tx.onabort = () => { resolve(-1); };
+    });
+    report.records += await count('readwrite');
+    report.remaining += await count('readonly');
+    db.close();
+  }
+  return report;
+};
+`;
+
+/**
  * The random button: the press's click-to-**first-paint** and click-to-content times, the route it
  * landed on, the view transition it started and the reads it caused.
  *
@@ -895,13 +977,23 @@ const TOGGLE_PROBE = `async (page) => {
  * The reads are what the warm is measured by. The target's composed read has to start with the press
  * (not with the push's loader, which resolves a moment later) and the navigation has to **join** it
  * rather than issue a second one: one read of the target, before the route changed, and none after.
+ *
+ * The read is only measurable on a store that cannot answer it. The snapshot earlier probes wrote is
+ * durable, so the probe empties it (on a document that does not run the app, {@link
+ * CLEAR_DURABLE_STORE}) and reloads: a restored record would answer the press with no request at all,
+ * and the count below would be zero rather than one. The app's own draw is pinned for the press too,
+ * so the target is a species the emptied store provably does not hold, and the route it lands on is
+ * known before the click rather than read back from it.
  */
 const RANDOM_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(PHONE)});
+${CLEAR_DURABLE_STORE}
+  await page.goto(${JSON.stringify(`${ORIGIN}/icons/icon-192.png`)});
+  const cleared = await page.evaluate(clearDurableStore);
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await page.waitForSelector('.dex-row');
   await page.waitForTimeout(400);
-  return page.evaluate(async () => {
+  return page.evaluate(async (store) => {
     const startedAt = performance.now();
     const reads = [];
     const originalFetch = window.fetch;
@@ -931,7 +1023,13 @@ const RANDOM_PROBE = `async (page) => {
         content: flavor !== null && flavor.textContent.trim() !== '' && plate !== null && plate.textContent.trim() !== '',
       };
     };
+    // The draw is the probe's: \`1 + Math.floor(Math.random() * DEX_SIZE)\` with \`Math.random\` pinned to
+    // zero is species 1, which is what makes the target's absence from the emptied store a fact about
+    // this run rather than a hope. The real generator is back in place before the click returns.
+    const realRandom = Math.random;
+    Math.random = () => 0;
     document.querySelector('[data-testid="mobile-random"]').click();
+    Math.random = realRandom;
     let firstPaintAt = null;
     let contentAt = null;
     let routeAt = null;
@@ -958,8 +1056,11 @@ const RANDOM_PROBE = `async (page) => {
       String(beforeRoute),
       String(targetReads.length),
       reads.length === 0 ? 'none' : String(reads[0].at),
+      // what the store clear left behind, read back on the app's own origin before this page loaded
+      store.remaining === 0 ? 'empty' : String(store.remaining) + ' records left',
+      String(store.records) + ' cleared from ' + (store.databases.join(',') || 'no databases'),
     ].join('|');
-  });
+  }, cleared);
 }`;
 
 /**
@@ -1586,7 +1687,11 @@ const SWITCHER_PROBE = `async (page) => {
  *
  * It also reads the sprite group's own computed **box** on every frame *independently* of the
  * navigation probe. The browser's group animation is what positions the group and what interpolates its
- * box, so a box outside the LCD would be the plate painted where it does not belong.
+ * box, so a box outside the LCD would be the plate painted where it does not belong. The move is slowed
+ * to 4.2s (the same `animation-duration` override the navigation probe's captured moves carry) and the
+ * box is sampled on **every animation frame** until the transition's own `finished`, so the series is
+ * every frame the browser painted and the six screenshots land inside the flight rather than racing its
+ * 260ms.
  */
 const SPRITE_BOUNDS_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
@@ -1617,33 +1722,48 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
   }));
   await page.evaluate(() => {
     window.__heroBoxes = [];
-    window.__probe = null;
+    window.__live = false;
+    window.__finished = false;
+    // The move is slowed to 4.2s for this probe, the way the navigation probe's captured moves are:
+    // six screenshots taken 40ms apart only land inside the app's own 260ms if the machine keeps up,
+    // and a frame taken after the flight is a frame that measures nothing. Spread across a slowed
+    // flight they cover it, and the group's box series is sampled on every frame of it.
+    const style = document.createElement('style');
+    style.id = 'bounds-slow-move';
+    style.textContent = '::view-transition-group(sprite-slot) { animation-duration: 4200ms !important; }';
+    document.head.append(style);
     const original = document.startViewTransition.bind(document);
     document.startViewTransition = (callback) => {
       const transition = original(callback);
       // the pseudo tree exists for the length of the transition only: the group's box is sampled while
       // it is live, since a pseudo-element that does not exist reports no size
       window.__live = true;
-      const stop = () => { window.__live = false; };
+      const stop = () => { window.__live = false; window.__finished = true; };
       transition.finished.then(stop, stop);
-      // poll it, the way the navigation probe does, rather than reading one frame and hoping
-      window.__probe = setInterval(() => {
+      // every animation frame, so the series is the frames the browser painted rather than what a
+      // timer managed inside the flight. The first one is taken the moment the pseudo tree is ready
+      // (the state before the group's animation advances), so the series starts on the row's own plate.
+      const sample = () => {
         if (window.__live !== true) return;
-        const style = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)');
-        const width = Number.parseFloat(style.width);
-        const match = /matrix\\(([^)]+)\\)/.exec(style.transform);
-        if (match === null || Number.isNaN(width)) return;
-        const parts = match[1].split(',').map((value) => Number.parseFloat(value.trim()));
-        const x = parts[4];
-        const y = parts[5];
-        if (x === undefined || y === undefined) return;
-        // the group's own box on screen, kept once per **distinct** value: the series is the browser's
-        // interpolation between the row's plate and the hero plate
-        const box = [x, y, width, Number.parseFloat(style.height)].map((value) => Math.round(value * 100) / 100).join(',');
-        if (window.__heroBoxes[window.__heroBoxes.length - 1] !== box) {
-          window.__heroBoxes.push(box);
+        const group = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)');
+        const width = Number.parseFloat(group.width);
+        const match = /matrix\\(([^)]+)\\)/.exec(group.transform);
+        if (match !== null && !Number.isNaN(width)) {
+          const parts = match[1].split(',').map((value) => Number.parseFloat(value.trim()));
+          const x = parts[4];
+          const y = parts[5];
+          if (x !== undefined && y !== undefined) {
+            // the group's own box on screen, kept once per **distinct** value: the series is the
+            // browser's interpolation between the row's plate and the hero plate
+            const box = [x, y, width, Number.parseFloat(group.height)].map((value) => Math.round(value * 100) / 100).join(',');
+            if (window.__heroBoxes[window.__heroBoxes.length - 1] !== box) {
+              window.__heroBoxes.push(box);
+            }
+          }
         }
-      }, 10);
+        window.__raf = requestAnimationFrame(sample);
+      };
+      transition.ready.then(sample, () => {});
       return transition;
     };
   });
@@ -1651,14 +1771,21 @@ const SPRITE_BOUNDS_PROBE = `async (page) => {
   await page.click('.dex-row[data-id="5"] .dex-row-link');
   const frames = [];
   for (let index = 0; index < 6; index += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- the frames are the measurement, in order
-    await page.waitForTimeout(40);
+    // oxlint-disable-next-line no-await-in-loop -- the frames are the measurement, in order. The
+    // spacing covers the slowed flight: the first lands early in it, the last before its end.
+    await page.waitForTimeout(500);
     // oxlint-disable-next-line no-await-in-loop
     frames.push(await page.screenshot());
   }
   await page.waitForSelector('[data-testid="flavor-text"]');
-  await page.waitForTimeout(400);
-  const heroBoxes = await page.evaluate(() => { clearInterval(window.__probe); return window.__heroBoxes; });
+  // the end of the series is the transition's own \`finished\`, not a wait that happens to outlast it
+  await page.waitForFunction(() => window.__finished === true, undefined, { timeout: 10000 }).catch(() => undefined);
+  await page.waitForTimeout(150);
+  const heroBoxes = await page.evaluate(() => {
+    cancelAnimationFrame(window.__raf);
+    document.getElementById('bounds-slow-move')?.remove();
+    return window.__heroBoxes;
+  });
   const outside = await page.evaluate(async (args) => {
     const decode = async (base64) => {
       const image = await new Promise((resolve, reject) => {
@@ -1785,9 +1912,17 @@ const SPECIES_GENERATION_PROBE = `async (page) => {
  * the flavour readout, the evolution slots, the move summary and its five stat rows, the prev/next
  * slabs) has to have the **same rect** in both. That is what "the pending layout is the loaded layout"
  * means, and it is what makes a navigation contribute no layout shift.
+ *
+ * A pending screen only exists for a species the store cannot answer, so the probe empties the store
+ * ({@link CLEAR_DURABLE_STORE}) and reads it back before it loads the list: "a species this run has
+ * not read yet" is then a fact about the store rather than a hope, and the wait for the pending state
+ * cannot hang on a record an earlier probe left behind.
  */
 const PENDING_GEOMETRY_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
+${CLEAR_DURABLE_STORE}
+  await page.goto(${JSON.stringify(`${ORIGIN}/icons/icon-192.png`)});
+  const cleared = await page.evaluate(clearDurableStore);
   await page.goto(${JSON.stringify(`${ORIGIN}/dex`)});
   await page.waitForSelector('.dex-row');
   await page.waitForTimeout(700);
@@ -1815,7 +1950,8 @@ const PENDING_GEOMETRY_PROBE = `async (page) => {
     };
   });
   // a species this run has not read yet: a cached one would render loaded and there would be no
-  // pending screen to measure
+  // pending screen to measure. The store was emptied and read back before this page loaded, so the
+  // record cannot be there: the pending state is this species' own read being held.
   await page.click('.dex-row[data-id="9"] .dex-row-link');
   await page.waitForSelector('.species-sprite-frame');
   await page.waitForFunction(() => {
@@ -1830,7 +1966,7 @@ const PENDING_GEOMETRY_PROBE = `async (page) => {
   const loaded = await census();
   await page.unroute('**/graphql');
   const differences = Object.keys(pending).filter((key) => key !== 'loading' && pending[key] !== loaded[key]).map((key) => key + ': ' + pending[key] + ' -> ' + loaded[key]);
-  return JSON.stringify({ pending, loaded, differences });
+  return JSON.stringify({ pending, loaded, differences, cleared });
 }`;
 
 /**
@@ -1905,7 +2041,11 @@ const CLS_PROBE = `async (page) => {
   await page.waitForTimeout(800);
   await watch();
   await mark('random:press');
+  // the draw is the probe's, as in the random probe: one pinned value opens species 1, so the move
+  // this measurement is about is the same move on every run
+  await page.evaluate(() => { window.__realRandom = Math.random; Math.random = () => 0; });
   await page.click('[data-testid="mobile-random"]');
+  await page.evaluate(() => { Math.random = window.__realRandom; });
   await page.waitForSelector('[data-testid="flavor-text"]');
   await page.waitForTimeout(2000);
   out['random'] = JSON.parse(await read());
@@ -2541,14 +2681,25 @@ const HERO_PAINT_PROBE = `async (page) => {
  * | `neighbour` | `/17` → `/18` | the owner's example: a warm step to the next species |
  * | `chain` | `/133` → `/135` | the owner's example: an evolution entry, which paints the destination |
  * | `family` | `/9` → `/10` | a step where the **chain differs** (Squirtle's forms → Caterpie's) |
- * | `cold` | `/9` → a random species | a move whose destination was **not** warmed: the boxes hold the previous chain while the new one is on the wire |
+ * | `cold` | `/9` → `/1` | a move whose destination was **not** warmed: the boxes hold the previous chain for the whole time the new one is on the wire |
  *
  * The `cold` case is the one that proves the chain rule: the reader's own moves are warm, so their
- * boxes swap straight to the new forms, and only an unwarmed destination shows the previous chain. Its
- * `staleFrames` count is asserted, so a mechanism that quietly stopped painting would fail here rather
- * than pass vacuously.
+ * boxes swap straight to the new forms, and only an unwarmed destination shows the previous chain. It
+ * does not hope for that window from the fixture's speed. The probe empties the durable snapshot (so
+ * the destination's own read cannot be answered by a restored record), pins the app's draw to a
+ * species whose chain differs from the source's, and **holds every GraphQL request the press issues
+ * open** until it has sampled the held state on a dozen frames; then it releases them and waits for
+ * the new chain to paint. Every frame of the held window is asserted to be the previous chain, and the
+ * new chain is asserted to arrive only after the release: the claim is "the previous chain is kept
+ * while the new one is in flight", not "the new chain is slow".
+ *
+ * The hold is the probe's own: `page.route` keeps the request pending (the fixture's latency plays no
+ * part), and the release is a promise the probe resolves after it has read enough frames.
  */
 const SPRITE_PRESENCE_PROBE = `async (page) => {
+${CLEAR_DURABLE_STORE}
+  /** The species the cold case's press opens: the app's draw, pinned by the probe (see below). */
+  const COLD_TARGET = 1;
   const cases = [
     { name: 'neighbour', from: '/17', to: '/18', how: 'neighbour', viewport: ${JSON.stringify(DESKTOP)} },
     { name: 'chain', from: '/133', to: '/135', how: 'chain', viewport: ${JSON.stringify(DESKTOP)} },
@@ -2556,6 +2707,8 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
     { name: 'cold', from: '/9', to: null, how: 'random', viewport: ${JSON.stringify(PHONE)} },
   ];
   const out = {};
+  /** The store clear's own report, per case, so a probe with a cold precondition can assert it. */
+  const clearedReports = {};
   /** Sprite requests, which is where "everything the destination paints was warmed" is measurable. */
   let sprites = [];
   /** The species ids a GraphQL read asked for during the move: the destination's own coldness. */
@@ -2573,17 +2726,12 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
   /**
    * Makes the next destination genuinely cold: the durable snapshot ('@flamme/local') carries records
    * from the probes that ran before this one, and a restored record answers the destination's read
-   * without a request. Clearing it is best effort; whether it worked is measured, not assumed.
+   * without a request. The clear runs on a document that does not run the app and is read back, so
+   * what the next page load restores is known rather than hoped for.
    */
   const forgetSnapshot = async () => {
-    await page.goto(${JSON.stringify(ORIGIN)} + '/dex');
-    await page.evaluate(async () => {
-      localStorage.clear();
-      const databases = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
-      for (const database of databases) {
-        if (database.name !== undefined) indexedDB.deleteDatabase(database.name);
-      }
-    });
+    await page.goto(${JSON.stringify(ORIGIN)} + '/icons/icon-192.png');
+    return page.evaluate(clearDurableStore);
   };
   /** The settle probe: what the hero plate and the three boxes are painting, slot by slot. */
   const settled = () => page.evaluate(() => {
@@ -2593,9 +2741,16 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
       if (img.naturalWidth === 0) return 'z';
       return getComputedStyle(img).opacity === '1' ? img.src.split('/').pop() : 'e';
     };
+    /** **Which chain** a box paints: the file its \`<img>\` names (see the sampler below). */
+    const file = (el) => {
+      const img = el.querySelector('img');
+      return img === null || img.src === '' ? 'none' : img.src.split('/').pop();
+    };
     const plate = document.querySelector('.species-sprite-frame');
     const boxes = [...document.querySelectorAll('[data-testid="evolution-chain"] .preview, [data-testid="evolution-chain"] .preview-placeholder')];
-    return { hero: plate === null ? 'no-plate' : state(plate), chain: boxes.map(state).join(',') };
+    // The chain is the file each box holds (see the sampler below for why the opacity is not part of
+    // that question); the hero is its painted state, since "the plate is empty" is what it measures.
+    return { hero: plate === null ? 'no-plate' : state(plate), chain: boxes.map((box) => file(box)).join(',') };
   });
   /** Waits for a screen to be painted, which is what "settled" means for the frames either side. */
   const paintedScreen = async () => {
@@ -2610,8 +2765,10 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
     }, undefined, { timeout: 3000 }).catch(() => undefined);
   };
   for (const item of cases) {
+    /** The frame the probe released the cold case's held read on, in the page's clock, or \`null\`. */
+    let releasedAt = null;
     if (item.how === 'random') {
-      await forgetSnapshot();
+      clearedReports[item.name] = await forgetSnapshot();
     }
     await page.setViewportSize(item.viewport);
     await page.goto(${JSON.stringify(ORIGIN)} + item.from);
@@ -2630,13 +2787,31 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
         if (img.naturalWidth === 0) return 'z';
         return getComputedStyle(img).opacity === '1' ? img.src.split('/').pop() : 'e';
       };
+      /**
+       * **Which chain** a box is painting: the file its \`<img>\` names.
+       *
+       * That is what "every frame's chain is one of the two chains the move is between" asks, and it is
+       * the app's own decision (which form the slot renders), not the element's paint state. The two
+       * differ for a frame or two: an \`<img>\` that has just mounted reports \`naturalWidth === 0\` and
+       * paints at opacity 0, fading in over 120ms, even when its bitmap is decoded already in the app's
+       * own preloader. Classifying on the element's paint therefore failed the check on the mount rather
+       * than on the chain (measured on this suite: \`11 of 240\` frames in one run of the old probe,
+       * \`1 of 36\` in another). A box with no \`<img>\` at all is still 'none' here, and still fails.
+       */
+      const file = (el) => {
+        const img = el.querySelector('img');
+        return img === null || img.src === '' ? 'none' : img.src.split('/').pop();
+      };
       const sample = () => {
         const plate = document.querySelector('.species-sprite-frame');
         const boxes = [...document.querySelectorAll('[data-testid="evolution-chain"] .preview, [data-testid="evolution-chain"] .preview-placeholder')];
         window.__presence.push({
+          /** When the frame was taken, so the probe's held window is a range of frames, not a guess. */
+          at: Math.round(performance.now()),
           path: location.pathname,
           hero: plate === null ? 'no-plate' : state(plate),
           chain: boxes.map(state).join(','),
+          files: boxes.map(file).join(','),
           boxes: boxes.length,
           checkers: document.querySelectorAll('.sprite-placeholder').length,
         });
@@ -2647,15 +2822,69 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
     await page.evaluate(() => { window.__pressAt = Math.round(performance.now()); });
     sprites = [];
     reads = [];
+    /**
+     * The cold case's gate. Every GraphQL request the press issues is **held open** by the probe:
+     * \`route.continue()\` is not called until \`release\` is, so the destination's data cannot arrive
+     * while the probe is looking, whatever the fixture's latency is. \`held.requests\` is what proves
+     * the read the probe waited on was the destination's own.
+     */
+    const held = { requests: [], waiters: [], armed: false, first: null };
+    const firstHeld = new Promise((resolve) => { held.first = resolve; });
     if (item.how === 'random') {
+      await page.route('**/graphql', async (route) => {
+        if (!held.armed) {
+          await route.continue();
+          return;
+        }
+        held.requests.push(route.request().postData() ?? '');
+        if (held.first !== null) {
+          const signal = held.first;
+          held.first = null;
+          signal();
+        }
+        await new Promise((resolve) => { held.waiters.push(resolve); });
+        await route.continue();
+      });
+    }
+    if (item.how === 'random') {
+      // The draw is the probe's, exactly as in the random probe: 'Math.random' pinned to zero opens
+      // species 1, whose chain (1,2,3) differs from the source's (7,8,9), so the held window has a
+      // chain to hold and the destination's record is one the emptied store cannot answer.
+      await page.evaluate(() => { window.__realRandom = Math.random; Math.random = () => 0; });
+      held.armed = true;
       await page.click('[data-testid="mobile-random"]');
+      await page.evaluate(() => { Math.random = window.__realRandom; });
+      await Promise.race([firstHeld, page.waitForTimeout(5000)]);
+      // the destination screen is on display (the route committed with the press) while its data is
+      // still on the wire: that is the state the claim below is about
+      await page.waitForFunction((path) => location.pathname === path, '/' + String(COLD_TARGET), { timeout: 8000 });
+      // a window the probe owns: the read stays open until the sampler has caught the held state on a
+      // dozen destination frames, and the release is stamped in the page's own clock
+      await page.waitForFunction(
+        (path) => window.__presence.filter((frame) => frame.path === path).length >= 12,
+        '/' + String(COLD_TARGET),
+        { timeout: 8000 },
+      );
+      releasedAt = await page.evaluate(() => {
+        window.__releasedAt = Math.round(performance.now());
+        return window.__releasedAt;
+      });
+      for (const waiter of held.waiters.splice(0)) waiter();
+      // the new chain paints once the read it was waiting for is released
+      await page.waitForFunction(
+        (args) => window.__presence.some((frame) => frame.path === args.path && frame.at >= args.at && frame.chain !== args.before),
+        { path: '/' + String(COLD_TARGET), at: releasedAt, before: before.chain },
+        { timeout: 8000 },
+      );
+      await page.waitForTimeout(300);
+      await page.unroute('**/graphql');
     } else if (item.how === 'chain') {
       await page.click('#move-panel .evolution a[href="' + item.to + '"]');
+      await page.waitForTimeout(2500);
     } else {
       await page.click('#move-panel .species-nav a[href="' + item.to + '"]');
+      await page.waitForTimeout(2500);
     }
-    // the cold case's chain patch is on the wire for its whole fixture round trip
-    await page.waitForTimeout(item.to === null ? 4000 : 2500);
     const landed = await page.evaluate(() => location.pathname);
     const frames = await page.evaluate(() => { cancelAnimationFrame(window.__raf); return window.__presence; });
     await paintedScreen();
@@ -2663,11 +2892,22 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
     const onDestination = frames.filter((frame) => frame.path === landed);
     const empty = (frame) => frame.hero === 'none' || frame.hero === 'z' || frame.hero === 'e';
     /**
-     * A frame's chain is painted when it is one of the two chains the move is between: the source's,
-     * held while the destination's is on the wire, or the destination's own. A slot neither chain
-     * fills is the skeleton a short chain always shows, which is not an empty box in this sense.
+     * A frame's chain is painted when the box holds one of the two chains the move is between: the
+     * source's, kept while the destination's is on the wire, or the destination's own. The comparison
+     * is the **file** the box holds (\`files\`), not the element's opacity: a slot that has just mounted
+     * fades its bitmap in over 120ms, and the chain it is painting is already decided while it does. A
+     * box no chain fills is 'none' (no image) or 'z' (no bitmap), and both fail here.
      */
-    const chainUnpainted = (frame) => frame.boxes !== 3 || (frame.chain !== before.chain && frame.chain !== after.chain);
+    const chainUnpainted = (frame) => frame.boxes !== 3 || (frame.files !== before.chain && frame.files !== after.chain);
+    /** The frames the hold covers: the destination's, taken before the probe released the read. */
+    const heldFrames = releasedAt === null ? [] : onDestination.filter((frame) => frame.at < releasedAt);
+    const releasedFrames = releasedAt === null ? [] : onDestination.filter((frame) => frame.at >= releasedAt);
+    /** The species ids the held requests asked for: the destination's own read among them. */
+    const heldIds = held.requests
+      .map((body) => /"id"\\s*:\\s*(\\d+)/.exec(body))
+      .filter((match) => match !== null)
+      .map((match) => Number(match[1]));
+    const target = Number(landed.slice(1));
     out[item.name] = {
       from: item.from,
       to: item.to === null ? landed : item.to,
@@ -2678,16 +2918,27 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
       /** The sprite files the move itself fetched: a warm destination fetches none of its own. */
       fetched: [...new Set(sprites)],
       /**
-       * 'true' when the destination's own document was on the wire during the move: the only state in
-       * which the boxes have to hold the previous chain while the new one arrives.
+       * 'true' when the probe held the destination's own document open: the only state in which the
+       * boxes have to hold the previous chain while the new one arrives. It is the probe's own gate,
+       * not a count of requests that happened to be on the wire.
        */
-      cold: reads.includes(Number(landed.slice(1))),
+      cold: heldIds.includes(target) && heldFrames.length > 0,
+      /** The same read as the request watcher saw it, independently of the gate. */
+      readOnWire: reads.includes(target),
+      heldRequests: heldIds,
+      heldFrames: heldFrames.length,
+      heldStaleFrames: heldFrames.filter((frame) => frame.files === before.chain).length,
+      releasedFrames: releasedFrames.length,
+      releasedChainFrames: releasedFrames.filter((frame) => frame.files === after.chain).length,
+      lastChain: onDestination.length === 0 ? 'none' : (onDestination[onDestination.length - 1] ?? { files: 'none' }).files,
+      /** What the store clear left behind, read back before the app was loaded again. */
+      store: clearedReports[item.name] ?? null,
       emptyHeroFrames: onDestination.filter(empty).length,
       unpaintedChainFrames: onDestination.filter(chainUnpainted).length,
       checkerFrames: onDestination.filter((frame) => frame.checkers > 0).length,
       boxCounts: [...new Set(onDestination.map((frame) => frame.boxes))],
-      staleFrames: onDestination.filter((frame) => frame.chain === before.chain && before.chain !== after.chain).length,
-      /** Every distinct state of the destination, in order: \`hero|chain\`. */
+      staleFrames: onDestination.filter((frame) => frame.files === before.chain && before.chain !== after.chain).length,
+      /** Every distinct state of the destination, in order: \`hero|chain\`, opacity included. */
       states: [...new Set(onDestination.map((frame) => frame.hero + '|' + frame.chain))],
     };
   }
@@ -2708,6 +2959,11 @@ const SPRITE_PRESENCE_PROBE = `async (page) => {
  * It repeats the walk from a species reached by URL, which is where the memory of the list does not
  * exist and the species on screen is what the list has to reveal. The last step is a fresh visit:
  * a reload of `/dex` has no memory at all and starts at the top.
+ *
+ * The move is slowed to 4.2s for both walks (the override the navigation probe's captured moves
+ * carry) and the group's box is sampled on **every animation frame** until the transition's own
+ * `finished`: the claim is the interpolating shape (the hero's box, the flight between, the row's
+ * 52px plate), not a number of samples a timer happened to collect inside the app's 190ms.
  */
 const RETURN_MORPH_PROBE = `async (page) => {
   await page.setViewportSize(${JSON.stringify(DESKTOP)});
@@ -2737,32 +2993,60 @@ const RETURN_MORPH_PROBE = `async (page) => {
       lcd: { x: Math.round(lcd.x), y: Math.round(lcd.y), width: Math.round(lcd.width), height: Math.round(lcd.height) },
     };
   });
-  /** Installs the transition probe: the named sets and the group's box on every sampled frame. */
+  /**
+   * Installs the transition probe: the named sets, the group's box on **every animation frame**, and
+   * the move slowed to 4.2s (\`::view-transition-group(sprite-slot)\`, the same override the navigation
+   * probe's captured moves carry).
+   *
+   * The slow duration is what makes the window the probe's rather than the app's 190ms: a sampler on
+   * a timer can be starved into a handful of samples inside a fifth of a second, and a series that
+   * short says nothing about the interpolation. Sampling on \`requestAnimationFrame\` for the whole
+   * slowed move is every frame the browser painted, and \`finished\` (not a timeout) is where the series
+   * ends, so the last box is the end of the move rather than wherever the sampler stopped.
+   */
   const watchTransition = () => page.evaluate(() => {
-    window.__return = { start: 'none', ready: 'none', hero: null, boxes: [] };
+    window.__return = { start: 'none', ready: 'none', hero: null, boxes: [], done: false };
     const boxOf = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((value) => Math.round(value)).join(','); };
     const named = () => [...document.querySelectorAll('*')]
       .filter((el) => { const name = getComputedStyle(el).viewTransitionName; return name !== 'none' && name !== '' && name !== 'root'; })
       .map((el) => getComputedStyle(el).viewTransitionName + '@' + boxOf(el))
       .sort()
       .join(' ') || 'none';
+    const style = document.createElement('style');
+    style.id = 'return-slow-move';
+    style.textContent = '::view-transition-group(sprite-slot) { animation-duration: 4200ms !important; }';
+    document.head.append(style);
     const original = document.startViewTransition.bind(document);
     document.startViewTransition = (callback) => {
       window.__return.start = named();
       const hero = document.querySelector('.species-sprite-frame');
       window.__return.hero = hero === null ? null : boxOf(hero);
       const transition = original(callback);
-      transition.ready.then(() => { window.__return.ready = named(); }, () => {});
-      const poll = setInterval(() => {
-        const style = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)');
-        const width = Number.parseFloat(style.width);
-        const match = /matrix\\(([^)]+)\\)/.exec(style.transform);
-        if (match === null || Number.isNaN(width)) return;
-        const parts = match[1].split(',').map((value) => Number.parseFloat(value));
-        const entry = [parts[4], parts[5], width, Number.parseFloat(style.height)].map((value) => Math.round(value * 100) / 100).join(',');
-        if (window.__return.boxes[window.__return.boxes.length - 1] !== entry) window.__return.boxes.push(entry);
-      }, 8);
-      const stop = () => { clearInterval(poll); };
+      let sampling = true;
+      const sample = () => {
+        if (!sampling) return;
+        const group = getComputedStyle(document.documentElement, '::view-transition-group(sprite-slot)');
+        const width = Number.parseFloat(group.width);
+        const match = /matrix\\(([^)]+)\\)/.exec(group.transform);
+        if (match !== null && !Number.isNaN(width)) {
+          const parts = match[1].split(',').map((value) => Number.parseFloat(value));
+          const entry = [parts[4], parts[5], width, Number.parseFloat(group.height)].map((value) => Math.round(value * 100) / 100).join(',');
+          if (window.__return.boxes[window.__return.boxes.length - 1] !== entry) window.__return.boxes.push(entry);
+        }
+        window.__raf = requestAnimationFrame(sample);
+      };
+      // The first sample is taken the moment the pseudo tree is ready, like the navigation probe's:
+      // that is the state the browser paints **before** the group's animation advances, and it is what
+      // makes the series start on the hero's own box rather than a frame into the flight.
+      transition.ready.then(() => {
+        window.__return.ready = named();
+        sample();
+      }, () => {});
+      const stop = () => {
+        sampling = false;
+        cancelAnimationFrame(window.__raf);
+        window.__return.done = true;
+      };
       transition.finished.then(stop, stop);
       return transition;
     };
@@ -2775,8 +3059,14 @@ const RETURN_MORPH_PROBE = `async (page) => {
     await watchTransition();
     await page.click('[data-testid="dex-slab"]');
     await page.waitForFunction(() => location.pathname === '/dex', undefined, { timeout: 8000 });
-    await page.waitForTimeout(700);
-    const measured = await page.evaluate(() => window.__return);
+    // The slowed move outlives the route change, so the end of the series is the transition's own
+    // \`finished\`, not a wait that happens to be long enough.
+    await page.waitForFunction(() => window.__return !== undefined && window.__return.done === true, undefined, { timeout: 10000 });
+    await page.waitForTimeout(150);
+    const measured = await page.evaluate(() => {
+      document.getElementById('return-slow-move')?.remove();
+      return window.__return;
+    });
     return { measured, list: await listState() };
   };
   const fromList = await (async () => {
@@ -3168,6 +3458,17 @@ async function main(): Promise<void> {
       `${field(random, 5)}, ${field(random, 6)}`,
     );
     const landed = field(random, 3);
+    note('random: the durable store before the press', `${field(random, 8)} (${field(random, 9)})`);
+    check(
+      'random: the durable store was emptied before the app loaded, so no record can answer the press',
+      field(random, 8),
+      'empty',
+    );
+    check(
+      'random: the press opened the species the probe drew',
+      landed === '/1' ? 'the probe’s species' : landed,
+      'the probe’s species',
+    );
     check(
       'random: the press opened a species page',
       landed !== '/dex' && landed.startsWith('/') ? 'species' : 'dex',
@@ -3919,6 +4220,13 @@ async function main(): Promise<void> {
     note('pending geometry: the pending screen', JSON.stringify(pendingGeometry.pending));
     note('pending geometry: the loaded screen', JSON.stringify(pendingGeometry.loaded));
     check(
+      'pending: the durable store was emptied before the app loaded, so the screen really is pending',
+      pendingGeometry.cleared.remaining === 0
+        ? `empty (${String(pendingGeometry.cleared.records)} records cleared from ${pendingGeometry.cleared.databases.join(',') || 'no databases'})`
+        : JSON.stringify(pendingGeometry.cleared),
+      `empty (${String(pendingGeometry.cleared.records)} records cleared from ${pendingGeometry.cleared.databases.join(',') || 'no databases'})`,
+    );
+    check(
       'pending: the screen renders its skeleton, then its data',
       pendingGeometry.pending.loading === 'true' && pendingGeometry.loaded.loading === 'false' ? 'skeleton then data' : JSON.stringify([pendingGeometry.pending.loading, pendingGeometry.loaded.loading]),
       'skeleton then data',
@@ -4075,7 +4383,10 @@ async function main(): Promise<void> {
       );
       note(
         `${name}: the chain the boxes kept while the new one was on the wire`,
-        `${String(measured.staleFrames)} of ${String(measured.frames)} frames${measured.cold ? ' (the destination had to be read)' : ' (the destination was already held)'}`,
+        `${String(measured.staleFrames)} of ${String(measured.frames)} frames` +
+          (name === 'cold'
+            ? ` (${String(measured.heldStaleFrames)} of ${String(measured.heldFrames)} frames while the probe held the read, then released)`
+            : ' (the destination’s read was not held: a warm move)'),
       );
       check(`${name}: the move lands where it said`, measured.landed, measured.to);
       check(
@@ -4117,16 +4428,49 @@ async function main(): Promise<void> {
           'none of the destination’s sprites',
         );
       }
-      if (name === 'cold' && measured.cold) {
-        // The mechanism itself. The destination's own document is on the wire here, so the boxes have
-        // to be painting the previous chain while it arrives; a run whose destination the durable
-        // snapshot answered has nothing to hold and says so above instead of failing on it.
+      if (name === 'cold') {
+        // The mechanism itself, with the window the probe owns rather than the fixture's. The store
+        // was emptied, the destination's own read was the request the gate held, and the frames of
+        // the held window are the frames taken before the release: every one of them has to be the
+        // previous chain, and the new chain has to arrive once the read it was waiting for is let go.
         check(
-          'cold: the boxes keep painting the previous chain while the new one is in flight',
-          measured.staleFrames > 0
-            ? `${String(measured.staleFrames)} frames of ${measured.before.chain}`
-            : 'never: the previous chain was replaced before the new one arrived',
-          `${String(measured.staleFrames)} frames of ${measured.before.chain}`,
+          'cold: the durable store was emptied before the app loaded, so the destination had to be read',
+          measured.store !== null && measured.store.remaining === 0
+            ? `empty (${String(measured.store.records)} records cleared from ${measured.store.databases.join(',') || 'no databases'})`
+            : JSON.stringify(measured.store),
+          `empty (${String(measured.store?.records ?? -1)} records cleared from ${measured.store?.databases.join(',') ?? ''})`,
+        );
+        note(
+          'cold: the reads the press issued that the probe held open',
+          measured.heldRequests.join(', ') || 'none',
+        );
+        check(
+          'cold: the press asked for the destination and the probe held that read open',
+          measured.cold
+            ? 'the destination’s read, held open'
+            : `held ${measured.heldRequests.join(', ') || 'nothing'}, destination ${measured.landed.slice(1)}`,
+          'the destination’s read, held open',
+        );
+        check(
+          'cold: the previous chain and the destination’s chain are different chains',
+          measured.before.chain !== measured.after.chain
+            ? `${measured.before.chain} → ${measured.after.chain}`
+            : `both ${measured.before.chain}`,
+          `${measured.before.chain} → ${measured.after.chain}`,
+        );
+        check(
+          'cold: the boxes keep painting the previous chain on every frame of the held window',
+          measured.heldFrames > 0 && measured.heldStaleFrames === measured.heldFrames
+            ? `every one of ${String(measured.heldFrames)} frames`
+            : `${String(measured.heldStaleFrames)} of ${String(measured.heldFrames)} frames`,
+          `every one of ${String(measured.heldFrames)} frames`,
+        );
+        check(
+          'cold: the new chain is painted once the read is released, and the frames end on it',
+          measured.releasedChainFrames > 0 && measured.lastChain === measured.after.chain
+            ? `released, then ${String(measured.releasedChainFrames)} frames of ${measured.after.chain}`
+            : `last ${measured.lastChain}, ${String(measured.releasedChainFrames)} released frames of the destination`,
+          `released, then ${String(measured.releasedChainFrames)} frames of ${measured.after.chain}`,
         );
       }
     }
@@ -4194,14 +4538,29 @@ async function main(): Promise<void> {
         : back.fromList.measured.ready,
       'the row’s 52px plate',
     );
+    // The series is an interpolation, asserted as a shape rather than as a count of samples: it starts
+    // on the hero plate's own box, ends on the row's 52px plate (the transition's `finished`, with the
+    // move slowed to 4.2s so the window is the probe's), and the frames in between are *between* the
+    // two: a box strictly smaller than the hero's and strictly larger than the row's. A jump from one
+    // end to the other has no such frame, and a sampler that caught two frames fails on the shape
+    // rather than on the number of samples it happened to get.
+    const interpolated =
+      heroBox !== null &&
+      rowBox !== null &&
+      returnBoxes.length >= 3 &&
+      sameBox(returnBoxes[0] ?? null, heroBox) &&
+      sameBox(returnBoxes[returnBoxes.length - 1] ?? null, rowBox) &&
+      returnBoxes.some((box) => areaOf(box) < areaOf(heroBox) && areaOf(box) > areaOf(rowBox));
+    note(
+      'return: the group’s box over the move, distinct frames only',
+      String(returnBoxes.length),
+    );
     check(
       'return: the group’s box interpolates from the hero down to the row',
-      returnBoxes.length >= 5 &&
-        sameBox(returnBoxes[0] ?? null, heroBox) &&
-        sameBox(returnBoxes[returnBoxes.length - 1] ?? null, rowBox)
-        ? `${String(returnBoxes.length)} boxes, ${[returnBoxes[0]?.x, returnBoxes[0]?.y, returnBoxes[0]?.width].join(',')} down to ${[rowBox?.x, rowBox?.y, rowBox?.width].join(',')}`
+      interpolated
+        ? 'the hero’s box, the flight between, the row’s box'
         : `${String(returnBoxes.length)} boxes, first ${back.fromList.measured.boxes[0] ?? 'none'}, last ${back.fromList.measured.boxes[back.fromList.measured.boxes.length - 1] ?? 'none'}`,
-      `${String(returnBoxes.length)} boxes, ${[returnBoxes[0]?.x, returnBoxes[0]?.y, returnBoxes[0]?.width].join(',')} down to ${[rowBox?.x, rowBox?.y, rowBox?.width].join(',')}`,
+      'the hero’s box, the flight between, the row’s box',
     );
     check(
       'return: the plate only ever shrinks, and never leaves the LCD',

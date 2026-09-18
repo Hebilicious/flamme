@@ -220,9 +220,9 @@ describe('the planned route table', () => {
     expect(record(planned, 'teams').segment).toBe('teams');
   });
 
-  it('redirects a pathless layout to a static sibling when it has no index page', () => {
-    // `about.vue` is static, so `/` has somewhere to land inside the shell; `[id].vue` also has a
-    // default, but the static sibling is checked first
+  it('redirects a pathless layout only to a page that can serve `/`', () => {
+    // `about.vue` is `/about`: `/` never reaches it, so it is not an anchor. `[id].vue` is `/:id`
+    // with `$id: Int! = 1`, so `/` resolves it at `/1`, which is the target.
     const planned = plan({
       files: {
         '/app/src/pages/+layout.vue': '<t/>',
@@ -239,8 +239,26 @@ describe('the planned route table', () => {
       ],
     });
 
-    expect(record(planned, '+layout').indexRedirect).toBe('/about');
+    expect(record(planned, '+layout').indexRedirect).toBe('/1');
     expect(record(planned, '+layout').children).toContain('about');
+    expect(record(planned, '+layout').children).toContain('[id]');
+  });
+
+  it('plans no root layout record when no page in the tree can serve `/`', () => {
+    // static pages only: `/` has no page to land on, so the layout is not a record and every page
+    // renders it through `meta.layout`. The loss is reported, not silent.
+    const planned = plan({
+      files: {
+        '/app/src/pages/+layout.vue': '<t/>',
+        '/app/src/pages/about.vue': '<t/>',
+      },
+    });
+
+    expect(planned.routes.map((route) => route.name)).toEqual(['about']);
+    expect(record(planned, 'about').layout).toBe('/app/src/pages/+layout.vue');
+    const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
+    expect(warning?.file).toBe('src/pages/+layout.vue');
+    expect(warning?.message).toContain('has no index page');
   });
 
   it('redirects a pathless layout to a dynamic page’s own default path', () => {
@@ -677,16 +695,18 @@ describe('document extensions', () => {
     expect(layout?.loaders.map((loader) => loader.document)).toEqual(['Chrome']);
   });
 
-  it('accepts a route-group document in either extension', () => {
+  it('accepts a route-group layout document in either extension', () => {
     const planned = planRoutes({
       config: CONFIG,
       projectDir: '/app',
       runtimeDir: '/app/.flamme',
       files: {
+        '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/index.vue': '<template><RouterView /></template>',
         '/app/src/pages/index/+page.gql': 'query Home { species(id: 1) { id } }',
-        '/app/src/pages/(types)/+page.vue': '<template><p /></template>',
-        '/app/src/pages/(types)/+page.graphql': 'query Types { species(id: 1) { id } }',
+        '/app/src/pages/(shell)/+layout.vue': '<template><main><slot /></main></template>',
+        '/app/src/pages/(shell)/+layout.graphql': 'query Chrome { species(id: 2) { id } }',
+        '/app/src/pages/(shell)/about.vue': '<template><p /></template>',
       },
       documents: [
         document(
@@ -696,17 +716,20 @@ describe('document extensions', () => {
           'file',
         ),
         document(
-          'src/pages/(types)/+page.graphql',
-          'Types',
-          'query Types { species(id: 1) { id } }',
+          'src/pages/(shell)/+layout.graphql',
+          'Chrome',
+          'query Chrome { species(id: 2) { id } }',
           'file',
         ),
       ],
-      artifacts: ['Home', 'Types'],
+      artifacts: ['Home', 'Chrome'],
     });
     expect(planned.warnings).toEqual([]);
-    expect(planned.routes.map((route) => route.name)).toEqual(['index', 'index/(types)']);
-    expect(planned.routes[1]?.loaders.map((loader) => loader.document)).toEqual(['Types']);
+    // the group's layout is a pathless record, and its own document is the `.graphql` spelling
+    const layout = record(planned, '(shell).+layout');
+    expect(layout.segment).toBe('');
+    expect(layout.loaders.map((loader) => loader.document)).toEqual(['Chrome']);
+    expect(record(planned, '(shell).about').path).toBe('/about');
   });
 
   it('narrows to one extension: the other is not a document any more', () => {
@@ -811,7 +834,9 @@ describe('document extensions', () => {
     expect(reported[0]?.message).toContain('".graphql"');
     expect(reported[0]?.message).toContain('".gql"');
     expect(reported[0]?.message).toContain('"src/pages/extra/+page.gql"');
-    // the file plans no record: `extra` declares no component and no document
-    expect(planned.routes.map((route) => route.name)).toEqual(['index']);
+    // the refused file plans no loader: `extra` still has its component and no document
+    expect(planned.routes.map((route) => route.name)).toEqual(['extra', 'index']);
+    expect(record(planned, 'extra').component).toBe('/app/src/pages/extra/+page.vue');
+    expect(record(planned, 'extra').loaders).toEqual([]);
   });
 });

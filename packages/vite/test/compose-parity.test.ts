@@ -98,9 +98,10 @@ const FILES = [
   { path: 'src/pages/+layout.vue', content: '<template><RouterView /></template>\n' },
   { path: 'src/pages/+layout.gql', content: LAYOUT_QUERY },
   { path: 'src/pages/[slug].vue', content: '<template><RouterView /></template>\n' },
-  { path: 'src/pages/[slug]/+page.gql', content: PAGE_QUERY },
-  { path: 'src/pages/[slug]/(body)/+page.vue', content: '<template><p /></template>\n' },
-  { path: 'src/pages/[slug]/(body)/+page.gql', content: GROUP_QUERY },
+  { path: 'src/pages/[slug]/+layout.vue', content: '<template><slot /></template>\n' },
+  { path: 'src/pages/[slug]/+layout.gql', content: PAGE_QUERY },
+  { path: 'src/pages/[slug]/(body)/+layout.vue', content: '<template><slot /></template>\n' },
+  { path: 'src/pages/[slug]/(body)/+layout.gql', content: GROUP_QUERY },
   { path: 'src/fragments/SpeciesParts.gql', content: SPECIES_PARTS },
 ];
 
@@ -223,7 +224,7 @@ describe('the composed document over the whole chain', () => {
     // a `@list` registration travels in the composed source; the IR strips it from the artifact's
     // own `raw`, which is what every artifact does with the compiler's directives
     const sources = await composeRoutes(first.config, firstRun.result.extraction?.documents ?? []);
-    const groupSource = sources.documents.find((document) => document.record === '[slug]/(body)');
+    const groupSource = sources.documents.find((document) => document.record === '[slug].(body).+layout');
     expect(groupSource?.raw).toContain('@list(name: "Favorites")');
     expect(groupSource?.participants).toEqual(['Chrome', 'DocPage', 'Body']);
     // the unlabelled @defer was rewritten to a participant-stable label
@@ -317,7 +318,7 @@ describe('a response-key conflict', () => {
       },
       {
         // the fragment stays spread, so the conflict is the only finding in the fixture
-        path: 'src/pages/[slug]/+page.gql',
+        path: 'src/pages/[slug]/+layout.gql',
         content:
           'query DocPage($slug: Int! = 1) { species(id: $slug) { id ...SpeciesParts @defer } }\n',
       },
@@ -332,7 +333,7 @@ describe('a response-key conflict', () => {
     // the conflicted chains fall back; a record whose own chain has nothing to merge still composes
     // (uniform composition keeps its operation id stable as the route grows, §7.6)
     const composed = [...composedArtifacts(run.result.artifacts).keys()];
-    expect(composed.some((name) => name.startsWith('Route_slug__'))).toBe(false);
+    expect(composed.some((name) => name.startsWith('Route_slug___layout_'))).toBe(false);
     expect(composed.some((name) => name.startsWith('Route_layout_'))).toBe(true);
     const routes = await project.read('.flamme/routes.ts');
     expect(routes).toContain("composedChain: ['Chrome']");
@@ -350,7 +351,7 @@ describe('a shared response key one participant selects conditionally', () => {
       ...FILES.filter(
         (file) =>
           file.path !== 'src/pages/+layout.gql' &&
-          file.path !== 'src/pages/[slug]/+page.gql' &&
+          file.path !== 'src/pages/[slug]/+layout.gql' &&
           // the fixture fragment belongs to the page document this test replaces
           file.path !== 'src/fragments/SpeciesParts.gql',
       ),
@@ -359,7 +360,7 @@ describe('a shared response key one participant selects conditionally', () => {
         content: 'query Chrome { site { name tagline } }\n',
       },
       {
-        path: 'src/pages/[slug]/+page.gql',
+        path: 'src/pages/[slug]/+layout.gql',
         content: 'query DocPage($x: Boolean!) { site { name @include(if: $x) tagline } }\n',
       },
     ]);
@@ -370,7 +371,7 @@ describe('a shared response key one participant selects conditionally', () => {
     expect(hasErrors(run.result.diagnostics)).toBe(false);
     expect(run.result.diagnostics.filter((entry) => entry.code === 'FLM3013')).toEqual([]);
     const composed = await composeRoutes(config, run.result.extraction?.documents ?? []);
-    const page = composed.documents.find((document) => document.record === '[slug]');
+    const page = composed.documents.find((document) => document.record === '[slug].+layout');
     expect(page?.raw).toMatch(/name\s*\n\s*tagline\s*\n\s*name @include\(if: \$x\)/u);
     // a real artifact module was emitted for it
     const artifact = run.result.artifacts.find((entry) => entry.name.startsWith('Route_slug__'));
@@ -387,7 +388,7 @@ describe('a derived @defer label that collides with an explicit one', () => {
     const project = await createTempProject([
       ...FILES.filter(
         (file) =>
-          file.path !== 'src/pages/+layout.gql' && file.path !== 'src/pages/[slug]/+page.gql',
+          file.path !== 'src/pages/+layout.gql' && file.path !== 'src/pages/[slug]/+layout.gql',
       ),
       {
         path: 'src/pages/+layout.gql',
@@ -395,7 +396,7 @@ describe('a derived @defer label that collides with an explicit one', () => {
           'query Chrome { site { name } ... @defer(label: "DocPage_1") { favorites { id } } }\n',
       },
       {
-        path: 'src/pages/[slug]/+page.gql',
+        path: 'src/pages/[slug]/+layout.gql',
         content:
           'query DocPage($slug: Int! = 1) { species(id: $slug) { id ...SpeciesParts @defer } }\n',
       },
@@ -421,7 +422,7 @@ describe('a derived @defer label that collides with an explicit one', () => {
     const routes = await project.read('.flamme/routes.ts');
     expect(routes).toContain('createComposedPageLoader');
     const composed = await composeRoutes(config, result.extraction?.documents ?? []);
-    const page = composed.documents.find((document) => document.record === '[slug]');
+    const page = composed.documents.find((document) => document.record === '[slug].+layout');
     expect(page?.raw).toContain('label: "DocPage_1"');
     expect(page?.raw).toContain('label: "DocPage_2"');
   });

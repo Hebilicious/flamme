@@ -154,9 +154,9 @@ export async function createAppRouter(options: AppRouterOptions): Promise<Flamme
 
 ```proof
 id: one-request-per-navigation
-claim: A navigation issues one request per document in the route's chain, and a return navigation issues none.
+claim: A navigation to a page issues one request for the route's document, and a return navigation issues none.
 check: one-request-per-navigation
-expected: The first navigation to a page and its route group issues one request per document; navigating back to an already-loaded page issues zero.
+expected: The first navigation to a page issues one request for the route's document; navigating back to an already-loaded page issues zero.
 ```
 
 The redirect renders nothing and declares no document, so `/pokemon/1` lands on `/1` and the generated
@@ -167,10 +167,10 @@ variables getter. The generated record for the page carries
 component needs a number and a route param is a string: `speciesIdOf(route.params['id'])` parses it,
 falling back to `DEFAULT_SPECIES_ID` (1).
 
-The counts behind that: a cold load of `/<id>` sends `Info` for the page, `SpeciesTypes` for the route
-group and `Favorites` for the layout's own read, and a return to a species already loaded sends nothing.
-Hovering a species link warms the destination through `prefetchFragment`, so a hover followed by a click
-is one request in total.
+The counts behind that: a cold load of `/<id>` sends one composed request carrying the page's `Info`,
+the `SpeciesTypes` fragment the chips row declares and the layout's own `Favorites` read, and a return
+to a species already loaded sends nothing. Hovering a species link warms the destination through
+`prefetchFragment`, so a hover followed by a click is one request in total.
 
 ## The layout and the favourites bar
 
@@ -205,9 +205,9 @@ that sprite. With no favourites yet it reads `No Favorites Selected`.
 
 ::: note The route-level shape for chrome
 A sidebar, a favourites bar, a modal or a wizard step is better served by a route-level document: a
-layout's `+layout.gql` read through a fragment by the component that needs it, a route group whose own
-document loads before the route renders, or a nested route. `useRouteQuery` is the explicit-API escape
-hatch for an app that builds its own loaders.
+layout's `+layout.gql` read through a fragment by the component that needs it, or a nested route's
+document. A section whose data no loader selected reads it with a query of its own. `useRouteQuery` is
+the explicit-API escape hatch for an app that builds its own loaders.
 :::
 
 ## The page and its `Info` document
@@ -248,7 +248,7 @@ Each line does something visible:
 
 The page component reads it with no argument and computes the three states it can be in:
 
-```ts:src/pages/[[id]].vue (excerpt)
+```ts:src/pages/[[id]]/+page.vue (excerpt)
 const query = usePageQuery<Info$result>();
 const { data, errors, fetching, refetch, hasNextPage, loadNextPage } = query;
 
@@ -273,44 +273,57 @@ placeholders. `/152` shows the error panel instead: the fixture answers
 message with a **Retry** button wired to `refetch()`. That view is reachable because the router's
 `dataLoader()` lists `QueryLoaderError`, so a failed loader read lands on the page's `errors`.
 
-## The `(types)` route group
+## The species' types row
 
-A second query document on the page's own surface would be a `FLM3004` warning. A route group is the
-shape for it: a directory in parentheses adds no URL segment, declares a nested record with its own
-loader and component, and renders wherever the parent puts its `<RouterView />`.
+A second query document on the page's own surface would be a `FLM3004` warning, and a parenthesised
+directory is not the answer either: it adds no URL segment and holds a layout, not a page. The chips
+row is a **fragment** declared next to the component that paints it:
 
-```graphql:src/pages/[[id]]/(types)/+page.gql
-query SpeciesTypes($id: Int! = 1) @loading {
-  species(id: $id, delay: 500) {
+```ts:src/components/SpeciesTypes.vue (excerpt)
+const document = graphql(`
+	fragment SpeciesTypes on Species @loading {
+		id
+		types
+	}
+`);
+
+const { data, pending } = useFragment(() => props.species, document);
+```
+
+The page's own document spreads it, so `types` is a field of the request the navigation already runs:
+
+```graphql:src/pages/[[id]]/+page.gql (excerpt)
+query Info($id: Int! = 1) @loading {
+  species(id: $id) {
     id
-    types
+    pokedexNumber
+    name
+    ...SpeciesTypes
   }
 }
 ```
 
-```vue:src/pages/[[id]]/(types)/+page.vue (excerpt)
-// No argument: this component is rendered by the group's own record.
-const { data } = usePageQuery<SpeciesTypes$result>();
-```
+The page renders the row into the species panel's `types` slot, handing it the same masked species the
+rest of the screen paints from:
 
-The page renders it into the species panel's `types` slot, where the chips go:
-
-```vue:src/pages/[[id]].vue (excerpt)
+```vue:src/pages/[[id]]/+page.vue (excerpt)
 <SpeciesPanel :species="species" :loading="loading">
-  <template #types><RouterView /></template>
+  <template #types><SpeciesTypes :species="shown" /></template>
 </SpeciesPanel>
 ```
 
-The chips arrive with their own request in the same navigation as the page's, and the two reads stay
-independent: the page cannot read `SpeciesTypes` and the group cannot read `Info`.
+The chips therefore arrive **with** the page's payload, in the same frame, and neither side can read
+the other's fields: the row sees `SpeciesTypes`, the page sees `Info`, and the fragment is what states
+which fields the row is allowed to paint.
 
 ## The fragments each component declares
 
-Five fragments make up the graph, four of them written next to the component that reads them:
+Six fragments make up the graph, five of them written next to the component that reads them:
 
 | Fragment | On type | Declared in | Spread by |
 | --- | --- | --- | --- |
 | `SpriteInfo` | `Species` | `Sprite.vue` | `Info`, and `SpeciesPreview` |
+| `SpeciesTypes` | `Species` | `SpeciesTypes.vue` | `Info` |
 | `SpeciesPreview` | `Species` | `SpeciesPreview.vue` | `Info`, under `species.evolution_chain` |
 | `MoveDisplay` | `SpeciesMove` | `MoveDisplay.vue` | `Info`, under `species.moves.edges.node` |
 | `FavoritePreview` | `Species` | `FavoritePreview.vue` | `favorites @list(name: "FavoriteSpecies")` |
@@ -384,7 +397,7 @@ The star is the interesting mutation, because the thing it updates belongs to a 
 different document. The layout query registered the list; the mutation spreads the list's generated
 fragment:
 
-```ts:src/pages/[[id]].vue (excerpt)
+```ts:src/pages/[[id]]/+page.vue (excerpt)
 const toggleFavoriteDocument = graphql(`
   mutation ToggleFavorite($id: Int!) {
     toggleFavorite(id: $id) {
@@ -399,7 +412,7 @@ const toggleFavoriteDocument = graphql(`
 updates with no refetch and no manual list surgery. The call is the ordinary `useMutation`, with an
 optimistic payload written before anything is sent:
 
-```ts:src/pages/[[id]].vue (excerpt)
+```ts:src/pages/[[id]]/+page.vue (excerpt)
 const { mutate, pending: favoritePending, errors: mutationErrors } = useMutation(toggleFavoriteDocument);
 
 async function toggleFavorite(): Promise<void> {

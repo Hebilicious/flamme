@@ -1,39 +1,40 @@
 /**
- * The species screen's **ready gate**: the pending screen is held until every read the screen paints
- * from has settled, and then the whole screen is swapped in by one render pass.
+ * The species screen's **ready gate**: the pending screen is held until the read it paints from has
+ * settled **and** the bitmaps it paints are decoded, and then the whole screen is swapped in by one
+ * render pass.
  *
  * ## Why this exists
  *
- * One read is not the same thing as one paint. The screen paints from more than one handle (the
- * `[[id]]` record's `Info` and the `(types)` route group's `SpeciesTypes`), and even a single handle
- * can settle a frame after the payload it waits for. A screen that renders each part as soon as *its*
- * handle answers therefore assembles itself in front of the reader: the nameplate lands, a frame
- * later the flavour, a frame later the types. The owner's rule is that the species screen appears at
- * once, so the page renders the **pending** screen (the skeletons the panels already reserve their
- * boxes with, which is why the swap moves nothing) until the gate is open, and then renders the
- * loaded screen.
+ * One read is not the same thing as one paint. The screen paints from one handle (the `[[id]]`
+ * record's `Info`, which carries the species' types through the `SpeciesTypes` fragment spread) but
+ * the read settles a frame before the **pictures** it paints are decoded: the hero's bitmap and the
+ * evolution chain's. A screen that renders each part as soon as its data answers therefore assembles
+ * itself in front of the reader: the nameplate lands, a frame later the chain's boxes fill in. The
+ * owner's rule is that the species screen appears at once, so the page renders the **pending** screen
+ * (the skeletons the panels already reserve their boxes with, which is why the swap moves nothing)
+ * until the gate is open, and then renders the loaded screen.
  *
  * ## The mechanism
  *
- * `provideScreenGate()` is called once, by the page, and provides the gate to its subtree. Every read
- * the screen paints from registers itself with {@link useScreenQuery} (the record's own page query,
- * read through this module instead of `@flamme/router/auto`) and the gate counts how many registered
- * reads have not settled yet. `ready` is `pending === 0`.
+ * `provideScreenGate()` is called once, by the page, and provides the gate to its subtree. Every
+ * thing the screen paints registers a `settled` predicate with it: the page's own read registers
+ * through {@link useScreenQuery} (the record's own page query, read through this module instead of
+ * `@flamme/router/auto`), and the page registers the bitmaps' decode state itself
+ * (`src/pages/[[id]]/+page.vue`). `ready` is "every registered predicate answers `true`".
  *
- * The count and the readiness checks are reactive, and each registration stops watching as soon as it
- * settles, so a gate is never held open by a read that already answered. There is **no timer and no
- * artificial wait**: a read that answers from the cache on the first tick settles on the first tick,
- * and a gate over nothing is open ({@link useScreenReady} answers `true` outside a gated screen, so a
- * component that is rendered on its own - a test, a story - is not held pending by a gate that does
- * not exist).
+ * The predicates are reactive (the gate is a computed over them), so a gate is never held open by a
+ * read that already answered and it closes again when a read the screen paints from becomes
+ * unsettled. There is **no timer and no artificial wait**: a read that answers from the cache on the
+ * first tick settles on the first tick, and one component's predicates do not hold another
+ * component's data.
  *
- * ## Where the two handles are
+ * ## Where the handles are
  *
- * The page (`src/pages/[[id]].vue`) provides the gate and reads `Info` through it; the route group
- * (`src/pages/[[id]]/(types)/+page.vue`) renders inside the page's `<RouterView />` and reads its own
- * `SpeciesTypes` through the same gate, so the chips are the one part of the screen that cannot
- * arrive early. Both reads compose into one request per navigation, so the gate is normally open in
- * the frame the payload lands, and the reader sees one swap.
+ * The page (`src/pages/[[id]]/+page.vue`) provides the gate, reads `Info` through it, and registers the
+ * decoded bitmaps. The types row is a **fragment** of that same read
+ * (`src/components/SpeciesTypes.vue`), handed the gate-held species the rest of the screen paints
+ * from: it is part of the page's payload, so there is no second handle to hold and no second request
+ * to compose.
  *
  * The sprite is the one part that is painted **before** the gate opens, deliberately: the hero plate
  * carries the bitmap the move handed over (`src/sprite-slot.ts`) so the view transition has something
@@ -102,22 +103,10 @@ export function provideScreenGate(): ScreenGate {
 }
 
 /**
- * The gate of the screen this component renders in, or an always-open one when there is none.
- *
- * A component that is mounted outside a gated screen (a test rendering one panel, the docs) gets
- * `true`, because a gate that does not exist must not hold anything pending.
- */
-export function useScreenReady(): ComputedRef<boolean> {
-  const gate = inject(SCREEN_GATE, null);
-  return gate === null ? computed(() => true) : gate.ready;
-}
-
-/**
  * `usePageQuery()`, registered with the screen's gate.
  *
  * The handle is the record's own (`@flamme/router/auto` reads the loader of the record that renders
- * the calling component), so the page and the group each read their own document and neither can read
- * the other's; what this adds is the registration.
+ * the calling component), so the page reads its own document; what this adds is the registration.
  *
  * A read is **settled** when it is no longer in flight and it has something to paint: readable data,
  * or a failure the screen reports. `fetching` stays `true` for a background composed read until its
