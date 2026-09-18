@@ -19,8 +19,10 @@
  * The generated route module carries `meta.loaders` (so the navigation guard runs the loaders) and
  * `meta.flamme` (`'page'` or `'layout'`). {@link usePageQuery} reads the record that renders **the
  * component it is called from** (vue-router's `<RouterView>` provides it at each nesting level), so
- * a page and a nested route group (`(types)/+page.vue`) each read their own document and neither
- * can read the other's. The explicit API in the package's main entry
+ * a page and a page nested inside a route group each read their own document and neither can read
+ * the other's. A selection a component *renders* is a fragment (`useFragment`), and a query a
+ * component *owns* is a standalone document read with `useQuery` (`@flamme/vue`) - neither goes
+ * through `usePageQuery()`. The explicit API in the package's main entry
  * (`createRouteLoaders`, `queryLoader`, `useRouteQuery`, `prefetchFragment`) is unchanged and stays
  * the escape hatch for routes that do not follow the convention.
  *
@@ -66,14 +68,15 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
  * The build-time registry of the page records a **specific app** declares, which is what makes
  * `usePageQuery()` typed without an argument.
  *
- * The generated `$flamme/routes` module augments this interface, one entry per record that declares
- * a query (a page, a layout and a route group alike), with the data that record's loader produces:
+ * The generated `$flamme/routes` module augments this interface, one entry per **page** record that
+ * declares a query (a page inside a route group included), with the data that record's loader
+ * produces:
  *
  * ```ts
  * declare module '@flamme/router/auto' {
  *   interface FlammeGeneratedRoutes {
  *     readonly '[id]': PageData<typeof DocInfo>
- *     readonly '[id]/(types)': PageData<typeof DocSpeciesTypes>
+ *     readonly '[id].(types).panel': PageData<typeof DocPanel>
  *   }
  * }
  * ```
@@ -87,8 +90,8 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
  * Which record renders a component is a **runtime** fact (vue-router's `<RouterView>` nesting), so
  * TypeScript cannot resolve it from a call site: the default is therefore
  * `FlammeGeneratedRoutes[keyof FlammeGeneratedRoutes]`, the union of every record's data in the app.
- * One record makes the union exact; several records (two pages, or a page and its route group) make
- * it a union, and a component that wants **its own** record's fields names them:
+ * One record makes the union exact; several records (two pages, or a page and a page nested inside a
+ * route group) make it a union, and a component that wants **its own** record's fields names them:
  *
  * ```ts
  * const { data } = usePageQuery<SpeciesTypes$result>() // this record's document
@@ -130,8 +133,8 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
  * ```
  *
  * The loader comes from the **record that renders the calling component**: vue-router's
- * `<RouterView>` provides that record to every component it renders, so a page and a route group
- * nested inside it each read their own document. A component outside a `<RouterView>` falls back to
+ * `<RouterView>` provides that record to every component it renders, so a page and a page nested
+ * inside a route group each read their own document. A component outside a `<RouterView>` falls back to
  * the deepest matched record whose `meta.flamme` is `'page'`; layout records are skipped
  * deliberately, so a page and its layout may each declare a query and neither call site has to say
  * which one it means. A page whose query the generator never saw throws a message that says so,
@@ -141,9 +144,10 @@ export type PageData<A extends Artifact<'query'>> = ArtifactData<A>;
  * names **one of the app's own generated records**, and an invented type is a compile error rather
  * than a `data.value` that no loader can produce.
  *
- * A route that needs a second document nests a **route group** instead: `(types)/+page.gql` with
- * `(types)/+page.vue`, whose component calls `usePageQuery()` itself and renders where the parent
- * puts `<RouterView />`. This call takes no argument and never names a document.
+ * A record reads its **own** document: a second selection is a fragment (`useFragment`), and a
+ * region that owns its request is a standalone document the component reads with
+ * `useQuery(Document, variables)` from `@flamme/vue`. This call takes no argument and never names a
+ * document.
  */
 export function usePageQuery<TData extends GeneratedData = GeneratedData>(
   options?: UseRouteQueryOptions,
@@ -175,8 +179,8 @@ export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<u
  * error at all, where before composition the guard's loader was the very loader the page read.
  *
  * The failure is looked up on every composed loader the navigation ran, not only on the record's
- * own: the request belongs to the longest chain, so on a nested route (`page` and a route group
- * below it) it is the **group's** loader that fails while the page's own composed loader lost the
+ * own: the request belongs to the longest chain, so on a nested route (a layout record and the page
+ * below it) it is the **layout's** loader that fails while the page's own composed loader lost the
  * arbitration and holds no error. Every matched record's composed loader is *called* for its refs,
  * which vue-router answers from the navigation's own entry, so reading the failure costs no request.
  */
@@ -234,8 +238,8 @@ function withComposedFailure<TData>(
  *
  * A component rendered through vue-router's `<RouterView>` injects {@link matchedRouteKey}, the
  * record that view rendered, and that record's loader is the one this component owns. That is what
- * makes a page and a route group nested inside it independent: both call `usePageQuery()` with no
- * argument and each reads its own document, because each is rendered by its own record.
+ * makes a page and a page nested inside a route group independent: both call `usePageQuery()` with
+ * no argument and each reads its own document, because each is rendered by its own record.
  *
  * A component outside a `<RouterView>` (an app root, a component mounted directly in a test) has no
  * injected record, and falls back to the deepest matched record whose `meta.flamme` is `'page'`:
@@ -330,23 +334,23 @@ function firstLoader(meta: object, member: string): RouteQueryLoader<unknown> | 
 /**
  * Fails loudly on the retired `usePageQuery({ document })` option.
  *
- * A second document is a route group now, and renaming the option to something that quietly reads
- * nothing would hide a page that fetches nothing after the upgrade. JavaScript call sites reach this
- * too: the option is gone from the type, not merely deprecated.
+ * A record reads its **own** document and nothing else: a selection another component renders is a
+ * fragment (`useFragment`), and a query a component owns is a standalone document it reads with
+ * `useQuery(Document, variables)`. Renaming the option to something that quietly reads nothing would
+ * hide a page that fetches nothing after the upgrade. JavaScript call sites reach this too: the
+ * option is gone from the type, not merely deprecated.
  */
 function rejectDocumentOption(options: UseRouteQueryOptions | undefined): void {
   const document: unknown = options === undefined ? undefined : Reflect.get(options, 'document');
   if (document === undefined) {
     return;
   }
-  const group = typeof document === 'string' ? `(${document})` : '(name)';
   const from = typeof document === 'string' ? `+page.${document}.gql` : 'the second document';
   throw new Error(
-    `usePageQuery({ document: ${JSON.stringify(document)} }) was removed (FLM4015): a route's ` +
-      `second document is a route group now. Move ${from} to \`${group}/+page.gql\`, add ` +
-      `\`${group}/+page.vue\` beside it, call \`usePageQuery()\` from that component with no ` +
-      'argument, and render `<RouterView />` in the parent where the section goes. The parent ' +
-      'cannot read the group’s document.',
+    `usePageQuery({ document: ${JSON.stringify(document)} }) was removed (FLM4015): a record reads ` +
+      `its own document. If ${from} selects data a component renders, declare a fragment beside ` +
+      'that component and read it with `useFragment`; if the component owns the query, move it to a ' +
+      'standalone document and read it with `useQuery(Document, variables)`.',
   );
 }
 
@@ -374,7 +378,7 @@ export interface FlammeRouterOptions {
   /**
    * Hand-written route records, composed with the base table by {@link composeFlammeRoutes}: a
    * `name` that matches a generated record replaces it, a `parent` nests under a generated record,
-   * and `path: ''` marks a pathless child (the shape a route group emits).
+   * and `path: ''` marks a pathless child (a record that renders at its parent's URL).
    *
    * ```ts
    * const { router } = await createFlammeRouter({

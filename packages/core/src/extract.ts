@@ -1259,12 +1259,29 @@ export async function extractProject(
     }
   }
 
+  // FLM1050: a parenthesised directory shares a layout and declares no page. The check is on the
+  // file's own name and directory, so it fires whether or not the file holds a document the
+  // compiler accepts.
+  const pagesPrefix = routingPagesPrefix(config);
+  const pageDocuments = documentFileNames(config.routing, 'page');
+  for (const entry of allFiles) {
+    if (!entry.relative.startsWith(pagesPrefix)) {
+      continue;
+    }
+    const group = groupOfPageFile(entry.relative, pageDocuments);
+    if (group === undefined) {
+      continue;
+    }
+    diagnostics.push(
+      groupPageDiagnostic(entry.relative, group, byFile.get(entry.relative)?.source),
+    );
+  }
+
   // The programmatic page-query surface: the `Page` export of a `+page.ts`/`+layout.ts`
   // **inside the pages directory** (§4.3). A module that is not matched by `include` is
   // invisible to the compiler, so it is resolved here, where every document is known,
   // rather than in the router.
   const fileSet = new Set(allFiles.map((entry) => entry.relative));
-  const pagesPrefix = routingPagesPrefix(config);
   await timed(observe, 'extract:pages', async () => {
     for (const entry of allFiles) {
       const moduleSource = byFile.get(entry.relative)?.source;
@@ -1353,6 +1370,66 @@ function inlineQueryDiagnostic(
       `"${document.name}" (operation "${document.name}") in a component; move it to a colocated ` +
       `"${routingDocumentName(config, 'page')}" document or a "${PAGE_MODULE_FILE}" Page export.`,
     location: where,
+  });
+}
+
+/** True for a directory name wrapped in parentheses: a route group (`(types)`). */
+function isGroupDirectory(name: string): boolean {
+  return /^\([^()/]+\)$/u.test(name);
+}
+
+/**
+ * The route group a page file sits directly in, or `undefined` for every other file (FLM1050).
+ *
+ * The page files are the convention's own: `+page.vue`, the `+page.ts` page module, and one name
+ * per configured document extension (`+page.gql`, `+page.graphql`). A file that merely starts with
+ * the stem (`+page.test.ts`) is not a page and is not reported.
+ */
+function groupOfPageFile(
+  relativePath: string,
+  pageDocuments: readonly string[],
+): string | undefined {
+  const at = relativePath.lastIndexOf('/');
+  if (at === -1) {
+    return undefined;
+  }
+  const file = relativePath.slice(at + 1);
+  if (file !== '+page.vue' && file !== PAGE_MODULE_FILE && !pageDocuments.includes(file)) {
+    return undefined;
+  }
+  const directory = relativePath.slice(0, at);
+  const last = directory.slice(directory.lastIndexOf('/') + 1);
+  return isGroupDirectory(last) ? directory : undefined;
+}
+
+/**
+ * `FLM1050`: a page file inside a parenthesised directory, which declares no page.
+ *
+ * The route-group-as-second-document form is closed: a group shares a layout, and a selection a
+ * component renders is a fragment (`useFragment`) or a component-owned query (`useQuery`). The
+ * message names the file and the group, and the hint names both replacements, because the error is
+ * the only thing that tells the reader where the form went.
+ */
+function groupPageDiagnostic(
+  relativePath: string,
+  group: string,
+  source: string | undefined,
+): Diagnostic {
+  return createDiagnostic({
+    code: 'FLM1050',
+    severity: 'error',
+    message:
+      `${relativePath} is a page file directly inside the route group "${group}"; a parenthesised ` +
+      'directory shares a layout without adding a URL segment, and declares no page. Move the data ' +
+      'to a fragment, or to a query the component owns.',
+    location:
+      source === undefined
+        ? { file: relativePath, line: 1, column: 1, length: 1 }
+        : locationAt(source, relativePath, 0),
+    hint:
+      `move "${relativePath}" out of "${group}": if the data belongs to a component, declare a ` +
+      'fragment beside it and read it with `useFragment`; if the component owns the request, put ' +
+      'the query in a standalone document and read it with `useQuery(Document, variables)`.',
   });
 }
 

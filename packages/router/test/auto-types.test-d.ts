@@ -3,8 +3,9 @@
  * takes only `useRouteQuery`'s switches, the retired `{ document }` option is a compile error, and
  * the type argument names one of the app's own records rather than any invented type.
  *
- * The augmentation below is what the generated `$flamme/routes` module writes for an app whose page
- * and route group declare two different documents, which is the case the registry exists for.
+ * The augmentation below is what the generated `$flamme/routes` module writes for an app whose index
+ * page and page inside a route group declare two different documents, which is the case the registry
+ * exists for.
  */
 import { expectTypeOf, test } from 'vitest';
 
@@ -21,7 +22,7 @@ interface TypesData {
 declare module '../src/auto.js' {
   interface FlammeGeneratedRoutes {
     readonly species: SpeciesData;
-    readonly 'species/(types)': TypesData;
+    readonly 'species.(types).panel': TypesData;
   }
 }
 
@@ -41,7 +42,7 @@ test('the retired document option is a compile error', () => {
   expectTypeOf(usePageQuery({ fetchOnMount: false })).toEqualTypeOf<
     RouteQueryHandle<SpeciesData | TypesData>
   >();
-  // @ts-expect-error -- a second document is a route group now, read with `usePageQuery()` there
+  // @ts-expect-error -- a record reads its own document; a fragment or `useQuery` replaces this
   usePageQuery({ document: 'types' });
   // @ts-expect-error -- the indexed spelling is gone with it
   usePageQuery({ document: 0 });
@@ -57,7 +58,7 @@ test('an invented data type is a compile error', () => {
 });
 
 test('every record reads through the same no-argument call', () => {
-  // the group's component calls the same function; the generated registry carries an entry per
+  // the page inside the group calls the same function; the generated registry carries an entry per
   // record, and the runtime resolves the caller's own
   const group = usePageQuery();
 

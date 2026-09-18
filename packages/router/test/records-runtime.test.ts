@@ -99,12 +99,12 @@ function planFor(dir: string): RoutePlan {
       [join(dir, 'src/pages/+layout.vue')]: '<template><RouterView /></template>',
       [join(dir, 'src/pages/index.vue')]: '<template><h1>Home</h1></template>',
       [join(dir, 'src/pages/index/+page.gql')]: home,
-      [join(dir, 'src/pages/(types)/+page.vue')]: '<template><p>types</p></template>',
-      [join(dir, 'src/pages/(types)/+page.gql')]: types,
+      [join(dir, 'src/pages/(types)/panel.vue')]: '<template><p>types</p></template>',
+      [join(dir, 'src/pages/(types)/panel/+page.gql')]: types,
     },
     documents: [
       documentOf(dir, 'src/pages/index/+page.gql', 'Home', home),
-      documentOf(dir, 'src/pages/(types)/+page.gql', 'Types', types),
+      documentOf(dir, 'src/pages/(types)/panel/+page.gql', 'Types', types),
     ],
     artifacts: ['Home', 'Types'],
   });
@@ -119,7 +119,7 @@ function hello(name: string) {
 }
 
 describe('the record module the page imports', () => {
-  it('resolves the record’s own loader, for the page and the route group alike', async () => {
+  it('resolves the record’s own loader, for the index page and the group’s page alike', async () => {
     const dir = await mkdtemp(join(REPO, 'packages/router/test/.records-'));
     created.push(dir);
     const emitted = emitRoutesModule(planFor(dir));
@@ -157,8 +157,8 @@ describe('the record module the page imports', () => {
     const homeImport = await import(pathToFileURL(join(dir, 'records/index.ts')).href);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the specifier is built at runtime, so the import is unchecked; the interface restates the emitted module's shape
     const homeModule = homeImport as RecordQuery;
-    const typesImport = await import(pathToFileURL(join(dir, 'records/index__types_.ts')).href);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same module, for the group's record
+    const typesImport = await import(pathToFileURL(join(dir, 'records/_types__panel.ts')).href);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same module, for the group page's record
     const typesModule = typesImport as RecordQuery;
 
     // The transport answers each operation with a payload only that document produces, and records
@@ -181,7 +181,7 @@ describe('the record module the page imports', () => {
     const page = defineComponent({
       name: 'HomePage',
       setup() {
-        // the page calls **its** record module's composable, and renders the group's section
+        // the page calls **its** record module's composable, and renders the group's route
         const handle = homeModule.usePageQuery();
         return () =>
           h('div', [
@@ -190,8 +190,8 @@ describe('the record module the page imports', () => {
           ]);
       },
     });
-    const group = defineComponent({
-      name: 'TypesSection',
+    const panel = defineComponent({
+      name: 'TypesPanel',
       setup() {
         const handle = typesModule.usePageQuery();
         return () => h('p', { 'data-testid': 'types' }, handle.data.value?.message ?? 'cold');
@@ -216,13 +216,13 @@ describe('the record module the page imports', () => {
         loaders: [{ load: (client) => createPageLoader(client, hello('Home'), []) }],
       },
       {
-        name: 'index/(types)',
-        // a route group renders at a path under the record that renders it; its `id` drives the
-        // group's own document (the page's document keeps its default), so the two loaders cannot
-        // share one cache entry whatever the documents look like
+        name: '(types).panel',
+        // the group elides its URL segment, so the page's own path is what carries the `id` here;
+        // it drives the page's document (the other page's keeps its default), so the two loaders
+        // cannot share one cache entry whatever the documents look like
         path: ':id',
         parent: 'index',
-        component: group,
+        component: panel,
         params: ['id'],
         meta: { flamme: 'page' },
         loaders: [
@@ -253,12 +253,12 @@ describe('the record module the page imports', () => {
     await nextTick();
 
     // Each page record's component read its own record's document, in one navigation and from one
-    // cache: the page rendered Home's payload and the group rendered Types'.
+    // cache: the index page rendered Home's payload and the group's page rendered Types'.
     expect(container.querySelector('[data-testid="home"]')?.textContent).toBe('home-document');
     expect(container.querySelector('[data-testid="types"]')?.textContent).toBe('types-document');
     expect(calls.map((call) => call.name).toSorted()).toEqual(['Home', 'Types']);
-    // the group's loader ran with the route's id, the page's with its document default: two
-    // requests, one entry each
+    // the group page's loader ran with the route's id, the index page's with its document default:
+    // two requests, one entry each
     expect(idsOf('Home')).toEqual([1]);
     expect(idsOf('Types')).toEqual([2]);
     flamme.dispose();

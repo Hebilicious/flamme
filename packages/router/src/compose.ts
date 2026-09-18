@@ -24,10 +24,11 @@
  * - **A moved generated record is `FLM4020`.** A replacement that changes the `path` or the
  *   `parent` of a generated record the composed table still nests generated records under is
  *   reported: those children were planned against the generated path **and** the generated parent
- *   link, a pathless child (a route group) renders at its parent's URL, so it moves with either.
- * - **`path: ''` is a child.** A pathless record renders at its parent's URL, which is exactly what a
- *   route group (`(name)/+page.vue`) emits. Empty paths are exempt from the collision rule, because
- *   any number of pathless children may share one parent path.
+ *   link, and a pathless child renders at its parent's URL, so it moves with either.
+ * - **`path: ''` is a child.** A pathless record renders at its parent's URL, which is what a
+ *   hand-written record that takes over a URL emits (`segment: ''` is the generated spelling, and a
+ *   route group's layout is planned that way). Empty paths are exempt from the collision rule,
+ *   because any number of pathless children may share one parent path.
  * - **Order.** Generated records keep the generated order (a replacement included); hand-written
  *   records that declare a new name are appended after them, in the order they were given. Sibling
  *   order is stable and predictable rather than interleaved.
@@ -128,8 +129,8 @@ export function composeFlammeRoutes(
 
   // A replacement still parents every record that nested under the generated record by name. Those
   // children were planned against the generated record's path **and** its parent link, so a
-  // replacement that moves either is reported rather than left to move a pathless child's URL (a
-  // route group renders at its parent's URL) or to relocate the whole subtree silently.
+  // replacement that moves either is reported rather than left to move a pathless child's URL (it
+  // renders at its parent's URL) or to relocate the whole subtree silently.
   for (const [name, replacement] of replacements) {
     const original = generatedByName.get(name);
     if (original === undefined) {

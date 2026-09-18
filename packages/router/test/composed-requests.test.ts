@@ -61,6 +61,9 @@ const SCHEMA = [
 
 const CHROME = 'query Chrome { site { name } }';
 const SPECIES = 'query Species($id: Int!) { species(id: $id) { id name } }';
+
+/** The page's own document, the deepest participant of the chain. */
+const PANEL = 'query Panel($id: Int!) { species(id: $id) { id name } }';
 // no variables: the compiler rejects an operation that declares one it never uses (FLM1007)
 const BODY = 'query Body { site { tagline } }';
 
@@ -80,9 +83,12 @@ const PAGE_FILES: Readonly<Record<string, string>> = {
   'src/pages/+layout.vue': PAGE_COMPONENT,
   'src/pages/+layout.gql': CHROME,
   'src/pages/[id].vue': PAGE_COMPONENT,
-  'src/pages/[id]/+page.gql': SPECIES,
-  'src/pages/[id]/(body)/+page.vue': PAGE_COMPONENT,
-  'src/pages/[id]/(body)/+page.gql': BODY,
+  'src/pages/[id]/+layout.vue': PAGE_COMPONENT,
+  'src/pages/[id]/+layout.gql': SPECIES,
+  'src/pages/[id]/(body)/+layout.vue': PAGE_COMPONENT,
+  'src/pages/[id]/(body)/+layout.gql': BODY,
+  'src/pages/[id]/(body)/panel.vue': PAGE_COMPONENT,
+  'src/pages/[id]/(body)/panel/+page.gql': PANEL,
 };
 
 for (const [path, content] of Object.entries(PAGE_FILES)) {
@@ -140,8 +146,9 @@ function rawDocument(name: string, raw: string, relativePath: string): RawDocume
 
 const DOCUMENTS: readonly RawDocument[] = [
   rawDocument('Chrome', CHROME, 'src/pages/+layout.gql'),
-  rawDocument('Species', SPECIES, 'src/pages/[id]/+page.gql'),
-  rawDocument('Body', BODY, 'src/pages/[id]/(body)/+page.gql'),
+  rawDocument('Species', SPECIES, 'src/pages/[id]/+layout.gql'),
+  rawDocument('Body', BODY, 'src/pages/[id]/(body)/+layout.gql'),
+  rawDocument('Panel', PANEL, 'src/pages/[id]/(body)/panel/+page.gql'),
 ];
 
 const PLAN = planRoutes({
@@ -216,13 +223,15 @@ function documentLoader(
 /** The generated-shaped route table: composed loaders in `loaders`, document loaders in `unattachedLoaders`. */
 async function routeTable(): Promise<readonly FlammeRoute[]> {
   const chrome = await composedArtifactOf('+layout');
-  const species = await composedArtifactOf('[id]');
-  const body = await composedArtifactOf('[id]/(body)');
+  const species = await composedArtifactOf('[id].+layout');
+  const body = await composedArtifactOf('[id].(body).+layout');
+  const panel = await composedArtifactOf('[id].(body).panel');
   const idParam = [{ variable: 'id', param: 'id', coercion: 'int' as const }];
   // the record's own document loaders: what `usePageQuery()`, `refetch()` and `loadNextPage()` read
   const chromeDoc = await participantArtifactOf('Chrome');
   const speciesDoc = await participantArtifactOf('Species');
   const bodyDoc = await participantArtifactOf('Body');
+  const panelDoc = await participantArtifactOf('Panel');
   const composed = (record: string, artifact: Artifact<'query'>): FlammeLoaderDefinition => ({
     load: (client: Client) =>
       createComposedPageLoader(
@@ -244,28 +253,40 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
       composedChain: COMPOSITION.records.get('+layout')?.chain ?? [],
     },
     {
-      name: '[id]',
+      name: '[id].+layout',
       path: '/:id',
       parent: '+layout',
       segment: ':id',
-      component: defineComponent({ name: 'Page', render: () => h(RouterView) }),
+      component: defineComponent({ name: 'Container', render: () => h(RouterView) }),
       params: ['id'],
-      meta: { flamme: 'page' },
-      loaders: [composed('[id]', species)],
+      meta: { flamme: 'layout' },
+      loaders: [composed('[id].+layout', species)],
       unattachedLoaders: [documentLoader(speciesDoc, idParam)],
-      composedChain: COMPOSITION.records.get('[id]')?.chain ?? [],
+      composedChain: COMPOSITION.records.get('[id].+layout')?.chain ?? [],
     },
     {
-      name: '[id]/(body)',
-      path: '',
-      parent: '[id]',
+      name: '[id].(body).+layout',
+      path: '/:id',
+      parent: '[id].+layout',
       segment: '',
-      component: defineComponent({ name: 'Group', render: () => null }),
+      component: defineComponent({ name: 'Group', render: () => h(RouterView) }),
+      params: ['id'],
+      meta: { flamme: 'layout' },
+      loaders: [composed('[id].(body).+layout', body)],
+      unattachedLoaders: [documentLoader(bodyDoc, idParam)],
+      composedChain: COMPOSITION.records.get('[id].(body).+layout')?.chain ?? [],
+    },
+    {
+      name: '[id].(body).panel',
+      path: '/:id/panel',
+      parent: '[id].(body).+layout',
+      segment: 'panel',
+      component: defineComponent({ name: 'Panel', render: () => h(RouterView) }),
       params: ['id'],
       meta: { flamme: 'page' },
-      loaders: [composed('[id]/(body)', body)],
-      unattachedLoaders: [documentLoader(bodyDoc, idParam)],
-      composedChain: COMPOSITION.records.get('[id]/(body)')?.chain ?? [],
+      loaders: [composed('[id].(body).panel', panel)],
+      unattachedLoaders: [documentLoader(panelDoc, idParam)],
+      composedChain: COMPOSITION.records.get('[id].(body).panel')?.chain ?? [],
     },
   ];
 }
@@ -284,13 +305,13 @@ async function fallbackTable(): Promise<readonly FlammeRoute[]> {
       loaders: [documentLoader(chrome, [])],
     },
     {
-      name: '[id]',
+      name: '[id].+layout',
       path: '/:id',
       parent: '+layout',
       segment: ':id',
-      component: defineComponent({ name: 'Page', render: () => null }),
+      component: defineComponent({ name: 'Container', render: () => null }),
       params: ['id'],
-      meta: { flamme: 'page' },
+      meta: { flamme: 'layout' },
       loaders: [documentLoader(species, [{ variable: 'id', param: 'id', coercion: 'int' }])],
     },
   ];
@@ -425,9 +446,13 @@ async function mount(
         name: `Record_${route.name}`,
         setup() {
           try {
-            const handle = usePageQuery();
-            reads.handles.push({ record: route.name, handle });
-            reads.count += 1;
+            // `usePageQuery()` is the **page** record's read, by contract: a layout record has no
+            // page handle, and a layout component reads its own document with `useQuery(Document)`.
+            const handle = route.meta.flamme === 'page' ? usePageQuery() : undefined;
+            if (handle !== undefined) {
+              reads.handles.push({ record: route.name, handle });
+              reads.count += 1;
+            }
           } catch (error) {
             reads.errors.push(error);
           }
@@ -468,35 +493,47 @@ describe('a three-document chain', () => {
   it('issues exactly one composed request, and the component reads cost none', async () => {
     const table = await routeTable();
     // the deepest record's chain is the whole navigation's participant set
-    expect(COMPOSITION.records.get('[id]/(body)')?.chain).toEqual(['Chrome', 'Species', 'Body']);
+    expect(COMPOSITION.records.get('[id].(body).panel')?.chain).toEqual([
+      'Chrome',
+      'Species',
+      'Body',
+      'Panel',
+    ]);
     const transport = countingTransport();
-    const app = await mount(transport, table, '/1');
+    const app = await mount(transport, table, '/1/panel');
 
     // every matched record registered, and only the longest chain issued a request
     await waitForRequests(transport, 1);
     expect(transport.calls).toHaveLength(1);
-    expect(transport.calls[0]?.name).toBe(COMPOSITION.records.get('[id]/(body)')?.name);
+    expect(transport.calls[0]?.name).toBe(COMPOSITION.records.get('[id].(body).panel')?.name);
     expect(transport.calls[0]?.variables).toEqual({ id: 1 });
 
     await transport.release();
     await app.navigation;
     await app.router.isReady();
-    // all three matched components called `usePageQuery()` - the layout, the page and the group -
-    // and each resolved the record's own document loader out of `meta.pageLoaders`: no error, and
-    // no request beyond the one composed one
+    // the matched page component called `usePageQuery()` and resolved its own document loader out
+    // of `meta.pageLoaders`: no error, and no request beyond the one composed one. The layout
+    // records above it read their documents from the same cache (below).
     expect(app.reads.errors).toEqual([]);
-    expect(app.reads.count).toBe(3);
+    expect(app.reads.count).toBe(1);
     expect(transport.calls).toHaveLength(1);
     // the page's read handle is its own document, not the composed one
-    const pageRecord = app.router.getRoutes().find((record) => record.name === '[id]');
+    const pageRecord = app.router.getRoutes().find((record) => record.name === '[id].(body).panel');
     const pageLoaders = pageLoadersOf(pageRecord?.meta);
-    expect(pageLoaders?.[0]?.artifact.hash).toBe((await participantArtifactOf('Species')).hash);
-    expect(pageLoaders?.[0]?.artifact.hash).not.toBe((await composedArtifactOf('[id]')).hash);
+    expect(pageLoaders?.[0]?.artifact.hash).toBe((await participantArtifactOf('Panel')).hash);
+    expect(pageLoaders?.[0]?.artifact.hash).not.toBe(
+      (await composedArtifactOf('[id].(body).panel')).hash,
+    );
     // the page's own document read (through `usePageQuery()`) found the composed write
     const species = app.client.readQuery(await participantArtifactOf('Species'), { id: 1 });
     expect(species.data).not.toBeNull();
     const chrome = app.client.readQuery(await participantArtifactOf('Chrome'), {});
     expect(chrome.data).not.toBeNull();
+    // the layout records' own documents are in the same composed write
+    expect(
+      app.client.readQuery(await participantArtifactOf('Species'), { id: 1 }).data,
+    ).not.toBeNull();
+    expect(app.client.readQuery(await participantArtifactOf('Body'), { id: 1 }).data).not.toBeNull();
     expect(transport.calls).toHaveLength(1);
 
     app.dispose();
@@ -505,14 +542,14 @@ describe('a three-document chain', () => {
   it('issues one more request for a parameter change, and none on a warm cache or on back', async () => {
     const table = await routeTable();
     const transport = countingTransport();
-    const app = await mount(transport, table, '/1');
+    const app = await mount(transport, table, '/1/panel');
     await waitForRequests(transport, 1);
     await transport.release();
     await app.navigation;
     await app.router.isReady();
     expect(transport.calls).toHaveLength(1);
 
-    const second = app.router.push('/2');
+    const second = app.router.push('/2/panel');
     await waitForRequests(transport, 2);
     expect(transport.calls).toHaveLength(2);
     expect(transport.calls[1]?.variables).toEqual({ id: 2 });
@@ -572,7 +609,7 @@ describe('a composed navigation whose response is still streaming', () => {
       },
       count: (name) => calls.filter((call) => call.name === name).length,
     };
-    const app = await mount(counting, table, '/1');
+    const app = await mount(counting, table, '/1/panel');
 
     // the composed request is open (its patch is parked): the navigation settled on the first
     // payload, and the three component reads must not each fetch their own document
@@ -584,7 +621,7 @@ describe('a composed navigation whose response is still streaming', () => {
     await app.router.isReady();
     await nextTick();
     // the page record's own document read resolved from the composed write plus its patch
-    const page = app.reads.handles.find((entry) => entry.record === '[id]')?.handle;
+    const page = app.reads.handles.find((entry) => entry.record === '[id].(body).panel')?.handle;
     expect(speciesNameOf(page?.data.value)).toBe('Bulbasaur');
     expect(calls).toHaveLength(1);
 
@@ -609,7 +646,7 @@ describe('a composed navigation whose request fails', () => {
       release: () => Promise.resolve(),
       count: (name) => calls.filter((call) => call.name === name).length,
     };
-    const app = await mount(counting, table, '/1');
+    const app = await mount(counting, table, '/1/panel');
     await app.navigation;
     await app.router.isReady();
     await nextTick();
@@ -617,7 +654,7 @@ describe('a composed navigation whose request fails', () => {
     // the guard ran the composed loader, which failed; the page reads its own document, so without
     // the merge the failure would be invisible and the page would render an empty read
     expect(calls).toHaveLength(1);
-    const page = app.reads.handles.find((entry) => entry.record === '[id]')?.handle;
+    const page = app.reads.handles.find((entry) => entry.record === '[id].(body).panel')?.handle;
     expect(page?.loaderError.value).toBeNull();
     expect(page?.errors.value?.map((error) => error.message)).toContain(
       'No Pokémon found with id 152',

@@ -51,11 +51,11 @@ export interface FlammeRouteMeta {
 export interface FlammeRoute {
   /** Unique name; also the key of the generated `pages` map. */
   readonly name: string;
-  /** Absolute path (`/:id`, `/teams/:teamId`), or `''` for a pathless child (a route group). */
+  /** Absolute path (`/:id`, `/teams/:teamId`), or `''` for a hand-written pathless child. */
   readonly path: string;
   /**
    * The path **relative to `parent`**, for a nested record: `''` when the record renders the
-   * parent's own URL (a page on its layout's path, a route group, a catch-all that owns its
+   * parent's own URL (a route group's layout, a page on its layout's path, a catch-all that owns its
    * directory's URL), and the tail otherwise (`settings`, `:pathMatch(.*)*`,
    * `admin/:pathMatch(.*)*` for a catch-all whose directory has no record).
    *

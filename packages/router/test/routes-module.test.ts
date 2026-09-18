@@ -439,8 +439,8 @@ describe('the generated record modules', () => {
           '/app/src/pages/[id]/+page.gql': 'query Species { species(id: 1) { id } }',
           '/app/src/pages/_id_.vue': '<template><p /></template>',
           '/app/src/pages/_id_/+page.gql': 'query Raw { species(id: 1) { id } }',
-          '/app/src/pages/(types)/+page.vue': '<template><p /></template>',
-          '/app/src/pages/(types)/+page.gql': 'query Types { species(id: 1) { id } }',
+          '/app/src/pages/(types)/panel.vue': '<template><p /></template>',
+          '/app/src/pages/(types)/panel/+page.gql': 'query Types { species(id: 1) { id } }',
         },
         documents: [
           document(
@@ -456,7 +456,7 @@ describe('the generated record modules', () => {
             'file',
           ),
           document(
-            'src/pages/(types)/+page.gql',
+            'src/pages/(types)/panel/+page.gql',
             'Types',
             'query Types { species(id: 1) { id } }',
             'file',
@@ -473,19 +473,19 @@ describe('the generated record modules', () => {
     );
     const keys = [...emitted.files.keys()].filter((file) => file.startsWith('records/'));
     // `[[id]]`-style brackets and route-group parentheses are not file names; the two records that
-    // sanitize onto `__id__` stay apart.
+    // sanitize onto `_id_` stay apart.
     expect(keys).toEqual([
+      'records/_types__panel.ts',
       'records/_id_.ts',
       'records/_id___2.ts',
       'records/index.ts',
-      'records/index__types_.ts',
     ]);
     expect(emitted.records.get('/app/src/pages/[id].vue')?.specifier).toBe('$flamme/records/_id_');
     expect(emitted.records.get('/app/src/pages/_id_.vue')?.specifier).toBe(
       '$flamme/records/_id___2',
     );
-    expect(emitted.records.get('/app/src/pages/(types)/+page.vue')?.specifier).toBe(
-      '$flamme/records/index__types_',
+    expect(emitted.records.get('/app/src/pages/(types)/panel.vue')?.specifier).toBe(
+      '$flamme/records/_types__panel',
     );
   });
 
