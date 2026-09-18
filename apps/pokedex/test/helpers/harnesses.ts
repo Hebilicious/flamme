@@ -139,7 +139,7 @@ export const EvolutionChainHarness = defineComponent({
  *
  * That is the component's contract now. It used to be handed the connection handle's paging flags and
  * call `loadNextPage`, which made every press a request; the harness holds the index itself exactly as
- * `src/pages/[[id]].vue` does.
+ * `src/pages/[[id]]/+page.vue` does.
  */
 export const MoveBrowserHarness = defineComponent({
   name: 'MoveBrowserHarness',

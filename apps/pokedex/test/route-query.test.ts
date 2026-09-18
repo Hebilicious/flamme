@@ -24,7 +24,7 @@ import { memoryAdapter } from '@flamme/local';
 import type { Client, TransportFn } from '@flamme/runtime';
 
 import FavoritePreview from '../src/components/FavoritePreview.vue';
-import SpeciesPage from '../src/pages/[[id]].vue';
+import SpeciesPage from '../src/pages/[[id]]/+page.vue';
 import SpeciesPreview from '../src/components/SpeciesPreview.vue';
 import { createAppClient } from '../src/client.js';
 import FavoritesQuery from '../src/documents/Favorites.gql';
@@ -64,24 +64,17 @@ const PageOnly = defineComponent({
  * record is dropped and the page is re-rooted, which is what makes a navigation's traffic exactly
  * the page's: the layout's own `Favorites` read would otherwise be part of every count below.
  *
- * A **route group** keeps its own component and its parent: it is a section of the page (its own
- * record, its own `SpeciesTypes` loader, its own `usePageQuery()`), not a second copy of the page
- * under test, and swapping its component would either lose its read or render the page recursively.
  * The whole app, layout included, is mounted by `mountApp` (and by every other file).
  */
 function pageRoutes(component: Component): readonly FlammeRoute[] {
   const kept = records.filter((route) => route.meta.flamme !== 'layout');
   const names = new Set(kept.map((route) => route.name));
-  return kept.map((route) => {
-    // a group's name is `<enclosing record name>/(name)`; its component is the group's own
-    if (route.meta.flamme !== 'page' || route.name.includes('/')) {
-      return route;
-    }
-    return Object.assign({}, route, {
+  return kept.map((route) =>
+    Object.assign({}, route, {
       component,
       ...(route.parent !== undefined && names.has(route.parent) ? {} : { parent: undefined }),
-    });
-  });
+    }),
+  );
 }
 
 /** A route + app whose routed component is `component`, on the **generated** route table. */
@@ -182,7 +175,7 @@ function dexOf(wrapper: ReturnType<typeof mount>): string {
 /**
  * Every request the mock transport recorded **for `id` itself**, with its operation.
  *
- * The species screen warms the species either side of the one on screen (`src/pages/[[id]].vue`), so
+ * The species screen warms the species either side of the one on screen (`src/pages/[[id]]/+page.vue`), so
  * a raw request log is the navigation's read *plus* the preload. Every "what did this navigation
  * cost" claim below is about `id`'s own reads, which is what this returns.
  */
@@ -252,11 +245,10 @@ describe('REQ-1: one source of truth per route', () => {
     await waitFor(() => mock.count('Info') >= 1, app.client, 'the refetch');
 
     // the page handle refetches through its own document (`Info`), never through the composed one:
-    // the navigation's single composed request answered both declared documents, so neither
-    // participant was requested on its own, and the refetch is the one extra `Info` request
+    // the navigation's single composed request answered that document, so it was not requested on
+    // its own, and the refetch is the one extra `Info` request
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
     expect(countForId(mock, 'Info', 1)).toBe(1);
-    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     app.dispose();
   });
 });
@@ -332,9 +324,7 @@ describe('REQ-4: fragment-aware prefetch', () => {
 
     // Species 2's `SpeciesPreview` fields came with the page's own composed request (it is in the
     // evolution chain, and the chain's entries are part of the `Info` selection the composed
-    // document carries), so the hover's fragment read is already warm and issues nothing. The
-    // group's `SpeciesTypes` is a different document, and the chain entries do not select `types`,
-    // so that half of the hover warms species 2 with its own one request.
+    // document carries), so the hover's fragment read is already warm and issues nothing.
     const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
     await entries[1]?.trigger('mouseenter');
     await flushPromises();
@@ -359,8 +349,8 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
-    // The screen itself warms its two neighbours on mount (`src/pages/[[id]].vue`): species 2's
-    // `Info` and `SpeciesTypes` are on the wire before the reader does anything. This is the
+    // The screen itself warms its two neighbours on mount (`src/pages/[[id]]/+page.vue`): species 2's
+    // composed read is on the wire before the reader does anything. This is the
     // requirement — "preload the next and previous species" — measured on its own.
     await waitFor(
       () =>
@@ -428,7 +418,6 @@ describe('REQ-5: route params to variables', () => {
     ).toHaveLength(PAGE_OPERATIONS.length);
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(3);
     expect(countForId(mock, 'Info', 1)).toBe(0);
-    expect(countForId(mock, 'SpeciesTypes', 1)).toBe(0);
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
 
     app.dispose();
@@ -464,7 +453,7 @@ describe('REQ-6: failure modes', () => {
     // while a composed request is open, the record's own document loader is paused behind the claim,
     // so it never sent a request of its own and its own `error` ref (`rq-loader-errors`) stays empty.
     // `withComposedFailure` is what folds the composed loader's failure into `errors`, which is the
-    // surface the app renders: `[[id]].vue`'s error row reads `errors`/`fetching`, which is why an
+    // surface the app renders: `[[id]]/+page.vue`'s error row reads `errors`/`fetching`, which is why an
     // out-of-range id lands on `ErrorPanel` (`integration.test.ts`, "No Pokémon found with id 1026")
     // rather than on a blank screen or a cancelled navigation.
     expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe(

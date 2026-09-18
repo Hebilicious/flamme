@@ -10,8 +10,9 @@
  * dex number on the right, letter-spaced VT323. The sprite below it is the largest element on the
  * screen — the hero — on the original's framed `.sprite-panel`.
  *
- * Its `types` slot is where the page puts `<RouterView />`: the species' types are a route group of
- * their own (`(types)/+page.vue`), so this panel stays a presentation component with no second read.
+ * Its `types` slot is where the page puts the species' types row
+ * (`src/components/SpeciesTypes.vue`): the chips read a fragment of the page's own document, so this
+ * panel stays a presentation component with no read of its own.
  *
  * The evolution chain is *not* here: it belongs to the moves panel, which is where the original puts
  * it (left: the species; right: what it becomes, what it learns). `EvolutionChain.vue` renders it.
@@ -144,9 +145,9 @@ function onContextMenu(event: MouseEvent): void {
       />
     </div>
 
-    <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
-         its `<RouterView />` into this slot, so the section owns its document and its loader. The
-         group reserves the row's height while its document is in flight, so the readouts below it
+    <!-- The species' types are a fragment of the page's own document
+         (`src/components/SpeciesTypes.vue`), not a prop: the page renders that component into this
+         slot, and it reserves the row's height while the species is absent, so the readouts below it
          do not move when the chips land. -->
     <slot name="types" />
 

@@ -632,7 +632,6 @@ describe('the species screen warms its neighbours', () => {
     }
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 5)).toBe(1);
     expect(countForId(mock, 'Info', 6)).toBe(0);
-    expect(countForId(mock, 'SpeciesTypes', 6)).toBe(0);
     app.dispose();
   });
 
@@ -658,7 +657,6 @@ describe('the species screen warms its neighbours', () => {
     // step adds, and the moving species is not one of them.)
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 6)).toBe(1);
     expect(countForId(mock, 'Info', 6)).toBe(0);
-    expect(countForId(mock, 'SpeciesTypes', 6)).toBe(0);
     app.dispose();
   });
 

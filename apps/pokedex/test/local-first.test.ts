@@ -86,7 +86,7 @@ function setOnline(network: GatedNetwork, online: boolean): void {
  * The operation names the network delivered, sorted, **without** the species screen's neighbour
  * warming.
  *
- * Every species screen prefetches the species either side of it (`src/pages/[[id]].vue`), so a mount
+ * Every species screen prefetches the species either side of it (`src/pages/[[id]]/+page.vue`), so a mount
  * on `/1` also asks for species 2. These tests are about what the app read *for the page under test*
  * (the layout's `Favorites` and the navigation's one composed document), so the preload is filtered
  * out with the shared predicate.
@@ -217,7 +217,7 @@ describe('a warm cache paints with no request', () => {
     const first = await open(cold, adapter);
     await waitForSpecies(first);
     // the cold load is what fills the snapshot: the layout's component-level `Favorites` read and
-    // the navigation's one composed document (`Info` + `SpeciesTypes`)
+    // the navigation's one composed document (`Info`, the chips row's fragment inside it)
     expect(operations(cold)).toEqual([...WHOLE_APP_OPERATIONS]);
     await first.local.persist();
     first.dispose();
@@ -376,11 +376,10 @@ describe('with the network available', () => {
     expect(operations(network)).toEqual([...WHOLE_APP_OPERATIONS, 'SetFavoriteOn']);
     expect(starred(app)).toBe(true);
     // no refetch: the navigation's one composed request and the drawer's own read are all that went
-    // out, and the page's and the group's reads of their own documents are cache reads. (The screen
-    // warms the species beside it with a composed request for another id.)
+    // out, and the page's own read of its document is a cache read. (The screen warms the species
+    // beside it with a composed request for another id.)
     expect(countForId(network.mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(network.mock, 'Info', 1)).toBe(0);
-    expect(countForId(network.mock, 'SpeciesTypes', 1)).toBe(0);
     expect(network.mock.count('Favorites')).toBe(1);
     expect(banner(app)).toBeUndefined();
     app.dispose();
