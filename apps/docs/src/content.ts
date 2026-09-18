@@ -8,6 +8,7 @@
  */
 import { content } from '../.content/content.js';
 import type {
+  BacklinkContent,
   ContentModule,
   NavSectionContent,
   PageContent,
@@ -16,6 +17,7 @@ import type {
 } from './content-model.js';
 
 export type {
+  BacklinkContent,
   ContentModule,
   HeadingContent,
   NavItemContent,
@@ -47,4 +49,39 @@ export function proofs(): readonly { readonly page: PageContent; readonly proof:
 /** The sidebar sections, with their pages. */
 export function navSections(): readonly NavSectionContent[] {
   return content.site.nav;
+}
+
+/** `true` when `html` holds an anchor to `path`, with or without a fragment. */
+function linksTo(html: string, path: string): boolean {
+  const escaped = path.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`<a\\s[^>]*href="${escaped}(?:#[^"]*)?"`).test(html);
+}
+
+/** The route each page is served at, by slug. The navigation carries the paths the app links to. */
+function pathsBySlug(): ReadonlyMap<string, string> {
+  return new Map(content.site.nav.flatMap((section) => section.items).map((item) => [item.slug, item.path]));
+}
+
+/**
+ * Every page whose prose links to `slug`, in reading order, and never the page itself. The local
+ * transport's `backlinks(slug:)` resolver is this function.
+ *
+ * The links are read out of the rendered HTML rather than declared a second time: an anchor is what
+ * the reader can follow, so an anchor is what counts. The page's own route is the target, which is
+ * what keeps a link to `/` from matching a link to `/cache`.
+ */
+export function backlinksFor(slug: string): readonly BacklinkContent[] {
+  const paths = pathsBySlug();
+  const target = paths.get(slug);
+  if (target === undefined) {
+    return [];
+  }
+  return content.pages
+    .filter((page) => page.slug !== slug && linksTo(page.html, target))
+    .map((page) => ({
+      __typename: 'Backlink',
+      title: page.title,
+      slug: page.slug,
+      path: paths.get(page.slug) ?? `/${page.slug}`,
+    } satisfies BacklinkContent));
 }

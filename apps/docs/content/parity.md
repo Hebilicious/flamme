@@ -310,9 +310,9 @@ Svelte binding emits `load_<QueryName>` helpers and carries no cache snapshot. *
 
 **Router integration.** Flamme is Yes: `src/pages/**` is the route table, a page's `+page.gql` or
 `+page.ts` becomes a generated loader attached to the route, generated records lazy-import their page
-and layout components so each route is its own chunk, and a `(name)` route group declares a nested,
-pathless record with its own document and loader, read with `usePageQuery()` in the group's component.
-See [Routing and route loaders](/routing). **Relay** is No: router agnostic, with no router package and
+and layout components so each route is its own chunk, and a component's data is a fragment the route's
+document spreads, read with `useFragment` or `usePageQuery()`. A region that needs its own request
+reads a query of its own with `useQuery`. See [Routing and route loaders](/routing). **Relay** is No: router agnostic, with no router package and
 no adapters. **Houdini** is Partial: React ships a filesystem router plus deployment adapters, while the
 Svelte binding uses SvelteKit's router. **urql** is No. The **client preset** and **gql.tada** are No.
 

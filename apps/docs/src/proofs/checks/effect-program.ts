@@ -1,14 +1,14 @@
 /**
  * Proof: a query written as an Effect program answers with the data a component would read.
  *
- * The program is the package's own shape: `query(DocBody, { variables })` needs the `Flamme` service,
+ * The program is the package's own shape: `query(DocPage, { variables })` needs the `Flamme` service,
  * and `Effect.provide(clientLayer(client))` supplies it over a client built from the app's transport.
  * The check then compares the program's answer with a direct read of the same document through a second
  * client, and counts the requests both made, so "the same data" is not the whole claim: the program
  * went through the runtime once, and the second client's read came from the cache it filled.
  */
 
-import { DocBody } from '$flamme';
+import { DocPage } from '$flamme';
 import { clientLayer, query } from '@flamme/effect';
 import { Effect } from 'effect';
 
@@ -22,13 +22,13 @@ export const effectProgramRunsQuery: ProofCheck = async (host): Promise<ProofOut
   const client = await host.createClient({ key: 'proof.effect', adapter: host.memoryAdapter() });
   try {
     const program = Effect.provide(
-      query(DocBody, { variables: { slug: SLUG } }),
+      query(DocPage, { variables: { slug: SLUG } }),
       clientLayer(client.client),
     );
     const result = await Effect.runPromise(program);
     const requestsAfterProgram = client.requests().length;
 
-    const direct = client.client.readQuery(DocBody, { slug: SLUG });
+    const direct = client.client.readQuery(DocPage, { slug: SLUG });
     const requestsAfterRead = client.requests().length;
 
     const programTitle = result.data?.page?.title ?? null;

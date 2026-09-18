@@ -5,12 +5,18 @@
 # documents the app writes and the content the markdown pipeline produces. The compiler validates
 # every document in `src/**` against it (`flamme.config.ts`).
 
-"""The two reads and the one write the documentation app makes."""
+"""The reads and the one write the documentation app makes."""
 type Query {
   """The chrome: the site facts and the navigation every route renders."""
   site: Site!
   """One page by its slug, or `null` when the slug names no page."""
   page(slug: String!): DocPage
+  """
+  Every page whose prose links to the page this slug names, in reading order, and never the page
+  itself. A property of the whole corpus rather than of one record: the page's own document does not
+  select it, and `src/components/LinkedFrom.vue` asks for it in a query of its own.
+  """
+  backlinks(slug: String!): [Backlink!]!
 }
 
 type Mutation {
@@ -58,6 +64,13 @@ type NavItem {
   slug: String!
   path: String!
   group: String!
+}
+
+"""One page that links to another: the reverse edge the `LinkedFrom` region reads."""
+type Backlink {
+  title: String!
+  slug: String!
+  path: String!
 }
 
 """One page of the site, rendered from its markdown source."""

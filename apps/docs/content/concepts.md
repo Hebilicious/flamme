@@ -16,7 +16,7 @@ Nine terms carry the model, and each one is defined here by what you do with it.
 | [The masked read](#the-masked-read) | Hand a child its own fields and nothing else. |
 | [Page query](#page-query) | Give a page its one document and let the router find it. |
 | [Route loader](#route-loader) | Get the page's data into the cache before the page renders. |
-| [Route groups and route-level documents](#route-groups-and-route-level-documents) | Put a second document on one URL, or put chrome above the page. |
+| [Components and route-level documents](#components-and-route-level-documents) | Give a component a fragment, a region its own query, or put chrome above the page. |
 | [The normalized cache](#the-normalized-cache) | Rely on one copy of a record and reads that update themselves. |
 | [Key fields](#key-fields) | Make records addressable, so a write and a read meet at the same record. |
 | [Local-first](#local-first) | Keep the app usable when the network is not. |
@@ -177,7 +177,7 @@ const { data, errors, fetching, refetch } = usePageQuery();
 
 A page record with no loader is an error, not an empty handle: `usePageQuery()` throws `FLM4010`, naming the route and saying that a page declares a query with a colocated document (`+page.gql`) or a page module (`+page.ts`). A page with no query renders without calling the composable.
 
-One query per surface is the convention's limit. The generator makes the page's **first** `query` operation its loader, and `FLM3004` names both documents when one surface yields several. A directory that declares both `+page.gql` and `+page.ts` is `FLM1030`: the document file is the loader. A second document on the same URL is a route group ([below](#route-groups-and-route-level-documents)).
+One query per surface is the convention's limit. The generator makes the page's **first** `query` operation its loader, and `FLM3004` names both documents when one surface yields several. A directory that declares both `+page.gql` and `+page.ts` is `FLM1030`: the document file is the loader. A second document on the same URL is not the answer: data a component renders is a fragment that rides the route's payload, and a region that genuinely needs its own request owns a query ([below](#components-and-route-level-documents)).
 
 ## Route loader
 
@@ -218,17 +218,31 @@ route-loading
 
 The relationship with the cache is one of ownership. **The cache is the source of truth; the loader is a prefetch.** The loader writes nothing directly: it runs a query, the response is written into the cache, and the loader's `data` is a cache read kept in sync by a subscription. That is why the page's own read costs nothing after navigation, why back and forward cost zero requests, and why a component that reads the same document is not a second source of truth. [Routing](/routing) has the measured request counts, and [Router integration](/router) has the explicit loader API.
 
-## Route groups and route-level documents
+## Components and route-level documents
 
-A **route group** is a `(name)` directory with its own `+page.gql` and `+page.vue`. It gets a route record of its own and loads in the same navigation as the route it sits in, which is how one URL carries two documents: the group's document is the second one, and the page outside the group cannot read it. Only a component inside the group reads it. The group's own `<RouterView />` renders the rest of the route.
+A component's data is a **fragment**. The component declares the fields it renders next to itself with `graphql()`, the route's document spreads the fragment, and the component reads its own masked view with `useFragment`. The fields therefore ride the payload the navigation already requested: a page with five fragment children is still one request, no child has a loading state of its own, and the fragment is the contract that keeps a component from reading a field its document did not select ([Fragments](/fragments)).
+
+A region that genuinely needs its own request owns a **query of its own**. The document is a file next to the component, and the read is `useQuery(Artifact, variables)`:
+
+```ts:src/components/LinkedFrom.vue (excerpt)
+import { useQuery } from '@flamme/vue';
+import LinkedFrom from './LinkedFrom.gql';
+
+const props = defineProps<{ readonly slug: string }>();
+
+const { data, errors } = useQuery(LinkedFrom, () => ({ slug: props.slug }));
+```
+
+Its own variables, its own `fetching`, its own `errors`, its own request: nothing in the route's chain pays for it. It is for the region whose data no loader selected, and not a way to split a route's payload into sections. [Routing and route loaders](/routing) has the shape and the check that holds it.
 
 Route-level chrome follows the same rule. For a sidebar, a favourites bar, a modal or a wizard step, the data belongs to a **route-level document**:
 
 - a layout's `+layout.gql`, whose loader runs in the same navigation, read through a fragment by the component that needs the fields;
-- a route group whose own document loads before the route renders;
-- a nested route, when the chrome is a piece of the URL rather than of the path.
+- a nested route's `+page.gql`, when the chrome is a piece of the URL rather than of the path.
 
 A layout is the `+layout.vue` of a directory. It wraps the pages of that directory through a nested `<RouterView>`, so it is not unmounted when the path changes inside it: state it holds, and subscriptions it started, survive a navigation between its pages. A layout that owns a `+layout.gql` gets its own loader on the layout record, and the layout's data is in the cache before either the layout or its page renders. Because `usePageQuery()` skips layout records on purpose, a layout reads its own document with `useQuery`, and a component the layout renders can take that read instead and pass the fields down through a fragment.
+
+A parenthesised directory is not a second record: `(name)` adds no URL segment and holds a layout that wraps the routes declared inside it, nothing more.
 
 `useRouteQuery` is the explicit-API escape hatch for an app that builds its own loaders, and the convention above covers every case a route-level document can express.
 

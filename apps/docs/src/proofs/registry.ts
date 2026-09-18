@@ -16,6 +16,7 @@ import { flammeCheckExitCode } from './checks/check-exit-code.js';
 import { flammeCheckJsonDiagnostic } from './checks/check-json.js';
 import { clientPluginSeesRequests } from './checks/client-plugin.js';
 import { compositionOneRequest } from './checks/composition.js';
+import { componentQueryOwnsItsRequest } from './checks/own-query.js';
 import { deferRendersFallbackFirst } from './checks/defer.js';
 import { directSelectionDropsOptionalField } from './checks/direct-selection.js';
 import { effectProgramRunsQuery } from './checks/effect-program.js';
@@ -72,6 +73,8 @@ export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofChec
   ['one-request-per-navigation', oneRequestPerNavigation],
   // The composed operation: one request per navigation, named after the composed artifact.
   ['composition-one-request', compositionOneRequest],
+  // The escape hatch: a region whose data no loader in its chain selected owns its own request.
+  ['component-query-owns-its-request', componentQueryOwnsItsRequest],
   // The document extensions: a `.graphql` document is a `.gql` document.
   ['graphql-document-is-typed', graphqlDocumentIsTyped],
   // Persisted queries: the id on the wire, and the retry that carries the document.

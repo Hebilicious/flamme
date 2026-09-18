@@ -9,7 +9,7 @@
  */
 
 import type { TransportRequest } from '@flamme/runtime';
-import { DocBody, DocPage } from '$flamme';
+import { DocPage } from '$flamme';
 import { describe, expect, it } from 'vitest';
 
 import { createDocsClient } from '../src/client.js';
@@ -48,11 +48,11 @@ describe('the local transport', () => {
   it('answers a generated document from the content module', async () => {
     const flamme = createDocsClient({ local: false });
     try {
-      const result = await flamme.client.query(DocBody, { variables: { slug: 'offline' } });
+      const result = await flamme.client.query(DocPage, { variables: { slug: 'offline' } });
       expect(result.data?.page?.title).toBe('Offline and the service worker');
-      // The body itself is `ArticleBody`'s, so it is not visible to this document's own read: the
-      // masked read is what the page's `PageArticle` does, and `test/checks.test.ts` is where the
-      // full read is asserted.
+      // The prose and the proofs are the `ArticleBody` and `ProofCard` fragments' fields, so they are
+      // not visible to this document's own read: the masked read is what the page's components do,
+      // and `test/checks.test.ts` is where the full read is asserted.
       expect(result.data?.page).not.toHaveProperty('html');
     } finally {
       flamme.dispose();
@@ -63,15 +63,15 @@ describe('the local transport', () => {
     const transport = createLocalTransport();
     const response = await transport(
       {
-        query: DocBody.raw,
-        operationName: 'DocBody',
-        hash: DocBody.hash,
+        query: DocPage.raw,
+        operationName: 'DocPage',
+        hash: DocPage.hash,
         variables: { slug: 'offline' },
-        artifact: DocBody,
+        artifact: DocPage,
       },
       new AbortController().signal,
     );
-    // The response is a plain GraphQL payload; the body's field is asserted through its JSON form,
+    // The response is a plain GraphQL payload; the fragment's field is asserted through its JSON form,
     // which needs no narrowing assertion on a `Record<string, unknown>`.
     expect(JSON.stringify(response.data?.['page'])).toContain('service worker');
   });

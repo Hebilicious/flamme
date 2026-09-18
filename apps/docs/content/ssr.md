@@ -107,7 +107,7 @@ renders. `usePageQuery()`, `useQuery()` and `useFragment()` seed their handles s
 A page shows the shape without any SSR-specific code: its document is `src/pages/[[id]]/+page.gql`,
 the generator turned it into the route's loader, and the component only reads the handle.
 
-```vue:src/pages/[[id]].vue
+```vue:src/pages/[[id]]/+page.vue
 <script setup lang="ts">
 import { usePageQuery } from '@flamme/router/auto';
 

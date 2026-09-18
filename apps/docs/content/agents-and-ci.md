@@ -43,11 +43,10 @@ if any diagnostic has severity `error`; warnings do not fail the run.
 flamme check
 ```
 
-Real output from the Pokedex example (two warnings, so the exit code is `0`):
+Real output from the Pokedex example (one warning, so the exit code is `0`):
 
 ```text
-src/pages/+layout.vue:1:1  FLM3001  "src/pages/+layout.vue" has no index page, so it is not a route record of its own; every root-level page renders it through `meta.layout`. Add an `index.vue` to make it the record for `/`, or move the layout to the directory it wraps.
-src/pages/[[id]]/+page.gql:27:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
+src/pages/[[id]]/+page.gql:58:7  FLM1023  Fragment "MoveDisplay" is spread on "SpeciesMove", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no " $fragments" reference is generated for it.
 ```
 
 Each line carries the file, the position, the code and the consequence in the message. Diagnostics go

@@ -24,7 +24,7 @@ export const CLAIMS: readonly LandingClaim[] = [
   {
     title: 'One composed request per navigation',
     detail:
-      'A route declares its documents. The layout, the page and every nested route group load in one pass, and the deepest record names the request.',
+      'A route declares its documents. The layout and the page load in one pass, and the deepest record names the single request.',
     slug: 'routing',
     proof: 'one-composed-request-per-navigation',
   },

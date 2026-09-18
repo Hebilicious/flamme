@@ -10,9 +10,9 @@ Three properties carry the design. The landing page links each one to the check 
 ## No request waterfall
 
 A route declares its documents, and a navigation runs every matched record's loader in one pass: the
-layout's document, the page's document and a route group's document are in flight together. A
-fragment child reads the cache rather than the network, so a page with five fragment children is
-still one request per document. A second visit to the same route sends nothing.
+layout's document and the page's document are in flight together. A fragment child reads the cache
+rather than the network, so a page with five fragment children is still one request per document. A
+second visit to the same route sends nothing.
 
 [Routing and route loaders](/routing) is the convention and the generated table.
 [The navigation check](/tutorial-pokedex#proof-one-request-per-navigation) is the count a browser
