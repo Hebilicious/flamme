@@ -17,9 +17,9 @@
 import { computed, inject, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import type { Artifact, ArtifactData, ArtifactInput, GraphQLResponseError } from '@flamme/runtime';
 import type { LocalError, LocalFirst, LocalMutationOutcome } from '@flamme/local';
-import { LOCAL_KEY } from '@flamme/local/vue';
+import { LOCAL_KEY, localFirstKey } from '@flamme/local/vue';
 
-import { useFlamme } from './client.js';
+import { useClientFor } from './client.js';
 import { asVariables, isRecord } from './keys.js';
 
 /** The recursive optional form of a mutation result, used for `optimistic` (§8.5). */
@@ -113,11 +113,15 @@ export function useMutation<A extends Artifact<'mutation'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useFlamme();
+  const client = useClientFor(artifact);
   // the mode is a property of the app, not of the call: `createFlamme({ local })` provided a store,
   // or the app has none and every call is the plain §8.5 one. The `null` default keeps a local-free
-  // app from logging Vue's "injection not found" warning on every handle.
-  const local = inject(LOCAL_KEY, null);
+  // app from logging Vue's "injection not found" warning on every handle. A document compiled for a
+  // named client reads that client's store, because each client owns its own queue.
+  const local = inject(
+    artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client),
+    null,
+  );
   // The generated document is `Artifact<'mutation', TData, TInput>`; the generic `A` only guarantees
   // the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)

@@ -10,6 +10,8 @@ import { join } from 'node:path';
 
 import {
   CompileError,
+  clientConfig,
+  clientsOf,
   extractProject,
   formatDiagnostics,
   generate,
@@ -18,7 +20,9 @@ import {
   walkFiles,
   type CodegenResult,
   type Diagnostic,
+  type ExtractResult,
   type GenerateOptions,
+  type RawDocument,
   type ResolvedConfig,
 } from '@flamme/core';
 import { planComposition, planRoutes, type RouteComposition } from '@flamme/router/codegen';
@@ -81,6 +85,13 @@ export interface CodegenOptions {
  * skipped needs.
  */
 export async function planRoutesFor(config: ResolvedConfig): Promise<RoutesRun> {
+  if (config.clients !== undefined) {
+    const extractions = await extractClients(config, {});
+    const documents = clientDocuments(config, extractions);
+    const composition = await composeClientRoutes(config, extractions);
+    const artifacts = documents.map((document) => document.name);
+    return generateRoutes({ config, documents, artifacts, composition });
+  }
   const extraction = await extractProject(config, {});
   const composition = await composeRoutes(config, extraction.documents);
   return generateRoutes({
@@ -88,6 +99,80 @@ export async function planRoutesFor(config: ResolvedConfig): Promise<RoutesRun> 
     documents: extraction.documents,
     artifacts: extraction.documents.map((document) => document.name),
     composition: withExistingArtifacts(composition, config.runtimeDir),
+  });
+}
+
+/**
+ * The extraction of every client (`spec/spec.md` §4.10), each through its own config: its schema,
+ * its globs and its client name, which is what makes a document belong to exactly one schema.
+ */
+export async function extractClients(
+  config: ResolvedConfig,
+  options: { readonly files?: readonly string[]; readonly previous?: Readonly<Record<string, ExtractResult>> },
+): Promise<Readonly<Record<string, ExtractResult>>> {
+  const extractions: Record<string, ExtractResult> = {};
+  for (const client of clientsOf(config)) {
+    const previous = options.previous?.[client.name];
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one extraction per client
+    const extraction = await extractProject(clientConfig(config, client.name), {
+      ...(options.files === undefined ? {} : { files: options.files }),
+      ...(previous === undefined ? {} : { previous }),
+    });
+    extractions[client.name] = tagClient(extraction, client.name);
+  }
+  return extractions;
+}
+
+/** Every client's documents, tagged with the client that owns them, in declaration order. */
+export function clientDocuments(
+  config: ResolvedConfig,
+  extractions: Readonly<Record<string, ExtractResult>>,
+): readonly RawDocument[] {
+  return clientsOf(config).flatMap((client) => extractions[client.name]?.documents ?? []);
+}
+
+/** One client's extraction with its documents tagged (`RawDocument.client`). */
+function tagClient(extraction: ExtractResult, client: string): ExtractResult {
+  return {
+    ...extraction,
+    documents: extraction.documents.map((document) => ({ ...document, client })),
+  };
+}
+
+/**
+ * The composition of a multi-client project: one plan over the whole pages tree, one composed
+ * document **per client** for every record whose participants belong to it.
+ *
+ * Planning once is what keeps the route table single: a record that composes on both clients gets
+ * two composed loaders, and a navigation across the two schemas is one composed request per client,
+ * in parallel.
+ */
+export async function composeClientRoutes(
+  config: ResolvedConfig,
+  extractions: Readonly<Record<string, ExtractResult>>,
+): Promise<RouteComposition> {
+  const routing = config.routing;
+  const compose =
+    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'compose') : undefined;
+  if (compose === 'document') {
+    return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
+  }
+  const documents = clientDocuments(config, extractions);
+  const plan = planRoutes({
+    config,
+    projectDir: config.projectDir,
+    runtimeDir: config.runtimeDir,
+    files: await pageFileSources(config),
+    documents,
+  });
+  return planComposition({
+    plan,
+    documents,
+    config,
+    clients: clientsOf(config).map((client) => ({
+      name: client.name,
+      documents: extractions[client.name]?.documents ?? [],
+    })),
   });
 }
 
@@ -105,12 +190,13 @@ function withExistingArtifacts(
   if (documents.length === composition.documents.length) {
     return composition;
   }
-  const records = new Map(
-    [...composition.records].filter(([record]) =>
-      documents.some((document) => document.record === record),
-    ),
+  const byRecord = new Map(
+    [...composition.byRecord].map(([record, records]) => [
+      record,
+      records.filter((entry) => documents.some((document) => document.name === entry.name)),
+    ]),
   );
-  return { ...composition, documents, records };
+  return { ...composition, documents, byRecord };
 }
 
 /** The error diagnostics of one run, in the `file:line:col` form. */
@@ -128,6 +214,9 @@ export function formatCompileError(error: CompileError): string {
  * exists, so the Vite build fails instead of serving a half-generated tree.
  */
 export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
+  if (options.config.clients !== undefined) {
+    return runCodegenClients(options);
+  }
   // The extraction happens once, here, because route composition needs the documents **before** the
   // compile: a record's composed document is a synthetic input, so it has to be in the compile that
   // produces its artifact (`research/route-composition-design.md` §4.1). The options mirror the
@@ -174,6 +263,51 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
 }
 
 /**
+ * One codegen pass over a multi-client project (`spec/spec.md` §4.10).
+ *
+ * The shape mirrors the single-schema pass: extract every client, plan the composition once over the
+ * union, hand both to `generate()` (which compiles one native pass per client and merges the trees),
+ * then write the one app-level route table. The record's own loaders and the composed ones carry the
+ * client the planner attributed them to, so the generated `$flamme/routes` names
+ * `$flamme/<client>/artifacts/<Name>` and binds each loader to its own client.
+ */
+async function runCodegenClients(options: CodegenOptions): Promise<CodegenRun> {
+  const { config } = options;
+  const extractions = await extractClients(config, {
+    ...(options.files === undefined ? {} : { files: options.files }),
+    ...(options.cache?.clientExtractions === undefined
+      ? {}
+      : { previous: options.cache.clientExtractions }),
+  });
+  const composition = await composeClientRoutes(config, extractions);
+  if (composition.errors.length > 0) {
+    throw new CompileError(composition.errors);
+  }
+  const result = await generate(config, {
+    clientsExtraction: extractions,
+    ...(options.files === undefined ? {} : { files: options.files }),
+    ...(options.cache === undefined ? {} : { cache: options.cache }),
+    ...(composition.documents.length === 0 ? {} : { routeDocuments: composition.documents }),
+  });
+  if (hasErrors(result.diagnostics)) {
+    throw new CompileError(result.diagnostics);
+  }
+  const documents = clientDocuments(config, extractions);
+  const diagnostics = mergeDiagnostics(result.diagnostics, composition.warnings);
+  const routes = await generateRoutes({
+    config,
+    documents,
+    artifacts: result.artifacts.map((artifact) => artifact.name),
+    composition,
+  });
+  if (options.cache !== undefined) {
+    options.cache.clientExtractions = extractions;
+    delete options.cache.extraction;
+  }
+  return { result: { ...result, diagnostics }, index: indexFromCodegen(result), routes };
+}
+
+/**
  * Plans the project's composed route documents, or nothing when the project composes per document.
  *
  * The route table is planned **without** artifacts here (they do not exist yet); `generateRoutes`
@@ -190,7 +324,7 @@ export async function composeRoutes(
       ? Reflect.get(routing, 'compose')
       : undefined;
   if (compose === 'document') {
-    return { documents: [], records: new Map(), warnings: [], errors: [] };
+    return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
   }
   const files = await pageFileSources(config);
   const plan = planRoutes({

@@ -15,6 +15,12 @@ export interface ArtifactRecord {
   readonly name: string;
   /** Path relative to the runtime dir, `artifacts/<Name>.ts`. */
   readonly artifactFile: string;
+  /**
+   * The client that compiled the document (`spec/spec.md` §4.10), when the project declares
+   * several. The transform's specifier is `$flamme/<client>/<artifactFile>` then, and the
+   * document's own source file decides which client it belongs to.
+   */
+  readonly client?: string;
   /** Absolute path of the source file the document came from, when known. */
   readonly file?: string;
   /** Project-relative posix path of the source file, when known. */
@@ -59,6 +65,7 @@ export function indexFromCodegen(result: CodegenResult): ArtifactIndex {
     result.artifacts.map((artifact) => ({
       name: artifact.name,
       artifactFile: artifact.artifactFile,
+      ...(artifact.client === undefined ? {} : { client: artifact.client }),
       file: artifact.file,
       source: artifact.source,
     })),
@@ -70,6 +77,7 @@ interface ManifestDocument {
   readonly name?: unknown;
   readonly file?: unknown;
   readonly sources?: unknown;
+  readonly client?: unknown;
 }
 
 /** Copies the three manifest fields out of one unknown entry. */
@@ -81,6 +89,7 @@ function toManifestDocument(entry: unknown): ManifestDocument {
     name: Reflect.get(entry, 'name'),
     file: Reflect.get(entry, 'file'),
     sources: Reflect.get(entry, 'sources'),
+    client: Reflect.get(entry, 'client'),
   };
 }
 
@@ -106,9 +115,16 @@ export async function indexFromManifest(
     const file = typeof document.file === 'string' ? document.file : `artifacts/${name}.ts`;
     const sources = Array.isArray(document.sources) ? document.sources : [];
     const source = sources.find((entry): entry is string => typeof entry === 'string');
+    // The aggregate manifest of a multi-client project carries the client-qualified path
+    // (`shop/artifacts/Info.ts`) and the client name; a single-schema manifest has neither.
+    const client = typeof document.client === 'string' ? document.client : undefined;
+    const artifactFile = client === undefined || !file.startsWith(`${client}/`)
+      ? file
+      : file.slice(client.length + 1);
     records.push({
       name,
-      artifactFile: file,
+      artifactFile,
+      ...(client === undefined ? {} : { client }),
       ...(source === undefined
         ? {}
         : { source, file: isAbsolute(source) ? source : resolve(projectDir, source) }),
@@ -119,7 +135,10 @@ export async function indexFromManifest(
 
 /** The module specifier the transform imports an artifact from (§2.4). */
 export function artifactSpecifier(record: ArtifactRecord): string {
-  return `$flamme/${record.artifactFile.replace(/\.ts$/, '')}`;
+  const file = record.artifactFile.replace(/\.ts$/, '');
+  return record.client === undefined
+    ? `$flamme/${file}`
+    : `$flamme/${record.client}/${file}`;
 }
 
 /** The document name inside a GraphQL text, or `undefined` when anonymous. */

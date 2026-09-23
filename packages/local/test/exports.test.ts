@@ -46,6 +46,7 @@ describe('@flamme/local/vue public surface', () => {
   it('exports the plugin, the key and the two handle factories', () => {
     expect(Object.keys(vue).toSorted()).toEqual([
       'LOCAL_KEY',
+      'localFirstKey',
       'localFirstPlugin',
       'useLocalFirst',
       'useLocalMutation',

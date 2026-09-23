@@ -1,0 +1,277 @@
+/**
+ * The generated root of a multi-client tree (`spec/spec.md` §4.10).
+ *
+ * Each client's own tree is a complete single-schema tree (artifacts, types, manifest, persisted
+ * manifest, schema) written under `<runtimeDir>/<client>`, so `$flamme/shop` is the bench the
+ * single-schema barrel has always been. What cannot be per client is synthesized here:
+ *
+ * - `clients.ts`, the generated client names the runtime record is typed against;
+ * - `index.ts`, the root barrel that exports only those names, so `$flamme` can never hand a
+ *   document to the wrong schema;
+ * - `tsconfig.json`, one program that includes every client tree (the per-client files the compiler
+ *   emits would resolve their `../src` includes against the client directory);
+ * - `ambient.d.ts`, the `.gql` module declarations, with the one ambiguity the ambient mechanism
+ *   cannot express reported instead of silently resolved;
+ * - `manifest.json`, the aggregate the Vite plugin's no-codegen path reads.
+ */
+
+import { createDiagnostic, type Diagnostic } from './diagnostics.js';
+import { clientsOf, documentExtensionsOf, type ResolvedConfig } from './config.js';
+import { GENERATED_BANNER, COMPILER_VERSION, RUNTIME_VERSION } from './generated.js';
+
+/** The ambient module pattern one document declares: a star, a slash, then the file name. */
+function modulePattern(name: string, extension: string): string {
+  return `*/${name}${extension}`;
+}
+
+/**
+ * `clients.ts`: the client names, as a value and as a type.
+ *
+ * The runtime takes `Record<ClientName, …>`, so a client the build declares and the runtime forgets
+ * (or the reverse) is a type error rather than a request against the wrong endpoint.
+ */
+export function emitClientsModule(config: ResolvedConfig): string {
+  // `resolveConfig` rejects an empty `clients` record, so the list always has at least one name.
+  const names = clientsOf(config).map((client) => client.name);
+  const literals = names.map((name) => `  '${name}',`).join('\n');
+  return [
+    GENERATED_BANNER,
+    '//',
+    '// The GraphQL clients this project declares. One document belongs to exactly one of them,',
+    '// and the runtime record is typed against these names: forgetting a client in',
+    '// `createFlamme({ clients })` is a type error, not a request against the wrong endpoint.',
+    '',
+    '/** Every client name, in declaration order. */',
+    `export const clients = [\n${literals}\n] as const`,
+    '',
+    '/** The union of the generated client names. */',
+    'export type ClientName = (typeof clients)[number]',
+    '',
+  ].join('\n');
+}
+
+/**
+ * The root barrel: the client names, and nothing that carries a document.
+ *
+ * A component imports its document from `$flamme/<client>`, which is what keeps the artifact and the
+ * schema it was validated against together. `$flamme` deliberately exports no `graphql()` and no
+ * artifact: a root barrel over every client's documents would let a shop document be read through
+ * the CMS client.
+ */
+export function emitRootIndex(): string {
+  return [GENERATED_BANNER, '', "export * from './clients'", ''].join('\n');
+}
+
+/**
+ * The one `tsconfig.json` of a multi-client tree.
+ *
+ * It is the single-schema file with the client directories added to `include`, because a per-client
+ * copy would resolve `../src/**` against `<runtimeDir>/<client>` and typecheck the wrong program.
+ */
+export function emitRootTsconfig(config: ResolvedConfig): string {
+  const names = clientsOf(config).map((client) => client.name);
+  const include = [
+    'ambient.d.ts',
+    'clients.ts',
+    'index.ts',
+    'routes.ts',
+    'auto-routes.ts',
+    'records.ts',
+    'records/**/*.ts',
+    ...names.map((name) => `${name}/**/*.ts`),
+    '../src/**/*.ts',
+    '../src/**/*.vue',
+    '../test/**/*.ts',
+    '../vite.config.ts',
+  ];
+  return `${JSON.stringify(
+    {
+      compilerOptions: {
+        baseUrl: '.',
+        paths: {
+          $flamme: ['./index.ts'],
+          '$flamme/*': ['./*'],
+        },
+        rootDirs: ['..', '.'],
+        target: 'ES2023',
+        lib: ['ES2023'],
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        moduleDetection: 'force',
+        resolveJsonModule: true,
+        types: [],
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        exactOptionalPropertyTypes: true,
+        noImplicitOverride: true,
+        noImplicitReturns: true,
+        noFallthroughCasesInSwitch: true,
+        noUnusedLocals: true,
+        noUnusedParameters: true,
+        useUnknownInCatchVariables: true,
+        verbatimModuleSyntax: true,
+        isolatedModules: true,
+        noEmit: true,
+        skipLibCheck: true,
+        forceConsistentCasingInFileNames: true,
+      },
+      include,
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** One client's contribution to the merged declarations. */
+export interface ClientAmbientDeclaration {
+  /** The client the document belongs to. */
+  readonly client: string;
+  /** The document's artifact name. */
+  readonly name: string;
+  /** The client-relative artifact module (`/artifacts/Info`). */
+  readonly modulePath: string;
+  /** The `.gql` import that resolves to this document, when one exists. */
+  readonly imported: boolean;
+}
+
+/** The merged `ambient.d.ts` plus the diagnostics its ambiguities produced. */
+export interface MergedAmbient {
+  readonly contents: string;
+  readonly diagnostics: readonly Diagnostic[];
+}
+
+/**
+ * Merges every client's `.gql` module declarations into one file.
+ *
+ * The ambient mechanism matches a module **specifier** (`./Info.gql`), not the file it resolves to,
+ * so two clients that both declare a document named `Info` cannot both be expressed in one program
+ * (`TS2300`). Two things are true about such a pair, and the run decides which it is:
+ *
+ * - a `.gql` import in one of the clients actually resolves to it (the status quo cannot say which
+ *   artifact the import means), so the run fails with `FLM2008` and names both files;
+ * - nothing imports it (the project reaches its documents through `graphql()` and the client
+ *   barrel), so the declaration is emitted for the first client and no error is reported: the
+ *   ambiguity has no reader whose meaning could change.
+ */
+export function mergeAmbient(
+  config: ResolvedConfig,
+  declarations: readonly ClientAmbientDeclaration[],
+): MergedAmbient {
+  const extensions = documentExtensionsOf(config.routing);
+  const byPattern = new Map<string, ClientAmbientDeclaration[]>();
+  for (const declaration of declarations) {
+    for (const extension of extensions) {
+      const pattern = modulePattern(declaration.name, extension);
+      const list = byPattern.get(pattern) ?? [];
+      list.push(declaration);
+      byPattern.set(pattern, list);
+    }
+  }
+  const lines: string[] = [GENERATED_BANNER, ''];
+  const diagnostics: Diagnostic[] = [];
+  const reported = new Set<string>();
+  for (const [pattern, entries] of byPattern) {
+    const clients = [...new Set(entries.map((entry) => entry.client))];
+    const chosen = entries[0]!;
+    if (clients.length > 1) {
+      const imported = entries.filter((entry) => entry.imported);
+      if (imported.length > 0 && !reported.has(chosen.name)) {
+        reported.add(chosen.name);
+        diagnostics.push(
+          createDiagnostic({
+            code: 'FLM2008',
+            severity: 'error',
+            message:
+              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both declare a document ` +
+              `named "${chosen.name}", and a ".gql" import cannot say which one it means. ` +
+              'Rename one of the documents, or import the artifact from its client barrel ' +
+              `(\`import { ${chosen.name} } from '$flamme/${chosen.client}'\`) instead of the document path.`,
+            hint: 'the ambient declaration matches the import specifier, not the file it resolves to',
+            location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+          }),
+        );
+      }
+    }
+    lines.push(`declare module '${pattern}' {`);
+    lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
+    lines.push('\texport default document');
+    lines.push('}');
+    lines.push('');
+  }
+  return { contents: lines.join('\n'), diagnostics };
+}
+
+/** One artifact of one client, as the aggregate manifest reports it. */
+export interface AggregateManifestDocument {
+  readonly client: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly hash: string;
+  readonly file: string;
+  readonly sources: readonly string[];
+}
+
+/**
+ * The root `manifest.json`: every client's documents, each with the client that compiled it and the
+ * client-qualified path of its module.
+ *
+ * The readers are the Vite plugin's no-codegen path and tooling; the per-client manifests stay under
+ * `<client>/manifest.json`, where their artifact paths are the ones a reader next to them resolves.
+ */
+export function emitAggregateManifest(
+  config: ResolvedConfig,
+  schemaHashes: Readonly<Record<string, string>>,
+  documents: readonly AggregateManifestDocument[],
+): string {
+  return `${JSON.stringify(
+    {
+      version: 1,
+      compiler: COMPILER_VERSION,
+      runtime: RUNTIME_VERSION,
+      clients: clientsOf(config).map((client) => ({
+        name: client.name,
+        schemaHash: schemaHashes[client.name] ?? '',
+      })),
+      documents: [...documents].toSorted((a, b) =>
+        a.client === b.client
+          ? a.name < b.name
+            ? -1
+            : a.name > b.name
+              ? 1
+              : 0
+          : a.client < b.client
+            ? -1
+            : 1,
+      ),
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/**
+ * `<client>/bindings.ts`: the client's composables, bound to it.
+ *
+ * The barrel re-exports this module, so `import { Info, useQuery } from '$flamme/shop'` is the whole
+ * shop surface: the artifact and the client it was validated against are imported together, and
+ * `bindClient` refuses a document compiled for another client.
+ */
+export function emitClientBindings(name: string): string {
+  return [
+    GENERATED_BANNER,
+    '//',
+    '// The composables of this client, bound to it: an artifact imported from this barrel is read',
+    '// through the cache and transport it was compiled for, with no client argument at the call site.',
+    '',
+    "import { bindClient } from '@flamme/vue'",
+    '',
+    `export const { useQuery, useFragment, usePaginatedFragment, useMutation, useSubscription } =`,
+    `  bindClient('${name}')`,
+    '',
+  ].join('\n');
+}
+
+/** `true` for a file the root synthesizer owns, which a client's own tree must not contribute. */
+export function rootOwnedPath(path: string): boolean {
+  return path === 'tsconfig.json';
+}

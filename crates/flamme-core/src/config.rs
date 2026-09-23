@@ -185,6 +185,13 @@ pub struct RustConfig {
     /// Filesystem routing conventions.
     #[serde(default)]
     pub routing: RoutingConfig,
+    /// The client this pass compiles, when the project declares several (`spec/spec.md` §4.10).
+    ///
+    /// One native call compiles one schema, so a multi-client project runs one pass per client. The
+    /// name travels with the pass because it is baked into every artifact literal (`client: "shop"`),
+    /// which is how the runtime resolves a document to the cache and transport it belongs to.
+    #[serde(default)]
+    pub client: Option<String>,
 }
 
 impl RustConfig {
@@ -221,6 +228,7 @@ impl Default for RustConfig {
             default_fragment_masking: "enable".into(),
             log_level: "info".into(),
             routing: RoutingConfig::default(),
+            client: None,
         }
     }
 }

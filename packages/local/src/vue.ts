@@ -47,6 +47,17 @@ import type {
 /** The injection key {@link localFirstPlugin} provides and {@link useLocalFirst} reads. */
 export const LOCAL_KEY: InjectionKey<LocalFirst> = Symbol.for('flamme.local');
 
+/**
+ * The injection key of one named client's store in a multi-client app (`spec/spec.md` §4.10).
+ *
+ * Each client has its own durable cache, its own queue and its own snapshot, so each has its own
+ * store; a component that must reach a specific one reads it by name, and `LOCAL_KEY` keeps
+ * providing the default client's store.
+ */
+export function localFirstKey(name: string): InjectionKey<LocalFirst> {
+  return Symbol.for(`flamme.local.${name}`);
+}
+
 /** Installs a store: `app.use(localFirstPlugin(local))`. */
 export function localFirstPlugin(local: LocalFirst): { install(app: App): void } {
   return {
@@ -91,13 +102,21 @@ export interface LocalFirstHandle {
   retry(): Promise<void>;
 }
 
-/** The store the plugin provided, or the same error `useLocalFirst` has always thrown. */
-function useLocalStore(): LocalFirst {
-  const local = inject(LOCAL_KEY);
+/**
+ * The store the plugin provided, or the same error `useLocalFirst` has always thrown.
+ *
+ * With a client name, the store of that client of a multi-client app; the name-less lookup is the
+ * default client's store, which is what a single-client app has always had.
+ */
+function useLocalStore(name?: string): LocalFirst {
+  const local = inject(name === undefined ? LOCAL_KEY : localFirstKey(name));
   if (local === undefined) {
     throw new Error(
-      'no local-first store found; enable it with createFlamme({ local: true }), or install a ' +
-        'store yourself with app.use(localFirstPlugin(local)) and the store createLocalFirst() returned',
+      name === undefined
+        ? 'no local-first store found; enable it with createFlamme({ local: true }), or install a ' +
+            'store yourself with app.use(localFirstPlugin(local)) and the store createLocalFirst() returned'
+        : `no local-first store found for the "${name}" client; enable it with ` +
+            `createFlamme({ clients: { ${name}: { local: true } } })`,
     );
   }
   return local;
@@ -143,8 +162,8 @@ export interface LocalMutationHandle {
  * const outcome = await mutate(ToggleFavorite, { variables: { id }, optimistic: { … } })
  * ```
  */
-export function useLocalMutation(): LocalMutationHandle {
-  const local = useLocalStore();
+export function useLocalMutation(name?: string): LocalMutationHandle {
+  const local = useLocalStore(name);
   const inFlight = shallowRef(0);
   const result = shallowRef<LocalMutationOutcome | null>(null);
   return {
@@ -173,8 +192,8 @@ export function useLocalMutation(): LocalMutationHandle {
  * const { online, pending, mutate } = useLocalFirst()
  * ```
  */
-export function useLocalFirst(): LocalFirstHandle {
-  const local = useLocalStore();
+export function useLocalFirst(name?: string): LocalFirstHandle {
+  const local = useLocalStore(name);
   const status = shallowRef<LocalStatus>(local.status);
   const queue = shallowRef<readonly StoredMutation[]>(local.queue);
   const off = local.subscribe((event) => {

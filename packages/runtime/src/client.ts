@@ -141,6 +141,11 @@ export interface SubscriptionHandlers<TData = unknown> {
 
 export interface ClientConfig {
   readonly fetch: TransportFn;
+  /**
+   * The client's name in a multi-client app (`spec/spec.md` §4.10): the generated client name the
+   * build declared. Absent for a single-schema app, where there is nothing to tell apart.
+   */
+  readonly name?: string;
   readonly subscribe?: SubscribeFn;
   readonly cache?: Cache;
   readonly plugins?: readonly ClientPlugin[];
@@ -572,6 +577,72 @@ export class Client {
 /** The constructor function equivalent; this is what the Vue plugin calls. */
 export function createClient(config: ClientConfig): Client {
   return new Client(config);
+}
+
+/**
+ * The clients of a multi-client app, keyed by their generated names (`spec/spec.md` §4.10).
+ *
+ * `N` is the generated `ClientName` union (`$flamme/clients`), so a client the build declares and
+ * the runtime forgets, or the reverse, is a type error rather than a request against the wrong
+ * endpoint.
+ */
+export type FlammeClients<N extends string = string> = Readonly<Record<N, Client>>;
+
+/**
+ * How a composable and a generated route loader resolve a client by name.
+ *
+ * A call with no name is the single-schema case and returns the default client; a call with a name
+ * is the document's own `Artifact.client`. A name the app does not have throws, because the
+ * alternative (falling back to the default client) would send the document to the wrong endpoint.
+ */
+export interface ClientResolver {
+  (name?: string): Client;
+  /** Every client, by generated name. */
+  readonly clients: FlammeClients;
+  /** The names, in the order the app declared them. */
+  readonly names: readonly string[];
+  /** The client a name-less lookup returns; `undefined` only for an app with no client at all. */
+  readonly default: Client | undefined;
+}
+
+/**
+ * Builds the resolver a multi-client app hands its composables and its router.
+ *
+ * `defaultName` is the first declared client unless the app names one: the entry a plugin or a test
+ * that predates `clients` reaches through `useFlamme()`.
+ */
+export function createClientResolver<N extends string>(
+  clients: FlammeClients<N>,
+  defaultName?: string,
+  single?: Client,
+): ClientResolver {
+  const names = Object.keys(clients);
+  const byName: Readonly<Record<string, Client | undefined>> = clients;
+  const fallbackName = defaultName ?? names[0];
+  // A single-schema app has no named clients at all, and its one client is still the answer a
+  // name-less lookup gives (`useFlamme()`, every composable that predates `clients`).
+  const fallback =
+    (fallbackName === undefined ? undefined : byName[fallbackName]) ?? single;
+  const resolve = (name?: string): Client => {
+    if (name === undefined) {
+      if (fallback === undefined) {
+        throw new Error(
+          'No flamme client is available: build the app with createFlamme({ fetch }) or ' +
+            'createFlamme({ clients }) before using a composable.',
+        );
+      }
+      return fallback;
+    }
+    const client = byName[name];
+    if (client === undefined) {
+      throw new Error(
+        `Unknown flamme client "${name}": this app has ${names.map((entry) => `"${entry}"`).join(', ')}. ` +
+          'A document compiled for a client the app does not register would be sent to the wrong endpoint.',
+      );
+    }
+    return client;
+  };
+  return Object.assign(resolve, { clients, names, default: fallback });
 }
 
 /** `persistedQueries` normalized to the resolved shape; `false`/absent means off. */

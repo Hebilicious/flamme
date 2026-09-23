@@ -25,7 +25,7 @@ import type {
   Variables,
 } from '@flamme/runtime';
 
-import { useFlamme } from './client.js';
+import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { asVariables } from './keys.js';
 
@@ -57,7 +57,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useFlamme();
+  const client = useClientFor(artifact);
   // The generated document is `Artifact<'subscription', TData, TInput>`; the generic `A` only
   // guarantees the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)

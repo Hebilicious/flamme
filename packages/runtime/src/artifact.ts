@@ -32,6 +32,13 @@ export interface Artifact<
   readonly name: string;
   readonly kind: K;
   /**
+   * The client this document belongs to (`spec/spec.md` §4.10). The compiler bakes it into every
+   * artifact of a multi-client project, which is how `useQuery(Artifact)` resolves the cache and
+   * transport the document was validated against without a client argument at the call site.
+   * Absent for a single-schema project.
+   */
+  readonly client?: string;
+  /**
    * sha256 hex of `raw` **exactly as stored**, trailing newline included; no `trim()`, no
    * normalization. The document id used for dedupe, persisted queries and HMR (§4.6).
    */

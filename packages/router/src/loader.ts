@@ -91,10 +91,35 @@ export interface RouteQueryDefinition<TData> {
  */
 export type RouteQueryLoader<TData> = QueryLoader<TData> & RouteQueryDefinition<TData>;
 
+/**
+ * Resolves a client by name: the seam a multi-client app binds its generated loaders through
+ * (`spec/spec.md` §4.10). Called with `undefined` for a single-schema project, and with the
+ * document's own `Artifact.client` otherwise.
+ */
+export type ClientResolverFn = (name?: string) => Client;
+
+/**
+ * The client a loader reads through.
+ *
+ * A resolver answers for the artifact's own client, so one generated loader factory serves every
+ * client without naming one: the artifact and the client it was validated against travel together.
+ * A `Client` passes through unchanged, which is what a hand-written loader and a single-schema app
+ * pass.
+ */
+export function clientForLoader(
+  client: Client | ClientResolverFn,
+  artifact: { readonly client?: string },
+): Client {
+  return typeof client === 'function' ? client(artifact.client) : client;
+}
+
 /** The options object `queryLoader` takes (a loader has no injection context, so the client is explicit). */
 export interface QueryLoaderOptions<A extends Artifact<'query'>> {
-  /** The client every request and cache read goes through. */
-  readonly client: Client;
+  /**
+   * The client every request and cache read goes through, or the resolver that answers for the
+   * artifact's own client (`spec/spec.md` §4.10).
+   */
+  readonly client: Client | ClientResolverFn;
   /** The generated query artifact. */
   readonly artifact: A;
   /** Static variables, or a function of the resolved route. */
@@ -252,7 +277,8 @@ export function isBackgroundLoaderPending(loader: object): boolean {
 export function queryLoader<A extends Artifact<'query'>>(
   options: QueryLoaderOptions<A>,
 ): RouteQueryLoader<ArtifactData<A>> {
-  const { client, artifact } = options;
+  const { client: configured, artifact } = options;
+  const client = clientForLoader(configured, artifact);
   const query = asQueryArtifact(artifact);
   const view = createCacheView<ArtifactData<A>>();
   let resolved: Variables = {};

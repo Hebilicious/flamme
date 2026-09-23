@@ -36,7 +36,7 @@ import {
   type Variables,
 } from '@flamme/runtime';
 
-import { useFlamme } from './client.js';
+import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
@@ -132,7 +132,7 @@ export function useQuery<A extends Artifact<'query'>>(
 ): QueryHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useFlamme();
+  const client = useClientFor(artifact);
   const fetchOnMount = options?.fetchOnMount ?? true;
   const keepPreviousData = options?.keepPreviousData ?? true;
   const resolvedVariables = readVariables(variables);

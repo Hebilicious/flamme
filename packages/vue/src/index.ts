@@ -6,13 +6,25 @@
  * `computed` selectors over it; the cache itself is never wrapped in `reactive`/`ref` (D6). The two
  * loading predicates come from `@flamme/runtime` and are re-exported for template use (§8.7).
  */
-export { FLAMME_KEY, FlammePlugin, createFlamme, useFlamme } from './client.js';
+export {
+  FLAMME_CLIENTS_KEY,
+  FLAMME_KEY,
+  FlammePlugin,
+  createFlamme,
+  useClientFor,
+  useFlamme,
+} from './client.js';
 export type {
   FlammeApp,
+  FlammeClientOptions,
   FlammeLocalOptions,
   FlammeOptions,
   FlammePluginOptions,
 } from './client.js';
+
+/** The composables a generated per-client barrel exports (`$flamme/<client>`). */
+export { bindClient } from './bind.js';
+export type { BoundFlammeComposables } from './bind.js';
 
 export { useSyncStatus } from './sync.js';
 export type { SyncStatusHandle } from './sync.js';

@@ -206,7 +206,7 @@ export function unsupportedPluginHook(plugins: readonly CompilerPlugin[]): strin
 }
 
 /** True when any plugin hook reads the compiler's documents or the emit bag. */
-function needsIr(plugins: readonly CompilerPlugin[]): boolean {
+export function needsIr(plugins: readonly CompilerPlugin[]): boolean {
   return plugins.some(
     (plugin) => plugin.beforeEmit !== undefined || plugin.afterEmit !== undefined,
   );
@@ -230,6 +230,9 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     defaultFragmentMasking: config.defaultFragmentMasking,
     logLevel: config.logLevel,
     routing: config.routing ?? {},
+    // The client this pass compiles for (`spec/spec.md` §4.10): baked into every artifact literal,
+    // so the runtime resolves a document to its own cache and transport.
+    ...(config.clientName === undefined ? {} : { client: config.clientName }),
   };
 }
 
@@ -428,16 +431,29 @@ export async function runNative(
 
   options.onPhase?.({ phase: 'native', ms: performance.now() - nativeStarted });
   diagnostics.push(...response.diagnostics);
+  const extraction = rehydrateExtraction(response, response.sources, response.sources);
+  const client = config.clientName;
   return {
     host,
     response,
-    extraction: rehydrateExtraction(response, response.sources, response.sources),
+    // Every document of a client pass belongs to that client (`spec/spec.md` §4.10): the tag is
+    // what the route planner and the emitters attribute a loader to a client with.
+    extraction: client === undefined ? extraction : tagDocuments(extraction, client),
     discovered: response.sources.map((source) => ({
       relative: source.relative,
       absolute: source.absolute,
     })),
     prepared: true,
   };
+}
+
+/** One client's extraction: every document of the pass carries the client that owns it. */
+function tagDocuments(extraction: ExtractResult, client: string): ExtractResult {
+  const documents: RawDocument[] = [];
+  for (const document of extraction.documents) {
+    documents.push({ ...document, client });
+  }
+  return { ...extraction, documents };
 }
 
 /** The response of a run that never reached the native compiler. */

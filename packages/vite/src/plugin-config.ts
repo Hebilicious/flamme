@@ -36,6 +36,7 @@ import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  clientsOf,
   createDiagnostic,
   toPosix,
   type CompilerPlugin,
@@ -80,7 +81,8 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
     // that emits their artifacts, exactly as the Vite driver's `routeDocuments` does for the dev
     // and build path. Without it a CLI-generated tree would carry the per-document topology and the
     // two drivers would write different route tables.
-    routeDocuments: (input) => routeDocuments(input.config, input.documents),
+    routeDocuments: (input) =>
+      routeDocuments(input.config, input.documents, input.clients),
     beforeEmit: (context: PluginContext) => {
       // A project that does not compile keeps its ordinary diagnostics only: planning a page tree
       // whose documents failed to build would repeat the same problems.
@@ -100,6 +102,7 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
         plan,
         documents,
         config: context.config,
+        ...clientGroups(context.config, documents),
       });
       if (onError !== 'ignore') {
         for (const warning of plan.warnings) {
@@ -169,6 +172,7 @@ function pruneRecordModules(context: PluginContext): void {
 function routeDocuments(
   config: ResolvedConfig,
   documents: readonly RawDocument[],
+  clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[],
 ): RouteDocumentResult {
   const plan = planRoutes({
     config,
@@ -177,10 +181,39 @@ function routeDocuments(
     files: pageFiles(config),
     documents,
   });
-  const composition: RouteComposition = planComposition({ plan, documents, config });
+  const composition: RouteComposition = planComposition({
+    plan,
+    documents,
+    config,
+    ...(clients === undefined
+      ? clientGroups(config, documents)
+      : { clients: clients.map((client) => ({ name: client.name, documents: client.documents })) }),
+  });
   return {
     documents: composition.documents,
     diagnostics: [...composition.warnings, ...composition.errors],
+  };
+}
+
+/**
+ * The documents grouped by the client that owns them (`spec/spec.md` §4.10), for `planComposition`.
+ *
+ * A single-schema project has one unnamed group and the member is omitted, so the planner takes the
+ * documents as they come. A multi-client run groups by `RawDocument.client`, which the driver set
+ * when it extracted each client; a document with no tag belongs to no client and to no group.
+ */
+function clientGroups(
+  config: ResolvedConfig,
+  documents: readonly RawDocument[],
+): { readonly clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[] } {
+  if (config.clients === undefined) {
+    return {};
+  }
+  return {
+    clients: clientsOf(config).map((client) => ({
+      name: client.name,
+      documents: documents.filter((document) => document.client === client.name),
+    })),
   };
 }
 

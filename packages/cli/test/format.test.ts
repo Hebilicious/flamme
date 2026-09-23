@@ -36,7 +36,7 @@ describe('diagnostic formatting', () => {
       diagnostic('src/a.graphql', 2, 1, 'FLM1001'),
     ];
     expect(formatCliDiagnostics(unsorted)).toEqual(
-      sortDiagnostics(unsorted).map(formatCliDiagnostic),
+      sortDiagnostics(unsorted).map((entry) => formatCliDiagnostic(entry)),
     );
     expect(formatCliDiagnostics(unsorted)).toEqual([
       'src/a.graphql:2:1  FLM1001  broken',

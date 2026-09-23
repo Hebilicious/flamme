@@ -92,6 +92,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         force: args.force,
         silent: args.silent,
         persisted: args.persisted,
+        client: args.client,
         signal: options.signal,
       });
     }
@@ -101,6 +102,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         configFile: args.configFile,
         json: args.json,
         persisted: args.persisted,
+        client: args.client,
       });
     }
     if (args.command === 'explain') {
@@ -110,6 +112,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         document: args.document,
         fragment: args.fragment,
         json: args.json,
+        client: args.client,
       });
     }
     if (args.command === 'refs') {
@@ -118,6 +121,7 @@ async function dispatch(args: ParsedArgs, io: ResolvedIo, options: RunOptions): 
         configFile: args.configFile,
         fragment: args.fragment,
         json: args.json,
+        client: args.client,
       });
     }
     return await runInit({ io, dryRun: args.dryRun });

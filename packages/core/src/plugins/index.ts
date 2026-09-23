@@ -22,6 +22,7 @@ export {
   type EmitContext,
   type PluginContext,
   type RouteDocument,
+  type RouteDocumentClient,
   type RouteDocumentInput,
   type RouteDocumentResult,
 } from './host.js';

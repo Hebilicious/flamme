@@ -136,6 +136,20 @@ export interface RouteDocumentInput {
   readonly runtimeDir: string;
   /** Every document this run extracted, in extraction order. */
   readonly documents: readonly RawDocument[];
+  /**
+   * The same documents, grouped by the client that owns them, for a project that declares several
+   * (`spec/spec.md` §4.10). A composer reads this to plan one composition per client; a
+   * single-schema project has no clients and the member is absent.
+   */
+  readonly clients?: readonly RouteDocumentClient[];
+}
+
+/** One client's documents, as {@link CompilerPlugin.routeDocuments} receives them. */
+export interface RouteDocumentClient {
+  /** The client name (a key of `config.clients`). */
+  readonly name: string;
+  /** Every document this client owns, in extraction order. */
+  readonly documents: readonly RawDocument[];
 }
 
 /**
@@ -167,6 +181,12 @@ export interface RouteDocument {
    * the page instead and says which composition it came from.
    */
   readonly file: string;
+  /**
+   * The client this composed document belongs to (`spec/spec.md` §4.10): the client that owns every
+   * participant of the composition. Absent for a single-schema project, where there is one pass and
+   * no client to name.
+   */
+  readonly client?: string;
 }
 
 /** What one plugin's `routeDocuments` hook returned. */
@@ -271,7 +291,10 @@ export interface CompilerHost {
    * `undefined` when no plugin composes, which is what keeps a project without a route plugin on
    * the plain per-document pipeline.
    */
-  routeDocuments(documents: readonly RawDocument[]): Promise<RouteDocumentResult | undefined>;
+  routeDocuments(
+    documents: readonly RawDocument[],
+    clients?: readonly RouteDocumentClient[],
+  ): Promise<RouteDocumentResult | undefined>;
   /** Runs `transformDocument` over one document and appends the result to the context. */
   transformDocument(document: IrDocument): Promise<IrDocument>;
   /** Runs the per-document `validate` hook over every document. */
@@ -526,6 +549,7 @@ export function createCompilerHost(
     },
     async routeDocuments(
       documents: readonly RawDocument[],
+      clients?: readonly RouteDocumentClient[],
     ): Promise<RouteDocumentResult | undefined> {
       const composed: RouteDocument[] = [];
       let found = false;
@@ -536,7 +560,13 @@ export function createCompilerHost(
         // oxlint-disable-next-line eslint/no-await-in-loop -- plugin hooks are ordered by contract
         const result = await invoke(plugin, 'routeDocuments', CONFIG_LOCATION, () =>
           plugin.routeDocuments?.(
-            { config, projectDir: config.projectDir, runtimeDir: config.runtimeDir, documents },
+            {
+              config,
+              projectDir: config.projectDir,
+              runtimeDir: config.runtimeDir,
+              documents,
+              ...(clients === undefined ? {} : { clients }),
+            },
             context,
           ),
         );

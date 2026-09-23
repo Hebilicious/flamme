@@ -1,0 +1,13 @@
+# The root layout's document, owned by the **cms** client (`flamme.config.ts`,
+# `clients.cms.include`). It is a route document: the route generator turns it into the layout
+# record's loader, and every navigation that passes through the layout composes it.
+#
+# No variables: the example's site is one page, so the slug is written here and the cms client's
+# `cacheKeys` (`Page: ['slug']`) is what normalizes the answer.
+query Chrome {
+  page(slug: "home") {
+    slug
+    title
+    intro
+  }
+}

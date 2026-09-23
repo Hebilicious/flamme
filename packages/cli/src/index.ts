@@ -10,6 +10,7 @@
 export { EXIT_CODES, exitMessage, type ExitCode } from './exit-codes.js';
 export {
   parseArgs,
+  usageLines,
   type CheckArgs,
   type CommandName,
   type ExplainArgs,
@@ -23,7 +24,18 @@ export { main, run, type RunOptions } from './main.js';
 export type { CliIo } from './io.js';
 export { formatCliDiagnostic, formatCliDiagnostics } from './diagnostics-output.js';
 export { formatExplanation, formatReferences } from './inspect-output.js';
-export { jsonDiagnostics, type JsonDiagnostic } from './commands/report.js';
+export {
+  assertClientName,
+  attributeClient,
+  clientScopeOf,
+  type ClientDiagnostic,
+} from './client-scope.js';
+export {
+  jsonDiagnostics,
+  runDiagnosticsOf,
+  type JsonDiagnostic,
+  type RunDiagnostics,
+} from './commands/report.js';
 export { createPipelineLock, type PipelineLock } from './pipeline.js';
 export {
   WATCH_DEBOUNCE_MS,

@@ -57,5 +57,11 @@ export interface IrDocument {
   readonly fragmentSelections: ReadonlyMap<string, SubscriptionSelection>;
   readonly ast: DocumentNode;
   readonly document: RawDocument;
+  /**
+   * The client this document was compiled for (`spec/spec.md` §4.10). Absent for a single-schema
+   * project; a multi-client run compiles once per client, and the read-only inspectors report which
+   * one a document came from.
+   */
+  readonly client?: string;
 }
 

@@ -1,10 +1,16 @@
 /**
- * The app plugin and the injection key (§8.1, §8.8).
+ * The app plugin and the injection key (§8.1, §8.8), and the client registry a multi-client app
+ * uses (`spec/spec.md` §4.10).
  *
  * `createFlamme` owns one client per app (one per request on the server), creates it inside a
  * **detached** `effectScope` so nothing it registers can attach to a module-level parent, marks it
  * raw so a `reactive()` wrapper can never deep-proxy the cache, and disposes client and scope
  * together (D6, `[vue-reactivity-ssr.md D.2, D.4 pitfall 7]`).
+ *
+ * With `clients`, it builds one client per declared name, each with its own cache, its own durable
+ * snapshot, its own offline queue and its own subscription transport, and provides a resolver the
+ * composables read. A document compiled for a client resolves to that client through
+ * `Artifact.client`, so `useQuery(Artifact)` needs no client argument at the call site.
  */
 import {
   effectScope,
@@ -16,8 +22,8 @@ import {
   type EffectScope,
   type InjectionKey,
 } from 'vue';
-import { createClient } from '@flamme/runtime';
-import { createLocalFirst } from '@flamme/local';
+import { createClient, createClientResolver } from '@flamme/runtime';
+import { createLocalFirst, DEFAULT_KEY } from '@flamme/local';
 import type {
   LocalAdapter,
   LocalEventTarget,
@@ -26,13 +32,15 @@ import type {
   LocalScheduler,
   OnlineSource,
 } from '@flamme/local';
-import { LOCAL_KEY } from '@flamme/local/vue';
+import { LOCAL_KEY, localFirstKey } from '@flamme/local/vue';
 import type {
   Cache,
   CachePolicy,
   Client,
   ClientConfig,
   ClientPlugin,
+  ClientResolver,
+  FlammeClients,
   SerializedCache,
   SubscribeFn,
   TransportFn,
@@ -42,6 +50,15 @@ import { warnOnce } from './dev.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
 export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
+
+/**
+ * Injection key for the client resolver of a multi-client app (`spec/spec.md` §4.10).
+ *
+ * `FLAMME_KEY` keeps providing the **default** client, so a plugin, a proof or a test that provides
+ * a bare client keeps working; the resolver is what a composable reads when the document names a
+ * client, and it is absent in exactly that single-client case.
+ */
+export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> = Symbol.for('flamme.clients');
 
 /**
  * How many apps each client has been installed into, so a module-scope client reused across SSR
@@ -74,11 +91,37 @@ export interface FlammeLocalOptions {
   readonly events?: LocalEventTarget | null;
 }
 
+/** Everything one client of a multi-client app needs (`spec/spec.md` §4.10). */
+export interface FlammeClientOptions {
+  /** A client this app takes ownership of, instead of building one. */
+  readonly client?: Client;
+  /** Transport for every request of this client. */
+  readonly fetch?: TransportFn;
+  /** Subscription transport, when the client subscribes. */
+  readonly subscribe?: SubscribeFn;
+  /** A pre-built cache, forwarded to `createClient`. */
+  readonly cache?: Cache;
+  /** Runtime plugins, forwarded to `createClient`. */
+  readonly plugins?: readonly ClientPlugin[];
+  /** The policy an artifact without a baked policy falls back to. */
+  readonly cachePolicy?: CachePolicy;
+  /** Type name → key fields; pass this client's generated `cacheKeys`. */
+  readonly keys?: Readonly<Record<string, readonly string[]>>;
+  /** The key fields used for a type with no entry. */
+  readonly defaultKeys?: readonly string[];
+  /** Custom scalar unmarshalling, forwarded to `createClient`. */
+  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>;
+  /** Hydrated synchronously, before the app mounts (§8.11). */
+  readonly hydrate?: SerializedCache;
+  /** Local-first for this client, exactly as {@link FlammeOptions.local} is for a whole app. */
+  readonly local?: boolean | FlammeLocalOptions;
+}
+
 /**
  * The configuration `createFlamme` accepts: either a client that already exists, or the factory and
  * config that build one inside the detached scope.
  */
-export interface FlammeOptions {
+export interface FlammeOptions<N extends string = string> {
   /** A client this app takes ownership of. Mutually exclusive with {@link FlammeOptions.createClient}. */
   readonly client?: Client;
   /**
@@ -115,24 +158,43 @@ export interface FlammeOptions {
    * {@link FlammeApp.ready} resolves once the snapshot is restored.
    */
   readonly local?: boolean | FlammeLocalOptions;
+  /**
+   * The clients of a multi-client app (`spec/spec.md` §4.10), keyed by the generated client names:
+   * one cache, one durable snapshot, one offline queue, one subscription transport and one SSR
+   * payload entry each. Mutually exclusive with the single-client members above, except `plugins`
+   * and `createClient`, which are shared defaults.
+   *
+   * Type it with the generated `ClientName` union (`createFlamme<ClientName>({ … })`) so a client
+   * the build declares and the runtime forgets is a type error: the record is exhaustive over `N`.
+   */
+  readonly clients?: Readonly<Record<N, FlammeClientOptions>>;
+  /** The client a name-less lookup returns; the first declared one by default. */
+  readonly defaultClient?: string;
 }
 
 /** The handle the plugin installs and the app disposes. */
 export interface FlammeApp {
   /** The raw (never reactive) client every composable injects. */
   readonly client: Client;
+  /** Every client, by name. Empty for a single-schema app. */
+  readonly clients: FlammeClients;
+  /** Resolves a client by name; the composables read it for `Artifact.client`. */
+  readonly resolver: ClientResolver;
   /** `app.use(flamme.plugin)`. Installs the client and, with `local`, the local-first store. */
   readonly plugin: { install(app: App): void };
   /** The detached scope the client was created in. */
   readonly scope: EffectScope;
   /** The local-first store `local` asked for, or `null` when the app has none. */
   readonly local: LocalFirst | null;
+  /** Every client's local-first store, by client name. */
+  readonly locals: Readonly<Record<string, LocalFirst>>;
   /**
-   * Resolves when the container is usable: the client exists and, with `local`, the durable
+   * Resolves when the container is usable: every client exists and, with `local`, every durable
    * snapshot is restored and the queued writes are back in their optimistic layers.
    *
    * Await it before the router is built and before the first render, which is what makes a warm
-   * start paint from the device with no request at all.
+   * start paint from the device with no request at all. With `clients`, it waits for **every**
+   * client a screen could paint from.
    */
   readonly ready: Promise<void>;
   /** Aborts in-flight work, disposes the stack LIFO, stops the scope. Idempotent. */
@@ -157,11 +219,7 @@ export const FlammePlugin: { install(app: App, options: FlammePluginOptions): vo
  * Builds the plugin object a `Client` is installed through. Shared by {@link createFlamme} and
  * {@link FlammePlugin} so both surfaces provide the same key and global property.
  */
-function installClient(
-  app: App,
-  client: Client,
-  onUnmount?: () => void,
-): void {
+function installClient(app: App, client: Client, onUnmount?: () => void): void {
   app.provide(FLAMME_KEY, client);
   // `$flamme` is declared `readonly` (it is a template read surface, §8.1), so the install
   // writes it through `Object.assign`, which the declared type does not forbid.
@@ -173,12 +231,14 @@ function installClient(
 
 /** Collects the `ClientConfig` fields an options object actually carries (exactOptionalPropertyTypes). */
 function clientConfigOf(
-  options: FlammeOptions,
+  options: FlammeClientOptions,
   fetch: TransportFn,
   plugins: readonly ClientPlugin[] | undefined,
+  name: string | undefined,
 ): ClientConfig {
   return {
     fetch,
+    ...(name === undefined ? {} : { name }),
     ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
     ...(options.cache === undefined ? {} : { cache: options.cache }),
     ...(plugins === undefined ? {} : { plugins }),
@@ -193,31 +253,28 @@ function clientConfigOf(
  * The store `createFlamme`'s `local` option asks for, or `null`.
  *
  * `local: true` is the browser default (`createLocalFirst({})`); an object is forwarded field by
- * field, so `exactOptionalPropertyTypes` never sees an explicit `undefined`.
+ * field, so `exactOptionalPropertyTypes` never sees an explicit `undefined`. A named client's
+ * snapshot is namespaced under the app's key (`.shop`), because two stores on one key would clobber
+ * each other and replay one client's queue through the other client's transport.
  */
-function localStoreOf(local: FlammeOptions['local']): LocalFirst | null {
+function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst | null {
   if (local === undefined || local === false) {
     return null;
   }
-  if (local === true) {
-    return createLocalFirst({});
-  }
+  const configured: FlammeLocalOptions = local === true ? {} : local;
+  const key = name === undefined ? configured.key : `${configured.key ?? DEFAULT_KEY}.${name}`;
   return createLocalFirst({
-    ...(local.adapter === undefined ? {} : { adapter: local.adapter }),
-    ...(local.key === undefined ? {} : { key: local.key }),
-    ...(local.online === undefined ? {} : { online: local.online }),
-    ...(local.retry === undefined ? {} : { retry: local.retry }),
-    ...(local.maxAttempts === undefined ? {} : { maxAttempts: local.maxAttempts }),
-    ...(local.now === undefined ? {} : { now: local.now }),
-    ...(local.schedule === undefined ? {} : { schedule: local.schedule }),
-    ...(local.events === undefined ? {} : { events: local.events }),
+    ...(configured.adapter === undefined ? {} : { adapter: configured.adapter }),
+    ...(key === undefined ? {} : { key }),
+    ...(configured.online === undefined ? {} : { online: configured.online }),
+    ...(configured.retry === undefined ? {} : { retry: configured.retry }),
+    ...(configured.maxAttempts === undefined ? {} : { maxAttempts: configured.maxAttempts }),
+    ...(configured.now === undefined ? {} : { now: configured.now }),
+    ...(configured.schedule === undefined ? {} : { schedule: configured.schedule }),
+    ...(configured.events === undefined ? {} : { events: configured.events }),
   });
 }
 
-/**
- * Creates the per-app container: a detached scope, the client inside it, hydration before mount, and
- * one idempotent `dispose()`.
- */
 /** Reports a client that a second app installed on the server, once per client. */
 function reportServerReuse(client: Client): void {
   if (typeof window !== 'undefined') {
@@ -235,23 +292,64 @@ function reportServerReuse(client: Client): void {
   }
 }
 
-export function createFlamme(options: FlammeOptions): FlammeApp {
-  const scope = effectScope(true);
-  const build = options.createClient ?? createClient;
-  const fetch = options.fetch;
-  // The store is built first: its pipeline plugin has to be in the plugin list of the client this
-  // call builds, because the plugin list is resolved once, when the client is constructed.
-  const local = localStoreOf(options.local);
-  let created = options.client;
-  if (created === undefined) {
-    if (fetch === undefined) {
-      throw new Error(
-        'createFlamme() needs { fetch } (or { client } / { createClient }) to build a client',
-      );
+/** One client of the container, with the store and the restore promise that belong to it. */
+interface BuiltClient {
+  readonly name: string | undefined;
+  readonly client: Client;
+  readonly local: LocalFirst | null;
+  readonly ready: Promise<void>;
+}
+
+/** One client's options inside the container, with the app-level shared defaults applied. */
+interface ClientEntry extends FlammeClientOptions {
+  readonly name: string | undefined;
+  /** The app-level plugin list, when the client declares none. */
+  readonly sharedPlugins?: readonly ClientPlugin[];
+}
+
+/** The per-client options of one container, in declaration order. */
+function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly ClientEntry[] {
+  if (options.clients === undefined) {
+    return [{ ...options, name: undefined }];
+  }
+  const entries: ClientEntry[] = [];
+  // The named record is spread into a string-keyed one so the loop sees the names as strings: the
+  // type parameter `N` is what makes the record exhaustive, not what the container iterates by.
+  const declared: Readonly<Record<string, FlammeClientOptions>> = { ...options.clients };
+  for (const [name, client] of Object.entries(declared)) {
+    const entry: {
+      -readonly [K in keyof ClientEntry]: ClientEntry[K];
+    } = { ...client, name };
+    if (entry.plugins === undefined && options.plugins !== undefined) {
+      entry.plugins = options.plugins;
     }
-    const plugins =
-      local === null ? options.plugins : [...(options.plugins ?? []), local.plugin];
-    created = scope.run(() => build(clientConfigOf(options, fetch, plugins)));
+    if (entry.local === undefined && options.local !== undefined) {
+      entry.local = options.local;
+    }
+    entries.push(entry);
+  }
+  return entries;
+}
+
+/** Builds one client inside the scope, with its local store and its restore promise. */
+function buildClient(
+  scope: EffectScope,
+  build: (config: ClientConfig) => Client,
+  options: ClientEntry,
+): BuiltClient {
+  const local = localStoreOf(options.local, options.name);
+  const fetch = options.fetch;
+  if (options.client === undefined && fetch === undefined) {
+    throw new Error(
+      options.name === undefined
+        ? 'createFlamme() needs { fetch } (or { client } / { createClient }) to build a client'
+        : `createFlamme({ clients }) needs a "fetch" (or a "client") for the "${options.name}" client`,
+    );
+  }
+  let created = options.client;
+  if (created === undefined && fetch !== undefined) {
+    const plugins = local === null ? options.plugins : [...(options.plugins ?? []), local.plugin];
+    created = scope.run(() => build(clientConfigOf(options, fetch, plugins, options.name)));
   }
   if (created === undefined) {
     throw new Error('createFlamme() could not create a client: the detached scope was stopped');
@@ -270,7 +368,7 @@ export function createFlamme(options: FlammeOptions): FlammeApp {
       // after every request. A queued mutation still persists itself.
       warnOnce(
         'local-with-existing-client',
-        'createFlamme({ client, local }) cannot add the local store\'s plugin to a client it did ' +
+        "createFlamme({ client, local }) cannot add the local store's plugin to a client it did " +
           'not build, so query results persist on the page lifecycle events only. Build the ' +
           'client inside createFlamme({ fetch, local }) to persist after every request.',
       );
@@ -279,31 +377,92 @@ export function createFlamme(options: FlammeOptions): FlammeApp {
   }
   // `local.restore()` never rejects: a storage failure is reported on the status. The promise is
   // what the app awaits before the router exists, so a warm start paints from the device.
-  const ready = local === null ? Promise.resolve() : local.restore();
+  return {
+    name: options.name,
+    client: raw,
+    local,
+    ready: local === null ? Promise.resolve() : local.restore(),
+  };
+}
+
+/**
+ * Creates the per-app container: a detached scope, every client inside it, hydration before mount,
+ * and one idempotent `dispose()`.
+ */
+export function createFlamme<N extends string = string>(options: FlammeOptions<N>): FlammeApp {
+  const scope = effectScope(true);
+  const build = options.createClient ?? createClient;
+  const built = clientOptionsOf(options).map((entry) => buildClient(scope, build, entry));
+  const primary = built[0];
+  if (primary === undefined) {
+    throw new Error('createFlamme({ clients }) needs at least one client');
+  }
+  const clients: Record<string, Client> = {};
+  const locals: Record<string, LocalFirst> = {};
+  for (const entry of built) {
+    if (entry.name === undefined) {
+      continue;
+    }
+    clients[entry.name] = entry.client;
+    if (entry.local !== null) {
+      locals[entry.name] = entry.local;
+    }
+  }
+  const named = built.length > 1 || primary.name !== undefined;
+  const defaultName = options.defaultClient ?? primary.name;
+  if (defaultName !== undefined && clients[defaultName] === undefined) {
+    throw new Error(
+      `createFlamme({ defaultClient: "${defaultName}" }) names a client the app does not declare ` +
+        `(it has ${Object.keys(clients).map((name) => `"${name}"`).join(', ')}).`,
+    );
+  }
+  const resolver = createClientResolver(clients, defaultName, primary.client);
+  /** The client a name-less lookup returns: the default, or the single client. */
+  const defaultClient = named ? (resolver.default ?? primary.client) : primary.client;
+  const ready = Promise.all(built.map((entry) => entry.ready)).then(() => undefined);
 
   let disposed = false;
   const flamme: FlammeApp = {
-    client: raw,
+    client: defaultClient,
+    clients,
+    resolver,
     scope,
-    local,
+    local: primary.local,
+    locals,
     ready,
     dispose: (): void => {
       if (disposed) {
         return;
       }
       disposed = true;
-      local?.dispose();
-      raw.dispose();
+      for (const entry of built) {
+        entry.local?.dispose();
+      }
+      for (const entry of built) {
+        entry.client.dispose();
+      }
       scope.stop();
     },
     plugin: {
       install(app: App): void {
-        reportServerReuse(raw);
-        installClient(app, raw, () => {
+        for (const entry of built) {
+          reportServerReuse(entry.client);
+        }
+        installClient(app, defaultClient, () => {
           flamme.dispose();
         });
-        if (local !== null) {
-          app.provide(LOCAL_KEY, local);
+        if (named) {
+          app.provide(FLAMME_CLIENTS_KEY, resolver);
+        }
+        for (const entry of built) {
+          if (entry.local === null) {
+            continue;
+          }
+          if (entry.name === undefined) {
+            app.provide(LOCAL_KEY, entry.local);
+          } else {
+            app.provide(localFirstKey(entry.name), entry.local);
+          }
         }
       },
     },
@@ -314,16 +473,50 @@ export function createFlamme(options: FlammeOptions): FlammeApp {
 /**
  * The injected client. Throws when called outside a setup/plugin context or when no client was
  * provided, because both are silent misconfigurations otherwise (§8.8).
+ *
+ * With a name, it resolves that client of a multi-client app; without one, the default client, which
+ * is what a single-client app has always had.
  */
-export function useFlamme(): Client {
+export function useFlamme(name?: string): Client {
   if (!hasInjectionContext()) {
     throw new Error('useFlamme() must be called inside setup() or a plugin install');
+  }
+  if (name !== undefined) {
+    // A default keeps Vue from warning about a missing injection in the single-client apps that
+    // never provide a registry, which is the common case.
+    const resolver = inject(FLAMME_CLIENTS_KEY, null);
+    if (resolver === null) {
+      throw new Error(
+        `no flamme client named "${name}": this app has one client and no client registry; ` +
+          'build it with createFlamme({ clients })',
+      );
+    }
+    return resolver(name);
   }
   const client = inject(FLAMME_KEY);
   if (client === undefined) {
     throw new Error('no flamme client found; call app.use(createFlamme({ … }).plugin)');
   }
   return client;
+}
+
+/**
+ * The client a document belongs to: its own `Artifact.client` when the compiler named one, and the
+ * app's default client otherwise.
+ *
+ * This is what keeps a multi-client call site free of a client argument: the artifact and the client
+ * it was validated against travel together, and a document compiled for a client the app does not
+ * register fails loudly instead of reading the wrong cache.
+ */
+export function useClientFor(artifact?: { readonly client?: string }): Client {
+  if (!hasInjectionContext()) {
+    throw new Error('useClientFor() must be called inside setup() or a plugin install');
+  }
+  const resolver = inject(FLAMME_CLIENTS_KEY, null);
+  if (resolver !== null) {
+    return resolver(artifact?.client);
+  }
+  return useFlamme();
 }
 
 declare module 'vue' {

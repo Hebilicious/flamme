@@ -15,8 +15,29 @@
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
-import { loadConfig, resolveConfig, type FlammeConfig, type ResolvedConfig } from './config.js';
 import {
+  clientConfig,
+  clientsOf,
+  loadConfig,
+  resolveConfig,
+  type FlammeConfig,
+  type ResolvedConfig,
+} from './config.js';
+import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
+import {
+  emitAggregateManifest,
+  emitClientBindings,
+  emitClientsModule,
+  emitRootIndex,
+  emitRootTsconfig,
+  mergeAmbient,
+  rootOwnedPath,
+  type AggregateManifestDocument,
+  type ClientAmbientDeclaration,
+} from './client-tree.js';
+import {
+  artifactNameOf,
+  needsIr,
   prepareNativeTree,
   rehydrateIrDocuments,
   rehydrateSchemaIndex,
@@ -33,11 +54,16 @@ import {
   hasErrors,
   type Diagnostic,
 } from './diagnostics.js';
-import { type ExtractResult, type PhaseObserver } from './extract.js';
+import { type ExtractResult, type PhaseObserver, type RawDocument } from './extract.js';
 import { type IrDocument } from './ir.js';
 import { artifactModulePath, compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
-import { type CompilerHost, type RouteDocument } from './plugins/host.js';
+import {
+  createCompilerHost,
+  type CompilerHost,
+  type CompilerPlugin,
+  type RouteDocument,
+} from './plugins/host.js';
 import { type SchemaIndex } from './schema.js';
 
 /** One compiled artifact, as `manifest.json` and the drivers see it. */
@@ -52,6 +78,11 @@ export interface CompiledArtifact {
   readonly source: string;
   /** Path relative to `runtimeDir` (`artifacts/Info.ts`). */
   readonly artifactFile: string;
+  /**
+   * The client that compiled this document (`spec/spec.md` §4.10). Absent for a single-schema
+   * project; a multi-client artifact's specifier is `$flamme/<client>/<artifactFile>`.
+   */
+  readonly client?: string;
   readonly paginated: readonly (readonly string[])[];
   readonly lists: readonly string[];
 }
@@ -87,6 +118,11 @@ export interface CompiledProject {
   readonly diagnostics: readonly Diagnostic[];
   /** `undefined` when the schema could not be loaded; `documents` is empty then. */
   readonly schema: SchemaIndex | undefined;
+  /**
+   * The per-client view of the same compile (`spec/spec.md` §4.10): each client's schema and the
+   * documents validated against it. Absent for a single-schema project.
+   */
+  readonly clients?: readonly CompiledClientProject[];
 }
 
 /** Options shared by the drivers. */
@@ -130,8 +166,19 @@ export interface GenerateOptions {
    * already has) and hands them over here, so they are validated, IR'd, emitted and manifested
    * exactly like discovered documents in one pass. When this is absent, a plugin that implements
    * `routeDocuments` supplies them instead (the CLI path, where `generate()` is the only driver).
+   *
+   * A multi-client project carries one entry per (record, client) here, each with its `client` set:
+   * the run compiles a composed document in its own client's pass, and no other.
    */
   readonly routeDocuments?: readonly RouteDocument[];
+  /**
+   * The extraction of every client, when the caller already performed it (`spec/spec.md` §4.10).
+   *
+   * A multi-client run needs the documents before it can plan a composition or check ownership, and
+   * the Vite driver extracts every client anyway to plan its routes. Handing the result over keeps
+   * the run single-pass per client; without it, `generate()` extracts first and compiles second.
+   */
+  readonly clientsExtraction?: Readonly<Record<string, ExtractResult>>;
 }
 
 /**
@@ -165,6 +212,18 @@ export interface GenerateCache {
    * TypeScript fields above are the oracle's own cache and are never mixed with it.
    */
   native?: string;
+  /**
+   * A multi-client project's session state, one entry per client name
+   * (`spec/spec.md` §4.10). One native call compiles one schema, so there is one
+   * opaque state per client and the single-client `native` member is unused.
+   */
+  clients?: Record<string, string>;
+  /**
+   * A multi-client project's per-client extraction, the mirror of `extraction` for the Vite
+   * driver's incremental pass: a watcher change set re-reads the files it names in every client
+   * that owns them, and nothing else.
+   */
+  clientExtractions?: Readonly<Record<string, ExtractResult>>;
 }
 
 /**
@@ -427,7 +486,60 @@ export async function compileProject(
   if (unsupported !== undefined) {
     throw new CompileError([unsupported]);
   }
+  if (config.clients !== undefined) {
+    return compileClientsProject(config, options);
+  }
   return compileProjectWithRust(config, options);
+}
+
+/**
+ * The multi-client compile without a write: one pass per client, the artifacts of every client under
+ * the client that compiled them, and a throw when any error diagnostic exists (§4.9).
+ *
+ * `compileProject` is the read-only half of `generate` and stays read-only here: the composition is
+ * planned (a plugin may supply it), nothing is written, nothing is deleted and no cache advances.
+ */
+async function compileClientsProject(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+): Promise<CodegenResult> {
+  const diagnostics: Diagnostic[] = [];
+  const plugins = config.plugins ?? [];
+  const host = createCompilerHostFor(config, plugins, { ...options, check: true }, diagnostics);
+  const runs = await runClientPasses(
+    config,
+    clientConfigsOf(config),
+    { ...options, check: true },
+    diagnostics,
+    plugins,
+    host,
+  );
+  if (runs === undefined) {
+    await host.resolveConfig();
+    throw new CompileError(diagnostics);
+  }
+  const artifacts = runs.flatMap((entry) => clientArtifactsOf(entry));
+  if (hasErrors(diagnostics)) {
+    throw new CompileError(diagnostics);
+  }
+  return {
+    artifacts,
+    diagnostics,
+    written: [],
+    compiled: artifacts.map((artifact) => `${artifact.client}/${artifact.name}`),
+    extraction: mergeExtractions(
+      runs.map((entry) => entry.run.extraction),
+      runs.flatMap((entry) => entry.run.extraction.documents),
+    ),
+  };
+}
+
+/** Every artifact of one client's pass, tagged with the client that compiled it. */
+function clientArtifactsOf(entry: ClientCodegenRun): readonly CompiledArtifact[] {
+  return entry.run.response.artifacts.map((artifact) => ({
+    ...toCompiledArtifact(artifact),
+    client: entry.name,
+  }));
 }
 
 /**
@@ -619,6 +731,9 @@ export async function compileDocuments(
   if (unsupported !== undefined) {
     return { documents: [], diagnostics: [unsupported], schema: undefined };
   }
+  if (config.clients !== undefined) {
+    return compileClients(config, options);
+  }
   return compileDocumentsWithRust(config, options);
 }
 
@@ -697,8 +812,18 @@ export async function emitProject(
 export interface LandTreeInput {
   readonly config: ResolvedConfig;
   readonly host: CompilerHost;
-  /** Every artifact name the stale sweep must keep. */
+  /**
+   * Every artifact the stale sweep must keep. A single-schema run names them by document
+   * (`Info`); a multi-client run names them by their client-relative path
+   * (`shop/artifacts/Info.ts`), which is also what it passes as `artifactDirectories`.
+   */
   readonly documentNames: readonly string[];
+  /**
+   * The `artifacts` directories to sweep, relative to `runtimeDir`. Default `['artifacts']`; a
+   * multi-client run adds one per client, and the root `artifacts/` is swept too so a project that
+   * switched from one schema to `clients` does not keep the tree the old shape wrote.
+   */
+  readonly artifactDirectories?: readonly string[];
   readonly onPhase?: PhaseObserver;
 }
 
@@ -709,6 +834,7 @@ export interface LandTreeInput {
  */
 export async function landTree(input: LandTreeInput): Promise<readonly string[]> {
   const { config, host, documentNames } = input;
+  const directories = input.artifactDirectories ?? ['artifacts'];
   const options = input.onPhase === undefined ? {} : { onPhase: input.onPhase };
   const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
@@ -766,7 +892,10 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
   // A `delete` is a tombstone, not a no-op: the file an earlier run wrote is removed
   // once this run's tree is on disk.
   await removeEmitted(config, host.emit.deleted());
-  await removeStaleArtifacts(config, staleKeepSet(documentNames, host));
+  for (const directory of directories) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one sweep per artifact directory
+    await removeStaleArtifacts(config, staleKeepSet(documentNames, host), directory);
+  }
   await host.afterEmit(written);
   return written;
 }
@@ -776,11 +905,21 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
  * the bag itself carries, so a plugin's own module under `artifacts/` survives.
  */
 function staleKeepSet(documentNames: readonly string[], host: CompilerHost): ReadonlySet<string> {
-  const keep = new Set(documentNames);
+  // An entry is either a bare document name (single schema) or a path relative to `runtimeDir`
+  // (multi-client); both spell the artifact the sweep must keep, and the check below normalizes to
+  // the name the directory entry carries.
+  const keep = new Set<string>();
+  for (const name of documentNames) {
+    keep.add(name.includes('/') ? baseNameOf(name.slice(name.lastIndexOf('/') + 1)) : name);
+  }
   for (const file of host.emit.paths()) {
-    const artifact = file.startsWith('artifacts/') ? file.slice('artifacts/'.length) : undefined;
-    if (artifact !== undefined && !artifact.includes('/')) {
-      keep.add(baseNameOf(artifact));
+    if (!file.endsWith('.ts')) {
+      continue;
+    }
+    const base = file.slice(file.lastIndexOf('/') + 1);
+    const artifact = base.slice(0, -'.ts'.length);
+    if (artifact.length > 0 && !artifact.includes('/')) {
+      keep.add(artifact);
     }
   }
   return keep;
@@ -848,8 +987,9 @@ async function emitSet(input: EmitSetInput): Promise<ReadonlySet<string> | undef
 async function removeStaleArtifacts(
   config: ResolvedConfig,
   keep: ReadonlySet<string>,
+  artifactsDirectory = 'artifacts',
 ): Promise<void> {
-  const directory = join(config.runtimeDir, 'artifacts');
+  const directory = join(config.runtimeDir, artifactsDirectory);
   const entries = await readdir(directory).catch(() => [] as string[]);
   const stale = entries.filter((entry) => {
     if (!entry.endsWith('.ts') && !entry.endsWith('.tmp')) {
@@ -916,7 +1056,515 @@ export async function generate(
       extraction: undefined,
     };
   }
+  if (config.clients !== undefined) {
+    return generateClients(config, options, diagnostics);
+  }
   return generateWithRust(config, options, diagnostics);
+}
+
+/* ------------------------------------------------------------------------ multi-client */
+
+/**
+ * One client's compile inside a multi-client run (`spec/spec.md` §4.10).
+ *
+ * A project with `clients` compiles once per client, because one native call compiles one schema:
+ * the schema, the discovery globs and the generated tree are all per client, and the runtime's
+ * caches are separate by construction.
+ */
+export interface ClientCodegenRun {
+  /** The client name (a key of `config.clients`). */
+  readonly name: string;
+  /** The client's own resolved config: its schema, its globs, `<runtimeDir>/<name>`. */
+  readonly config: ResolvedConfig;
+  readonly run: RustRun;
+  /**
+   * The artifacts this client's pass re-serializes. `undefined` is every one. Filled in once the
+   * passes are done, because the probe reads the client's own generated directory.
+   */
+  emitArtifacts: ReadonlySet<string> | undefined;
+}
+
+/** One client's compiled IR, for the read-only inspectors (`flamme explain`, `flamme refs`). */
+export interface CompiledClientProject {
+  readonly name: string;
+  /** `undefined` when that client's schema could not be loaded. */
+  readonly schema: SchemaIndex | undefined;
+  readonly documents: readonly IrDocument[];
+}
+
+/** A multi-client result that never reached a tree: nothing written, nothing deleted. */
+function noClientTree(diagnostics: Diagnostic[], extraction?: ExtractResult): CodegenResult {
+  return { artifacts: [], diagnostics, written: [], compiled: [], extraction };
+}
+
+/** One client's config, in declaration order. */
+function clientConfigsOf(config: ResolvedConfig): readonly ResolvedConfig[] {
+  return clientsOf(config).map((client) => clientConfig(config, client.name));
+}
+
+/**
+ * The ownership check of a multi-client run (`FLM2006`/`FLM2007`).
+ *
+ * A document belongs to exactly one client: the one whose `include` globs match it. The check runs
+ * before a single artifact is emitted, because a document whose client is ambiguous is a document
+ * validated against a schema it may not belong to.
+ */
+async function clientOwnershipOf(
+  config: ResolvedConfig,
+  extractions: readonly ExtractResult[],
+): Promise<readonly Diagnostic[]> {
+  const documents = extractions.flatMap((extraction) =>
+    extraction.documents.map((document) => document.relativePath),
+  );
+  const candidates = await documentCandidatesOf(config, documents);
+  return clientOwnershipDiagnostics(config, candidates);
+}
+
+/**
+ * Compiles every client and returns one run per client, or `undefined` when the run has no tree to
+ * describe (a schema that could not be read, or an ownership error).
+ *
+ * Two shapes, mirroring the single-schema `runNativeComposed`:
+ *
+ * - a caller that extracted and planned itself (`options.clientsExtraction`, the Vite driver) gives
+ *   each client's share of the composed documents, and one native pass per client is enough;
+ * - a caller that did not (`flamme generate`, where `generate()` is the only driver) gets the
+ *   two-phase shape: one pass per client to extract, the composition planned **once** over the
+ *   union, and a second pass per client carrying its own composed documents. Planning once is what
+ *   makes a navigation touching two clients one composed request **per client**, in parallel.
+ */
+async function runClientPasses(
+  config: ResolvedConfig,
+  configs: readonly ResolvedConfig[],
+  options: GenerateOptions,
+  diagnostics: Diagnostic[],
+  plugins: readonly CompilerPlugin[],
+  host: CompilerHost,
+  extra: { readonly includeIr?: boolean } = {},
+): Promise<readonly ClientCodegenRun[] | undefined> {
+  const provided = options.routeDocuments;
+  const composes = plugins.some((plugin) => plugin.routeDocuments !== undefined);
+  const extracted = options.clientsExtraction;
+
+  // A caller that already extracted (`options.clientsExtraction`) never pays for the first pass; it
+  // either planned the composition itself (the Vite driver) or asks for it here.
+  if (extracted !== undefined) {
+    const documentsOf = (name: string): readonly RawDocument[] => extracted[name]?.documents ?? [];
+    let composed = provided;
+    if (composed === undefined && composes) {
+      const planned = await host.routeDocuments(
+        Object.values(extracted).flatMap((extraction) => extraction.documents),
+        configs.map((client) => ({
+          name: client.clientName ?? '',
+          documents: documentsOf(client.clientName ?? ''),
+        })),
+      );
+      composed = planned?.documents ?? [];
+    }
+    const runs = await runClientPassesFor(configs, options, diagnostics, plugins, extra, composed ?? []);
+    diagnostics.push(...(await clientOwnershipOf(config, Object.values(extracted))));
+    return hasErrors(diagnostics) ? undefined : runs;
+  }
+
+  if (provided !== undefined || !composes) {
+    const runs = await runClientPassesFor(
+      configs,
+      options,
+      diagnostics,
+      plugins,
+      extra,
+      provided ?? [],
+    );
+    diagnostics.push(...(await clientOwnershipOf(config, runs.map((entry) => entry.run.extraction))));
+    return hasErrors(diagnostics) ? undefined : runs;
+  }
+
+  const first: { readonly config: ResolvedConfig; readonly run: RustRun }[] = [];
+  for (const client of configs) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
+    const run = await runNative(client, options, diagnostics, plugins, {
+      ...extra,
+      saveCache: true,
+    });
+    first.push({ config: client, run });
+  }
+  if (first.some((entry) => !entry.run.prepared)) {
+    return undefined;
+  }
+  diagnostics.push(...(await clientOwnershipOf(config, first.map((entry) => entry.run.extraction))));
+  if (hasErrors(diagnostics)) {
+    return undefined;
+  }
+  const union = first.flatMap((entry) => entry.run.extraction.documents);
+  const planned = await host.routeDocuments(
+    union,
+    first.map((entry) => ({
+      name: entry.config.clientName ?? '',
+      documents: entry.run.extraction.documents,
+    })),
+  );
+  const composed = planned?.documents ?? [];
+  const runs: ClientCodegenRun[] = [];
+  for (const entry of first) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
+    const run = await runNative(entry.config, options, diagnostics, plugins, {
+      ...extra,
+      routeDocuments: composed.filter((document) => document.client === entry.config.clientName),
+      previousCache: entry.run.response.cacheState,
+      ...(options.files === undefined ? { changeSet: [] } : {}),
+    });
+    runs.push({
+      name: entry.config.clientName ?? '',
+      config: entry.config,
+      run,
+      emitArtifacts: undefined,
+    });
+  }
+  return runs;
+}
+
+/** One native pass per client, carrying each client's share of the composed documents. */
+async function runClientPassesFor(
+  configs: readonly ResolvedConfig[],
+  options: GenerateOptions,
+  diagnostics: Diagnostic[],
+  plugins: readonly CompilerPlugin[],
+  extra: { readonly includeIr?: boolean },
+  composed: readonly RouteDocument[],
+): Promise<readonly ClientCodegenRun[]> {
+  const runs: ClientCodegenRun[] = [];
+  for (const client of configs) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one native compile per client
+    const run = await runNative(client, options, diagnostics, plugins, {
+      ...extra,
+      routeDocuments: composed.filter((document) => document.client === client.clientName),
+    });
+    runs.push({ name: client.clientName ?? '', config: client, run, emitArtifacts: undefined });
+  }
+  return runs;
+}
+
+/**
+ * Fills one host's emit bag with every client's tree, prefixed by the client name, and collects what
+ * the root synthesizer needs: the documents of the aggregate manifest and the `.gql` declarations of
+ * the merged `ambient.d.ts`.
+ *
+ * A client's own `tsconfig.json` is skipped: it sits one level too deep for its `../src/**`
+ * includes, and the root synthesizer writes the one program that covers every client.
+ */
+function fillClientTree(
+  host: CompilerHost,
+  runs: readonly ClientCodegenRun[],
+): {
+  readonly documents: readonly AggregateManifestDocument[];
+  readonly ambient: readonly ClientAmbientDeclaration[];
+} {
+  const documents: AggregateManifestDocument[] = [];
+  const ambient: ClientAmbientDeclaration[] = [];
+  for (const entry of runs) {
+    for (const file of entry.run.response.files) {
+      if (rootOwnedPath(file.path)) {
+        continue;
+      }
+      const artifact = artifactNameOf(file.path);
+      if (
+        artifact !== undefined &&
+        entry.emitArtifacts !== undefined &&
+        !entry.emitArtifacts.has(artifact)
+      ) {
+        continue;
+      }
+      host.emit.set(`${entry.name}/${file.path}`, file.contents);
+    }
+    // The composed documents a pass compiled are artifacts like any other, but they are not
+    // documents a project wrote: the barrel and `ambient.d.ts` leave them out.
+    const importedFiles = new Set(
+      entry.run.extraction.imports
+        .map((gqlImport) => gqlImport.resolved)
+        .filter((resolved): resolved is string => resolved !== undefined),
+    );
+    for (const document of entry.run.extraction.documents) {
+      if (document.surface === 'composed') {
+        continue;
+      }
+      ambient.push({
+        client: entry.name,
+        name: document.name,
+        modulePath: `./${entry.name}/artifacts/${document.name}`,
+        imported: importedFiles.has(document.file),
+      });
+    }
+    // The client's barrel gains its bound composables (`spec/spec.md` §4.10): the artifact and the
+    // client it was compiled for are imported from one place.
+    const barrel = host.emit.get(`${entry.name}/index.ts`);
+    if (barrel !== undefined) {
+      host.emit.set(`${entry.name}/index.ts`, `${barrel}\nexport * from './bindings'\n`);
+      host.emit.set(`${entry.name}/bindings.ts`, emitClientBindings(entry.name));
+    }
+    for (const artifact of entry.run.response.artifacts) {
+      documents.push({
+        client: entry.name,
+        name: artifact.name,
+        kind: artifact.kind,
+        hash: artifact.hash,
+        file: `${entry.name}/${artifact.artifactFile}`,
+        sources: [artifact.source],
+      });
+    }
+  }
+  return { documents, ambient };
+}
+
+/**
+ * The artifacts one client's pass re-serializes: the documents it rebuilt, plus any cached document
+ * whose module is missing on disk. `undefined` means "every artifact".
+ */
+async function clientEmitSet(
+  entry: ClientCodegenRun,
+): Promise<ReadonlySet<string> | undefined> {
+  const names = entry.run.response.artifacts.map((artifact) => artifact.name);
+  const compiled = entry.run.response.compiled;
+  if (compiled.length === names.length) {
+    return undefined;
+  }
+  const emit = new Set(compiled);
+  await Promise.all(
+    names
+      .filter((name) => !emit.has(name))
+      .map(async (name) => {
+        const file = join(entry.config.runtimeDir, artifactModulePath(name));
+        const present = await stat(file).then(
+          (value) => value.isFile(),
+          () => false,
+        );
+        if (!present) {
+          emit.add(name);
+        }
+      }),
+  );
+  return emit;
+}
+
+/** The union of every client's extraction, in client order. */
+function mergeExtractions(
+  extractions: readonly ExtractResult[],
+  documents: readonly ExtractResult['documents'][number][],
+): ExtractResult {
+  return {
+    documents,
+    diagnostics: extractions.flatMap((extraction) => extraction.diagnostics),
+    imports: extractions.flatMap((extraction) => extraction.imports),
+    importedNames: [...new Set(extractions.flatMap((extraction) => extraction.importedNames))],
+    files: extractions.flatMap((extraction) => extraction.files),
+    byFile: new Map(),
+  };
+}
+
+/**
+ * The schema hash of every client, read back from the per-client manifest the pass emitted.
+ *
+ * The hash is the Rust schema index's own (`sha256` of the SDL plus the directives the compiler
+ * merges in), and reading it back is what keeps this file from recomputing a hash it cannot.
+ */
+function schemaHashesOf(host: CompilerHost, runs: readonly ClientCodegenRun[]): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const entry of runs) {
+    const manifest = host.emit.get(`${entry.name}/manifest.json`);
+    if (manifest === undefined) {
+      continue;
+    }
+    try {
+      const parsed: unknown = JSON.parse(manifest);
+      const hash = Reflect.get(Object(parsed), 'schemaHash');
+      if (typeof hash === 'string') {
+        hashes[entry.name] = hash;
+      }
+    } catch {
+      // A manifest that cannot be parsed is the emitter's own bug, and the aggregate simply omits
+      // the hash; nothing in a build reads it.
+    }
+  }
+  return hashes;
+}
+
+/** The plugin host of one multi-client run: the app-level config and the app-level emit bag. */
+function createCompilerHostFor(
+  config: ResolvedConfig,
+  plugins: readonly CompilerPlugin[],
+  options: GenerateOptions,
+  diagnostics: Diagnostic[],
+): CompilerHost {
+  return createCompilerHost(config, {
+    plugins,
+    defaults: [],
+    run: {
+      check: options.check === true || options.update === false,
+      persisted: options.persisted === true,
+      ...(options.files === undefined ? {} : { files: options.files }),
+    },
+    diagnostics,
+  });
+}
+
+/** The client-qualified artifact path of one document (`shop/artifacts/Info.ts`). */
+function clientArtifactFile(client: string, name: string): string {
+  return `${client}/${artifactModulePath(name)}`;
+}
+
+/**
+ * Compiles and lands a multi-client tree: one native pass per client, the root files only a
+ * multi-client project has, one plugin pass over the merged bag, and one atomic write.
+ */
+async function generateClients(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+  diagnostics: Diagnostic[],
+): Promise<CodegenResult> {
+  const plugins = config.plugins ?? [];
+  const check = options.check === true || options.update === false;
+  const host = createCompilerHostFor(config, plugins, options, diagnostics);
+  const configs = clientConfigsOf(config);
+  const runs = await runClientPasses(config, configs, options, diagnostics, plugins, host);
+  if (runs === undefined) {
+    await host.resolveConfig();
+    return noClientTree(diagnostics, undefined);
+  }
+  const artifacts = runs.flatMap((entry) => clientArtifactsOf(entry));
+  const documents = runs.flatMap((entry) => entry.run.extraction.documents);
+  const extraction = mergeExtractions(
+    runs.map((entry) => entry.run.extraction),
+    documents,
+  );
+  const compiled: string[] = [];
+  const cacheState: Record<string, string> = {};
+  for (const entry of runs) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one probe per client
+    const emitted = await clientEmitSet(entry);
+    entry.emitArtifacts = emitted;
+    entry.run.response.artifacts
+      .filter((artifact) => emitted === undefined || emitted.has(artifact.name))
+      .forEach((artifact) => compiled.push(clientArtifactFile(entry.name, artifact.name)));
+    const state = entry.run.response.cacheState;
+    if (state !== undefined) {
+      cacheState[entry.name] = state;
+    }
+  }
+  const { documents: manifestDocuments, ambient } = fillClientTree(host, runs);
+  await host.resolveConfig();
+  await host.beforeExtract();
+  await host.afterExtract(documents);
+  // A `beforeEmit` plugin plans from `context.documents` (the route plugin does), so the IR of
+  // every client is rehydrated into the host before the emit stage, exactly as the single-schema
+  // `prepareNativeTree` does for one pass.
+  if (needsIr(plugins)) {
+    for (const entry of runs) {
+      const ir = rehydrateIrDocuments(entry.run.response, entry.run.extraction);
+      for (const document of ir) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- document order is the run's order
+        await host.transformDocument({ ...document, client: entry.name });
+      }
+    }
+  }
+  const merged = mergeAmbient(config, ambient);
+  diagnostics.push(...merged.diagnostics);
+  host.emit.set('clients.ts', emitClientsModule(config));
+  host.emit.set('index.ts', emitRootIndex());
+  host.emit.set('tsconfig.json', emitRootTsconfig(config));
+  host.emit.set('ambient.d.ts', merged.contents);
+  host.emit.set('manifest.json', emitAggregateManifest(config, schemaHashesOf(host, runs), manifestDocuments));
+  const documentNames = runs.flatMap((entry) =>
+    entry.run.response.artifacts.map((artifact) => clientArtifactFile(entry.name, artifact.name)),
+  );
+  // Check mode is read-only: `beforeEmit` still runs, because a plugin decides what check mode
+  // reports, and the bag it fills is discarded.
+  await host.beforeEmit(new Set(compiled));
+  if (hasErrors(diagnostics) || check) {
+    return { artifacts, diagnostics, written: [], compiled, extraction };
+  }
+  try {
+    const written = await landTree({
+      config,
+      host,
+      documentNames,
+      artifactDirectories: ['artifacts', ...runs.map((entry) => `${entry.name}/artifacts`)],
+      ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
+    });
+    // The tree is on disk, so the per-client state that describes it may go to the next run.
+    if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
+      options.cache.clients = cacheState;
+      delete options.cache.native;
+      delete options.cache.extraction;
+      delete options.cache.documents;
+      delete options.cache.fragmentRaws;
+      delete options.cache.schemaHash;
+      delete options.cache.lists;
+    }
+    return { artifacts, diagnostics, written, compiled, extraction };
+  } catch (error) {
+    const code = error instanceof EmitError ? error.code : 'FLM2003';
+    return {
+      artifacts,
+      diagnostics: [
+        ...diagnostics,
+        createDiagnostic({
+          code,
+          severity: 'error',
+          message: errorMessage(error),
+          location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
+        }),
+      ],
+      written: [],
+      compiled,
+      extraction,
+    };
+  }
+}
+
+/** The read-only multi-client inspection `flamme explain` and `flamme refs` read. */
+async function compileClients(
+  config: ResolvedConfig,
+  options: GenerateOptions,
+): Promise<CompiledProject> {
+  const plugins = config.plugins ?? [];
+  const diagnostics: Diagnostic[] = [];
+  const host = createCompilerHostFor(config, plugins, { ...options, check: true }, diagnostics);
+  const configs = clientConfigsOf(config);
+  const runs = await runClientPasses(
+    config,
+    configs,
+    { ...options, check: true },
+    diagnostics,
+    plugins,
+    host,
+    { includeIr: true },
+  );
+  if (runs === undefined) {
+    await host.resolveConfig();
+    return { documents: [], diagnostics, schema: undefined };
+  }
+  const documents: IrDocument[] = [];
+  const clients: CompiledClientProject[] = [];
+  for (const entry of runs) {
+    const clientDocuments: IrDocument[] = [];
+    for (const document of rehydrateIrDocuments(entry.run.response, entry.run.extraction)) {
+      clientDocuments.push({ ...document, client: entry.name });
+    }
+    documents.push(...clientDocuments);
+    clients.push({
+      name: entry.name,
+      schema: rehydrateSchemaIndex(entry.run.response),
+      documents: clientDocuments,
+    });
+  }
+  return {
+    documents,
+    diagnostics,
+    // A project with one client still has one schema, and every existing reader (`flamme explain`,
+    // the test harness) keeps reading it. With several, the schema is a property of the client a
+    // document belongs to, so the caller reads `clients` and picks the right one.
+    schema: clients.length === 1 ? clients[0]?.schema : undefined,
+    clients,
+  };
 }
 
 /** True when a config object has already been through `resolveConfig`. */

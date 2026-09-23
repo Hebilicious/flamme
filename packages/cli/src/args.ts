@@ -21,6 +21,8 @@ export interface GenerateArgs {
   readonly silent: boolean;
   /** `--persisted`: also write and register `persisted.json`. */
   readonly persisted: boolean;
+  /** `--client <name>`: report one client of a multi-client project only. */
+  readonly client: string | undefined;
 }
 
 /** Parsed `flamme check` invocation. */
@@ -33,6 +35,8 @@ export interface CheckArgs {
   readonly json: boolean;
   /** `--persisted`: fail when the committed persisted-query manifest is stale. */
   readonly persisted: boolean;
+  /** `--client <name>`: check one client of a multi-client project only. */
+  readonly client: string | undefined;
 }
 
 /** Parsed `flamme explain` invocation. */
@@ -47,6 +51,8 @@ export interface ExplainArgs {
   readonly fragment: string | undefined;
   /** `--json`: one machine-readable report instead of the human text. */
   readonly json: boolean;
+  /** `--client <name>`: explain the document as that client compiled it. */
+  readonly client: string | undefined;
 }
 
 /** Parsed `flamme refs` invocation. */
@@ -59,6 +65,8 @@ export interface RefsArgs {
   readonly fragment: string;
   /** `--json`: one machine-readable report instead of the human text. */
   readonly json: boolean;
+  /** `--client <name>`: find spread sites in that client's documents only. */
+  readonly client: string | undefined;
 }
 
 /** Parsed `flamme init` invocation. */
@@ -93,6 +101,7 @@ export type ParseResult =
 /** The prefixes of the flags that take a value. */
 const CONFIG_PREFIX = '--config=';
 const FRAGMENT_PREFIX = '--fragment=';
+const CLIENT_PREFIX = '--client=';
 
 /** Flags each command accepts, beyond the value flags and the global `--help`/`--version`. */
 const COMMAND_FLAGS: Readonly<Record<CommandName, readonly string[]>> = {
@@ -107,14 +116,22 @@ const COMMAND_FLAGS: Readonly<Record<CommandName, readonly string[]>> = {
 const COMMAND_USAGE: readonly { readonly command: CommandName; readonly usage: string }[] = [
   {
     command: 'generate',
-    usage: 'generate [--config <path>] [--watch] [--force] [--silent] [--persisted]',
+    usage:
+      'generate [--config <path>] [--client <name>] [--watch] [--force] [--silent] [--persisted]',
   },
-  { command: 'check', usage: 'check [--config <path>] [--json] [--persisted]' },
+  {
+    command: 'check',
+    usage: 'check [--config <path>] [--client <name>] [--json] [--persisted]',
+  },
   {
     command: 'explain',
-    usage: 'explain <Document> [--config <path>] [--json] | explain --fragment <Name> [--json]',
+    usage:
+      'explain <Document> [--config <path>] [--client <name>] [--json] | explain --fragment <Name> [--json]',
   },
-  { command: 'refs', usage: 'refs <Fragment> [--config <path>] [--json]' },
+  {
+    command: 'refs',
+    usage: 'refs <Fragment> [--config <path>] [--client <name>] [--json]',
+  },
   { command: 'init', usage: 'init [--dry-run]' },
 ];
 
@@ -133,6 +150,14 @@ const OPTION_LINES: readonly OptionLine[] = [
   {
     flag: '--config <path>',
     description: 'use an explicit config file instead of searching',
+    commands: ['generate', 'check', 'explain', 'refs'],
+  },
+  {
+    // The scope of the flag differs per command, and the help has to say which: `check`, `explain`
+    // and `refs` narrow the whole run to that client, while `generate` always writes the project's
+    // complete tree (its root files describe every client) and narrows only what it reports.
+    flag: '--client <name>',
+    description: 'one client of a multi-client project; generate still writes the whole tree',
     commands: ['generate', 'check', 'explain', 'refs'],
   },
   { flag: '--watch', description: 'rebuild on every change', commands: ['generate'] },
@@ -185,6 +210,7 @@ function globalFlag(command: CommandName, flags: readonly string[]): ParseResult
 interface Collected {
   readonly configFile: string | undefined;
   readonly fragmentFlag: string | undefined;
+  readonly client: string | undefined;
   readonly seen: ReadonlySet<string>;
   readonly positionals: readonly string[];
   /** True when `--json` was among the flags the walk accepted. */
@@ -193,7 +219,7 @@ interface Collected {
 
 /** Builds the command-specific args once every flag is validated. */
 function buildArgs(command: CommandName, collected: Collected): ParseResult {
-  const { configFile, fragmentFlag, seen, positionals, json } = collected;
+  const { configFile, fragmentFlag, client, seen, positionals, json } = collected;
   if (command === 'generate') {
     if (positionals.length > 0) {
       return usageError(
@@ -211,6 +237,7 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
         force: seen.has('--force'),
         silent: seen.has('--silent'),
         persisted: seen.has('--persisted'),
+        client,
       },
     };
   }
@@ -229,6 +256,7 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
         configFile,
         json: seen.has('--json'),
         persisted: seen.has('--persisted'),
+        client,
       },
     };
   }
@@ -253,7 +281,14 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
     }
     return {
       kind: 'command',
-      args: { command, configFile, document, fragment: fragmentFlag, json: seen.has('--json') },
+      args: {
+        command,
+        configFile,
+        document,
+        fragment: fragmentFlag,
+        json: seen.has('--json'),
+        client,
+      },
     };
   }
   if (command === 'refs') {
@@ -274,6 +309,7 @@ function buildArgs(command: CommandName, collected: Collected): ParseResult {
         configFile,
         fragment: positionals[0] ?? '',
         json: seen.has('--json'),
+        client,
       },
     };
   }
@@ -290,12 +326,14 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
   const positionals: string[] = [];
   let configFile: string | undefined;
   let fragmentFlag: string | undefined;
+  let client: string | undefined;
   let flag = queue.shift();
   while (flag !== undefined) {
     const inlineConfig = flag.startsWith(CONFIG_PREFIX) ? flag.slice(CONFIG_PREFIX.length) : undefined;
     const inlineFragment = flag.startsWith(FRAGMENT_PREFIX)
       ? flag.slice(FRAGMENT_PREFIX.length)
       : undefined;
+    const inlineClient = flag.startsWith(CLIENT_PREFIX) ? flag.slice(CLIENT_PREFIX.length) : undefined;
     if (command !== 'init' && (flag === '--config' || inlineConfig !== undefined)) {
       const value = inlineConfig ?? queue.shift();
       if (value === undefined || value.length === 0) {
@@ -308,6 +346,12 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
         return usageError(command, '--fragment needs a name.', seen.has('--json'));
       }
       fragmentFlag = value;
+    } else if (command !== 'init' && (flag === '--client' || inlineClient !== undefined)) {
+      const value = inlineClient ?? queue.shift();
+      if (value === undefined || value.length === 0) {
+        return usageError(command, '--client needs a name.', seen.has('--json'));
+      }
+      client = value;
     } else if (COMMAND_FLAGS[command].includes(flag)) {
       seen.add(flag);
     } else if (flag.startsWith('-')) {
@@ -324,6 +368,7 @@ function parseCommand(command: CommandName, flags: readonly string[]): ParseResu
   return buildArgs(command, {
     configFile,
     fragmentFlag,
+    client,
     seen,
     positionals,
     json: seen.has('--json'),

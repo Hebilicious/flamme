@@ -43,7 +43,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createFlammeRouter, usePageQuery } from '../src/auto.js';
 import type { RouteQueryHandle } from '../src/query.js';
-import { planComposition } from '../src/compose-documents.js';
+import {
+  composedRecordsOf,
+  planComposition,
+} from '../src/compose-documents.js';
 import {
   createComposedPageLoader,
   createPageLoader,
@@ -188,7 +191,7 @@ function compiledArtifacts(): Promise<ReadonlyMap<string, Artifact<'query'>>> {
 
 /** The composed artifact of one record: the document its composed loader runs. */
 async function composedArtifactOf(record: string): Promise<Artifact<'query'>> {
-  const composed = COMPOSITION.records.get(record);
+  const composed = composedRecordsOf(COMPOSITION, record)[0];
   if (composed === undefined) {
     throw new Error(`the fixture composition lost the record "${record}"`);
   }
@@ -237,8 +240,8 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
       createComposedPageLoader(
         client,
         artifact,
-        COMPOSITION.records.get(record)?.params ?? [],
-        COMPOSITION.records.get(record)?.chain ?? [],
+        composedRecordsOf(COMPOSITION, record)[0]?.params ?? [],
+        composedRecordsOf(COMPOSITION, record)[0]?.chain ?? [],
       ),
   });
   return [
@@ -250,7 +253,7 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
       meta: { flamme: 'layout' },
       loaders: [composed('+layout', chrome)],
       unattachedLoaders: [documentLoader(chromeDoc, [])],
-      composedChain: COMPOSITION.records.get('+layout')?.chain ?? [],
+      composedChain: composedRecordsOf(COMPOSITION, '+layout')[0]?.chain ?? [],
     },
     {
       name: '[id].+layout',
@@ -262,7 +265,7 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
       meta: { flamme: 'layout' },
       loaders: [composed('[id].+layout', species)],
       unattachedLoaders: [documentLoader(speciesDoc, idParam)],
-      composedChain: COMPOSITION.records.get('[id].+layout')?.chain ?? [],
+      composedChain: composedRecordsOf(COMPOSITION, '[id].+layout')[0]?.chain ?? [],
     },
     {
       name: '[id].(body).+layout',
@@ -274,7 +277,7 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
       meta: { flamme: 'layout' },
       loaders: [composed('[id].(body).+layout', body)],
       unattachedLoaders: [documentLoader(bodyDoc, idParam)],
-      composedChain: COMPOSITION.records.get('[id].(body).+layout')?.chain ?? [],
+      composedChain: firstComposed(COMPOSITION, '[id].(body).+layout')?.chain ?? [],
     },
     {
       name: '[id].(body).panel',
@@ -286,7 +289,7 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
       meta: { flamme: 'page' },
       loaders: [composed('[id].(body).panel', panel)],
       unattachedLoaders: [documentLoader(panelDoc, idParam)],
-      composedChain: COMPOSITION.records.get('[id].(body).panel')?.chain ?? [],
+      composedChain: firstComposed(COMPOSITION, '[id].(body).panel')?.chain ?? [],
     },
   ];
 }
@@ -489,11 +492,19 @@ async function mount(
   };
 }
 
+/** The single composition of one record: the shape every single-schema test asserts. */
+function firstComposed(
+  composition: Parameters<typeof composedRecordsOf>[0],
+  record: string,
+): ReturnType<typeof composedRecordsOf>[number] | undefined {
+  return composedRecordsOf(composition, record)[0];
+}
+
 describe('a three-document chain', () => {
   it('issues exactly one composed request, and the component reads cost none', async () => {
     const table = await routeTable();
     // the deepest record's chain is the whole navigation's participant set
-    expect(COMPOSITION.records.get('[id].(body).panel')?.chain).toEqual([
+    expect(firstComposed(COMPOSITION, '[id].(body).panel')?.chain).toEqual([
       'Chrome',
       'Species',
       'Body',
@@ -505,7 +516,7 @@ describe('a three-document chain', () => {
     // every matched record registered, and only the longest chain issued a request
     await waitForRequests(transport, 1);
     expect(transport.calls).toHaveLength(1);
-    expect(transport.calls[0]?.name).toBe(COMPOSITION.records.get('[id].(body).panel')?.name);
+    expect(transport.calls[0]?.name).toBe(firstComposed(COMPOSITION, '[id].(body).panel')?.name);
     expect(transport.calls[0]?.variables).toEqual({ id: 1 });
 
     await transport.release();

@@ -70,6 +70,11 @@ export interface RawDocument {
    * file, which is what the Vite transform rewrites (A5).
    */
   readonly sourceOffsets: readonly number[];
+  /**
+   * The client this document belongs to (`spec/spec.md` §4.10): the key of `config.clients` its
+   * globs matched. Absent for a single-schema project, where there is nothing to attribute.
+   */
+  readonly client?: string;
   /** The parsed document; extraction always parses, because naming needs it. */
   readonly ast: DocumentNode;
   /** The full text of the file the document came from, for location mapping. */
