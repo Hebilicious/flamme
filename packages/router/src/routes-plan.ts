@@ -160,6 +160,11 @@ export interface PlannedLoader {
   readonly surface: string;
   /** The source file, relative to the project root. */
   readonly source: string;
+  /**
+   * The client the document belongs to (`spec/spec.md` §4.10). Absent for a single-schema project;
+   * a multi-client run emits `$flamme/<client>/artifacts/<name>` for this loader.
+   */
+  readonly client?: string;
 }
 
 /** One record of the planned route table. */
@@ -781,6 +786,7 @@ export function planRoutes(input: PlanRoutesInput): RoutePlan {
       // The file the loader is declared in: the page's own file, or the page module that
       // exports the document.
       source: candidate.module ?? relativePath,
+      ...(document.client === undefined ? {} : { client: document.client }),
     };
   };
 

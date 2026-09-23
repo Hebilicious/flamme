@@ -9,6 +9,7 @@
 
 import { explainDocumentOf, type ExplainResult } from '@flamme/core';
 
+import { clientScopeOf } from '../client-scope.js';
 import { formatCliDiagnostics } from '../diagnostics-output.js';
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import { formatExplanation } from '../inspect-output.js';
@@ -28,6 +29,8 @@ export interface ExplainContext {
   readonly fragment: string | undefined;
   /** `--json`: one machine-readable report on stdout instead of the human text. */
   readonly json: boolean;
+  /** `--client <name>`: explain the document as that client compiled it. */
+  readonly client: string | undefined;
 }
 
 /**
@@ -50,7 +53,10 @@ function explainExitCode(result: ExplainResult): ExitCode {
 
 /** Runs `flamme explain` and returns its exit code. */
 export async function runExplain(context: ExplainContext): Promise<ExitCode> {
-  const config = await loadProjectConfig(context.io, context.configFile);
+  const project = await loadProjectConfig(context.io, context.configFile);
+  // With `--client`, the project is compiled as that client: its schema, its documents and its
+  // generated tree, so the explanation is the one that client's artifact was built from.
+  const config = clientScopeOf(project, context.client);
   const name = context.fragment ?? context.document ?? '';
   const result = await explainDocumentOf(config, name, {
     fragment: context.fragment !== undefined,
@@ -59,7 +65,7 @@ export async function runExplain(context: ExplainContext): Promise<ExitCode> {
   // `--json` prints one JSON object on stdout and nothing else, so a caller parses one value
   // whichever way the run ends. The exit code carries the same meaning as the human path.
   if (context.json) {
-    context.io.stdout(JSON.stringify(jsonExplanation(result), null, 2));
+    context.io.stdout(JSON.stringify(jsonExplanation(result, context.client), null, 2));
     return explainExitCode(result);
   }
 
@@ -81,7 +87,7 @@ export async function runExplain(context: ExplainContext): Promise<ExitCode> {
     context.io.stderr(`flamme: ${what}s: ${result.names.length === 0 ? '(none)' : result.names.join(', ')}`);
     return EXIT_CODES.configError;
   }
-  for (const text of formatExplanation(result.explanation)) {
+  for (const text of formatExplanation(result.explanation, context.client)) {
     context.io.stdout(text);
   }
   return EXIT_CODES.success;

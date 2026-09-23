@@ -751,7 +751,7 @@ fn deferred_lit(spec: &DeferredSpec) -> Lit {
 }
 
 /// The artifact literal itself.
-fn artifact_lit(document: &IrDocument) -> Lit {
+fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     let is_query = document.kind == ArtifactKind::Query;
     let mut entries: Vec<LitEntry> = vec![
         entry("name", str_lit(document.name.clone())),
@@ -764,6 +764,12 @@ fn artifact_lit(document: &IrDocument) -> Lit {
         sep_entry("rootType", str_lit(document.root_type.clone())),
         entry("stripVariables", raw("[] as Array<string>")),
     ];
+    // The client a multi-schema build compiled this document for (`spec/spec.md` §4.10). Absent for
+    // a single-schema project, which keeps its generated tree byte-identical to the tree it had
+    // before clients existed.
+    if let Some(client) = &config.client {
+        entries.insert(2, entry("client", str_lit(client.clone())));
+    }
     if document.optimistic_keys == Some(true) {
         entries.push(entry("optimisticKeys", bool_lit(true)));
     }
@@ -979,7 +985,7 @@ pub fn emit_artifact(document: &IrDocument, schema: &SchemaIndex, config: &RustC
     );
     let imports = emitted_imports(&body, config, &input_names);
 
-    let serialized = serialize(&artifact_lit(document), 0);
+    let serialized = serialize(&artifact_lit(document, config), 0);
     let all_lines: Vec<String> = serialized.split('\n').map(str::to_string).collect();
     let mut artifact_lines = if all_lines.len() >= 2 {
         all_lines[1..all_lines.len() - 1].to_vec()
@@ -2617,6 +2623,11 @@ pub fn emit_manifest(
             ),
         ),
     ];
+    // Present only when the pass compiled for a named client (`spec/spec.md` §4.10), so a
+    // single-schema manifest keeps exactly the members it has always had.
+    if let Some(client) = &config.client {
+        entries.insert(4, ("client".to_string(), Json::Str(client.clone())));
+    }
     if persisted {
         let mut operations: JsObject<String> = JsObject::new();
         for (name, id) in persisted_id_map(documents) {

@@ -1,0 +1,17 @@
+"""
+The CMS's API: the pages the shop's catalogue is wrapped in.
+
+The second schema of the project. `flamme.config.ts` compiles the layout document against it; note
+that `Page` has no `id`, which is why the cms client declares `types: { Page: { keys: ['slug'] } }`
+and why the runtime reads that client's own generated `cacheKeys` rather than a shared default.
+"""
+type Query {
+  "One page, by its slug."
+  page(slug: String!): Page
+}
+
+type Page {
+  slug: String!
+  title: String!
+  intro: String!
+}

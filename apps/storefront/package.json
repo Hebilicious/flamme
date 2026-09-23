@@ -1,0 +1,36 @@
+{
+  "name": "@flamme/storefront",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Two GraphQL endpoints, one screen: the multi-client worked example for @flamme.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "codegen": "flamme generate",
+    "test": "vitest run --config vitest.config.ts --coverage",
+    "typecheck": "vue-tsc -p tsconfig.json",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@flamme/core": "workspace:*",
+    "@flamme/router": "workspace:*",
+    "@flamme/runtime": "workspace:*",
+    "@flamme/vue": "workspace:*",
+    "graphql": "16.14.2",
+    "vue": "3.5.42",
+    "vue-router": "5.3.1"
+  },
+  "devDependencies": {
+    "@flamme/cli": "workspace:*",
+    "@flamme/vite": "workspace:*",
+    "@types/node": "22.20.2",
+    "@vitejs/plugin-vue": "6.0.8",
+    "@vitest/coverage-v8": "5.0.0",
+    "@vue/test-utils": "2.5.0",
+    "vite": "8.3.0",
+    "vitest": "5.0.0",
+    "vue-tsc": "3.3.11"
+  }
+}

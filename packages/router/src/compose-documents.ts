@@ -80,6 +80,11 @@ export interface ComposedDocumentSource {
   readonly record: string;
   /** The file the record's own loader came from, or the nearest participant's (`FLM3011`-style). */
   readonly file: string;
+  /**
+   * The client every participant of this composition belongs to (`spec/spec.md` §4.10). Absent for
+   * a single-schema project; a multi-client run compiles one composed document per client.
+   */
+  readonly client?: string;
 }
 
 /** What the generated module needs to know about one composing record. */
@@ -92,14 +97,22 @@ export interface ComposedRecord {
   readonly chain: readonly string[];
   /** The deduped union of the participants' param sources, against this record's own params. */
   readonly params: readonly RouteParamSource[];
+  /**
+   * The client the participants belong to (`spec/spec.md` §4.10). Absent for a single-schema
+   * project.
+   */
+  readonly client?: string;
 }
 
 /** What {@link planComposition} produced. */
 export interface RouteComposition {
-  /** One synthetic document per composing record. */
+  /** One synthetic document per (composing record, client). */
   readonly documents: readonly ComposedDocumentSource[];
-  /** Composing record name -> its composition. A fallen-back record is absent. */
-  readonly records: ReadonlyMap<string, ComposedRecord>;
+  /**
+   * Composing record name -> its compositions, one per client that has participants in it. A
+   * fallen-back record is absent. A single-schema project has exactly one entry per record.
+   */
+  readonly byRecord: ReadonlyMap<string, readonly ComposedRecord[]>;
   /**
    * `FLM3011`-`FLM3015`: what composition did or could not do for a record. A warning here is not
    * always a fallback (`FLM3013` on two variable defaults and both `FLM3014` meanings keep the
@@ -118,6 +131,28 @@ export interface PlanCompositionInput {
   readonly documents: readonly RawDocument[];
   /** The resolved compiler config; its `routing` member carries the conventions. */
   readonly config: ResolvedConfig;
+  /**
+   * The documents grouped by client (`spec/spec.md` §4.10), for a project that declares several.
+   * Each client's participants are composed into its own document, so a navigation across two
+   * schemas is one composed request per client; absent means one schema and one composition.
+   */
+  readonly clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[];
+}
+
+/**
+ * The compositions of one route record: one per client with participants in it, in the order the
+ * clients were planned. A record no client composes has none.
+ */
+export function composedRecordsOf(
+  composition: RouteComposition,
+  record: string,
+): readonly ComposedRecord[] {
+  return composition.byRecord.get(record) ?? [];
+}
+
+/** `true` when any client composes `record`. */
+export function composesRecord(composition: RouteComposition | undefined, record: string): boolean {
+  return (composition?.byRecord.get(record)?.length ?? 0) > 0;
 }
 
 /** One record of a chain, with the document it contributes. */
@@ -148,26 +183,63 @@ export const COMPOSED_DIRECTORY = 'composed';
 
 /**
  * The composed document name of a route record (§1.4):
- * `Route<Sanitized(recordName)>_<base36(fnv1a32(recordName), 6)>`.
+ * `Route<Sanitized(recordName)>[<Client>]_<base36(fnv1a32(key), 6)>`, where `key` is the record
+ * name alone for a single-schema project and `client/record` for one client of a multi-client one.
  *
- * The hash covers the **record name alone**, so adding an unrelated route never renames an existing
- * composed artifact, and `Route` plus a sanitized name plus six alphanumerics is always a usable
- * TypeScript identifier and never a reserved word.
+ * The hash covers the record name (and the client) so adding an unrelated route never renames an
+ * existing composed artifact, and `Route` plus a sanitized name plus six alphanumerics is always a
+ * usable TypeScript identifier and never a reserved word. Two clients' compositions of one record
+ * get different names, so they are different operations with different hashes, as they must be:
+ * they are different documents against different schemas.
  */
-export function composedDocumentName(record: string): string {
+export function composedDocumentName(record: string, client?: string): string {
   const sanitized = record.replaceAll(/[^A-Za-z0-9_]/gu, '_');
-  return `Route${sanitized}_${base36(fnv1a32(record), 6)}`;
+  if (client === undefined) {
+    return `Route${sanitized}_${base36(fnv1a32(record), 6)}`;
+  }
+  const suffix = client.replaceAll(/[^A-Za-z0-9_]/gu, '_');
+  return `Route${sanitized}_${suffix}_${base36(fnv1a32(`${client}/${record}`), 6)}`;
 }
 
 /** Plans the composed document of every route record that has at least one participant. */
 export function planComposition(input: PlanCompositionInput): RouteComposition {
   const routing = resolveRoutingConfig(input.config);
   if (routing.compose === 'document') {
-    return { documents: [], records: new Map(), warnings: [], errors: [] };
+    return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
   }
+  const groups =
+    input.clients === undefined || input.clients.length === 0
+      ? [{ name: undefined, documents: input.documents }]
+      : input.clients.map((client) => ({
+          name: client.name as string | undefined,
+          documents: client.documents,
+        }));
+  const documents: ComposedDocumentSource[] = [];
+  const byRecord = new Map<string, ComposedRecord[]>();
+  const warnings: Diagnostic[] = [];
+  const errors: Diagnostic[] = [];
+  for (const group of groups) {
+    const outcome = planGroup(input, routing, group.documents, group.name);
+    documents.push(...outcome.documents);
+    warnings.push(...outcome.warnings);
+    errors.push(...outcome.errors);
+    for (const [record, records] of outcome.byRecord) {
+      byRecord.set(record, [...(byRecord.get(record) ?? []), ...records]);
+    }
+  }
+  return { documents, byRecord, warnings, errors };
+}
+
+/** One client's composition: the whole record table, against that client's documents alone. */
+function planGroup(
+  input: PlanCompositionInput,
+  routing: ReturnType<typeof resolveRoutingConfig>,
+  groupDocuments: readonly RawDocument[],
+  client: string | undefined,
+): RouteComposition {
   const byName = new Map(input.plan.routes.map((route) => [route.name, route]));
   const documentsByName = new Map<string, RawDocument>();
-  for (const document of input.documents) {
+  for (const document of groupDocuments) {
     // A composed document is never a participant and never a collision source: the composer runs
     // twice in one run (once to compile the documents, once to emit the route module), and the
     // second call sees what the first produced.
@@ -180,7 +252,7 @@ export function planComposition(input: PlanCompositionInput): RouteComposition {
   }
 
   const documents: ComposedDocumentSource[] = [];
-  const records = new Map<string, ComposedRecord>();
+  const records = new Map<string, ComposedRecord[]>();
   const warnings: Diagnostic[] = [];
   const errors: Diagnostic[] = [];
   const taken = new Set(documentsByName.keys());
@@ -190,7 +262,7 @@ export function planComposition(input: PlanCompositionInput): RouteComposition {
     if (participants.length === 0) {
       continue;
     }
-    const name = composedDocumentName(route.name);
+    const name = composedDocumentName(route.name, client);
     if (taken.has(name)) {
       const collided = documentsByName.get(name);
       errors.push(
@@ -205,7 +277,12 @@ export function planComposition(input: PlanCompositionInput): RouteComposition {
       );
       continue;
     }
-    const outcome = composeRecord({ route, participants, config: input.config });
+    const outcome = composeRecord({
+      route,
+      participants,
+      config: input.config,
+      client,
+    });
     if (outcome.failure !== undefined) {
       warnings.push(outcome.failure);
       continue;
@@ -221,16 +298,21 @@ export function planComposition(input: PlanCompositionInput): RouteComposition {
       participants: participants.map((participant) => participant.document.name),
       record: route.name,
       file: route.loaders[0]?.source ?? participants[0]!.document.relativePath,
+      ...(client === undefined ? {} : { client }),
     });
-    records.set(route.name, {
-      record: route.name,
-      name,
-      chain: participants.map((participant) => participant.document.name),
-      params: unionParams(route, participants, routing, byName),
-    });
+    records.set(route.name, [
+      ...(records.get(route.name) ?? []),
+      {
+        record: route.name,
+        name,
+        chain: participants.map((participant) => participant.document.name),
+        params: unionParams(route, participants, routing, byName),
+        ...(client === undefined ? {} : { client }),
+      },
+    ]);
   }
 
-  return { documents, records, warnings, errors };
+  return { documents, byRecord: records, warnings, errors };
 }
 
 /** The records from the root down to `route`, inclusive. */
@@ -291,10 +373,14 @@ function composeRecord(input: {
   readonly route: PlannedRoute;
   readonly participants: readonly Participant[];
   readonly config: ResolvedConfig;
+  readonly client?: string | undefined;
 }): ComposeOutcome {
-  const { route, participants, config } = input;
+  const { route, participants, config, client } = input;
   const warnings: Diagnostic[] = [];
-  const name = composedDocumentName(route.name);
+  // The operation name **is** the artifact name the compiler emits (`document.name` comes from the
+  // operation), so the planner and the emitter have to spell it the same way, client included
+  // (`spec/spec.md` §4.10).
+  const name = composedDocumentName(route.name, client);
 
   const variables = mergeVariables(route, participants, warnings);
   if (variables.failure !== undefined) {

@@ -1,0 +1,51 @@
+{
+  // The base config carries the strict flags and the repo-relative `paths` the packages need, exactly
+  // as `apps/pokedex/tsconfig.json` and `apps/docs/tsconfig.json` use it. The generated
+  // `.flamme/tsconfig.json` is the compiler's own program for a greenfield project (`flamme init`
+  // extends it); an application in this repo re-declares what it needs instead, and lists the
+  // generated files in `include` below. The generated config sets `baseUrl`, which type-aware lint
+  // rejects as a removed TypeScript option, so extending it fails `moon run storefront:lint`.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    // The generated tree's own `$flamme` mapping plus the workspace packages, mapped to their sources
+    // so `test` and `typecheck` run without a package build. Naming `paths` replaces the base's map.
+    "paths": {
+      "$flamme": ["./.flamme/index.ts"],
+      "$flamme/*": ["./.flamme/*"],
+      "@flamme/core": ["../../packages/core/src/index.ts"],
+      "@flamme/runtime": ["../../packages/runtime/src/index.ts"],
+      "@flamme/vue": ["../../packages/vue/src/index.ts"],
+      "@flamme/vite": ["../../packages/vite/src/index.ts"],
+      "@flamme/cli": ["../../packages/cli/src/index.ts"],
+      "@flamme/local/vue": ["../../packages/local/src/vue.ts"],
+      "@flamme/local": ["../../packages/local/src/index.ts"],
+      // the subpath entry must precede the bare one: TypeScript picks the first pattern whose key
+      // matches, so `@flamme/router` would otherwise swallow `/auto`
+      "@flamme/router/auto": ["../../packages/router/src/auto.ts"],
+      "@flamme/router": ["../../packages/router/src/index.ts"]
+    }
+  },
+  "include": [
+    // The generated tree: the client names, the root barrel, the route table and one complete tree
+    // per client (`.flamme/<client>/**` holds that client's artifacts, types and runtime keys).
+    ".flamme/ambient.d.ts",
+    ".flamme/clients.ts",
+    ".flamme/index.ts",
+    ".flamme/auto-routes.ts",
+    ".flamme/routes.ts",
+    ".flamme/records.ts",
+    ".flamme/records/**/*.ts",
+    ".flamme/shop/**/*.ts",
+    ".flamme/cms/**/*.ts",
+    // The app, its two endpoints and the tests.
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "server/**/*.ts",
+    "test/**/*.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "flamme.config.ts"
+  ]
+}

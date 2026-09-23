@@ -27,6 +27,7 @@ describe('parseArgs', () => {
         force: false,
         silent: false,
         persisted: false,
+        client: undefined,
       },
     });
   });
@@ -43,6 +44,7 @@ describe('parseArgs', () => {
       force: true,
       silent: true,
       persisted: false,
+      client: undefined,
     });
     expect(parsedCommand(parseArgs(['generate', '--config=other.ts']))?.configFile).toBe(
       'other.ts',
@@ -52,11 +54,23 @@ describe('parseArgs', () => {
   it('parses check and init with their own flags', () => {
     expect(parseArgs(['check', '--config', 'x.ts'])).toEqual({
       kind: 'command',
-      args: { command: 'check', configFile: 'x.ts', json: false, persisted: false },
+      args: {
+        command: 'check',
+        configFile: 'x.ts',
+        json: false,
+        persisted: false,
+        client: undefined,
+      },
     });
     expect(parseArgs(['check', '--json', '--persisted'])).toEqual({
       kind: 'command',
-      args: { command: 'check', configFile: undefined, json: true, persisted: true },
+      args: {
+        command: 'check',
+        configFile: undefined,
+        json: true,
+        persisted: true,
+        client: undefined,
+      },
     });
     expect(parseArgs(['generate', '--persisted'])).toEqual({
       kind: 'command',
@@ -67,6 +81,7 @@ describe('parseArgs', () => {
         force: false,
         silent: false,
         persisted: true,
+        client: undefined,
       },
     });
     expect(parseArgs(['explain', 'Favorites'])).toEqual({
@@ -77,6 +92,7 @@ describe('parseArgs', () => {
         document: 'Favorites',
         fragment: undefined,
         json: false,
+        client: undefined,
       },
     });
     expect(parseArgs(['explain', '--fragment=Preview'])).toEqual({
@@ -87,6 +103,7 @@ describe('parseArgs', () => {
         document: undefined,
         fragment: 'Preview',
         json: false,
+        client: undefined,
       },
     });
     expect(parseArgs(['explain', '--json', 'Favorites'])).toEqual({
@@ -97,15 +114,28 @@ describe('parseArgs', () => {
         document: 'Favorites',
         fragment: undefined,
         json: true,
+        client: undefined,
       },
     });
     expect(parseArgs(['refs', 'Preview', '--config', 'x.ts'])).toEqual({
       kind: 'command',
-      args: { command: 'refs', configFile: 'x.ts', fragment: 'Preview', json: false },
+      args: {
+        command: 'refs',
+        configFile: 'x.ts',
+        fragment: 'Preview',
+        json: false,
+        client: undefined,
+      },
     });
     expect(parseArgs(['refs', '--json', 'Preview'])).toEqual({
       kind: 'command',
-      args: { command: 'refs', configFile: undefined, fragment: 'Preview', json: true },
+      args: {
+        command: 'refs',
+        configFile: undefined,
+        fragment: 'Preview',
+        json: true,
+        client: undefined,
+      },
     });
     expect(usageError(parseArgs(['explain'])).message).toContain('--fragment');
     expect(usageError(parseArgs(['refs'])).message).toContain('fragment name');

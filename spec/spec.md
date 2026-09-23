@@ -2044,6 +2044,123 @@ export class EmitError extends Error { readonly code: 'FLM2003' }
 All four are exported from `@flamme/core`. `CompileError.diagnostics` is stable-sorted by
 `(file, line, column, code)` so CI output is diffable. Runtime errors are in §12.
 
+### 4.10 Multiple clients: two schemas in one app
+
+An app with two GraphQL services (a shop API and a CMS, a public API and an authenticated one) cannot
+be expressed by one `schemaPath`, one `include` and one `url`. The constraint that shapes the feature
+is that **a document belongs to exactly one schema at build time**: it is validated against it, typed
+by it, and its cache keys come from it. So the client is a property of the document, and there are two
+separate questions: what tells the compiler which schema a document belongs to (the build), and what
+the app hands the runtime (the registry).
+
+```ts
+export interface ClientConfig {
+  readonly schemaPath?: string
+  readonly schema?: string | Readonly<Record<string, unknown>>
+  readonly url?: string
+  readonly headers?: Readonly<Record<string, string>>
+  /** Globs that decide which files this client owns. Required once there is more than one client. */
+  readonly include?: readonly string[]
+  readonly exclude?: readonly string[]
+  readonly scalars?: Readonly<Record<string, ScalarConfig>>
+  readonly types?: Readonly<Record<string, TypeConfig>>
+}
+
+export interface FlammeConfig {
+  /** Name → one service's schema source and ownership globs. */
+  readonly clients?: Readonly<Record<string, ClientConfig>>
+}
+
+export interface ResolvedClientConfig extends ClientConfig {
+  readonly name: string
+  readonly include: readonly string[]
+  readonly exclude: readonly string[]
+}
+
+export interface ResolvedConfig {
+  /** Present only when the project declares clients; declaration order is the runtime's order. */
+  readonly clients?: Readonly<Record<string, ResolvedClientConfig>>
+  /** Set on the per-client projection `clientConfig()` returns; absent on the project config. */
+  readonly clientName?: string
+}
+```
+
+`clients` and the top-level `schemaPath`/`schema`/`url`/`headers`/`include`/`exclude`/`scalars`/`types`
+are mutually exclusive: with two schemas each of those decisions is per client, and a stray top-level
+one would silently apply to neither. A client name must be a TypeScript identifier, because it is a
+generated barrel name (`$flamme/shop`) and the key of the runtime's client record. Everything a client
+cannot own stays at the top level: the project root, the generated directory, the plugin list, the
+cache defaults and the routing convention (`routing.pagesDir`, `routing.compose`, …).
+
+**Ownership is a build input that already exists: the file tree.** A document is owned by the client
+whose `include` globs match its path and whose `exclude` globs do not. A file that matches two clients
+is `FLM2007`, one that matches none is `FLM2006`; both are errors, because the alternative is a
+document validated against a schema it may not belong to. The check runs on **document surfaces**, not
+on every source file: a component outside every client's globs that carries no document is ordinary
+code and is never reported. A document that must live outside its client's tree is claimed at finer
+granularity by the same mechanism (`include: ['src/shop/**', 'src/pages/dashboard/shop.gql']`).
+
+A fragment is a document like any other, so it inherits its client from its directory: a spread across
+clients is an unknown fragment in the other client's pass, which is exactly the diagnostic a reader
+needs. Two clients cannot declare documents with the same **name** when that document is reached
+through a relative `.gql` import: the ambient declaration matches the import specifier (`*/Info.gql`),
+not the file it resolves to, so the collision is `FLM2008` and names both files and both clients.
+Nothing imports it ⇒ no reader whose meaning could change ⇒ the declaration is emitted for the first
+client and no error is reported.
+
+**The compiler runs one native pass per client.** One native call compiles one schema, so
+`generate()` resolves each client's own config (`clientConfig(config, name)`: its schema, its globs,
+its scalars and types, and `runtimeDir` nested one level under the project's generated directory),
+compiles it, and merges the resulting trees:
+
+```
+.flamme/
+  clients.ts        # export const clients = ['shop', 'cms'] as const; export type ClientName
+  index.ts          # `export * from './clients'` — no document, so no artifact crosses a schema
+  tsconfig.json     # the one program, including every client tree
+  ambient.d.ts      # every client's `.gql` declarations, merged
+  manifest.json     # the aggregate: every document with the client that compiled it
+  routes.ts auto-routes.ts records.ts records/*   # the one app-level route table
+  shop/  # a complete tree: artifacts, graphql/, runtime/, index.ts, bindings.ts, manifest, schema, persisted
+  cms/   # …
+```
+
+`$flamme/<client>` therefore resolves through the alias that has always existed (`$flamme/*` →
+`<runtimeDir>/*`), and each client tree is a single-schema tree: its barrel, its `graphql()`
+`DocumentMap`, its key map, its manifest and its `persisted.json`. The **root** barrel deliberately
+exports only the generated names: a root barrel over every client's documents would let a shop
+document be read through the CMS client, which is the one mistake the binding exists to prevent. The
+per-client barrel also re-exports `bindings.ts`, one `bindClient('<name>')` call, so the artifact and
+the composable that reads it are imported together.
+
+Every generated artifact carries `client: '<name>'`, and that single field is what the runtime resolves
+the cache and the transport with (`Artifact.client`, §3.2). The compiler emits it only for a
+multi-client project, so the single-schema tree is byte-identical to the tree it had before clients
+existed.
+
+**Composition stays per client.** The route table is planned once over the whole pages tree and the
+union of documents, and each record's participants are then composed **per client**: a record whose
+chain touches both schemas gets one composed document per client, named
+`Route<Sanitized(record)>_<Sanitized(client)>_<base36(fnv1a32("<client>/<record>"), 6)>`. The generated
+record's factory returns one composed loader per client, so a navigation across the two schemas costs
+two requests, in parallel, and the runtime's longest-chain arbitration runs per client (the claim slot
+is the client name) rather than across clients.
+
+**Diagnostics report per client.** The generated client names are the same names `flamme check`,
+`explain`, `refs` and `--persisted` speak: a multi-client run tags its diagnostics with the client they
+came from, and each endpoint gets its own allowlist at `<runtimeDir>/<client>/persisted.json`, because a
+persisted-query allowlist is a server-side artifact of one endpoint.
+
+Rejected alternatives, for the record:
+
+* **a per-document `@endpoint(name:)` directive** expresses the same thing in a second syntax, puts
+  routing into the document text instead of the artifact's typed identity, and cannot work for a
+  fragment (a fragment file has no operation to hang it on);
+* **`+page.shop.gql` file naming** reintroduces an extra-document convention and only covers route
+  documents;
+* **stitching or a gateway**: when two endpoints are one logical graph, a BFF is the right answer, and
+  this feature is for genuinely separate schemas.
+
 ---
 
 ## 5. Runtime
@@ -2090,6 +2207,8 @@ export type SubscribeFn = (
 
 export interface ClientConfig {
   readonly fetch: TransportFn
+  /** The generated client name of a multi-client app (§4.10). Absent for a single-schema project. */
+  readonly name?: string
   readonly subscribe?: SubscribeFn
   readonly cache?: Cache
   readonly plugins?: readonly ClientPlugin[]
@@ -2107,6 +2226,26 @@ export interface ClientConfig {
    */
   readonly lifecycle?: <TData>(options: QueryLifecycleOptions<TData>) => QueryLifecycle<TData>
 }
+
+export type FlammeClients<N extends string = string> = Readonly<Record<N, Client>>
+
+/**
+ * How a composable and a generated route loader resolve a client by name (§4.10). A name-less call
+ * returns the default client, which is what a single-schema app has always had; a name the app does
+ * not have throws, because falling back to the default would send the document to the wrong endpoint.
+ */
+export interface ClientResolver {
+  (name?: string): Client
+  readonly clients: FlammeClients
+  readonly names: readonly string[]
+  readonly default: Client | undefined
+}
+
+export function createClientResolver<N extends string>(
+  clients: FlammeClients<N>,
+  defaultName?: N,
+  single?: Client,
+): ClientResolver
 
 export class Client {
   constructor(config: ClientConfig)
@@ -3447,8 +3586,41 @@ export interface FlammeOptions {
   readonly hydrate?: SerializedCache
 }
 
+export interface FlammeClientOptions {
+  readonly client?: Client
+  readonly fetch?: TransportFn
+  readonly subscribe?: SubscribeFn
+  readonly cache?: Cache
+  readonly plugins?: readonly ClientPlugin[]
+  readonly cachePolicy?: CachePolicy
+  readonly keys?: Readonly<Record<string, readonly string[]>>
+  readonly defaultKeys?: readonly string[]
+  readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
+  readonly hydrate?: SerializedCache
+  readonly local?: boolean | FlammeLocalOptions
+}
+
+export interface FlammeOptions {
+  /* … the single-client members above … */
+  /**
+   * The clients of a multi-client app (§4.10), keyed by the generated client names. Each owns one
+   * cache, one durable snapshot, one offline queue, one subscription transport and one SSR payload
+   * entry; `plugins` stays a shared default.
+   */
+  readonly clients?: Readonly<Record<string, FlammeClientOptions>>
+  readonly defaultClient?: string
+}
+
 export interface FlammeApp {
+  /** The default client: the one a name-less lookup returns. */
   readonly client: Client
+  /** Every client, by name. Empty for a single-schema app. */
+  readonly clients: FlammeClients
+  readonly resolver: ClientResolver
+  /** Every client's local-first store, by name. */
+  readonly locals: Readonly<Record<string, LocalFirst>>
+  /** Resolves when **every** client is usable, and every durable snapshot is restored. */
+  readonly ready: Promise<void>
   /** `app.use(flamme.plugin)`. */
   readonly plugin: { install(app: App): void }
   /** The detached scope the client was created in. */
@@ -3456,6 +3628,9 @@ export interface FlammeApp {
   /** Aborts in-flight work, disposes the stack LIFO, stops the scope. Idempotent. */
   dispose(): void
 }
+
+/** The client a document belongs to: its own `Artifact.client`, or the app's default client. */
+export function useClientFor(artifact?: { readonly client?: string }): Client
 
 export function createFlamme(options: FlammeOptions): FlammeApp
 
@@ -4121,6 +4296,7 @@ assignable; it is the reason a frame is typed `FragmentRef` rather than `Loading
 | First render | Loader writes → `cache.read` in `setup` returns data; no `watch`, so SSR's "default-flush watches are no-ops" rule never applies `[vue-reactivity-ssr.md A.6, E.4]` | The same `setup` code path reads the hydrated cache, so the first client render produces the same values |
 | Notifications | Microtasks do not run during a synchronous render; the SSR path reads directly `[vue-reactivity-ssr.md B.3 failure 4]` | Normal coalesced notifications resume after mount |
 | Payload | After render: `toRaw(client).serialize()` into the SSR context, emitted as `<script type="application/json" id="__FLAMME__">` | Parsed before `createFlamme({ hydrate })` |
+| Multi-client (§4.10) | One payload **per client**, keyed by the generated name; every client is built, awaited and rendered with | Each client hydrates its own slice; a payload never crosses a schema, because two schemas can share a type name |
 | Freshness | `fetchedAt` is preserved so hydrated records are not immediately stale `[vue-reactivity-ssr.md D.3 rule 5]` | A hydrated read does not refetch on the first tick |
 | Teardown | Explicit `client.dispose()` after `renderToString` | `app.onUnmount` |
 | Forbidden | module-level `ref`/`reactive` holding cache records; a shared `App` across concurrent renders; a per-request store attached to a module-level scope `[vue-reactivity-ssr.md D.4 pitfalls 1–7]` | |
@@ -4385,6 +4561,12 @@ flamme init     [--dry-run]                 # create config, tsconfig extends, .
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
 drivers byte-for-byte.
 
+`explain`, `refs` and `check` gain one flag for a multi-client project (§4.10): `--client <name>` narrows
+the run to one client's documents, a diagnostic carries the client it came from, and `--persisted`
+reports and enforces one allowlist per endpoint (`<runtimeDir>/<client>/persisted.json`). A
+single-schema project's output is unchanged, so `--client` on one is a usage error rather than a
+silently ignored flag.
+
 ### 10.6 moon wiring
 
 Moon **auto-wires a dependency's outputs into a dependent's inputs**: `inject_deps_outputs`
@@ -4594,6 +4776,13 @@ const props = defineProps<{ id: number }>()
 const { data } = useQuery(Info, () => ({ id: props.id }))
 </script>
 ```
+
+`createFlammeRouter` takes either `{ client }` (one schema, the table binds every loader to it) or
+`{ clients, defaultClient }` for a multi-client project (§4.10): every generated loader is a factory
+over the app's **client resolver**, so a loader resolves the client its own document was compiled for,
+and a record whose chain spans two clients carries one composed loader per client — a navigation costs
+one request per client it touches, in parallel. `usePageQuery()` and the generated per-record modules
+are unchanged: they read the record's own document, whose artifact names its client.
 
 ### 11.2 Semantics
 
@@ -4830,6 +5019,15 @@ Four layers, all in the scaffold's vitest projects (`core`, `runtime`, `vue`, `v
 | `vite` | transform output for each surface, sourcemap position mapping, alias injection for both `resolve.alias` shapes, the two-plugin ordering, `hotUpdate` ownership/debounce/delete behaviour against a fake plugin context |
 | `router` | adapter variables resolution, abort bridging, `QueryLoaderError`, prefetch dedupe |
 | `cli` | exit codes, `check` writes nothing, `generate` byte-identical to the plugin driver |
+
+Multi-client behaviour (§4.10) is covered at every layer: `@flamme/core` (the `clients` config, the
+ownership diagnostics `FLM2006`/`FLM2007`, one generated tree per client, per-client persisted
+manifests, IR tagged with its client), `@flamme/vue` (two clients in one container, per-client
+hydration and durable snapshots, `bindClient`), `@flamme/router` (one composed document per client,
+distinct names and hashes), `@flamme/vite` (one codegen pass over two schemas writing one route table)
+and `@flamme/cli` (per-client reporting and allowlists). The worked example is
+`apps/storefront`: two endpoints, one screen whose route chain spans both, and a test asserting one
+navigation costs exactly two parallel requests.
 
 ### 13.2 Golden tests
 
@@ -5093,3 +5291,22 @@ numbered behaviours in `requirements.md`'s acceptance test.
 | — | directives `@loading`, `@loading(count:)`, `@paginate(mode: SinglePage)`, `@list(name:)` | §7.1–§7.4 | §13.2, §13.6 |
 | — | cache key override `SpeciesMove: { keys: ["name"] }` | §6.3, §4.1 | §13.1 (core + runtime; the override is reproduced for fidelity and is a **verified no-op** in the example, `verification-findings.md` §2, so no PoC behaviour depends on it) |
 | — | fragment pagination naming fixed as `<FragmentName>_Pagination_Query` | §7.3 | reserved (FLM1008) |
+
+---
+
+## 16. Multiple clients: acceptance
+
+| # | Behaviour | Where it is verified |
+|---|---|---|
+| MC1 | `clients` resolves one schema source, one set of ownership globs, one scalar/type map and one generated tree per client, and rejects a top-level schema/glob beside it | `packages/core/test/multi-client.test.ts` |
+| MC2 | A document is validated against its own schema only; a field that exists in the other schema fails the build | `packages/core/test/multi-client.test.ts`, `packages/vite/test/multi-client.test.ts` |
+| MC3 | A document no client claims is `FLM2006`; one two clients claim is `FLM2007` | `packages/core/test/multi-client.test.ts` |
+| MC4 | The generated tree has per-client barrels, `clients.ts` (`ClientName`), one root tsconfig, merged ambient declarations and an aggregate manifest; every artifact carries `client` | `packages/core/test/multi-client.test.ts` |
+| MC5 | Each client owns one cache, one durable snapshot (key namespaced by client), one offline queue and one subscription transport; a snapshot never crosses a schema | `packages/vue/test/multi-client.test.ts` |
+| MC6 | `useQuery(Artifact)` resolves the client from the artifact; the per-client barrel binds the composables and refuses a foreign artifact | `packages/vue/test/multi-client.test.ts` |
+| MC7 | SSR serializes and hydrates one payload per client, and `ready` waits for all of them | `packages/vue/test/multi-client.test.ts` |
+| MC8 | Composition is per client: one composed document per (record, client), with the client in the name and hash | `packages/router/test/compose-documents.test.ts` |
+| MC9 | A navigation whose chain touches both clients costs two parallel requests, and the route table binds each loader to its document's client | `packages/vite/test/multi-client.test.ts`, `apps/storefront/test` |
+| MC10 | `--persisted` writes one allowlist per endpoint, and the per-client tree keeps its own manifest | `packages/core/test/multi-client.test.ts`, `packages/cli` |
+| MC11 | The worked example: two endpoints, one screen composing both, verified end to end | `apps/storefront` |
+| MC12 | A single-schema project's tree, output and API are byte-for-byte unchanged | the whole existing suite, plus `packages/core/test/golden` |

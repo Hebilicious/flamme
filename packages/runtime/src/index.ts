@@ -105,9 +105,18 @@ export type { LoadedBranchOf, LoadingType } from './loading.js';
 
 /* ------------------------------------------------------------------------------ the runtime (§5) */
 
-export { Client, clientRequests, createClient, isClientDisposed, pluginsFor } from './client.js';
+export {
+  Client,
+  clientRequests,
+  createClient,
+  createClientResolver,
+  isClientDisposed,
+  pluginsFor,
+} from './client.js';
 export type {
   ClientConfig,
+  ClientResolver,
+  FlammeClients,
   GraphQLResponseError,
   MutationOptions,
   ObserveOptions,

@@ -1,0 +1,26 @@
+"""
+The shop's API: the catalogue and its stock.
+
+This file is one of the project's two schemas. `flamme.config.ts` compiles every shop document
+against it, and `server/shop.ts` serves the very same bytes, so an endpoint and a build cannot
+disagree about a field.
+"""
+type Query {
+  "One product, by its id."
+  product(id: ID!): Product
+  "The whole catalogue, in insertion order."
+  products: [Product!]!
+}
+
+type Product {
+  id: ID!
+  name: String!
+  "Price in cents, so the wire carries an integer."
+  price: Int!
+  inStock: Boolean!
+}
+
+type Mutation {
+  "Sets a product's stock and answers the product as it now is."
+  setStock(id: ID!, inStock: Boolean!): Product!
+}

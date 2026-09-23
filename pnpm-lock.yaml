@@ -328,6 +328,58 @@ importers:
         specifier: 3.3.11
         version: 3.3.11(typescript@5.9.3)
 
+  apps/storefront:
+    dependencies:
+      '@flamme/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@flamme/router':
+        specifier: workspace:*
+        version: link:../../packages/router
+      '@flamme/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      '@flamme/vue':
+        specifier: workspace:*
+        version: link:../../packages/vue
+      graphql:
+        specifier: 16.14.2
+        version: 16.14.2
+      vue:
+        specifier: 3.5.42
+        version: 3.5.42(typescript@5.9.3)
+      vue-router:
+        specifier: 5.3.1
+        version: 5.3.1(@vue/compiler-sfc@3.5.42)(esbuild@0.21.5)(rolldown@1.2.8)(rollup@4.63.2)(vite@8.3.0(@types/node@22.20.2)(esbuild@0.21.5))(vue@3.5.42(typescript@5.9.3))
+    devDependencies:
+      '@flamme/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
+      '@flamme/vite':
+        specifier: workspace:*
+        version: link:../../packages/vite
+      '@types/node':
+        specifier: 22.20.2
+        version: 22.20.2
+      '@vitejs/plugin-vue':
+        specifier: 6.0.8
+        version: 6.0.8(vite@8.3.0(@types/node@22.20.2))(vue@3.5.42(typescript@5.9.3))
+      '@vitest/coverage-v8':
+        specifier: 5.0.0
+        version: 5.0.0(vitest@5.0.0)
+      '@vue/test-utils':
+        specifier: 2.5.0
+        version: 2.5.0(@vue/compiler-dom@3.5.42)(@vue/server-renderer@3.5.42)(vue@3.5.42(typescript@5.9.3))
+      vite:
+        specifier: 8.3.0
+        version: 8.3.0(@types/node@22.20.2)(esbuild@0.21.5)
+      vitest:
+        specifier: 5.0.0
+        version: 5.0.0(@types/node@22.20.2)(@vitest/coverage-v8@5.0.0)(jsdom@30.0.1)(vite@8.3.0(@types/node@22.20.2))
+      vue-tsc:
+        specifier: 3.3.11
+        version: 3.3.11(typescript@5.9.3)
+
   packages/cli:
     dependencies:
       '@flamme/core':

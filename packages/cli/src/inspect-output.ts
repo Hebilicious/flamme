@@ -118,7 +118,10 @@ function treeLines(rows: readonly ExplainSelection[], depth = 0): readonly strin
 }
 
 /** Every line `flamme explain` prints for one document. */
-export function formatExplanation(explanation: DocumentExplanation): readonly string[] {
+export function formatExplanation(
+  explanation: DocumentExplanation,
+  client?: string,
+): readonly string[] {
   const lines = [
     `${explanation.name} — ${explanation.kind}`,
     line('rootType', explanation.rootType),
@@ -143,6 +146,12 @@ export function formatExplanation(explanation: DocumentExplanation): readonly st
       lines.push(index === 0 ? line('keys', value) : line('', value));
     });
   }
+  // The client a multi-client project compiled this document for (`--client`). It is appended, not
+  // inserted, so every line above keeps the position a single-schema run gives it and the two golden
+  // files stay byte-for-byte the output they pin.
+  if (client !== undefined) {
+    lines.push(line('client', client));
+  }
   lines.push('raw:');
   lines.push(
     ...explanation.raw
@@ -157,7 +166,10 @@ export function formatExplanation(explanation: DocumentExplanation): readonly st
 }
 
 /** Every line `flamme refs` prints for one fragment. */
-export function formatReferences(references: FragmentReferences): readonly string[] {
+export function formatReferences(
+  references: FragmentReferences,
+  client?: string,
+): readonly string[] {
   const onType = references.definition?.onType ?? '';
   const lines = [
     `${references.fragment} — fragment${onType === '' ? '' : ` on ${onType}`}`,
@@ -169,6 +181,9 @@ export function formatReferences(references: FragmentReferences): readonly strin
     ),
     line('spreads', String(references.references.length)),
   ];
+  if (client !== undefined) {
+    lines.push(line('client', client));
+  }
   for (const entry of references.references) {
     lines.push(
       `  ${entry.document.padEnd(KEY_COLUMN)}${entry.file}:${entry.line}:${entry.column}  ${entry.kind}`,

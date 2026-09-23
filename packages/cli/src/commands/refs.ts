@@ -8,6 +8,7 @@
 
 import { findReferences, type ReferencesResult } from '@flamme/core';
 
+import { clientScopeOf } from '../client-scope.js';
 import { formatCliDiagnostics } from '../diagnostics-output.js';
 import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
 import { formatReferences } from '../inspect-output.js';
@@ -25,6 +26,8 @@ export interface RefsContext {
   readonly fragment: string;
   /** `--json`: one machine-readable report on stdout instead of the human text. */
   readonly json: boolean;
+  /** `--client <name>`: find the spread sites among that client's documents only. */
+  readonly client: string | undefined;
 }
 
 /**
@@ -47,13 +50,16 @@ function refsExitCode(result: ReferencesResult): ExitCode {
 
 /** Runs `flamme refs` and returns its exit code. */
 export async function runRefs(context: RefsContext): Promise<ExitCode> {
-  const config = await loadProjectConfig(context.io, context.configFile);
+  const project = await loadProjectConfig(context.io, context.configFile);
+  // With `--client`, only that client's documents are compiled, so the index lists the spread sites
+  // of that client's schema and nothing another client happens to define.
+  const config = clientScopeOf(project, context.client);
   const result = await findReferences(config, context.fragment);
 
   // `--json` prints one JSON object on stdout and nothing else; `definition: null` is how a caller
   // tells "no such fragment" from a parse failure, which is what the exit code `2` means.
   if (context.json) {
-    context.io.stdout(JSON.stringify(jsonReferences(result), null, 2));
+    context.io.stdout(JSON.stringify(jsonReferences(result, context.client), null, 2));
     return refsExitCode(result);
   }
 
@@ -73,7 +79,7 @@ export async function runRefs(context: RefsContext): Promise<ExitCode> {
     context.io.stderr(`flamme: no fragment named "${context.fragment}".`);
     return EXIT_CODES.configError;
   }
-  for (const text of formatReferences(result)) {
+  for (const text of formatReferences(result, context.client)) {
     context.io.stdout(text);
   }
   return EXIT_CODES.success;

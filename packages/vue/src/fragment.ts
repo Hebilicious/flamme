@@ -39,7 +39,7 @@ import {
   type Variables,
 } from '@flamme/runtime';
 
-import { useFlamme } from './client.js';
+import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
 import { isRecord, sameVariables } from './keys.js';
 
@@ -97,7 +97,7 @@ export function useFragment<A extends Artifact<'fragment'>>(
 ): FragmentHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useFlamme();
+  const client = useClientFor(artifact);
   // The generated document is `Artifact<'fragment', TData, never, TKey>`; the generic `A` only
   // guarantees the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
@@ -222,7 +222,7 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   artifact: A,
   options?: PaginatedFragmentOptions,
 ): PaginatedFragmentHandle<ArtifactData<A>> {
-  const client = useFlamme();
+  const client = useClientFor(artifact);
   const fragment = useFragment(reference, artifact);
   const refetch = artifact.refetch;
   const method = refetch?.method ?? 'cursor';

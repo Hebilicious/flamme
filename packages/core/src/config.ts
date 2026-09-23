@@ -43,6 +43,52 @@ export interface TypeConfig {
 }
 
 /**
+ * One GraphQL service of a multi-client project (`spec/spec.md` §4.10).
+ *
+ * A client owns a schema, the globs that decide which documents are written against it, and the
+ * endpoint those documents are sent to. It is the build-time half of the two-endpoint design: the
+ * runtime half is `createFlamme({ clients })`, and the generated client names couple the two.
+ *
+ * The per-client surface deliberately mirrors the project's own schema/glob options. Everything a
+ * client cannot own (the project root, the generated directory, the plugin list, the cache defaults
+ * and the routing convention) stays at the top level, so the config keeps one meaning per option.
+ */
+export interface ClientConfig {
+  /** Path to an SDL file, relative to `projectDir`. */
+  readonly schemaPath?: string;
+  /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
+  readonly schema?: string | Readonly<Record<string, unknown>>;
+  /** Endpoint to introspect when no schema file exists. */
+  readonly url?: string;
+  /** Headers sent with an introspection request. */
+  readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * Globs that decide which files this client owns. Required when the project declares more than
+   * one client: a file that matches two clients, or none, is a diagnostic (`FLM2006`/`FLM2007`),
+   * so an omission is never silently resolved in someone's favour.
+   */
+  readonly include?: readonly string[];
+  /** Globs excluded from this client's discovery. */
+  readonly exclude?: readonly string[];
+  /** Custom scalar mapping for this client's schema. */
+  readonly scalars?: Readonly<Record<string, ScalarConfig>>;
+  /** Per-type cache-key configuration for this client's schema. */
+  readonly types?: Readonly<Record<string, TypeConfig>>;
+}
+
+/** A `clients` entry with its name and every default applied. */
+export interface ResolvedClientConfig extends ClientConfig {
+  /** The key in `clients`; also the generated barrel name (`$flamme/<name>`). */
+  readonly name: string;
+  /** The client's resolved discovery globs. */
+  readonly include: readonly string[];
+  /** The client's resolved exclude globs. */
+  readonly exclude: readonly string[];
+  readonly scalars: Readonly<Record<string, ScalarConfig>>;
+  readonly types: Readonly<Record<string, TypeConfig>>;
+}
+
+/**
  * Filesystem routing conventions (`research/routing-report.md`, REQ-1).
  *
  * `src/pages/**` is the route table; this is the only knob the convention needs. It is declared
@@ -137,6 +183,17 @@ export interface FlammeConfig {
   readonly include?: readonly string[];
   /** Globs excluded from discovery. */
   readonly exclude?: readonly string[];
+  /**
+   * Two or more GraphQL services in one app (`spec/spec.md` §4.10): name → its schema source and
+   * the globs that decide which documents belong to it.
+   *
+   * A document belongs to exactly one client at build time, which is what makes its validation, its
+   * types and its cache keys unambiguous. A file that matches two clients, or none, is a diagnostic
+   * (`FLM2006`/`FLM2007`). `clients` and the top-level `schemaPath`/`schema`/`url`/`headers`/
+   * `include`/`exclude`/`scalars`/`types` are mutually exclusive: with `clients`, every one of those
+   * decisions is per client.
+   */
+  readonly clients?: Readonly<Record<string, ClientConfig>>;
   /** App root. Defaults to the config file's directory. */
   readonly projectDir?: string;
   /** Generated directory. Defaults to `<projectDir>/.flamme`. */
@@ -187,6 +244,17 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly scalars: Readonly<Record<string, ScalarConfig>>;
   readonly logLevel: 'error' | 'warn' | 'info' | 'debug';
   readonly plugins: readonly CompilerPlugin[];
+  /**
+   * The resolved `clients`, in declaration order. Absent for a single-schema project, whose
+   * generated tree keeps the shape it has always had (`spec/spec.md` §4.10).
+   */
+  readonly clients?: Readonly<Record<string, ResolvedClientConfig>>;
+  /**
+   * The client this config describes, when it is a per-client projection produced by
+   * {@link clientConfig}. Every driver that compiles one client reads it: the native request bakes
+   * it into the artifact literals, and the tree the driver writes is nested under that name.
+   */
+  readonly clientName?: string;
 }
 
 /** Config file names searched in `projectDir`, in order. */
@@ -407,26 +475,66 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   const runtimeDirName = toPosix(relative(root, runtimeDir)) || DEFAULT_RUNTIME_DIR;
 
   const routing = resolveRouting(config.routing);
+  const extensions = documentExtensionsOf(routing);
+  // `clients` never reaches the returned object: it is either absent (single-schema project) or
+  // replaced by its resolved form below, so the declared `ResolvedConfig` shape is the only one a
+  // caller ever holds.
+  const { clients: declaredClients, ...project } = config;
+  if (declaredClients !== undefined) {
+    assertMultiClientOptions(config);
+    const scalars = config.scalars ?? {};
+    const types = config.types ?? {};
+    const defaultClientInclude = config.include ?? defaultInclude(extensions);
+    const clients = resolveClients(declaredClients, {
+      root,
+      runtimeDirName,
+      extensions,
+      defaultInclude: defaultClientInclude,
+      routing,
+      scalars,
+      types,
+    });
+    // The project-level globs are the union of what the clients own: they are what a driver that
+    // walks "the project" reads (the Vite plugin's extraction, the ownership check, HMR). A file
+    // owned by no client is deliberately still outside this union; `FLM2006` reports it.
+    const include = [...new Set(Object.values(clients).flatMap((client) => client.include))];
+    const exclude = [...new Set(Object.values(clients).flatMap((client) => client.exclude))];
+    rejectRuntimeDirInInclude(include, runtimeDirOption, runtimeDirName, extensions);
+    return {
+      ...project,
+      projectDir: root,
+      runtimeDir,
+      routing,
+      include,
+      exclude,
+      scalars,
+      types,
+      clients,
+      defaultKeys: config.defaultKeys ?? ['id'],
+      defaultCachePolicy: config.defaultCachePolicy ?? 'CacheOrNetwork',
+      defaultPartial: config.defaultPartial ?? false,
+      defaultPaginateMode: config.defaultPaginateMode ?? 'Infinite',
+      defaultListPosition: config.defaultListPosition ?? 'last',
+      defaultListTarget: config.defaultListTarget ?? 'single',
+      defaultFragmentMasking: config.defaultFragmentMasking ?? 'enable',
+      logLevel: config.logLevel ?? 'info',
+      plugins: config.plugins ?? [],
+    };
+  }
+
   const include = withRoutingDocuments(
-    config.include ?? defaultInclude(documentExtensionsOf(routing)),
+    config.include ?? defaultInclude(extensions),
     routing,
   );
   // A `runtimeDir` inside `include` is self-defeating: `DEFAULT_EXCLUDE` hides it
   // from discovery, so every document under it is invisible, while the emitter
   // still writes the barrel over the user's own file (A21). Reject it loudly.
-  if (
-    !isAbsolute(runtimeDirOption) &&
-    overlapsInclude(
-      config.include ?? defaultInclude(documentExtensionsOf(routing)),
-      runtimeDirName,
-      documentExtensionsOf(routing),
-    )
-  ) {
-    throw new ConfigError(
-      'FLM2001',
-      `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
-    );
-  }
+  rejectRuntimeDirInInclude(
+    config.include ?? defaultInclude(extensions),
+    runtimeDirOption,
+    runtimeDirName,
+    extensions,
+  );
   const exclude = (config.exclude ?? DEFAULT_EXCLUDE).map((pattern) =>
     pattern.replaceAll('<runtimeDir>', runtimeDirName),
   );
@@ -445,7 +553,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   }
 
   return {
-    ...config,
+    ...project,
     ...(schemaPath === undefined ? {} : { schemaPath }),
     projectDir: root,
     runtimeDir,
@@ -464,6 +572,228 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     logLevel: config.logLevel ?? 'info',
     plugins: config.plugins ?? [],
   };
+}
+
+/**
+ * Every resolved client, in declaration order; empty for a single-schema project.
+ *
+ * The generated client names, the runtime registry and every per-client driver read this, so the
+ * config is the one place a client's identity comes from (`spec/spec.md` §4.10).
+ */
+export function clientsOf(config: ResolvedConfig): readonly ResolvedClientConfig[] {
+  return Object.values(config.clients ?? {});
+}
+
+/** `true` when the project declares more than one client (`config.clients` is present). */
+export function isMultiClient(config: ResolvedConfig): boolean {
+  return config.clients !== undefined;
+}
+
+/**
+ * The config one client's native compile reads: its schema source, its globs, its scalar and type
+ * overrides, and a `runtimeDir` nested one level under the project's generated directory.
+ *
+ * Nesting the generated directory is what keeps two clients' trees apart: `$flamme/<name>` resolves
+ * through the same wildcard alias the single-schema tree uses, the per-client manifest and persisted
+ * manifest sit beside the client's artifacts, and the Rust compiler's own "is this artifact module
+ * on disk" probe (`session.rs`) looks in exactly the directory the driver writes to.
+ */
+export function clientConfig(config: ResolvedConfig, name: string): ResolvedConfig {
+  const client = config.clients?.[name];
+  if (client === undefined) {
+    throw new ConfigError(
+      'FLM2001',
+      `"${name}" is not one of the project's clients (${Object.keys(config.clients ?? {}).join(', ') || 'none'}).`,
+    );
+  }
+  const { clients: _project, ...project } = config;
+  void _project;
+  return {
+    ...project,
+    ...(client.schemaPath === undefined ? {} : { schemaPath: client.schemaPath }),
+    ...(client.schema === undefined ? {} : { schema: client.schema }),
+    ...(client.url === undefined ? {} : { url: client.url }),
+    ...(client.headers === undefined ? {} : { headers: client.headers }),
+    include: client.include,
+    exclude: client.exclude,
+    scalars: client.scalars,
+    types: client.types,
+    runtimeDir: join(config.runtimeDir, name),
+    clientName: name,
+  };
+}
+
+/** The generated directory of one client, relative to `projectDir` (`.flamme/shop`). */
+export function clientRuntimeDirName(config: ResolvedConfig, name: string): string {
+  return toPosix(relative(config.projectDir, join(config.runtimeDir, name)));
+}
+
+/** Rejects a `runtimeDir` that overlaps a discovery glob, in one place for both config shapes. */
+function rejectRuntimeDirInInclude(
+  include: readonly string[],
+  runtimeDirOption: string,
+  runtimeDirName: string,
+  extensions: readonly string[],
+): void {
+  if (
+    !isAbsolute(runtimeDirOption) &&
+    overlapsInclude(include, runtimeDirName, extensions)
+  ) {
+    throw new ConfigError(
+      'FLM2001',
+      `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
+    );
+  }
+}
+
+/**
+ * Rejects the combinations `clients` cannot express, before anything is resolved.
+ *
+ * `clients` and the top-level schema/glob options are mutually exclusive: with two schemas, a bare
+ * `include` has no client to belong to, and silently ignoring it would leave documents unowned. The
+ * per-client options are validated with the same rules the top-level ones get, and each client must
+ * be able to answer "which schema are my documents written against".
+ */
+function assertMultiClientOptions(config: FlammeConfig): void {
+  const clients = config.clients;
+  if (typeof clients !== 'object' || clients === null || Array.isArray(clients)) {
+    throw new ConfigError('FLM2001', '"clients" must be an object of client configs.');
+  }
+  const names = Object.keys(clients);
+  if (names.length === 0) {
+    throw new ConfigError('FLM2001', '"clients" must declare at least one client.');
+  }
+  const exclusive = [
+    'schemaPath',
+    'schema',
+    'url',
+    'headers',
+    'include',
+    'exclude',
+    'scalars',
+    'types',
+  ] as const;
+  for (const option of exclusive) {
+    if (config[option] !== undefined) {
+      throw new ConfigError(
+        'FLM2001',
+        `"${option}" cannot be combined with "clients": move it into each client, because a project with two schemas has one "${option}" per client.`,
+      );
+    }
+  }
+  for (const name of names) {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/u.test(name)) {
+      throw new ConfigError(
+        'FLM2001',
+        `The client name ${JSON.stringify(name)} must be a TypeScript identifier: it names the generated barrel ("$flamme/${name}") and a key of the runtime's client record.`,
+      );
+    }
+    const client = clients[name];
+    if (typeof client !== 'object' || client === null || Array.isArray(client)) {
+      throw new ConfigError('FLM2001', `"clients.${name}" must be an object.`);
+    }
+    for (const option of ['schemaPath', 'url'] as const) {
+      const value = Reflect.get(client, option);
+      if (value !== undefined && typeof value !== 'string') {
+        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be a string.`);
+      }
+    }
+    const schema: unknown = Reflect.get(client, 'schema');
+    if (
+      schema !== undefined &&
+      typeof schema !== 'string' &&
+      (typeof schema !== 'object' || schema === null)
+    ) {
+      throw new ConfigError(
+        'FLM2001',
+        `"clients.${name}.schema" must be a string or an introspection object.`,
+      );
+    }
+    for (const option of ['include', 'exclude'] as const) {
+      const value: unknown = Reflect.get(client, option);
+      if (value !== undefined && !Array.isArray(value)) {
+        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be an array of strings.`);
+      }
+      if (Array.isArray(value) && value.some((entry) => typeof entry !== 'string')) {
+        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be an array of strings.`);
+      }
+    }
+    const headers: unknown = Reflect.get(client, 'headers');
+    if (headers !== undefined) {
+      if (typeof headers !== 'object' || headers === null) {
+        throw new ConfigError('FLM2001', `"clients.${name}.headers" must be an object of strings.`);
+      }
+      for (const [header, value] of Object.entries(headers)) {
+        if (typeof value !== 'string') {
+          throw new ConfigError(
+            'FLM2001',
+            `"clients.${name}.headers.${header}" must be a string.`,
+          );
+        }
+      }
+    }
+    if (names.length > 1 && Reflect.get(client, 'include') === undefined) {
+      throw new ConfigError(
+        'FLM2001',
+        `"clients.${name}.include" is required: with more than one client, ownership is decided by the globs, and a file that matches two clients or none is a diagnostic (FLM2006/FLM2007).`,
+      );
+    }
+  }
+}
+
+/** The context {@link resolveClients} needs from the project-level resolution. */
+interface ResolveClientsInput {
+  readonly root: string;
+  readonly runtimeDirName: string;
+  readonly extensions: readonly string[];
+  readonly defaultInclude: readonly string[];
+  readonly routing: RoutingConfig;
+  readonly scalars: Readonly<Record<string, ScalarConfig>>;
+  readonly types: Readonly<Record<string, TypeConfig>>;
+}
+
+/** One resolved client per declaration, in declaration order. */
+function resolveClients(
+  clients: Readonly<Record<string, ClientConfig>>,
+  input: ResolveClientsInput,
+): Readonly<Record<string, ResolvedClientConfig>> {
+  const names = Object.keys(clients);
+  const single = names.length === 1;
+  const resolved: Record<string, ResolvedClientConfig> = {};
+  for (const name of names) {
+    const client = clients[name]!;
+    // The routing convention owns its page surfaces in a single-client project, exactly as it does
+    // today. With two clients the convention cannot guess an owner, so it adds nothing: a page's
+    // document must appear in one client's `include`, and one that appears in none is `FLM2006`.
+    const configured = client.include ?? input.defaultInclude;
+    const include = single ? withRoutingDocuments(configured, input.routing) : configured;
+    const exclude = (client.exclude ?? DEFAULT_EXCLUDE).map((pattern) =>
+      pattern.replaceAll('<runtimeDir>', input.runtimeDirName),
+    );
+    rejectRuntimeDirInInclude(include, input.runtimeDirName, input.runtimeDirName, input.extensions);
+    const conventionSchema =
+      single && existsSync(join(input.root, 'schema.graphql')) ? './schema.graphql' : undefined;
+    const hasSchemaSource =
+      client.schemaPath !== undefined || client.schema !== undefined || client.url !== undefined;
+    if (!hasSchemaSource && conventionSchema === undefined) {
+      throw new ConfigError(
+        'FLM2001',
+        `No schema source for client "${name}": set one of "schemaPath", "schema" or "url" in "clients.${name}".`,
+      );
+    }
+    resolved[name] = {
+      ...client,
+      name,
+      include,
+      exclude,
+      scalars: client.scalars ?? input.scalars,
+      types: client.types ?? input.types,
+      ...(client.schemaPath === undefined && conventionSchema !== undefined
+        ? { schemaPath: conventionSchema }
+        : {}),
+    };
+  }
+  return resolved;
 }
 
 /**
@@ -558,7 +888,7 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
 }
 
 /** The default discovery globs for a project that configured none, from its document extensions. */
-function defaultInclude(extensions: readonly string[]): readonly string[] {
+export function defaultInclude(extensions: readonly string[]): readonly string[] {
   // Sorted, so the glob a project gets is stable whatever order the extensions were written in.
   const documents = [...extensions]
     .map((extension) => extension.slice(1))

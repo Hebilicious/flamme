@@ -1,0 +1,11 @@
+# The product page's own document, owned by the **shop** client (`flamme.config.ts`,
+# `clients.shop.include`). The route parameter `[id]` is the schema's `ID!`, so the generator coerces
+# the URL segment into `$id` by name and the page names no variable of its own.
+query Product($id: ID!) {
+  product(id: $id) {
+    id
+    name
+    price
+    inStock
+  }
+}

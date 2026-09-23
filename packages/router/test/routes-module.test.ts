@@ -316,15 +316,17 @@ describe('the generated route module', () => {
       documents: [],
       warnings: [],
       errors: [],
-      records: new Map([
+      byRecord: new Map([
         [
           '[id]',
-          {
-            record: '[id]',
-            name: 'RouteSpecies',
-            chain: ['Species'],
-            params: [{ variable: 'id', param: 'id', coercion: 'int' }],
-          },
+          [
+            {
+              record: '[id]',
+              name: 'RouteSpecies',
+              chain: ['Species'],
+              params: [{ variable: 'id', param: 'id', coercion: 'int' }],
+            },
+          ],
         ],
       ]),
     });

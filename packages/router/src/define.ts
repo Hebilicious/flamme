@@ -21,13 +21,19 @@ import type {
 } from '@flamme/runtime';
 import type { RouteLocation, RouteRecordRaw } from 'vue-router';
 
-import { queryLoader, type RouteQueryLoader } from './loader.js';
+import { clientForLoader, queryLoader, type ClientResolverFn, type RouteQueryLoader } from './loader.js';
 import { resolveRouteVariables, type RouteParamSource } from './variables.js';
 
 /** The `meta.loaders` payload a generated route carries: one factory per document. */
 export interface FlammeLoaderDefinition {
-  /** Builds the loader for one client. Called once per route, at router-creation time. */
-  readonly load: (client: Client) => RouteQueryLoader<unknown>;
+  /**
+   * Builds the loader(s) for one client. Called once per route, at router-creation time.
+   *
+   * A record that composes returns one loader per client it touches (`spec/spec.md` §4.10): a
+   * navigation across two schemas is one composed request per client, in parallel, so the factory
+   * answers with an array then and a single loader otherwise.
+   */
+  load(resolve: Client | ClientResolverFn): RouteQueryLoader<unknown> | readonly RouteQueryLoader<unknown>[];
 }
 
 /** The `meta` a generated record carries: its kind and its materialised loaders. */
@@ -132,14 +138,14 @@ export type PageLoader = RouteQueryLoader<unknown>;
  * `usePageQuery()` without naming the document (REQ-1).
  */
 export function createPageLoader<A extends Artifact<'query'>>(
-  client: Client,
+  client: Client | ClientResolverFn,
   artifact: A,
   params: readonly RouteParamSource[],
   policy?: Parameters<typeof queryLoader<A>>[0]['policy'],
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
   return queryLoader<A>({
-    client: deduped(client),
+    client: deduped(clientForLoader(client, artifact)),
     artifact,
     variables: (route: RouteLocation) => routeVariables<A>(params, route),
     ...(policy === undefined ? {} : { policy }),
@@ -165,13 +171,17 @@ export function createPageLoader<A extends Artifact<'query'>>(
  * ```
  */
 export function createComposedPageLoader<A extends Artifact<'query'>>(
-  client: Client,
+  client: Client | ClientResolverFn,
   artifact: A,
   params: readonly RouteParamSource[],
   chain: readonly string[],
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
-  const shared = deduped(client);
+  const shared = deduped(clientForLoader(client, artifact));
+  // The client's own arbitration slot: two clients' composed requests for one record are two
+  // requests that must both run, so the longest-chain rule applies inside a client and never
+  // across clients.
+  const slot = artifact.client ?? '';
   /** The route the arbitration last claimed on, so the request can mark the same navigation. */
   let claimed: RouteLocation | undefined;
   // Every request this loader issues is marked on the navigation's claim while it is open. A read of
@@ -188,9 +198,9 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
         options: QueryOptions = {},
       ): Promise<QueryResult> => {
         const meta = claimed?.meta;
-        markComposed(meta, chain, 1);
+        markComposed(meta, slot, chain, 1);
         return target.query(requestArtifact, options).finally(() => {
-          markComposed(meta, chain, -1);
+          markComposed(meta, slot, chain, -1);
         });
       };
     },
@@ -202,7 +212,7 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
     ...(background === undefined ? {} : { background }),
     claim: (route: RouteLocation) => {
       claimed = route;
-      return claimLongest(route, chain);
+      return claimLongest(route, chain, slot);
     },
   });
 }
@@ -215,47 +225,60 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
  */
 const COMPOSED_CLAIM: unique symbol = Symbol.for('flamme.composedClaim');
 
-/** What one navigation's arbitration holds: the winning chain and the requests it has open. */
+/** What one navigation's arbitration holds for one client: the winning chain and its open requests. */
 interface ComposedClaim {
   readonly chain: readonly string[];
   /** `ref`, so a reader that suppresses its own request re-evaluates when the request settles. */
   readonly pending: Ref<number>;
 }
 
-/** The claim on one `meta`, or `undefined` when no composed loader registered on it. */
-function claimOf(meta: unknown): ComposedClaim | undefined {
+/** Every client's claim on one navigation. The key is the generated client name, `''` for one schema. */
+type ComposedClaims = Map<string, ComposedClaim>;
+
+/** The claims on one `meta`, or `undefined` when no composed loader registered on it. */
+function claimsOf(meta: unknown): ComposedClaims | undefined {
   if (typeof meta !== 'object' || meta === null) {
     return undefined;
   }
   const value: unknown = Reflect.get(meta, COMPOSED_CLAIM);
-  return isComposedClaim(value) ? value : undefined;
+  return value instanceof Map ? (value as ComposedClaims) : undefined;
 }
 
-/** `true` for the object this module writes under {@link COMPOSED_CLAIM}. */
-function isComposedClaim(value: unknown): value is ComposedClaim {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    Array.isArray(Reflect.get(value, 'chain')) &&
-    typeof Reflect.get(value, 'pending') === 'object'
-  );
+/** The claim one client registered on one `meta`, or `undefined`. */
+function claimOf(meta: unknown, slot: string): ComposedClaim | undefined {
+  return claimsOf(meta)?.get(slot);
 }
 
 /**
- * `true` while the navigation's composed request is still open.
+ * `true` while a navigation's composed request for `slot` is still open.
  *
  * `usePageQuery()` reads it to keep a record's own document read from issuing its own request while
  * the composed one is streaming: the composed write is a superset of that read, so there is nothing
  * for a second request to fetch, and once the composed request settles the mark drops and the read
  * fetches only if the cache really cannot answer it.
+ *
+ * A caller with no slot asks about **any** client, which is what a hand-written loader and the
+ * pre-client API mean.
  */
-export function composedRequestInFlight(route: RouteLocation): boolean {
-  return (claimOf(route.meta)?.pending.value ?? 0) > 0;
+export function composedRequestInFlight(route: RouteLocation, slot?: string): boolean {
+  const claims = claimsOf(route.meta);
+  if (claims === undefined) {
+    return false;
+  }
+  if (slot !== undefined) {
+    return (claims.get(slot)?.pending.value ?? 0) > 0;
+  }
+  for (const claim of claims.values()) {
+    if (claim.pending.value > 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
-/** Adds `delta` to the open-request count of one navigation's claim. */
-function markComposed(meta: unknown, chain: readonly string[], delta: number): void {
-  const claim = claimOf(meta);
+/** Adds `delta` to the open-request count of one client's claim on one navigation. */
+function markComposed(meta: unknown, slot: string, chain: readonly string[], delta: number): void {
+  const claim = claimOf(meta, slot);
   if (claim === undefined || claim.chain !== chain) {
     return;
   }
@@ -278,15 +301,23 @@ function markComposed(meta: unknown, chain: readonly string[], delta: number): v
  * participant documents) is won by the later registration, which is the deeper record, and the
  * loser sends nothing and returns its own cache view.
  */
-function claimLongest(route: RouteLocation, chain: readonly string[]): Promise<boolean> {
+function claimLongest(
+  route: RouteLocation,
+  chain: readonly string[],
+  slot: string,
+): Promise<boolean> {
   const meta: unknown = route.meta;
   if (typeof meta === 'object' && meta !== null) {
-    const existing = claimOf(meta);
+    const claims = claimsOf(meta) ?? new Map<string, ComposedClaim>();
+    if (claimsOf(meta) === undefined) {
+      Reflect.set(meta, COMPOSED_CLAIM, claims);
+    }
+    const existing = claims.get(slot);
     if (existing === undefined || chain.length >= existing.chain.length) {
-      Reflect.set(meta, COMPOSED_CLAIM, { chain, pending: ref(0) } satisfies ComposedClaim);
+      claims.set(slot, { chain, pending: ref(0) } satisfies ComposedClaim);
     }
   }
-  return Promise.resolve().then(() => claimOf(meta)?.chain === chain);
+  return Promise.resolve().then(() => claimOf(meta, slot)?.chain === chain);
 }
 
 /**
@@ -368,7 +399,10 @@ function pauseWhileComposed(
     client: deduped(client),
     artifact: loader.artifact,
     variables: (route: RouteLocation) => loader.variables(route),
-    enabled: (route: RouteLocation) => !composedRequestInFlight(route),
+    // Only this client's composed request pauses the read (`spec/spec.md` §4.10): a navigation that
+    // spans two schemas has two composed requests open at once, and each one carries its own
+    // client's fields.
+    enabled: (route: RouteLocation) => !composedRequestInFlight(route, loader.artifact.client),
     // The pause changes *whether* this read sends, never how the navigation treats it: a background
     // document loader stays background, so the page's handle still reports `fetching` while the
     // composed request that carries its fields is open.
@@ -396,8 +430,13 @@ interface Nested {
  */
 export function defineFlammeRoutes(
   routes: readonly FlammeRoute[],
-  client?: Client,
+  client?: Client | ClientResolverFn,
 ): RouteRecordRaw[] {
+  // A single client (or a structural test double) resolves every name to itself; a multi-client app
+  // passes the resolver its container built, and each generated factory answers for its own
+  // document's client.
+  const resolve: ClientResolverFn | undefined =
+    client === undefined ? undefined : typeof client === 'function' ? client : () => client;
   const byName = new Map<string, FlammeRoute>();
   for (const route of routes) {
     byName.set(route.name, route);
@@ -426,8 +465,25 @@ export function defineFlammeRoutes(
     // document.
     const materialise = (
       definitions: readonly FlammeLoaderDefinition[] | undefined,
-    ): RouteQueryLoader<unknown>[] =>
-      client === undefined ? [] : (definitions ?? []).map((definition) => definition.load(client));
+    ): RouteQueryLoader<unknown>[] => {
+      const loaders: RouteQueryLoader<unknown>[] = [];
+      if (resolve === undefined) {
+        return loaders;
+      }
+      for (const definition of definitions ?? []) {
+        // A single-schema factory answers with one loader; a multi-client record whose chain spans
+        // schemas answers with one per client (`spec/spec.md` §4.10), and the guard runs them all.
+        const built = definition.load(resolve);
+        if (typeof built === 'function') {
+          loaders.push(built);
+          continue;
+        }
+        for (const loader of built) {
+          loaders.push(loader);
+        }
+      }
+      return loaders;
+    };
     const loaders = materialise(route.loaders);
     // A page may carry its own layout (a pathless `+layout.vue` that owns no page): the layout is
     // composed around the page here, so the record keeps one component and the layout still wraps
@@ -449,14 +505,14 @@ export function defineFlammeRoutes(
     // is rebuilt with that pause, and nothing else about it changes: same artifact, same variables,
     // same policy, same `refetch()`/`loadNextPage()` surface.
     const unattached = materialise(route.unattachedLoaders).map((loader) =>
-      client === undefined || route.composedChain === undefined
+      resolve === undefined || route.composedChain === undefined
         ? loader
-        : pauseWhileComposed(client, loader),
+        : pauseWhileComposed(resolve(loader.artifact.client), loader),
     );
     const meta = {
       flamme: route.meta.flamme,
       loaders,
-      ...(client === undefined || route.unattachedLoaders === undefined
+      ...(resolve === undefined || route.unattachedLoaders === undefined
         ? {}
         : { pageLoaders: unattached }),
       ...(route.composedChain === undefined ? {} : { composed: true }),

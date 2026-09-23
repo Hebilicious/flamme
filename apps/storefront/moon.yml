@@ -1,0 +1,77 @@
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+layer: 'application'
+language: 'typescript'
+stack: 'frontend'
+tags: ['typescript', 'application', 'vue']
+
+# The two schemas and the fixture endpoints that serve them are task inputs on top of the groups
+# inherited from `.moon/tasks/all.yml`: a schema change re-runs codegen, and the endpoints are the
+# same bytes the tests drive.
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'schema/**/*'
+    - 'server/**/*.ts'
+  tests:
+    - 'test/**/*'
+    - 'server/test/**/*'
+  configs:
+    - 'package.json'
+    - 'tsconfig*.json'
+    - 'vite.config.ts'
+    - 'vitest.config.ts'
+    - 'flamme.config.ts'
+
+tasks:
+  codegen:
+    # `flamme generate` writes `.flamme/**`: one complete tree per client plus the root files
+    # (`clients.ts`, `index.ts`, the route table). `flamme.config.ts` imports
+    # `flammeRoutesPlugin()` from `@flamme/vite`, so the package has to be built before Node can
+    # load the config, which is what `^:build` is for.
+    command: 'flamme'
+    args:
+      - 'generate'
+    deps:
+      - '^:build'
+    inputs:
+      - '@group(sources)'
+      - '@group(configs)'
+      - 'flamme.config.ts'
+      - 'schema/shop.graphql'
+      - 'schema/cms.graphql'
+    outputs:
+      - '.flamme/**'
+  test:
+    # `vitest.config.ts` declares both suites: the app (jsdom, `test/`) and the two endpoints
+    # (node, `server/test/`), so one run covers the project.
+    deps:
+      - '~:codegen'
+    options:
+      mergeArgs: 'replace'
+    args:
+      - 'run'
+      - '--config'
+      - 'vitest.config.ts'
+      - '--coverage'
+      - '--coverage.thresholds.lines=90'
+      - '--coverage.thresholds.functions=90'
+      - '--coverage.thresholds.branches=85'
+      - '--coverage.thresholds.statements=90'
+  typecheck:
+    # The inherited task is `vue-tsc -p tsconfig.json` (`.moon/tasks/application.yml`), and the
+    # app's tsconfig extends the generated `.flamme/tsconfig.json`, so the tree must exist first.
+    deps:
+      - '~:codegen'
+  build:
+    deps:
+      - '^:build'
+      - '~:codegen'
+      - '~:typecheck'
+  lint:
+    options:
+      mergeArgs: 'replace'
+    args:
+      - '--type-aware'
+      - '--deny-warnings'
+      - '.'

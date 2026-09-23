@@ -34,6 +34,7 @@
 
 import { computed, inject } from 'vue';
 
+import { createClientResolver } from '@flamme/runtime';
 import type { Artifact, ArtifactData, Client, GraphQLResponseError } from '@flamme/runtime';
 import type {
   RouteLocation,
@@ -42,10 +43,19 @@ import type {
   RouterHistory,
 } from 'vue-router';
 
-import { composedRequestInFlight, defineFlammeRoutes, type FlammeRoute } from './define.js';
+import {
+  composedRequestInFlight,
+  defineFlammeRoutes,
+  type FlammeRoute,
+} from './define.js';
+
 import { composeFlammeRoutes } from './compose.js';
 import { GENERATED_SHIM_ID, importGeneratedShim } from './auto-shim.js';
-import { QueryLoaderError, type RouteQueryLoader } from './loader.js';
+import {
+  QueryLoaderError,
+  type ClientResolverFn,
+  type RouteQueryLoader,
+} from './loader.js';
 import { useRouteQuery, type RouteQueryHandle, type UseRouteQueryOptions } from './query.js';
 import {
   createMemoryHistory,
@@ -194,8 +204,7 @@ function withComposedFailure<TData>(
     if (Reflect.get(meta, 'composed') !== true) {
       continue;
     }
-    const loader = firstLoader(meta, 'loaders');
-    if (loader !== undefined) {
+    for (const loader of composedLoaders(meta)) {
       composed.push({ loader, state: loader() });
     }
   }
@@ -324,6 +333,22 @@ function loaderOfRecord(meta: unknown): ResolvedPageLoader | undefined {
   return guard === undefined ? undefined : { loader: guard, composed: undefined };
 }
 
+/**
+ * Every composed loader of one record: one per client a navigation across schemas touches
+ * (`spec/spec.md` §4.10), so a failure report covers each client's request, not only the first.
+ *
+ * The function is only reached for a record whose `meta.composed` is `true`, and such a record's
+ * `meta.loaders` holds composed loaders alone: `emitRoutesModule` moves a composing record's own
+ * document loaders to `meta.pageLoaders`.
+ */
+function composedLoaders(meta: object): readonly RouteQueryLoader<unknown>[] {
+  const value: unknown = Reflect.get(meta, 'loaders');
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter(isRouteLoader);
+}
+
 /** The first loader of one `meta` member, or `undefined` when it holds none. */
 function firstLoader(meta: object, member: string): RouteQueryLoader<unknown> | undefined {
   const value: unknown = Reflect.get(meta, member);
@@ -365,8 +390,21 @@ function isRouteLoader(value: unknown): value is RouteQueryLoader<unknown> {
 
 /** The options {@link createFlammeRouter} takes. */
 export interface FlammeRouterOptions {
-  /** The app's client; every generated loader is bound to it here, once. */
-  readonly client: Client;
+  /**
+   * The app's single client; every generated loader is bound to it here, once.
+   *
+   * Mutually exclusive with {@link FlammeRouterOptions.clients}: a multi-client app passes its
+   * registry, and each generated loader resolves the client its own document was compiled for.
+   */
+  readonly client?: Client;
+  /**
+   * The app's clients, by generated name (`spec/spec.md` §4.10). A generated loader resolves
+   * `Artifact.client` through this registry, so a navigation touching two clients runs one request
+   * per client, in parallel.
+   */
+  readonly clients?: Readonly<Record<string, Client>>;
+  /** The client a name-less lookup returns; the first declared one by default. */
+  readonly defaultClient?: string;
   /** Defaults to `createWebHistory()`; tests pass a memory history. */
   readonly history?: RouterHistory;
   /**
@@ -441,9 +479,10 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
   const handwritten = options.handwritten ?? [];
   const generated = options.routes ?? (await generatedRoutes(handwritten.length === 0));
   const routes = composeFlammeRoutes(generated, handwritten);
+  const resolve = resolveOption(options);
   const router = createRouter({
     history: options.history ?? createWebHistory(),
-    routes: defineFlammeRoutes(routes, options.client),
+    routes: defineFlammeRoutes(routes, resolve),
   });
   // a plain closure rather than a method: `const { dataLoader } = createFlammeRouter(…)` is the
   // documented call shape, and a method would lose its receiver there
@@ -452,6 +491,32 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
     readonly errors: (typeof QueryLoaderError)[];
   } => ({ router, errors: [QueryLoaderError] });
   return { router, dataLoader, routes };
+}
+
+/**
+ * The resolver a router binds its generated loaders through.
+ *
+ * A single-client app keeps exactly the shape it had: one client, and every loader resolves to it.
+ * A multi-client app passes its registry and, with it, the generated names: a document compiled for
+ * a client the app does not register fails loudly rather than reading the wrong cache.
+ */
+function resolveOption(options: FlammeRouterOptions): Client | ClientResolverFn {
+  if (options.client !== undefined) {
+    return options.client;
+  }
+  if (options.clients === undefined) {
+    throw new Error(
+      'createFlammeRouter() needs { client } (one schema) or { clients } (one entry per generated client)',
+    );
+  }
+  if (options.defaultClient !== undefined && options.clients[options.defaultClient] === undefined) {
+    throw new Error(
+      `createFlammeRouter({ defaultClient: "${options.defaultClient}" }) names a client the app ` +
+        `does not declare (it has ${Object.keys(options.clients).join(', ')})`,
+    );
+  }
+  const resolver = createClientResolver(options.clients, options.defaultClient);
+  return (name?: string): Client => resolver(name);
 }
 
 /**

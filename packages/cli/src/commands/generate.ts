@@ -15,13 +15,14 @@ import {
   type ResolvedConfig,
 } from '@flamme/core';
 
+import { assertClientName } from '../client-scope.js';
 import { errorText } from '../errors.js';
 
 import type { ExitCode } from '../exit-codes.js';
 import type { ResolvedIo } from '../io.js';
 import { createPipelineLock } from '../pipeline.js';
 import { watchDirectory } from '../watch.js';
-import { reportResult } from './report.js';
+import { reportResult, runDiagnosticsOf } from './report.js';
 import { loadProjectConfig } from './project.js';
 
 /** Everything `generate` needs from the parsed command line. */
@@ -36,8 +37,18 @@ export interface GenerateContext {
   readonly force: boolean;
   /** `--silent`. */
   readonly silent: boolean;
-  /** `--persisted`: also write `<runtimeDir>/persisted.json`. */
+  /** `--persisted`: also write `<runtimeDir>/<client>/persisted.json`. */
   readonly persisted: boolean;
+  /**
+   * `--client <name>`: report one client of a multi-client project only.
+   *
+   * The tree is **not** narrowed: the root files a multi-client run writes (`clients.ts`, `index.ts`,
+   * `tsconfig.json`, `ambient.d.ts`, `manifest.json` and the route table) describe every client, so
+   * writing one client's subtree alone would leave them describing a project that is no longer on
+   * disk. `--client` therefore narrows what the run reports and which persisted manifest it is asked
+   * about, and the whole project is still written.
+   */
+  readonly client: string | undefined;
   /** Aborts a watch session; `undefined` watches until the process is killed. */
   readonly signal: AbortSignal | undefined;
 }
@@ -80,8 +91,12 @@ async function compileOnce(config: ResolvedConfig, context: GenerateContext): Pr
   if (context.force) {
     await clearRuntimeDir(config);
   }
+  // `--client` is validated before anything is written, so a typo fails the run instead of writing a
+  // tree the user did not ask for. It does not narrow the write: see `GenerateContext`.
+  assertClientName(config, context.client);
   const result = await generate(config, { update: true, persisted: context.persisted });
-  return reportResult(result, config, context.io, 'generate', context.silent);
+  const run = runDiagnosticsOf(result, config);
+  return reportResult(result, config, context.io, 'generate', context.silent, context.client, run);
 }
 
 /** Runs `flamme generate`, including the `--watch` loop. */
