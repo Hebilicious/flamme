@@ -810,8 +810,6 @@ describe('the multi-client driver paths', () => {
         result.diagnostics.filter((entry) => entry.severity === 'error').length,
       ).toBeGreaterThan(0);
       expect(result.written).toEqual([]);
-      // Nothing from the healthy client's tree landed either: one run writes one tree.
-      await writeFile(join(root.root, 'sentinel'), 'x', 'utf8');
     } finally {
       await root.dispose();
     }

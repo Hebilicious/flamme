@@ -26,10 +26,10 @@ import { pageModuleRole } from './page-module.js';
 import { toPosix } from './offsets.js';
 
 /** The diagnostic code a document that no client claims reports. */
-export const NO_CLIENT_CODE = 'FLM2006' as const;
+const NO_CLIENT_CODE = 'FLM2006' as const;
 
 /** The diagnostic code a document that two or more clients claim reports. */
-export const MANY_CLIENTS_CODE = 'FLM2007' as const;
+const MANY_CLIENTS_CODE = 'FLM2007' as const;
 
 /** One file that may carry a document, and whether the extraction found one in it. */
 export interface DocumentCandidate {

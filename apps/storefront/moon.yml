@@ -37,9 +37,6 @@ tasks:
     inputs:
       - '@group(sources)'
       - '@group(configs)'
-      - 'flamme.config.ts'
-      - 'schema/shop.graphql'
-      - 'schema/cms.graphql'
     outputs:
       - '.flamme/**'
   test:
@@ -59,8 +56,8 @@ tasks:
       - '--coverage.thresholds.branches=85'
       - '--coverage.thresholds.statements=90'
   typecheck:
-    # The inherited task is `vue-tsc -p tsconfig.json` (`.moon/tasks/application.yml`), and the
-    # app's tsconfig extends the generated `.flamme/tsconfig.json`, so the tree must exist first.
+    # `tsconfig.json`'s `include` names the generated tree, so it has to exist before `vue-tsc`
+    # (the inherited task, `.moon/tasks/application.yml`) reads the program.
     deps:
       - '~:codegen'
   build:

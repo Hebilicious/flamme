@@ -499,7 +499,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     // owned by no client is deliberately still outside this union; `FLM2006` reports it.
     const include = [...new Set(Object.values(clients).flatMap((client) => client.include))];
     const exclude = [...new Set(Object.values(clients).flatMap((client) => client.exclude))];
-    rejectRuntimeDirInInclude(include, runtimeDirOption, runtimeDirName, extensions);
+    rejectRuntimeDirInInclude(include, runtimeDirName, extensions, isAbsolute(runtimeDirOption));
     return {
       ...project,
       projectDir: root,
@@ -531,9 +531,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   // still writes the barrel over the user's own file (A21). Reject it loudly.
   rejectRuntimeDirInInclude(
     config.include ?? defaultInclude(extensions),
-    runtimeDirOption,
     runtimeDirName,
     extensions,
+    isAbsolute(runtimeDirOption),
   );
   const exclude = (config.exclude ?? DEFAULT_EXCLUDE).map((pattern) =>
     pattern.replaceAll('<runtimeDir>', runtimeDirName),
@@ -607,7 +607,6 @@ export function clientConfig(config: ResolvedConfig, name: string): ResolvedConf
     );
   }
   const { clients: _project, ...project } = config;
-  void _project;
   return {
     ...project,
     ...(client.schemaPath === undefined ? {} : { schemaPath: client.schemaPath }),
@@ -628,17 +627,20 @@ export function clientRuntimeDirName(config: ResolvedConfig, name: string): stri
   return toPosix(relative(config.projectDir, join(config.runtimeDir, name)));
 }
 
-/** Rejects a `runtimeDir` that overlaps a discovery glob, in one place for both config shapes. */
+/**
+ * Rejects a `runtimeDir` that overlaps discovery globs, in one place for both config shapes.
+ *
+ * `absolute` is the caller's answer to "is the generated directory configured as an absolute path?":
+ * an absolute directory is outside the project by construction, and a client's generated directory is
+ * always the project's own directory plus the client name.
+ */
 function rejectRuntimeDirInInclude(
   include: readonly string[],
-  runtimeDirOption: string,
   runtimeDirName: string,
   extensions: readonly string[],
+  absolute: boolean,
 ): void {
-  if (
-    !isAbsolute(runtimeDirOption) &&
-    overlapsInclude(include, runtimeDirName, extensions)
-  ) {
+  if (!absolute && overlapsInclude(include, runtimeDirName, extensions)) {
     throw new ConfigError(
       'FLM2001',
       `"runtimeDir" (${runtimeDirName}) is inside "include"; move it outside the sources or fix the include globs.`,
@@ -770,7 +772,8 @@ function resolveClients(
     const exclude = (client.exclude ?? DEFAULT_EXCLUDE).map((pattern) =>
       pattern.replaceAll('<runtimeDir>', input.runtimeDirName),
     );
-    rejectRuntimeDirInInclude(include, input.runtimeDirName, input.runtimeDirName, input.extensions);
+    // A client's generated directory is `<runtimeDir>/<name>`, never an absolute path of its own.
+    rejectRuntimeDirInInclude(include, input.runtimeDirName, input.extensions, false);
     const conventionSchema =
       single && existsSync(join(input.root, 'schema.graphql')) ? './schema.graphql' : undefined;
     const hasSchemaSource =

@@ -7,14 +7,14 @@
  * client.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { clientConfig, resolveConfig } from '@flamme/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { composeClientRoutes, extractClients, runCodegen } from '../src/codegen.js';
+import { composeClientRoutes, extractClients, planRoutesFor, runCodegen } from '../src/codegen.js';
 import { artifactSpecifier, indexFromManifest } from '../src/indexes.js';
 import { flammeRoutesPlugin } from '../src/plugin-config.js';
 
@@ -150,6 +150,37 @@ describe('the client-aware index and manifest', () => {
     });
     expect(run.result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(run.index.byName('Home')?.client).toBe('shop');
+  });
+});
+
+describe('the routes-only planning pass', () => {
+  it('composes only the records whose artifact module is on disk', async () => {
+    const root = await twoClientProject();
+    const config = configOf(root);
+    await runCodegen({ config });
+    // The stage that writes `$flamme/routes` before any codegen runs must not name a module no run
+    // has written: an unresolvable import is FLM1017 at module resolution, before the dev server can
+    // report anything useful. Every composed module is removed here, so the table must fall back to
+    // the participants' own loaders.
+    const artifactDirs = ['.flamme/shop/artifacts', '.flamme/cms/artifacts'];
+    const composed = await Promise.all(
+      artifactDirs.map(async (directory) =>
+        (await readdir(join(root, directory)))
+          .filter((entry) => entry.startsWith('Route'))
+          .map((entry) => join(root, directory, entry)),
+      ),
+    );
+    await Promise.all(composed.flat().map((file) => rm(file)));
+    const planned = await planRoutesFor(config);
+    const routes = planned.files.get('routes.ts') ?? '';
+    expect(routes).not.toContain('createComposedPageLoader');
+    expect(routes).toContain('createPageLoader');
+    for (const match of routes.matchAll(/from '\$flamme\/([^']+)'/gu)) {
+      const modulePath = join(root, '.flamme', `${match[1]}.ts`);
+      expect(
+        existsSync(modulePath) || existsSync(join(root, '.flamme', match[1]!, 'index.ts')),
+      ).toBe(true);
+    }
   });
 });
 

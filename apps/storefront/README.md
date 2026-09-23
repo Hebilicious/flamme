@@ -47,16 +47,6 @@ moon run storefront:build
 moon run storefront:lint
 ```
 
-## Two notes on the wiring
-
-- `tsconfig.json` extends `../../tsconfig.base.json` (as `apps/pokedex` and `apps/docs` do) rather than
-  the generated `.flamme/tsconfig.json`: the generated config sets `baseUrl`, which this repo's
-  type-aware lint rejects as a removed TypeScript option, so extending it fails `storefront:lint`.
-  The generated files are listed in `include` instead.
-- `createStorefrontClient` checks its client record with `satisfies Record<ClientName, FlammeClientOptions>`
-  because the container factory takes no type parameter today; the generated `ClientName` union is what
-  makes a forgotten client a compile error.
-
 ## The tests
 
 | file                            | claim                                                                                                                                                                                                               |
