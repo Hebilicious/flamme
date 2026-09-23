@@ -13,7 +13,7 @@
  * request-count assertions are about.
  */
 import { flushPromises } from '@vue/test-utils';
-import { createApp, h, type App } from 'vue';
+import { createApp, h } from 'vue';
 import { RouterView, createMemoryHistory, type Router } from 'vue-router';
 
 import { DataLoaderPlugin } from '@flamme/router';
@@ -25,7 +25,6 @@ import { createStorefrontRouter } from '../../src/routes.js';
 
 /** A mounted app and its teardown. */
 export interface MountedApp {
-  readonly app: App;
   /** The element the app was mounted into; the DOM queries below read it. */
   readonly host: HTMLElement;
   readonly router: Router;
@@ -81,7 +80,6 @@ export async function mountStorefront(options: MountStorefrontOptions): Promise<
   app.mount(host);
   await flushPromises();
   return {
-    app,
     host,
     router,
     flamme,

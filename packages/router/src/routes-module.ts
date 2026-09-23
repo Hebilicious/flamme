@@ -612,7 +612,6 @@ function recordSource(
   return lines.join('\n');
 }
 
-/** The composed loader entry of one record, as source. */
 /**
  * The `createComposedPageLoader(...)` call of one client's composition, as one **loader** expression.
  *

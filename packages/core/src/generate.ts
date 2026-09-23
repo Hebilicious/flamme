@@ -1071,7 +1071,7 @@ export async function generate(
  * the schema, the discovery globs and the generated tree are all per client, and the runtime's
  * caches are separate by construction.
  */
-export interface ClientCodegenRun {
+interface ClientCodegenRun {
   /** The client name (a key of `config.clients`). */
   readonly name: string;
   /** The client's own resolved config: its schema, its globs, `<runtimeDir>/<name>`. */
@@ -1315,36 +1315,6 @@ function fillClientTree(
   return { documents, ambient };
 }
 
-/**
- * The artifacts one client's pass re-serializes: the documents it rebuilt, plus any cached document
- * whose module is missing on disk. `undefined` means "every artifact".
- */
-async function clientEmitSet(
-  entry: ClientCodegenRun,
-): Promise<ReadonlySet<string> | undefined> {
-  const names = entry.run.response.artifacts.map((artifact) => artifact.name);
-  const compiled = entry.run.response.compiled;
-  if (compiled.length === names.length) {
-    return undefined;
-  }
-  const emit = new Set(compiled);
-  await Promise.all(
-    names
-      .filter((name) => !emit.has(name))
-      .map(async (name) => {
-        const file = join(entry.config.runtimeDir, artifactModulePath(name));
-        const present = await stat(file).then(
-          (value) => value.isFile(),
-          () => false,
-        );
-        if (!present) {
-          emit.add(name);
-        }
-      }),
-  );
-  return emit;
-}
-
 /** The union of every client's extraction, in client order. */
 function mergeExtractions(
   extractions: readonly ExtractResult[],
@@ -1406,11 +1376,6 @@ function createCompilerHostFor(
   });
 }
 
-/** The client-qualified artifact path of one document (`shop/artifacts/Info.ts`). */
-function clientArtifactFile(client: string, name: string): string {
-  return `${client}/${artifactModulePath(name)}`;
-}
-
 /**
  * Compiles and lands a multi-client tree: one native pass per client, the root files only a
  * multi-client project has, one plugin pass over the merged bag, and one atomic write.
@@ -1438,12 +1403,22 @@ async function generateClients(
   const compiled: string[] = [];
   const cacheState: Record<string, string> = {};
   for (const entry of runs) {
+    const clientArtifacts = entry.run.response.artifacts;
+    const clientCompiled = entry.run.response.compiled;
+    // The same probe as the single-schema path: what this client's pass rebuilt, plus any cached
+    // document whose module is missing on disk.
     // oxlint-disable-next-line eslint/no-await-in-loop -- one probe per client
-    const emitted = await clientEmitSet(entry);
+    const emitted = await emitSet({
+      config: entry.config,
+      documentNames: clientArtifacts.map((artifact) => artifact.name),
+      emittable: true,
+      compiled: clientCompiled,
+      compiledArtifacts: new Set(clientCompiled),
+    });
     entry.emitArtifacts = emitted;
-    entry.run.response.artifacts
+    clientArtifacts
       .filter((artifact) => emitted === undefined || emitted.has(artifact.name))
-      .forEach((artifact) => compiled.push(clientArtifactFile(entry.name, artifact.name)));
+      .forEach((artifact) => compiled.push(`${entry.name}/${artifact.artifactFile}`));
     const state = entry.run.response.cacheState;
     if (state !== undefined) {
       cacheState[entry.name] = state;
@@ -1473,7 +1448,7 @@ async function generateClients(
   host.emit.set('ambient.d.ts', merged.contents);
   host.emit.set('manifest.json', emitAggregateManifest(config, schemaHashesOf(host, runs), manifestDocuments));
   const documentNames = runs.flatMap((entry) =>
-    entry.run.response.artifacts.map((artifact) => clientArtifactFile(entry.name, artifact.name)),
+    entry.run.response.artifacts.map((artifact) => `${entry.name}/${artifact.artifactFile}`),
   );
   // Check mode is read-only: `beforeEmit` still runs, because a plugin decides what check mode
   // reports, and the bag it fills is discarded.

@@ -16,8 +16,6 @@ export interface RecordedCall {
 
 /** A transport and its request log. */
 export interface RecordingTransport {
-  /** The endpoint this transport stands for (`shop`/`cms`). */
-  readonly endpoint: string;
   readonly fetch: TransportFn;
   readonly calls: readonly RecordedCall[];
   /** How many requests reached this endpoint. */
@@ -45,7 +43,6 @@ export function createRecordingTransport(
     return respond(request);
   };
   return {
-    endpoint,
     fetch,
     calls,
     count: () => calls.length,

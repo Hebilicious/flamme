@@ -113,29 +113,21 @@ export function runDiagnosticsOf(
 }
 
 /**
- * The sort key of one diagnostic: zero-padded `line`/`column`, so one string comparison orders the
- * rows numerically without a callback that rebuilds the key on every comparison. Codes are distinct
- * at one position, so exact ties do not occur.
- */
-function orderKeyOf(diagnostic: Diagnostic): string {
-  const { file, line, column } = diagnostic.location;
-  return `${file}\u0000${String(line).padStart(9, '0')}\u0000${String(column).padStart(9, '0')}\u0000${diagnostic.code}`;
-}
-
-/**
- * The rows in the order the CLI prints them: sorted by `(file, line, column, code)` like every other
- * diagnostic list, so a multi-client run stays diffable.
+ * The rows in the order the CLI prints them: the `(file, line, column, code)` sort every other
+ * diagnostic list uses, so a multi-client run stays diffable and the human lines agree with the
+ * array `--json` prints. A row is found by the diagnostic it wraps, which is the object the run
+ * reported.
  */
 function sortedRows(run: RunDiagnostics): readonly ClientDiagnostic[] {
-  const rows =
-    run.rows ?? run.diagnostics.map((diagnostic): ClientDiagnostic => ({ diagnostic }));
-  return [...rows].toSorted((a, b) =>
-    orderKeyOf(a.diagnostic) < orderKeyOf(b.diagnostic) ? -1 : 1,
+  const rows = run.rows ?? run.diagnostics.map((diagnostic): ClientDiagnostic => ({ diagnostic }));
+  const rowOf = new Map(rows.map((row) => [row.diagnostic, row] as const));
+  return sortDiagnostics(run.diagnostics).map(
+    (diagnostic) => rowOf.get(diagnostic) ?? { diagnostic },
   );
 }
 
 /** Writes every diagnostic to `sink`, naming the client when the project has several. */
-export function writeDiagnostics(run: RunDiagnostics, sink: (line: string) => void): void {
+function writeDiagnostics(run: RunDiagnostics, sink: (line: string) => void): void {
   for (const row of sortedRows(run)) {
     sink(
       row.client === undefined

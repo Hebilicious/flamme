@@ -18,10 +18,10 @@ import type { ClientName } from '$flamme/clients';
 import { cacheKeys as shopCacheKeys, defaultKeys as shopDefaultKeys } from '$flamme/shop';
 
 /** The shop endpoint `vite.config.ts` mounts from `server/shop.ts`. */
-export const SHOP_ENDPOINT = '/graphql/shop';
+const SHOP_ENDPOINT = '/graphql/shop';
 
 /** The CMS endpoint `vite.config.ts` mounts from `server/cms.ts`. */
-export const CMS_ENDPOINT = '/graphql/cms';
+const CMS_ENDPOINT = '/graphql/cms';
 
 /** A JSON body is a transport response when it is an object (all of its fields are optional). */
 function isTransportResponse(value: unknown): value is TransportResponse {

@@ -90,7 +90,12 @@ export async function planRoutesFor(config: ResolvedConfig): Promise<RoutesRun> 
     const documents = clientDocuments(config, extractions);
     const composition = await composeClientRoutes(config, extractions);
     const artifacts = documents.map((document) => document.name);
-    return generateRoutes({ config, documents, artifacts, composition });
+    return generateRoutes({
+      config,
+      documents,
+      artifacts,
+      composition: withExistingArtifacts(composition, config.runtimeDir),
+    });
   }
   const extraction = await extractProject(config, {});
   const composition = await composeRoutes(config, extraction.documents);
@@ -124,7 +129,7 @@ export async function extractClients(
 }
 
 /** Every client's documents, tagged with the client that owns them, in declaration order. */
-export function clientDocuments(
+function clientDocuments(
   config: ResolvedConfig,
   extractions: Readonly<Record<string, ExtractResult>>,
 ): readonly RawDocument[] {
@@ -184,8 +189,12 @@ function withExistingArtifacts(
   if (composition.documents.length === 0) {
     return composition;
   }
+  // A client's artifacts live one level down (`<runtimeDir>/<client>/artifacts`), and a composed
+  // document carries the client that compiled it.
+  const artifactsDirOf = (client: string | undefined): string =>
+    client === undefined ? join(runtimeDir, 'artifacts') : join(runtimeDir, client, 'artifacts');
   const documents = composition.documents.filter((document) =>
-    existsSync(join(runtimeDir, 'artifacts', `${document.name}.ts`)),
+    existsSync(join(artifactsDirOf(document.client), `${document.name}.ts`)),
   );
   if (documents.length === composition.documents.length) {
     return composition;

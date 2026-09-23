@@ -4781,8 +4781,9 @@ const { data } = useQuery(Info, () => ({ id: props.id }))
 `{ clients, defaultClient }` for a multi-client project (§4.10): every generated loader is a factory
 over the app's **client resolver**, so a loader resolves the client its own document was compiled for,
 and a record whose chain spans two clients carries one composed loader per client — a navigation costs
-one request per client it touches, in parallel. `usePageQuery()` and the generated per-record modules
-are unchanged: they read the record's own document, whose artifact names its client.
+one request per client it touches, in parallel. `usePageQuery()` and the shape of the generated
+per-record modules are unchanged: they read the record's own document, whose artifact names its client
+(the one thing that moves is the import path those modules use, `../<client>/artifacts/<Name>`).
 
 ### 11.2 Semantics
 
