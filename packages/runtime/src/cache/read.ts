@@ -299,14 +299,22 @@ function readField(
   if (link === null) {
     return { missing: false, value: null };
   }
+  return readLinked(state, spec, link, previous, listIDOf(spec, recordId));
+}
 
-  const read = readRecord(
-    state,
-    selectionFor(state, spec, link),
-    link,
-    previous,
-    listIDOf(spec, recordId),
-  );
+/**
+ * One link: the record it names, with the spec's abstract branch merged in. The caller owns the
+ * `(record, field)` pair, because a link inside an inlined composite has no slot in any record's
+ * field table (write.ts keeps it in the inlined JSON instead).
+ */
+function readLinked(
+  state: ReadState,
+  spec: FieldSpec,
+  link: RecordId,
+  previous: unknown,
+  stamp?: string,
+): FieldValue {
+  const read = readRecord(state, selectionFor(state, spec, link), link, previous, stamp);
   if (read.cascaded) {
     return spec.abstractHasRequired === true ? { missing: false, value: poison() } : CASCADED;
   }
@@ -447,6 +455,9 @@ function readInline(
   value: unknown,
   previous: unknown,
 ): FieldValue {
+  if (Array.isArray(value) && spec.selection !== undefined && value.every(isCompositeEntry)) {
+    return readElementArray(state, spec, value, previous);
+  }
   if (Array.isArray(value)) {
     const elements: unknown[] = [];
     let cascaded = false;
@@ -521,7 +532,7 @@ function readInlineObject(
     }
     const raw = value[name];
     state.stepsFromConnection = nextSteps(stepsHere, spec);
-    const field = readInline(state, spec, raw, previousValue(previous, name));
+    const field = readInlineField(state, spec, raw, previousValue(previous, name));
     state.stepsFromConnection = stepsHere;
     if (field.cascaded === true) {
       state.partial = true;
@@ -554,6 +565,24 @@ function readInlineObject(
   return { value: reuse(previous, out), cascaded: false };
 }
 
+/** One field of an inlined object: a string under a composite spec names a keyed descendant's record. */
+function readInlineField(
+  state: ReadState,
+  spec: FieldSpec,
+  value: unknown,
+  previous: unknown,
+): FieldValue {
+  if (spec.selection !== undefined && typeof value === 'string') {
+    return readLinked(state, spec, value, previous);
+  }
+  return readInline(state, spec, value, previous);
+}
+
+/** `true` when an element of an inlined array is a composite value or a keyed element's record id. */
+function isCompositeEntry(entry: unknown): boolean {
+  return entry === null || typeof entry === 'string' || isRecord(entry);
+}
+
 /** The label a warning about an inlined object uses: its `__typename` when the payload has one. */
 function inlineOwner(
   selection: SubscriptionSelection,
@@ -584,7 +613,7 @@ function buildFrame(
       continue;
     }
     const fieldKey = recordId === null ? spec.keyRaw : evaluateKey(spec.keyRaw, state.variables);
-    const target = frameTarget(state, spec, recordId, fieldKey);
+    const target = frameTarget(state, spec, recordId, fieldKey, addressable);
 
     if (spec.loading === undefined) {
       if (recordId === null) {
@@ -600,7 +629,7 @@ function buildFrame(
       found += 1;
       continue;
     }
-    out[name] = placeholder(state, spec, target.id, addressable && target.addressable);
+    out[name] = placeholder(state, spec, target.id, target.addressable);
     found += 1;
   }
 
@@ -628,6 +657,7 @@ function frameTarget(
   spec: FieldSpec,
   recordId: RecordId | null,
   fieldKey: string,
+  enclosingAddressable: boolean,
 ): { readonly id: RecordId | null; readonly addressable: boolean } {
   if (recordId === null || spec.selection === undefined) {
     return { id: recordId, addressable: false };
@@ -639,10 +669,21 @@ function frameTarget(
   if (state.context.storage.has(recordId, fieldKey, state.top)) {
     return { id: recordId, addressable: false };
   }
-  return {
-    id: recordId,
-    addressable: keyFieldsForType(state.context.config, spec.type).length > 0,
-  };
+  if (forcedRecord(spec)) {
+    return { id: recordId, addressable: true };
+  }
+  const declared = state.context.config.keys?.[spec.type];
+  const addressable =
+    declared === undefined
+      ? enclosingAddressable && keyFieldsForType(state.context.config, spec.type).length > 0
+      : declared.length > 0;
+  return { id: recordId, addressable };
+}
+
+/** `true` when the writer gives this field itself a record whatever its type is (§6.3 third form). */
+function forcedRecord(spec: FieldSpec): boolean {
+  const isList = spec.modifiers.startsWith('[');
+  return !isList && (spec.pagination !== undefined || spec.list !== undefined);
 }
 
 /** One placeholder: `PendingValue`, or `depth` nested arrays of `count` of them (§7.2). */

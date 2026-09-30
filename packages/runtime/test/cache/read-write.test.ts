@@ -148,7 +148,6 @@ describe('§6.1/§4.5.1 — embedded types are inlined, keyed types become recor
   it('never assigns a record id to an embedded composite', () => {
     const records = [...cache.storage.records().keys()];
     expect(records).toContain(SPECIES);
-    expect(records).not.toContain('Move:tackle');
     expect(records.some((id) => id.startsWith('SpeciesSprites:'))).toBe(false);
     expect(records.some((id) => id.startsWith('SpeciesMove:'))).toBe(false);
     expect(records.some((id) => id.startsWith('PageInfo:'))).toBe(false);
@@ -157,6 +156,22 @@ describe('§6.1/§4.5.1 — embedded types are inlined, keyed types become recor
       front: 'front-1.png',
       back: 'back-1.png',
     });
+  });
+
+  it('a keyed composite under an embedded ancestor is a record, linked from the inlined object', () => {
+    const keyRaw = 'moves(first: 1, after: null, last: null, before: null)';
+    const connection = cache.storage.get(connectionId(SPECIES, keyRaw), 'edges');
+    expect(asArray(connection)[0]).toEqual({
+      __typename: 'SpeciesMoveEdge',
+      cursor: '0',
+      node: {
+        __typename: 'SpeciesMove',
+        learned_at: 1,
+        method: 'level-up',
+        move: 'Move:tackle',
+      },
+    });
+    expect(cache.storage.get('Move:tackle', 'power')).toBe(40);
   });
 
   it('a keyed composite becomes a record and the parent holds a link to it', () => {

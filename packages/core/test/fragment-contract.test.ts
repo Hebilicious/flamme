@@ -7,6 +7,8 @@
  *
  * - an embedded composite is stored inline and has no record id, so neither side may promise a
  *   fragment reference there (`move` on the embedded `SpeciesMove`, `stats` on the embedded `Stats`);
+ * - a keyed composite **under** an embedded ancestor is still a record, so the reference is promised
+ *   and delivered there (`K2`);
  * - a loading frame keeps its references, so a frame stays assignable to a child's `$key` prop and
  *   the frame branch types them `FragmentRef`, never `LoadingType`;
  * - an unmasked read inlines the spread's fields and carries no marker (`$unmasked` declares none);
@@ -211,6 +213,25 @@ function move(root: Record<string, unknown>): Record<string, unknown> {
   return asRecord(node['move']);
 }
 
+/** `moves.edges[0]` of a read result. */
+function connectionEdge(root: Record<string, unknown>): Record<string, unknown> {
+  const moves = asRecord(root['moves']);
+  const edges = moves['edges'];
+  if (!Array.isArray(edges)) {
+    throw new Error('expected an edges array');
+  }
+  return asRecord(edges[0]);
+}
+
+/** The record id a `{ parent, variables }` reference names; throws when the shape is not one. */
+function parentOf(reference: Record<string, unknown>): string {
+  const parent = reference['parent'];
+  if (typeof parent !== 'string') {
+    throw new Error(`expected a record id, received ${typeof parent}`);
+  }
+  return parent;
+}
+
 describe('K1 — fragment references on embedded composites', () => {
   it('K1: the embedded move promises and carries no marker', () => {
     const result = block(source, 'export type Info$result');
@@ -312,5 +333,232 @@ describe('K1d — unmasked reads and `@loading(count: n)` frames', () => {
     for (const element of elements) {
       expect(isLoaded(element)).toBe(false);
     }
+  });
+});
+
+/**
+ * K2: a **keyed** `node` on an embedded edge. The edge has no record of its own, so a spread on
+ * `node` is only usable if the compiler promises the reference and the cache delivers it, with the
+ * node's own record as `parent`.
+ */
+const CONNECTION_SCHEMA = `type Query {
+  moves(first: Int, after: String): MoveConnection!
+}
+type MoveConnection {
+  edges: [MoveEdge!]!
+  pageInfo: PageInfo!
+}
+type MoveEdge {
+  cursor: String
+  node: Move!
+}
+type Move {
+  id: ID!
+  name: String!
+  power: Int!
+}
+type PageInfo {
+  startCursor: String
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+}
+`;
+
+const CONNECTION = `query Conn {
+  moves {
+    edges {
+      cursor
+      node {
+        ...MoveDisplay
+      }
+    }
+  }
+}
+`;
+
+const CONNECTION_INFO = 'fragment ConnectionInfo on MoveConnection { pageInfo { hasNextPage } }\n';
+
+/** The same connection under a loading cascade, so the node is read as a frame (§7.1). */
+const LOADING = `query Loading @loading {
+  moves {
+    edges @loading(count: 2) {
+      node {
+        ...MoveDisplay
+      }
+    }
+  }
+}
+`;
+
+/** The connection itself is a record here: `@paginate` forces one whatever its type is (§6.3). */
+const PAGED = `query Paged @loading {
+  moves(first: 1) @paginate(mode: SinglePage, name: "Paged") {
+    ...ConnectionInfo
+    edges {
+      node {
+        id
+      }
+    }
+  }
+}
+`;
+
+const CONNECTION_PAYLOAD = {
+  moves: {
+    __typename: 'MoveConnection',
+    edges: [
+      {
+        __typename: 'MoveEdge',
+        cursor: '0',
+        node: { __typename: 'Move', id: '1', name: 'tackle', power: 40 },
+      },
+    ],
+    pageInfo: {
+      __typename: 'PageInfo',
+      startCursor: '0',
+      endCursor: '0',
+      hasNextPage: true,
+      hasPreviousPage: false,
+    },
+  },
+};
+
+describe('K2 — a keyed composite under an embedded ancestor', () => {
+  let compiled: CompiledFixture;
+  let connCache: Cache;
+  let document: IrDocument;
+  let artifact: string;
+
+  beforeAll(async () => {
+    compiled = await compileFixture(
+      {
+        'schema.graphql': CONNECTION_SCHEMA,
+        'src/Conn.gql': CONNECTION,
+        'src/Paged.gql': PAGED,
+        'src/Loading.gql': LOADING,
+        'src/MoveDisplay.gql': MOVE_DISPLAY,
+        'src/ConnectionInfo.gql': CONNECTION_INFO,
+      },
+      { include: ['src/**/*.{gql,ts,vue}'] },
+    );
+    const errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
+    if (errors.length > 0) {
+      throw new Error(
+        `unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`,
+      );
+    }
+    document = compiled.document('Conn');
+    artifact = compiled.artifact('Conn');
+    connCache = new Cache({ keys: { Move: ['id'] }, defaultKeys: ['id'] });
+    connCache.registerFragment('MoveDisplay', compiled.document('MoveDisplay').selection);
+    connCache.write({ selection: document.selection, data: CONNECTION_PAYLOAD, variables: {} });
+  });
+
+  afterAll(async () => {
+    await compiled.dispose();
+  });
+
+  it('types the node as a record with its spread reference', () => {
+    const result = block(artifact, 'export type Conn$result');
+    expect(result).toContain('MoveDisplay: FragmentRef;');
+    expect(result).toMatch(
+      /readonly node: \{\s*readonly id: string;\s*readonly " \$fragments": \{\s*MoveDisplay: FragmentRef;/,
+    );
+    expect(result).not.toMatch(/readonly cursor: string \| null;\s*readonly " \$fragments"/);
+  });
+
+  it('delivers the reference and the fragment fields through a real cache write', () => {
+    const read = connCache.read<Record<string, unknown>>({
+      selection: document.selection,
+      variables: {},
+    });
+    const edge = connectionEdge(asRecord(read.data));
+    expect(Object.hasOwn(edge, ' $fragments')).toBe(false);
+    const node = asRecord(edge['node']);
+    expect(node['id']).toBe('1');
+    expect(node['name']).toBeUndefined();
+
+    const marker = asRecord(node[' $fragments']);
+    expect(isFragmentRef(marker['MoveDisplay'])).toBe(true);
+    const reference = asRecord(marker['MoveDisplay']);
+    expect(reference['parent']).toBe('Move:1');
+
+    const child = connCache.read<Record<string, unknown>>({
+      selection: compiled.document('MoveDisplay').selection,
+      parent: parentOf(reference),
+      variables: {},
+    });
+    expect(child.data?.['name']).toBe('tackle');
+    expect(child.data?.['power']).toBe(40);
+  });
+
+  it('keeps the inlined link across a serialize/hydrate round trip', () => {
+    const restored = new Cache({ defaultKeys: ['id'] });
+    restored.hydrate(connCache.serialize());
+    const read = restored.read<Record<string, unknown>>({
+      selection: document.selection,
+      variables: {},
+    });
+    const node = asRecord(connectionEdge(asRecord(read.data))['node']);
+    const marker = asRecord(node[' $fragments']);
+    expect(asRecord(marker['MoveDisplay'])['parent']).toBe('Move:1');
+    expect(restored.storage.get('Move:1', 'power')).toBe(40);
+  });
+
+  it('an unmasked read still inlines the spread at the node', () => {
+    const read = connCache.read<Record<string, unknown>>({
+      selection: document.selection,
+      variables: {},
+      mask: false,
+    });
+    const node = asRecord(connectionEdge(asRecord(read.data))['node']);
+    expect(node['name']).toBe('tackle');
+    expect(node['power']).toBe(40);
+    expect(Object.hasOwn(node, ' $fragments')).toBe(false);
+  });
+
+  it('promises and delivers the reference in a loading frame too', () => {
+    const loading = compiled.document('Loading');
+    expect(block(compiled.artifact('Loading'), 'export type Loading$result')).toContain(
+      'MoveDisplay: FragmentRef;',
+    );
+
+    const frame = connCache.read<Record<string, unknown>>({
+      selection: loading.selection,
+      variables: {},
+      loading: true,
+    });
+    const node = asRecord(connectionEdge(asRecord(frame.data))['node']);
+    const marker = asRecord(node[' $fragments']);
+    expect(isFragmentRef(marker['MoveDisplay'])).toBe(true);
+  });
+
+  it('a spread on a `@paginate` connection is promised and delivered', () => {
+    const paged = compiled.document('Paged');
+    expect(block(compiled.artifact('Paged'), 'export type Paged$result')).toContain(
+      'ConnectionInfo: FragmentRef;',
+    );
+
+    const pagedCache = new Cache({ defaultKeys: ['id'] });
+    pagedCache.registerFragment('ConnectionInfo', compiled.document('ConnectionInfo').selection);
+    pagedCache.write({ selection: paged.selection, data: CONNECTION_PAYLOAD, variables: {} });
+    const read = pagedCache.read<Record<string, unknown>>({
+      selection: paged.selection,
+      variables: {},
+    });
+    const marker = asRecord(asRecord(read.data?.['moves'])[' $fragments']);
+    const parent = parentOf(asRecord(marker['ConnectionInfo']));
+    expect(parent).toMatch(/^MoveConnection:_ROOT_:moves\(/);
+    expect(pagedCache.storage.hasRecord(parent)).toBe(true);
+
+    const cold = new Cache({ defaultKeys: ['id'] });
+    const frame = cold.read<Record<string, unknown>>({
+      selection: paged.selection,
+      variables: {},
+      loading: true,
+    });
+    const frameMarker = asRecord(asRecord(frame.data?.['moves'])[' $fragments']);
+    expect(isFragmentRef(frameMarker['ConnectionInfo'])).toBe(true);
   });
 });

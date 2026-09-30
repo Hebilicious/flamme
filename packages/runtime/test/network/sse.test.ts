@@ -657,8 +657,9 @@ describe('createSseTransport in distinct connections mode', () => {
     expect(results.length).toBeGreaterThan(0);
     expect(results.at(-1)?.data?.speciesFavoriteToggled.species.name).toBe('Species 4');
     expect(client.cache.storage.resolve('_ROOT_', 'speciesFavoriteToggled').value).toEqual({
-      species: { id: 4, name: 'Species 4' },
+      species: 'Species:4',
     });
+    expect(client.cache.storage.get('Species:4', 'name')).toBe('Species 4');
     expect(results.at(-1)?.errors).toBeNull();
 
     off();

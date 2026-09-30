@@ -92,6 +92,11 @@ reference's parent. `@paginate` and `@list` are the two cases that force a recor
 embedded type, with the synthetic id above; a connection node id falls back to the connection record
 when the node itself is embedded.
 
+Inlining stops at the value: a **keyed** composite reached _through_ an embedded value is still a
+record. Its id is stored in the embedded value in place of the object (`node: "Move:1"`), so a
+`node { ...SpeciesPreview }` spread under an embedded edge gets the same `$fragments` reference it
+gets anywhere else, and the child reads the record the id names.
+
 ## List membership
 
 `@list(name: "FavoriteSpecies")` registers a named ordered list. Membership is an ordered id array
