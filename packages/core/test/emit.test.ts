@@ -109,9 +109,6 @@ describe('emitter', () => {
     expect(fragment).toContain('readonly id: LoadingType | number;');
     const mutation = compiled.artifact('M');
     expect(mutation).toContain('export type M$optimistic = {');
-    // Dropped: `expect(mutation).not.toContain('policy')`. The compiler records the
-    // resolved cache policy in every artifact literal (`"policy": "CacheOrNetwork"`),
-    // so the old assertion pinned a TypeScript-emitter layout that no longer exists.
     await compiled.dispose();
   });
 
@@ -171,8 +168,6 @@ describe('emitter', () => {
     expect(index).toContain('export function graphql<T extends keyof DocumentMap>');
     const ambient = compiled.file('ambient.d.ts');
     expect(ambient).toContain("declare module '*/Info.gql'");
-    // both document extensions are declared by default, so `import Info from './Info.graphql'`
-    // resolves to the same artifact the `.gql` spelling does
     expect(ambient).toContain("declare module '*/Info.graphql'");
     expect(ambient).not.toContain('Fav.gql');
     const manifest: {
@@ -185,7 +180,6 @@ describe('emitter', () => {
     expect(manifest.compiler).toMatch(/^\d/);
     await compiled.dispose();
 
-    // a narrowed or extended list is exactly what the declarations follow
     const narrowed = await compile(files, { routing: { documentExtensions: ['.gql'] } });
     expect(narrowed.file('ambient.d.ts')).toContain("declare module '*/Info.gql'");
     expect(narrowed.file('ambient.d.ts')).not.toContain('Info.graphql');

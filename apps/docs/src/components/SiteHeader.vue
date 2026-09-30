@@ -62,7 +62,6 @@ function toggleTheme(): void {
   try {
     localStorage.setItem('flamme-docs-theme', dark.value ? 'dark' : 'light');
   } catch {
-    // A private-mode reader keeps the toggle for this page; only the preference is lost.
   }
 }
 </script>
@@ -76,11 +75,6 @@ function toggleTheme(): void {
     <SiteSearch />
     <nav class="header-links" aria-label="Site">
       <a class="header-link" :href="repository" target="_blank" rel="noreferrer">Repository</a>
-      <!--
-        Both labels are in the markup and the stylesheet shows the one the current theme asks for, so
-        the button reads correctly on the prerendered page and does not change its text when
-        hydration flips `dark`. Nothing moves after the first paint.
-      -->
       <button class="theme-toggle" type="button" :aria-pressed="dark" @click="toggleTheme">
         <span class="theme-label light">Dark</span>
         <span class="theme-label dark">Light</span>
@@ -146,7 +140,6 @@ function toggleTheme(): void {
   border-color: var(--border-strong);
   background: var(--bg-raised);
 }
-/* The theme toggle's two labels: the stylesheet picks one, hydration does not. */
 .theme-toggle .dark {
   display: none;
 }

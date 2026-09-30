@@ -13,9 +13,6 @@ import { createFlammeRouter, type FlammeRoute, type FlammeRouter } from '@flamme
 import type { Client } from '@flamme/runtime';
 import type { RouterHistory } from 'vue-router';
 
-// The generated table, imported rather than only read at runtime by `createFlammeRouter`: this
-// module's import is what puts `$flamme/routes` in the program, and that is where the module
-// augmentation that types `usePageQuery()` lives. It is re-exported for typed links and for tests.
 import { pages, records } from '$flamme/routes';
 
 export { createFlammeRouter, pages, records };

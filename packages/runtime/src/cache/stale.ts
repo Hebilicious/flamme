@@ -172,7 +172,6 @@ export class StaleManager {
    */
   fetchedAt(baseLayer?: number): number {
     if (baseLayer === BASE_LAYER_ID) {
-      // the common call: `Cache.serialize` passes the base layer, and the tracked maximum is exact
       return this.#snapshotTime ?? this.#latestBase ?? this.#clock();
     }
     let latest: number | null = null;

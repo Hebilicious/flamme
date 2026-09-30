@@ -14,8 +14,6 @@ pub fn expand_braces(pattern: &str) -> Vec<String> {
     };
     let prefix = &pattern[..open];
     let suffix = &pattern[close + 1..];
-    // `slice(open + 1, close)` counts UTF-16 units in JavaScript; `{` and `}` are
-    // ASCII, so byte indices agree.
     pattern[open + 1..close]
         .split(',')
         .flat_map(|alternative| expand_braces(&format!("{prefix}{alternative}{suffix}")))
@@ -146,7 +144,6 @@ impl SimpleRegex {
                     }
                 }
                 '[' => {
-                    // The only classes produced are `[^/]` and `[^/]*`.
                     if chars.get(index + 1) == Some(&'^') && chars.get(index + 2) == Some(&'/') {
                         if chars.get(index + 3) == Some(&']') {
                             if chars.get(index + 4) == Some(&'*') {
@@ -225,7 +222,6 @@ fn matches_from(nodes: &[Node], input: &[char], node_index: usize, input_index: 
             }
         }
         Node::OptionalDirs => {
-            // `(?:.*/)?`: try consuming nothing, then any prefix that ends in `/`.
             if matches_from(nodes, input, node_index + 1, input_index) {
                 return true;
             }

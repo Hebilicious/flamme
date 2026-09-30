@@ -22,8 +22,6 @@ describe('computeKey (§6.3)', () => {
     expect(computeKey('species', { id: variable('id'), delay: int('500') })).toBe(
       'species(delay: 500, id: $id)',
     );
-    // the same arguments in a different insertion order produce the identical key, which is what
-    // makes `species(id: $id)` and a hand-written `species(id: 1)` collide correctly.
     expect(computeKey('species', { delay: int('500'), id: variable('id') })).toBe(
       computeKey('species', { id: variable('id'), delay: int('500') }),
     );
@@ -71,7 +69,6 @@ describe('evaluateKey (§6.3)', () => {
 
   it('leaves a `$` inside a quoted string alone (string state is tracked)', () => {
     expect(evaluateKey('f(a: "cost $5", b: $b)', { b: 'x' })).toBe('f(a: "cost $5", b: "x")');
-    // an escaped quote does not end the string, so the second `$b` is still interpolated
     expect(evaluateKey('f(a: "a \\" $x", b: $b)', { b: 1 })).toBe('f(a: "a \\" $x", b: 1)');
   });
 
@@ -126,7 +123,6 @@ describe('computeID (§6.3)', () => {
   it('a key-less payload under the default keys degrades to a stable payload id (§6.3)', () => {
     const first = computeID(CONFIG, 'SpeciesSprites', { front: 'a', back: 'b' });
     const second = computeID(CONFIG, 'SpeciesSprites', { back: 'b', front: 'a' });
-    // deterministic: the same payload gives the same id, whatever the key order
     expect(first).toBe(second);
     expect(first).toMatch(/^SpeciesSprites-[0-9a-f]{8}$/);
   });

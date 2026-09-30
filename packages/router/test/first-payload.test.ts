@@ -104,7 +104,6 @@ describe('the first payload of a streaming response', () => {
     const loader = queryLoader({ client, artifact: helloArtifact(), variables: VARIABLES });
     const { app, router } = createHarness([helloRoute('/hello/:id', loader)]);
 
-    // must not deadlock on the parked patch: the navigation settles with the first payload
     await router.push('/hello/1');
 
     const state = app.runWithContext(() => loader());
@@ -112,7 +111,6 @@ describe('the first payload of a streaming response', () => {
     expect(state.data.value?.message).toBe('first-paint');
     expect(state.isLoading.value).toBe(false);
 
-    // the remaining patch merges into the same stable object, still one request
     parked.release();
     await waitFor(() => state.data.value?.message === 'filled-in');
     expect(requests).toBe(1);
@@ -133,7 +131,6 @@ describe('the first payload of a streaming response', () => {
       settled = true;
       return true;
     });
-    // the request's own promise is one microtask away from settling; the turns are ordered
     for (let turn = 0; turn < 8; turn += 1) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- the turns are ordered, not parallel
       await Promise.resolve();
@@ -151,8 +148,6 @@ describe('the first payload of a streaming response', () => {
     const other = helloArtifact('Other', 'other-hash');
     const transport: TransportFn = async (request) => {
       if (request.operationName === 'Other') {
-        // a second document on the same route answers first, writing one of the fields this
-        // document reads — a notification for the read, but not this document's payload
         return { data: helloPayload('from-the-other-document') };
       }
       await parked.promise;
@@ -178,10 +173,7 @@ describe('the first payload of a streaming response', () => {
       otherSettled = true;
       return true;
     });
-    // the other document's payload is in the cache: its own loader answered and the navigation's
-    // read of `message` follows the cache, which is the contract the loader has always had
     await waitFor(() => client.readQuery(other, VARIABLES).data !== null);
-    // the request's own promise is one microtask away from settling; the turns are ordered
     for (let turn = 0; turn < 8; turn += 1) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- the turns are ordered, not parallel
       await Promise.resolve();
@@ -189,8 +181,6 @@ describe('the first payload of a streaming response', () => {
     const partial = client.readQuery(artifact, VARIABLES).data;
     expect(partial?.message).toBe('from-the-other-document');
     expect(partial?.extra).toBeUndefined();
-    // …but the navigation is still waiting for this document's own first payload: a write from
-    // another document does not settle this loader
     expect(otherSettled).toBe(false);
 
     parked.release();

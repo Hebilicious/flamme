@@ -5,9 +5,6 @@ language: 'typescript'
 stack: 'frontend'
 tags: ['typescript', 'application', 'vue']
 
-# The two schemas and the fixture endpoints that serve them are task inputs on top of the groups
-# inherited from `.moon/tasks/all.yml`: a schema change re-runs codegen, and the endpoints are the
-# same bytes the tests drive.
 fileGroups:
   sources:
     - 'src/**/*'
@@ -25,10 +22,6 @@ fileGroups:
 
 tasks:
   codegen:
-    # `flamme generate` writes `.flamme/**`: one complete tree per client plus the root files
-    # (`clients.ts`, `index.ts`, the route table). `flamme.config.ts` imports
-    # `flammeRoutesPlugin()` from `@flamme/vite`, so the package has to be built before Node can
-    # load the config, which is what `^:build` is for.
     command: 'flamme'
     args:
       - 'generate'
@@ -40,8 +33,6 @@ tasks:
     outputs:
       - '.flamme/**'
   test:
-    # `vitest.config.ts` declares both suites: the app (jsdom, `test/`) and the two endpoints
-    # (node, `server/test/`), so one run covers the project.
     deps:
       - '~:codegen'
     options:
@@ -56,8 +47,6 @@ tasks:
       - '--coverage.thresholds.branches=85'
       - '--coverage.thresholds.statements=90'
   typecheck:
-    # `tsconfig.json`'s `include` names the generated tree, so it has to exist before `vue-tsc`
-    # (the inherited task, `.moon/tasks/application.yml`) reads the program.
     deps:
       - '~:codegen'
   build:

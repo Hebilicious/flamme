@@ -33,7 +33,6 @@ function typeDefsCandidates(): string[] {
   try {
     candidates.push(fileURLToPath(new URL('./schema.graphql', import.meta.url)));
   } catch {
-    // `import.meta.url` is unavailable (bundled without ESM metadata).
   }
   candidates.push(resolve(process.cwd(), 'server/schema.graphql'));
   candidates.push(resolve(process.cwd(), 'apps/pokedex/server/schema.graphql'));
@@ -51,7 +50,6 @@ export function loadTypeDefs(): string {
       cachedTypeDefs = readFileSync(candidate, 'utf8');
       return cachedTypeDefs;
     } catch {
-      // Try the next candidate.
     }
   }
   throw new Error(`Unable to locate schema.graphql (looked in: ${candidates.join(', ')})`);

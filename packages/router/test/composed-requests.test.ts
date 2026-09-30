@@ -67,7 +67,6 @@ const SPECIES = 'query Species($id: Int!) { species(id: $id) { id name } }';
 
 /** The page's own document, the deepest participant of the chain. */
 const PANEL = 'query Panel($id: Int!) { species(id: $id) { id name } }';
-// no variables: the compiler rejects an operation that declares one it never uses (FLM1007)
 const BODY = 'query Body { site { tagline } }';
 
 /**
@@ -230,7 +229,6 @@ async function routeTable(): Promise<readonly FlammeRoute[]> {
   const body = await composedArtifactOf('[id].(body).+layout');
   const panel = await composedArtifactOf('[id].(body).panel');
   const idParam = [{ variable: 'id', param: 'id', coercion: 'int' as const }];
-  // the record's own document loaders: what `usePageQuery()`, `refetch()` and `loadNextPage()` read
   const chromeDoc = await participantArtifactOf('Chrome');
   const speciesDoc = await participantArtifactOf('Species');
   const bodyDoc = await participantArtifactOf('Body');
@@ -449,8 +447,6 @@ async function mount(
         name: `Record_${route.name}`,
         setup() {
           try {
-            // `usePageQuery()` is the **page** record's read, by contract: a layout record has no
-            // page handle, and a layout component reads its own document with `useQuery(Document)`.
             const handle = route.meta.flamme === 'page' ? usePageQuery() : undefined;
             if (handle !== undefined) {
               reads.handles.push({ record: route.name, handle });
@@ -476,7 +472,6 @@ async function mount(
   app.use(created.router);
   app.mount(document.createElement('div'));
   const navigation = created.router.push(path);
-  // one tick: every matched loader's synchronous prologue (and its arbitration register) has run
   await nextTick();
   return {
     router: created.router,
@@ -485,7 +480,6 @@ async function mount(
     navigation,
     reads,
     dispose: () => {
-      // unmount first: a mounted view's `enabled` watcher must not reach a disposed client
       app.unmount();
       flamme.dispose();
     },
@@ -503,7 +497,6 @@ function firstComposed(
 describe('a three-document chain', () => {
   it('issues exactly one composed request, and the component reads cost none', async () => {
     const table = await routeTable();
-    // the deepest record's chain is the whole navigation's participant set
     expect(firstComposed(COMPOSITION, '[id].(body).panel')?.chain).toEqual([
       'Chrome',
       'Species',
@@ -513,7 +506,6 @@ describe('a three-document chain', () => {
     const transport = countingTransport();
     const app = await mount(transport, table, '/1/panel');
 
-    // every matched record registered, and only the longest chain issued a request
     await waitForRequests(transport, 1);
     expect(transport.calls).toHaveLength(1);
     expect(transport.calls[0]?.name).toBe(firstComposed(COMPOSITION, '[id].(body).panel')?.name);
@@ -522,25 +514,19 @@ describe('a three-document chain', () => {
     await transport.release();
     await app.navigation;
     await app.router.isReady();
-    // the matched page component called `usePageQuery()` and resolved its own document loader out
-    // of `meta.pageLoaders`: no error, and no request beyond the one composed one. The layout
-    // records above it read their documents from the same cache (below).
     expect(app.reads.errors).toEqual([]);
     expect(app.reads.count).toBe(1);
     expect(transport.calls).toHaveLength(1);
-    // the page's read handle is its own document, not the composed one
     const pageRecord = app.router.getRoutes().find((record) => record.name === '[id].(body).panel');
     const pageLoaders = pageLoadersOf(pageRecord?.meta);
     expect(pageLoaders?.[0]?.artifact.hash).toBe((await participantArtifactOf('Panel')).hash);
     expect(pageLoaders?.[0]?.artifact.hash).not.toBe(
       (await composedArtifactOf('[id].(body).panel')).hash,
     );
-    // the page's own document read (through `usePageQuery()`) found the composed write
     const species = app.client.readQuery(await participantArtifactOf('Species'), { id: 1 });
     expect(species.data).not.toBeNull();
     const chrome = app.client.readQuery(await participantArtifactOf('Chrome'), {});
     expect(chrome.data).not.toBeNull();
-    // the layout records' own documents are in the same composed write
     expect(
       app.client.readQuery(await participantArtifactOf('Species'), { id: 1 }).data,
     ).not.toBeNull();
@@ -568,7 +554,6 @@ describe('a three-document chain', () => {
     await second;
     await waitFor(() => app.router.currentRoute.value.params['id'] === '2');
 
-    // back to a route whose data the cache already answers: no request at all
     app.router.back();
     await nextTick();
     expect(transport.calls).toHaveLength(2);
@@ -622,8 +607,6 @@ describe('a composed navigation whose response is still streaming', () => {
     };
     const app = await mount(counting, table, '/1/panel');
 
-    // the composed request is open (its patch is parked): the navigation settled on the first
-    // payload, and the three component reads must not each fetch their own document
     await waitForRequests(counting, 1);
     expect(calls).toHaveLength(1);
 
@@ -631,7 +614,6 @@ describe('a composed navigation whose response is still streaming', () => {
     await app.navigation;
     await app.router.isReady();
     await nextTick();
-    // the page record's own document read resolved from the composed write plus its patch
     const page = app.reads.handles.find((entry) => entry.record === '[id].(body).panel')?.handle;
     expect(speciesNameOf(page?.data.value)).toBe('Bulbasaur');
     expect(calls).toHaveLength(1);
@@ -662,8 +644,6 @@ describe('a composed navigation whose request fails', () => {
     await app.router.isReady();
     await nextTick();
 
-    // the guard ran the composed loader, which failed; the page reads its own document, so without
-    // the merge the failure would be invisible and the page would render an empty read
     expect(calls).toHaveLength(1);
     const page = app.reads.handles.find((entry) => entry.record === '[id].(body).panel')?.handle;
     expect(page?.loaderError.value).toBeNull();
@@ -677,11 +657,6 @@ describe('a composed navigation whose request fails', () => {
 
 describe('a carrier page with no document of its own', () => {
   it('reports FLM4010 instead of reading the composed artifact', async () => {
-    // A page record with no document of its own composes its ancestors' chain (the carrier in
-    // `participantsOf`), so `meta.loaders` holds the composed loader and there is no
-    // `meta.pageLoaders`. A component read must not resolve that composed loader: a page reads its
-    // own artifact, and this record has none. Falling through to the composed one would hand the
-    // page its ancestors' fields, which is exactly what masking forbids.
     const chrome = await participantArtifactOf('Chrome');
     const table: readonly FlammeRoute[] = [
       {
@@ -720,8 +695,6 @@ describe('a route that fell back to per-document loaders', () => {
     const transport = countingTransport();
     const app = await mount(transport, table, '/1');
 
-    // both loaders were started before either answered: vue-router's guard runs the union of the
-    // matched records' loader sets through one `Promise.all`
     await waitForRequests(transport, 2);
     expect(transport.calls).toHaveLength(2);
     expect(transport.inFlight()).toBe(2);

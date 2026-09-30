@@ -264,11 +264,6 @@ class LocalFirstStore implements LocalFirst {
       return;
     }
     try {
-      // **Fill, never replace.** The cache may already hold this page load's fresh payload
-      // (`createFlamme({ hydrate })` hydrates it before `ready`, and this restore is what `ready`
-      // awaits), and the device's snapshot can be a build behind it. A record, list or page the
-      // payload carries therefore wins; the snapshot supplies what it does not, so an offline
-      // reload still paints and a deploy cannot resurrect the previous build's values.
       client.hydrateMissing(decoded.snapshot.cache);
     } catch (error) {
       this.#fail(
@@ -294,8 +289,6 @@ class LocalFirstStore implements LocalFirst {
     this.#pending = [...decoded.snapshot.queue];
     this.#queueRevision += 1;
     this.#lastSyncedAt = decoded.snapshot.lastSyncedAt;
-    // the adapter already holds this payload, so the first persist compares against it instead of
-    // writing it back; the encoder itself is rebuilt from the cache when that persist runs
     this.#encoder = null;
     this.#written = raw;
     this.#rebuild();
@@ -340,7 +333,6 @@ class LocalFirstStore implements LocalFirst {
     const now = this.#now();
     if (this.#cancelWindow !== null) {
       if (now - this.#windowOpenedAt >= this.#persistMaxDelay) {
-        // the ceiling is reached: the pending window fires on its own rather than being pushed out
         return;
       }
       this.#cancelWindow();
@@ -371,7 +363,6 @@ class LocalFirstStore implements LocalFirst {
     }
     const encoded = encoder.encode();
     if (encoded === this.#written && this.#writing === 0) {
-      // the adapter already holds exactly this payload: nothing changed worth a write
       return Promise.resolve();
     }
     this.#writing += 1;
@@ -442,7 +433,6 @@ class LocalFirstStore implements LocalFirst {
   /** One entry at a time, in order; a `parked` head and an offline host both end the pass. */
   async flush(): Promise<void> {
     if (this.#disposed || this.#syncing || !this.#isOnline() || this.#pending.length === 0) {
-      // nothing to send: a pass that cannot change the status must not publish one
       return;
     }
     this.#syncing = true;
@@ -455,9 +445,6 @@ class LocalFirstStore implements LocalFirst {
       this.#emitChange();
     }
     if (this.#queueRevision !== revision) {
-      // The pass confirmed or parked an entry, so the durable queue is now a lie: it still holds a
-      // write the server has already accepted. Writing it here is what keeps a reload from
-      // replaying that entry a second time, and `persist()` skips the write when nothing else moved.
       await this.persist();
     }
   }
@@ -509,16 +496,12 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry?.();
     this.#cancelRetry = null;
     this.#cancelPersistWindow();
-    // the fragments mirror a cache this store no longer follows: holding them keeps a whole
-    // snapshot's worth of strings alive for nothing
     this.#encoder = null;
     this.#written = null;
     this.#controller.abort();
     this.#detachEvents();
     this.#listeners.clear();
   }
-
-  /* ------------------------------------------------------------------------- the queue */
 
   /** Writes the mutation locally, queues it durably, and delivers it when it is the queue's turn. */
   async #enqueue<TData>(
@@ -541,8 +524,6 @@ class LocalFirstStore implements LocalFirst {
     this.#pending.push(entry);
     this.#queueRevision += 1;
     if (entry.optimistic !== undefined) {
-      // the local write is applied before anything is awaited, so a caller that reads the cache
-      // synchronously after `mutate()` (or after an `await` on it) sees the new value
       const layer = client.cache.createLayer(true);
       this.#layers.set(entry.id, layer);
       this.#writeEntry(entry, layer);
@@ -568,8 +549,6 @@ class LocalFirstStore implements LocalFirst {
     }
     const data = this.#settled.get(entry.id) ?? null;
     this.#settled.delete(entry.id);
-    // the settled payload is stored untyped (any artifact can be queued); `TData` is the caller's own
-    // artifact type, which is the same boundary `Client.mutate<TData>` names its result with
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the payload's type is the caller's phantom carrier, never checked here
     return { status: 'confirmed', id: entry.id, data: data as TData };
   }
@@ -593,8 +572,6 @@ class LocalFirstStore implements LocalFirst {
       await this.flush();
     }
   }
-
-  /* ------------------------------------------------------------------------- the delivery */
 
   /** Sends one entry and classifies the answer. */
   async #deliver(entry: StoredMutation): Promise<Delivery> {
@@ -644,7 +621,6 @@ class LocalFirstStore implements LocalFirst {
         null,
         statusOf(error),
       );
-      // a 4xx and a GraphQL-error body are answers, not glitches: retrying cannot change them
       if (error instanceof GraphQLHttpError || permanent(error)) {
         return { kind: 'parked', error: failure };
       }
@@ -691,27 +667,13 @@ class LocalFirstStore implements LocalFirst {
     this.#queueRevision += 1;
     this.#parked.delete(entry.id);
     if (this.#error?.mutationId === entry.id) {
-      // the entry that failed has now been delivered: the transient failure is over
       this.#error = null;
     }
-    // The server's answer is authoritative, and it has to be written while the stack is **empty**:
-    // the entry's own optimistic layer is dropped by this rebuild, and `ListHandle.toggle` computes
-    // the next membership from the stack-resolved ids, so applying the operation one layer lower
-    // would compute the inverse of the state the server just confirmed. Dropping first also means
-    // the queue's remaining layers are re-derived from the confirmed base rather than from a base
-    // that is one answer behind.
     const applied = this.#rebuild(() => {
       if (data === null) {
         return;
       }
       writeDocument(client.cache, entry.artifact, data, entry.variables);
-      // The payload's **list operations** land in the base layer too, exactly as the runtime's own
-      // mutation plugin does after a network answer (`plugins/mutation.ts`, `afterNetwork`). Writing
-      // the payload alone is not enough: the layer holding the queued entry's membership is dropped
-      // here, so without seeding the confirmed membership the record silently leaves every `@list`
-      // the payload touched. A paid-for lesson: the Pokédex's favourites bar lost its entry the
-      // moment the queued toggle was confirmed (`research/pokedex-local-report.md`), and this
-      // package's own tests missed it because they only read the list while the entry was queued.
       applyOperations(
         client.cache,
         entry.artifact,
@@ -721,13 +683,10 @@ class LocalFirstStore implements LocalFirst {
       );
     });
     if (!applied && data !== null) {
-      // the stack refused the rebuild (a foreign optimistic layer above the store's): the payload is
-      // still recorded, without the list operations this pass could not place
       writeDocument(client.cache, entry.artifact, data, entry.variables);
     }
     this.#emit({ type: 'confirmed', payload: { mutation: entry, data } });
     if (errors !== null && errors.length > 0) {
-      // a partial success: the payload is applied and the errors are surfaced, without parking
       this.#fail(
         'graphql',
         entry.id,
@@ -738,7 +697,6 @@ class LocalFirstStore implements LocalFirst {
       );
     }
     if (this.#pending.length === 0) {
-      // the queue drained: whatever stopped it last is no longer stopping anything
       this.#error = null;
       this.#lastSyncedAt = this.#now();
       this.#emit({ type: 'synced', payload: { lastSyncedAt: this.#lastSyncedAt } });
@@ -783,8 +741,6 @@ class LocalFirstStore implements LocalFirst {
     }, delay);
     void this.persist();
   }
-
-  /* ------------------------------------------------------------------------- the layers */
 
   /**
    * Re-derives the layer stack from the queue.
@@ -831,8 +787,6 @@ class LocalFirstStore implements LocalFirst {
       this.#layers.set(entry.id, layer);
       this.#writeEntry(entry, layer);
     }
-    // the records a dropped layer held may have lost their values entirely; the writer already
-    // dirtied the keys it re-wrote, so only the vanished records need an extra notification
     notifyRecords(client.cache, dropped);
     client.cache.flush();
     return true;
@@ -848,8 +802,6 @@ class LocalFirstStore implements LocalFirst {
     writeDocument(client.cache, entry.artifact, optimistic, entry.variables, { layer });
     applyOperations(client.cache, entry.artifact, optimistic, entry.variables, layer);
   }
-
-  /* ------------------------------------------------------------------------- status and events */
 
   #buildStatus(): LocalStatus {
     return {
@@ -914,7 +866,6 @@ class LocalFirstStore implements LocalFirst {
    */
   #emit(event: LocalEvent): void {
     let failures = 0;
-    // copied first: a listener may unsubscribe while the event is being delivered
     const listeners = Array.from(this.#listeners);
     for (const listener of listeners) {
       try {
@@ -949,8 +900,6 @@ class LocalFirstStore implements LocalFirst {
     }
     return client;
   }
-
-  /* ------------------------------------------------------------------------- the browser wiring */
 
   #onOnline = (): void => {
     this.#forcedOnline = true;

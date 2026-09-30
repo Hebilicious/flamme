@@ -6,10 +6,6 @@ language: 'typescript'
 stack: 'frontend'
 tags: ['typescript', 'application', 'vue']
 
-# Every markdown source lives inside this project (`content/**`), so a content change can never be
-# invisible to the hasher. `fixtures/**` is the proof project the checks compile: its documents and
-# schema decide the bytes of `src/proofs/fixtures/**`, so a change there is a change to the app's
-# sources.
 fileGroups:
   sources:
     - 'src/**/*'
@@ -29,9 +25,6 @@ fileGroups:
 
 tasks:
   content:
-    # The markdown pipeline: this app's `content/**/*.md` becomes `.content/content.ts`, the module
-    # `src/content.ts` re-exports and the local transport resolves documents against. The figures
-    # (`scripts/figures.mjs`) and the site facts (`content-source/site.mjs`) are this project's own.
     command: 'node'
     args:
       - '--experimental-strip-types'
@@ -46,9 +39,6 @@ tasks:
       - '.content/**'
       - 'public/search-index.json'
   codegen:
-    # `flamme generate` writes `.flamme/**`: the artifacts, the filesystem route table and the cache
-    # key map. `flamme.config.ts` imports `flammeRoutesPlugin()` from `@flamme/vite`, so the package
-    # has to be built before Node can load the config (the pokedex task's reason, verbatim).
     command: 'flamme'
     args:
       - 'generate'
@@ -60,11 +50,6 @@ tasks:
     outputs:
       - '.flamme/**'
   api-reference:
-    # The reference page is generated from the packages' entry points, so it cannot drift from them
-    # while this task is green: `test` depends on it, which is what makes a stale page a failed suite
-    # rather than a note in a report. The generator reads `packages/*/src/**` to transcribe each
-    # declaration, and that tree lives outside this project, which is why those files are named as
-    # inputs of their own.
     command: 'node'
     args:
       - 'scripts/api-rows.mjs'
@@ -74,10 +59,6 @@ tasks:
       - 'content/api-reference.md'
       - '/packages/*/src/**/*'
   test:
-    # The docs check suite: the proofs in the content, the local transport, the service worker
-    # template, the pipeline and the generated API reference. `vitest.config.ts` is the app's own, so
-    # the options inherited from `.moon/tasks/all.yml` (`--root ../..`, which would run every
-    # workspace project) are replaced.
     deps:
       - '~:content'
       - '~:codegen'
@@ -93,8 +74,6 @@ tasks:
       - '~:content'
       - '~:codegen'
   build:
-    # One script builds everything: `vite build` (client), `vite build --ssr` (the render entry),
-    # then the prerender pass, which writes the static HTML per route and the service worker.
     command: 'node'
     args:
       - '--experimental-strip-types'
@@ -117,9 +96,5 @@ tasks:
     args:
       - '--type-aware'
       - '--deny-warnings'
-      # `src/proofs/fixtures/**` is compiler output, pinned byte for byte by the checks
-      # (`scripts/proof-fixtures.ts` regenerates it). Linting a generated artifact would either fail a
-      # rule the emitter has no opinion about or invite an edit the next regeneration discards, which is
-      # the same reason the root config ignores `**/.flamme/**`.
       - '--ignore-pattern=src/proofs/fixtures/**'
       - '.'

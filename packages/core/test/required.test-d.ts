@@ -34,8 +34,6 @@ declare const species: Q$result['species'];
 test('a @required field is non-null, so a null check can never be true', () => {
   expectTypeOf<Edge['cursor']>().toEqualTypeOf<string>();
   expectTypeOf<Edge['cursor']>().not.toEqualTypeOf<string | null>();
-  // TypeScript allows `=== null` on any type (it cannot know a server ignored `@required`), so the
-  // assertion is the narrowing: with no null in the type, the checked branch is `never`.
   if (edge.cursor === null) {
     const impossible: never = edge.cursor;
     void impossible;
@@ -52,7 +50,6 @@ test('the direct parent of a required field is nullable, because the runtime nul
     ReadonlyArray<{ readonly cursor: string; readonly node: { readonly id: number } }> | null
   >();
   if (connection.edges === null) {
-    // ...and here the null check does narrow to `null`
     const stopped: null = connection.edges;
     void stopped;
   }

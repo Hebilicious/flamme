@@ -103,10 +103,7 @@ describe('generated dataset', () => {
     expect(dataset).toEqual(generateDataset());
     expect(dataset.species).toHaveLength(DEX_SIZE);
     expect(Object.keys(dataset.moves)).toHaveLength(797);
-    // Every species has a learnset, and the generations are a partition rather than a union: the
-    // species with a Gen 9 learnset are the 777 that appear in Scarlet/Violet or its DLCs.
     expect(dataset.species.filter((record) => learnsetOf(dataset, record.id, 9).length > 0)).toHaveLength(777);
-    // The one file is the whole fixture: nothing else is read from disk to build the dataset.
     expect(committedFixtureText().length).toBeGreaterThan(1000);
   });
 
@@ -216,8 +213,6 @@ describe('generated dataset', () => {
       '69fb0fb4b4ac8195369a26cd6ef9c5105535606487eeea3132038e21c6d3edfa',
     );
 
-    // The union is not a learnset: it is larger than every generation, and the two pinned generations
-    // disagree with each other as well as with it.
     expect(new Set(moves.map((move) => move.name)).size).toBe(86);
     expect(newest.map((move) => move.name)).not.toEqual(first.map((move) => move.name));
   });
@@ -273,7 +268,6 @@ describe('generated dataset', () => {
       'bb1b684b1ff612d6f600ad87e86be7f03e1b33025ae5717f3cd7812368ec650b',
     );
 
-    // The whole partitioned learnset is 1410 references, and no generation is the union (375 moves).
     expect(moves).toHaveLength(1410);
     expect(new Set(moves.map((move) => move.name)).size).toBe(375);
   });
@@ -283,20 +277,14 @@ describe('generated dataset', () => {
 
     for (const record of dataset.species) {
       const generations = record.moves.map((move) => move.generation);
-      // One partition per generation the species appears in, in ascending order: the reference list
-      // is ordered by generation first, which is what makes a filtered read a contiguous slice.
       expect(generations).toEqual([...generations].toSorted((left, right) => left - right));
       for (const generation of generations) {
         expect(generation).toBeGreaterThanOrEqual(1);
         expect(generation).toBeLessThanOrEqual(9);
       }
-      // A species can skip generations (Pikachu has no Gen 5 learnset change, some lines skip a
-      // remake), so the partitions are in order but not necessarily contiguous.
       expect(generations[0]).toBe(Math.min(...generations));
     }
 
-    // The generations a species covers, at both ends of the range: Caterpie stops at Gen 8 (it is not
-    // in Scarlet/Violet), and the Gen 9 species start at Gen 9.
     expect([...new Set(speciesOf(dataset, 10).moves.map((move) => move.generation))]).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8,
     ]);
@@ -327,7 +315,6 @@ describe('generated dataset', () => {
 
     expect(widestId).toBe(151);
     expect(widest).toBe(246);
-    // Three digits either side of the slash is what `10ch` holds.
     expect(`${String(widest)} / ${String(widest)}`).toHaveLength(9);
   });
 
@@ -343,12 +330,10 @@ describe('generated dataset', () => {
     expect(dataset.species[6]?.name).toBe('squirtle');
     expect(dataset.species[24]?.name).toBe('pikachu');
     expect(dataset.species[150]?.name).toBe('mew');
-    // Gen 9's first and last species: the range the previous 151-species fixture stopped short of.
     expect(dataset.species[905]).toMatchObject({ name: 'sprigatito', display_name: 'Sprigatito' });
     expect(dataset.species[1024]).toMatchObject({ name: 'pecharunt', display_name: 'Pecharunt' });
     expect(new Set(dataset.species.map((record) => record.name)).size).toBe(DEX_SIZE);
 
-    // The display name is the English one, not the slug with its first letter capitalized.
     expect(dataset.species[121]?.display_name).toBe('Mr. Mime');
     expect(dataset.species[28]?.display_name).toBe('Nidoran♀');
     expect(dataset.species[385]?.name).toBe('deoxys');
@@ -377,7 +362,6 @@ describe('generated dataset', () => {
       expect(record.flavor_text.length).toBeLessThanOrEqual(241);
       expect(record.flavor_text).not.toMatch(/[\f\n\r\t]/);
       expect(record.display_name.length).toBeGreaterThan(0);
-      // Local, and therefore offline: no sprite in the dataset is a remote URL.
       expect(record.sprites.front).toBe(`/sprites/${String(record.id)}.png`);
       expect(record.sprites.back).toBe(`/sprites/back/${String(record.id)}.png`);
 
@@ -400,29 +384,19 @@ describe('generated dataset', () => {
       expect(Number.isInteger(record.weight)).toBe(true);
       expect(record.weight).toBeGreaterThan(0);
 
-      // The **whole** learnset of every generation the species appears in, with no cap. There was
-      // one (`MAX_MOVES = 8`) because the app's move browser fetched one move per press and every
-      // press was a round trip; the species screen now reads the list once and pages it in memory, so
-      // a cap would only hide moves the reader can reach for free.
       expect(record.moves.length).toBeGreaterThanOrEqual(1);
       for (const generation of new Set(record.moves.map((move) => move.generation))) {
         const learnset = record.moves.filter((move) => move.generation === generation);
         const moveKeys = learnset.map((move) => move.name);
-        // A generation's learnset is deduplicated: one entry per move, best method, lowest level.
         expect(new Set(moveKeys).size).toBe(moveKeys.length);
         for (const move of learnset) {
           expect(move.learned_at).toBeGreaterThanOrEqual(0);
           expect(LEARN_METHODS.has(move.method)).toBe(true);
-          // Every reference in the fixture resolves: the decoder throws on one that does not, and
-          // the move dictionary the resolvers read is keyed by the same slug.
           expect(dataset.moves[move.name]).toBeDefined();
         }
       }
     }
 
-    // The largest per-generation learnset, on the species that has it: Mew learns nearly every
-    // machine and tutor move in Sword/Shield (246 in this fixture). Under `MAX_MOVES = 8` it had
-    // eight.
     const mew = dataset.species.find((record) => record.id === 151);
     expect(learnsetOf(dataset, mew?.id ?? 0, 8).length).toBeGreaterThan(200);
   });
@@ -435,11 +409,9 @@ describe('generated dataset', () => {
       expect(record.evo_chain.length).toBeGreaterThanOrEqual(1);
       expect(record.evo_chain).toContain(record.id);
       expect(new Set(record.evo_chain).size).toBe(record.evo_chain.length);
-      // The chain is in **evolution** order, not dex order: Pichu (172) evolves into Pikachu (25).
       expect(record.evo_chain).toContain(record.id);
       for (const id of record.evo_chain) {
         expect(dataset.species[id - 1]).toBeDefined();
-        // Every member of a family reports the same chain, branches included.
         expect(chainOf(dataset, id)).toBe(record.evo_chain.join(','));
       }
       familySizes.add(record.evo_chain.length);
@@ -447,7 +419,6 @@ describe('generated dataset', () => {
 
     expect(familySizes.has(1)).toBe(true);
     expect(familySizes.has(3)).toBe(true);
-    // PokeAPI's branched families: Eevee's nine, and the three-stage lines.
     expect(dataset.species[132]?.evo_chain).toEqual([133, 134, 135, 136, 196, 197, 470, 471, 700]);
   });
 
@@ -465,14 +436,9 @@ describe('generated dataset', () => {
       expect(move.name.length).toBeGreaterThan(2);
       expect(TYPE_VALUES.has(move.type)).toBe(true);
       expect(move.pp).toBeGreaterThan(0);
-      // PokeAPI reports `null` for a status move and `0` for a few that deal no damage.
       expect(move.power === null || move.power >= 0).toBe(true);
-      // `null` for a move that checks nothing, `0` for one that cannot miss (Burning Bulwark, Dragon
-      // Cheer, Tachyon Cutter: Gen 9 moves the move dictionary only gained when the move cap went).
       expect(move.accuracy === null || (move.accuracy >= 0 && move.accuracy <= 100)).toBe(true);
     }
-    // Factual spot checks, one per shape of definition: a damaging move, and a status move that
-    // carries no power and no accuracy at all.
     expect(dataset.moves['vine-whip']).toMatchObject({
       name: 'Vine Whip',
       type: 'grass',

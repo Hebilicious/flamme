@@ -230,8 +230,6 @@ function nativeConfig(config: ResolvedConfig): Record<string, unknown> {
     defaultFragmentMasking: config.defaultFragmentMasking,
     logLevel: config.logLevel,
     routing: config.routing ?? {},
-    // The client this pass compiles for (`spec/spec.md` §4.10): baked into every artifact literal,
-    // so the runtime resolves a document to its own cache and transport.
     ...(config.clientName === undefined ? {} : { client: config.clientName }),
   };
 }
@@ -317,9 +315,6 @@ export async function runNative(
 ): Promise<RustRun> {
   const native = loadNativeModule();
   if (native === undefined) {
-    // There is one compiler, so a missing binding is a failed run: the diagnostic
-    // names the build command, and `generate` reports it like a schema failure
-    // (nothing is written, nothing is deleted).
     diagnostics.push(
       createDiagnostic({
         code: 'FLM2002',
@@ -339,8 +334,6 @@ export async function runNative(
 
   const inputsStarted = performance.now();
   const files = extra.changeSet ?? options.files;
-  // A full run lets the native side own discovery and reading; a change-set run
-  // keeps the TypeScript walk (the watcher's list) and reads the files it names.
   const discovered =
     files === undefined
       ? []
@@ -351,8 +344,6 @@ export async function runNative(
   try {
     schema = await readSchemaSourceForCompiler(config);
   } catch (error) {
-    // A schema source that cannot be read is a diagnostic, not a throw: the caller
-    // reports it exactly as the TypeScript pipeline's `loadSchema` failure.
     failure = errorMessage(error);
   }
   options.onPhase?.({ phase: 'inputs', ms: performance.now() - inputsStarted });
@@ -383,8 +374,6 @@ export async function runNative(
     };
   }
 
-  // The synthetic composed route documents of the run: they have no file on disk, so they travel
-  // in the request and the session appends them to its source list after the walk.
   const routeDocuments = (extra.routeDocuments ?? options.routeDocuments ?? []).map((document) => ({
     name: document.name,
     relative: document.relativePath,
@@ -403,9 +392,6 @@ export async function runNative(
       persisted,
       ...(files === undefined ? {} : { files }),
       includeIr: extra.includeIr === true || needsIr(plugins),
-      // Only a caller with a cache to keep pays for one: the state carries the IR of
-      // every document, and the CLI (which passes no cache) would serialize it into
-      // a value it drops.
       saveCache: options.cache !== undefined || extra.saveCache === true,
     },
     persistedCommitted: committed ?? null,
@@ -436,8 +422,6 @@ export async function runNative(
   return {
     host,
     response,
-    // Every document of a client pass belongs to that client (`spec/spec.md` §4.10): the tag is
-    // what the route planner and the emitters attribute a loader to a client with.
     extraction: client === undefined ? extraction : tagDocuments(extraction, client),
     discovered: response.sources.map((source) => ({
       relative: source.relative,
@@ -527,8 +511,6 @@ export function rehydrateExtraction(
     imports,
     importedNames: response.importedNames,
     files: discovered,
-    // The incremental cache is a TypeScript-side structure; a native run compiles
-    // the whole project every time, so it reports no per-file records.
     byFile: new Map(),
   };
 }
@@ -645,10 +627,6 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       selection: document.selection,
       input: document.input,
       ...(document.refetch === undefined ? {} : { refetch: document.refetch }),
-      // The compiler's own plugin data (what `@dedupe` and friends contribute), which
-      // the native IR computes too: a plugin that reads `context.documents[].pluginData`
-      // sees what the TypeScript pipeline would show it. The emitters write `{}` into
-      // the artifact literal on both sides, so this member is for plugins only.
       pluginData: document.pluginData ?? {},
       ...(document.enableLoadingState === undefined
         ? {}
@@ -666,11 +644,6 @@ function rehydrateDocument(document: NativeIrDocument, raw: RawDocument | undefi
       fragmentTypes: pairMap(document.fragmentTypes),
       fragmentSelections: pairMap(document.fragmentSelections),
       ast: raw?.ast ?? parse(document.raw),
-      // The extracted document is preferred: it carries the file's text and the
-      // `sourceOffsets` map, which is what a read-only inspector turns an AST `loc`
-      // into a `file:line:column` with. The fallback serves a document the extraction
-      // did not produce (a pagination companion), whose offsets only make sense
-      // against its own text.
       document: raw ?? fallback,
     };
   }
@@ -714,13 +687,9 @@ export async function prepareNativeTree(
     }
     host.emit.set(file.path, file.contents);
   }
-  // The built-in output is the native tree, so the host's own document list is the
-  // native IR when a plugin hook needs it.
   const documents = needsIr(plugins) ? rehydrateIrDocuments(run.response, run.extraction) : [];
   await host.afterExtract([...run.extraction.documents]);
   for (const document of documents) {
-    // `transformDocument` is not supported on this backend (`needsTypeScriptPipeline`
-    // rejects it), so this only records the document in the host context.
     // oxlint-disable-next-line eslint/no-await-in-loop -- document order is the run's order
     await host.transformDocument(document);
   }

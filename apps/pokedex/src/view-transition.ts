@@ -126,7 +126,6 @@ export async function runViewTransition(
   if (options.transition === false || !viewTransitionsSupported() || prefersReducedMotion()) {
     await update();
     await nextTick();
-    // no transition ran, so there is nothing to morph and no name may stay behind
     clearSpriteMorph();
     return false;
   }
@@ -155,8 +154,6 @@ export async function runViewTransition(
   try {
     transition = document.startViewTransition(callback);
   } catch {
-    // A browser that throws here (a disabled API, a document that is not displayed) still gets the
-    // update: the animation is optional, the state change is not.
     running -= 1;
     await callback();
     clearSpriteMorph();
@@ -166,7 +163,6 @@ export async function runViewTransition(
   /** The animation's own end: the name comes off the shared element on every path. */
   const animationDone = transition.finished
     .catch(() => {
-      // A skipped or interrupted transition rejects `finished`; the update it carried already ran.
     })
     .then(() => {
       running -= 1;
@@ -176,7 +172,6 @@ export async function runViewTransition(
 
   if (options.settle === 'update') {
     await updated;
-    // the animation is left to run out; a caller that is walking the dex must not wait for it
     void animationDone;
     if (failure !== null) {
       throw (failure as { error: unknown }).error;
@@ -219,11 +214,6 @@ export function installHistoryTransitions(
 ): () => void {
   const timeoutMs = options.timeoutMs ?? 200;
   const onPopState = (): void => {
-    // The source of a history move is the screen the reader is leaving, and this is the last moment
-    // it is still on screen (`id: null` says "measure the hero I am on, I do not know where the
-    // browser is taking me"). A back move onto a species screen then morphs the hero it left into
-    // the hero it arrives at, exactly like the prev/next slabs; a move back to the list has no
-    // destination slot at all, so nothing is named and the sprite swaps in place.
     prepareSpriteMorph(null);
     void runViewTransition(
       () =>

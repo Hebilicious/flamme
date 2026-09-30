@@ -113,7 +113,6 @@ describe('C2 — listener isolation in a flush (§6.6)', () => {
     cache.flush();
     expect(later).toBe(1);
     expect(spy).toHaveBeenCalledTimes(1);
-    // the aggregate names the failing keys in its report, not only in the message
     expect(JSON.stringify(spy.mock.calls[0]?.[1])).toContain(FIRST);
   });
 
@@ -128,7 +127,6 @@ describe('C2 — listener isolation in a flush (§6.6)', () => {
       data: { __typename: 'Species', id: 1, name: 'one' },
     });
 
-    // the write scheduled the flush; an uncaught throw here fails the test run
     await Promise.resolve();
     await Promise.resolve();
     expect(calls).toEqual(['a', 'b']);

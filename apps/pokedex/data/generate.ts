@@ -210,7 +210,6 @@ export async function downloadSprites(
   await Promise.all(runners);
   placeholderWritten();
 
-  // `back` files live one directory down, so the manifest expresses the pattern rather than a path.
   const files = entries.length * 2 + 1;
   const bytes =
     entries.reduce((sum, entry) => sum + entry.front + entry.back, 0) + statSync(placeholder).size;

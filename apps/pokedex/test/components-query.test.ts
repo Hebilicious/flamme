@@ -46,7 +46,6 @@ describe('SpeciesPreview', () => {
     await waitFor(() => mounted.wrapper.find('a').exists(), mounted.client);
 
     expect(mounted.wrapper.find('a').attributes('href')).toBe('/1');
-    // the reference numbers the three evolution slots in roman literals
     expect(mounted.wrapper.find('[data-testid="preview-number"]').text()).toBe('I');
     expect(mounted.wrapper.find('img').attributes('alt')).toBe('Bulbasaur sprite');
     expect(mounted.wrapper.text()).toContain('Bulbasaur');
@@ -102,8 +101,6 @@ describe('SpeciesPanel', () => {
     expect(mounted.wrapper.find('[data-testid="dex-number"]').text()).toBe('2');
     expect(mounted.wrapper.find('[data-testid="flavor-text"]').text()).toContain('bulb');
     expect(mounted.wrapper.find('svg').attributes('fill')).toBe('none');
-    // the evolution chain is the moves panel's, not this one's: the original's right half is "what
-    // this species becomes, and what it learns"
     expect(mounted.wrapper.find('[data-testid="evolution-chain"]').exists()).toBe(false);
     mounted.dispose();
   });
@@ -146,7 +143,6 @@ describe('EvolutionChain', () => {
       props: { id: 1 },
     });
 
-    // the read is in flight: the row is the loaded row's own three boxes, empty, not a collapsed row
     expect(mounted.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(3);
     expect(mounted.wrapper.findAll('[data-testid="evolution-chain"] a')).toHaveLength(0);
 
@@ -171,7 +167,6 @@ describe('MoveBrowser', () => {
 
     await waitFor(() => mounted.wrapper.find('[data-testid="move-name"]').exists(), mounted.client);
 
-    // move 1 of 3: previous disabled, next enabled, and the counter says where the reader is
     expect(mounted.wrapper.find('[data-testid="move-name"]').text()).toBe('Tackle');
     expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('1 / 3');
     expect(mounted.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
@@ -183,12 +178,9 @@ describe('MoveBrowser', () => {
       () => mounted.wrapper.find('[data-testid="move-name"]').text() === 'Razor Leaf',
       mounted.client,
     );
-    // the counter follows the local index, and the last move disables the next arrow
     expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('3 / 3');
     expect(mounted.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
 
-    // Every move came from the screen's one read: three presses, three different moves, and the
-    // fixture was asked exactly once. (The old document asked for `moves(first: 1)` per press.)
     expect(mock.count('Info')).toBe(1);
     mounted.dispose();
   });
@@ -211,7 +203,6 @@ describe('MoveBrowser', () => {
     await mounted.wrapper.find('[data-testid="move-previous"]').trigger('click');
     await waitFor(() => name() === 'Tackle', mounted.client);
 
-    // four presses, one request: the species screen's own read
     expect(mock.count('Info')).toBe(1);
     expect(mounted.wrapper.find('[data-testid="move-counter"]').text()).toBe('1 / 3');
     mounted.dispose();
@@ -263,8 +254,6 @@ describe('FavoritesContainer', () => {
 
 describe('SpeciesPage', () => {
   it('renders the species returned for the route id', async () => {
-    // The page's variables come from the route (the loader owns them), so it is mounted through the
-    // whole app rather than with props alone.
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const mounted = await mountApp({ transport: mock.transport, path: '/1' });
     await waitFor(() => mounted.wrapper.text().includes('Bulbasaur'), mounted.client);
@@ -283,7 +272,6 @@ describe('SpeciesPage', () => {
 
   it('flips the star optimistically before the mutation response arrives', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, toggleDelayMs: 40 });
-    // the whole app, so the layout's `Favorites` query registers the list the mutation toggles
     const mounted = await mountApp({ transport: mock.transport, path: '/' });
     await waitFor(() => mounted.wrapper.text().includes('Bulbasaur'), mounted.client);
     await waitFor(
@@ -298,20 +286,13 @@ describe('SpeciesPage', () => {
     mounted.client.flushNow();
     await nextTick();
 
-    // the response has not arrived yet (40ms), so the filled star and the bar entry are optimistic
     expect(mock.count('SetFavoriteOn')).toBe(1);
     expect(mounted.wrapper.find('#favorite svg').attributes('fill')).toBe('goldenrod');
-    // the bar holds exactly the one entry the optimistic write added, and the page's star is the
-    // same record: the layout's `Favorites` list and the page's `Info` read share one cache
     expect(mounted.wrapper.find('[data-testid="favorites-list"]').findAll('li')).toHaveLength(1);
-    // scoped to this mount: an earlier test's DOM is still attached (test-utils leaves it), and
-    // `wrapper.findAll` searches the whole document rather than the wrapper's own element
     const list = mounted.wrapper.element.querySelector('[data-testid="favorites-list"]');
     expect(list?.querySelectorAll('li')).toHaveLength(1);
     expect(list?.querySelectorAll('img')).toHaveLength(1);
 
-
-    // let the response land before tearing the client down, so no late write hits a disposed cache
     await waitFor(
       () => mock.pending('SetFavoriteOn') === 0,
       mounted.client,

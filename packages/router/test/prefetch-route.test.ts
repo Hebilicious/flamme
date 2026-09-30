@@ -192,7 +192,6 @@ function parkedTransport(): ParkedTransport {
       });
     },
     release(patch) {
-      // the patch may be released before the response's iterable is read: it waits for the reader
       if (settlePatch === null) {
         delivered = patch;
         return;
@@ -231,17 +230,14 @@ describe('prefetchRoute', () => {
     const loader = createComposedPageLoader(client, artifact, ID_PARAM, ['Species']);
     const { router, app } = await harness(client, [speciesRecord(loader)]);
 
-    // a hover: the target is a location, resolved by the router the app already has
     const warm = prefetchRoute(client, router, router.resolve('/species/2'));
     await flush();
     expect(transport.count()).toBe(1);
 
-    // the reader moves while the warm is still in flight: the navigation's read joins it
     const navigation = router.push('/species/2');
     await flush();
     expect(transport.count()).toBe(1);
 
-    // the first payload answers the navigation while the patch is still on the wire
     transport.answer({ species: { __typename: 'Species', id: 2, name: 'Ivysaur' } });
     await navigation;
     expect(transport.streaming()).toBe(1);
@@ -251,8 +247,6 @@ describe('prefetchRoute', () => {
     expect(state.data.value?.species?.name).toBe('Ivysaur');
     expect(transport.count()).toBe(1);
 
-    // the deferred target is pending, not answered: the boundary renders its fallback until the
-    // patch lands, from the one request the warm started
     expect(cacheDeferredState(client.cache, artifact, { id: 2 })).toEqual({ extra: 'pending' });
 
     transport.release({
@@ -288,8 +282,6 @@ describe('prefetchRoute', () => {
     await warm;
     expect(transport.count()).toBe(1);
 
-    // a second warm of the same location is a cache read: `CacheOrNetwork` finds the document
-    // complete, and the variables the loader resolves make it the same document
     await prefetchRoute(client, router, '/species/2');
     expect(transport.count()).toBe(1);
   });
@@ -314,7 +306,6 @@ describe('prefetchRoute', () => {
     });
     await warm;
 
-    // the read is the record's own loader read: same artifact, same coerced variables
     expect(client.readQuery(artifact, { id: 2 }).data?.species?.name).toBe('Ivysaur');
   });
 

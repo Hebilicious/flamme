@@ -98,13 +98,10 @@ describe('coercing one param', () => {
     expect(coerceParam('bulbasaur', 'float')).toBeUndefined();
     expect(coerceParam('yes', 'boolean')).toBeUndefined();
     expect(coerceParam(['1', '2'], 'int')).toBeUndefined();
-    // a boolean is a value, but not an Int or a Float
     expect(coerceParam(true, 'int')).toBeUndefined();
     expect(coerceParam(false, 'float')).toBeUndefined();
-    // a non-integer reaches an Int variable unchanged only when it is already a number
     expect(coerceParam('1.5', 'int')).toBeUndefined();
     expect(coerceParam(2, 'int')).toBe(2);
-    // a boolean param for a String variable keeps its own spelling
     expect(coerceParam(true, 'string')).toBe('true');
     expect(coerceParam(undefined, 'int')).toBeUndefined();
     expect(coerceParam(null, 'string')).toBeUndefined();

@@ -51,8 +51,6 @@ export interface SyncStatusHandle {
  */
 export function useSyncStatus(): SyncStatusHandle {
   const local = useLocalFirst();
-  // the store's own `mutate` is deliberately absent: `useMutation` is the one mutation path of the
-  // main surface (the explicit `@flamme/local/vue` handle keeps it)
   return {
     status: local.status,
     queue: local.queue,

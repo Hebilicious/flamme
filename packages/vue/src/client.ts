@@ -221,8 +221,6 @@ export const FlammePlugin: { install(app: App, options: FlammePluginOptions): vo
  */
 function installClient(app: App, client: Client, onUnmount?: () => void): void {
   app.provide(FLAMME_KEY, client);
-  // `$flamme` is declared `readonly` (it is a template read surface, §8.1), so the install
-  // writes it through `Object.assign`, which the declared type does not forbid.
   Object.assign(app.config.globalProperties, { $flamme: client });
   if (onUnmount !== undefined) {
     app.onUnmount(onUnmount);
@@ -313,8 +311,6 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
     return [{ ...options, name: undefined }];
   }
   const entries: ClientEntry[] = [];
-  // The named record is spread into a string-keyed one so the loop sees the names as strings: the
-  // type parameter `N` is what makes the record exhaustive, not what the container iterates by.
   const declared: Readonly<Record<string, FlammeClientOptions>> = { ...options.clients };
   for (const [name, client] of Object.entries(declared)) {
     const entry: {
@@ -354,18 +350,12 @@ function buildClient(
   if (created === undefined) {
     throw new Error('createFlamme() could not create a client: the detached scope was stopped');
   }
-  // `markRaw` keeps the client out of any reactive container the app installs it in; `toRaw`
-  // unwraps a client that a caller already passed through `reactive()`, because marking a proxy
-  // raw does not stop the proxy's invariant checks (`review-slice34-adversarial.md` M5).
   const raw = markRaw(toRaw(created));
   if (options.hydrate !== undefined) {
     raw.hydrate(options.hydrate);
   }
   if (local !== null) {
     if (options.client !== undefined) {
-      // a client built outside this call already resolved its plugin list, so the store's pipeline
-      // hook cannot join it: query results then persist on `pagehide`/`visibilitychange` instead of
-      // after every request. A queued mutation still persists itself.
       warnOnce(
         'local-with-existing-client',
         "createFlamme({ client, local }) cannot add the local store's plugin to a client it did " +
@@ -375,8 +365,6 @@ function buildClient(
     }
     local.connect(raw);
   }
-  // `local.restore()` never rejects: a storage failure is reported on the status. The promise is
-  // what the app awaits before the router exists, so a warm start paints from the device.
   return {
     name: options.name,
     client: raw,
@@ -482,8 +470,6 @@ export function useFlamme(name?: string): Client {
     throw new Error('useFlamme() must be called inside setup() or a plugin install');
   }
   if (name !== undefined) {
-    // A default keeps Vue from warning about a missing injection in the single-client apps that
-    // never provide a registry, which is the common case.
     const resolver = inject(FLAMME_CLIENTS_KEY, null);
     if (resolver === null) {
       throw new Error(

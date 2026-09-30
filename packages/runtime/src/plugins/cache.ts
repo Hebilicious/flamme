@@ -59,7 +59,6 @@ export function requiresNetwork(policy: CachePolicy, read: DocumentRead<unknown>
   if (policy === 'CacheOrNetwork') {
     return read === null || !read.hasData || read.partial || read.stale;
   }
-  // NetworkOnly and CacheAndNetwork both always fetch
   return true;
 }
 
@@ -80,7 +79,6 @@ export function cachePlugin(): ClientPlugin {
       const layer = state.layer ?? undefined;
 
       if (state.pageRequest) {
-        // a page request writes the page and leaves the document state alone
         const shouldFetch = enabled && ctx.policy !== 'CacheOnly';
         state.shouldFetch = shouldFetch;
         ctx.commit({
@@ -93,7 +91,6 @@ export function cachePlugin(): ClientPlugin {
       }
 
       if (state.optimistic !== undefined) {
-        // the mutation plugin already committed the layer's read; the cache read would clobber it
         state.shouldFetch = enabled && requiresNetwork(ctx.policy, null);
         ctx.commit({
           fetching: state.shouldFetch,
@@ -105,7 +102,6 @@ export function cachePlugin(): ClientPlugin {
       }
 
       if (ctx.policy === 'NetworkOnly') {
-        // the read is skipped for the result but the write below still uses the selection
         state.shouldFetch = enabled;
         ctx.commit({
           fetching: enabled,
@@ -125,8 +121,6 @@ export function cachePlugin(): ClientPlugin {
       const missing = !read.hasData || read.partial;
 
       if (read.hasData) {
-        // the stored value graph; for a `@loading` artifact it already carries the frame's
-        // placeholders for every field the cache could not answer (§7.1)
         ctx.commit({
           data: read.data,
           partial: reportPartial(read.partial, partialOk),
@@ -135,10 +129,8 @@ export function cachePlugin(): ClientPlugin {
           variables: ctx.variables,
         });
       } else if (state.shouldFetch && read.data !== null) {
-        // nothing is stored and a request is on the way: the whole read is the loading frame
         ctx.commit({ data: read.data, partial: false });
       } else {
-        // nothing is stored and nothing will arrive: the store is partial, with no frame
         ctx.commit({ partial: reportPartial(true, partialOk), variables: ctx.variables });
       }
 
@@ -175,8 +167,6 @@ export function cachePlugin(): ClientPlugin {
         ctx.commit({
           errors: [failure],
           fetching: false,
-          // the stream is over: a target that never arrived stays pending, which the boundary reads
-          // as failed because `hasNext` is now false (§7.13)
           hasNext: false,
           ...frameCleared(ctx.result.data),
         });
@@ -188,8 +178,6 @@ export function cachePlugin(): ClientPlugin {
       }
       const errors = response.errors ?? null;
       if (response.data === undefined || response.data === null) {
-        // an errors-only response is data: the store keeps the data it already had (§12.1), except
-        // for a loading frame, which stands for a request that has now failed
         ctx.commit({ errors, fetching: false, hasNext: false, ...frameCleared(ctx.result.data) });
         return;
       }
@@ -202,7 +190,6 @@ export function cachePlugin(): ClientPlugin {
       });
 
       if (!state.pageRequest) {
-        // the document's own write owns the current page of the page cache (§6.10)
         ctx.client.cache.capturePage(ctx.artifact, ctx.variables);
       }
 
@@ -215,10 +202,6 @@ export function cachePlugin(): ClientPlugin {
           ...(layer === undefined ? {} : { layer }),
         },
       );
-      // §7.13: `hasNext` announces that this is the first of several payloads. The result says so,
-      // and every declared `@defer`/`@stream` target whose `if:` holds is `pending` until its patch
-      // lands; a server that ignored the directives answers with no `hasNext` and everything is
-      // already `ready`.
       const incremental = response.hasNext === true;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
       ctx.commit({

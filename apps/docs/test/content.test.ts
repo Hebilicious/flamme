@@ -29,7 +29,6 @@ describe('the generated content module', () => {
       labeled(page.slug, () => {
         expect(page.html.length).toBeGreaterThan(200);
         expect(page.headings.length).toBeGreaterThan(0);
-        // The pipeline must not leave an authoring convention unrendered.
         expect(page.html).not.toContain(':::');
       });
     }
@@ -76,8 +75,6 @@ describe('the generated content module', () => {
 
   it('gives every page the proofs its own markdown declares', () => {
     const proofs = docs.pages.flatMap((page) => page.proofs.map((proof) => ({ slug: page.slug, proof })));
-    // The site-wide claims are checked in `checks.test.ts`: this one is about the pipeline, which has
-    // to lift each block into the page that declares it and leave the anchor behind in the prose.
     expect(proofs.length).toBeGreaterThanOrEqual(8);
     for (const { slug, proof } of proofs) {
       const page = docs.pages.find((candidate) => candidate.slug === slug);
@@ -89,16 +86,10 @@ describe('the generated content module', () => {
   });
 
   it('reads a page\'s backlinks out of the anchors its prose renders', () => {
-    // The transport's `backlinks(slug:)` resolver is this function, and `routing.md`'s own prose
-    // links to `/concepts`, so the check names a page and a target it can see in the sources.
     const routing = backlinksFor('routing');
     expect(routing.map((link) => link.slug)).toContain('concepts');
-    // A page that links to its own sections is not a page that links to itself.
     expect(routing.map((link) => link.slug)).not.toContain('routing');
-    // The overview is the one page whose route is not `/<slug>`, and it links to `/routing`.
     expect(routing.every((link) => link.path === (link.slug === 'index' ? '/' : `/${link.slug}`))).toBe(true);
-    // `/` is the overview's own route, and no page links to it in prose, so the important half of the
-    // rule is the negative one: a link to `/cache` must not read as a link to `/`.
     expect(backlinksFor('index').map((link) => link.slug)).not.toContain('cache');
     expect(backlinksFor('no-such-page')).toEqual([]);
   });

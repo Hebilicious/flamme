@@ -38,7 +38,6 @@ test('the persist options are the documented optional members', () => {
   expectTypeOf(wrong).toEqualTypeOf<LocalPersistOptions>();
 
   const store: LocalFirst = createLocalFirst({ ...options, events: null });
-  // bound first: the members are read off a live store, and `unbound-method` is right to ask
   const schedulePersist: () => void = store.schedulePersist.bind(store);
   const persist: () => Promise<void> = store.persist.bind(store);
   expectTypeOf(schedulePersist).toEqualTypeOf<() => void>();

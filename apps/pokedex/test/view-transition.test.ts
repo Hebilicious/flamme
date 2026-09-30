@@ -43,7 +43,6 @@ function installViewTransitions(): RecordedTransition[] {
     value: (callback: () => unknown) => {
       const record: RecordedTransition = { update: callback, ran: false };
       calls.push(record);
-      // the real API runs the callback and settles `finished` when the update is done
       const finished = (async (): Promise<void> => {
         await callback();
         record.ran = true;
@@ -172,16 +171,11 @@ describe('the favourite star feedback', () => {
 
     await withFavoriteFeedback(25, async () => {
       observed.push(favoritePopping(25));
-      // another species' star is never marked: the feedback belongs to the control that was pressed
       observed.push(favoritePopping(26));
     });
 
-    // The whole point: a state change of one control takes no document snapshot. The old version
-    // wrapped this write in `startViewTransition`, which cross-faded `::view-transition-old(root)`
-    // (a bitmap of the entire page) and made every toggle blink.
     expect(calls).toEqual([]);
     expect(observed).toEqual([true, false]);
-    // cleared afterwards, so a later write does not start from a marked star
     expect(favoritePopping(25)).toBe(false);
     expect(favoriteFeedbackActive()).toBe(false);
   });
@@ -237,11 +231,8 @@ describe('installHistoryTransitions', () => {
 
     window.dispatchEvent(new Event('popstate'));
 
-    // the transition starts *synchronously*, before vue-router's own popstate handler touches the
-    // DOM: that is the whole reason this wrapper exists rather than a `router.afterEach`
     expect(calls).toHaveLength(1);
     expect(document.documentElement.getAttribute(TRANSITION_DIRECTION_ATTRIBUTE)).toBe('back');
-    // and it is still waiting for the navigation
     expect(calls[0]?.ran).toBe(false);
 
     listeners[0]?.();

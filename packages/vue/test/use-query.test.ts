@@ -49,7 +49,6 @@ describe('useQuery', () => {
 
     expect(client.sentRequests).toHaveLength(1);
     expect(client.sentRequests[0]?.request.variables).toEqual({ id: 1 });
-    // the four-state result: data is the selection's loading branch, not `null`
     expect(isPending(handle.data.value?.species)).toBe(true);
     expect(handle.fetching.value).toBe(true);
     expect(handle.errors.value).toBeNull();
@@ -89,11 +88,9 @@ describe('useQuery', () => {
 
     await wrapper.setProps({ id: 2 });
 
-    // one new request, for the new variables only
     expect(client.sentRequests).toHaveLength(2);
     expect(client.sentRequests[1]?.request.variables).toEqual({ id: 2 });
     expect(wrapper.vm.handle.variables.value).toEqual({ id: 2 });
-    // the previous data is still visible while the new request is in flight (`keepPreviousData`)
     expect(wrapper.vm.handle.fetching.value).toBe(true);
     expect(wrapper.vm.handle.data.value?.species?.name).toBe('Bulbasaur');
     expect(wrapper.get('[data-testid="name"]').text()).toBe('Bulbasaur');
@@ -121,7 +118,6 @@ describe('useQuery', () => {
     await wrapper.setProps({ id: 2 });
 
     expect(wrapper.vm.handle.fetching.value).toBe(true);
-    // `keepPreviousData: false`: the panel blanks to the new selection's loading branch
     expect(isPending(wrapper.vm.handle.data.value?.species)).toBe(true);
     expect(wrapper.get('[data-testid="name"]').text()).toBe('-');
 
@@ -215,9 +211,7 @@ describe('useQuery pagination', () => {
     const pending = handle.loadNextPage();
     expect(handle.loadingNextPage.value).toBe(true);
     await nextTick();
-    // a page request does not flip the query's own `fetching` flag (§8.3)
     expect(handle.fetching.value).toBe(false);
-    // the forward page request carries all four cursor arguments (§6.8; `refetch.pageSize` is 2)
     expect(client.sentRequests[1]?.request.variables).toEqual({
       id: 1,
       first: 2,
@@ -271,7 +265,6 @@ describe('useQuery pagination', () => {
     const pending = handle.loadPreviousPage!();
     expect(handle.loadingPreviousPage!.value).toBe(true);
     await nextTick();
-    // the backward page request carries `last`/`before` with `first`/`after` null (§6.8)
     expect(client.sentRequests[1]?.request.variables).toEqual({
       id: 1,
       first: null,

@@ -51,7 +51,6 @@ describe('replay', () => {
     expect(harness.local.status.pending).toBe(0);
     expect(harness.local.queue).toEqual([]);
     expect(harness.local.status.lastSyncedAt).not.toBeNull();
-    // the server's names won: both payloads were written into the base layer in order
     expect(harness.readSpecies()?.name).toBe('Ivysaur');
     expect(harness.readSpecies()?.favorite).toBe(true);
     harness.dispose();
@@ -72,7 +71,6 @@ describe('replay', () => {
     expect(harness.local.status.error?.kind).toBe('transport');
     expect(harness.scheduled).toHaveLength(1);
     expect(harness.scheduled[0]?.delayMs).toBe(100);
-    // the local write is still visible while the retry waits
     expect(harness.readSpecies()?.favorite).toBe(true);
 
     await harness.fireRetry();
@@ -89,7 +87,6 @@ describe('replay', () => {
     await flushQueue();
     expect(harness.scheduled).toEqual([]);
 
-    // every attempt fails, so the delays double until the ceiling
     harness.transport.online = true;
     harness.transport.script = () => {
       throw new Error('still down');
@@ -117,7 +114,6 @@ describe('replay', () => {
     await harness.fireRetry();
     expect(harness.local.status.error?.kind).toBe('transport');
     expect(harness.local.status.error?.message).toMatch(/gave up after 2 attempts/);
-    // parked: no timer is left running and no further attempt happens on a new flush
     expect(harness.scheduled.filter((entry) => !entry.cancelled)).toHaveLength(0);
     const calls = harness.transport.calls.length;
     await harness.local.flush();
@@ -147,7 +143,6 @@ describe('replay', () => {
     expect(harness.local.status.pending).toBe(1);
     expect(harness.scheduled).toEqual([]);
 
-    // a second flush and a later mutation both leave the parked entry alone: strict FIFO, no retry
     const calls = harness.operations().length;
     await harness.local.flush();
     const later = await harness.local.mutate(setNameArtifact(), {
@@ -197,7 +192,6 @@ describe('replay', () => {
     await flushQueue();
     expect(harness.local.status.pending).toBe(0);
     expect(harness.operations()).toEqual(['Info', 'ToggleFavorite', 'SetName']);
-    // the discarded toggle's local write is gone, the delivered rename is confirmed
     expect(harness.readSpecies()?.favorite).toBe(false);
     expect(harness.readSpecies()?.name).toBe('Ivysaur');
     harness.dispose();
@@ -206,7 +200,6 @@ describe('replay', () => {
   it('describes a transport that rejects with a non-Error', async () => {
     const harness = createHarness();
     harness.transport.script = () => {
-      // a transport may reject with anything at all, not only an Error
       throw 'the network is gone';
     };
     const outcome = await harness.local.mutate(toggleFavoriteArtifact(), {
@@ -268,7 +261,6 @@ describe('replay', () => {
     expect(outcome.status).toBe('confirmed');
     expect(harness.local.status.pending).toBe(0);
     expect(errors).toEqual(['the favourite list is stale']);
-    // a partial success does not park the queue: the error is informational
     expect(harness.local.status.error).toBeNull();
     harness.dispose();
   });
@@ -343,7 +335,6 @@ describe('replay', () => {
     harness.transport.online = false;
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
     await flushQueue();
-    // the local read is the queued intent, whatever the server last said
     expect(harness.readSpecies()?.favorite).toBe(true);
     harness.dispose();
   });

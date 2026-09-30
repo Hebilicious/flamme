@@ -17,8 +17,6 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 const SELF = 'every-registered-check-passes';
 
 export const everyRegisteredCheckPasses: ProofCheck = async (host): Promise<ProofOutcome> => {
-  // One host at a time, deliberately: two checks sharing an adapter would make the second observation
-  // about the first check's writes.
   const failed: string[] = [];
   const skipped: string[] = [];
   let passed = 0;

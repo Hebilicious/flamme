@@ -49,8 +49,6 @@ describe('@flamme/runtime exports', () => {
     expect(typeof runtime.hasFragment).toBe('function');
     expect(runtime.PendingValue).toBeInstanceOf(runtime.Pending);
     expect(runtime.fragmentKey).toBe(' $fragments');
-    // the poison `__typename` an abstract `@required` parent reads as (a value that matches no
-    // generated union branch, so an exhaustive switch falls through loudly)
     expect(runtime.REQUIRED_MISSING_TYPENAME).toBe("@required field missing; don't match this");
   });
 });

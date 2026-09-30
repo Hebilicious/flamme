@@ -114,10 +114,6 @@ export async function mountApp(options: {
    */
   readonly attachTo?: Element;
 }): Promise<MountedApp> {
-  // The favourite state machine (`src/favorite-machine.ts`) and the lid's remembered species
-  // (`src/last-species.ts`) are app-wide state, so a mounted app starts with no favourite opinion and
-  // with the `species` slab on `/1`, exactly as a fresh session does. The generation choice is **not**
-  // reset: it lives in the route's query, and each mount builds its own router.
   resetFavoriteState();
   if (options.keepLastSpecies !== true) {
     resetLastSpecies();
@@ -128,7 +124,6 @@ export async function mountApp(options: {
     ...(options.online === undefined ? {} : { online: options.online }),
   });
   if (options.restore === true) {
-    // the documented order: the cache and the queue exist before the first component renders
     await flamme.ready;
   }
   const { router, dataLoader, routes } = await createAppRouter({
@@ -136,8 +131,6 @@ export async function mountApp(options: {
     history: createMemoryHistory(),
     ...(options.loaders === undefined ? {} : { loaders: options.loaders }),
   });
-  // The generated table nests pages under the root layout record, so the harness mounts a bare
-  // `RouterView`: mounting the layout here too would render the shell twice.
   const wrapper = mount(
     { render: () => h(RouterView) },
     {
@@ -149,8 +142,6 @@ export async function mountApp(options: {
   );
   await router.push(options.path ?? '/');
   await router.isReady();
-  // `$` is the internal instance test-utils reaches through `vm`; its app context is what the
-  // loader composable needs to find the router's loader entry.
   const vueApp: VueApp = wrapper.vm.$.appContext.app;
   const loader = pageLoaderOf(router, '[[id]]');
   return {
@@ -162,7 +153,6 @@ export async function mountApp(options: {
     fragmentPlugins: [flamme.plugin, router],
     loaderState(): { readonly isLoading: boolean; readonly error: unknown } {
       if (loader === undefined) {
-        // the `loaders: false` variant strips every loader, so there is nothing to read
         throw new Error('this mount has no generated page loader (loaders: false)');
       }
       const state = vueApp.runWithContext(() => loader());

@@ -52,14 +52,11 @@ const setup = graphql\`fragment Two on Post { id }\`
     const one = result.documents.find((document) => document.name === 'One');
     expect(two).toBeDefined();
     expect(one).toBeDefined();
-    // The document text starts where the template quasi starts in the *file*.
     expect(vue.slice(two?.start ?? 0, two?.end ?? 0)).toBe('fragment Two on Post { id }');
     expect(two?.start).toBeGreaterThan(one?.start ?? 0);
-    // The offset is the block's absolute offset, not 0 and not the file start.
     const blockStart = vue.indexOf('<script setup');
     expect(two?.offset).toBeGreaterThan(blockStart);
     const where = locationAt(two?.source ?? '', 'src/Two.vue', two?.offset ?? 0);
-    // The quasi starts on line 11 of the file, after the 8-space indent + `const s = `.
     expect(where.line).toBe(10);
     expect(where.column).toBe(23);
   });
@@ -109,7 +106,6 @@ describe('extraction', () => {
       const sprite = result.documents.find((document) => document.name === 'SpriteInfo');
       expect(sprite?.surface).toBe('script');
       expect(sprite?.relativePath).toBe('src/components/Sprite.vue');
-      // The tag's content offset is the document offset, never 0 and never the file start.
       expect(sprite?.offset).toBeGreaterThan(0);
       expect(sprite?.raw).toContain('fragment SpriteInfo on Species @loading');
     });

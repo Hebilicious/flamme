@@ -63,8 +63,6 @@ describe('@defer on a fragment spread', () => {
     expect(artifact.deferred).toEqual([
       { label: 'preview', path: ['species'], kind: 'fragment', fragment: 'SpeciesPreview' },
     ]);
-    // the marker exists even though the fragment's fields arrive in a later patch, and the fields
-    // are kept in the artifact (hidden from the parent's masked read) so the patch has a selection
     const species = artifact.selection.fields?.['species']?.selection;
     expect(species?.fragments?.['SpeciesPreview']?.defer?.label).toBe('preview');
     expect(species?.fields?.['name']?.visible).toBe(false);
@@ -134,11 +132,6 @@ describe('@defer on an inline fragment', () => {
     );
     const module = result.artifact(artifact.name);
     expect(module).toContain('readonly flavor_text?: string;');
-    // The value predicate proves the fields on the object at the defer's path, and narrows the
-    // optional view to a present one. This inline fragment carries a type condition, so the object
-    // is the `Species | %other` union and the key is read off the branch that has it: `Extract`
-    // drops `%other` (which holds only the fields written outside a type condition), and the body
-    // checks membership with `in`. Indexing the whole union is not valid TypeScript.
     expect(module).toContain('export function hasFlavor(');
     expect(module).toContain('"flavor_text" in value && value["flavor_text"] !== undefined');
     expect(module).toContain(
@@ -188,8 +181,6 @@ describe('@stream', () => {
       artifact.selection.fields?.['species']?.selection?.fields?.['evolution_chain']?.defer?.kind,
     ).toBe('list');
     const module = result.artifact(artifact.name);
-    // A streamed list is present from the first payload (with initialCount items), so its own type
-    // is not optional; only the length is not final.
     expect(module).toContain('"defer": {');
     expect(module).toContain('export function isChainReady(result: QueryResult<Page$result>): boolean');
     await result.dispose();
@@ -318,8 +309,6 @@ describe('the generated tree', () => {
     expect(artifact).toBeDefined();
     const page = result.artifact('Page');
     expect(page).toContain('"deferred": [');
-    // the status predicate reads the result contract directly: an artifact module stays pure data
-    // plus types, with no runtime value import
     expect(page).toContain("return result.deferred[\"flavor\"] === 'ready';");
     expect(page).not.toContain("import { isDeferred }");
     expect(page).toContain('Incremental');

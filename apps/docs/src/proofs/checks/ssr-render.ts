@@ -60,8 +60,6 @@ function isSerialized(value: unknown): value is SerializedCache {
  * app it is describing, and the render entry belongs to the server build.
  */
 async function loadEntry(): Promise<Entry | null> {
-  // The path is built from two variables so the bundler leaves the expression alone: it is a runtime
-  // lookup of a build artifact, not an import of a module in this project.
   const relative = '../../../dist-ssr/entry-server.js';
   const specifier: string = new URL(relative, import.meta.url).href;
   try {
@@ -81,7 +79,6 @@ async function loadEntry(): Promise<Entry | null> {
       };
     }
   } catch {
-    // No bundle: fall through to the source module below.
   }
   try {
     const source = await import('../../entry-server.js');
@@ -96,7 +93,6 @@ async function loadEntry(): Promise<Entry | null> {
       },
     };
   } catch {
-    // Neither: reported below.
   }
   return null;
 }
@@ -116,18 +112,13 @@ export const ssrRendersARoute: ProofCheck = async (host): Promise<ProofOutcome> 
   const hydrated = await host.createClient({
     key: 'proof.ssr.hydrated',
     adapter: host.memoryAdapter(),
-    // No durable store: a store would restore an empty snapshot over the hydrated cache, and the
-    // claim is about the payload the server sent.
     local: false,
     hydrate: rendered.cache,
-    // A transport that throws: if the payload were not enough, this read would fail rather than answer.
     transport: () => Promise.reject(new Error('the hydrated client needed the network')),
   });
   try {
     const read = hydrated.client.readQuery(DocPage, { slug: SLUG });
     const title = read.data?.page?.title ?? null;
-    // The mask keeps the spread's fields out of the document's own read; the reference is what the
-    // payload has to carry for the fragment that reads them.
     const references = read.data?.page === null || read.data?.page === undefined ? 0 : Object.keys(read.data.page).length;
     const ok = rendered.html.length > 500 && title !== null && references > 0 && !read.partial;
     return {

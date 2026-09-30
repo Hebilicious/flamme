@@ -96,13 +96,10 @@ async function build(out, copies) {
 
 async function run(implPath, corpusPath, warmPasses) {
   const corpus = JSON.parse(readFileSync(corpusPath, 'utf8'));
-  // `--impl` is resolved against the caller's cwd, not this file.
   const resolvedImpl = pathToFileURL(resolve(process.cwd(), implPath)).href;
   const module = await import(resolvedImpl);
   const passes = [];
   let candidates = 0;
-  // The first pass is the cold one: nothing about the corpus or the parser has
-  // been touched yet in this process.
   for (let pass = 0; pass <= warmPasses; pass += 1) {
     const started = performance.now();
     let found = 0;

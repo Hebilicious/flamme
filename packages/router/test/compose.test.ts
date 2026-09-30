@@ -108,13 +108,9 @@ describe('composeFlammeRoutes', () => {
       handwritten({ name: '[[id]]', path: '/:id?', parent: '+layout', component: replacement }),
     ]);
 
-    // the generated slot is kept, so the table's order is unchanged, and the record is used as
-    // written: a replacement declares its own fields, its own `parent` included
     expect(composed.map((route) => route.name)).toEqual(['+layout', '[[id]]', '[[id]]/(types)']);
     expect(composed[1]?.component).toBe(replacement);
     expect(composed[1]?.parent).toBe('+layout');
-    // the generated record's own child still nests under the replacement, which is what makes a
-    // takeover of a page keep the route groups beneath it
     const [root] = nested(composed);
     expect(root?.children?.[0]?.name).toBe('[[id]]');
     expect(root?.children?.[0]?.children?.[0]?.name).toBe('[[id]]/(types)');
@@ -126,9 +122,6 @@ describe('composeFlammeRoutes', () => {
         handwritten({ name: '[[id]]', path: '/:id?', component: replacement }),
       ]);
 
-    // nothing is inherited from the generated record, so dropping `parent` makes the replacement top
-    // level: the generated `(types)` group still nests under it by name and its URL moves from
-    // `/:id?/(types)` to a root-level group, which is the silent move the path rule already refuses
     expect(compose).toThrowError(/FLM4020/u);
     expect(compose).toThrowError(/declares no parent instead of the parent "\+layout"/u);
     expect(compose).toThrowError(/"\[\[id\]\]\/\(types\)"/u);
@@ -146,8 +139,6 @@ describe('composeFlammeRoutes', () => {
         handwritten({ name: 'P', path: 'p', parent: 'B', component: replacement }),
       ]);
 
-    // the path is unchanged, so only the parent link says the pathless child's URL moved (`/a/p` to
-    // `/b/p`), and the diagnostic names the old and the new parent
     expect(compose).toThrowError(/FLM4020/u);
     expect(compose).toThrowError(/declares the parent "B" instead of the parent "A"/u);
     expect(compose).toThrowError(/"C"/u);
@@ -175,8 +166,6 @@ describe('composeFlammeRoutes', () => {
       handwritten({ name: '[[id]]/(types)', path: '', parent: '[[id]]', component: replacement }),
     ]);
 
-    // every record that nested under `[[id]]` is a hand-written record of its own, so where it sits
-    // is the author's declaration and not a generated URL that moved underneath it
     const roots = nested(composed);
     expect(roots.map((record) => record.name)).toEqual(['+layout', '[[id]]']);
     expect(roots[1]?.children?.[0]?.name).toBe('[[id]]/(types)');
@@ -192,7 +181,6 @@ describe('composeFlammeRoutes', () => {
       handwritten({ name: 'X', path: '', parent: 'P' }),
     ]);
 
-    // `X` declares its own parent, so the composition has no generator-planned URL to protect
     expect(composed.map((route) => route.name)).toEqual(['A', 'P', 'X']);
   });
 
@@ -272,8 +260,6 @@ describe('composeFlammeRoutes', () => {
   });
 
   it('allows the record that replaces a generated record to keep its path', () => {
-    // a takeover that keeps the generated path *and* the generated parent link moves nothing, which
-    // is what lets the generated children stay where the generator put them
     const composed = composeFlammeRoutes(generated(), [
       handwritten({ name: '[[id]]', path: '/:id?', parent: '+layout', component: replacement }),
     ]);
@@ -294,8 +280,6 @@ describe('composeFlammeRoutes', () => {
     ]);
 
     const record = composed[1];
-    // the generated record carried `params: ['id']`, `loaders: [speciesLoader]` and its own `meta`;
-    // the replacement declares none of them, so none of them survive
     expect(record?.component).toBe(replacement);
     expect(record?.meta).toBe(ownMeta);
     expect(record?.params).toBeUndefined();
@@ -303,8 +287,6 @@ describe('composeFlammeRoutes', () => {
     expect(record?.layout).toBeUndefined();
     expect(record?.redirect).toBeUndefined();
 
-    // and nothing reaches the nested vue-router record either: no loader ran for a page that
-    // declared none
     const client = new FakeClient();
     const [root] = nested(composed, client);
     expect(root?.children?.[0]?.meta?.['flamme']).toBe('layout');
@@ -322,8 +304,6 @@ describe('composeFlammeRoutes', () => {
       handwritten({ name: 'X', path: '/a' }),
     ]);
 
-    // `/a` is free in the composed table: A moved to `/c`, so the path the *generated* table had
-    // for A is owned by nobody once the replacement applies
     expect(composed.map((route) => route.name)).toEqual(['A', 'B', 'X']);
     expect(composed.map((route) => route.path)).toEqual(['/c', '/b', '/a']);
   });
@@ -333,7 +313,6 @@ describe('composeFlammeRoutes', () => {
       { name: 'A', path: '/a', component, meta: { flamme: 'page' } },
       { name: 'B', path: '/b', component, meta: { flamme: 'page' } },
     ];
-    // A moves to B's path and B moves to A's: both paths stay owned exactly once
     const composed = composeFlammeRoutes(table, [
       handwritten({ name: 'A', path: '/b', component: replacement }),
       handwritten({ name: 'B', path: '/a', component: replacement }),
@@ -366,9 +345,6 @@ describe('composeFlammeRoutes', () => {
     const compose = () =>
       composeFlammeRoutes(table, [handwritten({ name: 'A', path: '/b', component: replacement })]);
 
-    // here the offender is the generated record that kept its path and the owner is the
-    // replacement: whichever side of the table each record came from, two records on one path make
-    // one of them unreachable
     expect(compose).toThrowError(/FLM4017/u);
     expect(compose).toThrowError(
       /The generated route "B" declares the path "\/b", which the hand-written route "A" already owns/u,
@@ -387,7 +363,6 @@ describe('composeFlammeRoutes', () => {
       ]);
 
     expect(compose).toThrowError(/FLM4020/u);
-    // the message names the record, the path it declares and the generated children it still parents
     expect(compose).toThrowError(/"\[\[id\]\]" replaces the generated record/u);
     expect(compose).toThrowError(/"\/species\/:id\?" instead of "\/:id\?"/u);
     expect(compose).toThrowError(/"\[\[id\]\]\/\(types\)"/u);
@@ -409,8 +384,6 @@ describe('composeFlammeRoutes', () => {
       }),
     ]);
 
-    // every record that nested under `[[id]]` is a hand-written record of its own, so the group's
-    // URL is the author's decision and not a generator path that moved underneath it
     expect(composed.map((route) => route.path)).toEqual(['/', '/species/:id?', '']);
   });
 
@@ -459,7 +432,6 @@ describe('defineFlammeRoutes parent cycles', () => {
     const nest = () => nested(table);
 
     expect(nest).toThrowError(/FLM4019/u);
-    // the cycle, so the message names both ends and the reader sees the shape
     expect(nest).toThrowError(/"A" -> "A"/u);
   });
 
@@ -467,7 +439,6 @@ describe('defineFlammeRoutes parent cycles', () => {
     const table = [record('A', 'B'), record('B', 'A')];
 
     expect(() => nested(table)).toThrowError(/FLM4019/u);
-    // before the fix the table nested to `[]`: neither record is a root, so both were dropped
     expect(() => nested(table)).toThrowError(/"A" -> "B" -> "A"/u);
   });
 
@@ -519,7 +490,6 @@ describe('createFlammeRouter with hand-written routes', () => {
         .map((record) => String(record.name))
         .toSorted(),
     ).toEqual(['+layout', '[[id]]', '[[id]]/(types)', 'legacy']);
-    // the composed flat table is what the router was built from
     expect(created.routes.map((route) => route.name)).toEqual([
       '+layout',
       '[[id]]',
@@ -531,8 +501,6 @@ describe('createFlammeRouter with hand-written routes', () => {
 
   it('builds a router from hand-written records alone when there is no generated table', async () => {
     const client = new FakeClient();
-    // no `routes` and no `$flamme/auto-routes` shim in this test process: the hand-written record is
-    // the whole table, and the missing generated tree is not an error
     const created = await createFlammeRouter({
       client,
       history: createMemoryHistory(),
@@ -563,7 +531,6 @@ describe('createFlammeRouter with hand-written routes', () => {
           name: 'legacy',
           path: '/legacy/:id',
           parent: '+layout',
-          // no component: the record resolves before anything renders
           component: undefined,
           redirect: (to) => ({ name: '[[id]]', params: { id: to.params['id'] } }),
         }),
@@ -589,12 +556,8 @@ describe('createFlammeRouter with hand-written routes', () => {
     );
     const roots = nested(composed, client);
 
-    // a record with neither a component nor a redirect is a grouping record: vue-router renders its
-    // children through the nearest `<router-view>`
     expect(roots.map((record) => record.name)).toEqual(['group']);
     expect(roots[0]?.children?.map((child) => child.name)).toEqual(['group/(detail)']);
-    // the grouping arm installs neither a view nor a redirect of its own: a component here would
-    // render where the children are supposed to render
     expect('component' in (roots[0] ?? {})).toBe(false);
     expect('redirect' in (roots[0] ?? {})).toBe(false);
     client.dispose();
@@ -621,8 +584,6 @@ describe('createFlammeRouter with hand-written routes', () => {
       routes: nested(composed),
     });
     router.onError(() => {});
-    // the pathless child renders at the group's URL, in the app's own `<RouterView>`: the group
-    // contributes no view for the child to render inside
     await router.push('/group');
     await router.isReady();
     const app = createApp({ render: () => h(RouterView) });

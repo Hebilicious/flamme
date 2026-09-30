@@ -243,9 +243,6 @@ describe('codegen failure edges', () => {
       const { server, sent } = fakeServer();
       const ctx = context();
 
-      // A broken project must not throw the dev server away: the diagnostics go
-      // through the logger and the error overlay, and the server keeps running
-      // so the next edit recovers (review C4).
       await expect(runConfigureServer(state, server, ctx)).resolves.toBeUndefined();
       expect(ctx.warnings.join('\n')).toContain('flamme codegen failed');
       expect(ctx.warnings.join('\n')).toContain('FLM1007');
@@ -523,8 +520,6 @@ describe('diagnostic reporting', () => {
 
       await runBuildStart(state, ctx);
 
-      // FLM1011 (warning): the tag is not bound to an import from '$flamme' and
-      // was ignored, so the component compiles but the document is not compiled.
       expect(ctx.warnings.join('\n')).toContain('FLM1011');
       expect(ctx.warnings.join('\n')).toContain('src/App.vue');
     } finally {

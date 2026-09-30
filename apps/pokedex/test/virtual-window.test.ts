@@ -70,7 +70,6 @@ describe('useVirtualWindow', () => {
     const list = mountWindow(1025);
 
     expect(list.rendered()[0]).toBe(0);
-    // ceil(640 / 72) = 9 visible rows, plus 2 of overscan below
     expect(list.rendered()).toHaveLength(11);
     expect(list.rendered().at(-1)).toBe(10);
     expect(list.wrapper.find('ul').attributes('style')).toContain(`${String(1025 * ROW_HEIGHT)}px`);
@@ -86,10 +85,8 @@ describe('useVirtualWindow', () => {
     const rendered = list.rendered();
     expect(rendered[0]).toBe(98);
     expect(rendered).toContain(100);
-    // rows 100..108 are visible (640 / 72), plus the 2-row overscan below
     expect(rendered.at(-1)).toBe(110);
     expect(rendered).toHaveLength(13);
-    // the rows below are still only a window: no 1025-row DOM
     expect(rendered.length).toBeLessThan(20);
   });
 
@@ -119,10 +116,8 @@ describe('useVirtualWindow', () => {
     const list = mountWindow(1025);
 
     list.window().scrollToIndex(40);
-    // row 40 is below the viewport: the container scrolls so that its bottom is visible
     expect(list.element.scrollTop).toBe(41 * ROW_HEIGHT - FALLBACK);
 
-    // row 40 is the last fully visible one, so scrolling to it must not move the container
     const settled = list.element.scrollTop;
     list.window().scrollToIndex(40);
     expect(list.element.scrollTop).toBe(settled);

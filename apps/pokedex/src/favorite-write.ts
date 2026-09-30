@@ -97,20 +97,15 @@ export function useFavoriteWrite(): FavoriteWrite {
   async function send(id: number, favorite: boolean, made: number, seq: number): Promise<void> {
     const optimistic = { species: { id, favorite } };
     const document = favorite ? SetFavoriteOn : SetFavoriteOff;
-    // the strip reports the live failure: a new attempt clears the previous reason
     clearDeviceMessage('mutation');
     try {
       const write = local.mutate(document, {
         variables: { id },
         optimistic: { setFavorite: optimistic },
       });
-      // The star's own feedback runs **alongside** the write: the pop keyframe and the class that
-      // carries it outlive the outcome, and the machine must not stay `writing` (with the star
-      // disabled) for the length of an animation it is not waiting on.
       void withFavoriteFeedback(id, () => write).catch(() => undefined);
       const outcome = await write;
       if (outcome.status === 'confirmed') {
-        // the server's own answer, which is what the machine reconciles to when it disagrees
         const answered = outcome.data?.setFavorite?.species?.favorite;
         confirmFavorite(id, typeof answered === 'boolean' ? answered : favorite, made, seq);
         return;
@@ -121,12 +116,9 @@ export function useFavoriteWrite(): FavoriteWrite {
       }
       rejectFavorite(id, outcome.error.message, outcome.id, made, seq);
       if (made === favoriteEpoch()) {
-        // the refusal belongs on the status strip: it is always rendered at a fixed height, so the
-        // reason appears without moving a readout under it
         setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: outcome.error.message });
       }
     } catch (error) {
-      // a transport that threw where the store did not classify it: parked, with the reason
       const message = messageOf(error);
       rejectFavorite(id, message, null, made, seq);
       setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: message });

@@ -159,11 +159,8 @@ export function jsonDiagnostics(
   if (rows === undefined) {
     return sorted.map((diagnostic) => jsonDiagnosticRecord(diagnostic));
   }
-  // A multi-client run keys every record, `null` included, so one array has one shape whether or not
-  // a diagnostic could be attributed. A single-schema run adds no key at all.
   const owners = new Map(rows.map((row) => [row.diagnostic, row.client ?? null] as const));
   return sorted.map((diagnostic) =>
-    // The record is built here, so assigning the key is not a mutation anyone else can observe.
     Object.assign(jsonDiagnosticRecord(diagnostic), { client: owners.get(diagnostic) ?? null }),
   );
 }
@@ -258,9 +255,6 @@ function checkSummary(
     return errors === 0 ? undefined : `flamme: ${errors} error diagnostic(s).`;
   }
   const names = clientsOf(config).map((entry) => entry.name);
-  // The clients whose files the run points at are named with their own error count; a diagnostic no
-  // client owns (a schema failure, an ownership error) is counted as project-wide. A client with
-  // nothing to report is left out of the breakdown rather than printed as `cms 0 error(s)`.
   const attributed = new Map<string, number>();
   let projectWide = 0;
   for (const row of run.rows ?? []) {
@@ -312,17 +306,12 @@ export function reportResult(
 
   const errors = diagnostics.filter((diagnostic) => diagnostic.severity === 'error').length;
   if (errors > 0) {
-    // A write failure (`FLM2003`) may have rewritten part of the tree before it
-    // failed, and an `afterEmit` failure is reported after the whole write, so only
-    // a run that wrote nothing can say that "nothing was written".
     if (mode !== 'generate') {
       const summary = checkSummary(config, client, run, result.artifacts.length);
       if (summary !== undefined) {
         sink(summary);
       }
     } else if (result.written.length > 0) {
-      // The only hook after the write is `afterEmit`, so this failure must not read
-      // like a run that never reached the emitter.
       sink(
         `flamme: ${errors} error diagnostic(s); the generated tree was written, but a plugin failed afterwards.`,
       );
@@ -335,8 +324,6 @@ export function reportResult(
   }
 
   if (mode === 'check') {
-    // A clean single-schema check prints nothing, exactly as it always has. A multi-client one names
-    // its clients, which is the only way a caller can see that `--client` narrowed the run.
     const summary = checkSummary(config, client, run, result.artifacts.length);
     if (summary !== undefined) {
       sink(summary);

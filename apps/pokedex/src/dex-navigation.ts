@@ -72,7 +72,6 @@ export function useDexNavigation(): DexNavigation {
         settle: 'update',
       });
     } catch {
-      // A cancelled or duplicated navigation is not an error a caller renders.
     }
   }
   async function open(
@@ -86,10 +85,6 @@ export function useDexNavigation(): DexNavigation {
     busy = true;
     try {
       await push(to, direction);
-      // The reader may have asked for several more while that settled: open the newest, then keep
-      // draining, so a held key walks the dex instead of losing presses to aborted navigations.
-      // Sequential by construction: one push at a time is the whole point, so the drain cannot be a
-      // `Promise.all`.
       while (queued !== null) {
         const next = queued;
         queued = null;
@@ -105,14 +100,7 @@ export function useDexNavigation(): DexNavigation {
   return {
     open,
     async openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
-      // The sprite slot is named and measured before the move, whichever screen the reader is on: the
-      // list row this id occupies (the keyboard's Enter, the random pick from the list) or the species
-      // hero they are leaving (the arrows, the swipe, the random pick from a species screen). Without
-      // it the transition has no source box to travel from and the sprite would swap in place.
       prepareSpriteMorph(id);
-      // The name the prepared row wears is a DOM write, and it has to be in place before the browser
-      // captures the old screen: a ref that is only set is a name the snapshot does not have. A row
-      // the reader cannot see measures nothing, so this flush is only ever observable on a list.
       await nextTick();
       await open(speciesPath(id), direction);
     },

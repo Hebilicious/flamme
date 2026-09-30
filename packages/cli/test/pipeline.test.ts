@@ -11,7 +11,6 @@ function tick(): Promise<void> {
 
 /** A do-nothing function, used until the test releases the gate. */
 function noop(): void {
-  // Intentionally empty.
 }
 
 describe('createPipelineLock', () => {

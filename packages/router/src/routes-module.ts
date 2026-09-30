@@ -245,15 +245,11 @@ export function emitRoutesModule(plan: RoutePlan, composition?: RouteComposition
     '  type PageData,',
     "} from '@flamme/router/auto'",
   ];
-  // Components are dynamic imports written inline on their record, so the only static imports the
-  // generated module declares are the artifacts.
   const artifactImports = imports
     .filter((entry) => entry.specifier.startsWith('$flamme/'))
     .toSorted((a, b) => (a.specifier < b.specifier ? -1 : a.specifier > b.specifier ? 1 : 0))
     .map((entry) => `import ${entry.local} from ${quote(entry.specifier)}`);
 
-  // Every page with a loader, paired with the first loader's document. The registry below is typed
-  // from the same imports the records use, so a page gets its own query's data type.
   const typed = plan.routes.flatMap((route) => {
     const loader = route.loaders[0];
     return loader === undefined ? [] : [{ route, loader }];
@@ -323,9 +319,6 @@ export function emitRoutesModule(plan: RoutePlan, composition?: RouteComposition
     '',
   ];
 
-  // The barrel re-exports every record module, so the generated tree carries the typed composables
-  // under `$flamme/records` as well as under their own module path. It is added last, after the
-  // route table, so a reader of `routes.ts` meets the table first.
   const files = new Map<string, string>(records.files);
   files.set(RECORDS_INDEX_FILE, records.barrel);
 
@@ -393,12 +386,6 @@ function emitRecordModules(plan: RoutePlan): {
   for (const route of [...plan.routes].toSorted((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   )) {
-    // **Page records only.** `usePageQuery()` resolves the loader of the record that is a *page*
-    // (a layout record's own loader runs in the navigation guard, but the composable deliberately
-    // skips layout records; `packages/router/src/auto.ts` and `apps/docs/content/concepts.md`). A
-    // module typed to a layout's document would describe a value the composable never returns, so a
-    // layout component keeps the untyped `@flamme/router/auto` import and reads the page's query,
-    // exactly as before.
     if (route.kind !== 'page') {
       continue;
     }
@@ -423,8 +410,6 @@ function emitRecordModules(plan: RoutePlan): {
     '// rewrite; `$flamme/records/<name>` addresses one directly. A layout record has no module:',
     '// `usePageQuery()` skips layout records by contract.',
     '',
-    // The barrel pulls in the route table too, so a consumer that only wants the composables still
-    // sees the app's `FlammeGeneratedRoutes` augmentation.
     "export * from './routes'",
     '',
     ...entries.map(
@@ -551,9 +536,6 @@ function recordSource(
   lines.push(`    path: ${quote(route.path)},`);
   if (route.parent !== undefined) {
     lines.push(`    parent: ${quote(route.parent)},`);
-    // A nested record also carries the path **relative to its parent**, which is the field
-    // `defineFlammeRoutes` nests by: vue-router reads a child's path against its parent's, so the
-    // absolute `path` above would double the parent's segments (`admin/admin/settings`).
     lines.push(`    segment: ${quote(route.segment)},`);
   }
   lines.push(`    meta: { flamme: ${quote(route.kind)} },`);
@@ -579,16 +561,10 @@ function recordSource(
     lines.push('  },');
     return lines.join('\n');
   }
-  // A composing record: the composed loader is what the navigation guard runs, and the record's own
-  // document loaders become `unattachedLoaders` - `meta.pageLoaders`, which `usePageQuery()` reads
-  // first, so a component still reads (and masks) its own document and refetch/paginate still send
-  // the participant artifact.
   lines.push('    loaders: [');
   if (composed.length === 1) {
     lines.push(...composedLoaderSource(composed[0]!, artifactOf, background));
   } else {
-    // One composed request per client (`spec/spec.md` §4.10): the record's factory answers with one
-    // loader per client, and the navigation runs all of them in parallel.
     lines.push('      {');
     lines.push('        load: (client) => [');
     for (const entry of composed) {
@@ -627,9 +603,6 @@ function composedLoaderExpression(
 ): string {
   const params = `[${composed.params.map(paramLiteral).join(', ')}]`;
   const chain = `[${composed.chain.map((name) => quote(name)).join(', ')}]`;
-  // `routing.loaders: 'background'` writes the fifth argument on every generated loader, so the
-  // route's own documents (the composed operation and each participant) agree on how the
-  // navigation treats them.
   const backgroundArg = background ? ', true' : '';
   return (
     `createComposedPageLoader(client, ${artifactOf(composed.name, composed.client)}, ` +
@@ -696,8 +669,6 @@ function loaderSource(
   artifactOf: (name: string, client?: string) => string,
   background = false,
 ): readonly string[] {
-  // The policy parameter is `undefined` when the document declares none, which is the only way to
-  // reach the background argument positionally.
   const call =
     `(client) => createPageLoader(client, ${artifactOf(loader.document, loader.client)}, ` +
     `${paramsLiteral(loader)}${background ? ', undefined, true' : ''})`;
@@ -706,7 +677,6 @@ function loaderSource(
   if (single.length <= MAX_SINGLE_LINE) {
     lines.push(single);
   } else {
-    // A wrapped call keeps the generated file readable without depending on a formatter.
     lines.push('        load: (client) =>');
     lines.push('          createPageLoader(');
     lines.push('            client,');

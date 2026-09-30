@@ -101,8 +101,6 @@ export function createFlammeAtoms(
   settings: FlammeAtomsOptions = {},
 ): FlammeAtoms {
   const registry = settings.registry ?? AtomRegistry.make();
-  // `keepAlive` is what makes the layer's lifetime the registry's: without it an idle runtime atom
-  // would be disposed, closing the layer's scope and disposing the client mid-session
   const runtime = Atom.keepAlive(Atom.runtime(layer));
   const client = buildClientOf(registry, runtime);
   const queries = new Map<string, QueryAtom<unknown>>();
@@ -131,9 +129,6 @@ export function createFlammeAtoms(
         return asQueryAtom<TData>(existing);
       }
       const built = makeQueryAtoms<TData, TInput>(runtime, client, artifact, vars, options);
-      // the families are type-erased: a document's data type is only known to the caller that asked
-      // for it, and `ArtifactData<A>` is a conditional type a `Map` cannot carry. The one cast per
-      // call restores the caller's own type.
       queries.set(key, asUnknownAtom<TData>(built.atom));
       extras.set(built.atom, { meta: built.meta, network: built.network });
       return built.atom;
@@ -142,11 +137,6 @@ export function createFlammeAtoms(
       artifact: A,
       key: FragmentAtomKey<A>,
     ): FragmentAtom<ArtifactData<A>> {
-      // A fragment atom is shared like the others, which is what makes
-      // `useAtomValue(() => atoms.fragment(F, keyOf(id)))` safe: the factory is re-run on every
-      // render, and without sharing it would hand the component a brand-new atom each time and never
-      // settle. The key's identity is the atom that carries it (`keyOf(id)`, a family) or, for a
-      // plain value, the reference the value holds.
       const familyKey = `fragment|${artifact.hash}|${keyIdentity(key)}`;
       const existing = fragments.get(familyKey);
       if (existing !== undefined) {
@@ -256,7 +246,6 @@ function keyIdentity(key: unknown): string {
   return `value:${stableStringify(Reflect.get(value, fragmentKey) ?? null)}`;
 }
 
-/* The erasure boundaries of the three families; each is the caller's own key restored. */
 function asQueryAtom<TData>(atom: QueryAtom<unknown>): QueryAtom<TData> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the family is type-erased on purpose; the caller's own key restores the document's type
   return atom as QueryAtom<TData>;

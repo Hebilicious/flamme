@@ -76,16 +76,9 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
   const severity: DiagnosticSeverity = onError === 'fail' ? 'error' : 'warning';
   return {
     name: 'flamme:routes',
-    // The CLI path (`flamme generate`) has no codegen driver in TypeScript, so composition is
-    // planned here: the hook runs after extraction and the composed documents join the very compile
-    // that emits their artifacts, exactly as the Vite driver's `routeDocuments` does for the dev
-    // and build path. Without it a CLI-generated tree would carry the per-document topology and the
-    // two drivers would write different route tables.
     routeDocuments: (input) =>
       routeDocuments(input.config, input.documents, input.clients),
     beforeEmit: (context: PluginContext) => {
-      // A project that does not compile keeps its ordinary diagnostics only: planning a page tree
-      // whose documents failed to build would repeat the same problems.
       if (context.hasErrors) {
         return;
       }
@@ -116,13 +109,8 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
         context.report(error);
       }
       if ((onError === 'fail' && plan.warnings.length > 0) || composition.errors.length > 0) {
-        // The error diagnostics already stop the write in `emitProject`; contributing the files
-        // anyway would only describe a tree that is not written.
         return;
       }
-      // The route table, the shim and the per-record `usePageQuery()` modules: the CLI driver has to
-      // write the same set the Vite plugin does, because a route component's rewritten
-      // `$flamme/records/<record>` import resolves to one of them whichever driver ran.
       for (const [file, content] of routeModuleFiles(plan, composition)) {
         context.emit.set(file, content);
       }
@@ -152,7 +140,6 @@ function pruneRecordModules(context: PluginContext): void {
   try {
     entries = readdirSync(join(context.runtimeDir, RECORDS_DIRECTORY));
   } catch {
-    // no `records/` directory: a project with no page records has nothing to prune
     return;
   }
   for (const entry of entries) {
@@ -293,7 +280,6 @@ function walk(directory: string, files: Record<string, string>): void {
         files[toPosix(absolute)] = readFileSync(absolute, 'utf8');
       }
     } catch {
-      // an unreadable entry contributes no route rather than failing the whole pass
     }
   }
 }

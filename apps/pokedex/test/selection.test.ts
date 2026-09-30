@@ -86,7 +86,6 @@ describe('the selection rule', () => {
     expect(unselectable.length).toBeGreaterThan(0);
     for (const block of unselectable) {
       expect(block.body).toMatch(/user-select:\s*none/);
-      // the prefixed twin keeps older WebKit engines from selecting the label anyway
       expect(block.body).toMatch(/-webkit-user-select:\s*none/);
     }
   });

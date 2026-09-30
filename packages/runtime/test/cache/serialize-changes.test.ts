@@ -145,7 +145,6 @@ function expectConverged(
   mirror: SerializedCache,
   withoutChanges: readonly string[] = [],
 ): SerializedCache {
-  // every caller drains once before it starts, so a change report here is always a delta
   const changes = delta(cache.serializeChanges());
   for (const recordId of withoutChanges) {
     expect(changes.records.has(recordId)).toBe(false);
@@ -159,7 +158,6 @@ function expectConverged(
 describe('serializeChanges — the delta always converges on serialize()', () => {
   it('reports nothing when nothing changed, and reports a write exactly once', () => {
     const cache = seededCache();
-    // the first drain is the whole snapshot: the cache has no previous drain to be relative to
     expect(whole(cache.serializeChanges()).snapshot).toEqual(cache.serialize());
     expect(cache.hasSerializedChanges()).toBe(false);
 
@@ -171,7 +169,6 @@ describe('serializeChanges — the delta always converges on serialize()', () =>
     expect(cache.hasSerializedChanges()).toBe(true);
     const second = cache.serializeChanges();
     expect(second.full).toBe(false);
-    // a drain drains: the same change is not reported twice
     expect(cache.hasSerializedChanges()).toBe(false);
     expect(cache.serializeChanges()).toMatchObject({
       full: false,
@@ -213,7 +210,6 @@ describe('serializeChanges — the delta always converges on serialize()', () =>
     cache.delete('Species:3');
     mirror = expectConverged(cache, mirror);
 
-    // a deletion that is already gone is not a change
     cache.delete('Species:3');
     expect(cache.hasSerializedChanges()).toBe(false);
   });
@@ -245,12 +241,10 @@ describe('serializeChanges — the delta always converges on serialize()', () =>
     mirror = expectConverged(cache, mirror);
     expect(cache.serialize().pages[PAGE]).toBeDefined();
 
-    // the page points at Species:1, so deleting that record takes the page out of the snapshot
     cache.delete(SPECIES);
     expect(cache.serialize().pages[PAGE]).toBeUndefined();
     mirror = expectConverged(cache, mirror);
 
-    // ...and writing it back puts the page back in, which is the case a dirty-set of pages misses
     cache.write({ selection: infoSelection, data: infoPayload(), variables: VARIABLES });
     expect(cache.serialize().pages[PAGE]).toBeDefined();
     mirror = expectConverged(cache, mirror);
@@ -260,7 +254,6 @@ describe('serializeChanges — the delta always converges on serialize()', () =>
     const cache = new Cache(CONFIG, clock);
     cache.serializeChanges();
     const layer = cache.createLayer(true);
-    // written into the optimistic layer: the base layer holds nothing, so neither does a snapshot
     cache.write({
       selection: infoSelection,
       data: { species: speciesPayload({ name: 'Optimistic' }) },

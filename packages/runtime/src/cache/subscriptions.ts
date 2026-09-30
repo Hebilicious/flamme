@@ -74,7 +74,6 @@ export class CacheSubscriptions {
     if (entry === undefined) {
       entry = { spec, listeners: new Set(), refs: [], snapshot: undefined, hasSnapshot: false };
       this.#entries.set(spec.key, entry);
-      // the initial index follows the links the cache already holds; every later read re-indexes
       entry.refs = this.#walk(spec);
       this.#index(spec.key, entry.refs);
     }
@@ -96,7 +95,6 @@ export class CacheSubscriptions {
       }
       current.listeners.delete(listener);
       if (current.listeners.size === 0) {
-        // the refcount reached zero: the index entries and the snapshot slot go with it
         this.#unindex(spec.key, current);
         this.#entries.delete(spec.key);
         this.#dirty.delete(spec.key);
@@ -127,7 +125,6 @@ export class CacheSubscriptions {
     this.#scheduled = false;
     const keys = [...this.#dirty];
     this.#dirty.clear();
-    // the epoch advances once per flush, whether or not a listener ends up being called (§6.12 rule 9)
     this.#flushes += 1;
     const failures: { readonly error: unknown; readonly key: FragmentKey }[] = [];
 
@@ -138,24 +135,17 @@ export class CacheSubscriptions {
       }
       const previous = entry.hasSnapshot ? entry.snapshot : undefined;
       const outcome = this.#read?.(entry.spec, previous) ?? { data: undefined, refs: entry.refs };
-      // Every cycle re-indexes from the read **and** from a fresh walk of the selection: a read of a
-      // record that is missing (or an empty read) must never leave the key without an index, or a
-      // later write could not reach it again (C1).
       this.#reindex(key, entry, mergeRefs(outcome.refs, this.#walk(entry.spec)));
 
       if (entry.hasSnapshot && Object.is(outcome.data, entry.snapshot)) {
-        // an identical snapshot costs a selector re-evaluation, never a listener call (rule 9)
         continue;
       }
       entry.snapshot = outcome.data;
       entry.hasSnapshot = true;
-      // copied before iterating: a listener may unsubscribe during notification (E.1)
       for (const listener of Array.from(entry.listeners)) {
         try {
           listener({ kind: 'update', data: outcome.data });
         } catch (error) {
-          // one component's exception must not starve every later listener in the same flush, and
-          // the flush runs in a microtask, so rethrowing would surface as an uncaught error (C2)
           failures.push({ error, key });
         }
       }
@@ -175,7 +165,6 @@ export class CacheSubscriptions {
         try {
           hook(failure.error, failure.key);
         } catch {
-          // a broken sink must not lose the remaining failures or abort the caller's flush
         }
       }
       return;

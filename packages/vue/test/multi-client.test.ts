@@ -82,7 +82,6 @@ describe('the multi-client container', () => {
     mountWith(flamme.plugin, () => {
       const shop = useQuery(shopArtifact);
       const cms = useQuery(cmsArtifact);
-      // The request is on the wire; the reads below are what proves which client it went through.
       seen.push(`shop:${shop.fetching.value}`);
       seen.push(`cms:${cms.fetching.value}`);
       seen.push(`named:${useFlamme('shop') === flamme.clients.shop}`);
@@ -90,9 +89,7 @@ describe('the multi-client container', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    // Each document was sent through its own client, and only that one.
     expect(log.toSorted()).toEqual(['cmsTitle:CmsInfo', 'shopName:ShopInfo']);
-    // The read landed in the client the artifact named, not in the default one.
     expect(flamme.clients.shop?.readQuery(shopArtifact, {}).data).toEqual({ shopName: 'Lamp' });
     expect(flamme.clients.cms?.readQuery(cmsArtifact, {}).data).toEqual({ cmsTitle: 'About' });
     expect(flamme.clients.shop?.readQuery(cmsArtifact, {}).data).toBeNull();
@@ -138,11 +135,8 @@ describe('the multi-client container', () => {
     await flamme.clients.shop!.query(shopArtifact, {});
     await flamme.clients.cms!.query(cmsArtifact, {});
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // The store writes through its own adapter key; `persist()` is the write the window scheduled.
     await flamme.locals.shop!.persist?.();
     await flamme.locals.cms!.persist?.();
-    // Two stores, one app: an app-level key is namespaced per client, so neither snapshot clobbers
-    // the other and neither queue replays through the other client's transport.
     const shopSnapshot = await adapter.get('app.shop');
     const cmsSnapshot = await adapter.get('app.cms');
     expect(shopSnapshot).toContain('shopName');
@@ -184,7 +178,6 @@ describe('the multi-client container', () => {
     });
     expect(browser.clients.shop?.readQuery(shopArtifact, {}).data).toEqual({ shopName: 'Lamp' });
     expect(browser.clients.cms?.readQuery(cmsArtifact, {}).data).toEqual({ cmsTitle: 'About' });
-    // Each client hydrated its own payload: neither knows the other's records.
     expect(browser.clients.shop?.readQuery(cmsArtifact, {}).data).toBeNull();
     expect(after).toEqual([]);
     browser.dispose();
@@ -229,7 +222,6 @@ describe('bindClient', () => {
       },
     });
     const shop = bindClient('shop');
-    // A hand-written artifact with no client binds to the barrel's client.
     const loose = clientArtifact('Loose', 'shopName');
     mountWith(flamme.plugin, () => {
       shop.useQuery(loose);
@@ -263,7 +255,6 @@ describe('bindClient', () => {
     const flamme = createFlamme({ fetch: transportFor('shopName', 'Lamp', []) });
     const missing = bindClient('shop');
     expect(() => {
-      // `bindClient` resolves the client through `useFlamme(name)`, which needs an app.
       mountWith(flamme.plugin, () => {
         missing.useQuery(cmsArtifact);
         return {};

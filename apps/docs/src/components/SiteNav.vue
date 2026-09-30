@@ -74,11 +74,6 @@ const sections = computed(() => {
 
 <style scoped>
 .sidebar {
-  /* A sticky column with its own scroll: the reader keeps their place in the list while the page
-     moves. It is a scroll container, so it is never named for a view transition: a snapshot of it is
-     a bitmap taken at one scroll offset, and a route change would show that offset instead of the
-     live one for the first frames. Nothing in the chrome is named; only the content area fades
-     (`src/navigation.ts`). */
   position: sticky;
   top: calc(var(--topbar-height) + 1.5rem);
   flex: 0 0 15rem;

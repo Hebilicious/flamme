@@ -54,7 +54,6 @@ describe('the local sprite set', () => {
 
     expect(bytes).toBe(manifest.bytes - statSync(`${SPRITE_DIR}missing.png`).size);
     expect(manifest.bytes).toBeLessThan(MAX_SET_BYTES);
-    // The manifest is a record of the set, not a copy of it: no bytes are inlined.
     expect(readFileSync(`${SPRITE_DIR}manifest.json`, 'utf8')).not.toContain('data:image');
   });
 
@@ -62,7 +61,6 @@ describe('the local sprite set', () => {
     for (const size of [192, 512]) {
       const file = `${ICON_DIR}icon-${String(size)}.png`;
       expect(existsSync(file)).toBe(true);
-      // PNG signature, then IHDR width/height at bytes 16..24.
       const header = readFileSync(file).subarray(0, 24);
       expect([...header.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
       expect(header.readUInt32BE(16)).toBe(size);

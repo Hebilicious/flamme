@@ -134,7 +134,6 @@ export function rangeFor(source: string, offset: number, text: string): Document
   const beforeQuote = skipBack(source, offset - 2);
   const next = source[after];
 
-  // `graphql(\`…\`)`
   if (next === ')' && source[beforeQuote] === '(') {
     const identEnd = skipBack(source, beforeQuote - 1);
     const identStart = identifierStart(source, identEnd);
@@ -144,14 +143,7 @@ export function rangeFor(source: string, offset: number, text: string): Document
     return { start: identStart, end: after + 1, text, kind: 'call', form };
   }
 
-  // NOTE: the `GraphQL<\`…\`>` type form has no branch here. `scanCode` in
-  // `@flamme/core` reports no candidate for it, so the vite slice cannot
-  // name an artifact for it; see `research/slice5-report.md` for the finding.
-
-  // `graphql\`…\``
   const identEnd = beforeQuote;
-  // A call or member expression was already excluded by `scanCode`; bail out
-  // rather than rewrite a shape this simpler range recovery cannot express.
   const identStart = identifierStart(source, identEnd);
   if (identStart === undefined) {
     return undefined;

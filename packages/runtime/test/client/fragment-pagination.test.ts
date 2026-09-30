@@ -138,8 +138,6 @@ function userFriendsArtifact(): Artifact<'fragment', FriendsData, unknown, strin
       paginated: true,
       direction: 'forward',
     },
-    // the generated module carries the companion query (§3.2): the member
-    // `usePaginatedFragment` hands to `Client.fetchFragmentPage`
     paginationArtifact: companionArtifact(),
   };
 }
@@ -272,7 +270,6 @@ describe('fragment pagination', () => {
     const fragment = userFriendsArtifact();
     expect(friendNames(client.readFragment(fragment, REFERENCE))).toEqual(['Ash']);
 
-    // the artifact's own `paginationArtifact` member is what a composable sends (§3.2)
     const companion = fragment.paginationArtifact;
     if (companion === undefined) {
       throw new Error('fixture: the paginated fragment carries no companion artifact');
@@ -284,9 +281,7 @@ describe('fragment pagination', () => {
 
     const requests = requestsFor(mock, 'UserFriends_Pagination_Query');
     expect(requests).toHaveLength(1);
-    // entity variables from the owner record, under the fragment's and the page's own variables
     expect(requests[0]?.variables).toEqual({ id: '1', first: 10, after: null });
-    // the companion's `updates: ['append']` merged the page into the owner's connection
     expect(friendNames(client.readFragment(userFriendsArtifact(), REFERENCE))).toEqual([
       'Ash',
       'Misty',
@@ -357,10 +352,6 @@ describe('fragment pagination', () => {
     expect(warnings.join('\n')).toContain('FLM4004');
   });
 });
-
-// ---------------------------------------------------------------------------
-// A companion rooted at an interface: `node(id: $id) { ... on User { … } }`
-// ---------------------------------------------------------------------------
 
 /**
  * The wrapper the compiler generates for a fragment on a `Node` type: an **abstract** field whose
@@ -452,7 +443,6 @@ describe('a companion rooted at an interface', () => {
     const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
 
     await client.query(nodePageArtifact(), { variables: { id: '1' } });
-    // the abstract field resolved its `User` branch, so the owner is `User:1`, not `Node:1`
     expect(client.cache.storage.hasRecord('User:1')).toBe(true);
     expect(client.cache.storage.hasRecord('Node:1')).toBe(false);
     expect(friendNames(client.readFragment(userFriendsArtifact(), REFERENCE))).toEqual(['Ash']);
@@ -462,7 +452,6 @@ describe('a companion rooted at an interface', () => {
       after: null,
     });
 
-    // the page request carries the owner's own key fields and lands on the same record
     expect(requestsFor(mock, 'UserFriends_Pagination_Query')[0]?.variables).toEqual({
       id: '1',
       first: 10,
@@ -489,7 +478,6 @@ describe('a companion rooted at an interface', () => {
     await client.query(nodePageArtifact(), { variables: { id: '1' } });
     await client.fetchFragmentPage(drifted(), REFERENCE, 'forward', { first: 10, after: null });
 
-    // the page merged into the fragment's own key because the branch carries it
     expect(friendNames(client.readFragment(userFriendsArtifact(), REFERENCE))).toEqual([
       'Ash',
       'Misty',

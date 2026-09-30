@@ -16,7 +16,6 @@ async function toggle(): Promise<void> {
       optimistic: { toggleFavorite: { id: 1, favorite: true } },
     });
   } catch {
-    // surfaced through `errors`, not through the click handler
   }
 }
 

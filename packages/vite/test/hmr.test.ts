@@ -171,8 +171,6 @@ describe('HMR batching', () => {
 
     fixture.runner.enqueue({ file: '/app/src/slow.vue', type: 'update' });
     const first = fixture.runner.flush();
-    // Wait until the first batch is inside `regenerate` before queueing the next
-    // one, so the second batch cannot be folded into the first.
     await firstStarted;
     fixture.runner.enqueue({ file: '/app/src/App.vue', type: 'update' });
     const second = fixture.runner.flush();
@@ -245,10 +243,6 @@ async function prepareServer(project: TempProject) {
 
 describe('the hotUpdate hook', () => {
   it('treats a colocated `+page.vue` as a route component, not a generated or foreign file', async () => {
-    // The `+page.vue` spelling is the record's component beside its `+page.gql`. The dev server has
-    // to resolve it through the same path a flat page takes: it is an owned source file, so
-    // regeneration runs, `$flamme/records/<record>` stays the module its `usePageQuery()` import is
-    // rewritten to, and Vite's own cascade updates the component module.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
@@ -273,11 +267,9 @@ describe('the hotUpdate hook', () => {
         timestamp: 2,
         read: async () => project.read('src/pages/[[id]]/+page.vue'),
       });
-      // not a document file, so the component module keeps Vite's own cascade
       expect(result).toBeUndefined();
 
       await state.runner?.flush();
-      // the record module is still what the rewrite resolves for the changed component
       expect(state.recordModules?.get(component)?.specifier).toBe('$flamme/records/__id__');
     } finally {
       await project.cleanup();
@@ -341,9 +333,7 @@ describe('the hotUpdate hook', () => {
         event: ARTIFACT_UPDATE_EVENT,
         data: { artifacts: [{ name: 'Info' }] },
       });
-      // The HMR batch must not delete the artifact it did not mention.
       await expect(project.exists('.flamme/artifacts/Other.ts')).resolves.toBe(true);
-      // Nothing was invalidated because the fake graph has no matching module.
       expect(invalidated).toEqual([]);
     } finally {
       await project.cleanup();
@@ -351,13 +341,6 @@ describe('the hotUpdate hook', () => {
   });
 
   it('recompiles only the changed document on an edit, reusing the rest', async () => {
-    // The dev loop's whole cost model: one edit re-parses one file, rebuilds one
-    // document and re-serializes one artifact module. The native compiler keeps its
-    // per-file and per-document state opaque in `GenerateCache.native`, so the
-    // observables are the payload the batcher sends and the run's own report
-    // (`compiled` / `written`); the incremental contract itself is covered from the
-    // compiler's side by `packages/core/test/incremental.test.ts` and the Rust session
-    // tests.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
@@ -376,16 +359,12 @@ describe('the hotUpdate hook', () => {
       });
       await state.runner?.flush();
 
-      // the payload names exactly the artifact whose bytes changed
       expect(sent[1]).toMatchObject({
         event: ARTIFACT_UPDATE_EVENT,
         data: { artifacts: [{ name: 'Info' }] },
       });
-      // and the batch kept the artifact it did not mention
       await expect(project.exists('.flamme/artifacts/Other.ts')).resolves.toBe(true);
 
-      // the same edit through the driver the plugin runs: a full pass builds both
-      // documents, and a change-set pass rebuilds and re-serializes only the edited one
       const config = await loadConfig(project.dir);
       const cache: GenerateCache = {};
       const first = await runCodegen({ config, cache });
@@ -402,9 +381,6 @@ describe('the hotUpdate hook', () => {
   });
 
   it('recompiles the parents of an edited fragment', async () => {
-    // A fragment edit rebuilds the fragment and every document that inlines it, and
-    // nothing else. The native session state is opaque, so the observable is the
-    // payload the batcher sends.
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
@@ -434,7 +410,6 @@ describe('the hotUpdate hook', () => {
       });
       await state.runner?.flush();
 
-      // the fragment and every document that inlines it, and nothing else
       expect(sent[1]).toMatchObject({
         event: ARTIFACT_UPDATE_EVENT,
         data: { artifacts: [{ name: 'Child' }, { name: 'Parent' }] },
@@ -475,9 +450,6 @@ describe('the hotUpdate hook', () => {
   });
 
   it('reports a failing regeneration after a delete instead of rejecting', async () => {
-    // The deleted document is still imported by `main.ts`, so codegen fails.
-    // The batch must report that (logger + overlay), keep the debounce chain
-    // alive, and prune the deleted document's artifact anyway (review C4).
     const project = await createTempProject([
       { path: 'schema.graphql', content: FIXTURE_SCHEMA },
       { path: 'flamme.config.ts', content: FIXTURE_CONFIG },
@@ -502,8 +474,6 @@ describe('the hotUpdate hook', () => {
       });
       expect(result).toEqual([]);
 
-      // The batch resolves; a rejection here is an unhandled rejection in the
-      // debounced timer with no visible cause.
       await expect(state.runner?.flush()).resolves.toBeUndefined();
 
       expect(warnings.join('\n')).toContain('FLM1017');

@@ -48,9 +48,6 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
 <template>
   <div class="preview-placeholder" data-testid="species-preview-placeholder">
     <span class="preview-number" data-testid="preview-number">{{ numeral }}</span>
-    <!-- The previous chain's bitmap, painted in this box: a move never shows an empty chain. It is
-         eager for the same reason the hero is: an `<img>` that waits for an observer callback is an
-         empty panel in the frames the move is animating. -->
     <Sprite
       v-if="props.sprite !== null && props.sprite !== undefined"
       class="preview-sprite sprite-panel"
@@ -60,9 +57,6 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
     <span v-else class="preview-slot">
       <Shimmer width="100%" height="100%" radius="4px" background="transparent" />
     </span>
-    <!-- The name strip `SpeciesPreview` renders once the chain lands: the same `Display` line, with
-         nothing in it. A stated height here measured 0.02px away from the line box the real name
-         occupies, which moved the panel under the chain when the patch landed. -->
     <Display class="preview-name" message="&#160;" />
   </div>
 </template>
@@ -85,7 +79,6 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   color: var(--ink-faint);
 }
 .preview-name {
-  /* the loaded strip's own box: `Display` at 1.1rem, padded the same way, with a hidden line in it */
   width: 100%;
   padding: 0 0.2rem;
   border-radius: 2px;
@@ -93,8 +86,6 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   font-size: 1.1rem;
   color: transparent;
 }
-/* The sprite box, stated exactly as `SpeciesPreview` states its own: the two states of one slot are
-   the same box, whether it holds a bitmap or a skeleton. */
 .preview-sprite {
   width: 100%;
   height: 4.75rem;

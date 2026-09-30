@@ -72,13 +72,9 @@ function painted(paint: Paint): boolean {
 
 describe('the species screen paints from one read', () => {
   it('holds the whole screen until the read has settled, then swaps it in one frame', async () => {
-    // A payload that is deliberately slow enough to read the pending state: the transport is the only
-    // thing that is slow, and the screen must not paint half of itself while it waits.
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 40 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
-    // The route's documents load in the background, so the screen is on display before its payload:
-    // that first paint is the **pending** screen, and every readout in it is a reserved box.
     const during = paintOf(app);
     expect(during.number).toBe('-');
     expect(during.name).toBe('');
@@ -87,8 +83,6 @@ describe('the species screen paints from one read', () => {
     expect(during.chainLinks).toBe(0);
     expect(during.placeholders).toBe(3);
 
-    // One payload later every readout is there. The order they flip in is the whole point of the
-    // test: nothing is allowed to arrive before the rest.
     await waitFor(() => painted(paintOf(app)), app.client, 'the loaded screen', 4000);
     const after = paintOf(app);
     expect(after.number).toBe('1');
@@ -96,7 +90,6 @@ describe('the species screen paints from one read', () => {
     expect(after.types).toBe(2);
     expect(after.chainLinks).toBe(3);
 
-    // one composed read of species 1, and no participant read of its own
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(mock, 'Info', 1)).toBe(0);
     app.dispose();
@@ -104,8 +97,6 @@ describe('the species screen paints from one read', () => {
 
   it('does the same when the page owns its read (`loaders: false`)', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 40 });
-    // `loaders: false` moves the generated loaders out of the guard's list while the records keep
-    // them, so the page's own mount is what triggers the same read.
     const app = await mountApp({ transport: mock.transport, path: '/1', loaders: false });
 
     const during = paintOf(app);
@@ -116,10 +107,6 @@ describe('the species screen paints from one read', () => {
 
     await waitFor(() => painted(paintOf(app)), app.client, 'the loaded screen', 4000);
     expect(paintOf(app).chainLinks).toBe(3);
-    // With the guard's loaders gone, the page reads its own document: one `Info`, which carries the
-    // chips row's `SpeciesTypes` fragment, and no composed request at all. The gate still holds the
-    // screen until that read has settled and the bitmaps are decoded, which is what keeps the chips
-    // from landing on their own frame.
     expect(countForId(mock, 'Info', 1)).toBe(1);
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(0);
     app.dispose();

@@ -92,16 +92,12 @@ describe("the graphql() fallback type", () => {
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
-    // tsc prints the probe path relative to the process cwd, not to the project.
     const probeErrors = lines.filter((line) => /probe\.ts\(\d+,\d+\)/.test(line));
     expect(probeErrors.length).toBeGreaterThan(0);
-    // Every error about the stale template names the fallback type, and none of
-    // them is the old downstream "does not exist on type 'never'".
     expect(probeErrors.filter((line) => !line.includes('FLM_DocumentNotInGeneratedMap'))).toEqual(
       [],
     );
     expect(diagnostics).not.toContain("type 'never'");
-    // The first error is the stale assignment itself, on its own line.
     expect(probeErrors[0]).toContain('probe.ts(6,');
   });
 });

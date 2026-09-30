@@ -30,8 +30,6 @@ test('queryLoader returns a basic loader whose data is the artifact data or null
   const loader = queryLoader({ client, artifact, variables: { id: 1 } });
 
   expectTypeOf(loader).toEqualTypeOf<RouteQueryLoader<HelloData>>();
-  // `undefined` too: `queryLoader` opts into `errors: true`, and vue-router types an opted-in
-  // loader as the lax shape because a failed load commits no data at all.
   expectTypeOf(loader().data.value).toEqualTypeOf<HelloData | null | undefined>();
   expectTypeOf(loader().isLoading.value).toEqualTypeOf<boolean>();
   expectTypeOf<ReturnType<typeof loader>['reload']>().toBeFunction();
@@ -89,8 +87,6 @@ test('prefetch resolves the artifact data and takes the input', () => {
 });
 
 test('the route query handle has useQuery’s surface', () => {
-  // `errors` is the one member that differs (a `computed` union of the read's and the loader's), so
-  // the handle extends `useQuery`'s shape without it — this assignment is the compiler's check.
   const surface: Omit<QueryHandle<HelloData>, 'errors'> = handle;
   void surface;
 

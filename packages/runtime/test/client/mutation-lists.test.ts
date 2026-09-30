@@ -112,7 +112,6 @@ describe('mutation list operations', () => {
       optimistic: optimistic(1, false),
     });
     await settle();
-    // the optimistic operation removed id 1 from the visible list
     expect(listIds(client)).toEqual(['Species:2']);
 
     parked.find((entry) => entry.operationName === 'ToggleFavorite')?.resolve({
@@ -121,7 +120,6 @@ describe('mutation list operations', () => {
     await promise;
     await settle();
 
-    // the server's own answer is authoritative and survives the layer merge
     expect(listIds(client)).toEqual(['Species:2']);
     expect(favoriteOf(client, 1)).toBe(false);
   });
@@ -142,7 +140,6 @@ describe('mutation list operations', () => {
     await promise;
     await settle();
 
-    // the confirmed value is on the wire, not only in a layer
     const serialized = client.serialize();
     expect(serialized.records['Species:1']?.['favorite']).toBe(true);
     expect(client.cache.lists.ids('FavoriteSpecies', client.cache.storage.baseLayer())).toEqual([
@@ -157,7 +154,6 @@ describe('mutation list operations', () => {
     const query = store.send({ variables: {} });
     await settle();
 
-    // the user clicks before the favourites query resolves: the list is not registered yet
     const promise = client.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },
       optimistic: optimistic(1, true),
@@ -175,8 +171,6 @@ describe('mutation list operations', () => {
     await promise;
     await settle();
 
-    // the user's own favourite is in the list (the payload's ids first, the confirmed insert
-    // after), and the confirmed value is readable
     expect([...listIds(client)].toSorted()).toEqual(['Species:1', 'Species:2']);
     expect(favoriteOf(client, 1)).toBe(true);
     store.cleanup();
@@ -203,7 +197,6 @@ describe('mutation list operations', () => {
     });
     await settle();
     parked.find((entry) => entry.operationName === 'ToggleFavorite')?.reject(new Error('the server said no'));
-    // the fallback drop reports FLM4007 through the DEV warning sink; this test asserts the outcome
     const warn = console.warn;
     console.warn = () => undefined;
     const outcome = await promise.then(
@@ -215,8 +208,6 @@ describe('mutation list operations', () => {
     cache.clearLayer = original;
 
     expect(thrown).toBe(1);
-    // the caller sees the transport's failure (the pipeline's `NetworkError`, FLM3001) with the
-    // original rejection as its cause, never the rollback's own error
     expect(outcome).toBeInstanceOf(NetworkError);
     const cause: unknown = outcome instanceof Error ? outcome.cause : null;
     expect(cause instanceof Error ? cause.message : null).toBe('the server said no');

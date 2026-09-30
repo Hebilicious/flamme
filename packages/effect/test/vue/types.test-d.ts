@@ -38,15 +38,11 @@ import {
   type SpeciesInfoData,
 } from './fixture.js';
 
-/* None of these values is ever run: a `.test-d.ts` file is typechecked, never executed. */
 declare const atoms: FlammeAtoms;
 declare const parentValue: SpeciesInfoData['species'];
 declare const parentAtom: Atom.Atom<SpeciesInfoData['species']>;
-// an atom of a parent object without the marker
 declare const unmaskedAtom: Atom.Atom<{ readonly id: number; readonly favourite: boolean }>;
-// a parent object that carries no ` $fragments` entry for this fragment
 declare const unmaskedParent: { readonly id: number; readonly favourite: boolean };
-// a value whose marker names a different fragment
 declare const otherMarker: { readonly ' $fragments': { readonly Other: FragmentReference } };
 
 test('a query atom is an AsyncResult of the document data and its error channel', () => {
@@ -55,7 +51,6 @@ test('a query atom is an AsyncResult of the document data and its error channel'
   expectTypeOf(atoms.query(SpeciesFavourite, { id: 1 }, { enabled: false })).toEqualTypeOf<
     QueryAtom<SpeciesFavouriteData>
   >();
-  // the value is the natural Effect shape: no bespoke `{ loading }` member anywhere
   expectTypeOf<QueryAtom<SpeciesInfoData>>().toEqualTypeOf<
     Atom.Atom<AsyncResult.AsyncResult<SpeciesInfoData, FlammeError>>
   >();

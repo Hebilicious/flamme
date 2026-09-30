@@ -115,10 +115,6 @@ const count = computed(() => favorites.value.length);
 </template>
 
 <style scoped>
-/*
- * A fixed-height dark inset with one row of slots. The row never wraps; it scrolls sideways, so the
- * ribbon is the same height with nought entries and with twelve.
- */
 .favorites {
   flex: 0 0 auto;
   display: flex;

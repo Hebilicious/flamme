@@ -23,7 +23,6 @@ describe('the landing page', () => {
         throw new Error(`claim ${claim.title} names the page ${claim.slug}, which does not exist`);
       }
       expect(page.proofs.map((proof) => proof.id)).toContain(claim.proof);
-      // The link is only useful if the anchor it names is in the page a reader lands on.
       expect(page.html).toContain(`id="proof-${claim.proof}"`);
       expect(claimHref(claim)).toBe(`/${claim.slug}#proof-${claim.proof}`);
     }
@@ -43,7 +42,6 @@ describe('the landing page', () => {
     expect(container.querySelectorAll('[data-testid="landing-sections"] .card')).toHaveLength(
       docs.site.nav.length,
     );
-    // The prose still comes from the content pipeline, below the app's own arrangement.
     expect(container.querySelector('[data-testid="page-body"]')?.innerHTML).toContain('<h2');
   });
 

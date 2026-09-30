@@ -234,7 +234,6 @@ async function rebuild(served: string, marker: string): Promise<Rebuilt> {
     ),
   );
 
-  // The entry chunk is the one the prerendered shell loads, not the one whose name looks likeliest.
   const shell = previousBytes.get('index.html')?.toString('utf8') ?? '';
   const entryBase = /<script[^>]*src="\/assets\/([^"]+)"/.exec(shell)?.[1] ?? '';
   const entryFile = `assets/${entryBase}`;
@@ -261,8 +260,6 @@ async function rebuild(served: string, marker: string): Promise<Rebuilt> {
     }
 
     let source = original;
-    // The prose, so the compiled content is different bytes in every build. Idempotent: the phrase a
-    // previous rebuild wrote is part of what the pattern matches.
     source = source.replaceAll(
       /Every actionable claim(?: of the [a-z]+ build)? in this documentation/g,
       `Every actionable claim of ${marker} in this documentation`,
@@ -280,8 +277,6 @@ async function rebuild(served: string, marker: string): Promise<Rebuilt> {
         .concat(`\n:root{${PROBE_PROPERTY}: ${marker}}\n`);
     }
     if (file === entryFile) {
-      // At the top of the module, before anything it imports: the marker is what proves the *new*
-      // JavaScript executed, not merely that the new file was downloaded.
       source = source
         .replaceAll(/^globalThis\.flammeBuildProbe = [^\n]*\n/gm, '')
         .replace(/^/, `globalThis.${PROBE_GLOBAL} = ${JSON.stringify(marker)};\n`);
@@ -290,8 +285,6 @@ async function rebuild(served: string, marker: string): Promise<Rebuilt> {
     return source;
   };
 
-  // The fixed point: guess that every chunk keeps its name, hash what it would contain, follow the
-  // names that come out, and repeat until the mapping stops moving.
   let names = new Map<string, string>(assets.map((file) => [baseName(file), baseName(file)]));
   for (let round = 0; round < 6; round += 1) {
     const next = new Map<string, string>();
@@ -305,8 +298,6 @@ async function rebuild(served: string, marker: string): Promise<Rebuilt> {
     if (stable) break;
   }
 
-  // Write every asset under its new name, every other text file with the new references, and remove
-  // the assets that were renamed.
   await Promise.all(
     files
       .filter((file) => TEXT.has(extname(file)))
@@ -325,8 +316,6 @@ async function rebuild(served: string, marker: string): Promise<Rebuilt> {
   const previous = baseName(entryFile);
   const entry = names.get(previous) ?? previous;
 
-  // The same three steps the build takes, in the same order: hash the tree with the build tag
-  // normalised, stamp the version into every page, then write the worker that names it.
   const plan = await planPrecache(served);
   const stamped = await stampBuild(served, plan.version);
   await writePrecache(served, plan);
@@ -472,9 +461,6 @@ async function waitForBuild(
 ): Promise<{ readonly seen: boolean; readonly ms: number; readonly observed: string }> {
   const markers = await bestEffort(['eval', markersExpression(version, marker)]);
   const ms = Date.now() - started;
-  // The markers are the page's own build. The controller has to be serving that same build, which is
-  // a message round trip of its own: a page can read as the new build from the network while the
-  // worker that owns its cache is still the previous one.
   const observed = markers.startsWith('match')
     ? `${markers} controller=${await controllerVersion()}`
     : markers;
@@ -514,13 +500,9 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // No session open; nothing to close.
     }
 
-    // ---- v1: a reader arrives ----------------------------------------------------------------
     await cli(['open', `${ORIGIN}${PAGE}`]);
-    // A reader arriving at this origin for the first time. The reload guard `src/sw.ts` keeps lives in
-    // session storage, and a previous run of this check is not part of the update path.
     await cli(['eval', 'sessionStorage.clear()']);
     check('v1: the content is rendered', await pageContains(PROSE), 'yes');
     check(
@@ -531,7 +513,6 @@ async function main(): Promise<void> {
       ]),
       'activated',
     );
-    // One reload makes this page a client of the worker, which is the state a deploy is about.
     await cli(['reload']);
     check(
       'v1: the worker controls the page',
@@ -549,9 +530,6 @@ async function main(): Promise<void> {
     check('v1: the page runs no rebuild marker', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), 'undefined');
     check('v1: the search box cannot find the rebuild word', await searchFindsProbe(), '(no results)');
 
-    // ---- a cached non-hashed response cannot answer for a URL that can change ------------------
-    // The poison is a document and an index the *current generation's own cache* holds. A worker that
-    // answered from the cache first would serve them; revalidating means the network's copy wins.
     await cli([
       'eval',
       `(async () => {
@@ -586,11 +564,6 @@ async function main(): Promise<void> {
       })()`,
     ]);
 
-    // ---- the page the deploy will be observed from, and the page it will leave behind ---------
-    // The second tab loses its build tag on purpose. `src/sw.ts` compares that tag with the version its
-    // controller answers and reloads on a mismatch, so a page without one never moves: it is the page
-    // a reader left open, and the one the grace generation exists for. The first tab keeps its tag, so
-    // the deploy that lands has to move it, and the reload guard it writes is the observation.
     await cli(['tab-new', `${ORIGIN}${PAGE}`]);
     await cli(['eval', 'sessionStorage.clear()']);
     await cli(['reload']);
@@ -600,7 +573,6 @@ async function main(): Promise<void> {
       "(() => { const tag = document.querySelector('meta[name=\"flamme-build\"]'); if (tag) tag.remove(); return 'detached'; })()",
     ]);
 
-    // ---- v2: the deploy ----------------------------------------------------------------------
     const second = await rebuild(served, MARKER_TWO);
     const secondOnDisk = await versionOfTree(served);
     console.log(
@@ -622,19 +594,11 @@ async function main(): Promise<void> {
       'undefined',
     );
 
-    // The deploy lands the way it lands for a reader: the page makes a route change, which is the
-    // app's own update check (`checkForUpdate` after every navigation, `src/navigation.ts`), the
-    // browser installs the worker it finds, and that worker claims both tabs. This tab never reloads,
-    // because it has no build tag to compare.
     await cli(['eval', "document.querySelector('[data-testid=site-nav] a[href=\"/cache\"]').click()"]);
-    // The first tab kept its tag: the takeover finds its markup a build behind its controller.
     await cli(['tab-select', String(TAB_FIRST)]);
     let seen = await waitForBuild(secondOnDisk, MARKER_TWO, Date.now(), UPDATE_WAIT_MS);
     let path = 'the takeover alone';
     if (!seen.seen) {
-      // The one thing a reader does anyway, and the documented path again: a browser is free not to
-      // look for a new worker on its own. What must never happen is a page that needs the reader to
-      // accept something.
       path = `one route change after the takeover (${seen.observed})`;
       await diagnose();
       await bestEffort([
@@ -698,7 +662,6 @@ async function main(): Promise<void> {
       'no',
     );
 
-    // ---- the grace: a page that has not reloaded keeps its own chunks -------------------------
     await cli(['tab-select', String(TAB_LEFT)]);
     check('grace: the left-behind tab is still running the first build', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), 'undefined');
     check(
@@ -718,7 +681,6 @@ async function main(): Promise<void> {
     check('grace: a reload lands the left-behind tab on the new build', await pageBuild(), secondOnDisk);
     check('grace: and it now runs the new JavaScript', await cli(['eval', `String(globalThis.${PROBE_GLOBAL})`]), MARKER_TWO);
 
-    // ---- v3: the bound on the grace ----------------------------------------------------------
     const third = await rebuild(served, MARKER_THREE);
     const thirdOnDisk = await versionOfTree(served);
     console.log(
@@ -770,7 +732,6 @@ async function main(): Promise<void> {
       'grace',
     );
 
-    // ---- offline: the current generation still renders ---------------------------------------
     await cli(['network-state-set', 'offline']);
     await cli(['reload']);
     check('offline: the current build renders after a reload', await pageBuild(), thirdOnDisk);
@@ -821,7 +782,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // A closed session is not a failure of the check.
     }
   }
 }

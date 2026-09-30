@@ -66,7 +66,6 @@ export async function withFavoriteFeedback<T>(
   update: () => Promise<T> | T,
 ): Promise<T> {
   if (popping.value === id) {
-    // a class that is still on this star from the previous click would not restart its keyframe
     popping.value = null;
     await nextTick();
   }

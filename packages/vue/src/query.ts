@@ -136,9 +136,6 @@ export function useQuery<A extends Artifact<'query'>>(
   const fetchOnMount = options?.fetchOnMount ?? true;
   const keepPreviousData = options?.keepPreviousData ?? true;
   const resolvedVariables = readVariables(variables);
-  // The generated artifact is `Artifact<'query', TData>`; the generic `A` only guarantees the
-  // constraint, so the document is re-typed once at this boundary (the same narrowing the generated
-  // module performs with `const document: Info = artifact as unknown as Info`, §3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'query', TData>;
 
@@ -147,7 +144,6 @@ export function useQuery<A extends Artifact<'query'>>(
   let entry: StoreEntry<TData> = acquireStore(client, document, initialVariables, seed.data);
 
   const result = shallowRef<QueryResult<TData>>(entry.store.state);
-  // seeded in two steps: `shallowRef` cannot pick an overload for a deferred conditional type
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   data.value = seed.data;
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(seed.errors);
@@ -164,7 +160,6 @@ export function useQuery<A extends Artifact<'query'>>(
   function apply(next: QueryResult<TData>): void {
     result.value = next;
     errors.value = next.errors;
-    // a variable change is in flight: the previous panel stays until the new one has data (§8.3)
     if (keepPreviousData && switchedFrom !== null && next.fetching && next.errors === null) {
       return;
     }
@@ -246,7 +241,6 @@ export function useQuery<A extends Artifact<'query'>>(
     releaseStore(client, entry);
   }
 
-  // `getCurrentScope()` is `undefined` (not `null`) outside a scope, so the check is truthiness
   if (getCurrentScope()) {
     onScopeDispose(dispose);
   } else {
@@ -258,20 +252,10 @@ export function useQuery<A extends Artifact<'query'>>(
     );
   }
 
-  // The pagination surface is the runtime's page helpers (§6.8): the cursor arithmetic, the
-  // page-cache hit test and the "is this arrow usable?" test all live there. `useQuery` supplies the
-  // variables and the reactive reads, and never re-implements a cursor rule (§8.3).
-  //
-  // The **method** the compiler computed decides the surface, exactly as Houdini's handles do: a
-  // cursor connection gets `pageInfo` and both arrows, an offset list gets `loadNextPage` and
-  // nothing cursor-shaped.
   const method = artifact.refetch?.method ?? 'cursor';
   const pages = cursorHandlers(document, client);
   const offsets = offsetHandlers(document, client);
   const connection = computed<ConnectionSnapshot | null>(() => {
-    // the cache is not reactive (D6), so the one reactive dependency a connection read has is the
-    // store's own snapshot: reading it here re-runs this computation exactly when the page that is
-    // on screen changes, and never when an unrelated record does
     void data.value;
     return artifact.refetch === undefined || variablesRef.value === null
       ? null
@@ -283,10 +267,6 @@ export function useQuery<A extends Artifact<'query'>>(
       return null;
     }
     const info = snapshot.pageInfo;
-    // A server that reports `hasNextPage: true` with a `null` `endCursor` would otherwise leave the
-    // arrow enabled forever: every click re-requests the page the document already has, because
-    // there is no cursor to build the next request from
-    // (`review-slice34-adversarial.md` M7). The arrow reports what pagination can actually do.
     return {
       ...info,
       hasNextPage: info.hasNextPage && info.endCursor !== null,
@@ -301,14 +281,7 @@ export function useQuery<A extends Artifact<'query'>>(
   ): Promise<void> {
     loading.value = true;
     try {
-      // the connection is read *outside* the loading flag's first render so the arrows reflect the
-      // page that is on screen now, not the one the click is about to fetch
       if (variablesRef.value !== null) {
-        // The page helpers evaluate field keys from the variables they are given, and the cache
-        // stored them from the *marshalled* request variables (document defaults such as
-        // `$first: Int = 1` included). Passing the display variables unmarshalled evaluates a
-        // different key, `buildConnection` finds nothing, and every page load silently no-ops
-        // (`client.readConnection` marshals for the same reason).
         const pageVariables = marshalInputs(document, variablesRef.value);
         await (direction === 'forward'
           ? pages.loadNextPage(pageVariables)

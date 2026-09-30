@@ -134,8 +134,6 @@ describe('isLoaded', () => {
   });
 
   it('does not answer the leaf question: a Pending is not a frame', () => {
-    // `LoadedBranchOf<number | LoadingType>` keeps `LoadingType` (it is a placeholder leaf, not a
-    // frame), so `isLoaded` must stay true here and `isPending` is the leaf predicate (§8.7, §8.9).
     expect(isLoaded(PendingValue)).toBe(true);
   });
 

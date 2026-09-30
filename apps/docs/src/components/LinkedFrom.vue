@@ -81,7 +81,6 @@ onMounted(() => {
   text-transform: uppercase;
   color: var(--text-faint);
 }
-/* The body keeps the answer's height reserved, so the footer does not move when the list lands. */
 .linked-from-body {
   min-height: 1.5rem;
 }

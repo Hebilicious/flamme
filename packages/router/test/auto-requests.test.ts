@@ -123,10 +123,6 @@ const PageMarkup = defineComponent({
   setup() {
     const { data } = usePageQuery();
     return () => {
-      // The child is handed the **parent record**, which is what carries the runtime's
-      // ` $fragments` marker (`apps/pokedex` hands `<SpeciesPreview :species>` the same way). A
-      // record that does not carry the marker yet renders no child at all, which is what a page
-      // that has not loaded does.
       const record = loadedSpecies(data.value);
       return h('div', { 'data-testid': 'page' }, [
         record === null ? null : h(FragmentChild, { species: record }),
@@ -143,7 +139,6 @@ const FragmentChild = defineComponent({
   name: 'FragmentChild',
   props: { species: { type: Object, required: true } },
   setup(props) {
-    // the parent record carries the runtime's ` $fragments` marker; `useFragment` is what reads it
     const reference = (): NameOnlyKey | null =>
       typeof props.species === 'object' && props.species !== null
         ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the parent record carries the runtime's ` $fragments` marker
@@ -170,7 +165,6 @@ function routes(): readonly FlammeRoute[] {
       name: '[id]',
       path: '/:id',
       parent: '+layout',
-      // a fresh identity per mount, so a remount is observable
       component: defineComponent({ name: 'PageComponent', render: () => null }),
       params: ['id'],
       meta: { flamme: 'page' },
@@ -256,7 +250,6 @@ async function mountAt(
     name: 'PageComponent',
     setup() {
       setups += 1;
-      // called in the page component's own `setup`, exactly as `src/pages/[id].vue` does
       const handle = usePageQuery();
       void handle;
       extra?.();
@@ -264,8 +257,6 @@ async function mountAt(
     },
     render: () => h(PageMarkup),
   });
-  // the layout renders its page through `<router-view>`, which is what makes the page component's
-  // `setup()` run and `usePageQuery()` resolve inside the real component tree
   const layoutComponent = defineComponent({
     name: 'LayoutComponent',
     render: () => h(RouterView),
@@ -284,15 +275,12 @@ async function mountAt(
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, created.dataLoader());
   app.use(created.router);
-  // mounted before the first navigation, exactly as `main.ts` does, so the navigation's loaders run
   const container = document.createElement('div');
   app.mount(container);
   await created.router.push(path);
   await created.router.isReady();
   await nextTick();
 
-  // the loaders vue-router is actually holding, read from the route records `meta.loaders`:
-  // calling `load(client)` again would build a second loader with its own (empty) entry
   const recordOf = (name: string): { readonly meta?: { readonly loaders?: readonly unknown[] } } => {
     const record = created.router.getRoutes().find((entry) => entry.name === name);
     if (record === undefined) {
@@ -343,7 +331,6 @@ describe('one request per document a route needs', () => {
     expect(transport.count('Hello')).toBe(1);
     expect(transport.count('SpeciesInfo')).toBe(1);
 
-    // both loaders settled on the data their one request returned
     expect(app.layoutState().data?.message).toBe('Hello 1');
     expect(app.pageState().data?.species?.name).toBe('Bulbasaur');
     expect(app.pageState().isLoading).toBe(false);
@@ -357,7 +344,6 @@ describe('one request per document a route needs', () => {
     const transport = countingTransport();
     const app = await mountAt(transport, '/2');
 
-    // the param arrived as the string '2'; every request carries the number 2
     expect(app.router.currentRoute.value.params['id']).toBe('2');
     expect(transport.ids('Hello')).toEqual([1]);
     expect(transport.ids('SpeciesInfo')).toEqual([2]);
@@ -369,8 +355,6 @@ describe('one request per document a route needs', () => {
     const transport = countingTransport();
     const app = await mountAt(transport, '/1');
 
-    // `usePageQuery()` resolved inside the page's setup (it throws FLM4010 otherwise), and the
-    // species the page's own document selects is what reached the handle
     expect(app.text('[data-testid="page"]')).not.toBeNull();
     expect(app.pageState().data?.species?.name).toBe('Bulbasaur');
     expect(app.layoutState().data?.message).toBe('Hello 1');
@@ -383,15 +367,12 @@ describe('the fragment child', () => {
     const transport = countingTransport();
     const app = await mountAt(transport, '/1');
 
-    // the reference the child read through is the cache's own record id for the species the page's
-    // one request filled
     const read = app.client.readQuery(SPECIES, { id: 1 }).data;
     const species = speciesDataOf(read)?.species;
     const spread: unknown =
       typeof species === 'object' && species !== null ? Reflect.get(species, ' $fragments') : null;
     expect(Reflect.get(Object(spread), 'NameOnly')).toEqual({ parent: 'Species:1', variables: {} });
 
-    // the page rendered its fragment child from that reference, with no request of its own
     expect(app.text('[data-testid="fragment"]')).toBe('Bulbasaur');
     await nextTick();
     expect(transport.calls).toHaveLength(2);
@@ -416,7 +397,6 @@ describe('an already-visited route', () => {
     app.router.forward();
     await waitFor(() => app.pageState().data?.species?.name === 'Ivysaur');
     expect(transport.calls.length).toBe(afterForward);
-    // the layout's document was not re-requested either: its variables did not change
     expect(transport.count('Hello')).toBe(1);
 
     app.dispose();
@@ -433,11 +413,9 @@ describe('a param change on the same route', () => {
     await app.router.push('/2');
     await waitFor(() => app.pageState().data?.species?.name === 'Ivysaur');
 
-    // one new request for the new id, and the layout's document did not refetch
     expect(transport.count('SpeciesInfo')).toBe(2);
     expect(transport.ids('SpeciesInfo')).toEqual([1, 2]);
     expect(transport.count('Hello')).toBe(1);
-    // the page was updated in place: its setup ran once for the whole navigation sequence
     expect(app.pageSetups()).toBe(1);
 
     app.dispose();
@@ -462,7 +440,6 @@ describe('the loader failure surface', () => {
     };
     const app = await mountAt(transport, '/9');
 
-    // the navigation completed and the page's own loader carries the failure
     expect(app.router.currentRoute.value.path).toBe('/9');
     expect(app.pageState().error).not.toBeNull();
     expect(String(app.pageState().error)).toContain('no species 9');
@@ -476,8 +453,6 @@ describe('the generated-routes seam', () => {
     const transport = countingTransport();
     const flamme = createFlamme({ fetch: transport.fetch });
 
-    // no `routes`: `createFlammeRouter` imports `$flamme/auto-routes`, which no generated tree
-    // provided in this test process, so the error names exactly what is missing
     await expect(createFlammeRouter({ client: flamme.client })).rejects.toThrow(/FLM4011/u);
     flamme.dispose();
   });
@@ -485,7 +460,6 @@ describe('the generated-routes seam', () => {
   it('rejects a page record that carries no loader', async () => {
     const transport = countingTransport();
     const seen: string[] = [];
-    // the layout record is not a page, so `usePageQuery()` must walk past it and report the page
     await mountAt(transport, '/1', () => {
       seen.push('called');
       return undefined;

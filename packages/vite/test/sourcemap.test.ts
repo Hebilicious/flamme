@@ -41,7 +41,6 @@ function markerPosition(): { readonly line: number; readonly column: number } {
   for (const [index, text] of APP_LINES.entries()) {
     const at = text.indexOf(`'${MARKER}'`);
     if (at !== -1) {
-      // The map resolves the token inside the literal to the literal's start.
       return { line: index + 1, column: at };
     }
   }

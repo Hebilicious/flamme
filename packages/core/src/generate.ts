@@ -251,9 +251,6 @@ function commitCache(cache: GenerateCache | undefined, state: CacheState | undef
     return;
   }
   if (state.native !== undefined) {
-    // A native run advances the native state and invalidates the oracle's: the two
-    // describe the tree in different shapes, and a run of the other backend would
-    // read the wrong one.
     cache.native = state.native;
     delete cache.extraction;
     delete cache.documents;
@@ -423,13 +420,10 @@ async function runNativeComposed(
     saveCache: true,
   });
   if (!first.prepared) {
-    // The schema source could not be read: there is no extraction to plan a composition from.
     return first;
   }
   const afterFirst = diagnostics.length;
   const composed = await first.host.routeDocuments(first.extraction.documents);
-  // The composer's own findings, kept aside: the first pass's list is superseded by the second
-  // pass's (which compiles the same project plus the composed documents) and is dropped below.
   const composedDiagnostics = diagnostics.splice(afterFirst);
   if (composed === undefined || composed.documents.length === 0) {
     diagnostics.push(...composedDiagnostics);
@@ -445,18 +439,7 @@ async function runNativeComposed(
   diagnostics.push(...composedDiagnostics);
   const relocated = relocateComposedDiagnostics(diagnostics, composed.documents);
   diagnostics.splice(0, diagnostics.length, ...relocated);
-  // The run rebuilt what its two passes rebuilt, and it reports that as one list in document order:
-  // the first pass compiled everything the second one re-used from its cache, so a caller that
-  // serializes `compiled` (the incremental emit set) sees the same documents the single-pass
-  // pipeline would have rebuilt.
   const rebuilt = new Set([...first.response.compiled, ...second.response.compiled]);
-  // The tree is the union of both passes', the second winning a path it also carries. The second
-  // pass re-uses the first pass's cache, so it *omits* the artifact of a document the first pass
-  // rebuilt whose module is already on disk - and that module holds the bytes from before the
-  // edit. Landing only the second pass's tree would leave the changed document's artifact stale
-  // (the composed route's own artifact would move while its participant stayed behind), so the
-  // first pass's artifacts travel with it. A path both passes carry is the second pass's: only it
-  // compiled the composed documents the aggregate members describe.
   const files = new Map(first.response.files.map((file) => [file.path, file]));
   for (const file of second.response.files) {
     files.set(file.path, file);
@@ -571,8 +554,6 @@ async function compileProjectWithRust(
   const diagnostics: Diagnostic[] = [];
   const nativeRun = await runNativeComposed(config, options, diagnostics);
   if (!nativeRun.prepared) {
-    // The schema source could not be read: the TypeScript pipeline stops before
-    // `beforeExtract`, and so does this one.
     await nativeRun.host.resolveConfig();
     throw new CompileError(diagnostics);
   }
@@ -625,7 +606,6 @@ async function generateWithRust(
   const artifacts = nativeRun.response.artifacts.map(toCompiledArtifact);
   const compiled = nativeRun.response.compiled;
   if (!nativeRun.prepared) {
-    // The schema source could not be read: no tree, no write, nothing deleted.
     await nativeRun.host.resolveConfig();
     return {
       artifacts,
@@ -636,9 +616,6 @@ async function generateWithRust(
     };
   }
   const documentNames = artifacts.map((artifact) => artifact.name);
-  // The emit set is computed before the bag is filled: the native response leaves
-  // out the artifacts it re-used and whose module is already on disk, and the bag
-  // must not put them back (`landTree` would compare the whole tree otherwise).
   const compiledArtifacts = new Set(compiled);
   const emitArtifacts = await emitSet({
     config,
@@ -665,8 +642,6 @@ async function generateWithRust(
   };
   const check = options.check === true || options.update === false;
   if (hasErrors(diagnostics) || check) {
-    // Check mode is read-only: `beforeEmit` still runs, because a plugin decides
-    // what check mode reports, and the bag it fills is discarded.
     await host.beforeEmit();
     return {
       artifacts,
@@ -678,8 +653,6 @@ async function generateWithRust(
   }
   let written: readonly string[];
   try {
-    // `emitProject` runs `beforeEmit` with the emit set, writes the bag, rolls a
-    // failed batch back and commits the cache only once the tree is on disk.
     written = await emitProject(result, options);
   } catch (error) {
     const code = error instanceof EmitError ? error.code : 'FLM2003';
@@ -707,7 +680,6 @@ async function generateWithRust(
     extraction: nativeRun.extraction,
   };
 }
-
 
 /**
  * Compiles a resolved config and returns the full IR (documents, their
@@ -748,20 +720,14 @@ async function compileDocumentsWithRust(
   const diagnostics: Diagnostic[] = [];
   const nativeRun = await runNativeComposed(
     config,
-    // Check mode is read-only and irrelevant to the native request: the walk is all
-    // this path does. `includeIr` is what makes it return the compiler's documents.
     { ...options, check: true },
     diagnostics,
     { includeIr: true },
   );
   if (!nativeRun.prepared) {
-    // The schema source could not be read: the response carries that FLM2002 and
-    // nothing else, exactly like `generateWithRust`.
     await nativeRun.host.resolveConfig();
     return { documents: [], diagnostics, schema: undefined };
   }
-  // The index comes back with the IR: the read-only inspectors read key fields from
-  // it, and the SDL was the native pass's own input.
   const schema: SchemaIndex | undefined = rehydrateSchemaIndex(nativeRun.response);
   return {
     documents: rehydrateIrDocuments(nativeRun.response, nativeRun.extraction),
@@ -785,14 +751,9 @@ export async function emitProject(
   if (!result.emittable || hasErrors(result.diagnostics)) {
     return [];
   }
-  // Only the documents this run rebuilt are re-serialized, plus any whose module file
-  // a previous run's rollback or a plugin's `emit.delete` removed; an artifact whose IR
-  // came from the cache and whose file is on disk already has its bytes.
   const artifacts = result.emitArtifacts ?? (await emitSet(result));
   await timed(options.onPhase, 'emit', async () => host.beforeEmit(artifacts));
   if (hasErrors(result.diagnostics)) {
-    // A plugin reported an error while it built the tree: leave the previous
-    // generation alone rather than write a half-described one.
     return [];
   }
   const written = await landTree({
@@ -801,9 +762,6 @@ export async function emitProject(
     documentNames: result.documentNames,
     ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
   });
-  // The tree is on disk, so the state that describes it may be handed to the next run.
-  // Every path above that returns before the write leaves the cache alone, and so does
-  // a thrown write failure: the next run rebuilds what this one did not land.
   commitCache(options.cache, result.cacheState);
   return written;
 }
@@ -838,13 +796,10 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
   const options = input.onPhase === undefined ? {} : { onPhase: input.onPhase };
   const entries = [...host.emit.entries()].toSorted((a, b) => compareNames(a[0], b[0]));
   const written: string[] = [];
-  // Every file that actually landed, in completion order: what a partial batch rolls back.
   const landed: string[] = [];
   let counter = 0;
   try {
     await timed(options.onPhase, 'write', async () => {
-      // `allSettled`, not `all`: every writer has to be done before a rollback runs,
-      // or a write still in flight lands after the files it is racing were removed.
       const outcomes = await Promise.allSettled(
         entries.map(async ([file, content]): Promise<string | undefined> => {
           const absolute = join(config.runtimeDir, file);
@@ -853,8 +808,6 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
           if (existing === content) {
             return undefined;
           }
-          // A per-process temp name, so two concurrent `generate` runs cannot rename
-          // each other's temporary out from under themselves (E2).
           counter += 1;
           const temporary = `${absolute}.${process.pid}-${counter}.tmp`;
           try {
@@ -864,8 +817,6 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
             await rm(temporary, { force: true }).catch(() => undefined);
             throw new EmitError(`cannot write ${file}: ${errorMessage(error)}`);
           }
-          // Recorded as it happens: a batch that fails on a later file must roll back
-          // exactly the files this run already replaced.
           landed.push(file);
           return file;
         }),
@@ -875,7 +826,6 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
           throw outcome.reason;
         }
       }
-      // `written` stays in sorted path order, whatever order the writes completed in.
       for (const outcome of outcomes) {
         if (outcome.status === 'fulfilled' && outcome.value !== undefined) {
           written.push(outcome.value);
@@ -883,14 +833,9 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
       }
     });
   } catch (error) {
-    // No partial tree: a failure removes every file this run already wrote, so the batch either
-    // lands whole or not at all. A file this run had already replaced is removed, not restored to
-    // its previous bytes, so the next successful run is what repairs the tree (A23).
     await Promise.all(landed.map((file) => rm(join(config.runtimeDir, file), { force: true })));
     throw error instanceof EmitError ? error : new EmitError(errorMessage(error));
   }
-  // A `delete` is a tombstone, not a no-op: the file an earlier run wrote is removed
-  // once this run's tree is on disk.
   await removeEmitted(config, host.emit.deleted());
   for (const directory of directories) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- one sweep per artifact directory
@@ -905,9 +850,6 @@ export async function landTree(input: LandTreeInput): Promise<readonly string[]>
  * the bag itself carries, so a plugin's own module under `artifacts/` survives.
  */
 function staleKeepSet(documentNames: readonly string[], host: CompilerHost): ReadonlySet<string> {
-  // An entry is either a bare document name (single schema) or a path relative to `runtimeDir`
-  // (multi-client); both spell the artifact the sweep must keep, and the check below normalizes to
-  // the name the directory entry carries.
   const keep = new Set<string>();
   for (const name of documentNames) {
     keep.add(name.includes('/') ? baseNameOf(name.slice(name.lastIndexOf('/') + 1)) : name);
@@ -1035,8 +977,6 @@ export async function generate(
   projectDirOrConfig: string | ResolvedConfig | FlammeConfig,
   options: GenerateOptions = {},
 ): Promise<CodegenResult> {
-  // A `config` hook failure is a diagnostic like any other, so the array exists before the config
-  // is loaded and the run fails through the ordinary error path rather than a thrown `ConfigError`.
   const diagnostics: Diagnostic[] = [];
   const config =
     typeof projectDirOrConfig === 'string'
@@ -1061,8 +1001,6 @@ export async function generate(
   }
   return generateWithRust(config, options, diagnostics);
 }
-
-/* ------------------------------------------------------------------------ multi-client */
 
 /**
  * One client's compile inside a multi-client run (`spec/spec.md` §4.10).
@@ -1146,8 +1084,6 @@ async function runClientPasses(
   const composes = plugins.some((plugin) => plugin.routeDocuments !== undefined);
   const extracted = options.clientsExtraction;
 
-  // A caller that already extracted (`options.clientsExtraction`) never pays for the first pass; it
-  // either planned the composition itself (the Vite driver) or asks for it here.
   if (extracted !== undefined) {
     const documentsOf = (name: string): readonly RawDocument[] => extracted[name]?.documents ?? [];
     let composed = provided;
@@ -1276,8 +1212,6 @@ function fillClientTree(
       }
       host.emit.set(`${entry.name}/${file.path}`, file.contents);
     }
-    // The composed documents a pass compiled are artifacts like any other, but they are not
-    // documents a project wrote: the barrel and `ambient.d.ts` leave them out.
     const importedFiles = new Set(
       entry.run.extraction.imports
         .map((gqlImport) => gqlImport.resolved)
@@ -1294,8 +1228,6 @@ function fillClientTree(
         imported: importedFiles.has(document.file),
       });
     }
-    // The client's barrel gains its bound composables (`spec/spec.md` §4.10): the artifact and the
-    // client it was compiled for are imported from one place.
     const barrel = host.emit.get(`${entry.name}/index.ts`);
     if (barrel !== undefined) {
       host.emit.set(`${entry.name}/index.ts`, `${barrel}\nexport * from './bindings'\n`);
@@ -1350,8 +1282,6 @@ function schemaHashesOf(host: CompilerHost, runs: readonly ClientCodegenRun[]): 
         hashes[entry.name] = hash;
       }
     } catch {
-      // A manifest that cannot be parsed is the emitter's own bug, and the aggregate simply omits
-      // the hash; nothing in a build reads it.
     }
   }
   return hashes;
@@ -1405,8 +1335,6 @@ async function generateClients(
   for (const entry of runs) {
     const clientArtifacts = entry.run.response.artifacts;
     const clientCompiled = entry.run.response.compiled;
-    // The same probe as the single-schema path: what this client's pass rebuilt, plus any cached
-    // document whose module is missing on disk.
     // oxlint-disable-next-line eslint/no-await-in-loop -- one probe per client
     const emitted = await emitSet({
       config: entry.config,
@@ -1428,9 +1356,6 @@ async function generateClients(
   await host.resolveConfig();
   await host.beforeExtract();
   await host.afterExtract(documents);
-  // A `beforeEmit` plugin plans from `context.documents` (the route plugin does), so the IR of
-  // every client is rehydrated into the host before the emit stage, exactly as the single-schema
-  // `prepareNativeTree` does for one pass.
   if (needsIr(plugins)) {
     for (const entry of runs) {
       const ir = rehydrateIrDocuments(entry.run.response, entry.run.extraction);
@@ -1450,8 +1375,6 @@ async function generateClients(
   const documentNames = runs.flatMap((entry) =>
     entry.run.response.artifacts.map((artifact) => `${entry.name}/${artifact.artifactFile}`),
   );
-  // Check mode is read-only: `beforeEmit` still runs, because a plugin decides what check mode
-  // reports, and the bag it fills is discarded.
   await host.beforeEmit(new Set(compiled));
   if (hasErrors(diagnostics) || check) {
     return { artifacts, diagnostics, written: [], compiled, extraction };
@@ -1464,7 +1387,6 @@ async function generateClients(
       artifactDirectories: ['artifacts', ...runs.map((entry) => `${entry.name}/artifacts`)],
       ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
     });
-    // The tree is on disk, so the per-client state that describes it may go to the next run.
     if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
       options.cache.clients = cacheState;
       delete options.cache.native;
@@ -1534,9 +1456,6 @@ async function compileClients(
   return {
     documents,
     diagnostics,
-    // A project with one client still has one schema, and every existing reader (`flamme explain`,
-    // the test harness) keeps reading it. With several, the schema is a property of the client a
-    // document belongs to, so the caller reads `clients` and picks the right one.
     schema: clients.length === 1 ? clients[0]?.schema : undefined,
     clients,
   };

@@ -253,8 +253,6 @@ function followUp(
     (definition): definition is FragmentDefinitionNode =>
       definition.kind === Kind.FRAGMENT_DEFINITION,
   );
-  // Round-tripping through `print`/`parse` keeps the node free of the original document's `loc`
-  // spans, which `execute` does not need and which would otherwise be shared between operations.
   return parse(print({ kind: Kind.DOCUMENT, definitions: [operationNode, ...fragments] }));
 }
 

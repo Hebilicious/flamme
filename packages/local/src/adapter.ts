@@ -205,7 +205,6 @@ export function indexedDBAdapter(options: IndexedDBAdapterOptions = {}): LocalAd
 export function browserAdapter(options: BrowserAdapterOptions = {}): LocalAdapter {
   const factory: IndexedDBFactoryLike | undefined = options.factory ?? globalThis.indexedDB;
   if (factory !== undefined) {
-    // `options` is not a fresh literal here, so the extra `storage` key is not an excess property
     return indexedDBAdapter(options);
   }
   const storage = options.storage ?? probeLocalStorage();

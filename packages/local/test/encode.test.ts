@@ -171,7 +171,6 @@ describe('SnapshotEncoder', () => {
     );
     const decoded: unknown = JSON.parse(encoder.encode());
     const payload = asRecord(asRecord(decoded)['cache']);
-    // the record the delta named was added, and everything it did not name is untouched
     expect(asRecord(payload['records'])['Species:3']).toEqual({ __typename: 'Species', id: 3 });
     expect(Object.keys(asRecord(payload['records']))).toEqual([
       'Species:1',
@@ -193,7 +192,6 @@ describe('SnapshotEncoder', () => {
     const encoder = new SnapshotEncoder();
     encoder.reset(cache(), [], null);
     const first = encoder.encode();
-    // the same call twice is the same string, and a delta that changes nothing assembles nothing
     expect(encoder.encode()).toBe(first);
     encoder.apply(
       {

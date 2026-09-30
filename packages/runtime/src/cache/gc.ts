@@ -84,7 +84,6 @@ export class GarbageCollector {
     const evictable = candidates
       .filter((recordId) => !pinned.has(recordId))
       .toSorted((left, right) => {
-        // never touched counts as touched first; ties break by id so the order is total
         const leftCount = this.#touched.get(left) ?? 0;
         const rightCount = this.#touched.get(right) ?? 0;
         if (leftCount !== rightCount) {

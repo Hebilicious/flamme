@@ -58,11 +58,8 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   type TInput = ArtifactInput<A>;
 
   const client = useClientFor(artifact);
-  // The generated document is `Artifact<'subscription', TData, TInput>`; the generic `A` only
-  // guarantees the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'subscription', TData, TInput>;
-  // seeded in two steps: `shallowRef` cannot pick an overload for a deferred conditional type
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const connected = shallowRef(false);
@@ -97,9 +94,6 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       variables: vars,
       artifact: document,
     };
-    // the transport can fail or complete *inside* `subscribe`, before it returns; the handle must
-    // not report a connection the transport never accepted or already ended
-    // (`review-slice34-adversarial.md` M13)
     let settled = false;
     closeTransport = subscribe(request, {
       next: (value) => {
@@ -139,7 +133,6 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     close();
   }
 
-  // `getCurrentScope()` is `undefined` (not `null`) outside a scope, so the check is truthiness
   if (getCurrentScope()) {
     onScopeDispose(dispose);
   } else {

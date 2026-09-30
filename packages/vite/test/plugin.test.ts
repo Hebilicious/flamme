@@ -225,9 +225,6 @@ describe('configResolved', () => {
       await runConfig(state, { root: project.dir });
       await runConfigResolved(state, config);
 
-      // The Vize backend wins when `@vizejs/native` resolves; when the optional
-      // peer is absent the documented fallback is selected instead, so the same
-      // suite passes in a workspace without Vize installed.
       expect(state.hasVizePlugin).toBe(true);
       expect(['vize', 'vue-compiler-sfc']).toContain(state.analyzer.name);
       expect(state.analyzerReason).toBe(
@@ -392,7 +389,6 @@ describe('virtual modules', () => {
         'setGeneratedRoutes(records)',
       );
 
-      // Without a resolved config there is no generated module to read.
       await expect(runLoad(createPluginState(), ctx, ROUTES_RESOLVED_ID)).resolves.toBeNull();
     } finally {
       await project.cleanup();

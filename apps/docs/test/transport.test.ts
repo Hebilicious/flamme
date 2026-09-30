@@ -50,9 +50,6 @@ describe('the local transport', () => {
     try {
       const result = await flamme.client.query(DocPage, { variables: { slug: 'offline' } });
       expect(result.data?.page?.title).toBe('Offline and the service worker');
-      // The prose and the proofs are the `ArticleBody` and `ProofCard` fragments' fields, so they are
-      // not visible to this document's own read: the masked read is what the page's components do,
-      // and `test/checks.test.ts` is where the full read is asserted.
       expect(result.data?.page).not.toHaveProperty('html');
     } finally {
       flamme.dispose();
@@ -71,8 +68,6 @@ describe('the local transport', () => {
       },
       new AbortController().signal,
     );
-    // The response is a plain GraphQL payload; the fragment's field is asserted through its JSON form,
-    // which needs no narrowing assertion on a `Record<string, unknown>`.
     expect(JSON.stringify(response.data?.['page'])).toContain('service worker');
   });
 

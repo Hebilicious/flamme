@@ -43,9 +43,6 @@ const RUNNER = join(HERE, 'native-bench-runner.mjs');
 const args = process.argv.slice(2);
 const runs = Number(argumentValue('--runs') ?? '3');
 const corpora = (argumentValue('--corpus') ?? 'pokedex,synthetic').split(',');
-// `--edit` is the default: the changed source is rewritten between the warm-up and
-// the measured one-edit run, so that run has one document to rebuild. `--no-edit`
-// keeps the source untouched, which measures a cache hit rather than a rebuild.
 const edit = !args.includes('--no-edit');
 
 function argumentValue(flag) {

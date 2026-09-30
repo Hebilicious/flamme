@@ -84,7 +84,6 @@ describe('behaviour 7 — pagination', () => {
     const requests = requestsFor(mock, 'Info');
     expect(requests).toHaveLength(2);
     expect(requests[1]?.variables).toEqual(nextPageVariables('0'));
-    // SinglePage replaces rather than appends: one edge, the second page's node
     expect(store.state.data?.species?.moves?.edges).toHaveLength(1);
     expect(firstMoveName(store.state.data)).toBe('vine-whip');
     expect(store.state.data?.species?.moves?.pageInfo).toEqual({
@@ -104,7 +103,6 @@ describe('behaviour 7 — pagination', () => {
     expect(connection?.pageInfo.endCursor).toBe('1');
     expect(connection?.pageInfo.hasNextPage).toBe(true);
     expect(connection?.pageInfo.hasPreviousPage).toBe(true);
-    // the masked document result keeps the visible booleans; the injected cursors are invisible
     expect(
       extractPageInfo(client.readQuery(infoArtifact(), INFO_VARIABLES).data, ['species', 'moves']),
     ).toEqual({ startCursor: null, endCursor: null, hasNextPage: true, hasPreviousPage: true });
@@ -117,7 +115,6 @@ describe('behaviour 7 — pagination', () => {
     await pages.loadNextPage(INFO_VARIABLES);
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
 
-    // back to page one and forward again: both are page-cache hits
     await pages.loadPreviousPage(INFO_VARIABLES);
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
 
@@ -131,18 +128,15 @@ describe('behaviour 7 — pagination', () => {
     const { client, mock } = await loaded();
     const pages = cursorHandlers(infoArtifact(), client);
 
-    // the document's own page has no previous page, so nothing happens
     await pages.loadPreviousPage(INFO_VARIABLES);
     expect(requestsFor(mock, 'Info')).toHaveLength(1);
 
     await pages.loadNextPage(INFO_VARIABLES);
     expect(client.readConnection(infoArtifact(), INFO_VARIABLES)?.pageInfo.hasPreviousPage).toBe(true);
-    // page one is remembered, so going back is free
     await pages.loadPreviousPage(INFO_VARIABLES);
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
     expect(client.readConnection(infoArtifact(), INFO_VARIABLES)?.pageInfo.endCursor).toBe('0');
 
-    // and the backward request variables are the ones a page fetch would send
     expect(previousPageVariables('1')).toEqual({ id: 1, first: null, after: null, last: 1, before: '1' });
   });
 
@@ -183,7 +177,6 @@ describe('behaviour 7 — pagination', () => {
     expect(pageStore.state.data?.species?.moves?.edges).toHaveLength(1);
     const before = listener.mock.calls.length;
 
-    // the write lands on page two's own cursor key, so the document read is unchanged
     await pageStore.send({
       variables: nextPageVariables('0'),
       silenceEcho: true,
@@ -193,7 +186,6 @@ describe('behaviour 7 — pagination', () => {
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
     expect(listener.mock.calls.length).toBe(before);
 
-    // the same request without the flag re-notifies the store
     await pageStore.send({
       variables: previousPageVariables('1'),
       cacheParams: { disableSubscriptions: true },

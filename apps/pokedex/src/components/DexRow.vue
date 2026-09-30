@@ -121,7 +121,6 @@ const row = computed(() => {
     pokedexNumber,
     name,
     favorite: isPending(favorite) ? false : favorite,
-    // A list leaf can be pending element by element; a pending chip renders nothing.
     typeNames: types.flatMap((entry) => (isPending(entry) ? [] : [entry])),
     masked: value,
   };
@@ -169,8 +168,6 @@ function onContextMenu(event: MouseEvent): void {
 </script>
 
 <template>
-  <!-- The root element always renders: the window positions it absolutely, so an unloaded frame has
-       to keep the row's box rather than collapse into a comment node. -->
   <li
     class="dex-row"
     :class="{ 'is-active': props.active === true }"
@@ -201,8 +198,6 @@ function onContextMenu(event: MouseEvent): void {
       </span>
     </NavLink>
 
-    <!-- A sibling of the link, not a child: interactive content inside an anchor is invalid, and
-         the star has to be reachable by thumb without following the link. -->
     <button
       v-if="row"
       type="button"
@@ -228,9 +223,6 @@ function onContextMenu(event: MouseEvent): void {
   border-bottom: 2px solid rgb(0 0 0 / 18%);
   contain: layout paint;
 }
-/* the species' primary type, painted down the left edge. The fallback lives in the `var()`
-   reference: a `--type-color` declaration here would be a scoped rule (specificity 0,2,0) and would
-   beat the global `[data-type]` palette (0,1,0), leaving the stripe invisible for every species. */
 .dex-row::before {
   content: '';
   position: absolute;
@@ -240,8 +232,6 @@ function onContextMenu(event: MouseEvent): void {
   width: 0.4rem;
   background: var(--type-color, transparent);
 }
-/* The row's band lights under the pointer, and the name comes forward with it: the row is one
-   control even though it holds a link and a star. */
 .dex-row:hover {
   background: rgb(255 255 255 / 45%);
 }
@@ -299,7 +289,6 @@ function onContextMenu(event: MouseEvent): void {
   display: flex;
   gap: 0.3rem;
 }
-/* the dot leader the original uses in its readouts, filling the row's empty middle */
 .dex-row-leader {
   grid-area: leader;
   align-self: center;
@@ -322,7 +311,6 @@ function onContextMenu(event: MouseEvent): void {
 .dex-row-favorite.is-filled {
   color: #b8860b;
 }
-/* The star gets the plate the app's other icon buttons get, and shrinks on the press. */
 .dex-row-favorite:hover {
   background: var(--control-plate);
   border-radius: 3px;
@@ -339,9 +327,6 @@ function onContextMenu(event: MouseEvent): void {
   height: 100%;
 }
 @media (max-width: 48rem) {
-  /* One-handed rows: the sprite stays on the left, the number moves under the name so the name gets
-     the full remaining width instead of being truncated to three characters, and the star sits on the
-     right edge where a thumb reaches it. */
   .dex-row-link {
     grid-template-columns: 2.6rem 1fr auto;
     grid-template-areas:

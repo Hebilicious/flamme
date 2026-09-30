@@ -119,7 +119,6 @@ pub fn emit_props_module(documents: &[IrDocument], options: &EmitPropsOptions) -
         return format!("{}\n", lines.join("\n"));
     }
 
-    // One `import type` per artifact module; fragments sharing a module share the line.
     let path_of = |name: &str| -> String {
         options
             .artifact_modules

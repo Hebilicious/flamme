@@ -165,7 +165,6 @@ describe('useRouteQuery', () => {
     expect(handle.partial.value).toBe(false);
     expect(handle.stale.value).toBe(false);
     expect(handle.variables.value).toEqual({ id: 1 });
-    // no `refetch` spec on the fixture artifact, so there is no pagination surface
     expect(handle.pageInfo!.value).toBeNull();
     expect(handle.hasNextPage!.value).toBe(false);
     expect(handle.loadingNextPage.value).toBe(false);
@@ -173,7 +172,6 @@ describe('useRouteQuery', () => {
     expect(handle.store).toBeDefined();
     expect(handle.loaderError.value).toBeNull();
 
-    // the handle's own read joined the loader's: still one wire request after a full flush
     await nextTick();
     expect(mounted.requests).toHaveLength(1);
     void VARIABLES;
@@ -185,8 +183,6 @@ describe('useRouteQuery', () => {
     const mounted = await mountQuery({ path: '/hello/1' });
     expect(mounted.requests).toHaveLength(1);
 
-    // Let the handle's own cache-served initial send settle first: the client deduplicates by
-    // `(hash, variables)`, so a refetch that races it joins that read instead of starting one.
     await settle();
 
     await mounted.handle().refetch();
@@ -221,7 +217,6 @@ describe('useRouteQuery', () => {
 
     expect(handle.loaderError.value).toBeInstanceOf(QueryLoaderError);
     expect(handle.loaderError.value?.errors).toEqual([{ message: 'No species found' }]);
-    // once, even though the handle's own read reports the same document's failure
     expect(handle.errors.value).toEqual([{ message: 'No species found' }]);
     expect(handle.data.value).toBeNull();
     mounted.dispose();
@@ -236,7 +231,6 @@ describe('useRouteQuery', () => {
     });
     const handle = mounted.handle();
 
-    // the loader's own message (the client's transport error) is the only one the page renders
     expect(handle.loaderError.value).toBeInstanceOf(QueryLoaderError);
     expect(handle.errors.value).toHaveLength(1);
     expect(handle.errors.value?.[0]?.message).toBe(handle.loaderError.value?.errors[0]?.message);
@@ -254,8 +248,6 @@ describe('useRouteQuery', () => {
   });
 
   it('starts a loader that lives only in meta.pageLoaders', async () => {
-    // the composed-record shape: no guard runs the record's own loader, so the handle's `loader()`
-    // call in setup is what starts it (and `useQuery`'s own fetch joins that one request)
     const mounted = await mountQuery({ path: '/hello/1', unattached: true });
     await settle();
 
@@ -265,7 +257,6 @@ describe('useRouteQuery', () => {
   });
 
   it('does not send when the handle is disabled and the loader lives only in meta.pageLoaders', async () => {
-    // `enabled: () => false` must suppress the request the handle's own `loader()` call would start
     const mounted = await mountQuery({
       path: '/hello/1',
       unattached: true,
@@ -297,9 +288,6 @@ describe('useRouteQuery', () => {
   });
 
   it('omits the cursor surface for an offset-paginated document', async () => {
-    // `useQuery` builds its cursor surface only for a cursor document, and the route handle has to
-    // copy that decision instead of always carrying the keys (`review-f5d`): an unchanged spread
-    // would hand every offset page a `loadPreviousPage` that cannot exist.
     const mounted = await mountQuery({ path: '/hello/1', artifact: offsetHelloArtifact() });
     const handle = mounted.handle();
     for (const member of CURSOR_SURFACE) {
@@ -338,7 +326,6 @@ describe('useRouteQuery', () => {
     });
     const handle = mounted.handle();
 
-    // the navigation committed with the request still unanswered
     expect(mounted.router.currentRoute.value.path).toBe('/hello/1');
     expect(mounted.requests).toHaveLength(1);
     expect(handle.data.value).toBeNull();

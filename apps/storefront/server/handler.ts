@@ -80,7 +80,6 @@ async function readPayload(request: IncomingMessage): Promise<GraphqlPayload | s
 function writeJson(response: ServerResponse, status: number, body: unknown): void {
   response.statusCode = status;
   response.setHeader('content-type', 'application/json; charset=utf-8');
-  // A fixture endpoint is not cacheable: two requests must be able to answer differently.
   response.setHeader('cache-control', 'no-store');
   response.end(JSON.stringify(body));
 }
@@ -93,8 +92,6 @@ export function createGraphqlHandler(schema: GraphQLSchema, rootValue?: unknown)
       writeJson(response, BAD_REQUEST, { errors: [{ message: payload }] });
       return;
     }
-    // `graphql()` owns parsing, validation and execution, and reports a bad document in `errors`
-    // rather than by rejecting, so one call is the whole answer.
     const result = await graphql({
       schema,
       source: payload.query,

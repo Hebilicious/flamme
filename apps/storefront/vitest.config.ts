@@ -34,21 +34,15 @@ export default defineConfig({
   plugins: [flamme(), vue()],
   resolve: {
     alias: {
-      // Tests run against sources, so no package build is required first.
       '@flamme/core': fromHere('../../packages/core/src/index.ts'),
-      // the subpath entry must precede the bare one: Vite picks the first alias whose key is a
-      // prefix of the specifier, so `@flamme/router` would otherwise swallow `/auto`
       '@flamme/router/auto': fromHere('../../packages/router/src/auto.ts'),
       '@flamme/router': fromHere('../../packages/router/src/index.ts'),
       '@flamme/runtime': fromHere('../../packages/runtime/src/index.ts'),
       '@flamme/vue': fromHere('../../packages/vue/src/index.ts'),
       '@flamme/vite': fromHere('../../packages/vite/src/index.ts'),
       '@flamme/cli': fromHere('../../packages/cli/src/index.ts'),
-      // the same prefix rule for `@flamme/local`: `/vue` must precede the bare entry
       '@flamme/local/vue': fromHere('../../packages/local/src/vue.ts'),
       '@flamme/local': fromHere('../../packages/local/src/index.ts'),
-      // The generated tree is a directory alias; `flamme()` injects the same pair, and repeating it
-      // keeps a bare `vitest` run working without the plugin's `config` hook.
       $flamme: fromHere('.flamme'),
       '$flamme/*': fromHere('.flamme/*'),
     },
@@ -56,8 +50,6 @@ export default defineConfig({
   test: {
     passWithNoTests: false,
     testTimeout: 20000,
-    // Same bound as the root config: `moon run :test` starts every project at once, and unbounded
-    // workers oversubscribe the host.
     maxWorkers: 2,
     projects: [
       project('storefront-app', 'test/**/*.test.ts', 'jsdom'),
@@ -68,7 +60,6 @@ export default defineConfig({
       reporter: ['text', 'lcov'],
       reportsDirectory: 'coverage/storefront',
       include: ['src/**/*.ts', 'server/**/*.ts'],
-      // `src/main.ts` is the browser entry point (mounting `#app`), which the mount helper replaces.
       exclude: ['src/main.ts', 'server/test/**', 'vitest.config.ts'],
       thresholds: {
         lines: 90,

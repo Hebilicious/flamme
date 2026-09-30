@@ -17,7 +17,6 @@ const props = withDefaults(
     /** Passed through to `useQuery`; `false` blanks the panel while the new request is in flight. */
     keepPreviousData?: boolean;
   }>(),
-  // Vue casts an absent boolean prop to `false`, so the defaults have to be explicit here.
   { fetchOnMount: true, keepPreviousData: true },
 );
 

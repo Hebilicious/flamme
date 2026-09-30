@@ -189,8 +189,6 @@ function withExistingArtifacts(
   if (composition.documents.length === 0) {
     return composition;
   }
-  // A client's artifacts live one level down (`<runtimeDir>/<client>/artifacts`), and a composed
-  // document carries the client that compiled it.
   const artifactsDirOf = (client: string | undefined): string =>
     client === undefined ? join(runtimeDir, 'artifacts') : join(runtimeDir, client, 'artifacts');
   const documents = composition.documents.filter((document) =>
@@ -226,10 +224,6 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   if (options.config.clients !== undefined) {
     return runCodegenClients(options);
   }
-  // The extraction happens once, here, because route composition needs the documents **before** the
-  // compile: a record's composed document is a synthetic input, so it has to be in the compile that
-  // produces its artifact (`research/route-composition-design.md` §4.1). The options mirror the
-  // call `generate()` would make itself, so an incremental pass still parses only what changed.
   const extraction =
     options.cache?.extraction === undefined
       ? await extractProject(
@@ -242,8 +236,6 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
         });
   const composition = await composeRoutes(options.config, extraction.documents);
   if (composition.errors.length > 0) {
-    // FLM1032: a composed name collides with a document. The composed document is not compiled, and
-    // the run fails rather than shipping a module that imports an artifact nobody emitted.
     throw new CompileError(composition.errors);
   }
   const result = await generate(options.config, {
@@ -256,8 +248,6 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
     throw new CompileError(result.diagnostics);
   }
   const diagnostics = mergeDiagnostics(result.diagnostics, composition.warnings);
-  // The route table is generated in the same pass as the artifacts, from the same extraction and
-  // the same artifact names, so a route's loader can only ever name a document that exists.
   const routes = await generateRoutes({
     config: options.config,
     documents: extraction.documents,

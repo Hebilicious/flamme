@@ -89,8 +89,6 @@ function countingTransport(): {
   const calls: Recorded[] = [];
   const transport: TransportFn = async (request: TransportRequest, signal) => {
     const query = request.query;
-    // the transport builds the header set, so the accept header is read off the artifact the same way
-    // `src/client.ts` decides it: a document that declares a deferred spec asks for multipart
     const incremental = (request.artifact.deferred?.length ?? 0) > 0;
     calls.push({
       operationName: request.operationName,
@@ -132,30 +130,18 @@ describe('the species screen’s one payload, over HTTP', () => {
       8000,
     );
 
-    // The read the reader's navigation costs, and the document it sent.
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     const [document] = fixture.documentsFor(COMPOSED_PAGE_OPERATION, 1);
     expect(document).toBeDefined();
-    // no `delay` argument: the fixture's `Species.delay` is what made the name arrive half a second
-    // after the sprite, and no document the reader looks at asks for it
     expect(document).not.toContain('delay');
-    // no `@defer`: a deferred patch is a second stage by construction
     expect(document).not.toContain('@defer');
-    // and therefore no multipart, and no patch stream to wait for
     expect(fixture.incrementalFor(COMPOSED_PAGE_OPERATION, 1)).toBe(0);
-    // the species' `types` are selected exactly **once**, by the chips row's `SpeciesTypes` fragment
-    // (`src/components/SpeciesTypes.vue`), which this document spreads. The page used to select the
-    // field itself *and* a `(types)` route group selected it in its own document, so one composed
-    // request resolved it twice.
     expect(document?.match(/\btypes\b/g)).toHaveLength(1);
 
-    // The chain is in the first paint, from that one answer: the three links are there as soon as the
-    // screen is, and no second request filled them in.
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
     expect(app.wrapper.findAll('[data-testid="species-preview-placeholder"]')).toHaveLength(0);
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
-    // the component's own document read is a cache read
     expect(fixture.countFor('Info', 1)).toBe(0);
     app.dispose();
   });
@@ -165,9 +151,6 @@ describe('the species screen’s one payload, over HTTP', () => {
     const app = await mountApp({ transport: fixture.transport, path: '/1' });
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the first chain', 8000);
 
-    // the second navigation starts from a cache that already holds part of the target record (the
-    // first page's evolution chain wrote Species:2), and the first screen's neighbour warm has
-    // already read species 2's composed document.
     const infoTwoBefore = fixture.countFor('Info', 2);
     await app.router.push('/2');
 
@@ -179,9 +162,6 @@ describe('the species screen’s one payload, over HTTP', () => {
     );
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the second chain', 8000);
     expect(chainLinks(app)).toEqual(['/1', '/2', '/3']);
-    // one composed read per species: the second navigation was answered by the warm the first screen
-    // had started for species 2 (it is next to 1), which is why species 2's participant document was
-    // not requested on its own
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(fixture.countFor('Info', 2)).toBe(infoTwoBefore);

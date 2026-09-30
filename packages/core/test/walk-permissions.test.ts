@@ -17,10 +17,6 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import { createFixtureProject } from './fixtures.js';
 
 describe('walkFiles on an unreadable directory', () => {
-  // Running as root bypasses permission bits (`geteuid() == 0`): `chmod 0o000`
-  // cannot make the directory unreadable, so the walk succeeds and there is no
-  // diagnostic to assert. Windows `chmod` only toggles the read-only attribute, so
-  // the fixture is not unreadable there either.
   it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
     'reports FLM2001 with the stable message',
     async () => {
@@ -42,7 +38,6 @@ describe('walkFiles on an unreadable directory', () => {
           },
         ]);
       } finally {
-        // Restore the bits first: `rm -rf` cannot descend into a mode-0 directory.
         await chmod(locked, 0o755);
         await project.dispose();
       }

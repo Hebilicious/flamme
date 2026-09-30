@@ -115,14 +115,10 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     });
     app = mount(router, (created) => {
       created.provide(FLAMME_KEY, client.client);
-      // The layout renders the sync badge, so the store the app's client built has to be installed
-      // with it: `app.use(flamme.plugin)` is the one line of `src/main.ts` this mount replaces.
       if (client.local !== null) {
         created.use(localFirstPlugin(client.local));
       }
     });
-    // `DataLoaderPlugin` runs `meta.loaders` as a navigation guard, so the composed request is issued
-    // by this call and the promise settles after it answered.
     await router.push(URL);
     await router.isReady();
 
@@ -144,13 +140,9 @@ export const compositionOneRequest: ProofCheck = async (host): Promise<ProofOutc
     const winnerMeta = winner === undefined ? undefined : metaOf(winner);
     const composed = artifactOf(winnerMeta, 'loaders');
     const own = artifactOf(winnerMeta, 'pageLoaders');
-    // A snapshot, not a live view: the navigations below add to the transport's log, and the
-    // observation has to report the numbers this navigation produced.
     const asked = navigationRequests().map((request) => request.operationName);
     const cold = asked.length;
 
-    // A second navigation: a different route, then the same URL again. The route that was already
-    // answered is answered from its records, so a return costs nothing.
     await router.push('/concepts');
     const afterOther = navigationRequests().length;
     await router.push(URL);

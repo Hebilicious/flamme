@@ -163,9 +163,6 @@ export function usePageQuery<TData extends GeneratedData = GeneratedData>(
   options?: UseRouteQueryOptions,
 ): RouteQueryHandle<TData>;
 export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<unknown> {
-  // vue-router's `meta` is untyped, so the loader is re-typed once here: the overload above is the
-  // assertion that the record's loader carries this data (its default is the generated registry's
-  // union, and the generated `pageQueries` map performs the same narrow at its own boundary).
   const resolved = pageLoader(options);
   const route = useRoute();
   const handle = useRouteQuery(
@@ -228,10 +225,6 @@ function withComposedFailure<TData>(
     }
     return merged.length === 0 ? null : merged;
   });
-  // A **background** composed request is the record's read while it is open: the record's own
-  // document loader is paused by the composed claim (`pauseWhileComposed`), so the page's handle has
-  // no store request of its own to report and the guard has already committed the navigation. The
-  // composed loader's `isLoading` is what says the page's fields are still on their way.
   const background = composed.filter(({ loader }) => loader.background);
   if (background.length === 0) {
     return { ...handle, errors };
@@ -484,8 +477,6 @@ export async function createFlammeRouter(options: FlammeRouterOptions): Promise<
     history: options.history ?? createWebHistory(),
     routes: defineFlammeRoutes(routes, resolve),
   });
-  // a plain closure rather than a method: `const { dataLoader } = createFlammeRouter(…)` is the
-  // documented call shape, and a method would lose its receiver there
   const dataLoader = (): {
     readonly router: Router;
     readonly errors: (typeof QueryLoaderError)[];
@@ -547,10 +538,8 @@ export function setGeneratedRoutes(routes: readonly FlammeRoute[]): void {
 
 /** The error codes a bundler or Node raises when the specifier resolves to no module at all. */
 const MISSING_MODULE_CODES: ReadonlySet<unknown> = new Set([
-  // Node ESM and CJS resolution, which is also what vitest's module runner falls back to
   'ERR_MODULE_NOT_FOUND',
   'MODULE_NOT_FOUND',
-  // Rollup's unresolved-import error, before it is wrapped in a plugin error
   'UNRESOLVED_IMPORT',
 ]);
 
@@ -647,7 +636,6 @@ function shimFailed(): string {
 async function generatedRoutes(required = true): Promise<readonly FlammeRoute[]> {
   if (generated === undefined) {
     try {
-      // the generated shim's only job is to call `setGeneratedRoutes`; its namespace is not read
       await importGeneratedShim();
     } catch (error) {
       const missing = isMissingShimError(error);

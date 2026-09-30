@@ -79,7 +79,6 @@ function heldTransport(): Held {
     return new Promise((resolve, reject) => {
       pending.push({
         settle: () => {
-          // the composed fixture selects both root fields; every other document selects one
           resolve({
             data:
               request.operationName === 'RoutePage'
@@ -208,7 +207,6 @@ async function mountHeld(
   const Page = defineComponent({
     name: 'Page',
     setup() {
-      // the fixture artifact is what the record's loader runs, so the handle's data is `HelloData`
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the registry type is the app's own generated union, which this hand-built fixture does not declare
       captured = usePageQuery() as unknown as RouteQueryHandle<HelloData>;
       return undefined;
@@ -218,8 +216,6 @@ async function mountHeld(
   const NonPage = defineComponent({ name: 'NonPage', render: () => null });
   const table = (options.table ?? routeTable(options.background ?? true)).map((route) =>
     Object.assign({}, route, {
-      // The catch-all that answers the router's initial `'/'` navigation is a layout and declares no
-      // query: `Page` would report FLM4010 there, which is right for a page and wrong for it.
       component: route.meta.flamme === 'page' ? Page : NonPage,
     }),
   );
@@ -236,8 +232,6 @@ async function mountHeld(
   });
   app.use(router);
   app.mount(document.createElement('div'));
-  // the router's initial navigation resolves `'/'`, which this single-route fixture does not match;
-  // waiting for it keeps the dev-only R0004 warning out of the run
   await router.isReady();
   const mounted: Mounted = {
     app,
@@ -291,12 +285,10 @@ describe('a background route', () => {
 
     await navigation;
 
-    // the guard committed without the response: one request is on the wire and still unanswered
     expect(resolved).toBe(true);
     expect(transport.calls).toHaveLength(1);
     expect(transport.held()).toBe(1);
     expect(app.router.currentRoute.value.path).toBe('/1');
-    // the page renders its own pending state, from a handle that has not answered yet
     expect(app.handle().fetching.value).toBe(true);
     expect(app.handle().data.value).toBeNull();
     expect(app.text()).toBe('loading');
@@ -307,7 +299,6 @@ describe('a background route', () => {
     expect(app.handle().fetching.value).toBe(false);
     expect(app.handle().data.value?.message).toBe('Hello 1');
     expect(app.text()).toBe('Hello 1');
-    // the payload landed from the one request the guard had already started
     expect(transport.calls).toHaveLength(1);
     expect(transport.held()).toBe(0);
   });
@@ -322,7 +313,6 @@ describe('a background route', () => {
     });
 
     await settle();
-    // the control: without the option the navigation is still held by the read
     expect(resolved).toBe(false);
     expect(transport.held()).toBe(1);
 
@@ -337,7 +327,6 @@ describe('a background route', () => {
     const app = await mountHeld(transport);
     await app.router.push('/1');
 
-    // the navigation committed, so the failure cannot cancel it: it belongs to the read
     expect(app.handle().fetching.value).toBe(true);
     await transport.fail(new Error('the endpoint refused the read'));
 
@@ -345,11 +334,9 @@ describe('a background route', () => {
 
     expect(app.handle().fetching.value).toBe(false);
     expect(app.handle().data.value).toBeNull();
-    // the read's own errors carry the transport failure; the navigation was never cancelled
     const errors = app.handle().errors.value ?? [];
     expect(errors).toHaveLength(1);
     expect(errors[0]?.message).toContain('Hello');
-    // the runtime's own classification of a rejected transport, which is what `hint` names
     expect(Reflect.get(errors[0] ?? {}, 'code')).toBe('FLM3001');
     expect(app.text()).toContain('Hello');
     expect(app.router.currentRoute.value.path).toBe('/1');
@@ -365,14 +352,12 @@ describe('a background route', () => {
     });
 
     await settle();
-    // a server render cannot paint a pending state, so the guard still waits for the payload
     expect(resolved).toBe(false);
     expect(transport.held()).toBe(1);
 
     await transport.release();
     await navigation;
     expect(resolved).toBe(true);
-    // and the loader's own read committed the data, which is what the server render reads
     const state = app.app.runWithContext(() => app.loader()());
     expect(state.data.value?.message).toBe('Hello 1');
   });
@@ -382,14 +367,12 @@ describe('a background route', () => {
     const app = await mountHeld(transport);
 
     await app.router.push('/2');
-    // the page's own read joined the loader's request: the navigation is one request, not two
     expect(transport.calls).toHaveLength(1);
     expect(transport.calls[0]?.variables).toEqual({ id: 2 });
     await transport.release();
     await waitFor(() => app.handle().data.value !== null);
     expect(transport.calls).toHaveLength(1);
 
-    // /3 is warmed before the navigation, so the navigation is a cache read
     const warm = prefetchRoute(app.client, app.router, app.router.resolve('/3'));
     await waitFor(() => transport.calls.length === 2);
     await transport.release();
@@ -477,15 +460,11 @@ describe('a background composed route', () => {
     const app = await mountHeld(transport, { table: composedTable(true) });
     await app.router.push('/1');
 
-    // the record's own document read is paused while the composed request is open, so the composed
-    // loader is the only thing that knows the page's fields are still on their way
     expect(transport.calls).toEqual([{ name: 'RoutePage', variables: { id: 1 } }]);
     expect(app.handle().fetching.value).toBe(true);
     expect(app.handle().data.value).toBeNull();
     expect(app.text()).toBe('loading');
 
-    // the composed payload lands: the pause drops and the page reads the record the composed write
-    // already filled, with no second request (the composed document is a superset of its own)
     await transport.release();
     await waitFor(() => app.handle().data.value !== null);
     expect(transport.calls).toEqual([{ name: 'RoutePage', variables: { id: 1 } }]);

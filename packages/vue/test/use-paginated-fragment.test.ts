@@ -37,8 +37,6 @@ import {
 import { FlammePlugin, usePaginatedFragment, type PaginatedFragmentHandle } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
 
-/* ------------------------------------------------------------------------------- the fixture */
-
 const KEYS: Readonly<Record<string, readonly string[]>> = { Species: ['id'], Friend: ['id'] };
 const DEFAULT_KEYS: readonly string[] = ['id'];
 const SPECIES_ID = '1';
@@ -74,7 +72,6 @@ const connectionSelection: SubscriptionSelection = {
       modifiers: '[FriendEdge!]!',
       keyRaw: 'edges',
       visible: true,
-      // Infinite pagination merges the next page into the same record (the compiler's `updates_for`)
       updates: ['append'],
       selection: {
         fields: {
@@ -137,7 +134,6 @@ function refetchSpec(options: {
   return {
     path: options.path,
     method: options.method,
-    // Infinite is what makes the pages merge into one record and the request `NetworkOnly`
     mode: 'Infinite',
     pageSize: PAGE_SIZE,
     embedded: options.embedded,
@@ -357,8 +353,6 @@ function offsetCompanionArtifact(): Artifact<'query'> {
   };
 }
 
-/* ----------------------------------------------------------------------- the data and types */
-
 interface FriendData {
   readonly __typename?: string;
   readonly id?: string;
@@ -474,8 +468,6 @@ function offsetOwnerPayload(): Record<string, unknown> {
   };
 }
 
-/* ------------------------------------------------------------------------------- the harness */
-
 interface RecordedRequest {
   readonly name: string;
   readonly query: string;
@@ -564,8 +556,6 @@ function mountFragment(
 
 /** The `@loading` frame a parent hands a child while the fragment's fields are in flight (§8.7). */
 function pendingFrame(reference: FriendList$key): FriendList$key {
-  // the marker survives the frame, which is what keeps the child's read (and its reference) alive;
-  // one placeholder is all the frame predicate needs
   return markLoadingFrame({ ...reference, name: PendingValue });
 }
 
@@ -582,8 +572,6 @@ function edgeIds(handle: PaginatedFragmentHandle<FriendList$data>): readonly str
   }
   return (friends.edges ?? []).map((entry) => entry.node?.id ?? '');
 }
-
-/* ---------------------------------------------------------------------------------- the tests */
 
 describe('usePaginatedFragment against the real Client', () => {
   it('sends one companion request for the next page and the fragment read gains both pages', async () => {
@@ -607,8 +595,6 @@ describe('usePaginatedFragment against the real Client', () => {
     await harness.handle().loadNextPage();
     await settle();
 
-    // exactly one request, and it is the companion document with the fragment's own variable plus
-    // the forward cursor input (§6.8)
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual({
       name: COMPANION_NAME,
@@ -626,7 +612,6 @@ describe('usePaginatedFragment against the real Client', () => {
     expect(harness.handle().hasNextPage.value).toBe(false);
     expect(harness.handle().loadingNextPage.value).toBe(false);
 
-    // the end arrow is disabled at the end of the connection: another click sends nothing
     await harness.handle().loadNextPage();
     await settle();
     expect(requests).toHaveLength(2);
@@ -644,7 +629,6 @@ describe('usePaginatedFragment against the real Client', () => {
     );
     await nextTick();
 
-    // the arrow reports what pagination can do: there is no cursor to build a next request from
     expect(harness.handle().pageInfo.value?.hasNextPage).toBe(false);
     expect(harness.handle().hasNextPage.value).toBe(false);
 
@@ -667,8 +651,6 @@ describe('usePaginatedFragment against the real Client', () => {
     );
     await nextTick();
 
-    // the frame still holds the stored connection, so the arrow *is* live: the frame gate is what
-    // suppresses the request, not a dead arrow
     expect(harness.handle().pending.value).toBe(true);
     expect(harness.handle().hasNextPage.value).toBe(true);
 
@@ -746,7 +728,6 @@ describe('usePaginatedFragment against the real Client', () => {
     );
     await nextTick();
 
-    // an offset list has no cursors and no pageInfo (Houdini's offset handles have neither)
     expect(harness.handle().pageInfo.value).toBeNull();
     expect(harness.handle().hasNextPage.value).toBe(false);
     expect('loadPreviousPage' in harness.handle()).toBe(false);
@@ -755,7 +736,6 @@ describe('usePaginatedFragment against the real Client', () => {
     await harness.handle().loadNextPage();
     await settle();
 
-    // the window starts at the two entries the fragment's own read already holds
     expect(requests).toHaveLength(2);
     expect(requests[1]?.variables).toEqual({ id: SPECIES_ID, offset: 2, limit: PAGE_SIZE });
     harness.unmount();

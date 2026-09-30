@@ -45,8 +45,6 @@ describe('property 2 — field-granular invalidation (REQ-2.4, REQ-3.2, §6.12)'
     subscribe(cache, SPRITE_KEY, spriteInfoSelection);
     subscribe(cache, PREVIEW_KEY, speciesPreviewSelection);
 
-    // the payload re-states `id` and `__typename` (as a real mutation payload does); only the
-    // field whose value actually changed counts as written (§6.12 rule 1 and its worked example)
     const result = cache.write({
       selection: speciesSelection,
       data: { __typename: 'Species', id: 1, favorite: false },
@@ -192,7 +190,6 @@ describe('§6.12 rules 5–9', () => {
     cache.flush();
     expect(seen).toEqual([SPRITE_KEY]);
     expect(cache.read({ selection: spriteInfoSelection, parent: SPECIES, variables: {} }).stale).toBe(true);
-    // an unrelated type does not touch it
     seen.length = 0;
     cache.markTypeStale('Move');
     cache.flush();
@@ -228,12 +225,7 @@ describe('§6.12 rules 5–9', () => {
     };
     cache.write({ selection: invisible, data: { __typename: 'Species', id: 1 }, parent: SPECIES, variables: {} });
     subscribe(cache, SPRITE_KEY, invisible);
-    // flush once so the key is re-indexed from the masked read, not only from the initial walk:
-    // that is the path this test names
     cache.flush();
-    // the value must actually CHANGE for the guard to be exercised: an identical
-    // write is a no-op and would leave `dirty` empty for the wrong reason
-    // (correctness review C10)
     const { dirty } = cache.write({
       selection: invisible,
       data: { __typename: 'SpeciesVariant', id: 1 },
@@ -262,13 +254,10 @@ describe('§6.12 rules 5–9', () => {
     cache.flush();
     expect(calls).toBe(1);
 
-    // a record-level refresh dirties the key without changing a value: the rebuilt snapshot is
-    // Object.is-equal to the previous one, so the listener is not called…
     const epochBefore = cache.epoch;
     cache.refresh(SPECIES);
     cache.flush();
     expect(calls).toBe(1);
-    // …while the version counter still advances (rule 9).
     expect(cache.epoch).toBeGreaterThan(epochBefore);
   });
 

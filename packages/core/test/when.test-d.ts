@@ -24,7 +24,6 @@ declare const species: NonNullable<Q$result['species']>;
 test('a conditional field is optional in the generated type', () => {
   expectTypeOf(species['name']).toEqualTypeOf<string | undefined>();
   expectTypeOf(species['sprites']).toEqualTypeOf<{ readonly front: string } | undefined>();
-  // an unconditional field is not
   expectTypeOf(species['id']).toEqualTypeOf<number>();
   const front = species.sprites?.front;
   expectTypeOf(front).toEqualTypeOf<string | undefined>();

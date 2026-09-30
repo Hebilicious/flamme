@@ -58,8 +58,6 @@ function abortAwareTransport(delayMs: number, species = FIXTURE_SPECIES) {
   /** Every request the fixture answered, and whether its signal had already been aborted. */
   const answered: { readonly id: unknown; readonly aborted: boolean }[] = [];
   const transport: TransportFn = async (request, signal) => {
-    // the operation name is part of the record: the species screen also warms the species beside it,
-    // so "the request for id 2" is ambiguous without it
     signals.push({ id: request.variables['id'], operation: request.operationName, signal });
     if (request.operationName === COMPOSED_PAGE_OPERATION) {
       await new Promise<void>((resolve) => {
@@ -91,77 +89,47 @@ describe('the route loaders', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 25 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
-    // The page record carries the composed document the navigation runs in `meta.loaders` and its
-    // own document in `meta.pageLoaders` (what `usePageQuery()` reads). The navigation ran that
-    // chain, so the page is already rendered without the component issuing a fetch of its own.
     const page = app.router.getRoutes().find((record) => record.name === '[[id]]');
     expect(page?.meta.loaders).toHaveLength(1);
     expect(page?.meta['pageLoaders']).toHaveLength(1);
     expect(page?.meta['composed']).toBe(true);
-    // the retired `documents` map is gone: a route's sections are fragments of its own document
     expect(page?.meta['documents']).toBeUndefined();
-    // The documents load in the background (`routing.loaders: 'background'`), so the page mounts
-    // with its own pending state and the guard's one request fills it in place.
     await waitFor(
       () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
       app.client,
       'the species data',
     );
     expect(dexOf(app)).toBe('1');
-    // the chips row rendered from that same composed request, with the same testids as before
     expect(app.wrapper.find('[data-testid="species-types"]').findAll('li')).toHaveLength(2);
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
-    // for the species on screen, that is: the screen also warms the species beside it in the
-    // background (`src/pages/[[id]]/+page.vue`), which is a composed request for *another* id
     expect(countForId(mock, 'Info', 1)).toBe(0);
 
-    // The page's own read did read its document (it renders `Info` data, the chips its fragment) and
-    // still no second request went out: the composed request served it.
     await flushPromises();
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(speciesRequestsFor(mock, 1)).toHaveLength(1);
     expect(speciesRequestsFor(mock, 1)[0]?.['id']).toBe(1);
 
-    // Navigating to the next species reuses the component but is still one composed request:
-    // the loader fetches during navigation and the page's read joins it.
     const infoTwoBefore = countForId(mock, 'Info', 2);
     await app.router.push('/2');
     await waitFor(() => dexOf(app) === '2', app.client, 'dex 2');
-    // one composed read of species 2 in total: the warm the first screen started for it
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
-    // the new screen's own read joined the navigation's request: the only `Info` traffic for id 2
-    // is the neighbour warming the first screen had already started, and it is not repeated
     expect(countForId(mock, 'Info', 2)).toBe(infoTwoBefore);
 
     app.dispose();
   });
 
   it('keeps the page’s own read as the trigger when the loaders are not attached', async () => {
-    // `loaders: false` moves the generated loaders out of the navigation guard's list while the
-    // records keep their own documents in `meta.pageLoaders`, so the page still renders the same
-    // generated read through `usePageQuery()` and it is the page's own mount that issues the request
-    // (behaviour 6's pending first paint).
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountApp({ transport: mock.transport, path: '/1', loaders: false });
 
     await waitFor(() => dexOf(app) === '1', app.client, 'dex 1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
-    // no guard ran, so the composed document was never requested; the page's own `Info` was, once
-    // (the neighbour warming asks for the ids either side, which is not this one)
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(0);
     expect(countForId(mock, 'Info', 1)).toBe(1);
     app.dispose();
   });
 
   it('issues the whole matched chain in one request, never a waterfall', async () => {
-    // The species route is one record with one document (`Info`, which carries the chips row's
-    // `SpeciesTypes` fragment), so a navigation is a single request and a sequential guard cannot
-    // even produce a second one. The barrier below watches the navigation's own request (the composed
-    // operation, for the species on screen) and asserts the peak in-flight count for it, so a
-    // regression that put a per-section request back on the wire (a second composed request, or a
-    // participant request racing the composed one) shows up as a peak of two rather than as a passing
-    // arrival list. The screen's own traffic (the layout's `Favorites`, the neighbour it warms) is not
-    // part of the claim and is filtered out.
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const arrived: string[] = [];
     let inFlight = 0;
@@ -197,24 +165,16 @@ describe('the route loaders', () => {
     expect(arrived).toEqual([COMPOSED_PAGE_OPERATION]);
     expect(peak).toBe(1);
     expect(dexOf(app)).toBe('1');
-    // and the participant document sent no request of its own for this navigation
     expect(countForId(mock, 'Info', 1)).toBe(0);
     app.dispose();
   });
 
   it('lets the newest navigation win, and no longer cancels the one it supersedes', async () => {
-    // The species are numbered past the neighbours the first screen warms (`/1` warms `/2`), so both
-    // navigations below are genuinely cold and both reach for the wire.
     const slow = abortAwareTransport(60, dexFixture(8));
     const app = await mountApp({ transport: slow.transport, path: '/1' });
     await waitFor(() => dexOf(app) === '1', app.client, 'dex 1');
     expect(slow.answeredFor(1)).toBe(1);
 
-    // `/4` starts and its request is on the wire. A background loader does **not** hold the
-    // navigation, so `/4` has already committed by the time `/5` is pushed: there is no pending
-    // navigation left for the router to cancel, and `/4`'s request is answered into the cache the
-    // reader has walked away from. The superseded-navigation abort this test used to assert was a
-    // property of the awaited guard, not of the app.
     const superseded = app.router.push('/4');
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 20);
@@ -227,15 +187,9 @@ describe('the route loaders', () => {
       (entry) => entry.id === 4 && entry.operation === COMPOSED_PAGE_OPERATION,
     );
     expect(cancelled?.signal?.aborted).toBe(false);
-    // Whatever the abandoned read does, it cannot reach the screen: the reader keeps the species the
-    // last navigation asked for.
     expect(app.router.currentRoute.value.path).toBe('/5');
     expect(dexOf(app)).toBe('5');
 
-    // The abandoned navigation left nothing behind on screen: the page has its data (a flavour text
-    // is the last thing the composed document writes), the sprite is there, and the loader's own
-    // refs are settled. A shimmer is *not* asserted away: the evolution slots of a one-form species
-    // are placeholders on purpose, and they carry one.
     await waitFor(
       () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
       app.client,

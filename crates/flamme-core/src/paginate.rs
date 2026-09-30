@@ -136,7 +136,6 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
             continue;
         }
         if matches!(argument.value, Value::Variable(_)) {
-            // the user's own binding wins: `first: $limit` stays `first: $limit`
             bound.insert(name, print_argument(argument));
             continue;
         }
@@ -148,7 +147,6 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
         });
         plan.literals.push((name.to_string(), value_node_to_graphql_value(&argument.value)));
     }
-    // the strategy's arguments, in the runtime's canonical order, after the user's other args
     for name in accepted {
         match bound.get(name) {
             Some(existing) => plan.arguments.push(existing.clone()),

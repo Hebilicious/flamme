@@ -36,8 +36,6 @@ const TYPENAME: FieldSpec = {
 const movesField: FieldSpec = {
   type: 'Move',
   modifiers: '[Move!]!',
-  // what the compiler writes for `moves(limit: $limit, offset: 0) @paginate`: the page arguments
-  // the document wrote are kept, so every page lands under one key
   keyRaw: 'moves(limit: $limit, offset: 0)::paginated',
   visible: true,
   updates: ['append'],
@@ -161,7 +159,6 @@ describe('offset pagination', () => {
     expect(store.state.data?.species?.moves.map((move) => move.name)).toEqual(['tackle', 'growl']);
 
     const pages = offsetHandlers(PAGED, client);
-    // the first offset is the length of what is already loaded
     expect(pages.offset({ limit: 2 })).toBe(2);
     expect(countPage(client.cache, PAGED, { limit: 2 })).toBe(2);
 
@@ -169,11 +166,8 @@ describe('offset pagination', () => {
 
     const requests = requestsFor(mock, 'Paged');
     expect(requests).toHaveLength(2);
-    // the page request carries the document's own variables plus the advanced offset
     expect(requests[1]?.variables).toEqual({ limit: 2, offset: 2 });
-    // the page merged into the one `::paginated` field record: all four moves, in order
     expect(store.state.data?.species?.moves.map((move) => move.name)).toEqual(MOVES);
-    // a second click advances again rather than re-requesting the same window
     await pages.loadNextPage({ limit: 2 });
     expect(requestsFor(mock, 'Paged')[2]?.variables).toEqual({ limit: 2, offset: 4 });
   });
@@ -182,8 +176,6 @@ describe('offset pagination', () => {
     const { client, store } = await loaded();
     const pages = offsetHandlers(PAGED, client);
     await pages.loadNextPage({ limit: 2 });
-    // the field carries `updates: ['append']`, so the second page merged instead of replacing the
-    // first (a cursor connection's `edges` is the merge target, an offset list's field is its own)
     expect(store.state.data?.species?.moves).toHaveLength(4);
   });
 
@@ -195,10 +187,6 @@ describe('offset pagination', () => {
     expect(() => pages.offset({})).toThrow(/has no @paginate field/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The merge direction `fetchPage` passes (§6.8, `review-f5b`/`review-f5c`)
-// ---------------------------------------------------------------------------
 
 /**
  * The `SinglePage` offset artifact: the field carries **no** `updates`, because a SinglePage page
@@ -278,7 +266,6 @@ describe('the page merge direction (§6.8)', () => {
     const { client, sends } = recording();
     await client.fetchNextPage(PAGED_SINGLE, { limit: 2, offset: 0 });
     expect(sends).toHaveLength(1);
-    // a SinglePage offset page is the page's own record: there is nothing to merge into
     expect(sends[0]?.sendOptions?.cacheParams?.applyUpdates).toBeUndefined();
   });
 
@@ -286,8 +273,6 @@ describe('the page merge direction (§6.8)', () => {
     const { client, sends } = recording();
     await client.fetchPreviousPage(PAGED, { limit: 2, offset: 2 });
     expect(sends).toHaveLength(1);
-    // `offset` pages are windows of one array, so the direction the caller asked for never turns
-    // the merge around: dropping this branch passes `prepend` and the page lands at the head
     expect(sends[0]?.sendOptions?.cacheParams?.applyUpdates).toEqual(['append']);
   });
 });

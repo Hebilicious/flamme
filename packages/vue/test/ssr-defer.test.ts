@@ -191,9 +191,7 @@ describe('SSR of a deferred document', () => {
     const { client, commits, send } = incrementalClient();
     const flamme = createFlamme({ client });
 
-    // What a route loader does: await the query before rendering.
     await send();
-    // The client, meanwhile, saw the pending commit and then the filled one.
     expect(commits()[0]).toBe('{"chain":"pending"}');
     expect(commits().at(-1)).toBe('{"chain":"ready"}');
 
@@ -208,8 +206,6 @@ describe('SSR of a deferred document', () => {
   it('renders the fallback on the server when the loader did not wait, and hydrates onto it', async () => {
     const { client } = incrementalClient();
     const flamme = createFlamme({ client });
-    // No `await`: the stream is open when the render happens. This is the documented tradeoff —
-    // the server shows the fallback rather than blocking, and the client's first render agrees.
     const app = createSSRApp(Page);
     app.use(flamme.plugin);
     const html = await renderToString(app);

@@ -96,14 +96,12 @@ function selectSpecies(id: number): void {
 }
 
 onMounted(() => {
-  // the mobile bar's Search tab lands on `/dex?focus=search`
   if (route.query['focus'] === 'search') {
     dex.value?.focusSearch();
   }
 });
 
 onBeforeUnmount(() => {
-  // a refused write reported from this list must not outlive it on the device's strip
   clearDeviceMessages();
 });
 </script>
@@ -126,11 +124,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/*
- * The list fills the LCD exactly. There is no status paragraph here either: the device's status
- * strip renders the sync state (`+layout.vue`), which is what stopped the whole list from stepping
- * down 27px whenever the app went offline.
- */
 .list-page {
   display: flex;
   flex: 1 1 auto;

@@ -29,7 +29,6 @@ afterEach(() => {
     try {
       app.dispose();
     } catch {
-      // already disposed by the test itself
     }
   }
 });
@@ -108,7 +107,6 @@ describe('the lid’s tabs', () => {
     );
     await flushPromises();
 
-    // the species slab is the current one, whichever trigger opened the screen
     expect(currentSlab(app)).toBe('species');
   });
 
@@ -121,12 +119,10 @@ describe('the lid’s tabs', () => {
     );
     expect(currentSlab(app)).toBe('species');
 
-    // a species → species move stays in the same section
     await app.wrapper.find('#move-panel .species-nav a[href="/5"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/5', app.client, 'the next species');
     expect(currentSlab(app)).toBe('species');
 
-    // and back to the list, through the slab
     await dexSlab(app).trigger('click');
     await waitFor(
       () => app.router.currentRoute.value.path === '/dex',
@@ -140,16 +136,13 @@ describe('the lid’s tabs', () => {
   it('reopens the species the reader looked at last, and defaults to /1', async () => {
     const app = await open('/dex');
     await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
-    // no species has been opened in this session: the slab is the documented default
     expect(speciesSlab(app).attributes('href')).toBe('/1');
 
     await app.wrapper.find('.dex-row[data-id="4"] .dex-row-link').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/4', app.client, 'species 4');
     await flushPromises();
-    // the species screen remembered itself, and the slab follows without a reload
     expect(speciesSlab(app).attributes('href')).toBe('/4');
 
-    // leaving the section and coming back lands on the species the reader was on, not on Bulbasaur
     await dexSlab(app).trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/dex', app.client, 'the list');
     expect(speciesSlab(app).attributes('href')).toBe('/4');
@@ -167,7 +160,6 @@ describe('the lid’s tabs', () => {
     );
     first.dispose();
 
-    // a second page load, the same tab: the slab opens where the reader left off
     const second = await open('/dex', { adapter, keepLastSpecies: true });
     await waitFor(
       () => second.wrapper.findAll('.dex-row').length > 0,
@@ -181,15 +173,12 @@ describe('the lid’s tabs', () => {
   it('keeps the marks off every other control', async () => {
     const app = await open('/dex');
     await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
-    // exactly one element in the shell is a current page, and it is a lid slab
     const marked = app.wrapper.findAll('[aria-current="page"]');
     expect(marked).toHaveLength(1);
     expect(marked[0]?.classes()).toContain('nav-slab');
   });
 
   it('gives the current slab a material of its own', async () => {
-    // The three states have to be distinguishable, and the stylesheet is where that is decided: the
-    // current slab is the LCD's green, the hover is the lighter black, the press is the deep red.
     const app = await open('/dex');
     await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
     const layout = readFileSync(

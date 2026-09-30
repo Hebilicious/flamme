@@ -98,8 +98,6 @@ export function useFragment<A extends Artifact<'fragment'>>(
   type TData = ArtifactData<A>;
 
   const client = useClientFor(artifact);
-  // The generated document is `Artifact<'fragment', TData, never, TKey>`; the generic `A` only
-  // guarantees the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const result = shallowRef<QueryResult<TData> | null>(null);
@@ -149,7 +147,6 @@ export function useFragment<A extends Artifact<'fragment'>>(
     detach();
   }
 
-  // `getCurrentScope()` is `undefined` (not `null`) outside a scope, so the check is truthiness
   if (getCurrentScope()) {
     onScopeDispose(dispose);
   } else {
@@ -229,9 +226,6 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   const pageSize = refetch?.pageSize ?? 0;
   /** The path from the fragment's root to the list it pages; empty without a `@paginate` field. */
   const path = refetch?.path ?? [];
-  // The companion document the compiler generates for a fragment that owns a `@paginate` field
-  // (`<FragmentName>_Pagination_Query`, §7.3). Absent on a fragment without `@paginate`, and on a
-  // module generated before fragment pagination existed: the page methods warn once and no-op.
   const companion = artifact.paginationArtifact;
   const loadingNext = shallowRef(false);
   const loadingPrevious = shallowRef(false);
@@ -240,13 +234,7 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     if (refetch === undefined || method === 'offset') {
       return null;
     }
-    // `extractPageInfo` walks the fragment's **own** read: a connection embedded in a fragment's
-    // owner record has no path from the document root, so there is no `readConnection` to ask.
     const info = extractPageInfo(fragment.data.value, path);
-    // A server that reports `hasNextPage: true` with a `null` `endCursor` would otherwise leave the
-    // arrow enabled forever: every click re-requests the page the fragment already has, because
-    // there is no cursor to build the next request from (`review-slice34-adversarial.md` M7). The
-    // arrow reports what pagination can actually do, the same guard `useQuery` applies.
     return {
       ...info,
       hasNextPage: info.hasNextPage && info.endCursor !== null,
@@ -302,13 +290,9 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
       warnMissingCompanion();
       return;
     }
-    // §8.7: a `@loading` frame is a placeholder, so there is no loaded record to page from. The
-    // runtime no-ops this case too; the Vue layer must not even build the request, because a frame's
-    // page info is a placeholder rather than a cursor.
     if (!enabled() || fragment.pending.value) {
       return;
     }
-    // there is no page to send without the ` $fragments` entry the child read through
     const target = currentReference();
     if (target === null) {
       return;
@@ -348,8 +332,6 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
 
   async function loadOffsetPage(): Promise<void> {
     await requestPage('forward', loadingNext, () => ({
-      // the offset the next window starts at is how many entries the list already holds
-      // (`offsetHandlers`' `{ limit, offset }`; the compiler records `pageSize` from `limit`)
       offset: loadedEntries(),
       limit: pageSize,
     }));

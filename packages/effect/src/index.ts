@@ -12,12 +12,8 @@
  * operations behind them.
  */
 
-/* ------------------------------------------------------------------------------- the service */
-
 export { Flamme, makeFlammeService } from './service.js';
 export type { FlammeService } from './service.js';
-
-/* ------------------------------------------------------------------------------------ wiring */
 
 export { buildClient, clientLayer, flammeLayer } from './layer.js';
 export type {
@@ -28,8 +24,6 @@ export type {
   FlammeTransportConfig,
 } from './layer.js';
 
-/* -------------------------------------------------------------------------- local-first queue */
-
 export type {
   FlammeQueue,
   FlammeQueueFailure,
@@ -37,16 +31,12 @@ export type {
   FlammeQueueOutcome,
 } from './queue.js';
 
-/* ------------------------------------------------------------------------------- the effects */
-
 export { incremental, mutate, prefetch, query, subscribe } from './fns.js';
 export type {
   FlammeMutationOptions,
   FlammeMutationResult,
   FlammeQueryOptions,
 } from './operations.js';
-
-/* ------------------------------------------------------------------------------------ errors */
 
 export {
   FlammeCacheMissError,
@@ -65,7 +55,5 @@ export {
   toFlammeError,
 } from './errors.js';
 export type { FlammeError, FlammeFailureContext } from './errors.js';
-
-/* ------------------------------------------------------------------------------------- server */
 
 export { makeClientRuntime, makeRuntime } from './runtime.js';

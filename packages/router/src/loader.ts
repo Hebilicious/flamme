@@ -321,11 +321,6 @@ export function queryLoader<A extends Artifact<'query'>>(
     if (key !== attached) {
       stop?.();
       stop = client.cache.subscribe({
-        // The variables are part of the key: the registry indexes the `(record, field)` pairs a
-        // subscription reads *when it is created*, and the field keys depend on the variables
-        // (`species(id: 1)` vs `species(id: 2)`). Two navigations that share a key without them would
-        // leave the second subscription indexed against the first navigation's fields, so a write
-        // for the new variables would never mark it dirty and the loader would never be notified.
         key: `${ROOT_RECORD}::${artifact.hash}::${key}`,
         rootType: artifact.rootType,
         selection: artifact.selection,
@@ -348,20 +343,13 @@ export function queryLoader<A extends Artifact<'query'>>(
         return view.value;
       }
       if (pausedLoaders.has(loader)) {
-        // A read handle paused its own call (`pauseLoaderFor`): it wants this loader's refs, not a
-        // request, so the body stops here without sending.
         return view.value;
       }
       if (options.claim !== undefined && !(await options.claim(route))) {
-        // A longer chain in this navigation owns the request: its composed document is a superset of
-        // this one's, and the read above has already subscribed this loader's own view to the cache.
         return view.value;
       }
       const signal = context.signal;
       const pending = nextPayload();
-      // A background read is outstanding until its response settles, which is exactly how long the
-      // loader's own `isLoading` is true and the page's handle must report `fetching`
-      // (`pendingBackgroundLoaders`). The mark covers the whole read, `finally` below releases it.
       const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
         const request = client.query<ArtifactData<A>>(
@@ -369,17 +357,11 @@ export function queryLoader<A extends Artifact<'query'>>(
           requestOptions(variables, options.policy, signal, onFirstPayload),
         );
         const settled: QueryResult<ArtifactData<A>> | null = await Promise.race([
-          // The first payload reached the cache: the navigation is answerable now, and the request
-          // keeps streaming into the same read behind it.
           pending.then(() => null),
           request,
         ]);
         if (settled === null) {
-          // Nothing may throw after the navigation settled: the page's own read of this document
-          // joined the request and carries whatever it reports next.
           void request.catch(() => undefined);
-          // The same rule `failuresOf` applies, over the first payload the runtime handed us: a
-          // cache miss is not a failure, and a partial read reports through `partial`.
           const failures =
             firstPayload === null ? [] : failuresOf(firstPayload, query.partial === true);
           if (failures.length > 0) {
@@ -400,7 +382,6 @@ export function queryLoader<A extends Artifact<'query'>>(
         return view.value;
       } catch (error) {
         if (signal?.aborted === true) {
-          // the loader machinery only swallows the rejection when it is the signal's own reason
           throw signal.reason;
         }
         if (isAbortError(error, NEVER_ABORTED)) {
@@ -413,21 +394,9 @@ export function queryLoader<A extends Artifact<'query'>>(
       } finally {
         unmark?.();
       }
-      // `errors: true` opts this loader into `DataLoaderPlugin`'s `errors` list. vue-router only
-      // consults that list when the loader's own `options.errors === true`; without the opt-in an
-      // app-level `errors: [QueryLoaderError]` could never keep an expected failure (a missing
-      // species) from cancelling the navigation. With no such list configured, the rejection still
-      // fails the navigation exactly as before.
     },
-    // `lazy` is vue-router's own spelling for "do not hold the client-side navigation on this
-    // loader". It is deliberately **not** mirrored into the loader body: the body still awaits its
-    // read, which keeps `isLoading` honest for the page's `fetching`, keeps a failure on the loader's
-    // `error` ref, and is what the server awaits (vue-router's guard awaits a lazy loader on the
-    // server whatever this says), which is the SSR guarantee `background` documents.
     { errors: true, lazy: options.background === true },
   );
-  // The loader stays callable and stays the value `meta.loaders` holds; the definition rides on it
-  // so `useRouteQuery(loader)` can render the same read without the page naming the document again.
   return Object.assign(loader, definitionOf(options));
 }
 
@@ -515,9 +484,6 @@ export async function prefetchFragment<F extends Artifact<'fragment'>, P extends
 ): Promise<QueryResult<ArtifactData<F>>> {
   const document = asFragmentArtifact(fragment);
   const cached = readFragment(client, document, reference);
-  // A reference that is not a `{ parent, variables }` payload addresses no record, so there is
-  // nothing a parent request could warm; the read above is the whole answer (`readFragment`
-  // already warned about a malformed payload).
   if (!isFragmentRef(reference) || isWarm(cached)) {
     return cached;
   }

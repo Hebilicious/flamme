@@ -53,7 +53,6 @@ async function openFavourite(): Promise<{ app: MountedApp; mock: MockTransport }
 describe('a right-click on a favourite', () => {
   it('removes the drawer entry optimistically, through its own local-first mutation', async () => {
     const { app, mock } = await openFavourite();
-    // the drawer holds species 1, and the species page's star agrees with it
     expect(app.wrapper.find('[data-testid="favorites-list"]').findAll('.favorite-entry')).toHaveLength(
       1,
     );
@@ -61,13 +60,10 @@ describe('a right-click on a favourite', () => {
 
     const { event } = await rightClick(app, '[data-testid="favorites-list"] .favorite-entry');
 
-    // the browser's menu is out of the way for this target
     expect(event.defaultPrevented).toBe(true);
-    // the entry is gone in the same frame, and so is the star: one optimistic write moved both
     expect(app.wrapper.find('[data-testid="favorites-list"] .favorite-entry').exists()).toBe(false);
     expect(app.wrapper.find('[data-testid="favorites-empty"]').exists()).toBe(true);
     expect(app.wrapper.find('#favorite svg').attributes('fill')).toBe('none');
-    // exactly one write, and it is the removal
     expect(mock.count('SetFavoriteOff')).toBe(1);
     expect(mock.count('SetFavoriteOn')).toBe(0);
     app.dispose();
@@ -107,7 +103,6 @@ describe('a right-click on a favourite', () => {
   });
 
   it('leaves the browser menu alone where there is nothing to remove', async () => {
-    // species 2 is not a favourite: its star's right-click is not the app's business
     const mock = createMockTransport({ species: dexFixture(20), favorites: [1] });
     const app = await mountApp({ transport: mock.transport, path: '/2' });
     await waitFor(

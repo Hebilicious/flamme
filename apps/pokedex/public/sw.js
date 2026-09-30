@@ -1,4 +1,4 @@
-/*
+/**
  * The service worker: what makes a *cold start* offline work.
  *
  * The data is already durable (the local-first store keeps the cache and the write queue in
@@ -32,8 +32,6 @@ const SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/sprites/missing.png',
-  // the device's readout face: without it a cold start offline renders in the fallback font, and the
-  // readouts change width when it swaps in
   '/fonts/vt323-latin.woff2',
 ];
 
@@ -41,7 +39,6 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      // One missing file must not fail the install: each entry is added on its own.
       .then((cache) => Promise.all(SHELL.map((url) => cache.add(url).catch(() => undefined))))
       .then(() => self.skipWaiting()),
   );
@@ -117,7 +114,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname.startsWith('/graphql')) {
-    // the local-first store owns the data; the worker must not answer for the API
     return;
   }
   if (request.mode === 'navigate') {

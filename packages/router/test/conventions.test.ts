@@ -73,7 +73,6 @@ describe('the file pattern conventions', () => {
     expect(isNotFoundFile('[...notFound].vue')).toBe(true);
     expect(page('404.vue')).toEqual({ path: '/', params: ['pathMatch'], name: 'not-found' });
     expect(page('[...notFound].vue')['path']).toBe('/');
-    // nested: the catch-all sits under its directory, so it only matches there
     expect(page('shop/404.vue')['path']).toBe('/shop');
   });
 

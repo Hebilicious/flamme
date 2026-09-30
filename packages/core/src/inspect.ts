@@ -270,9 +270,6 @@ function selectionRows(
     }
     rows.push(fieldRow(context, field, key, childPath, parentType));
   }
-  // A spread the compiler did not record as a reference was inlined into this
-  // selection (`@mask_disable`, §7.12). The IR no longer names it, so the source
-  // AST is what keeps the tree showing the spread the author wrote.
   for (const fragment of context.spreads.get(path.join('.')) ?? []) {
     if (selection.fragments?.[fragment] !== undefined) {
       continue;

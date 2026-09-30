@@ -82,7 +82,6 @@ describe('the sidebar order', () => {
 
   it('lists the groups in reading order', () => {
     const groups = docs.site.nav.map((section) => section.title);
-    // Every declared group, in `GROUP_ORDER`, and nothing a page did not declare.
     expect(groups).toEqual(GROUP_ORDER.filter((group) => groups.includes(group)));
     expect(new Set(groups)).toEqual(new Set(docs.pages.map((page) => page.group)));
   });
@@ -92,11 +91,9 @@ describe('the sidebar order', () => {
     const expected = frontMatterPages().toSorted(compareReadingOrder);
     const sections = sidebarOrder(html);
 
-    // The sections a reader sees, in the order they see them.
     expect(sections.map((section) => section.title)).toEqual(
       GROUP_ORDER.filter((group) => sections.some((section) => section.title === group)),
     );
-    // And the items inside every section, which is the order the links appear in the markup.
     expect(sections.flatMap((section) => section.paths)).toEqual(
       expected.map((page) => pathOf(page.slug)),
     );

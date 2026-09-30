@@ -127,8 +127,6 @@ describe('check --json', () => {
       'server/schema.graphql': DEPRECATED_SCHEMA,
       'src/Info.gql': DEPRECATED_QUERY,
     });
-    // A deprecation is a warning: `flamme check` exits 0, so CI cannot be broken by a schema that
-    // merely declares a deprecated field (apps/docs/content/types.md).
     expect(await run(['check', '--json'], project.io)).toBe(0);
     const records = recordsOf(project);
     expect(records).toHaveLength(1);
@@ -207,7 +205,6 @@ describe('the JSON error value of an exit-2 run', () => {
       code: 'FLM2001',
       message: 'config file not found: ./nope.ts',
     });
-    // stderr keeps the one human line, so a person sees the same failure.
     expect(project.err).toEqual(['flamme: FLM2001: config file not found: ./nope.ts']);
   });
 
@@ -244,9 +241,6 @@ describe('the JSON error value of an exit-2 run', () => {
 
   it('leaves stdout empty when the line is malformed before --json is recognised', async () => {
     const project = await fixture();
-    // The parser stops at the first malformed token, so a `--json` that follows it is never seen;
-    // that is the one exit-2 shape `apps/docs/content/agents-and-ci.md` excludes from the JSON
-    // promise.
     expect(await run(['check', '--bogus', '--json'], project.io)).toBe(2);
     expect(project.out).toEqual([]);
     expect(project.err.join('\n')).toContain('Usage:');
@@ -315,8 +309,6 @@ describe('explain --json', () => {
   it('prints a null document and the real names, and exits 2, for an unknown name', async () => {
     const project = await fixture();
     expect(await run(['explain', 'Nope', '--json'], project.io)).toBe(2);
-    // The report is the only thing on stdout; the "no such document" line is a human message and
-    // must not be interleaved with the JSON a caller parses.
     expect(project.err).toEqual([]);
     const report = objectOf(project);
     expect(report['document']).toBeNull();

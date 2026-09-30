@@ -110,7 +110,6 @@ describe('stampOptimisticKeys', () => {
     };
 
     const stamped = stampOptimisticKeys(plain, data);
-    // identity, not a copy: a project that never uses the directive pays nothing
     expect(stamped.data).toBe(data);
     expect(stamped.sites).toEqual([]);
     expect(hasOptimisticKeys(plain)).toBe(false);

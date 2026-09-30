@@ -219,8 +219,6 @@ describe('the generated tree', () => {
     compiled = await compileFixture(await pocFiles(), POC_CONFIG, {
       schemaFile: 'server/schema.graphql',
     });
-    // The tree the Rust compiler wrote is the golden's subject; the fixture's schema
-    // never indexed, the run reports that as an error.
     files = compiled.tree;
     errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
   });
@@ -299,8 +297,6 @@ describe('the generated tree', () => {
     expect(hashDocument(sprite)).toBe(
       '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
     );
-    // The hash is over the untrimmed bytes: this is a *literal* pin, not a
-    // self-comparison, so a normalising `hashDocument` fails here.
     expect(info.endsWith('\n')).toBe(true);
     expect(info.endsWith('\n\n')).toBe(false);
     expect(hashDocument(info.trimEnd())).not.toBe(
@@ -309,7 +305,6 @@ describe('the generated tree', () => {
     expect(hashDocument(sprite.trimEnd())).not.toBe(
       '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
     );
-    // sha256('\n') and sha256('') pin the digest itself, not just its stability.
     expect(hashDocument('\n')).toBe(
       '01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b',
     );
@@ -332,15 +327,11 @@ describe('the generated tree', () => {
       }),
     );
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
-    // Resolve the real runtime package (its built declarations) the way a user's
-    // `node_modules` would, instead of reaching into its sources.
     const linkedModules = join(compiled.config.projectDir, 'node_modules/@flamme');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,
     );
-    // `props.ts` imports `PropType` from `vue` (the descriptor is a Vue prop declaration), so the
-    // check resolves the real package the same way a user's project would.
     await symlink(join(REPO_ROOT, 'node_modules/vue'), join(compiled.config.projectDir, 'node_modules/vue'), 'dir').catch(
       () => undefined,
     );
@@ -393,8 +384,6 @@ describe('the generated tree', () => {
       '-p',
       join(runtimeDir, 'tsconfig.check.json'),
     ]).catch((error: { readonly stdout?: string; readonly stderr?: string; readonly status?: number | null; readonly code?: string | number; readonly signal?: string | null }) => {
-      // A launch failure (ENOENT, killed, no exit status) is not a compiler
-      // failure: it must fail the test, not satisfy `expect('').toBe('')`.
       if (typeof error.status !== 'number' && (error.signal === null || error.signal === undefined)) {
         throw new Error(`tsc did not run: ${String(error.code)} ${String(error.signal)}`);
       }
@@ -411,19 +400,14 @@ describe('the generated tree', () => {
     const unmasked = (files.get('artifacts/Info.ts') ?? '').slice(
       (files.get('artifacts/Info.ts') ?? '').indexOf('export type Info$unmasked'),
     );
-    // B1: a literal `__typename` for a known concrete type, in `$unmasked`.
     expect(unmasked).toContain('readonly __typename: "Species";');
     expect(unmasked).toContain('readonly __typename: "SpeciesMoveConnection";');
     expect(unmasked).not.toContain('readonly __typename: string;');
-    // B1: the transitive spread closure is inlined (`SpriteInfo` through `SpeciesPreview`).
     expect(unmasked).toMatch(/readonly evolution_chain: ReadonlyArray<\{[\s\S]*readonly sprites: \{/);
-    // B2: `species` is nullable, so every flatten of it carries `| null`.
     expect(result88).toMatch(/readonly species: \{[\s\S]*?\} \| null;/);
     expect(unmasked).toMatch(/readonly species: \{[\s\S]*?\} \| null;/);
-    // B2: a nullable list element keeps its own `| null`.
     expect(result88).toContain('readonly node: {');
     expect(result88).toMatch(/readonly node: \{[\s\S]*?\} \| null;/);
-    // A4: the mutation payload carries its list operations.
     const toggle = files.get('artifacts/ToggleFavorite.ts') ?? '';
     expect(toggle).toContain('"operations": [');
     expect(toggle).toContain('"action": "toggle"');
@@ -454,13 +438,9 @@ describe('the generated tree', () => {
   it('compiles twice into identical bytes', async () => {
     const second = await generate(compiled.config, { check: true });
     expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    // Check mode writes nothing.
     expect(second.written).toEqual([]);
-    // The fixture's own generate already landed this tree, so a run over the complete
-    // tree writes nothing either.
     const third = await generate(compiled.config);
     expect(third.written).toEqual([]);
-    // A module the tree lost is rebuilt, and only it is rewritten.
     await rm(join(compiled.config.runtimeDir, 'artifacts/Info.ts'), { force: true });
     const repaired = await generate(compiled.config);
     expect(repaired.written).toEqual(['artifacts/Info.ts']);

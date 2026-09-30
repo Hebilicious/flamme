@@ -285,7 +285,6 @@ export function applyIncrementalPatch(
     return applyItemsPatch(cache, artifact, variables, patch);
   }
   if (patch.data === undefined || patch.data === null) {
-    // an errors-only patch (or a `completed` marker): nothing to write, the caller keeps the errors
     return { applied: false, missingPath: false, patch };
   }
   const node = resolvePath(cache, artifact.selection, ROOT_RECORD, patch.path, variables);
@@ -397,7 +396,6 @@ function resolvePath(
   while (index < path.length) {
     const part: string | number | undefined = path[index];
     if (part === undefined || typeof part === 'number') {
-      // a numeric step is only meaningful directly after the field that holds the array
       return null;
     }
     const spec: FieldSpec | undefined = current.selection.fields?.[part];

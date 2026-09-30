@@ -155,8 +155,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let config = request.config;
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
 
-    // The schema first: a project whose SDL cannot be indexed reports that and
-    // nothing else, exactly like the TypeScript pipeline.
     let index_options = SchemaIndexOptions::from_config(config);
     let schema = match build_schema_index(&request.schema.sdl, &index_options, &request.schema.file) {
         Ok(schema) => schema,
@@ -169,7 +167,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     };
     diagnostics.extend(schema.diagnostics.iter().cloned());
 
-    // Discovery: the caller's walk when it made one, this crate's otherwise.
     let mut extraction_diagnostics: Vec<Diagnostic> = Vec::new();
     let mut files: Vec<InputFile> = match &request.files {
         Some(files) => files
@@ -190,16 +187,11 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             .collect(),
         None => walk_project(config, &mut extraction_diagnostics),
     };
-    // Every stamp is this run's: the caller's file list carries no stat (the walk
-    // that produced it was about paths), and a stale stamp silently re-uses old
-    // text, so the session never trusts one it did not read.
     for file in &mut files {
         let (size, mtime_ns) = stamp(&file.absolute);
         file.size = size;
         file.mtime_ns = mtime_ns;
     }
-    // The integer stamps, for the cache: `SourceFile` carries milliseconds for the
-    // response, and the cache record has to keep the nanoseconds this run stat'ed.
     let stamps: HashMap<&str, u64> =
         files.iter().map(|file| (file.relative.as_str(), file.mtime_ns)).collect();
 
@@ -211,10 +203,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         .as_deref()
         .map(|files| files.iter().map(String::as_str).collect());
 
-    // Decide what the cache still describes. Without a change set nothing is
-    // re-usable (a full run re-reads the project); with one, every file the change
-    // set does not name (directly or through a `<script src>`) is re-used while its
-    // size and modification time are unchanged.
     let mut stale: HashSet<String> = HashSet::new();
     let mut reused: HashMap<String, String> = HashMap::new();
     match (&previous, &changed) {
@@ -253,8 +241,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         }
     }
 
-    // Read what the caller did not read, in parallel: an incremental run reads its
-    // change set, a full run reads the project.
     let mut texts: HashMap<String, String> = HashMap::new();
     let mut to_read: Vec<&InputFile> = Vec::new();
     for file in &files {
@@ -293,9 +279,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         })
         .collect();
 
-    // The composed route documents join the source list here, after the walk and after the cache
-    // decision, so they are always extracted from the text the request carries: they have no file
-    // on disk, and a previous run's residue describes an older composed text.
     let mut sources = sources;
     if let Some(composed) = request.route_documents {
         for document in composed {
@@ -315,10 +298,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         .unwrap_or_default();
     let (mut extracted, records) =
         extract_project_cached(config, &sources, &stale, &cached_residues);
-    // The composed route documents are synthetic: extraction sees them as ordinary `.gql` files
-    // (that is what makes them real artifacts), and the surface is what tells the barrel, the
-    // ambient declarations and the TypeScript route planner that they are not app API
-    // (`research/route-composition-design.md` §1.5).
     if let Some(composed) = request.route_documents {
         let composed_paths: HashSet<&str> =
             composed.iter().map(|document| document.relative.as_str()).collect();
@@ -331,14 +310,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     extraction_diagnostics.extend(extracted.diagnostics.iter().cloned());
     diagnostics.extend(extraction_diagnostics.iter().cloned());
 
-    // The depth limit, before anything recursive sees the tree. The parser bounds
-    // only the *lexical* nesting (`depth::MAX_PARSE_NESTING`); the document limit is
-    // lower and is measured here by an iterative walk, which follows fragment spreads
-    // because the compiler's own expansion does: 701 fragments, each spreading the
-    // next, measured two selection sets each and used to kill the process with
-    // SIGSEGV. An over-deep document is reported and dropped, exactly as a document
-    // that cannot be parsed is, so `prepare`, `validate`, the IR, emit and the
-    // response serialization never descend into it (`crates/flamme-core/src/depth.rs`).
     let expansion = crate::depth::FragmentExpansion::new(
         extracted
             .documents
@@ -365,10 +336,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             ),
             None => SourceLocation::document(&document.relative_path),
         };
-        // The one document a `FLM1049` reports measures two depths: what it is written
-        // as, and what the compiler's expansion of its spreads reaches. A chain of
-        // shallow fragments is the second, and a message about its nesting would send
-        // the reader to a definition that nests nothing.
         let plain = crate::depth::document_depth(&document.ast);
         let expanded = plain < depth;
         let limit = crate::depth::MAX_SELECTION_DEPTH;
@@ -413,10 +380,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         index: &prepared.index,
     }));
 
-    // Fragment pagination (research §3): every fragment that owns a `@paginate` field
-    // gets an internal `<Fragment>_paginated` clone plus a `<Fragment>_Pagination_Query`
-    // companion. The clone is registered in the index so the companion can inline it,
-    // and the companions are ordinary query documents from here on.
     let companions = if has_errors(&diagnostics) {
         crate::companion::CompanionSet {
             companions: Vec::new(),
@@ -436,9 +399,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut all_documents: Vec<RawDocument> = extracted.documents.clone();
     all_documents.extend(companions.documents.iter().cloned());
 
-    // The IR: a document the cache still describes is not built again. A changed
-    // schema or a changed `@list` registration reaches every document, and neither
-    // is derivable from one document's own text.
     let mut documents: Vec<IrDocument> = Vec::new();
     let mut compiled: Vec<String> = Vec::new();
     let current_fragments = fragment_raws(&extracted.documents, &prepared.index);
@@ -470,8 +430,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 ));
             }
         }
-        // A companion is derived from its fragment and cheap to rebuild, so it is
-        // never cached: it is rebuilt every run and the fragment points at it.
         for companion in &companions.companions {
             compiled.push(companion.document.name.clone());
             let mut ir = build_ir(
@@ -481,10 +439,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 &schema,
                 config,
             );
-            // The companion exists to write into the fragment's own connection, and a
-            // cache field is addressed by `keyRaw`. The clone binds the page arguments
-            // as variables, so its own key differs from the fragment's; the companion
-            // takes the fragment's key so a page lands where the fragment reads.
             let fragment_key = documents
                 .iter()
                 .find(|entry| entry.name == companion.fragment)
@@ -504,9 +458,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         }
     }
 
-    // The tree: every aggregate member, the artifacts this run rebuilt, and the
-    // artifact of a re-used document whose module is not on disk (a failed run's
-    // rollback or a plugin's tombstone removed it).
     let mut tree: Vec<OutFile> = Vec::new();
     if !has_errors(&diagnostics) {
         let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
@@ -517,9 +468,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         .map(|(path, contents)| OutFile { path, contents })
         .collect();
         if request.options.persisted && request.options.check {
-            // Check mode writes nothing: the persisted plugin reports the drift
-            // instead, and a project that does not compile keeps its ordinary
-            // diagnostics only (the guard above is the same one).
             let file = request
                 .persisted_path
                 .unwrap_or(PERSISTED_MANIFEST_FILE)
@@ -576,12 +524,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         })
         .collect();
 
-    // The next run's state. Reported only when this run reached the IR stage: a
-    // project that did not compile may not claim its documents are current. A caller
-    // with no cache to keep (`CompileOptions::save_cache`, which is what the CLI and
-    // a one-off `check` send) gets none at all: the state carries the IR of every
-    // document, and building and serializing megabytes of JSON for a value the caller
-    // drops is pure cost.
     let cache = if has_errors(&diagnostics) || !request.options.save_cache {
         None
     } else {
@@ -599,7 +541,6 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 .map(|file| CachedFile {
                     relative: file.relative.clone(),
                     size: file.size,
-                    // A composed route document has no file on disk and no stamp.
                     mtime_ns: stamps.get(file.relative.as_str()).copied().unwrap_or(0),
                     residue: records.get(&file.relative).cloned().unwrap_or_default(),
                 })
@@ -626,12 +567,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents: documents_out,
             imports,
             imported_names: extracted.imported_names.clone(),
-            // The IR surface carries the generated companions too: the TypeScript
-            // plugin host keeps only the extracted documents (`rehydrateDocuments`),
-            // while a caller that asked for the IR gets the whole artifact set.
             ir_documents: if request.options.include_ir { Some(documents) } else { None },
-            // The read-only inspectors get the schema surface from the same pass that
-            // built it, instead of indexing the SDL a second time.
             ir_schema: if request.options.include_ir {
                 Some(crate::request::IrSchema {
                     possible_types: schema.possible_types.clone(),
@@ -797,19 +733,11 @@ where
         for handle in handles {
             match handle.join() {
                 Ok(mine) => results.extend(mine),
-                // A worker that panicked outside its guarded read leaves its files
-                // without a result; the fill-in below reports them instead of
-                // letting them reach the caller as empty text.
                 Err(_) => {}
             }
         }
     });
-    // Every requested file has a result, one per occurrence: a file a dead worker
-    // never reached is an error, never a silent empty text.
     fill_unread(files, &mut results);
-    // The results arrive in completion order; the caller keys them by path, so the
-    // order only has to be deterministic for the read-error diagnostics. Sort by the
-    // walk's order instead of a thread's.
     let order: HashMap<&str, usize> = files
         .iter()
         .enumerate()
@@ -878,15 +806,6 @@ fn visit(
 ) {
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
-        // One stable sentence, no platform text (finding 3, option (b)); the
-        // matching comment in `packages/core/src/glob.ts` is the other half. Node
-        // reports libuv's `EACCES: permission denied, scandir '<path>'` and Rust
-        // reports `Permission denied (os error 13)`, and the two can never be
-        // byte-identical on every platform: libuv's errno strings and the path
-        // spelling differ (Windows reports the path with backslashes, and Rust's
-        // std does not expose the errno constants that would name EPERM apart from
-        // EACCES). Both backends therefore report the path alone; the diagnostic
-        // code and the severity carry what failed.
         Err(_) => {
             diagnostics.push(create_diagnostic(DiagnosticInput::error(
                 "FLM2001",
@@ -904,8 +823,6 @@ fn visit(
     let mut directories: Vec<std::path::PathBuf> = Vec::new();
     for name in names {
         let absolute = directory.join(&name);
-        // `stat`, not `lstat`: a symlink to a file is a file, exactly as the
-        // TypeScript walk sees it.
         let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
         if metadata.is_file() {
             let relative = to_posix(&absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy());

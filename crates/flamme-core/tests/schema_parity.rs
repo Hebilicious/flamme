@@ -38,9 +38,6 @@ fn schema_index_matches_the_frozen_expectation() {
         .get("schema.graphql")
         .expect("the snapshot emitted schema.graphql");
 
-    // Parser-independent: `mergeDirectiveDefinitions` is byte for byte the schema
-    // file the snapshot emitted, and the fixture declares none of the compiler's
-    // definitions, so `indexSdlFor` swaps in the repeatable `@key`.
     assert_eq!(&merge_directive_definitions(&snapshot.schema.sdl), schema_graphql);
     assert!(!has_directive_definition(&snapshot.schema.sdl, "key"));
     let indexed_sdl = index_sdl_for(&snapshot.schema.sdl);
@@ -55,10 +52,8 @@ fn schema_index_matches_the_frozen_expectation() {
     assert_eq!(index.file, snapshot.schema.file);
     assert!(!index.has_key_directive);
     assert!(index.diagnostics.is_empty(), "{:?}", index.diagnostics);
-    // `manifest.json` carries `schemaHash`, which is `sha256` of the merged SDL.
     assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
 
-    // The emitted files the index produces, byte for byte against the snapshot's tree.
     assert_eq!(&emit_schema_file(&index), schema_graphql);
     assert_eq!(
         &emit_enums(&index),
@@ -73,8 +68,6 @@ fn schema_index_matches_the_frozen_expectation() {
         snapshot.files.get("runtime/index.ts").expect("the snapshot emitted runtime/index.ts")
     );
 
-    // The index's own facts, read back out of the snapshot's files rather than out of
-    // the emit port's rendering.
     assert_eq!(frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")), string_map(&index.key_fields));
     assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     assert_eq!(
@@ -82,16 +75,11 @@ fn schema_index_matches_the_frozen_expectation() {
         input_shapes(&index)
     );
 
-    // `possibleTypes` has no generated file; these are the fixture schema's static
-    // shape, which the snapshot's own `possibleTypes` was read from by hand.
     assert_eq!(index.possible_types_of("Node"), ["Species", "Trainer", "Gym", "League"]);
     assert_eq!(index.possible_types_of("SearchResult"), ["Species", "Trainer", "Gym"]);
     assert_eq!(index.possible_types_of("Species"), ["Species"]);
     assert!(index.is_composite("SearchResult"));
     assert!(index.is_leaf("Region"));
-    // `extend enum Region` merges into the base enum, `extend type Badge` into the
-    // base type, and the `@key` the extension carries is invisible (the snapshot reads
-    // `type.astNode.directives`, which is the base definition's list).
     assert_eq!(index.enum_values("Region"), ["Kanto", "Johto", "Hoenn", "Sinnoh"]);
     assert_eq!(
         index.named_type("Badge").map(|entry| {
@@ -132,8 +120,6 @@ fn poc_schema_index_matches_the_frozen_expectation() {
     );
     assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     assert_eq!(frozen_inputs(text_of(&snapshot, "graphql/inputs.ts")), input_shapes(&index));
-    // `SpeciesMove: { keys: ['name'] }` names a field the type does not declare, so the
-    // configured key is the verified no-op: the type stays embedded.
     assert!(index.is_embedded("SpeciesMove"));
     assert_eq!(index.key_fields_for_type("Species"), ["id"]);
     assert!(!index.has_key_directive);
@@ -145,8 +131,6 @@ fn a_schema_that_declares_the_compiler_directives_matches_the_frozen_expectation
     assert!(snapshot.diagnostics.is_empty(), "the fixture schema is valid: {:?}", snapshot.diagnostics);
     let schema_graphql = text_of(&snapshot, "schema.graphql");
 
-    // `emitSchemaFile` returns the user's SDL verbatim once it declares `@key`; the
-    // indexing merge still adds the definitions that are missing.
     let mut base = snapshot.schema.sdl.clone();
     if !base.ends_with('\n') {
         base.push('\n');
@@ -163,12 +147,10 @@ fn a_schema_that_declares_the_compiler_directives_matches_the_frozen_expectation
     };
     assert!(index.has_key_directive);
     assert_eq!(index.index_sdl, merged);
-    // The user's non-repeatable `@key` stays, so no FLM1015 is possible.
     assert!(!index.index_sdl.contains(INDEX_KEY_DIRECTIVE));
     assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
     assert_eq!(frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")), string_map(&index.key_fields));
     assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
-    // The merge keeps the user's enum declarations and adds only `DedupeMatchMode`.
     assert_eq!(
         index.enum_values("CachePolicy"),
         ["CacheOrNetwork", "NetworkOnly", "CacheAndNetwork", "CacheOnly", "SessionOnly"]
@@ -197,9 +179,6 @@ fn schema_key_diagnostics_match_the_frozen_expectation() {
         return;
     };
     assert_eq!(diagnostic_keys(&index.diagnostics), expected);
-    // The key lists themselves still resolve the way the snapshot resolves them: the
-    // duplicate directive is dropped, the composite name stays in `schemaKeyFields`
-    // but not in the key fields, and the default key takes over.
     assert_eq!(index.schema_key_fields.get("Species").map(Vec::len), Some(0));
     assert_eq!(
         index.schema_key_fields.get("Trainer").map(Vec::as_slice),

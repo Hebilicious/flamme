@@ -22,11 +22,9 @@ describe('the product page', () => {
     const cms = createRecordingTransport('cms', cmsResponse);
     const app = await mountStorefront({ shop: shop.fetch, cms: cms.fetch, path: '/product/1' });
     try {
-      // the shop's payload
       expect(app.text('product-name')).toBe('Desk lamp');
       expect(app.text('product-price')).toBe('45.00');
       expect(app.text('product-stock')).toBe('In stock');
-      // the cms's payload, rendered by the layout the product page sits in
       expect(app.text('site-title')).toBe(FIXTURE_PAGE.title);
       expect(app.text('site-intro')).toBe(FIXTURE_PAGE.intro);
       expect(shop.count()).toBe(1);
@@ -45,8 +43,6 @@ describe('the product page', () => {
       await app.router.push('/product/2');
       await flushPromises();
       expect(app.text('product-name')).toBe('Desk chair');
-      // The layout is the same document with the same variables, and its payload is already in the cms
-      // cache: the second navigation asks the shop endpoint again and the CMS not at all.
       expect(shop.count()).toBe(2);
       expect(cms.count()).toBe(1);
       expect(app.text('site-title')).toBe(FIXTURE_PAGE.title);
@@ -60,7 +56,6 @@ describe('the product page', () => {
     const cms = createRecordingTransport('cms', cmsResponse);
     const app = await mountStorefront({ shop: shop.fetch, cms: cms.fetch, path: '/' });
     try {
-      // `/` is the index page, which owns no document: the navigation is the cms layout's alone.
       expect(app.text('site-title')).toBe(FIXTURE_PAGE.title);
       expect(app.host.querySelector('a[href="/product/1"]')).not.toBeNull();
       expect(shop.count()).toBe(0);

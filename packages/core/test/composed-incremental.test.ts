@@ -88,8 +88,6 @@ describe('a composed run lands every artifact it rebuilt', () => {
     expect(await artifact('Home')).toContain('"name"');
     expect(await artifact('Routeindex')).toContain('"name"');
 
-    // The edit reaches the page document; the composed route is planned from the same
-    // extraction, so both artifacts have to move.
     await writeFile(
       join(project.root, 'src/pages/index/+page.gql'),
       `query Home { site { name tagline } }\n`,

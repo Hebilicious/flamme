@@ -57,8 +57,6 @@ fn document(name: &str, kind: ArtifactKind, text: &str) -> RawDocument {
 
 /// Compiles a set of inline documents with the default config.
 fn compile(documents: Vec<RawDocument>) -> (Vec<IrDocument>, Vec<Diagnostic>) {
-    // `RustConfig::default()` carries the resolved defaults (`single`), so `@allLists` is
-    // observable without an override
     let config = RustConfig::default();
     let schema = build_schema_index(
         SCHEMA,
@@ -126,10 +124,6 @@ fn operations(artifact: &IrDocument, field: &str) -> Vec<flamme_core::contract::
         .and_then(|spec| spec.operations.clone())
         .unwrap_or_default()
 }
-
-// ---------------------------------------------------------------------------
-// `@when` / `@when_not`: list filters
-// ---------------------------------------------------------------------------
 
 /// Houdini's `@when`/`@when_not` take arbitrary key/value pairs, and the compiler
 /// records them on the **operation** as `must`/`must_not`
@@ -257,10 +251,6 @@ fn when_on_a_field_is_rejected() {
         .contains("only supported on a list operation spread"));
 }
 
-// ---------------------------------------------------------------------------
-// `@allLists`
-// ---------------------------------------------------------------------------
-
 /// `@allLists` sets the operation's `target` to `all`
 /// (`artifacts/selection.go:1677-1686`), overriding the configured default.
 #[test]
@@ -281,7 +271,6 @@ fn all_lists_marks_the_operation_target_all() {
         .expect("built");
     let recorded = operations(add, "addItem");
     assert_eq!(recorded[0].target.as_deref(), Some("all"));
-    // without the directive the operation keeps the configured target
     let plain = document(
         "Plain",
         ArtifactKind::Mutation,
@@ -332,10 +321,6 @@ fn all_lists_outside_a_list_spread_is_rejected() {
         diagnostic.message
     );
 }
-
-// ---------------------------------------------------------------------------
-// `@includeListID` and `@listID`
-// ---------------------------------------------------------------------------
 
 /// `@includeListID` requires `@list` or `@paginate` on the same field
 /// (`lists/validate.go:64-113`), and marks the list spec when it is legal.
@@ -426,10 +411,6 @@ fn list_id_outside_a_list_spread_is_rejected() {
         .message
         .contains("only supported on a list operation spread"));
 }
-
-// ---------------------------------------------------------------------------
-// `@paginate` inside a `@list` (`lists/validate.go:1369-1379`)
-// ---------------------------------------------------------------------------
 
 /// Houdini: "Paginated fields cannot be inside of lists. Please move this field into
 /// a fragment" — the page request needs one owner record, and a list element is not

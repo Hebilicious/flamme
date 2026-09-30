@@ -22,12 +22,10 @@ describe('a mutation while offline', () => {
     });
 
     expect(outcome.status).toBe('queued');
-    // visible immediately: the read resolves through the optimistic layer
     expect(harness.readSpecies()?.favorite).toBe(true);
     expect(harness.local.status.pending).toBe(1);
     expect(harness.local.queue[0]?.id).toBe(outcome.status === 'queued' ? outcome.id : '');
     expect(harness.operations()).toEqual(['Info']);
-    // durable: the snapshot holds the confirmed cache plus the queued intent
     const stored = decodedSnapshot(harness.adapter.read(DEFAULT_KEY) ?? '');
     expect(stored.queue).toHaveLength(1);
     expect(stored.cache.records['Species:1']?.['favorite']).toBe(false);
@@ -69,7 +67,6 @@ describe('a mutation while offline', () => {
     expect(first.status).toBe('queued');
     expect(second.status).toBe('queued');
     expect(harness.local.queue.map((entry) => entry.variables['name'])).toEqual(['Ivysaur', 'Venusaur']);
-    // the later layer sits above the earlier one, so the newest intent wins locally
     expect(harness.readSpecies()?.name).toBe('Venusaur');
     harness.dispose();
   });
@@ -85,7 +82,6 @@ describe('a mutation while offline', () => {
     expect(read.stale).toBe(false);
     expect(read.partial).toBe(false);
     expect(read.source).toBe('cache');
-    // a queued local write is not an invalidation, so no read refetches because of it
     expect(harness.operations()).toEqual(['Info']);
     harness.dispose();
   });
@@ -102,7 +98,6 @@ describe('a mutation while offline', () => {
     await harness.local.discard(outcome.id);
     expect(harness.readSpecies()?.favorite).toBe(false);
     expect(harness.local.status.pending).toBe(0);
-    // the discard is persisted, so a reload does not resurrect it
     expect(decodedSnapshot(harness.adapter.read(DEFAULT_KEY) ?? '').queue).toEqual([]);
     harness.dispose();
   });
@@ -127,7 +122,6 @@ describe('a mutation while offline', () => {
     expect(harness.operations()).toEqual(['Info', 'ToggleFavorite']);
     expect(harness.local.status.pending).toBe(0);
     expect(harness.local.status.lastSyncedAt).not.toBeNull();
-    // the server's payload landed in the base layer
     expect(harness.client.serialize().records['Species:1']?.['favorite']).toBe(true);
     harness.dispose();
   });
@@ -149,8 +143,6 @@ describe('the layer stack', () => {
       }
     });
 
-    // a plain `client.mutate`-style layer opened above the store's: the storage resolves layers in
-    // LIFO order, so the local layer can no longer be replaced
     harness.client.cache.createLayer(true);
     await harness.local.discard(outcome.id);
 

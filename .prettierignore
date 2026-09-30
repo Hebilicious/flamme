@@ -4,6 +4,5 @@ coverage
 .moon
 pnpm-lock.yaml
 
-# orchestrator-owned prose, not ours to reformat
 research
 spec

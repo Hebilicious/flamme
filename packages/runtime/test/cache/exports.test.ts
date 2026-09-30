@@ -55,7 +55,6 @@ describe('@flamme/runtime cache exports', () => {
     for (const name of FUNCTIONS) {
       expect(typeof exported(name)).toBe('function');
     }
-    // the namespace itself is an object, which is what makes the spread above meaningful
     expect(isRecord(runtime)).toBe(true);
   });
 });

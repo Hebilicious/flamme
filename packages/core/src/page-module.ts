@@ -117,8 +117,6 @@ const MAX_DEPTH = 8;
  */
 export function resolvePageModule(input: ResolvePageModuleInput): PageModuleResolution {
   const scanned = scanCode(input.source, input.file, input.relativePath, 0, input.source, 'ts');
-  // A module that does not parse has no export table to read; the FLM1011 the
-  // scan produced is the actionable diagnostic, so this adds nothing.
   if (scanned.diagnostics.some((entry) => entry.severity === 'error')) {
     return { document: undefined, diagnostic: undefined };
   }
@@ -242,7 +240,6 @@ function followImport(
       return { document: only, detail: '', offset: 0 };
     }
   }
-  // The generated spelling of a document export is `<Name>Document`.
   const stem = imported.endsWith('Document') ? imported.slice(0, -'Document'.length) : imported;
   const named = inFile.filter((entry) => entry.name === imported || entry.name === stem);
   if (named.length === 1 && named[0] !== undefined) {
@@ -263,8 +260,6 @@ function specifierCandidates(file: string, specifier: string): readonly string[]
     return [];
   }
   if (!specifier.startsWith('.') && !isAbsolute(specifier)) {
-    // A package specifier is not a project document: `$flamme` exports artifacts,
-    // not sources, and a page module cannot point at one that way.
     return [];
   }
   const base = isAbsolute(specifier) ? specifier : resolve(dirname(file), specifier);

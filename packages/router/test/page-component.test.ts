@@ -152,7 +152,6 @@ describe('the +page.vue spelling', () => {
     expect(record(componentOnly, 'about').loaders).toEqual([]);
     expect(componentOnly.warnings).toEqual([]);
 
-    // the flat component beside the document: `+page.gql` with no `+page.vue` is legal
     const documentOnly = planOf(
       {
         '/app/src/pages/about.vue': '<template><p>about</p></template>',
@@ -184,8 +183,6 @@ describe('the +page.vue spelling', () => {
       [document('src/pages/+page.gql', 'Home', 'query Home { species(id: 1) { id } }', 'file')],
     );
 
-    // `pages/+page.vue` is the record for `/` itself, so it is the only page that serves `/` and the
-    // layout that owns it needs no redirect: it is a record whose pathless child is that page
     expect(planned.routes.map((route) => route.name)).toEqual(['+layout', 'index']);
     expect(record(planned, '+layout').indexRedirect).toBeUndefined();
     expect(record(planned, 'index').component).toBe('/app/src/pages/+page.vue');
@@ -222,7 +219,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
     expect(pathOfPage(['teams', '[id]'], '+page.vue')).toEqual(
       pathOfPage(['teams', '[id]'], 'index.vue'),
     );
-    // a route group still adds no segment
     expect(pathOfPage(['(shell)', 'about'], '+page.vue').path).toBe('/about');
   });
 
@@ -249,8 +245,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
     const colocated = planOf(RECORD_FILES('+page.vue'));
 
     expect(tableOf(colocated)).toEqual(tableOf(indexed));
-    // both are the record of `teams`, wrapped by the root layout, with the directory's layout above
-    // the pages below it
     expect(record(colocated, 'teams').parent).toBe('+layout');
     expect(record(colocated, 'teams.+layout').children).toEqual(['teams', 'teams.[teamId]']);
   });
@@ -268,23 +262,17 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       'src/pages/dex.vue',
       'src/pages/teams/index.vue',
     ]);
-    // both messages name the loser and the winner
     expect(reported[0]?.message).toContain('"src/pages/dex.vue"');
     expect(reported[0]?.message).toContain('"src/pages/dex/+page.vue" wins');
     expect(reported[1]?.message).toContain('"src/pages/teams/index.vue"');
     expect(reported[1]?.message).toContain('"src/pages/teams/+page.vue" wins');
 
-    // the preferred spelling is the record, and it is the one vue-router renders
     expect(record(planned, 'teams').component).toBe('/app/src/pages/teams/+page.vue');
     expect(record(planned, 'dex').component).toBe('/app/src/pages/dex/+page.vue');
     expect(await matchedNames(planned, '/teams')).toEqual(['teams']);
   });
 
   it('plans the flat table record for record when every page is colocated', async () => {
-    // The pokedex shape: a root layout that owns no page of its own, a dynamic root record with a
-    // default and a one-segment directory record. The root layout is a record only through its
-    // static anchor (`/1`, the dynamic page's own default), and the anchor has to see a record that
-    // lives in a *directory* (`[[id]]/+page.vue`), not only a file in the pages root.
     const documents = [
       document(
         'src/pages/[[id]]/+page.gql',
@@ -308,7 +296,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
           'query Info($id: Int! = 1) { species(id: $id) { id } }',
         '/app/src/pages/dex.vue': '<template><h1>Dex</h1></template>',
         '/app/src/pages/dex/+page.gql': 'query Dex { species(id: 2) { id } }',
-        // a nested layout and a two-segment page, flat: `admin/settings.vue` beside its directory
         '/app/src/pages/admin/+layout.vue': '<template><RouterView /></template>',
         '/app/src/pages/admin/settings.vue': '<template><p /></template>',
         '/app/src/pages/admin/settings/+page.gql':
@@ -336,9 +323,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
     expect(flat.warnings).toEqual([]);
     expect(colocated.warnings).toEqual([]);
 
-    // The root layout is a record, `/` redirects to the page that can serve it (`[[id]]` is `/:id?`
-    // with `$id: Int! = 1`, so `/1`), and the handwritten-table consumer (`parent: '+layout'`) keeps
-    // working. `/dex` is a URL of its own and is never the target.
     expect(colocated.routes.map((route) => route.name)).toEqual([
       '+layout',
       '[[id]]',
@@ -357,9 +341,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
   });
 
   it('anchors the root layout at a dynamic directory record’s own default', () => {
-    // the pokedex root: the only root page is the dynamic record, so `/` redirects to the default
-    // its query declares (`$id: Int! = 1` is `/1`), and the record is read with its own directory's
-    // segments
     const planned = planOf(
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
@@ -386,9 +367,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
   });
 
   it('still reports the root layout when a directory record leaves it no anchor', () => {
-    // `[[id]]/+page.gql` declares a required `$id` with no default, so the dynamic record has no
-    // static spelling and the layout has no anchor: the layout owns no page and is reported, and
-    // the page renders it through `meta.layout`. The sibling scan has to see the directory record.
     const planned = planOf(
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
@@ -431,7 +409,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       ],
     );
 
-    // the anchor resolves once, through the record that won, and the loser is named
     expect(record(planned, '+layout').indexRedirect).toBe('/1');
     expect(record(planned, '[[id]]').component).toBe('/app/src/pages/[[id]]/+page.vue');
     const collisions = planned.warnings.filter((entry) => entry.code === 'FLM3001');
@@ -445,7 +422,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       '/app/src/pages/dex/+page.vue': '<template><h1>Dex</h1></template>',
     });
 
-    // `/dex` is not `/`: the layout owns no page for `/`, plans no record, and the loss is reported
     expect(planned.routes.map((route) => route.name)).toEqual(['dex']);
     expect(record(planned, 'dex').layout).toBe('/app/src/pages/+layout.vue');
     expect(planned.warnings.map((warning) => warning.code)).toEqual(['FLM3001']);
@@ -461,7 +437,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
       [document('src/pages/(shell)/about/+page.gql', 'About', 'query About { species(id: 1) { id } }', 'file')],
     );
 
-    // the rule is about a group's *own* directory: a page below it keeps the group's URL elision
     expect(record(planned, '(shell).about').path).toBe('/about');
     expect(record(planned, '(shell).about').component).toBe(
       '/app/src/pages/(shell)/about/+page.vue',
@@ -469,8 +444,6 @@ export const Page = graphql\`query About { species(id: 1) { id } }\`
     expect(record(planned, '(shell).about').loaders.map((loader) => loader.document)).toEqual([
       'About',
     ]);
-    // `/about` is a URL of its own and `/` never reaches it, so the group's layout owns no URL and
-    // plans no record: the page renders it through `meta.layout`
     expect(planned.routes.some((route) => route.name === '(shell).+layout')).toBe(false);
     expect(record(planned, '(shell).about').parent).toBeUndefined();
     expect(record(planned, '(shell).about').layout).toBe('/app/src/pages/(shell)/+layout.vue');

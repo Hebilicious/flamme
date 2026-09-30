@@ -121,8 +121,6 @@ describe('incremental extraction', () => {
     const files = first.artifacts.map((artifact) => artifact.artifactFile);
     const before = await readTree(project.config.runtimeDir, files);
 
-    // The change set names a file whose bytes did not change: every other file is
-    // reused from the cache, and nothing is rebuilt or rewritten.
     const second = await generate(project.config, {
       files: ['src/components/Sprite.vue'],
       cache,
@@ -144,8 +142,6 @@ describe('incremental extraction', () => {
       cache,
     });
 
-    // The edit is in the operation alone, so every other document's extracted text is
-    // the text the previous run read.
     expect(sourceOf(second, 'Favorites')).toContain('\t\tname\n');
     expect(sourceOf(second, 'Info')).toBe(sourceOf(first, 'Info'));
   });
@@ -176,7 +172,6 @@ describe('incremental extraction', () => {
       EXTERNAL('\tname\n\tid\n'),
       'utf8',
     );
-    // only the target changed; the SFC that points at it must be re-read anyway
     const second = await generate(project.config, {
       files: ['src/components/externals.ts'],
       cache,
@@ -192,7 +187,6 @@ describe('incremental extraction', () => {
     const original = await readFile(target, 'utf8');
     await writeFile(target, original.replace('\tlearned_at\n\tmethod\n', '\tmethod\n\tlearned_at\n'), 'utf8');
 
-    // `files: []` claims nothing changed; the file's stamp says otherwise
     const second = await generate(project.config, { files: [], cache });
     const move = sourceOf(second, 'MoveDisplay');
     expect(move).not.toBe(sourceOf(first, 'MoveDisplay'));
@@ -215,11 +209,9 @@ describe('incremental compilation', () => {
 
     expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(second.compiled).toEqual(['Favorites']);
-    // the artifact the edit reaches carries new bytes: its hash moved
     expect(artifactNamed(second.artifacts, 'Favorites').hash).not.toBe(
       artifactNamed(first.artifacts, 'Favorites').hash,
     );
-    // the artifact, the barrel (its `DocumentMap` key carries the document text) and the manifest
     expect(second.written).toEqual(['artifacts/Favorites.ts', 'index.ts', 'manifest.json']);
   });
 
@@ -236,8 +228,6 @@ describe('incremental compilation', () => {
       cache,
     });
     expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    // SpriteInfo declares the fragment; SpeciesPreview spreads it; Info spreads both.
-    // MoveDisplay, FavoritePreview, Favorites and ToggleFavorite do not.
     expect(second.compiled.toSorted()).toEqual(['Info', 'SpeciesPreview', 'SpriteInfo']);
     expect(second.written).toContain('artifacts/Info.ts');
     expect(second.written).not.toContain('artifacts/MoveDisplay.ts');
@@ -250,7 +240,6 @@ describe('incremental compilation', () => {
     await generate(project.config, { cache });
     const schema = join(project.root, 'server/schema.graphql');
     const original = await readFile(schema, 'utf8');
-    // A schema-only change is invisible to every document's own text.
     await writeFile(schema, `${original}\n# a comment is enough to move the schema hash\n`, 'utf8');
 
     const second = await generate(project.config, { files: [], cache });
@@ -277,7 +266,6 @@ describe('incremental compilation', () => {
       await writeFile(join(cold.root, file), edited, 'utf8');
       return result.compiled;
     };
-    // the fragment and its two parents, then the one edited operation
     expect(
       await edit('src/components/Sprite.vue', '\t\tfront\n', '\t\tfront\n\t\tback\n'),
     ).toEqual(['SpeciesPreview', 'SpriteInfo', 'Info']);
@@ -295,7 +283,6 @@ describe('incremental compilation', () => {
     expect(await readTree(incremental.config.runtimeDir, relative)).toEqual(
       await readTree(cold.config.runtimeDir, relative),
     );
-    // and the last run, whose change set is empty, rebuilt nothing at all
     expect(incrementalResult.compiled).toEqual([]);
   });
 });
@@ -315,15 +302,12 @@ describe('incremental emission', () => {
       cache,
     });
 
-    // Only the edited document's module is re-serialized; the aggregate members still
-    // describe the whole project and are written with it.
     expect(second.written).toContain('artifacts/Favorites.ts');
     expect(second.written).toContain('index.ts');
     expect(second.written).toContain('manifest.json');
     expect(second.written).not.toContain('artifacts/Info.ts');
     const manifest = await readFile(join(project.config.runtimeDir, 'manifest.json'), 'utf8');
     expect(manifestNames(manifest).toSorted()).toEqual(names);
-    // A module the run did not rebuild keeps the bytes the previous run wrote.
     expect(await readFile(join(project.config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toBe(
       infoBefore,
     );

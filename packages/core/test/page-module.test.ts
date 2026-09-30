@@ -82,8 +82,6 @@ import { graphql } from '$flamme'
 const panel = graphql\`fragment Panel on Post { id }\`
 </script>
 `,
-      // A fragment-only project is FLM1002 (never spread), so the page document
-      // spreads it: the fragment itself is a document, whatever surface declared it.
       'src/pages/+page.gql': 'query PanelPage { post(id: "1") { ...Panel } }',
     });
     expect(compiled.diagnostics).toEqual([]);
@@ -238,9 +236,6 @@ export const Page = graphql\`query Shadow { post(id: "2") { id } }\`
 
 describe('the extensionless import probe of the compiler', () => {
   it('reaches a document with a configured routing.documentExtensions entry', async () => {
-    // The specifier names a stem only. The compiler probes its built-in module
-    // extensions and then the project's own document extensions, so `../documents/Info`
-    // finds `Info.gqlx` because the config declares that extension.
     const page = "import Info from '../documents/Info'\n\nexport const Page = Info\n";
     const compiled = await extract(
       {
@@ -299,8 +294,6 @@ describe('two pages with a colocated document file', () => {
   });
 
   it('does not report FLM1010 for two pages declaring the same document handle', async () => {
-    // `+page.<handle>.gql` is scoped to its own directory (the router reads it by handle), so two
-    // routes may each declare `types` — the exemption is the documentFile's *pattern*, not one name
     const compiled = await extract({
       'src/pages/a/+page.gql': 'query A { post(id: "1") { id } }',
       'src/pages/a/+page.types.gql': 'query ATypes { post(id: "1") { id } }',
@@ -311,8 +304,6 @@ describe('two pages with a colocated document file', () => {
   });
 
   it('does not exempt a name the documentFile pattern does not match', async () => {
-    // a file that only looks like a named document (`+pagefoo.gql` has no `.handle` infix, and a
-    // handle is `[A-Za-z0-9_]+`) is still imported by path, so FLM1010 keeps reporting it
     const compiled = await extract({
       'src/pages/a/+pagefoo.gql': 'query A { post(id: "1") { id } }',
       'src/pages/b/+pagefoo.gql': 'query B { post(id: "2") { id } }',

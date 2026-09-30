@@ -22,9 +22,6 @@ describe('vizeCompiledFile', () => {
   });
 
   it('is undefined for every id that is not Vize’s compiled module', () => {
-    // No Vize: the raw SFC id (the primary strategy's input), a plain module that
-    // happens to end in `.vue.ts`, our own virtual ids and plugin-vue's own
-    // script request.
     expect(vizeCompiledFile('/app/src/App.vue')).toBeUndefined();
     expect(vizeCompiledFile('/app/src/tool.vue.ts')).toBeUndefined();
     expect(vizeCompiledFile('/app/src/App.vue?vue&type=script')).toBeUndefined();

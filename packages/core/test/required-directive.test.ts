@@ -162,9 +162,6 @@ describe('@required — compiler', () => {
   it('is accepted, no longer reserved, and stripped from raw', async () => {
     const result = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      // The directive is accepted: no error, and no "reserved directive" finding either.
-      // (`SUPPORTED_DIRECTIVES`/`RESERVED_DIRECTIVES` were the deleted validator's own tables;
-      // what a project observes is the diagnostic list and the printed document.)
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       expect(result.diagnostics.map((entry) => entry.code)).not.toContain('FLM1008');
       expect(result.document('Q').raw).not.toContain('@required');
@@ -182,7 +179,6 @@ describe('@required — compiler', () => {
         expect(spec.required).toBe(true);
         expect(spec.nullable).toBeUndefined();
       }
-      // a non-required sibling keeps its schema nullability
       expect(specAt(artifact, 'species').required).toBeUndefined();
       expect(specAt(artifact, 'species').nullable).toBe(true);
     } finally {
@@ -194,9 +190,6 @@ describe('@required — compiler', () => {
     const result = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
       const artifact = result.document('Q');
-      // `edges: [SpeciesEdge!]!` is non-null in the schema; its direct children are required, so the
-      // compiler marks the list nullable (`ReadonlyArray<…> | null`) and leaves `pokemon` (non-null,
-      // no required direct child) alone.
       const edges = specAt(artifact, 'pokemon', 'edges');
       expect(edges.nullable).toBe(true);
       expect(edges.required).toBeUndefined();
@@ -220,10 +213,8 @@ describe('@required — compiler', () => {
         const spec = specAt(artifact, 'pokemon', 'edges', name);
         expect(spec.required).toBe(true);
         expect(spec.nullable).toBeUndefined();
-        // a masked spread's fields stay out of the parent's own result...
         expect(spec.visible).toBe(false);
       }
-      // ...so the parent's list is nullable either way, and `$unmasked` shows the required shape
       expect(specAt(artifact, 'pokemon', 'edges').nullable).toBe(true);
       const source = result.artifact(artifact.name);
       expect(source).toContain('readonly cursor: string;');
@@ -241,7 +232,6 @@ describe('@required — compiler', () => {
       expect(item.abstractHasRequired).toBe(true);
       expect(item.nullable).toBe(true);
       const source = result.artifact(artifact.name);
-      // the required field renders non-null inside its branch
       expect(source).toMatch(/readonly title: string;/);
     } finally {
       await result.dispose();
@@ -306,7 +296,6 @@ describe('@required — runtime', () => {
     const read = cache.read<Record<string, unknown>>({ selection, variables: { id: 1, first: 1 } });
     const data = asRecord(read.data);
     expect(asRecord(data['pokemon'])['edges']).toBeNull();
-    // the untouched sibling keeps its data
     expect(asRecord(data['species'])['name']).toBe('Bulbasaur');
     expect(read.partial).toBe(true);
     const messages = warn.mock.calls.map((call) => String(call[0])).join(' ');
@@ -363,12 +352,7 @@ describe('@required — the generated type rejects a null check', () => {
   it('compiles an emitted tree where a required field narrows to `never` and its parent to null', async () => {
     const compiled = await compile({ 'src/Q.gql': REQUIRED_QUERY });
     try {
-      // The harness already wrote the generated tree at `config.runtimeDir`; the check file joins it.
       const runtimeDir = compiled.config.runtimeDir;
-      // TypeScript allows `=== null` on any type (it cannot know a server ignored `@required`), so
-      // the assertion is the narrowing: a required field has no null branch, which makes the checked
-      // value `never`, while the compiler-marked nullable parent narrows to `null` and stays
-      // unassignable to a non-null list (an unused suppression is itself a compile error).
       await writeFile(
         join(runtimeDir, 'check.ts'),
         `import type { Q$result } from './artifacts/Q'

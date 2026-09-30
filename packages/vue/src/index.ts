@@ -51,11 +51,9 @@ export type { DeepPartial, MutateOptions, MutationHandle, MutationOutcome } from
 export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';
 
-/* The predicates and the sentinel, re-exported so a template can import them from one place (§8.7). */
 export { Pending, PendingValue, isLoaded, isPending } from '@flamme/runtime';
 export { fragmentKey, isFragmentRef } from '@flamme/runtime';
 
-/* Types a component or its `defineProps` names without importing the runtime directly (§8 intro). */
 export type {
   Artifact,
   ArtifactData,

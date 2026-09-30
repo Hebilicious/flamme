@@ -71,7 +71,6 @@ impl Frozen {
         );
         let config: RustConfig =
             serde_json::from_value(config_value).expect("resolved config deserializes");
-        // An extraction-only snapshot carries no schema; nothing in it is compiled.
         let schema: SchemaInput = if value["schema"].is_object() {
             serde_json::from_value(value["schema"].clone()).expect("schema deserializes")
         } else {

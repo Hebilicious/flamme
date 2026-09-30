@@ -167,7 +167,6 @@ mod tests {
 
     #[test]
     fn fnv_matches_javascript() {
-        // Computed by the TypeScript compiler's `fnv1a32` for the same input.
         assert_eq!(fnv1a32(""), 0x811c_9dc5);
         assert_eq!(fnv1a32("a"), 0xe40c_292c);
         assert_eq!(fnv1a32("Info"), 0x8fe1_e625);

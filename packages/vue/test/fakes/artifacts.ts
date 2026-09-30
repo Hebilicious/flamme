@@ -18,8 +18,6 @@ import type {
   Variables,
 } from '@flamme/runtime';
 
-/* ------------------------------------------------------------------------------- type fixtures */
-
 /** The frame discriminant (§8.7): `undefined` on a loaded branch, `true` on a frame. */
 export interface FrameKey {
   readonly ' $loadingFrame'?: undefined;
@@ -136,8 +134,6 @@ export interface SpeciesFavoriteToggled$result {
   readonly speciesFavoriteToggled: { readonly id: number; readonly favorite: boolean };
 }
 
-/* ---------------------------------------------------------------------------------- selections */
-
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
 /** A visible scalar leaf under `@loading` (`LoadingType | T` per §9.2). */
@@ -200,9 +196,7 @@ const movesSelection: SubscriptionSelection = {
       modifiers: '[SpeciesMoveEdge!]!',
       keyRaw: 'edges',
       visible: true,
-      // the compiler's Infinite-pagination merge metadata lives on the connection's list field
       updates: ['append', 'prepend'],
-      // `@loading(count: 1)`: one placeholder edge (§7.2, §8.7)
       loading: { kind: 'value', list: { depth: 1, count: 1 } },
       selection: moveEdgeSelection,
     },
@@ -259,8 +253,6 @@ const speciesSelection: SubscriptionSelection = {
     SpeciesPreview: { arguments: {}, loading: true },
   },
 };
-
-/* ----------------------------------------------------------------------------------- artifacts */
 
 function artifact<K extends Artifact['kind'], TData, TInput, TKey = never>(document: {
   name: string;

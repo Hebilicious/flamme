@@ -116,7 +116,6 @@ describe('watchDirectory', () => {
     session.close();
     await session.closed;
 
-    // Events that arrive after the close are ignored.
     fake.emit('src/late.gql');
     await delay(20);
     expect(batches).toEqual([[]]);
@@ -144,7 +143,6 @@ describe('watchDirectory', () => {
     expect(finished).toBe(true);
     expect(fake.closed).toEqual([true]);
 
-    // Closing twice is a no-op.
     session.close();
     await session.closed;
   });

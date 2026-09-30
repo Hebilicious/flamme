@@ -52,8 +52,6 @@ describe('rewriteFile: .ts tagged template', () => {
     });
 
     expect(result.changed).toBe(true);
-    // The appended imports share the first line on purpose: an inserted line
-    // would shift every mapped position after it (review C3).
     expect(result.code).toBe(
       [
         "import Info from '$flamme/artifacts/Info';import { graphql } from '$flamme'",
@@ -69,8 +67,6 @@ describe('rewriteFile: .ts tagged template', () => {
     if (result.map === undefined) {
       throw new Error('expected a sourcemap');
     }
-    // `const after` is original line 7; the two tag lines that disappeared move
-    // it up to generated line 5, and the map says exactly that.
     expect(trace(result.map, 5, 0)).toMatchObject({ line: 7, column: 0 });
   });
 
@@ -215,7 +211,6 @@ describe('rewriteFile: .ts tagged template', () => {
       }),
     ]);
 
-    // narrowed to `.gql`: a `.graphql` specifier is not a document import any more
     const narrowed = rewriteFile(mixed, {
       filename: '/app/src/routes/+page.ts',
       relativePath: 'src/routes/+page.ts',
@@ -225,7 +220,6 @@ describe('rewriteFile: .ts tagged template', () => {
     expect(narrowed.changed).toBe(false);
     expect(narrowed.code).toBe(mixed);
 
-    // extended with `.graphqls`: both the default pair and the added extension are rewritten
     const extended = rewriteFile(mixed, {
       filename: '/app/src/routes/+page.ts',
       relativePath: 'src/routes/+page.ts',
@@ -272,8 +266,6 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
     expect(result.code).toContain("import Info from '$flamme/artifacts/Info'");
     expect(result.code).not.toContain('graphql`fragment Info');
     expect(result.code).toContain('const query = Info');
-    // The document disappears, so the trailing statement moves up four lines;
-    // it was line 12 in the original file.
     const afterLine = result.code.split('\n').findIndex((line) => line.startsWith('const after'));
     expect(afterLine).toBeGreaterThan(-1);
 
@@ -281,7 +273,6 @@ describe('rewriteFile: <script setup> in a .vue file', () => {
       throw new Error('expected a sourcemap');
     }
     expect(trace(result.map, afterLine + 1, 0)).toMatchObject({ line: 12, column: 0 });
-    // The template must still map to itself.
     expect(trace(result.map, 2, 2)).toMatchObject({ line: 2, column: 2 });
   });
 
@@ -413,8 +404,6 @@ describe('rewriteFile: skip paths', () => {
       index: index('Info'),
     });
 
-    // A type-only import still occupies the name in the source text, so the
-    // rewrite is conservative and binds its own local instead of reusing it.
     expect(result.code).toContain("from '$flamme/artifacts/Info'");
     expect(result.code).toContain('const a = Info$artifact');
   });
@@ -458,7 +447,6 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
 
     expect(result.changed).toBe(true);
     expect(result.code).toBe(page.replace("'@flamme/router/auto'", "'$flamme/records/_id_'"));
-    // the call site itself is untouched: `usePageQuery()` still takes no argument
     expect(result.code).toContain('const { data } = usePageQuery()');
   });
 
@@ -501,9 +489,6 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
   });
 
   it('keeps the statement-level `type` of a type-only import', () => {
-    // `import type { usePageQuery }` is a type-only statement: the rewrite moves the
-    // name to the record module, and the `type` has to travel with it, or the import
-    // becomes a value import of a module the file never loads.
     const all = [
       '<script setup lang="ts">',
       "import type { usePageQuery } from '@flamme/router/auto'",
@@ -524,7 +509,6 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
       ),
     );
 
-    // and the names that stay keep it too
     const kept = [
       '<script setup lang="ts">',
       "import type { usePageQuery, RouteQueryHandle } from '@flamme/router/auto'",
@@ -571,7 +555,6 @@ describe('rewriteFile: the usePageQuery import of a route component', () => {
       ),
     );
 
-    // a second pass over the rewritten source changes nothing
     const again = rewriteFile(result.code, {
       filename: '/app/src/pages/index.vue',
       relativePath: 'src/pages/index.vue',

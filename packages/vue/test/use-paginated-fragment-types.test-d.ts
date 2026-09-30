@@ -33,8 +33,6 @@ test('usePaginatedFragment returns the fragment handle plus the §8.3 page surfa
   expectTypeOf(handle.pageInfo).toEqualTypeOf<ComputedRef<PageInfo | null>>();
   expectTypeOf(handle.hasNextPage).toEqualTypeOf<ComputedRef<boolean>>();
   expectTypeOf(handle.loadingNextPage).toEqualTypeOf<ComputedRef<boolean>>();
-  // the cursor members are optional, exactly as they are on a query handle: an offset-paginated
-  // fragment's handle has neither
   expectTypeOf(handle.hasPreviousPage).toEqualTypeOf<ComputedRef<boolean> | undefined>();
   expectTypeOf(handle.loadingPreviousPage).toEqualTypeOf<ComputedRef<boolean> | undefined>();
   expectTypeOf<PaginatedFragmentHandle<SpriteInfo$data>['loadNextPage']>().returns.toEqualTypeOf<

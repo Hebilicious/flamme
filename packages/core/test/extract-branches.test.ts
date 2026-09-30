@@ -129,7 +129,6 @@ export const f = graphql('query Unbound { favorites { id } }')
       { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
       fixture.root,
     );
-    // A directory named like a document: readable by the walk, not by readFile.
     await writeFile(join(fixture.root, 'src', 'Empty.gql'), '', 'utf8');
     const result = await extractProject(config, { files: ['src/Empty.gql', 'src/Gone.gql'] });
     expect(result.documents.map((document) => document.name)).toEqual(['Gone']);

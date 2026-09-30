@@ -218,8 +218,6 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
   return {
     Query: {
       async species(_source, { id, delay }) {
-        // Artificial latency in milliseconds, so the client's delayed loading
-        // states are observable (the example passes `delay: 500`).
         if (delay) {
           await sleep(delay);
         }
@@ -297,7 +295,6 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           mutationContext.favorites.delete(id);
         }
         const species = speciesAt(id);
-        // the subscription is a change channel: a write that changed nothing publishes nothing
         if (changed) {
           mutationContext.events.publish({ species });
         }
@@ -319,7 +316,6 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
       },
 
       name(source) {
-        // The English display name the dex renders (`Mr. Mime`); `source.name` stays the slug.
         return source.display_name;
       },
 

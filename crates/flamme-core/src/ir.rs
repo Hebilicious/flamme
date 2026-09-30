@@ -178,8 +178,6 @@ pub fn build_ir(
         fragment_selections.push((name, built));
     }
 
-    // Houdini emits one `refetch` block per paginated document, in either mode
-    // (`selection.go:1087-1114`); at most one field can pair with it (`FLM1009`).
     let paginated = state.paginated.first().cloned();
     let raw = print_raw(
         document,
@@ -195,9 +193,6 @@ pub fn build_ir(
         state.paginated.iter().map(|entry| entry.path.clone()).collect();
     let mut fragment_types: Vec<(String, String)> = Vec::new();
     for entry in documents {
-        // `indexProject` only ever reads a document's first definition, and a
-        // redeclared fragment keeps its first definition, so this walk reproduces
-        // the index's own insertion order.
         if let Some(Definition::Fragment(node)) = entry.ast.definitions.first() {
             if index.fragments.contains_key(&node.name.value)
                 && !fragment_types.iter().any(|(name, _)| name == &node.name.value)
@@ -239,17 +234,11 @@ pub fn build_ir(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Document-level helpers
-// ---------------------------------------------------------------------------
-
 /// The directives of an operation or fragment definition.
 fn definition_directives(definition: &Definition) -> &[Directive] {
     match definition {
         Definition::Operation(node) => &node.directives,
         Definition::Fragment(node) => &node.directives,
-        // A type system definition carries directives too, but the extraction rejects
-        // the document before the IR is built.
         Definition::TypeSystem(_) => &[],
     }
 }
@@ -462,10 +451,6 @@ fn spread_names(selection_set: &SelectionSet) -> Vec<String> {
     names
 }
 
-// ---------------------------------------------------------------------------
-// Input
-// ---------------------------------------------------------------------------
-
 /// The variables spec of one document (`input` in the artifact literal).
 fn build_input(
     definition: &Definition,
@@ -484,8 +469,6 @@ fn build_input(
             }
             collect_input_types(&variable.type_node, schema, &mut types);
         }
-        // §6.8/§7.3: the page variables the runtime sends are part of the document's
-        // input, so a user may pass them and `marshalInputs` applies a literal's default.
         for name in injected_variable_order_from(injected) {
             let Some(variable) = map_get(injected, name) else {
                 continue;
@@ -589,10 +572,6 @@ fn js_number(value: f64) -> serde_json::Number {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Selection building
-// ---------------------------------------------------------------------------
-
 /// The shared `__typename` spec: `{ type: 'String', modifiers: 'String!', keyRaw: '__typename' }`.
 fn typename_spec() -> FieldSpec {
     FieldSpec {
@@ -669,9 +648,6 @@ impl State<'_> {
         let mut fields: JsObject<FieldSpec> = JsObject::new();
         let mut fragments: JsObject<FragmentSpec> = JsObject::new();
         let mut injections: JsObject<FieldSpec> = JsObject::new();
-        // Fields every possible type of the parent has, i.e. everything not
-        // contributed by an inline fragment: the `%other` branch of the §9.2 union
-        // and the common part of every concrete branch.
         let mut common: JsObject<FieldSpec> = JsObject::new();
         let mut branches: JsObject<SubscriptionSelection> = JsObject::new();
         if context.root || !context.path.is_empty() {
@@ -685,8 +661,6 @@ impl State<'_> {
                     let response_key = node.response_key().to_string();
                     let spec = self.build_field(node, context, &response_key);
                     if let Some(spec) = spec {
-                        // A repeated response key merges its sub-selection instead of
-                        // replacing it (two mergeable selections are one response key, §9.2).
                         let merged = merge_field_spec(fields.get(&response_key), &spec);
                         fields.insert(response_key.clone(), merged);
                         let merged = merge_field_spec(common.get(&response_key), &spec);
@@ -699,19 +673,10 @@ impl State<'_> {
                         let path_key = key(&context.path);
                         let mut operations =
                             map_get(&self.operations, &path_key).cloned().unwrap_or_default();
-                        // §7.10: the spread's own `@append`/`@prepend` decides the
-                        // position (the configured default only fills in when neither
-                        // is present), and `@listTarget(name:)` names the list the
-                        // operation lands in. A named list is exactly one list, so the
-                        // target is `single` whatever `defaultListTarget` says.
                         let list_target = directive_string_argument(
                             find_directive(&node.directives, "listTarget"),
                             "name",
                         );
-                        // §4: `@allLists` overrides the configured target and applies the
-                        // operation to every cached instance of the list
-                        // (`artifacts/selection.go:1677-1686`); naming one list with
-                        // `@listTarget` is the opposite, so it stays `single`.
                         let all_lists = find_directive(&node.directives, "allLists").is_some();
                         operations.push(ListOperation {
                             action: action.clone(),
@@ -725,9 +690,7 @@ impl State<'_> {
                                 self.config.default_list_target.clone()
                             }),
                             path: None,
-                            // §4: the `@when`/`@when_not` pairs the operation applies under.
                             when: list_when_of(node),
-                            // §5: the opaque list instance the operation targets.
                             list_id: find_directive(&node.directives, "listID")
                                 .and_then(|directive| directive.argument("value"))
                                 .map(|argument| value_node_to_graphql_value(&argument.value)),
@@ -744,17 +707,12 @@ impl State<'_> {
                     let masked = spread_is_masked(node, self.config);
                     let when = when_directives_of(node);
                     let required = find_directive(&node.directives, "required").is_some();
-                    // §7.13: `@defer` on the spread. The directive stays in `raw` (the
-                    // server must apply it), and the artifact records the target so the
-                    // runtime can merge the patch at `path`.
                     let defer = find_directive(&node.directives, "defer").map(|directive| {
                         fragment_defer_spec(self, directive, &context.path, Some(&name))
                     });
                     if let Some(spec) = &defer {
                         self.deferred.push(spec.clone());
                     }
-                    // §7.12: an unmasked spread contributes its fields as the parent's
-                    // own and gets **no** `$fragments` entry.
                     if masked {
                         let spec = FragmentSpec {
                             arguments: JsObject::new(),
@@ -765,8 +723,6 @@ impl State<'_> {
                         let merged = merge_fragment_spec(fragments.get(&name), &spec);
                         fragments.insert(name.clone(), merged);
                     }
-                    // The spread's fields are inlined into this selection; masking is a
-                    // read-time concern expressed by the `visible` flag (D3, §3.5).
                     if !context.inlining.contains(&fragment.name.value) {
                         let mut inlining = context.inlining.clone();
                         inlining.push(fragment.name.value.clone());
@@ -793,12 +749,7 @@ impl State<'_> {
                     }
                 }
                 Selection::InlineFragment(node) => {
-                    // An inline fragment: its type condition becomes the parent type of
-                    // the nested selection, so a field that exists only on the concrete
-                    // type is kept (A1), and the branch is recorded for the §9.2
-                    // discriminated union.
                     let condition = node.type_condition.as_ref().map(|entry| entry.name.value.clone());
-                    // §7.13: `@defer` on an inline fragment.
                     let inline_defer = find_directive(&node.directives, "defer")
                         .map(|directive| fragment_defer_spec(self, directive, &context.path, None));
                     if let Some(spec) = &inline_defer {
@@ -813,8 +764,6 @@ impl State<'_> {
                             ..context.clone()
                         },
                     );
-                    // The mark has to sit on the branch selection too, not only on the
-                    // parent's flattened fields.
                     let nested = match &inline_defer {
                         None => raw,
                         Some(spec) => mark_deferred_selection(&raw, spec),
@@ -844,7 +793,6 @@ impl State<'_> {
             }
         }
 
-        // Injections sit directly after `__typename` (§3.5, and the golden layout).
         let parent_path: Vec<String> = if context.path.is_empty() {
             Vec::new()
         } else {
@@ -916,10 +864,6 @@ impl State<'_> {
     /// One field of a selection set.
     fn build_field(&mut self, node: &Field, context: &Context, response_key: &str) -> Option<FieldSpec> {
         let schema = self.schema;
-        // `__typename` is a meta field: it is not in the schema's field map, but it
-        // is selectable (and aliasable) like any other field (A15). The unaliased
-        // form keeps the shared constant, which is how the emitter recognises the
-        // injected field.
         if node.name.value == TYPENAME {
             return Some(if response_key == TYPENAME {
                 typename_spec()
@@ -944,11 +888,6 @@ impl State<'_> {
 
         let pagination = paginate_directive
             .and_then(|_| self.register_pagination(node, &named, &path, &context.parent_type));
-        // §6.8/§7.3: a paginated field's page arguments must be variables, because the
-        // runtime sends the page's cursors (or `limit`/`offset`) per request; frozen
-        // literals would make every page request identical. The bindings are recorded
-        // once per document, and which arguments they are follows the field's value
-        // type: the four cursors for a connection, `limit`/`offset` for a list.
         let cursor_plan = pagination
             .as_ref()
             .map(|spec| page_argument_plan(node, &spec.method));
@@ -990,17 +929,11 @@ impl State<'_> {
             }
         }
         if let Some(current) = child.as_ref() {
-            // Houdini injects `pageInfo` for a connection only (`addFields.go:191-206`); an
-            // offset-paginated list has no page info at all.
             if pagination.as_ref().is_some_and(|spec| spec.paginated)
                 && current.fields.get("pageInfo").is_none()
             {
                 let mut ordered: JsObject<FieldSpec> = JsObject::new();
                 ordered.insert(TYPENAME, typename_spec());
-                // A paginated **fragment**'s handle reads `pageInfo` out of the
-                // fragment's own (masked) data, so the injected page info is visible
-                // there; in a document the unmasked connection read serves the page
-                // helpers and masked reads keep the injection out of the user's view.
                 let page_info_visible = self.is_fragment;
                 for name in ["endCursor", "hasNextPage", "hasPreviousPage", "startCursor"] {
                     let spec = page_info_field(self, name, None, cascade, page_info_visible);
@@ -1035,10 +968,6 @@ impl State<'_> {
         }
 
         if let Some(current) = child.as_ref() {
-            // A `@paginate` connection whose document selects only `nodes` still needs `edges`:
-            // the runtime hangs the edge a local insert synthesizes on it, and a page write has
-            // nowhere to land without it. The reference repairs the selection the same way
-            // (`lists/validate.go:953-1020`, `review-f3`).
             if pagination.as_ref().is_some_and(|spec| spec.paginated)
                 && current.fields.get("edges").is_none()
             {
@@ -1054,18 +983,11 @@ impl State<'_> {
             }
         }
 
-        // §7.10: `@paginate(name:)` enrols the connection in the list system, so the field
-        // carries the same `list` spec `@list(name:)` would write (Houdini's
-        // `discovered_lists.name`). `@list` wins when both are present, which validation
-        // rejects anyway.
         let include_list_id = find_directive(&node.directives, "includeListID").is_some();
         let list = list_directive
             .or(paginate_directive)
             .and_then(|directive| build_list(self, directive, &field_type, include_list_id));
         let loading = loading_spec(loading_directive, cascade, child.is_some(), &field_type);
-        // The recorded `@paginate` names the **resolved** mode: a bare `@paginate` takes the
-        // configured default, so the artifact's `directives` entry and its `pagination` spec
-        // never disagree about the same field.
         let resolved_mode = paginate_directive.map(|_| {
             pagination
                 .as_ref()
@@ -1078,17 +1000,12 @@ impl State<'_> {
         let args = node.arguments.clone();
         let operations = map_get(&self.operations, &key(&path)).cloned();
         let abstract_field = !schema.possible_types_of(&named).is_empty();
-        // `@required` on this field makes it non-null; a required *child* makes this
-        // field the nearest nullable ancestor the child's null bubbles to, so the
-        // compiler marks it nullable even when the schema calls it non-null.
         let required = find_directive(&node.directives, "required").is_some();
         let child_has_required = child.as_ref().is_some_and(selection_has_required_child);
-        // §7.14: the field that will hold a created record's server id.
         let optimistic_key = find_directive(&node.directives, "optimisticKey").is_some();
         if optimistic_key {
             self.optimistic_keys = true;
         }
-        // §7.13: `@stream` is real GraphQL the server applies, so it stays in `raw`.
         let stream = find_directive(&node.directives, "stream")
             .map(|directive| stream_defer_spec(self, directive, &path));
         if let Some(spec) = &stream {
@@ -1098,7 +1015,6 @@ impl State<'_> {
         let mut spec = FieldSpec {
             type_name: named.clone(),
             modifiers: type_ref_string(&field_type),
-            // §3.2: `keyRaw` is the **field name** plus arguments, never the response key.
             key_raw: key_raw_for(&node.name.value, pagination.as_ref(), &args, cursor_plan.as_ref()),
             selection: child,
             visible: Some(true),
@@ -1191,7 +1107,6 @@ impl State<'_> {
                 argument_int("last") && has_argument("before"),
             )
         } else {
-            // Houdini: an offset page is always forward (`validate.go:1469-1475`).
             ("offset", true, false)
         };
         let direction = if supports_forward && supports_backward {
@@ -1338,7 +1253,6 @@ fn injected_edges(
 ) -> Option<FieldSpec> {
     let schema = state.schema;
     let edges_type = schema.field_type(connection_type, "edges")?;
-    // the edge type: the element type of `[Edge!]!`
     let mut element = edges_type;
     loop {
         match element {
@@ -1354,9 +1268,6 @@ fn injected_edges(
         let node_name = named_type_of(node_type).to_string();
         let mut node_fields: JsObject<FieldSpec> = JsObject::new();
         node_fields.insert(TYPENAME, typename_spec());
-        // The node's key fields go in beside `__typename`, exactly as they do for a node the user
-        // selected themselves (§3.5): the connection's membership ids are the node records the
-        // selection can compute, and a node without its keys would list as the connection record.
         let mut node_path: Vec<String> = path.to_vec();
         node_path.push("edges".to_string());
         node_path.push("node".to_string());
@@ -1472,8 +1383,6 @@ fn inline_fragment(
     defer: Option<DeferredSpec>,
 ) {
     let raw = state.build_selection(&fragment.selection_set, context);
-    // Masking is recursive: every field the spread contributes, at every depth,
-    // stays out of the parent's own result.
     let built = if masked { hide_selection(&raw) } else { raw };
     for (name, spec) in built.fields.iter() {
         let contributed = mark_spread(spec, when, required, defer.as_ref());
@@ -1524,8 +1433,6 @@ fn when_directives_of(node: &FragmentSpread) -> Vec<DirectiveSpec> {
             continue;
         }
         let argument = directive.argument("argument").map(|entry| &entry.value);
-        // FLM1011 already reported a non-string argument; the IR records nothing it
-        // cannot evaluate.
         let Some(Value::StringValue { value, .. }) = argument else {
             continue;
         };
@@ -1600,10 +1507,6 @@ fn updates_for(
     pagination: Option<&PaginationSpec>,
 ) -> Option<Vec<String>> {
     child?;
-    // An offset-paginated field is its own merge target: the pages are array elements of the
-    // field, not edges of a connection, so the `append` sits on the field (`selection.go:1373-1394`).
-    // A `SinglePage` offset list replaces its window, so it carries no direction at all, exactly
-    // like a `SinglePage` connection.
     if let Some(pagination) = pagination {
         if pagination.method == "offset" {
             return if pagination.mode == "Infinite" {
@@ -1652,9 +1555,6 @@ fn key_raw_for(
     args: &[Argument],
     cursor_plan: Option<&CursorArgumentPlan>,
 ) -> String {
-    // SinglePage keys carry all four cursor arguments in canonical order, now bound
-    // to the page variables (§7.3); evaluating them yields the same literal key the
-    // old `after: null` form did, so the page cache is unchanged (§6.8).
     let printed: Vec<String> = match (pagination, cursor_plan) {
         (Some(pagination), Some(plan)) if pagination.mode == "SinglePage" => {
             plan.arguments.clone()
@@ -1704,10 +1604,6 @@ fn build_list(
 /// Every value is the planner's: `method` from the field's value type, `direction` from
 /// the schema's directional support. Nothing here is guessed from the applied arguments.
 fn refetch_of(paginated: &PaginatedField, document: &str) -> RefetchSpec {
-    // §3: a companion query wraps the fragment in a resolve field (`node(id: $id)`),
-    // and the fragment's own data has no such wrapper, so the first path element is
-    // dropped from the **refetch** path (`artifacts/selection.go:366-375`). The strip
-    // is name-based in Houdini, and it is here too.
     let path = if document.ends_with(crate::companion::PAGINATION_QUERY_SUFFIX)
         && paginated.path.len() > 1
     {
@@ -1770,8 +1666,6 @@ fn loading_spec(
         Some(Value::IntValue { value, .. }) => Some(parse_js_number(value) as i64),
         _ => None,
     };
-    // §7.2: `@loading(count: n)` is what turns a list field into `n` placeholder
-    // entries; without it a list is a single `Pending`, exactly like a leaf.
     let list = list_depth(field_type) > 0;
     let kind = if list && literal.is_none() {
         "value"
@@ -1786,17 +1680,11 @@ fn loading_spec(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Merging
-// ---------------------------------------------------------------------------
-
 /// Merges two specs for the same response key, deep-merging their selections (A6).
 fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec {
     let Some(existing) = existing else {
         return spec.clone();
     };
-    // Visibility is a union, not a race: a field selected directly (visible) and
-    // again through a masked spread (invisible) is the parent's own visible field.
     let base = if existing.visible == Some(true) || spec.visible != Some(true) {
         existing
     } else {
@@ -1811,12 +1699,9 @@ fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec
             merged
         }
     };
-    // `@required` is a claim about the response key, so it survives a merge with a
-    // nullable occurrence of the same key.
     if existing.required == Some(true) || spec.required == Some(true) {
         merged = as_required(&merged);
     }
-    // `@defer`/`@stream` is a claim about the response key too.
     if let Some(defer) = existing.defer.clone().or_else(|| spec.defer.clone()) {
         merged.defer = Some(defer);
     }
@@ -1884,8 +1769,6 @@ fn merge_field_directives(existing: &FieldSpec, spec: &FieldSpec) -> Option<Vec<
         left.iter().filter(|directive| is_when_directive(directive)).collect();
     let right_when: Vec<&DirectiveSpec> =
         right.iter().filter(|directive| is_when_directive(directive)).collect();
-    // A side with no conditional entry is an unconditional selection, which clears
-    // them all.
     let when: Vec<DirectiveSpec> = if left_when.is_empty() || right_when.is_empty() {
         Vec::new()
     } else {
@@ -1913,8 +1796,6 @@ fn merge_fragment_spec(existing: Option<&FragmentSpec>, spec: &FragmentSpec) -> 
         arguments: spec.arguments.clone(),
         loading: if loading { Some(true) } else { None },
         when,
-        // The spread is deferred when any occurrence of it is: the patch still has
-        // to be awaited.
         defer: existing.defer.clone().or_else(|| spec.defer.clone()),
     }
 }
@@ -2015,8 +1896,6 @@ fn with_injections(
     }
     let mut result: JsObject<FieldSpec> = JsObject::new();
     if let Some(spec) = fields.get(TYPENAME) {
-        // Keep the selection's own spec: a user field aliased *to* `__typename` is a
-        // normal selected field and must stay `visible` (A15).
         result.insert(TYPENAME, spec.clone());
     }
     for (name, spec) in injections.iter() {
@@ -2029,10 +1908,6 @@ fn with_injections(
     }
     result
 }
-
-// ---------------------------------------------------------------------------
-// `@defer` / `@stream` (§7.13)
-// ---------------------------------------------------------------------------
 
 /// The `if:` argument of a `@defer`/`@stream`, serialized; absent means `true`.
 fn defer_if_argument(directive: &Directive) -> Option<GraphQLValue> {
@@ -2131,10 +2006,6 @@ fn mark_deferred_selection(
         abstract_fields: selection.abstract_fields.clone(),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Raw printing
-// ---------------------------------------------------------------------------
 
 /// The immutable state one `printRaw` call threads through the printer.
 struct PrintState<'a> {
@@ -2307,10 +2178,6 @@ fn injected_variable_order_from<'a>(injected: &'a InjectedVariables) -> Vec<&'a 
 fn print_variables(definition: &OperationDefinition, state: &PrintState) -> String {
     let variables = &definition.variable_definitions;
     let mut parts: Vec<String> = variables.iter().map(print_variable_definition).collect();
-    // The page variables a `@paginate` field binds are declared after the user's own,
-    // unless the document already declares that name. The four cursors come first, in the
-    // runtime's canonical order; an offset field's `limit`/`offset` follow in the order the
-    // plan bound them.
     for name in injected_variable_order(state) {
         let Some(variable) = map_get(state.injected_variables, name) else {
             continue;
@@ -2421,8 +2288,6 @@ fn print_selections(
     let indent = "    ".repeat(options.depth);
     let mut entries: Vec<Entry> = Vec::new();
     let mut present: Vec<String> = Vec::new();
-    // `pageInfo` is a connection's field: the raw printer injects it for a cursor connection only
-    // (`addFields.go:191-206`), never for an offset-paginated list.
     let paginated_here = state
         .paginated
         .iter()
@@ -2517,10 +2382,6 @@ fn print_selections(
         });
     }
     if paginated_here && !present.iter().any(|name| name == "edges") {
-        // The document selected only `nodes`: the connection still has to carry `edges`, or the
-        // runtime has nowhere to write a locally inserted edge and no page snapshot to read
-        // (`review-f3`). Injected here rather than in the IR because `raw` is printed from the
-        // AST; the shape matches `injected_edges`.
         if let Some(edges_type) = state.schema.field_type(&options.parent_type, "edges") {
             let mut element = edges_type;
             loop {
@@ -2536,8 +2397,6 @@ fn print_selections(
             let node = match node_type {
                 None => String::new(),
                 Some(node_type) => {
-                    // the node's own key fields, which `injected_edges` injects beside
-                    // `__typename` so the connection's membership ids are node records
                     let node_name = named_type_of(node_type);
                     let keys = state
                         .schema
@@ -2605,9 +2464,6 @@ fn print_field(
 ) -> String {
     let path: Vec<String> = options.path.iter().cloned().chain([response_key.to_string()]).collect();
     let paginated_here = state.paginated.iter().find(|entry| entry.path == path);
-    // A paginated field prints its page arguments as the page variables in both
-    // modes: the runtime varies them per request, so a literal could never advance a
-    // page (§7.3). Which arguments those are follows the field's value type.
     let args: Vec<String> = match paginated_here {
         Some(entry) => page_argument_plan(node, &entry.method).arguments,
         None => node.arguments.iter().map(print_argument).collect(),

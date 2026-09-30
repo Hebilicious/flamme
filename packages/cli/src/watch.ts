@@ -73,7 +73,6 @@ function createFsWatcher(
 
 /** A do-nothing function, used until a promise resolver is installed. */
 function noop(): void {
-  // Intentionally empty.
 }
 
 /** Watches `directory` recursively and reports debounced batches to `onChange`. */
@@ -109,9 +108,6 @@ export function watchDirectory(options: WatchOptions): WatchSession {
     timer = undefined;
     const files = [...pending].toSorted();
     pending.clear();
-    // The batch runs after the previous one settled; a rejected batch is
-    // reported through `closed`, and must not stall the queue or surface as an
-    // unhandled rejection in the meantime.
     work = work.then(
       () => options.onChange(files),
       () => options.onChange(files),

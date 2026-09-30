@@ -69,8 +69,6 @@ const forms = computed(() =>
 
     <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
 
-    <!-- The species' types are a route group (`(types)/+page.vue`), not a prop: the page renders
-         its `<RouterView />` into this slot, so the section owns its document and its loader. -->
     <slot name="types" />
 
     <Shimmer v-if="props.loading || !props.species" width="90%" height="3em" />

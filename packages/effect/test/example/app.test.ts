@@ -58,7 +58,6 @@ describe('the example app', () => {
     await waitFor(() => example.texts('[data-testid="name"]').length === 3);
 
     expect(example.texts('[data-testid="name"]')).toEqual(['Bulbasaur', 'Charmander', 'Squirtle']);
-    // the card reads `favorite` from the fragment, the list read `name` from the parent document
     expect(example.text('[data-testid="toggle-1"]')).toBe('★ favourite');
     expect(example.text('[data-testid="toggle-2"]')).toBe('☆ favourite');
     expect(example.text('[data-testid="queue"]')).toBe('in sync');
@@ -91,7 +90,6 @@ describe('the example app', () => {
     example.click('[data-testid="toggle-3"]');
     await waitFor(() => example.text('[data-testid="saved-3"]') === 'saved offline');
 
-    // the write is the device's: the star flipped, the server never saw a request, the queue holds it
     expect(example.text('[data-testid="toggle-3"]')).toBe('★ favourite');
     expect(example.fixture.favoriteOf(3)).toBe(false);
     expect(example.fixture.calls).toEqual(['SpeciesList']);
@@ -112,7 +110,6 @@ describe('the example app', () => {
     const example = await mountExample();
     await waitFor(() => example.texts('[data-testid="name"]').length === 3);
 
-    // the fixture answers with a GraphQL error for an id it does not hold
     example.fixture.species.delete(1);
     example.click('[data-testid="toggle-1"]');
     await waitFor(() => example.text('[data-testid="saved-1"]') === 'failed');

@@ -116,17 +116,12 @@ describe('fragment field inlining', () => {
     expect(species.selection?.fragments?.['SpeciesInfo']).toEqual({ arguments: {} });
     expect(species.selection?.fields?.['name']).toMatchObject({ visible: false, keyRaw: 'name' });
     expect(species.selection?.fields?.['sprites']).toMatchObject({ visible: false });
-    // Nested depth too: `front` is not a visible field of the parent's read.
     expect(
       species.selection?.fields?.['sprites']?.selection?.fields?.['front'],
     ).toMatchObject({ visible: false });
-    // The parent's own field stays visible.
     expect(species.selection?.fields?.['id']).toMatchObject({ visible: true });
-    // `raw` still carries the spread, never the inlined text.
     const artifact = queryArtifact(result);
     expect(artifact.raw).toContain('...SpeciesInfo');
-    // Only the operation is printed with the spread; the fragment definition it
-    // pulls in carries the fields, as before.
     expect(artifact.raw.slice(0, artifact.raw.indexOf('\n\nfragment '))).not.toContain('sprites');
   });
 
@@ -251,7 +246,6 @@ describe('fragment field inlining', () => {
       arguments: {},
       loading: true,
     });
-    // The parent selected `sprites` first; the spread's nested selection merges in.
     const sprites = species.selection?.fields?.['sprites'];
     expect(sprites?.visible).toBe(true);
     expect(Object.keys(sprites?.selection?.fields ?? {}).toSorted()).toEqual([
@@ -292,14 +286,12 @@ describe('fragment field inlining', () => {
       },
     });
 
-    // The parent's masked read hides the spread's fields...
     const masked = cache.read<{ readonly species: Record<string, unknown> }>({
       selection: query.selection,
     });
     expect(masked.data?.species?.['name']).toBeUndefined();
     expect(masked.data?.species?.[' $fragments']).toBeDefined();
 
-    // ...and the fragment's own selection reads them straight out of the record.
     const parent = written.records.find((record) => record.startsWith('Species:')) ?? '';
     const fragmentRead = cache.read<{ readonly name: string; readonly sprites: { readonly front: string } }>(
       { selection: result.fragment.selection, parent },

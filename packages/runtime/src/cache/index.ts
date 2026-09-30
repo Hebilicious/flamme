@@ -192,8 +192,6 @@ export class Cache {
 
   /** Reads a selection, masked by default, with structural sharing when `previous` is supplied. */
   read<TData>(options: ReadOptions): ReadResult<TData> {
-    // the one typed boundary of an untyped store: `TData` is the generated `$result` type and the
-    // reader is shape-preserving at runtime (masking and frames only skip or replace values)
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- generated $result types are asserted, never checked, at the read boundary
     return readSelection(this.#readContext(), options) as ReadResult<TData>;
   }
@@ -265,8 +263,6 @@ export class Cache {
    */
   clearLayer(layer: CacheLayer, options: { resolve?: boolean } = {}): void {
     if (this.storage.isDetached(layer)) {
-      // `reset()`/`dispose()` already dropped the layer while a mutation was in flight: resolving
-      // or rolling it back afterwards is a no-op, never a raw Error (C6)
       return;
     }
     if (options.resolve === true) {
@@ -351,8 +347,6 @@ export class Cache {
     }
     layer.deleted.delete(from);
     if (layer === this.storage.baseLayer()) {
-      // this method edits the layer's maps directly, so the storage cannot see the rewrite: a base
-      // rename changes `from`, `to` and every record whose links pointed at `from`
       this.storage.markDirty([...layer.fields.keys(), ...layer.links.keys(), from, to]);
     }
     this.#markRecordsDirty([from, to]);
@@ -399,8 +393,6 @@ export class Cache {
     }
     const base = this.storage.baseLayer();
 
-    // a list's membership lives in the storage as the `List:<name>` record, so a change to that
-    // record is a change to the `lists` section too
     const lists = new Map<string, SerializedList | null>();
     for (const recordId of drained.records.keys()) {
       const name = listNameOf(recordId);
@@ -413,8 +405,6 @@ export class Cache {
     }
     this.#dirtyLists.clear();
 
-    // a page may only reference base-layer records (rule 6), so a record that appeared or vanished
-    // can change whether the pages pointing at it belong in the snapshot
     const dirtyPages = new Set(this.#dirtyPages);
     this.#dirtyPages.clear();
     for (const recordId of drained.existence) {
@@ -512,15 +502,12 @@ export class Cache {
     for (const [key, page] of Object.entries(validated.pages)) {
       const hydrated = fromSerializedPage(page);
       const entry = createPageEntry(hydrated, page.mode);
-      // a hydrated page is a known page: back/forward navigation finds it without a request
       entry.known.set(pageSignature(null, null), {
         snapshot: hydrated,
         after: null,
         before: null,
       });
       this.#pages.set(key, entry);
-      // the indexes are rebuilt for the hydrated pages too: a later write that creates or removes
-      // one of their records has to re-open them (the storage reported this hydrate as a full change)
       this.#trackPage(key);
     }
 
@@ -546,8 +533,6 @@ export class Cache {
     const base = this.storage.baseLayer();
     const hadRecords = this.storage.knownRecords().size > 0;
 
-    // a record the base layer already holds is the payload's: record-level precedence, so a field
-    // the payload did not select stays unknown rather than coming back from the older snapshot
     const records: Record<RecordId, Record<string, unknown>> = {};
     const links: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
     for (const [recordId, fields] of Object.entries(validated.storage.records)) {
@@ -565,8 +550,6 @@ export class Cache {
     for (const [name, list] of Object.entries(validated.lists)) {
       const spec: ListSpec = { name, type: list.type, connection: list.connection };
       this.lists.register(name, spec);
-      // Membership lives in the storage as the `List:<name>` record, so a list whose array the
-      // fill skipped is one the payload answered: seeding the snapshot's ids over it would undo it.
       if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
         this.lists.seed(name, list.ids, base);
       }
@@ -588,8 +571,6 @@ export class Cache {
     }
 
     if (!hadRecords) {
-      // nothing was hydrated before this restore: the snapshot is the whole cache, so its write
-      // time is the cache's, exactly as `hydrate` stamps it
       this.stale.setSnapshotTime(validated.fetchedAt);
     }
   }
@@ -687,7 +668,6 @@ export class Cache {
     const entry = this.#pageEntry(key, refetch.mode);
     const live = buildConnection(this, artifact, variables);
     if (live !== null && entry.current === null) {
-      // remember the page the document's own write produced, so leaving it is a cache hit
       entry.current = live;
       entry.known.set(pageSignature(entry.after, entry.before), {
         snapshot: live,
@@ -697,7 +677,6 @@ export class Cache {
       this.#trackPage(key);
     }
     if (refetch.mode === 'Infinite') {
-      // every page merged into one record, so there is nothing to adopt: only the snapshot moves
       const connection = buildConnection(this, artifact, variables);
       if (connection === null) {
         return false;
@@ -717,21 +696,13 @@ export class Cache {
       entry.current !== null &&
       pageSignature(target.after, target.before) === pageSignature(entry.after, entry.before)
     ) {
-      // The target is the page that is already current, so adopting it is a no-op. On a
-      // server whose cursor repeats (or is `null` while `hasNextPage` stays true) the old
-      // code returned `true` here, `loadNextPage` fetched nothing, and pagination stalled
-      // silently (`research/review-slice25-adversarial.md` C5). `false` makes the caller fetch.
       return false;
     }
 
-    // SinglePage: repoint the document's connection link at the adopted page's record
     const pageId = target.snapshot.ids[0];
     if (pageId === undefined || !this.storage.hasRecord(pageId)) {
       return false;
     }
-    // SinglePage repoints the document's connection link at the adopted page's record. An adopted
-    // page is confirmed data, so the repoint belongs to the base layer even while an unrelated
-    // mutation's optimistic layer is open (the writer's rule).
     this.storage.setLink(located.parentId, located.fieldKey, pageId, this.storage.baseLayer());
 
     const connection = buildConnection(this, artifact, variables);
@@ -904,8 +875,6 @@ export class Cache {
     }
     const nodeType =
       typeof node.data['__typename'] === 'string' ? node.data['__typename'] : located.nodeSpec.type;
-    // the edges field's own spec carries the edge type; Houdini's literal `${nodeType}Edge` is only
-    // the fallback for a spec the compiler never typed
     const edgeType = located.edgesSpec.type === '' ? `${nodeType}Edge` : located.edgesSpec.type;
     const edge: Record<string, unknown> = {
       __typename: edgeType,
@@ -913,16 +882,12 @@ export class Cache {
     };
     const keyFields = keyFieldsForType(this.config, edgeType);
     if (this.#edgesAreLinks(info.site, located) || this.config.keys?.[edgeType] !== undefined) {
-      // the key the link array needs: the node is unique inside one connection, and it is the only
-      // identity a locally synthesized edge can claim
       if (keyFields.includes('id')) {
         edge['id'] = info.nodeId;
       }
     }
     this.write({
       selection: {
-        // the edges field merges in the direction the operation's position asks for, whichever
-        // `updates` the compiler wrote for the document
         fields: {
           [located.edgesName]: { ...located.edgesSpec, updates: ['append', 'prepend'] },
         },

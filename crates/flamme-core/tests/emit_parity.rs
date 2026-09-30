@@ -27,10 +27,6 @@ use flamme_core::schema::SchemaIndex;
 use serde::Deserialize;
 use support::{assert_frozen, compile_frozen, fixture, frozen, Frozen};
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 /// Asserts two texts are byte-identical, reporting the first differing line.
 fn assert_same_text(what: &str, expected: &str, actual: &str) {
     if expected == actual {
@@ -96,10 +92,6 @@ fn stub_document(name: &str, kind: ArtifactKind, hash: &str, raw: &str) -> IrDoc
         strip_variables: Vec::new(),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Frozen snapshots: the whole tree and the diagnostics, byte for byte
-// ---------------------------------------------------------------------------
 
 /// The suite's frozen snapshots, read once per test binary.
 fn snapshots() -> &'static serde_json::Value {
@@ -267,10 +259,6 @@ fn emit_tree_contributes_files_in_plugin_order() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The persisted-query check (`FLM1025`)
-// ---------------------------------------------------------------------------
-
 #[test]
 fn persisted_check_mode_reports_a_missing_manifest() {
     let project = fixture("persisted_lists");
@@ -278,8 +266,6 @@ fn persisted_check_mode_reports_a_missing_manifest() {
     let frozen_run = Frozen::from_json(&project, snapshot);
     assert!(frozen_run.files.is_empty(), "check mode writes no tree");
     assert_eq!(frozen_run.diagnostics.len(), 1, "the committed manifest is missing");
-    // The frozen run's manifest path is inside the throwaway runtime directory it was
-    // frozen with, so the drift check is handed the same path the snapshot reports.
     let path = frozen_run.diagnostics[0].location.file.clone();
     let response = flamme_core::compile(&flamme_core::request::CompileRequest {
         route_documents: None,
@@ -362,10 +348,6 @@ fn persisted_id_drift_matches_the_frozen_implementation() {
     }
     assert!(by_name("stale-id").diagnostic.as_ref().expect("stale").message.contains("is stale"));
 }
-
-// ---------------------------------------------------------------------------
-// Emitters the fixture tree does not reach
-// ---------------------------------------------------------------------------
 
 /// `withGeneratedBanner` on every shape it accepts, against the frozen output of the
 /// TypeScript implementation for the same ten inputs.

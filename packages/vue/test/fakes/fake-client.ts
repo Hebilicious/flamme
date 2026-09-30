@@ -137,8 +137,6 @@ function mergeLoading(normal: unknown, frame: unknown): unknown {
     if (!changed) {
       return normal;
     }
-    // a container that ends up holding a placeholder of its own *is* a frame (§8.7); one whose
-    // pending-ness lives only in a nested field is not, which is the `continue` consequence of §7.1
     return hasDirectPlaceholder(out) ? markLoadingFrame(out) : out;
   }
   return normal;
@@ -175,7 +173,6 @@ class FakeDocumentStore<TData> {
     this.#state = {
       data: options.initialValue ?? null,
       errors: null,
-      // §5.3: `fetching` defaults to `true` for queries only, and only before the first result
       fetching: options.fetching ?? options.artifact.kind === 'query',
       partial: false,
       stale: false,
@@ -226,7 +223,6 @@ class FakeDocumentStore<TData> {
 
   send(options: SendOptions): Promise<QueryResult<TData>> {
     if (this.#inFlight !== null) {
-      // §5.6: two stores asking for the same document and variables share one request
       return this.#inFlight;
     }
     this.#cleaned = false;
@@ -271,8 +267,6 @@ class FakeDocumentStore<TData> {
       }
       this.#controller = null;
       this.#inFlight = null;
-      // the pipeline writes the payload and the store's state is the *masked* re-read, never the
-      // raw wire payload (§5.2 `cachePlugin`); an errors-only response has no data at all (§12.3)
       const read =
         result.data === null
           ? { data: null, partial: true, stale: false }
@@ -447,7 +441,6 @@ export class FakeClient {
         { write: false },
       );
       const failed = (response.errors?.length ?? 0) > 0 && response.data === null;
-      // an errors-only response rolls the optimistic layer back; a data response resolves it (§5.2)
       if (failed) {
         this.cache.clearLayer(layer, { resolve: false });
         this.flushNow();
@@ -607,8 +600,6 @@ export class FakeClient {
     this.cache.dispose();
   }
 
-  /* ------------------------------------------------------------------------------- test surface */
-
   /** Resolves the oldest pending request; asserts there is one. */
   resolveNext(response: TransportResponse): void {
     const pending = this.#pending.shift();
@@ -674,8 +665,6 @@ export class FakeClient {
   readArtifact<TData>(artifact: Artifact<ArtifactKind, TData>, variables: Variables): ReadOutcome<TData> {
     return this.#read(artifact, '_ROOT_', variables);
   }
-
-  /* ------------------------------------------------------------------------------------ internals */
 
   #readResult<TData>(
     artifact: Artifact<ArtifactKind, TData>,
@@ -749,7 +738,6 @@ export class FakeClient {
     const response = await this.dispatch(
       { artifact, variables: { ...variables, [direction === 'next' ? 'after' : 'before']: cursor } },
       new AbortController().signal,
-      // the page write happens here, with the merge direction the page request asks for
       { write: false },
     );
     if (response.data !== undefined && response.data !== null) {
@@ -770,7 +758,6 @@ export class FakeClient {
         },
         fail: (error) => {
           settled = true;
-          // the raw rejection travels: a transport may reject with anything at all
           reject(error);
         },
         done: () => settled,

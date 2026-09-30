@@ -63,7 +63,6 @@ export function namedClients(flamme: FlammeApp): { readonly shop: Client; readon
 /** Mounts the whole app at `options.path`, with the recording transports as its only I/O. */
 export async function mountStorefront(options: MountStorefrontOptions): Promise<MountedApp> {
   const flamme = createStorefrontClient({ shop: options.shop, cms: options.cms });
-  // the documented order: the container is usable before the router exists
   await flamme.ready;
   const { router, dataLoader } = await createStorefrontRouter({
     clients: flamme.clients,

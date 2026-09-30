@@ -67,9 +67,6 @@ export interface AppRouterOptions {
 export async function createAppRouter(
   options: AppRouterOptions,
 ): Promise<FlammeRouter & { readonly routes: readonly FlammeRoute[] }> {
-  // `$flamme/routes` exports `records`, the flat generated table (`defineFlammeRoutes` is what
-  // nests it), so `createAppRouter` can reshape a record for a test and still hand vue-router a
-  // single, well-formed table.
   const routes = options.loaders === false ? stripLoaders(records) : records;
   const created = await createFlammeRouter({
     client: options.client,
@@ -77,8 +74,6 @@ export async function createAppRouter(
     routes,
     handwritten: handwrittenRoutes,
   });
-  // `created.routes` is the composed flat table (`routes` option + `handwritten`), which is what a
-  // test asserting the composition reads
   return { ...created };
 }
 

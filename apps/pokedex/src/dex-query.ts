@@ -87,7 +87,6 @@ export function dexQueryFromFilter(query: LocationQuery, filter: DexFilter): Loc
   const next = withoutQueryKeys(query, DEX_FILTER_KEYS);
   const search = filter.search.trim();
   if (search !== '') {
-    // the reader's own text, untrimmed: the box and the URL must not disagree about a trailing space
     next[SEARCH_QUERY_KEY] = filter.search;
   }
   if (filter.type !== null) {

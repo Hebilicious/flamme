@@ -71,12 +71,8 @@ describe('remaining branches', () => {
     await symlink(join(fixture.root, 'missing.ts'), join(fixture.root, 'src', 'broken.ts'));
     const files = await walkFiles(fixture.root, ['src/**/*.ts'], []);
     expect(files.map((entry) => entry.relative)).toContain('src/real.ts');
-    // the dangling symlink is skipped, not reported
     expect(files.map((entry) => entry.relative)).not.toContain('src/broken.ts');
 
-    // The compiler compiles the file the walk found. The oracle's `files` change set narrowed the
-    // extraction to `src/real.ts`; the native run's change set is an incremental hint and compiles
-    // the whole project, so the fact left to observe is that `Abs` is the document it produces.
     const compiled = await compileFixture(
       {
         'schema.graphql': SCHEMA,
@@ -104,7 +100,6 @@ describe('remaining branches', () => {
   });
 
   it('rejects an anonymous operation instead of naming it ""', async () => {
-    // The oracle compiled an anonymous operation under the empty name; the compiler rejects it.
     const compiled = await compileFixture(
       { 'schema.graphql': SCHEMA, 'src/A.gql': 'query { favorites { id } }' },
       { include: ['src/**/*.gql'] },
@@ -182,30 +177,22 @@ export const q = graphql\`query Typed { favorites { id } }\`
   });
 
   it('reads the method from the value type and the page size from limit', async () => {
-    // `wide` returns `MoveConnection`, so its method is `cursor` however its arguments are spelled
-    // (§7.3): the arguments only decide which strategy is *legal* and what the page size is.
     const offsets = await compile({
       'src/O.gql':
         'query Offsets { wide(offset: 0, limit: 2) @paginate(mode: Infinite, name: "Wide_Items") { edges { node { id } } } }',
     });
     expect(offsets.diagnostics).toEqual([]);
     const offsetSelection = JSON.stringify(offsets.artifacts[0]?.selection);
-    // The `::paginated` marker is part of the field's `keyRaw`, not the printed raw.
     expect(offsetSelection).toContain('wide(offset: 0, limit: 2)::paginated');
     expect(offsetSelection).toContain('"method":"cursor"');
     expect(offsetSelection).toContain('"pageSize":2');
-    // `wide` declares `offset`/`limit`, so the offset branch is the legal one, and it is applied.
     expect(offsetSelection).toContain('"direction":"forward"');
 
-    // An offset-based connection needs a `limit`: a bare `@paginate` is `FLM1036` now, so the
-    // fixture supplies the one argument the offset strategy requires.
     const bare = await compile({
       'src/B.gql':
         'query Bare { wide(limit: 10) @paginate(mode: SinglePage, name: "Bare_Items") { edges { node { id } } } }',
     });
     expect(bare.diagnostics).toEqual([]);
-    // SinglePage keys carry all four cursor arguments, so a paginate with its required literal is
-    // bound to the page variables in SinglePage.
     const bareSelection = JSON.stringify(bare.artifacts[0]?.selection);
     expect(bareSelection).toContain(
       'wide(limit: 10, first: $first, after: $after, last: $last, before: $before)',
@@ -227,7 +214,6 @@ export const q = graphql\`query Typed { favorites { id } }\`
     const backwardSelection = JSON.stringify(backward.artifacts[0]?.selection);
     expect(backwardSelection).toContain('"direction":"backward"');
     expect(backwardSelection).toContain('"supportsBackward":true');
-    // `MoveEdge` has no `cursor` field, so no `cursorType` is recorded.
     expect(backwardSelection).not.toContain('cursorType');
 
     const forward = await compile({
@@ -251,11 +237,9 @@ export const q = graphql\`query Typed { favorites { id } }\`
     const thing = selection?.fields?.['thing']?.selection;
     expect(thing?.fields?.['__typename']).toBeDefined();
     expect(thing?.fields?.['id']).toMatchObject({ type: 'ID', keyRaw: 'id', visible: true });
-    // `Thing` is not embedded (it declares a key), so `id` is injected and visible.
     expect(JSON.stringify(selection)).toContain('"id"');
     const query = result.document('K');
     expect(result.artifact(query.name)).toContain('readonly id: string;');
-    // A fragment's `$data` type documents the injected key field in a doc comment.
     const fragment = result.document('Keyed');
     expect(result.artifact(fragment.name)).toContain(
       'Injected key field: present and visible because `Thing` has an `id`',

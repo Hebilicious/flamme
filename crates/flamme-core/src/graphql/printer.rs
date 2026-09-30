@@ -64,8 +64,6 @@ fn print_definition(definition: &Definition) -> String {
                 node.variable_definitions.iter().map(print_variable_definition).collect();
             let directives: Vec<String> = node.directives.iter().map(print_directive).collect();
             let selection_set = print_selection_set(&node.selection_set);
-            // Note: fragment variable definitions are experimental, and this build
-            // prints them on one line even when one of them is multiline.
             let mut out = String::new();
             out.push_str(&wrap("", node.description.as_deref().unwrap_or_default(), "\n"));
             out.push_str(&format!(
@@ -106,8 +104,6 @@ fn print_operation_definition(node: &OperationDefinition) -> String {
     );
     let selection_set = print_selection_set(&node.selection_set);
     let description = wrap("", node.description.as_deref().unwrap_or_default(), "\n");
-    // Anonymous queries with no directives or variable definitions can use the
-    // query short form.
     let mut out = String::new();
     out.push_str(&description);
     if prefix != "query" {

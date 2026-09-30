@@ -1,4 +1,4 @@
-/*
+/**
  * The app's global stylesheet: the device palette, the reset, the type colours, and the
  * view-transition policy.
  *
@@ -64,8 +64,6 @@
  * `back` for a return) and times the morph: a return settles faster than a push.
  */
 
-/* VT323, the original's readout face (SIL Open Font License, `public/fonts/OFL.txt`). Shipped from
-   this origin rather than from a font CDN: the app has to render offline. */
 @font-face {
   font-family: 'VT323';
   font-style: normal;
@@ -80,7 +78,6 @@
   color-scheme: light;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  /* the device, from the original's `colors.css` */
   --pokedex-red: #e61515;
   --pokedex-shadow: #891313;
   --shell-mid: #b31818;
@@ -96,7 +93,6 @@
   --light-green: rgb(16 145 33);
   --outline: black;
 
-  /* the LCDs */
   --lcd: rgb(165 205 83);
   --lcd-light: rgb(193 217 144);
   --lcd-dim: rgb(213 243 153);
@@ -106,43 +102,16 @@
   --sprite-border: #9aa28b;
   --sky: #09a8ff;
 
-  /* text */
   --ink: #101010;
   --ink-soft: #3a3a3a;
   --ink-faint: #727272;
   --readout: 'VT323', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --label: 'VT323', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
-  /*
-   * The interaction language. Every control in the app answers a pointer the same way:
-   *
-   * - **hover**: the material lights up. A black slab or chip goes to `--ink-soft` with its bevel
-   *   lit; an LCD chip brightens; a transparent icon button gets the `--control-plate` wash;
-   * - **active**: the control is pressed: one pixel down (`translateY(1px)`) and a darker material;
-   * - **focus-visible**: the yellow ring stated below, on every control, with no exceptions and no
-   *   per-component override (a control that needed a different ring would be a different control).
-   *
-   * It used to be that only one rule in the whole app had a `:hover` (the dex row's band), so no
-   * button, chip, slab, star or drawer entry answered the pointer at all. `test/interaction.test.ts`
-   * fails when a control class has no hover or active rule; `test/browser-checks.ts` hovers each one
-   * in the built app and asserts a computed style actually changed.
-   */
   --control-plate: rgb(0 0 0 / 12%);
   --control-plate-light: rgb(255 255 255 / 45%);
 }
 
-/* ---------------------------------------------------------------- type colours */
-
-/*
- * The games' own type palette, keyed by the `data-type` attribute `TypeBadge` already renders, and
- * global so a dex row can tint itself by its primary type without a second copy of the map.
- *
- * This block is the **only** place `--type-color` is declared. A component that declares it on the
- * same element (even as a default) writes a scoped selector, which is specificity 0,2,0 against
- * this block's 0,1,0 and wins the cascade: that is how every badge silently rendered one fallback
- * colour. A component's default belongs in the `var()` reference (`var(--type-color, #7c8088)`), and
- * `test/browser-checks.ts` asserts the computed colour of fire, water and grass in the built app.
- */
 [data-type='grass'] {
   --type-color: #78c850;
 }
@@ -198,8 +167,6 @@
   --type-color: #705848;
 }
 
-/* ---------------------------------------------------------------- reset */
-
 * {
   box-sizing: border-box;
 }
@@ -211,8 +178,6 @@ body {
 
 body {
   margin: 0;
-  /* The device owns every scroll. A document scrollbar appearing on a navigation is a reflow of the
-     whole viewport, which is exactly the layout shift this app must not have. */
   overflow: hidden;
   background:
     linear-gradient(
@@ -247,20 +212,11 @@ button {
   color: inherit;
 }
 
-/*
- * The app's one focus treatment: a yellow ring on the control the keyboard is on. It is global
- * because the ring is the same on every material (black slab, green LCD, red lid, sprite panel) and
- * a per-component copy would be a place for it to drift. `:focus-visible` rather than `:focus`, so a
- * mouse press does not leave a ring behind on a control the reader has already left.
- */
 :focus-visible {
   outline: 3px solid var(--light-yellow);
   outline-offset: 1px;
 }
 
-/* ---------------------------------------------------------------- shared device parts */
-
-/* An LCD readout: the original's `.displayContainer`. */
 .lcd-panel {
   background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
   border: inset var(--lcd-border) 3px;
@@ -269,7 +225,6 @@ button {
   font-family: var(--readout);
 }
 
-/* A framed sprite slot: the original's `.sprite` panel. */
 .sprite-panel {
   display: flex;
   align-items: center;
@@ -293,23 +248,6 @@ button {
   text-transform: uppercase;
 }
 
-/* ---------------------------------------------------------------- selection */
-
-/*
- * The device's **controls** are not text. They are pressed with a thumb, and a press that lands on a
- * label used to select it: the reader's screenshot shows `NEXT` highlighted after a tap, and the next
- * tap in the panel cleared it. Every control the device has is listed here, by the class its own
- * component gives it.
- *
- * It is deliberately **not** on `body`, on `.shell` or on `.device`: the app also contains prose the
- * reader may well want to copy — the flavour text, the move readout with its numbers, the learnset
- * counter, the dex count — and a blanket rule would take the selection away from all of it. The list
- * below is the whole rule, and `test/selection.test.ts` fails if a control class leaves it or a prose
- * class enters it.
- *
- * The search box is not here either: an `<input>` is text by definition, and `user-select: none` on
- * one is what stops a reader from selecting what they typed.
- */
 .nav-slab,
 .device-title,
 .tab,
@@ -335,13 +273,6 @@ button {
   -webkit-user-select: none;
 }
 
-/* ---------------------------------------------------------------- view transitions */
-
-/*
- * The favourite star's own feedback. A toggle is a state change of one control, so the feedback is
- * one control: this keyframe, on the `<button>` the reader pressed. `src/favorite-feedback.ts`
- * applies `.favorite-pop` for the duration of the write.
- */
 @keyframes favorite-pop {
   0% {
     transform: scale(0.55);
@@ -357,48 +288,16 @@ button {
   animation: favorite-pop 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
-/*
- * The `root` group holds still. Both snapshots are the same shell, so the new one simply covers the
- * old one: no opacity animation on either, and no transform anywhere. The `vt-fade-*` keyframes that
- * used to live here are gone with the cross-fade they carried; `browser-checks.ts` samples the
- * pseudo-elements' opacities on every frame of a navigation and asserts that nothing is partly
- * transparent (the flash was the page's own background showing through two half-faded snapshots).
- *
- * `opacity: 1` is stated rather than assumed: the browser's own cross-fade keyframes are not the only
- * thing that can leave a snapshot translucent, and this is the rule that must hold on every frame.
- */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
   opacity: 1;
 }
 
-/*
- * The one named element is the sprite's **plate**, on both ends of the move: the framed sprite square in
- * the list row and the framed sprite panel on the species screen. The browser interpolates the group's
- * box between them, so the plate the reader pressed travels to the hero's position and grows into the
- * panel there, and the sprite inside it grows with the plate. Nothing else is named, the root snapshots
- * stay opaque and static (no flash, no chrome movement), and the two plate snapshots cross-fade by the
- * browser's own default, which is what keeps a wide destination plate and a square source plate from
- * looking stretched as the box changes shape.
- *
- * There is deliberately no app-authored keyframe here. An earlier version stated one, and a stated
- * animation replaces the browser's own group animation, which is also what positions the group: the
- * sprite then painted at the viewport origin, over the device's lid, until the numbers were written by
- * hand into custom properties. Letting the browser own the group is both simpler and correct.
- */
 ::view-transition-group(sprite-slot) {
   animation-duration: 260ms;
   animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
-/*
- * The plate is opaque on every frame: the old snapshot is hidden and the new one fills the group. The
- * cross-fade the browser would otherwise run leaves both snapshots partly transparent, which lets the
- * LCD tint through the moving plate; the box interpolation above is the whole animation and it needs no
- * fade. The new snapshot is deliberately not `object-fit: contain`: it is the destination plate's
- * artwork drawn into the group's box, so it stretches with the box the way the plate itself does, and at
- * the first frame it covers the source plate exactly.
- */
 ::view-transition-old(sprite-slot) {
   animation: none;
   opacity: 0;

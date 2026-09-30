@@ -116,7 +116,6 @@ describe('lazy route components', () => {
     const app = await mount([route(lazy(Page))]);
 
     expect(app.text('[data-testid="page"]')).toBe('the page');
-    // the loader is eager data: it ran during navigation, before the component chunk arrived
     expect(app.requests()).toBe(1);
   });
 
@@ -151,7 +150,6 @@ describe('lazy route components', () => {
     );
 
     expect(loaderCalls).toBe(1);
-    // the record's component is still the loader function, which is what makes the import dynamic
     expect(typeof table[0]?.component).toBe('function');
   });
 
@@ -178,8 +176,6 @@ describe('lazy route components', () => {
           ],
         },
         {
-          // a route group: a second record with a loader of its own, never a second document on the
-          // page's record (the retired `handle` spelling is gone)
           name: 'species/(types)',
           path: '',
           parent: 'species',
@@ -198,14 +194,10 @@ describe('lazy route components', () => {
       ],
       client,
     );
-    // `meta` is `RouteMeta | undefined` on a `RouteRecordRaw`; the assertion narrows the field this
-    // test reads, which the router's own type cannot know.
     const meta = table[0]?.meta;
     const loaders: unknown = meta?.loaders;
 
     expect(loaders).toHaveLength(1);
-    // one materialisation per definition, on the record that declares it: no `documents` map exists
-    // any more, and the group's loader is the group record's own
     expect(calls).toBe(2);
     expect(Reflect.get(Object(meta), 'documents')).toBeUndefined();
     expect(table[0]?.children?.[0]?.name).toBe('species/(types)');

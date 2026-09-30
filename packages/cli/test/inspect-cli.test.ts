@@ -99,7 +99,6 @@ describe('flamme explain', () => {
     expect(await run(['explain', 'Favorites'], project.io)).toBe(0);
     expect(project.err).toEqual([]);
     await expectGolden('explain.txt', out(project));
-    // It is read-only: nothing was generated.
     expect(await project.exists('.flamme')).toBe(false);
   });
 
@@ -164,9 +163,6 @@ describe('flamme refs', () => {
   });
 
   it('renders a fragment with no spread sites', () => {
-    // A project cannot reach this state: an unspread fragment is FLM1002, which
-    // is why `refs` reports the compiler's own diagnostics first. The formatter
-    // still has to render the empty index, so it is pinned directly.
     const text = formatReferences({
       fragment: 'SpeciesPreview',
       definition: { file: 'src/SpeciesPreview.gql', line: 1, column: 1, onType: 'Species' },
@@ -227,7 +223,6 @@ describe('flamme check --json', () => {
     expect(entry['column']).toBe(33);
     expect(entry['hint']).toBeNull();
     expect(String(entry['message'])).toContain('Cannot query field "nope" on type "Species"');
-    // Exactly the documented members, in a stable order.
     expect(Object.keys(entry).toSorted()).toEqual([
       'code',
       'column',
@@ -237,7 +232,6 @@ describe('flamme check --json', () => {
       'message',
       'severity',
     ]);
-    // No human lines in JSON mode.
     expect(project.out.some((line) => line.startsWith('flamme:'))).toBe(false);
   });
 

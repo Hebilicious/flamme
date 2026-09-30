@@ -51,9 +51,6 @@ describe('generate', () => {
     expect(await run(['generate'], project.io)).toBe(0);
     expect(project.out).toEqual([]);
 
-    // Damage the artifact, so `--force` has to have deleted the tree and rewritten the file for the
-    // content to come back. (An inode comparison was the old check and it flakes: the filesystem is
-    // free to hand the same inode back after the directory is removed.)
     await writeFile(artifact, '// damaged\n', 'utf8');
     project.clear();
     expect(await run(['generate', '--force'], project.io)).toBe(0);
@@ -134,7 +131,6 @@ describe('check', () => {
     const before = await project.snapshot('.flamme');
     expect(Object.keys(before).length).toBeGreaterThan(0);
 
-    // A source change that a `generate` would turn into a different tree.
     await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }\n');
     project.clear();
 
@@ -238,9 +234,6 @@ describe('exit codes', () => {
 };
 `,
     });
-    // A plugin hook that throws is a compiler diagnostic, not a CLI bug: the plugin host catches it,
-    // reports `FLM2005` with the plugin and hook in the message, and skips the write
-    // (`packages/core/src/plugins/host.ts`). That is why this exits 1 and prints no stack.
     expect(await run(['generate'], project.io)).toBe(1);
     const text = project.err.join('\n');
     expect(text).toContain('FLM2005');
@@ -252,9 +245,6 @@ describe('exit codes', () => {
 
   it('exits 4 for an internal error, where a stack is allowed', async () => {
     const project = await fixture();
-    // An output sink that throws is not one of the expected failure classes (a compile error, a
-    // config error, a schema failure), so it reaches the internal-error branch: one line, then the
-    // stack. Code `4` is the only one that prints a stack.
     expect(
       await run(['generate'], {
         cwd: project.root,

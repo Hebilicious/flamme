@@ -80,8 +80,6 @@ describe('a throwing config hook', () => {
       expect(diagnostics[0]?.message).toContain('config');
       expect(diagnostics[0]?.message).toContain('kaboom');
 
-      // and the plugin path keeps it: the config file exists, so "No flamme.config.ts could be
-      // loaded" would send the reader to the wrong place
       const state = createPluginState({});
       await runConfig(state, { root: project.dir });
       const error = await runConfigResolved(state, resolvedConfig(project.dir, [])).catch(
@@ -163,8 +161,6 @@ const WARNED_FILES = [
 
 /** The resolved config of {@link WARNED_FILES}, with the plugin under test. */
 function warnedConfig(project: { readonly dir: string }, plugin: CompilerPlugin): ResolvedConfig {
-  // a narrow include: the compiler never names the retired spelling, so the warning can only come
-  // from the planner's own walk of the pages directory
   return resolveConfig(
     { schemaPath: './schema.graphql', include: ['src/**/*.vue'], plugins: [plugin] },
     project.dir,
@@ -275,7 +271,6 @@ describe('flammeRoutesPlugin', () => {
       await runConfig(state, { root: project.dir });
       await runConfigResolved(state, resolvedConfig(project.dir, [CODEGEN_PLUGIN_NAME]));
 
-      // only the codegen pass: `configResolved` plans and reports the same finding on its own
       const warnings: string[] = [];
       const context = { ...pluginContext(), warn: (message: string) => warnings.push(message) };
       await runBuildStart(state, context);
@@ -301,7 +296,6 @@ describe('flammeRoutesPlugin', () => {
       expect(first.written).toContain('auto-routes.ts');
       expect(await project.read('.flamme/routes.ts')).not.toContain("name: 'about'");
 
-      // a new page changes `routes.ts`, and the shim's own write is blocked by a directory
       await project.write('src/pages/about.vue', '<template><p>about</p></template>\n');
       await rm(join(config.runtimeDir, 'auto-routes.ts'), { force: true });
       await mkdir(join(config.runtimeDir, 'auto-routes.ts'), { recursive: true });
@@ -309,7 +303,6 @@ describe('flammeRoutesPlugin', () => {
       const second = await generate(config);
       expect(second.diagnostics.map((entry) => entry.code)).toContain('FLM2003');
       expect(second.written).toEqual([]);
-      // neither module is half of the new tree: the rollback removed the new `routes.ts`
       await expect(project.read('.flamme/routes.ts')).rejects.toThrow(Error);
     } finally {
       await project.cleanup();

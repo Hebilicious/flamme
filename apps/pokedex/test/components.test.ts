@@ -100,7 +100,6 @@ describe('SpeciesPreviewNumber', () => {
 describe('SpeciesPreviewPlaceholder', () => {
   it('keeps the slot height with a shimmer and the slot numeral', () => {
     const wrapper = mount(SpeciesPreviewPlaceholder, { props: { number: 2, loading: true } });
-    // the three slots are numbered in the original's roman literals, filled or empty
     expect(wrapper.find('[data-testid="preview-number"]').text()).toBe('II');
     expect(wrapper.find('[data-testid="shimmer"]').exists()).toBe(true);
   });
@@ -135,12 +134,9 @@ describe('UpButton and DownButton', () => {
     const down = mount(DownButton);
     expect(up.find('.glyph').text()).toBe('↑');
     expect(down.find('.glyph').text()).toBe('↓');
-    // The source contract: the rotation hack (a `rotate(60deg)` button with a counter-rotated glyph)
-    // is what made the arrow point diagonally and the control read as broken.
     for (const name of ['UpButton.vue', 'DownButton.vue']) {
       const source = read(`../src/components/${name}`);
       expect(source).not.toMatch(/transform:\s*rotate/);
-      // a 44px hit target, and a disabled state that is dimmed rather than erased
       expect(source).toMatch(/\.page-button \{[^}]*width: 2\.75rem/s);
       expect(source).toMatch(/\.page-button \{[^}]*height: 2\.75rem/s);
       expect(source).toMatch(/\.page-button:disabled \{[^}]*opacity: 0\.5/s);
@@ -160,30 +156,21 @@ describe('MoveDisplay', () => {
     const loaded = mount(MoveDisplay, { props: { move: moveEntry() } });
     const pending = mount(MoveDisplay, { props: { move: null } });
 
-    // The skeleton is the readout's own layout: the same name strip and the same five stat rows, so
-    // the panel's height is decided by this component and not by whether the data has landed. A bare
-    // shimmer block used to stand in for the readout and the panel grew 59px when the payload
-    // arrived — the measured source of the layout shift this replaces.
     expect(pending.find('.move').attributes('data-loading')).toBe('true');
     expect(pending.findAll('.stat')).toHaveLength(loaded.findAll('.stat').length);
     expect(pending.findAll('.stat dt').map((cell) => cell.text())).toEqual(
       loaded.findAll('.stat dt').map((cell) => cell.text()),
     );
     expect(pending.find('[data-testid="move-name"]').exists()).toBe(true);
-    // the type row is the tallest of the five (a pill's border and padding), so the skeleton renders
-    // the same pill element, empty, rather than a shorter placeholder
     expect(pending.find('.type-pill.is-pending').exists()).toBe(true);
     expect(loaded.find('.type-pill.is-pending').exists()).toBe(false);
   });
 
   it('aligns the five rows on one grid, so every value starts at the same x', () => {
     const source = read('../src/components/MoveDisplay.vue');
-    // the label column is one width for the whole readout, not one per row: that is what makes the
-    // dot leaders and the values line up instead of drifting row by row
     expect(source).toMatch(
       /\.stat \{[^}]*grid-template-columns: var\(--stat-label, [^)]*\) minmax\(0, 1fr\)/s,
     );
-    // one line only: a wrapped name would change the readout's height with the data
     expect(source).toMatch(/\.move-name \{[^}]*white-space: nowrap/s);
     expect(source).toMatch(/\.move-name \{[^}]*text-overflow: ellipsis/s);
   });
@@ -193,9 +180,7 @@ describe('MoveBrowser', () => {
   it('puts the arrows in a column beside the readout, centred on it', () => {
     const source = read('../src/components/MoveBrowser.vue');
     expect(source).toContain('id="move-controls"');
-    // the summary is a two-track grid: the readout, and the arrow column beside it
     expect(source).toMatch(/\.move-summary \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto/s);
-    // the column is centred on the readout's height rather than stretched to the panel's
     expect(source).toMatch(/\.move-summary \{[^}]*align-items: center/s);
     expect(source).toMatch(/\.move-controls \{[^}]*justify-content: center/s);
   });

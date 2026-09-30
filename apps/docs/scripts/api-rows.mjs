@@ -50,10 +50,6 @@ const pageIn = (root) => resolve(root, 'apps/docs/content/api-reference.md');
 /** The repository root, unless `--root` or `FLAMME_REPO_ROOT` says otherwise. */
 const computedRepoRoot = resolve(here, '../../..');
 
-// ---------------------------------------------------------------------------------------
-// The entry points
-// ---------------------------------------------------------------------------------------
-
 /**
  * The eight package roots and the five subpath entries, in the order the page documents them.
  *
@@ -172,10 +168,6 @@ const ENTRIES = new Map(SECTIONS.map((section) => [section.title, section.entry]
 /** The repository root the current run reads. `buildSurface` sets it; the default is computed. */
 let repoRoot = computedRepoRoot;
 
-// ---------------------------------------------------------------------------------------
-// Parsing
-// ---------------------------------------------------------------------------------------
-
 /** Removes comments while preserving newlines and leaving string contents untouched. */
 function stripComments(text) {
   let out = '';
@@ -255,8 +247,6 @@ const EXPORTED_DECLARATION =
 /** The declaration of `name` in `source`, with comments stripped and whitespace collapsed. */
 function declaration(source, name) {
   const clean = stripComments(source);
-  // `export async function`, `export declare const`, ...: the modifiers are optional and in any
-  // order, which is the difference between finding a declaration and reporting a phantom gap.
   const re = new RegExp(
     `^(?:export\\s+)?(?:(?:declare|async|abstract)\\s+)*(const|let|var|function|class|interface|type|enum)\\b(?:\\s*\\*\\s*|\\s+)${name}\\b`,
     'm',
@@ -269,12 +259,8 @@ function declaration(source, name) {
     const open = clean.indexOf('{', start);
     const semi = clean.indexOf(';', start);
     if (open === -1 || (semi !== -1 && semi < open)) {
-      // A declared-but-unimplemented signature, or the overload above an implementation: the
-      // declaration the reader sees is the signature, and it ends at the `;`.
       return { kind: 'function', text: clean.slice(start, semi + 1).replace(/\s+/g, ' ').trim() };
     }
-    // The signature is everything up to the matching close paren of the parameter list; the last
-    // `)` in the region is not it, because a default value can contain a call.
     const params = clean.indexOf('(', start);
     let depth = 0;
     let quote = null;
@@ -308,8 +294,6 @@ function declaration(source, name) {
       text: clean.slice(start, end + 1).replace(/\s+/g, ' ').trim(),
     };
   }
-  // A `const` or `type` statement ends at a top-level `;`. Strings and template literals are skipped
-  // so a `\`` or a `;` inside one cannot end the statement early.
   let depth = 0;
   let quote = null;
   for (let i = start; i < clean.length; i += 1) {
@@ -399,8 +383,6 @@ const resolveSpecifier = (file, specifier) =>
  * `vue-router/experimental` has no declaration in this repository to transcribe.
  */
 function targetOf(file, specifier) {
-  // `from '.'` is the clause with no `from` at all: the binding is declared in this very module
-  // under its local name, which is what `export { Local as public }` needs.
   if (specifier === '.') return { kind: 'file', file };
   if (specifier.startsWith('.')) {
     return { kind: 'file', file: resolveSpecifier(file, specifier) };
@@ -411,10 +393,6 @@ function targetOf(file, specifier) {
   }
   return { kind: 'external', specifier };
 }
-
-// ---------------------------------------------------------------------------------------
-// Resolution
-// ---------------------------------------------------------------------------------------
 
 /**
  * The public names of one entry point, in the order the entry writes them.
@@ -511,7 +489,6 @@ function resolveName(entryFile, name) {
       return { ...found, file: current.file, distance: current.distance };
     }
     const edges = [];
-    // A local re-export (`export { X }`) names a binding imported at the top of the same file.
     for (const clause of boundImports(source)) {
       if (clause.local === current.local) {
         edges.push({ specifier: clause.from, local: clause.imported });
@@ -538,10 +515,6 @@ function resolveName(entryFile, name) {
   }
   return external ?? { distance: Number.POSITIVE_INFINITY };
 }
-
-// ---------------------------------------------------------------------------------------
-// The surface
-// ---------------------------------------------------------------------------------------
 
 /** The package a section belongs to: `@flamme/router/auto` is `@flamme/router`. */
 const packageOf = (title) => title.split('/').slice(0, 2).join('/');
@@ -821,8 +794,6 @@ export function buildSurface(options = {}) {
       const resolution = section.resolved.get(name);
       if (owner === undefined || owner.section === section) {
         section.rows.push(rowOf(name, resolution));
-        // The methods of a documented class follow their class row, so a reader meets the surface
-        // of `Client` where the class is named.
         for (const method of methodRowsOf(name, resolution)) section.rows.push(method);
         if (resolution.file === undefined && resolution.external === undefined) {
           section.unresolved.push(name);
@@ -842,7 +813,6 @@ export function buildSurface(options = {}) {
       });
       groups.set(key, group);
     }
-    // The sentence is written once every name of the group is known.
     for (const group of groups.values()) {
       group.sentence = crossReference(group);
       section.elsewhere.push(group);
@@ -899,10 +869,6 @@ function crossReference(group) {
   }
   return `Separate declarations, documented in the \`${group.owner.title}\` section: ${names}.`;
 }
-
-// ---------------------------------------------------------------------------------------
-// Emit
-// ---------------------------------------------------------------------------------------
 
 /**
  * A table cell has to stay readable, so a signature longer than this is cut at a word boundary and
@@ -989,7 +955,6 @@ function countsLine(surface) {
 /** The page, formatted with the repository's Prettier configuration. */
 export async function renderPage(surface) {
   const lines = [];
-  // The front matter is the app's four flat keys, and it has to be the first thing in the file.
   lines.push('---');
   lines.push('title: "API reference"');
   lines.push('group: "Operating"');
@@ -1029,8 +994,6 @@ export async function renderPage(surface) {
   lines.push('');
   lines.push(...RELATED);
   lines.push('');
-  // The filepath is what Prettier resolves the repository's options from, so it names the page of
-  // the checkout being read rather than this file's own.
   return format(lines.join('\n'), { filepath: pageIn(repoRoot) });
 }
 
@@ -1074,10 +1037,6 @@ function compare(actual, generated) {
   return { difference: `the page has ${pageLines.length} lines, the generated page has ${generatedLines.length}` };
 }
 
-// ---------------------------------------------------------------------------------------
-// The command line
-// ---------------------------------------------------------------------------------------
-
 /** Reads `--root <dir>` / `--root=<dir>` from an argument list, or `undefined` when absent. */
 function rootArgument(argv) {
   const index = argv.indexOf('--root');
@@ -1113,8 +1072,6 @@ async function main() {
   const repoRootOption = { repoRoot: rootOf(argv) };
   if (argv.includes('--write')) {
     const surface = buildSurface(repoRootOption);
-    // `content/` is part of the app, so this only matters for a checkout that has not been through
-    // the app's own tooling yet; a missing directory is still not a reason to lose the report.
     const target = pageIn(repoRoot);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, await renderPage(surface), 'utf8');

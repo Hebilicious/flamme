@@ -288,10 +288,6 @@ impl Parser {
         Ok(nodes)
     }
 
-    // -----------------------------------------------------------------------
-    // Document
-    // -----------------------------------------------------------------------
-
     /// `this.parseDefinition()`: the keywords of this parser's mode, then the
     /// description checks, in the order graphql-js checks them.
     fn parse_definition(&mut self) -> Result<AnyDefinition, SyntaxError> {
@@ -301,13 +297,9 @@ impl Parser {
             if self.mode == Mode::Executable {
                 return Ok(AnyDefinition::Executable(Definition::Operation(definition)));
             }
-            // A shorthand query has no place in the type system grammar. The `{` is the
-            // offending token, reported after the selection set parses, so a malformed
-            // one keeps graphql-js's message.
             return Err(self.unexpected(&brace_token));
         }
 
-        // Many definitions begin with a description and require a lookahead.
         let has_description = self.peek_description();
         let keyword_token =
             if has_description { self.lexer.lookahead()? } else { self.lexer.token().clone() };
@@ -349,9 +341,6 @@ impl Parser {
                         "directive" => Some(TypeSystemDefinition::Directive(
                             self.parse_directive_definition()?,
                         )),
-                        // An executable definition parses here in graphql-js, which this
-                        // AST cannot hold; parsing it first keeps a malformed one's
-                        // message identical, and the keyword is what gets rejected.
                         "query" | "mutation" | "subscription" => {
                             self.parse_operation_definition()?;
                             return Err(self.unexpected(&keyword_token));
@@ -375,10 +364,6 @@ impl Parser {
                         let definition = self.parse_fragment_definition()?;
                         return Ok(AnyDefinition::Executable(Definition::Fragment(definition)));
                     }
-                    // graphql-js parses a type system definition here, and so does this
-                    // port: a document holding one is rejected at extraction (`FLM1011`)
-                    // with the oracle's message and location, which is only possible if
-                    // the definition reaches `Document::definitions` and is counted.
                     "schema" => {
                         let definition = TypeSystemDefinition::Schema(self.parse_schema_definition()?);
                         return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
@@ -441,11 +426,6 @@ impl Parser {
             }
 
             if self.mode == Mode::Executable && value == "extend" {
-                // graphql-js reads the extension keyword and parses an extension here.
-                // A malformed one is reported at that keyword by
-                // `parseTypeSystemExtension`, and a well-formed one is a type system
-                // definition the extraction rejects, exactly like the oracle: the
-                // document it belongs to never becomes an artifact.
                 let extension = self.parse_type_system_extension()?;
                 let AnyDefinition::TypeSystem(definition) = extension else {
                     unreachable!("an extension is a type system definition")
@@ -456,10 +436,6 @@ impl Parser {
 
         Err(self.unexpected(&keyword_token))
     }
-
-    // -----------------------------------------------------------------------
-    // Operations
-    // -----------------------------------------------------------------------
 
     /// `this.parseOperationDefinition()`.
     fn parse_operation_definition(&mut self) -> Result<OperationDefinition, SyntaxError> {
@@ -478,8 +454,6 @@ impl Parser {
             });
         }
 
-        // `description: this.parseDescription()`: this build of graphql-js parses one
-        // on an operation definition and `print` emits it, so it is kept.
         let description = self.parse_description_printed()?;
         let operation = self.parse_operation_type()?;
         let name = if self.peek(TokenKind::Name) { Some(self.parse_name()?) } else { None };
@@ -608,10 +582,6 @@ impl Parser {
         Ok(Argument { name, value, loc: self.loc(start) })
     }
 
-    // -----------------------------------------------------------------------
-    // Fragments
-    // -----------------------------------------------------------------------
-
     /// `this.parseFragment()`: both `FragmentSpread` and `InlineFragment`.
     fn parse_fragment(&mut self) -> Result<Selection, SyntaxError> {
         let start = self.lexer.token().start;
@@ -667,10 +637,6 @@ impl Parser {
         }
         self.parse_name()
     }
-
-    // -----------------------------------------------------------------------
-    // Values
-    // -----------------------------------------------------------------------
 
     /// `this.parseValueLiteral(isConst)`.
     fn parse_value_literal(&mut self, is_const: bool) -> Result<Value, SyntaxError> {
@@ -769,10 +735,6 @@ impl Parser {
         Ok(ObjectField { name, value, loc: self.loc(start) })
     }
 
-    // -----------------------------------------------------------------------
-    // Directives
-    // -----------------------------------------------------------------------
-
     /// `this.parseDirectives(isConst)`.
     fn parse_directives(&mut self, is_const: bool) -> Result<Vec<Directive>, SyntaxError> {
         let mut directives = Vec::new();
@@ -795,10 +757,6 @@ impl Parser {
         let arguments = self.parse_arguments(is_const)?;
         Ok(Directive { name, arguments, loc: self.loc(start) })
     }
-
-    // -----------------------------------------------------------------------
-    // Types
-    // -----------------------------------------------------------------------
 
     /// `this.parseTypeReference()`.
     fn parse_type_reference(&mut self) -> Result<TypeNode, SyntaxError> {
@@ -833,10 +791,6 @@ impl Parser {
         let token = self.expect_token(TokenKind::Name)?;
         Ok(Name { value: token.value.unwrap_or_default(), loc: self.loc(token.start) })
     }
-
-    // -----------------------------------------------------------------------
-    // Type system definitions
-    // -----------------------------------------------------------------------
 
     /// `this.peekDescription()`.
     fn peek_description(&self) -> bool {

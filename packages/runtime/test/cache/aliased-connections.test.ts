@@ -41,7 +41,6 @@ function aliasedConnectionSelection(): SubscriptionSelection {
   return {
     fields: {
       ...connectionSelection.fields,
-      // `@paginate` injects the node's key field, which is what makes `edges[].id` addressable
       myEdges: {
         ...edges,
         selection: {

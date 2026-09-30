@@ -89,15 +89,11 @@ describe('the runtime error taxonomy (§12.1)', () => {
   });
 
   it('assigns exactly the documented codes, once each', () => {
-    // The literal list is the spec's taxonomy (§12.1); the table above must not drift
-    // from it in either direction. Asserting only "the table has no duplicates"
-    // passed against a placeholder implementation, so this pins the codes themselves.
     const codes = TAXONOMY.map((entry) => entry.code);
     expect(codes.toSorted()).toEqual([
       'FLM3001', 'FLM3002', 'FLM3003', 'FLM3004',
       'FLM4001', 'FLM4002', 'FLM4003', 'FLM4004', 'FLM4005', 'FLM4006', 'FLM4007', 'FLM4008',
     ]);
-    // …and every instance really carries its code (not just the table entry).
     for (const entry of TAXONOMY) {
       expect(entry.error.code).toBe(entry.code);
       expect(entry.error.name).toBe(entry.name);
@@ -115,7 +111,6 @@ describe('the runtime error taxonomy (§12.1)', () => {
     expect(caught).toBeInstanceOf(FlammeRuntimeError);
     expect(caught).toBeInstanceOf(MissingRecordError);
     expect(codeOf(caught)).toBe('FLM4001');
-    // A different subclass must not match: the taxonomy discriminates.
     expect(caught instanceof UnknownListError).toBe(false);
     expect(caught instanceof HttpError).toBe(false);
   });
@@ -138,7 +133,6 @@ describe('the runtime error taxonomy (§12.1)', () => {
       frozen = error;
     }
     expect(frozen).toBeInstanceOf(FrozenSnapshotError);
-    // `FrozenSnapshotError` carries the record it belongs to (§12.2).
     expect(frozen).toMatchObject({ recordId: 'Species:1' });
     expect(codeOf(frozen)).toBe('FLM4008');
     expect(() => {

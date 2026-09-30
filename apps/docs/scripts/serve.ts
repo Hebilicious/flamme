@@ -49,14 +49,12 @@ async function isFile(path: string): Promise<boolean> {
 async function respond(root: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
-  // `normalize` collapses `..` before the join, so a request cannot escape the build directory.
   const target = join(root, normalize(pathname).replace(/^(\.\.[/\\])+/, ''));
   let file = (await isFile(target)) ? target : null;
   if (file === null && (await isFile(join(target, 'index.html')))) {
     file = join(target, 'index.html');
   }
   if (file === null && !extname(pathname)) {
-    // A route the build never wrote still gets the shell; the router resolves it client-side.
     const shell = join(root, 'index.html');
     file = (await isFile(shell)) ? shell : null;
   }

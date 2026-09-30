@@ -66,7 +66,6 @@ describe('the persist window', () => {
   it('coalesces a burst of writes into one adapter write', async () => {
     const adapter = recordingAdapter();
     const harness = createHarness({ adapter, withPlugin: true });
-    // three documents, three cache writes, each in its own task: one navigation's worth
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     await harness.client.query(favoritesArtifact(), { variables: {} });
     await harness.client.query(infoArtifact(), { variables: { id: 2 } });
@@ -82,12 +81,10 @@ describe('the persist window', () => {
     const adapter = recordingAdapter();
     const harness = createHarness({ adapter, withPlugin: true });
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
-    // the window is open: the store owes a write, and it has not paid it yet
     expect(adapter.read(DEFAULT_KEY)).toBeNull();
     await closePersistWindows();
     expect(adapter.writes()).toBe(1);
     expect(field(adapter, 'Species:1', 'name')).toBe('Bulbasaur');
-    // the default window is the one the package documents
     expect(persistDelays.at(-1)).toBe(250);
     harness.dispose();
   });
@@ -98,11 +95,9 @@ describe('the persist window', () => {
     const harness = createHarness({ adapter, withPlugin: true, now: () => now });
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     const opened = persistDelays.length;
-    // inside the ceiling: another change re-arms the same window rather than opening a second one
     now = 200;
     await harness.client.query(favoritesArtifact(), { variables: {} });
     expect(persistDelays.length).toBe(opened + 1);
-    // past the ceiling: the open window is left to fire, and the new change rides on it
     now = 1400;
     await harness.client.query(infoArtifact(), { variables: { id: 2 } });
     expect(persistDelays.length).toBe(opened + 1);
@@ -119,7 +114,6 @@ describe('the persist window', () => {
     await flushQueue();
     expect(adapter.writes()).toBe(1);
     const windows = persistDelays.length;
-    // a refetch that writes the same values back into the cache
     await harness.client.query(
       { ...infoArtifact(), policy: 'CacheAndNetwork' },
       { variables: { id: 1 } },
@@ -138,7 +132,6 @@ describe('the persist window', () => {
       variables: { id: 1 },
       optimistic: togglePayload(true),
     });
-    // no window was closed: the queue's own durability does not wait for it
     expect(queue(adapter)).toHaveLength(1);
     harness.dispose();
   });
@@ -148,7 +141,6 @@ describe('the persist window', () => {
     const harness = createHarness({ adapter, withPlugin: true });
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     await flushQueue();
-    // the first persist had nothing to compare against, so it built the fragments from scratch
     const serialize = vi.spyOn(harness.client.cache, 'serialize');
     const base = harness.client.cache.storage.baseLayer();
     harness.client.cache.storage.set('Species:1', 'name', 'Ivysaur', base);
@@ -159,7 +151,6 @@ describe('the persist window', () => {
     const before = records(adapter);
     expect(field(adapter, 'Species:1', 'name')).toBe('Ivysaur');
 
-    // and the payload only moves where the cache moved
     harness.client.cache.storage.set('Species:1', 'name', 'Chlorophyll', base);
     harness.local.schedulePersist();
     await flushQueue();
@@ -222,8 +213,6 @@ describe('the default persist scheduler', () => {
       });
       await harness.client.query(infoArtifact(), { variables: { id: 1 } });
       local.schedulePersist();
-      // the window comes first: asking for idle time immediately made every burst element its own
-      // persist, because the thread goes idle between two network answers
       expect(options).toEqual([]);
       await settle();
       expect(options).toEqual([{ timeout: 5 }]);
@@ -231,7 +220,6 @@ describe('the default persist scheduler', () => {
       callbacks[0]?.();
       await flushQueue();
       expect(field(adapter, 'Species:1', 'name')).toBe('Bulbasaur');
-      // a direct persist closes the window: a pending idle callback is cancelled, not left behind
       harness.client.cache.storage.set(
         'Species:1',
         'name',
@@ -282,12 +270,10 @@ describe('durability across a reload', () => {
       optimistic: togglePayload(true),
     });
     await flushQueue();
-    // the snapshot is the confirmed cache (no optimistic payload) plus the queue
     expect(field(adapter, 'Species:1', 'favorite')).toBe(false);
     expect(queue(adapter)).toHaveLength(1);
     first.dispose();
 
-    // a second page load over the same adapter: the cache and the queue come back
     const transport = createDemoTransport();
     transport.online = false;
     const second = createHarness({ adapter, transport, withPlugin: true });
@@ -296,7 +282,6 @@ describe('durability across a reload', () => {
     expect(second.local.queue).toHaveLength(1);
     expect(second.local.status.pending).toBe(1);
 
-    // reconnecting replays it once and drains the queue
     transport.online = true;
     await second.local.retry();
     await flushQueue();
@@ -313,7 +298,6 @@ describe('durability across a reload', () => {
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     await flushQueue();
     expect(adapter.writes()).toBe(1);
-    // nothing moved since that write, so a persist has nothing to hand the adapter
     await harness.local.persist();
     expect(adapter.writes()).toBe(1);
     harness.dispose();

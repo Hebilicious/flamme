@@ -200,8 +200,6 @@ function queryOf(next: DexFilter): LocationQueryRaw {
   return dexQueryFromFilter(route.query, next);
 }
 
-// The write is settled once the route's query is the one it asked for: from then on the URL is the
-// whole truth again and the overlay has nothing left to say.
 watch(
   () => route.query,
   () => {
@@ -226,9 +224,6 @@ const virtual = useVirtualWindow({
   container: scrollRef,
   count: computed(() => rows.value.length),
   rowHeight: ROW_HEIGHT,
-  // The rendered window's overscan and `EAGER_AHEAD` are the same number on purpose: every row in
-  // the DOM is a row the reader is at or near, so every one of them renders its image (see
-  // `nearViewport`).
   overscan: 6,
 });
 
@@ -280,8 +275,6 @@ function restorePosition(): void {
 }
 
 onMounted(restorePosition);
-// a list whose rows arrive after it mounted (a cold read) still restores: the reveal is view state,
-// not something the route's document has to be there for
 watch(rows, restorePosition);
 
 /**
@@ -309,7 +302,6 @@ const filterEpoch = ref(0);
 /** The row the keyboard is on. Always a valid index into `rows`. */
 const activeIndex = ref(0);
 
-// A filter that shrinks the list must not leave the cursor past its end.
 watch(rows, () => {
   if (activeIndex.value >= rows.value.length) {
     activeIndex.value = Math.max(0, rows.value.length - 1);
@@ -553,8 +545,6 @@ function scheduleIdleWarm(): void {
     const run = (): void => {
       warmRemainder();
     };
-    // `requestIdleCallback` where the browser has it: the remainder is by definition not urgent, and
-    // it must never hold up a frame the reader is waiting for
     if (typeof requestIdleCallback === 'function') {
       requestIdleCallback(run, { timeout: 500 });
     } else {
@@ -701,8 +691,6 @@ function onSearchKeydown(event: KeyboardEvent): void {
     }
     case 'Escape':
       event.preventDefault();
-      // Escape is part of the typing flow, so it rewrites the URL rather than adding a history entry:
-      // the reader's Back should step between views, not between cleared boxes.
       if (filter.value.search === '') {
         writeFilter({ search: '', type: null, generation: null }, 'replace');
         activeIndex.value = 0;
@@ -885,10 +873,6 @@ defineExpose({ focusSearch });
   flex-direction: column;
   gap: 0.4rem;
   padding: 0.5rem 0.6rem 0;
-  /* The window's arithmetic reads this element's `clientHeight`: it has to be a **bounded** box, or
-     the window would grow to the whole 1025-row spacer and the virtualization would be a lie. The
-     bound comes from the shell: the LCD is a definite-height flex column (`+layout.vue`) and this
-     section takes the space the toolbar leaves. */
   min-height: 0;
 }
 .dex-toolbar {
@@ -909,7 +893,6 @@ defineExpose({ focusSearch });
 }
 .dex-search-input {
   width: 100%;
-  /* 16px keeps iOS Safari from zooming the whole page when the box is focused. */
   font-size: 16px;
   padding: 0.15rem 0.5rem;
   border: inset var(--lcd-border) 3px;
@@ -923,12 +906,10 @@ defineExpose({ focusSearch });
 .dex-search-input::placeholder {
   color: rgb(0 0 0 / 45%);
 }
-/* The search box lights its own frame under the pointer (its focus ring is the global one). */
 .dex-search-input:hover {
   border-color: var(--lcd-border);
   background: rgb(255 255 255 / 75%);
 }
-/* Holding the pointer down in the box whiten it, the field's own version of the app's press. */
 .dex-search-input:active {
   background: #fff;
 }
@@ -947,7 +928,6 @@ defineExpose({ focusSearch });
   line-height: 1.4;
   cursor: pointer;
 }
-/* A black slab, so it lifts the way the lid's slabs and the filter chips do. */
 .dex-clear:hover {
   background: var(--ink-soft);
   border-color: var(--shell-light);
@@ -956,18 +936,6 @@ defineExpose({ focusSearch });
   background: var(--shell-deep);
   transform: translateY(1px);
 }
-/*
- * The counter's box is **fixed**, not fitted to its text: `1025 of 1025` is two characters wider
- * than `1 of 1025`, and a chip that followed its text moved the search box beside it on every
- * keystroke. `--count-width` (from the total's digit count) is the widest text the chip can ever
- * hold, in `ch` units, and the text is right-aligned inside the box.
- *
- * The extra `1ch` is not padding, it is the difference between "reserved" and "almost reserved":
- * `ch` is the advance of `0` in the current font, and VT323's digits are wider than that (8.02px
- * against a 7.36px `ch` at this size), so `12ch` came out 0.006px narrower than `1025 of 1025` and
- * the box grew by 0.015px on exactly the states whose count has four digits. The reserve has to
- * exceed the widest text, and one character of slack is cheaper than a font-metric table.
- */
 .dex-count {
   flex: 0 0 auto;
   box-sizing: content-box;
@@ -984,19 +952,11 @@ defineExpose({ focusSearch });
   text-align: right;
   white-space: nowrap;
 }
-/*
- * The chips **wrap**. They used to be a sideways rail with its scrollbar hidden (`overflow-x: auto`
- * plus `scrollbar-width: none`), which is the one shape this shell must not have: the type rail is
- * 1171px wide in a 1092px row at 1280x900 and far wider on a phone, so the chips that did not fit
- * were unreachable behind an affordance that was not drawn. Wrapping keeps every filter visible and
- * leaves the shell with no horizontal overflow anywhere (`test/browser-checks.ts` asserts that).
- */
 .dex-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
 }
-/* The original's small slabs: black, VT323, a bevel on two edges; the active one is an LCD. */
 .dex-chip {
   flex: 0 0 auto;
   padding: 0.1rem 0.5rem;
@@ -1017,8 +977,6 @@ defineExpose({ focusSearch });
   background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
   color: var(--ink);
 }
-/* The chips answer the pointer like the slabs they are: the black ones light their bevel, the LCD
-   ones brighten, and both press one pixel down. */
 .dex-chip:hover {
   background: var(--ink-soft);
   border-top-color: var(--shell-light);
@@ -1034,10 +992,6 @@ defineExpose({ focusSearch });
 .dex-chip.is-on:active {
   background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
 }
-/*
- * The one scrolling box in the app. It fills the LCD under the toolbar at every size: the shell
- * already bounds it, so no `clamp()` height is needed and the list is as tall as the device.
- */
 .dex-scroll {
   position: relative;
   flex: 1 1 auto;
@@ -1052,12 +1006,6 @@ defineExpose({ focusSearch });
   padding: 0;
   list-style: none;
 }
-/*
- * Nothing animates a row. A staggered `row-in` fade lived here, and because it was attached to every
- * element the window rendered it ran on **scroll** as well as on a filter change: a fling showed a
- * screenful of half-transparent rows fading in over checker placeholders. A windowed list is scrolled
- * content, so it is painted, not performed: no keyframes, no per-row delay, on scroll or on filter.
- */
 .dex-row-window {
   position: absolute;
   left: 0;

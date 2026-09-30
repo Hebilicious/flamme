@@ -133,7 +133,6 @@ async function mountApp(
   await created.router.push('/1');
   await created.router.isReady();
   await nextTick();
-  // the component's own read is a store send, which is asynchronous: wait for its request
   await waitFor(() => calls.some((call) => call.name === CHILD.name));
   return {
     app,
@@ -154,8 +153,6 @@ describe('a component-owned query', () => {
     const calls: Recorded[] = [];
     const mounted = await mountApp(calls);
 
-    // the navigation ran the route record's loader, and the component's `useQuery` ran its own:
-    // two documents, two operations, neither carrying the other's fields
     expect(calls.map((call) => call.name).toSorted()).toEqual(
       [ROUTE.name, CHILD.name].toSorted(),
     );
@@ -174,10 +171,6 @@ describe('a component-owned query', () => {
       [ROUTE.name, CHILD.name].toSorted(),
     );
 
-    // A second mount sharing the client and its cache: the child's payload is already there, so its
-    // read answers without a request, and the route's own document is not re-fetched either. The
-    // first app stays mounted: the plugin disposes the client when its app unmounts, so an unmount
-    // here would dispose the cache the second mount reads.
     const before = calls.length;
     const second = await mountApp(calls, flamme);
 
@@ -189,15 +182,11 @@ describe('a component-owned query', () => {
   });
 
   it('keeps the child document out of the route record’s loaders', async () => {
-    // the route table is what the generator emits: a standalone document is a loader of no record,
-    // so the route's own (and composed) request never carries it. The plan-level half of this claim
-    // is `@flamme/vite`'s `child-query.test.ts`, over a real compile.
     const calls: Recorded[] = [];
     const mounted = await mountApp(calls);
 
     expect(table().flatMap((record) => record.loaders ?? [])).toHaveLength(1);
     expect(calls.map((call) => call.name)).toContain(CHILD.name);
-    // the route's handle carries the route's document, not the child's
     const routeRecord = mounted.router.getRoutes().find((record) => record.name === '[id]');
     expect(routeRecord?.name).toBe('[id]');
     expect(mounted.text('[data-testid="route"]')).toBe('Bulbasaur');

@@ -91,7 +91,6 @@ fn two_hand_written_documents_of_one_basename_are_still_ambiguous() {
     let root = scratch("hand-written");
     fs::create_dir_all(root.join("src/a")).expect("mkdir a");
     fs::create_dir_all(root.join("src/b")).expect("mkdir b");
-    // Different document names, so the only rule in play is the basename collision.
     fs::write(root.join("src/a/Info.graphql"), "query HandA {\n  species(id: 3) {\n    id\n  }\n}\n")
         .expect("write a");
     fs::write(root.join("src/b/Info.graphql"), "query HandB {\n  species(id: 4) {\n    id\n  }\n}\n")

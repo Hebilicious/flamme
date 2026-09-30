@@ -124,7 +124,6 @@ describe('the shop endpoint', () => {
     expect(dataOf(set)['setStock']).toEqual({ id: '2', inStock: true });
     const read = await post(shop, { query: '{ product(id: "2") { inStock } }' });
     expect(dataOf(read)['product']).toEqual({ inStock: true });
-    // an id the catalogue does not hold: the non-null field reports the null it was given
     const missing = await post(shop, {
       query: 'mutation { setStock(id: "nope", inStock: true) { id } }',
     });
@@ -132,7 +131,6 @@ describe('the shop endpoint', () => {
   });
 
   it('rejects a document written against the other schema', async () => {
-    // `page` is the CMS's field, and the shop schema has never heard of it.
     const answer = await post(shop, { query: '{ page(slug: "home") { title } }' });
     expect(answer.status).toBe(200);
     expect(errorsOf(answer).join(' ')).toContain('page');

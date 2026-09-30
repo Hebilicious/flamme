@@ -132,8 +132,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
   /** Single mode: `true` while the multiplexed stream is open. */
   let connected = false;
 
-  /* --------------------------------------------------------------------------------- the plumbing */
-
   /** A connection-level failure: reported to the observer, and to the stores only when it is fatal. */
   function report(error: unknown): void {
     options.onError?.(error);
@@ -239,8 +237,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
     return controller.signal.aborted || subscriptions.get(subscription.id) !== subscription;
   }
 
-  /* ------------------------------------------------------------------- distinct connections mode */
-
   /** One `POST` per operation; the response body is that operation's own event stream. */
   function openDistinct(subscription: OpenSubscription): void {
     const controller = new AbortController();
@@ -320,13 +316,11 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
       return true;
     }
     if (message.event === 'error') {
-      // the pre-v2 error event: an operation error on the result, then the stream is over
       subscription.handlers.next({ errors: errorPayload(parseData(message.data)) });
       complete(subscription);
       return true;
     }
     if (message.event !== null && message.event !== 'next') {
-      // an event name this transport has no result for, like a frame type it does not know
       return false;
     }
     const payload = parseData(message.data);
@@ -336,8 +330,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
     subscription.handlers.next(asResponse(payload));
     return false;
   }
-
-  /* --------------------------------------------------------------------- single connection mode */
 
   /** Opens the multiplexed stream, unless one is already open or a reconnect is pending. */
   function connect(): void {
@@ -405,7 +397,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
         body,
         controller.signal,
         (message) => {
-          // any message proves the connection works, which is what resets the backoff
           alive = true;
           return handleSingle(message);
         },
@@ -442,7 +433,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
       return;
     }
     for (const subscription of subscriptions.values()) {
-      // the new connection has to re-open this operation: the old stream died with the connection
       subscription.sent = false;
       subscription.controller?.abort();
       subscription.controller = null;
@@ -542,7 +532,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
     const record = asObject(payload);
     const id = record?.['id'];
     if (record === null || typeof id !== 'string') {
-      // no operation id: nothing this transport can route the message to
       return false;
     }
     const subscription = subscriptions.get(id);
@@ -564,8 +553,6 @@ export function createSseTransport(options: SseTransportOptions): SubscriptionTr
     subscription.handlers.next(asResponse(record['payload']));
     return false;
   }
-
-  /* ------------------------------------------------------------------------------- the seam */
 
   const transport = (
     request: TransportRequest,
@@ -681,11 +668,9 @@ async function readEvents(
     }
   } finally {
     if (completed) {
-      // the server said the stream is over: hand the connection back instead of leaving it open
       try {
         await reader.cancel();
       } catch {
-        // the stream is already gone; the connection it belonged to is what matters
       }
     }
     reader.releaseLock();
@@ -750,7 +735,6 @@ function createSseParser(): (chunk: string) => SseParseResult {
       if (match === null) {
         break;
       }
-      // a trailing CR may be the first half of a CRLF: hold it back until the next chunk
       if (match[0] === '\r' && match.index === buffer.length - 1) {
         break;
       }
@@ -778,7 +762,6 @@ function createSseParser(): (chunk: string) => SseParseResult {
       } else if (field === 'retry' && /^\d+$/.test(value)) {
         retry = Number(value);
       }
-      // `id` and anything else is accepted and not used by this transport
     }
     return { messages, retry };
   };

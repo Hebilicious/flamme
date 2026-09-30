@@ -90,7 +90,6 @@ describe('C1 — a deleted record leaves the key indexed (§6.6, §6.12)', () =>
     cache.delete(SPECIES);
     cache.flush();
 
-    // J1: the diagnostic the review printed as `after delete+flush=[]`
     expect(cache.subscriptions.pinnedRecords().has(SPECIES)).toBe(true);
     expect(
       cache.write({
@@ -115,13 +114,11 @@ describe('C1 — a deleted record leaves the key indexed (§6.6, §6.12)', () =>
     });
     cache.flush();
 
-    // `Species:2` is the second element of `evolution_chain`
     cache.delete('Species:2');
     cache.flush();
     expect(hits).toHaveLength(1);
     expect(asArray(asRecord(hits[0])['evolution_chain'])[1]).toBeNull();
 
-    // the parent record was never missing, so a write to it still wakes the key
     cache.write({
       selection: speciesSelection,
       parent: SPECIES,
@@ -132,7 +129,6 @@ describe('C1 — a deleted record leaves the key indexed (§6.6, §6.12)', () =>
     expect(hits).toHaveLength(2);
     expect(asRecord(hits[1])['name']).toBe('Bulbasaur II');
 
-    // and the nested record coming back wakes it too
     cache.write({
       selection: speciesSelection,
       parent: 'Species:2',
@@ -173,8 +169,6 @@ describe('C1 — a deleted record leaves the key indexed (§6.6, §6.12)', () =>
     cache.flush();
     expect(hits).toEqual([null]);
 
-    // over-fill the cache so the collector runs; the subscribed record is pinned, so the key keeps
-    // its index either way and the next write has to reach it
     for (let index = 0; index < 6; index += 1) {
       cache.write({
         selection: spriteInfoSelection,

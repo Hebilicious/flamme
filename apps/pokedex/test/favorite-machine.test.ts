@@ -35,17 +35,14 @@ describe('the transitions', () => {
   });
 
   it('a request for the value already held writes nothing', () => {
-    // the server said it is a favourite; the reader's click asks for exactly that
     reconcileFavorite(1, true);
     expect(requestFavorite(1, true)).toEqual({ write: false, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
     expect(favoriteStateOf(1)).toMatchObject({ status: 'syncedOn' });
 
-    // and a write already in flight for that value is not restarted (the double click's first half)
     requestFavorite(2, true);
     expect(requestFavorite(2, true)).toEqual({ write: false, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
     expect(favoriteStateOf(2)).toMatchObject({ status: 'writing', favorite: true });
 
-    // a queued write for the value is not sent twice either
     queueFavorite(2);
     expect(requestFavorite(2, true)).toEqual({ write: false, discard: null, epoch: expect.any(Number), seq: expect.any(Number) });
     expect(favoriteStateOf(2)).toMatchObject({ status: 'queued', favorite: true });
@@ -53,7 +50,6 @@ describe('the transitions', () => {
 
   it('confirm adopts the server’s answer, even when it is the opposite of the request', () => {
     requestFavorite(1, true);
-    // the server answered false: the client reconciles to the server, it does not insist
     confirmFavorite(1, false);
     expect(favoriteStateOf(1)).toMatchObject({ status: 'syncedOff', favorite: false });
     expect(favoriteValue(1, true)).toBe(false);
@@ -74,7 +70,6 @@ describe('the transitions', () => {
       reason: 'the star is on strike',
       entryId: 'entry-1',
     });
-    // the star still shows what the reader asked for
     expect(favoriteValue(1, false)).toBe(true);
     expect(favoriteFailure(1)).toMatchObject({ favorite: true, entryId: 'entry-1' });
   });
@@ -89,27 +84,21 @@ describe('the transitions', () => {
       seq: expect.any(Number),
     });
     expect(favoriteStateOf(1)).toMatchObject({ status: 'writing', favorite: true, reason: null });
-    // nothing parked: no retry to make
     expect(retryFavorite(1)).toBeNull();
   });
 
   it('ignores an answer for a request a newer one has superseded', () => {
-    // The local store answers two writes in the order it delivers them, which is not always the order
-    // the calls return in: the first call's `confirmed` can arrive after the second call's `queued`.
     const first = requestFavorite(1, true);
     const second = requestFavorite(1, false);
     expect(second.seq).toBeGreaterThan(first.seq);
 
     queueFavorite(1, second.epoch, second.seq);
-    // the superseded answer arrives late, and it does not settle the newer intent
     confirmFavorite(1, true, first.epoch, first.seq);
     expect(favoriteValue(1, true)).toBe(false);
     expect(favoriteStateOf(1)).toMatchObject({ status: 'queued', favorite: false });
   });
 
   it('drops a transition made before the state was reset', () => {
-    // A page load starts a new module, so a write that was in flight when it happened cannot land in
-    // the new one (the test harness's reset is that page load).
     const request = requestFavorite(1, true);
     resetFavoriteState();
     confirmFavorite(1, true, request.epoch, request.seq);
@@ -117,10 +106,8 @@ describe('the transitions', () => {
   });
 
   it('a client that already holds the value the server refuses keeps it parked', () => {
-    // the reported bug's write: the star is on, the server holds it off, the reader asks for on
     requestFavorite(4, true);
     rejectFavorite(4, 'refused', null);
-    // a fresh read that says "off" cannot quietly untoggle the star: the reader's intent is parked
     reconcileFavorite(4, false);
     expect(favoriteValue(4, false)).toBe(true);
     expect(favoriteStateOf(4)).toMatchObject({ status: 'failed', favorite: true });
@@ -142,11 +129,9 @@ describe('reconciling with the reads', () => {
   });
 
   it('the favourites list is the membership truth', () => {
-    // the list holds 4; the per-species read says otherwise (a stale record)
     reconcileFavorites([4]);
     reconcileFavorite(4, false);
     expect(favoriteValue(4, false)).toBe(true);
-    // a list that no longer holds 4 lowers it
     reconcileFavorites([]);
     expect(favoriteValue(4, true)).toBe(false);
   });
@@ -163,20 +148,16 @@ describe('the drawer and the star read one state', () => {
     reconcileFavorites([1, 2]);
     expect(inFavorites(1)).toBe(true);
     expect(inFavorites(2)).toBe(true);
-    // a removal in flight hides the entry and empties the star in the same state
     requestFavorite(1, false);
     expect(inFavorites(1)).toBe(false);
     expect(favoriteValue(1, true)).toBe(false);
-    // a failed removal stays parked: hidden, with a retry
     rejectFavorite(1, 'refused', 'entry-9');
     expect(inFavorites(1)).toBe(false);
     expect(favoriteFailure(1)).not.toBeNull();
   });
 
   it('never renders untoggled for a species the list holds', () => {
-    // the reported bug, as a state: the drawer holds species 1 and the star showed it off
     reconcileFavorites([1]);
-    // every route the two can take, in any order
     for (const step of [
       () => reconcileFavorite(1, false),
       () => reconcileFavorite(1, true),

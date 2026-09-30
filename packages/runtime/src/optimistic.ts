@@ -164,8 +164,6 @@ function walkRecord(
   const typename = record['__typename'];
   const recordType = typeof typename === 'string' ? typename : type;
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    // the marked field is stamped whether the payload omitted it or supplied `null`: an optimistic
-    // create with no id yet is exactly the case this directive exists for
     if (spec.optimisticKey === true) {
       if (!Object.hasOwn(cloned, name) || isUnresolved(cloned[name])) {
         const generated = nextOptimisticId();
@@ -181,8 +179,6 @@ function walkRecord(
       cloned[name] = walkValue(spec.selection, cloned[name], [...path, name], spec.type, sites);
       continue;
     }
-    // an abstract field's branches each describe the same value: walk it through every one, since
-    // only the fields actually present in the payload are touched
     const branches = Object.values(spec.abstractFields ?? {});
     if (branches.length > 0) {
       let current = cloned[name];

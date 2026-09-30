@@ -113,8 +113,6 @@ export interface HarnessOptions {
 /** Builds the harness. Nothing is hydrated: a test calls `local.restore()` when it means to. */
 export function createHarness(options: HarnessOptions = {}): Harness {
   const adapter = options.adapter ?? recordingAdapter();
-  // the demo transport object *is* the harness transport: its `online`/`failNext`/`script` switches
-  // are read by the closure that builds its answers, so a test mutates the same object the fetch uses
   const transport = options.transport ?? createDemoTransport();
   const scheduled: ScheduledRetry[] = [];
   const schedule: LocalScheduler = (run, delayMs) => {
@@ -129,8 +127,6 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     adapter,
     online,
     schedule,
-    // the persist window is recorded rather than left to a real timer, so a test closes it when it
-    // means "the write landed"; `closePersistWindows` (inside `flushQueue`) is that close
     persist: {
       schedule: (run, delayMs) => {
         persistDelays.push(delayMs);
@@ -151,9 +147,6 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     ...(options.client?.persistedQueries === true ? { persistedQueries: true } : {}),
   });
   local.connect(client);
-  // the favourites bar's query has already run in these tests, so the list is registered; without
-  // that, `applyOperations` reports FLM4003 for the mutation's toggle (the demo app covers the
-  // registration path itself, by loading `Favorites` first)
   client.cache.lists.register(FAVORITES_LIST.name, FAVORITES_LIST);
 
   const info = infoArtifact();
@@ -169,7 +162,6 @@ export function createHarness(options: HarnessOptions = {}): Harness {
       if (entry === undefined) {
         throw new Error('no retry was scheduled');
       }
-      // the timer fired: the canceller is spent, and the run may schedule the next one
       entry.cancelled = true;
       entry.run();
       await flushQueue();
@@ -197,12 +189,10 @@ export const setName = setNameArtifact;
 
 /** Lets the queue's promises (delivery, persistence, notification) settle. */
 export async function flushQueue(): Promise<void> {
-  // several microtask turns for the promise chain, then one macrotask for anything scheduled
   await Promise.all(Array.from({ length: 8 }, async () => undefined));
   await new Promise<void>((resolve) => {
     setTimeout(resolve, 0);
   });
-  // the persist window is trailing: the write lands when it closes, which is what this means
   await closePersistWindows();
   await Promise.resolve();
 }

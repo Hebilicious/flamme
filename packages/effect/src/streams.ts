@@ -101,7 +101,6 @@ export function subscribeWith<TData>(
                 return;
               }
               if (!payload) {
-                // a seed or bookkeeping commit: the transport delivered nothing in this turn
                 return;
               }
               payload = false;

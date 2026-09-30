@@ -272,7 +272,6 @@ async function clickAndObserve(
 ): Promise<void> {
   await cli(['eval', ARM_CLICK_COUNTERS]);
   await cli(['click', target]);
-  // A route change resolves in a microtask; the fragment scroll is smooth and takes a moment.
   await new Promise((done) => setTimeout(done, 800));
   const parts = (await cli(['eval', OBSERVE_CLICK])).split('|');
   check(`${label}: the URL changed`, field(parts, 0), expected.path);
@@ -280,8 +279,6 @@ async function clickAndObserve(
     check(`${label}: the fragment is in the URL`, field(parts, 1), expected.hash);
   }
   check(`${label}: the document did not reload (window marker survived)`, field(parts, 2), 'kept');
-  // A view transition paints the page from bitmaps. The sidebar and the page scroll, so a snapshot of
-  // either one is a bitmap of one scroll offset shown while the live element has moved on.
   check(`${label}: no view transition for this click`, field(parts, 3), '0');
   check(`${label}: the sidebar kept its scroll position`, field(parts, 4), field(parts, 5));
   check(`${label}: the sidebar had scrolled before the click`, String(numberField(parts, 5) > 0), 'true');
@@ -291,8 +288,6 @@ async function clickAndObserve(
   const delta = numberField(parts, 10);
   console.log(`      observed: cls ${field(parts, 9)} (+${figure(delta)})`);
   check(`${label}: no layout shift`, delta < 0.02 ? 'yes' : 'no', 'yes');
-  // The animation is a decoration on one element and nothing else: one `animate()` call, on the
-  // content area, and short enough that the new page is being read before it ends.
   check(`${label}: one animation for this click`, field(parts, 11), '1');
   check(`${label}: the animation is the content fade`, field(parts, 12), 'content:110');
   check(`${label}: the sidebar carries no view transition name`, field(parts, 13), 'true');
@@ -311,7 +306,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // No session open; nothing to close.
     }
     await cli(['open', 'about:blank']);
 
@@ -328,7 +322,6 @@ async function main(): Promise<void> {
     check('cls: the cold load of / stays under 0.1', coldCls < 0.1 ? 'yes' : 'no', 'yes');
     check('cls: the throttled cold load of / stays under 0.1', throttledCls < 0.1 ? 'yes' : 'no', 'yes');
 
-    // A short viewport, so the sticky sidebar has its own scrollbar and the scroll check is real.
     await cli(['resize', '1100', '500']);
     const armed = (await cli(['eval', ARM_CLICK])).split('\n');
     const counters = (armed.pop() ?? '').split('|');
@@ -361,8 +354,6 @@ async function main(): Promise<void> {
       JSON.stringify(expected.flatMap((section) => section.paths)),
     );
 
-    // Four links, four kinds: one inside the rendered markdown, one in the sidebar, the brand, and one
-    // that also names a fragment on the page it lands on.
     await clickAndObserve('navigation (content link)', '[data-testid=page-body] a[href="/local-first"]', {
       path: '/local-first',
     });
@@ -376,7 +367,6 @@ async function main(): Promise<void> {
       { path: '/routing', hash: '#proof-one-composed-request-per-navigation' },
     );
 
-    // The fragment link has to land on the claim, below the sticky top bar.
     const landed = (
       await cli([
         'eval',
@@ -405,7 +395,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // A closed session is not a failure of the check.
     }
   }
 }

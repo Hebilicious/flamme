@@ -94,9 +94,6 @@ function codesOf(value: unknown): readonly (string | undefined)[] {
 describe('the inspection commands read the same compiler as check', () => {
   it('reports exactly the diagnostics check reports', async () => {
     const project = await fixture();
-    // The exit code is part of the answer: the overlapping selections are
-    // `FLM1007`, so `check` fails. What must never differ is the two commands of one
-    // run.
     const checkedCode = await run(['check', '--json'], project.io);
     const checked = json(project);
     project.clear();
@@ -104,8 +101,6 @@ describe('the inspection commands read the same compiler as check', () => {
     const explainedCode = await run(['explain', 'Overlap', '--json'], project.io);
     expect(reportedDiagnostics(project)).toEqual(checked);
     expect(explainedCode).toBe(checkedCode);
-    // Agreement is not silence: a run that compiles explains the document, and one
-    // that does not has no explanation to give.
     const document = member(json(project), 'document');
     expect(document === null).toBe(checkedCode !== 0);
   });
@@ -125,8 +120,6 @@ describe('the inspection commands read the same compiler as check', () => {
     const project = await fixture();
     await run(['check', '--json'], project.io);
     const checked = codesOf(json(project));
-    // `OverlappingFieldsCanBeMergedRule` is ported, so the rule the two compilers
-    // used to disagree on is reported by the compiling command itself.
     expect(checked).toContain('FLM1007');
     project.clear();
 

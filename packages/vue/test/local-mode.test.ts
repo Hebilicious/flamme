@@ -152,7 +152,6 @@ describe('createFlamme({ local })', () => {
     const offline = createNetwork();
     offline.online = false;
 
-    // the first page load: one offline write, persisted through the app's own container
     const first = mountContainer(
       createFlamme({ fetch: offline.transport, local: localOptions(offline, adapter) }),
     );
@@ -166,7 +165,6 @@ describe('createFlamme({ local })', () => {
     expect(await adapter.get(DEFAULT_KEY)).toContain('ToggleFavorite');
     first.dispose();
 
-    // the reload: a brand new container, and `ready` is the whole restore step the app awaits
     const second = createNetwork();
     second.online = false;
     const reloaded = mountContainer(
@@ -221,7 +219,6 @@ describe('createFlamme({ local })', () => {
     expect(mounted.probe.status?.pending.value).toBe(1);
     expect(mounted.probe.status?.queue.value).toHaveLength(1);
 
-    // the queue's controls come through the status handle, and a no-op leaves the queue alone
     await mounted.probe.status?.retry();
     await mounted.probe.status?.flush();
     await mounted.probe.status?.discard('unknown-id');
@@ -259,11 +256,9 @@ describe('useMutation with a local store', () => {
       optimistic: { toggleFavorite: { id: 1, favorite: true } },
     });
 
-    // the local write is applied before anything is awaited: the reader sees it at once
     expect(favoriteOf(mounted.app)).toBe(true);
 
     const data = await call;
-    // no response ever arrived, so there is no response data; the write is not lost
     expect(data).toBeNull();
     expect(handle.outcome.value?.status).toBe('queued');
     expect(handle.pending.value).toBe(false);
@@ -293,7 +288,6 @@ describe('useMutation with a local store', () => {
       optimistic: { toggleFavorite: { id: 1, favorite: true } },
     });
 
-    // the masked payload the mutation writes through: the response's own fields, `__typename` included
     expect(data).toMatchObject({ toggleFavorite: { id: 1, favorite: true } });
     expect(handle.data.value).toMatchObject({ toggleFavorite: { id: 1, favorite: true } });
     expect(handle.errors.value).toBeNull();
@@ -324,7 +318,6 @@ describe('useMutation with a local store', () => {
     expect(data).toBeNull();
     expect(handle.errors.value?.[0]?.message).toBe('the star is on strike');
     expect(handle.outcome.value?.status).toBe('parked');
-    // the write stays visible and queued: the caller decides whether to retry or discard it
     expect(mounted.app.local?.status.pending).toBe(1);
     expect(favoriteOf(mounted.app)).toBe(true);
     mounted.dispose();
@@ -358,7 +351,6 @@ describe('useMutation with a local store', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    // read through a closure: the promise's executor ran, but only the closure's type is the union
     const releaseNow = (): void => {
       release?.();
     };
@@ -382,7 +374,6 @@ describe('useMutation with a local store', () => {
     });
     await flushPromises();
 
-    // the delivery is on the wire, so the control that started it is pending
     expect(handle.pending.value).toBe(true);
     expect(handle.fetching.value).toBe(true);
 
@@ -403,7 +394,6 @@ describe('useMutation with a local store', () => {
     if (handle === null) {
       throw new Error('the probe did not build a mutation handle');
     }
-    // the handle is the §8.5 handle: `data` is the last response, `outcome` is the local mode's
     expect(handle.data.value).toBeNull();
     expect(handle.errors.value).toBeNull();
     expect(handle.outcome.value).toBeNull();

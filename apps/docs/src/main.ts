@@ -34,15 +34,10 @@ import { createAppRouter } from './routes.js';
 import { installStyleSwitch } from './style-switch.js';
 import { registerServiceWorker, checkForUpdate } from './sw.js';
 
-// Vite's CSS pipeline is entered through a bare import, and there is no binding to assign.
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css';
 
 async function start(): Promise<void> {
-  // The payload is the marker for "this HTML was prerendered": with it, the mount is a hydration and
-  // the first render must match; without it (`vite dev`, a route the prerender never wrote), there is
-  // nothing to hydrate and the app renders client-side, which is why the two branches build a
-  // different app.
   const hydrate = readHydratePayload();
   const flamme = createDocsClient(hydrate === undefined ? {} : { hydrate });
   await flamme.ready;

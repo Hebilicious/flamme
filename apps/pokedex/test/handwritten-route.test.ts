@@ -31,8 +31,6 @@ describe('a hand-written route beside the generated table', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const app = await mountApp({ transport: mock.transport, path: '/pokemon/2' });
 
-    // The redirect names the `[[id]]` record, and vue-router resolves a named route to that record:
-    // the navigation runs that record's own chain (`Info`, the chips row's fragment inside it).
     await waitFor(() => dexOf(app) === '2', app.client);
     expect(app.router.currentRoute.value.path).toBe('/2');
     expect(app.router.currentRoute.value.name).toBe('[[id]]');
@@ -40,9 +38,6 @@ describe('a hand-written route beside the generated table', () => {
       '+layout',
       '[[id]]',
     ]);
-    // one request for the record the redirect resolved onto, and the page's own read of `Info` was a
-    // cache read. (The screen warms the species beside it, which is another composed request, for
-    // *another* id.)
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(countForId(mock, 'Info', 2)).toBe(0);
 
@@ -53,7 +48,6 @@ describe('a hand-written route beside the generated table', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
 
-    // every generated record is still there, in generated order, and the hand-written one is last
     expect(app.routes.map((route) => route.name)).toEqual([
       '+layout',
       '[[id]]',
@@ -63,12 +57,8 @@ describe('a hand-written route beside the generated table', () => {
     const legacy = app.routes.find((route) => route.name === 'legacy-species');
     expect(legacy?.path).toBe('/pokemon/:id');
     expect(legacy?.parent).toBe('+layout');
-    // a redirect record renders nothing, so it carries no component
     expect(legacy?.component).toBeUndefined();
 
-    // the route it stands beside is untouched: `/1` is still the filesystem page, served by the
-    // navigation's one composed request (the screen's warming asks for the species beside it, never
-    // for species 1 itself)
     await waitFor(() => dexOf(app) === '1', app.client);
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(countForId(mock, 'Info', 1)).toBe(0);

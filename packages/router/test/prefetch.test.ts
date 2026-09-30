@@ -80,7 +80,6 @@ describe('prefetch', () => {
     await flush();
     expect(transport.requests).toHaveLength(1);
 
-    // Without the bridge the deferred transport would never settle and this await would hang.
     const settled = request.catch((error: unknown) => error);
     controller.abort(reason);
     expect(await settled).toBe(reason);

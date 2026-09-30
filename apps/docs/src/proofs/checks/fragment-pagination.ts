@@ -172,7 +172,6 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
       },
     }),
     UserFriends_Pagination_Query: async () => {
-      // Held until the check has read `loadingNextPage`, so the flag is measured rather than assumed.
       await inFlight;
       return {
         node: {
@@ -218,7 +217,6 @@ export const fragmentPageJoinsTheRead: ProofCheck = async (host): Promise<ProofO
       const before = viewOf(handle);
       const requestsBefore = server.requests().length;
 
-      // Held open inside the transport, so the handle's loading flag can be read while it waits.
       const paging = handle.loadNextPage();
       const loadingDuring = handle.loadingNextPage.value;
       gate.release();

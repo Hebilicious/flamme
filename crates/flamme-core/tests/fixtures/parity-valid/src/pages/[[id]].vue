@@ -56,8 +56,6 @@ const id = computed(() => speciesIdOf(route.params['id']));
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
  */
-// The type argument is the record's own document: with a route group in the table the generated
-// registry is a union of both records' data, and `usePageQuery()` picks its loader at runtime.
 const query = usePageQuery<Info$result>();
 const {
   data,
@@ -145,7 +143,6 @@ async function toggleFavorite(): Promise<void> {
       {{ errors?.[0]?.message }}
     </p>
 
-    <!-- The whole local-first surface a reader sees: offline, or writes still on their way. -->
     <p
       v-if="!online || pending > 0"
       class="local-status"
@@ -167,7 +164,6 @@ async function toggleFavorite(): Promise<void> {
       :result="query"
       @toggle="toggleFavorite"
     >
-      <!-- The route group's section: `(types)/+page.vue` renders its own document here. -->
       <template #types><RouterView /></template>
     </SpeciesPanel>
 

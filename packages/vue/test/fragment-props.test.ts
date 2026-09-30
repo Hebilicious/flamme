@@ -68,7 +68,6 @@ describe('the generated fragment prop descriptor', () => {
     const plugin = createFlamme({ client: asClient(client) }).plugin;
     const species = parentFor(client, 1);
 
-    // the marker the validator checks is the one the cache read wrote
     expect(species[' $fragments']['SpriteInfo']).toEqual({ parent: 'Species:1', variables: {} });
     expect(isSpriteInfoKey(species)).toBe(true);
 
@@ -100,7 +99,6 @@ describe('the generated fragment prop descriptor', () => {
     expect(validatorWarning(warn)).toContain(
       'Invalid prop: custom validator check failed for prop "species"',
     );
-    // and the fragment itself reports the missing spread, which is the second signal a parent gets
     expect(warn.mock.calls.some((entry) => String(entry[0]).includes('without a `SpriteInfo` spread'))).toBe(
       true,
     );

@@ -131,7 +131,6 @@ async function readSchemaSource(
       } catch (error) {
         throw new SchemaError(`Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`);
       }
-      // A JSON file is an introspection result, not SDL.
       if (text.trimStart().startsWith('{')) {
         return fromIntrospection(parseJson(text, toPosix(path)), toPosix(path));
       }
@@ -145,8 +144,6 @@ async function readSchemaSource(
   if (source.url !== undefined) {
     let response: Response;
     try {
-      // An endpoint that accepts the connection and never answers must not hang the
-      // build forever: the fetch carries an abort timeout (E4).
       response = await fetch(source.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...source.headers },

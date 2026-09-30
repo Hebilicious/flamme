@@ -214,9 +214,7 @@ function move(root: Record<string, unknown>): Record<string, unknown> {
 describe('K1 — fragment references on embedded composites', () => {
   it('K1: the embedded move promises and carries no marker', () => {
     const result = block(source, 'export type Info$result');
-    // the addressable spread is still promised...
     expect(result).toContain('SpeciesInfo: FragmentRef;');
-    // ...while the embedded `Move`/`Stats` positions promise nothing
     expect(result).not.toContain('MoveDisplay');
     expect(result).not.toContain('StatsInfo');
 
@@ -227,7 +225,6 @@ describe('K1 — fragment references on embedded composites', () => {
   it('K1b: the embedded stats object promises and carries no marker', () => {
     const stats = asRecord(asRecord(masked()['species'])['stats']);
     expect(Object.hasOwn(stats, ' $fragments')).toBe(false);
-    // the spread's fields are written into the cache all the same: the unmasked read sees them
     const unmasked = cache.read<Record<string, unknown>>({
       selection: info.selection,
       variables: VARIABLES,
@@ -273,8 +270,6 @@ describe('K1c — the frame branch keeps its references', () => {
     const list = moves['edges'];
     const element = asRecord(Array.isArray(list) ? list[0] : {});
     const node = asRecord(element['node']);
-    // the embedded node is not addressable, so neither it nor the `Move` below it may carry a
-    // marker, even though the node's frame object is built (it has placeholders of its own)
     expect(Object.hasOwn(node, ' $fragments')).toBe(false);
     expect(Object.hasOwn(asRecord(node['move']), ' $fragments')).toBe(false);
   });
@@ -284,7 +279,6 @@ describe('K1d — unmasked reads and `@loading(count: n)` frames', () => {
   it('an unmasked read inlines the spread and carries no marker, as `$unmasked` declares', () => {
     const unmasked = block(source, 'export type Info$unmasked');
     expect(unmasked).not.toContain('$fragments');
-    // the embedded spread's fields are inlined into the type at that position
     expect(unmasked).toContain('readonly power: number;');
 
     const read = cache.read<Record<string, unknown>>({
@@ -301,7 +295,6 @@ describe('K1d — unmasked reads and `@loading(count: n)` frames', () => {
 
   it('types the `@loading(count: 2)` list elements as frames and delivers frames', () => {
     const frame = block(source, 'export type Info$result');
-    // the frame branch types each `edges` element as a frame object, not as a loaded edge (K1d)
     const edges = /readonly edges: ReadonlyArray<\{\s*readonly node: \{[\s\S]*?\} \| null;\s*readonly " \$loadingFrame": true;/;
     expect(edges.test(frame)).toBe(true);
 

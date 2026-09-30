@@ -79,8 +79,6 @@ export function fakeQueue(options: { mode?: 'confirmed' | 'queued' | 'parked' } 
           error: { message: 'the server rejected it' },
         });
       }
-      // the settled payload is stored untyped (any artifact can be queued); `TData` is the caller's
-      // own artifact type, the same boundary `Client.mutate<TData>` names its result with
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers with the payload the test chose for the caller's artifact
       return Promise.resolve({ status: 'confirmed', id, data: queue.data as TData });
     },

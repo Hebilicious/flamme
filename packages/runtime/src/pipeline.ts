@@ -17,7 +17,6 @@ import type { Cache, CacheLayer } from './cache.js';
 import { NO_DEFERRED } from './incremental.js';
 import type { Client, TransportFn, TransportResponse } from './client.js';
 import type { OptimisticKeySite } from './optimistic.js';
-// the runner is generic over the store's data; nothing here narrows it
 import type { QueryResult } from './result.js';
 
 export type PipelineStage = 'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end';
@@ -54,8 +53,6 @@ export interface ClientPlugin {
   /** Called when the last subscriber leaves, or on `client.dispose()`. */
   cleanup?(ctx: RequestContext): void;
 }
-
-/* ------------------------------------------------------------------- the runner (§5.2, additive) */
 
 /**
  * The mutable per-request state the seven default plugins share. It hangs off the context under
@@ -243,16 +240,11 @@ export async function runPipeline<TData>(
   if (options.setup !== true) {
     for (const stage of FORWARD_STAGES) {
       for (const plugin of plugins) {
-        // the stages are sequential by contract: a plugin's `beforeNetwork` sees every earlier
-        // plugin's `start`, so each call is awaited before the next one begins
         // oxlint-disable-next-line eslint/no-await-in-loop -- plugin stages are ordered by §5.2
         await plugin[stage]?.(ctx);
       }
     }
   }
-  // the backward pass unwinds the plugin list for `afterNetwork` (the write side), then walks it
-  // forward for `end`, so the plugin §5.2 places last (`throwOnError`) really does see the state
-  // every other plugin produced, including a rolled-back optimistic layer
   for (const plugin of plugins.toReversed()) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- the write side unwinds one plugin at a time
     await plugin.afterNetwork?.(ctx);

@@ -145,24 +145,13 @@ onBeforeUnmount(cancelPrefetch);
 
 /** The navigation itself, kept out of the handler so the handler stays synchronous. */
 async function navigate(pressed: Element | null): Promise<void> {
-  // The shared sprite slot, before the browser captures anything. The row's own `prepare` wins when
-  // the link has one (it knows which row was pressed); otherwise the destination's species and the
-  // element the reader pressed are enough: an entry that is painting that species' sprite hands its
-  // bitmap over, and a source that is not (a slab, the hero being left) hands nothing. A link that is
-  // not a species page (the dex slab) names nothing and hands nothing over, whatever it contains.
   const destination = destinationSpecies.value;
   if (props.prepare !== undefined) {
     props.prepare();
   } else {
     prepareSpriteMorph(destination, destination === null ? null : pressed);
   }
-  // An intermediate press of a rapid sequence (a held arrow key, a fast finger) does not start its
-  // own transition: the browser would capture a snapshot the next press discards, and the screen the
-  // reader asked for would land frames late. The press is still a real navigation and the plate is
-  // still prepared; the sequence animates again once the reader settles
-  // (`viewTransitionInFlight`, `src/view-transition.ts`).
   const animate = !viewTransitionInFlight();
-  // the prepared DOM (the shared element's name) has to be in place before the snapshot
   await nextTick();
   try {
     await runViewTransition(() => router.push(props.to), {
@@ -170,7 +159,6 @@ async function navigate(pressed: Element | null): Promise<void> {
       transition: animate,
     });
   } catch {
-    // A cancelled or duplicated navigation is not an error a link reports.
   }
 }
 
@@ -179,8 +167,6 @@ function onClick(event: MouseEvent): void {
     return;
   }
   event.preventDefault();
-  // The element under the press, which is the link itself for every plain click. `currentTarget` is
-  // the `<a>` this handler is bound to, so the lookup cannot be fooled by a click on a child.
   const pressed = event.currentTarget;
   void navigate(pressed instanceof Element ? pressed : null);
 }
@@ -211,12 +197,6 @@ function onClick(event: MouseEvent): void {
 .nav-link {
   text-decoration: none;
   color: inherit;
-  /*
-   * The app's shared interaction language, on the one primitive every link goes through: an active
-   * press moves the control one pixel down. The hover itself belongs to the thing that is being
-   * hovered (a slab, a chip, a row, a tab), so each of those states its own material in its own file;
-   * the focus ring is the global `:focus-visible` rule in `src/styles.css`.
-   */
   transition: transform 60ms ease-out;
 }
 .nav-link:active {

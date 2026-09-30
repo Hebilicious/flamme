@@ -115,8 +115,6 @@ export async function indexFromManifest(
     const file = typeof document.file === 'string' ? document.file : `artifacts/${name}.ts`;
     const sources = Array.isArray(document.sources) ? document.sources : [];
     const source = sources.find((entry): entry is string => typeof entry === 'string');
-    // The aggregate manifest of a multi-client project carries the client-qualified path
-    // (`shop/artifacts/Info.ts`) and the client name; a single-schema manifest has neither.
     const client = typeof document.client === 'string' ? document.client : undefined;
     const artifactFile = client === undefined || !file.startsWith(`${client}/`)
       ? file

@@ -213,9 +213,6 @@ async function adopt(next: Bitmap): Promise<void> {
   }
 }
 
-// A new species is a new image, and the old bitmap must not stand in for it: but it must not blink
-// out either. The bitmap in flight stays painted while the next one is decoded, so the slot is never
-// empty once it has painted anything at all.
 watch(
   painted,
   async (next) => {
@@ -227,7 +224,6 @@ watch(
     }
     const current = shown.value;
     if (current !== null && current.src === next.src) {
-      // the same file: the element is already painting it, so only the description can change
       if (current.alt !== next.alt) {
         shown.value = next;
       }
@@ -235,14 +231,10 @@ watch(
     }
     broken.value = false;
     if (current === null) {
-      // nothing is painted yet, so there is nothing to hold: the load and decode gates below decide
-      // when this bitmap appears
       await adopt(next);
       return;
     }
     const ready = await decodeSprite(next.src);
-    // a move that overtook this one owns the slot now, and a failure shows the checker rather than
-    // hiding the plate: `broken` is the one state the reader has to be told about
     if (painted.value?.src !== next.src) {
       return;
     }
@@ -270,8 +262,6 @@ function onLoad(event: Event): void {
       return true;
     },
     () => {
-      // a decode that rejects (a broken file, a browser without a decoder for it) still gets the
-      // element painted: showing a sprite that loaded is better than hiding it forever
       decoded.value = true;
       return false;
     },
@@ -304,7 +294,6 @@ onMounted(() => {
         return;
       }
       observed.value = true;
-      // the image is on its way: the visibility watch has done its job
       observer?.disconnect();
       observer = null;
     },
@@ -339,8 +328,6 @@ onMounted(() => {
     :data-ready="String(decoded)"
     :style="props.transitionName === undefined ? undefined : { viewTransitionName: props.transitionName }"
   >
-    <!-- The read has no species yet, no move handed a bitmap over, and nothing is painted: the
-         fragment's own skeleton. -->
     <Shimmer
       v-if="shown === null"
       width="60%"
@@ -348,8 +335,6 @@ onMounted(() => {
       radius="4px"
       background="transparent"
     />
-    <!-- The file could not be loaded: the checker says "this sprite is not coming". While the bytes are
-         in flight the panel shows its own frame, not a checkerboard over a sprite that is on its way. -->
     <span v-else-if="broken" class="sprite-placeholder" aria-hidden="true"></span>
     <img
       v-if="shouldDraw"
@@ -378,17 +363,12 @@ onMounted(() => {
   min-height: 6rem;
 }
 .sprite-image {
-  /* the sprite fills its panel, as the original's does (`height: 100%` on a 102px slot); the
-     intrinsic 96x96 attributes keep the box stable before the bytes arrive */
   width: 100%;
   height: 100%;
   object-fit: contain;
-  /* the pixel art the original renders, upscaled crisply */
   image-rendering: pixelated;
-  /* a decode that completes after the panel is on screen fades the sprite in rather than popping */
   transition: opacity 120ms ease;
 }
-/* the decoded placeholder: a transparency checker, dimmed, at the image's own size */
 .sprite-placeholder {
   position: absolute;
   inset: 0;

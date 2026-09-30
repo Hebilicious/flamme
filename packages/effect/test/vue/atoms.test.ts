@@ -143,7 +143,6 @@ describe('the query atom', () => {
     await settle();
     first();
 
-    // a component that mounts later asks with the artifact's own policy, so the cache answers it
     const second = atoms.registry.mount(species);
     await settle();
     expect(wire.count('SpeciesInfo')).toBe(2);
@@ -216,7 +215,6 @@ describe('the query atom', () => {
   it('reads what a loader already wrote instead of sending a second request', async () => {
     const wire = countingTransport(() => speciesAnswer(1));
     const { atoms, client } = atomsOver(wire);
-    // a route loader runs the one-shot pipeline against the same client before the component mounts
     await client.query(SpeciesInfo, { variables: { id: 1 } });
     expect(wire.count('SpeciesInfo')).toBe(1);
 
@@ -225,7 +223,6 @@ describe('the query atom', () => {
     await settle();
 
     expect(wire.count('SpeciesInfo')).toBe(1);
-    // the request the atom ran was answered from the loader's cache entry
     expect(atoms.registry.get(atoms.meta(species)).source).toBe('cache');
     expect(
       AsyncResult.value(atoms.registry.get(species)).pipe(Option.getOrNull)?.species?.name,
@@ -273,7 +270,6 @@ describe('the query atom', () => {
     const wire = countingTransport(() => speciesAnswer(1));
     const { atoms, client } = atomsOver(wire);
 
-    // a foreign atom: the registry makes it, the client did not
     const foreign = Atom.make<AsyncResult.AsyncResult<number, FlammeError>>(
       AsyncResult.initial(false),
     );
@@ -307,7 +303,6 @@ describe('cache-change re-render', () => {
     await waitFor(() => mounted.text('[data-testid="favourite"]') === 'false');
     const before = renders.length;
 
-    // a mutation through the client writes `Species:1`, which this document read
     await client.mutate(SetFavourite, { variables: { id: 1, favourite: true } });
     await waitFor(() => mounted.text('[data-testid="favourite"]') === 'true');
     await settle();
@@ -327,8 +322,6 @@ describe('cache-change re-render', () => {
     const { atoms, client } = atomsOver(wire);
     const Root = defineComponent({
       setup() {
-        // built once, in setup: `useAtomValue` re-runs its factory on every render, so a factory
-        // that built the atom would hand it a new one each time and never settle
         const species = atoms.query(SpeciesInfo, { id: 1 });
         const badge = atoms.fragment(
           FavouriteBadge,
@@ -375,7 +368,6 @@ describe('the fragment atom', () => {
       favourite: true,
     });
     expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesInfo']);
-    // the fragment's meta is the same shape as a query's, from the fragment's own read
     expect(atoms.registry.get(atoms.meta(badge)).source).toBe('cache');
     expect(atoms.registry.get(atoms.meta(badge)).partial).toBe(false);
     unmountQuery();
@@ -502,7 +494,6 @@ describe('the mutation atom', () => {
 
     const outcome = AsyncResult.value(atoms.registry.get(mutation)).pipe(Option.getOrNull);
     expect(outcome).toEqual({ status: 'queued', id: 'entry-1' });
-    // the queue owns the write and the transport was never touched
     expect(wire.calls.map((call) => call.name)).toEqual(['SpeciesFavourite']);
     unmountMutation();
     unmountQuery();
@@ -611,7 +602,6 @@ describe('the plugin', () => {
 
     expect(fromContext).toBe(atoms);
     mounted.unmount();
-    // the registry is disposed: reading any of its atoms afterwards throws
     expect(() => atoms.registry.get(atoms.query(SpeciesInfo, { id: 1 }))).toThrow(
       /registry is disposed/,
     );

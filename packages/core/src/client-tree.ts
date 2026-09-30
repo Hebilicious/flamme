@@ -31,7 +31,6 @@ function modulePattern(name: string, extension: string): string {
  * (or the reverse) is a type error rather than a request against the wrong endpoint.
  */
 export function emitClientsModule(config: ResolvedConfig): string {
-  // `resolveConfig` rejects an empty `clients` record, so the list always has at least one name.
   const names = clientsOf(config).map((client) => client.name);
   const literals = names.map((name) => `  '${name}',`).join('\n');
   return [

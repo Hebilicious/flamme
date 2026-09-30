@@ -57,7 +57,6 @@ describe('prefetchFragment', () => {
     await first;
     expect(transport.requests).toHaveLength(1);
 
-    // The same reference, read back for free: the fragment is in the cache.
     const again = await prefetchFragment(client, fragment, { parent: speciesRecord(4), variables: {} }, {
       parent,
       variables: { id: 4 },
@@ -73,8 +72,6 @@ describe('prefetchFragment', () => {
     const parent = speciesInfoArtifact();
     const fragment = nameOnlyArtifact();
 
-    // Something else is already reading the same document with the same variables: a component's
-    // `useQuery`, another prefetch, or the route's loader.
     const inFlight = client.query(parent, { variables: { id: 9 } });
     await flush();
     expect(transport.requests).toHaveLength(1);
@@ -170,7 +167,6 @@ describe('prefetchFragment', () => {
     const client = createClient({ fetch: transport.fetch });
     const parent = speciesInfoArtifact();
 
-    // `CacheOnly` cannot reach the network: the fragment stays empty and no request is issued.
     const missed = await prefetchFragment(
       client,
       nameOnlyArtifact(),

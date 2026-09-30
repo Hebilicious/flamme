@@ -115,7 +115,6 @@ describe('the list view', () => {
 
     expect(mock.count(COMPOSED_LIST_OPERATION)).toBe(1);
     expect(countLabel(app)).toBe('300 of 300');
-    // the DOM holds a window, not the list: 300 rows in a scroll container would be 300 components
     expect(rows(app).length).toBeGreaterThan(5);
     expect(rows(app).length).toBeLessThan(40);
     expect(renderedNumbers(app)[0]).toBe('#0001');
@@ -128,15 +127,12 @@ describe('the list view', () => {
   it('renders the type filter from the API, with every type the schema declares', async () => {
     const { app } = await openDex();
     const chips = app.wrapper.findAll('[data-testid^="dex-type-"]');
-    // 18 types plus the "All types" chip
     expect(chips).toHaveLength(19);
     expect(app.wrapper.find('[data-testid="dex-type-grass"]').exists()).toBe(true);
     app.dispose();
   });
 
   it('shows skeleton rows on the first paint, then the loaded rows', async () => {
-    // `loaders: false` is the pending-paint variant: the navigation runs no loader, so the page's own
-    // read is what fills the list and the first paint is the `@loading(count: 8)` frame.
     const mock = createMockTransport({ species: dexFixture(20), delayMs: 5 });
     const app = await mountApp({ transport: mock.transport, path: '/dex', loaders: false });
     await flushPromises();
@@ -165,7 +161,6 @@ describe('the list view', () => {
     await search(app, 'bulba');
     expect(renderedNames(app)).toEqual(['Bulbasaur']);
 
-    // one request for the whole dex, and not one more for the search
     expect(mock.calls.length).toBe(before);
     expect(mock.count(COMPOSED_LIST_OPERATION)).toBe(1);
     app.dispose();
@@ -175,7 +170,6 @@ describe('the list view', () => {
     const { app, mock } = await openDex();
     const before = mock.calls.length;
 
-    // `#0025` prefixes dex number 25, and 250..259 too: the number filter is a prefix, not equality
     await search(app, '#0025');
     expect(renderedNames(app)[0]).toBe('Testmon 25');
     expect(countLabel(app)).toBe('11 of 300');
@@ -184,7 +178,6 @@ describe('the list view', () => {
     expect(renderedNames(app)).toEqual(['Testmon 299']);
 
     await search(app, '3');
-    // the number filter keeps every id starting with 3, in dex order
     expect(renderedNumbers(app)[0]).toBe('#0003');
     expect(renderedNumbers(app)).toContain('#0030');
     expect(mock.calls.length).toBe(before);
@@ -207,7 +200,6 @@ describe('the list view', () => {
     await search(app, 'Testmon 5');
     expect(renderedNames(app).every((name) => name.includes('5'))).toBe(true);
 
-    // clicking the active chip clears it
     await app.wrapper.find('[data-testid="dex-type-ghost"]').trigger('click');
     await flushPromises();
     expect(app.wrapper.find('[data-testid="dex-type-ghost"]').attributes('aria-pressed')).toBe(
@@ -221,7 +213,6 @@ describe('the list view', () => {
     const { app, mock } = await openDex();
     const before = mock.calls.length;
 
-    // dexFixture spreads ids 1..300 over generations 1..3 (120 per generation)
     await app.wrapper.find('[data-testid="dex-gen-3"]').trigger('click');
     await flushPromises();
     expect(countLabel(app)).toBe('60 of 300');
@@ -270,7 +261,6 @@ describe('the list keyboard navigation', () => {
 
     await search$.trigger('keydown', { key: 'End' });
     await flushPromises();
-    // the window follows the cursor to the end of the filtered list
     const last = rows(app).find((row) => row.attributes('data-active') === 'true');
     expect(last?.attributes('data-id')).toBe(String(DEX_SIZE));
 
@@ -298,9 +288,6 @@ describe('the list keyboard navigation', () => {
     await flushPromises();
     expect(countLabel(app)).toBe('300 of 300');
 
-    // The mount is detached from the document, so `document.activeElement` cannot observe this in
-    // jsdom; the handler's own call to `focus()` is the observable effect (the browser check covers
-    // the real cursor).
     const input = searchBox(app);
     const focus = vi.spyOn(input, 'focus');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
@@ -315,12 +302,7 @@ describe('the list rows', () => {
     const { app } = await openDex();
     const first = rows(app)[0];
     const slot = first?.find('.dex-row-sprite');
-    // the slot is there (the sprite lives in it), and it carries no name
     expect(slot?.exists()).toBe(true);
-    // This is what the shared slot used to cost: a named element is snapshotted **unclipped** by the
-    // browser's transition overlay, so the old code could only name the one row the press activated —
-    // and the row a reader clicked behaved differently from the lid's `species` slab. The list now
-    // names nothing at all, at rest or on a press, so every row is the same trigger (`styles.css`).
     expect(namedSlots(app)).toEqual([]);
     expect(rows(app)[0]?.find('.dex-row-sprite').attributes('style')).toBeUndefined();
 
@@ -333,11 +315,9 @@ describe('the list rows', () => {
   it('reserves the counter’s width, so a filter cannot move the box beside it', async () => {
     const { app } = await openDex();
     const counter = app.wrapper.find('[data-testid="dex-count"]');
-    // the widest text the chip can hold, from the total's own digit count: `300 of 300` is 10ch
     expect(counter.attributes('style')).toContain('--count-width: 10ch');
     await search(app, 'Testmon 142');
     expect(countLabel(app)).toBe('1 of 300');
-    // the same chip, the same reserved width, whatever the count says
     expect(app.wrapper.find('[data-testid="dex-count"]').attributes('style')).toContain(
       '--count-width: 10ch',
     );

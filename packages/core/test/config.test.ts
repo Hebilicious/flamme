@@ -44,8 +44,6 @@ describe('config', () => {
     const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
     expect(config.projectDir).toBe(root);
     expect(config.runtimeDir).toBe(join(root, '.flamme'));
-    // the routing convention's page-query surfaces are compiler inputs by convention, so the
-    // resolved include is the defaults plus one glob per surface file name and extension
     expect(config.include).toEqual([
       ...DEFAULT_INCLUDE,
       'src/pages/**/+page.gql',
@@ -80,8 +78,6 @@ describe('config', () => {
     });
     expect(user.include).toEqual(['app/**/*.gql']);
     const config = resolveConfig(user, root);
-    // the user's glob stays first, and the convention adds its page-query globs under the default
-    // `routing.pagesDir`
     expect(config.include).toEqual([
       'app/**/*.gql',
       'src/pages/**/+page.gql',
@@ -107,7 +103,6 @@ describe('config', () => {
   });
 
   it('narrows and extends routing.documentExtensions, and the globs follow', () => {
-    // narrowed: only `.gql` is a document, and the default include no longer claims `.graphql`
     const narrowed = resolveConfig(
       { schemaPath: './schema.graphql', routing: { documentExtensions: ['.gql'] } },
       root,
@@ -120,7 +115,6 @@ describe('config', () => {
       'src/pages/**/+layout.ts',
     ]);
     expect(documentFileNames(narrowed.routing, 'page')).toEqual(['+page.gql']);
-    // extended: a custom extension is discovered and named like any other
     const extended = resolveConfig(
       {
         schemaPath: './schema.graphql',
@@ -128,7 +122,6 @@ describe('config', () => {
       },
       root,
     );
-    // an entry without its dot is the same extension, and the resolved list is canonical and stable
     expect(extended.routing?.documentExtensions).toEqual(['.gql', '.graphql', '.graphqls']);
     expect(extended.include[0]).toBe('src/**/*.{vue,ts,tsx,gql,graphql,graphqls}');
     expect(documentFileNames(extended.routing, 'page')).toEqual([
@@ -136,7 +129,6 @@ describe('config', () => {
       '+page.graphql',
       '+page.graphqls',
     ]);
-    // a document file whose own extension is not configured still contributes its stem
     const custom = resolveConfig(
       {
         schemaPath: './schema.graphql',
@@ -155,7 +147,6 @@ describe('config', () => {
       { schemaPath: './schema.graphql', routing: { loaders: 'background' } },
       root,
     );
-    // the resolved object is what the route planner reads, so the option has to survive it
     expect(background.routing?.loaders).toBe('background');
   });
 
@@ -183,13 +174,10 @@ describe('config', () => {
       { defaultFragmentMasking: 'maybe' },
       { logLevel: 'loud' },
       { plugins: 'plugin' },
-      // the document extensions: an empty list would make every document invisible, and an entry
-      // that is not an extension would never match a file
       { routing: { documentExtensions: [] } },
       { routing: { documentExtensions: ['.gql', 'not an extension'] } },
       { routing: { documentExtensions: '.gql' } },
       { routing: { documentExtensions: [1] } },
-      // the loader mode: only the two documented spellings are accepted
       { routing: { loaders: 'immediate' } },
     ];
     for (const config of cases) {
@@ -234,8 +222,6 @@ export default defineConfig({
   ],
 })
 `);
-    // pre ran first, then plain, then post: the last replacement wins, and the async
-    // hook's other option survives
     expect(config.logLevel).toBe('error');
     expect(config.defaultPaginateMode).toBe('Infinite');
   });
@@ -262,10 +248,8 @@ export default defineConfig({
     expect(diagnostics[0]?.message).toContain('broken');
     expect(diagnostics[0]?.message).toContain('config');
     expect(diagnostics[0]?.message).toContain('kaboom');
-    // the later plugin still ran, on the config the failed hook left behind
     expect(config.logLevel).toBe('warn');
 
-    // without a sink the same failure is thrown, as FLM2005 rather than a raw Error
     await expect(loadConfig(directory)).rejects.toThrow(ConfigError);
     await expect(loadConfig(directory)).rejects.toMatchObject({ code: 'FLM2005' });
   });

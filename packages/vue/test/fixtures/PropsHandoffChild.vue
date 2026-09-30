@@ -21,7 +21,6 @@ const front = computed(() => {
   if (sprites === undefined) {
     return null;
   }
-  // `isPending` is a real predicate: the false branch is `string`, with no cast and no `!`
   return isPending(sprites.front) ? null : sprites.front;
 });
 

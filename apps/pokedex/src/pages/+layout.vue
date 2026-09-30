@@ -173,7 +173,6 @@ const dexTarget = computed(() => ({
 onMounted(() => {
   const root = lcd.value;
   const target = endOfScreen.value;
-  // jsdom has neither layout nor the API; the cue is a browser affordance and stays hidden there
   if (root === null || target === null || typeof IntersectionObserver !== 'function') {
     return;
   }
@@ -182,8 +181,6 @@ onMounted(() => {
       const entry = entries.at(-1);
       moreBelow.value = entry !== undefined && !entry.isIntersecting;
     },
-    // the sentinel is a zero-height line: the 1px margin keeps the cue from flickering when it
-    // touches the bottom edge exactly
     { root, rootMargin: '0px 0px 1px 0px', threshold: 0 },
   );
   endObserver.observe(target);
@@ -231,10 +228,8 @@ onBeforeUnmount(() => {
         <div class="bezel">
           <div ref="lcd" class="lcd">
             <RouterView />
-            <!-- The cue's sentinel: no box, no paint, just the line the observer watches. -->
             <span ref="endOfScreen" class="lcd-end" aria-hidden="true"></span>
           </div>
-          <!-- Drawn over the LCD's bottom edge while the sentinel is out of view. -->
           <span class="lcd-more" :data-visible="String(moreBelow)" aria-hidden="true"></span>
         </div>
         <p class="status" :data-message="deviceMessages.length > 0">
@@ -242,8 +237,6 @@ onBeforeUnmount(() => {
           <span class="status-readout device-label" data-testid="device-status">
             {{ readout }}
           </span>
-          <!-- The one local-first surface a reader sees. It lives inside an always-rendered strip, so
-               turning it on or off changes the readout, never the geometry. -->
           <span
             v-if="status !== null"
             class="status-note"
@@ -253,8 +246,6 @@ onBeforeUnmount(() => {
           >
             {{ status }}
           </span>
-          <!-- What the page has to say (a refused write, a partial read). Same strip, same height:
-               a message appearing is a word changing, not the page moving. -->
           <span
             v-for="message in deviceMessages"
             :key="message.id"
@@ -279,10 +270,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/*
- * The shell is exactly one viewport tall at every size, and every strip in it has a fixed height.
- * That is the whole layout-shift fix: no state can change the shell's geometry.
- */
 .shell {
   display: flex;
   flex-direction: column;
@@ -307,7 +294,6 @@ onBeforeUnmount(() => {
     inset 0 -6px 12px rgb(0 0 0 / 25%);
 }
 
-/* ------------------------------------------------------------------ the lid */
 .lid {
   position: relative;
   flex: 0 0 auto;
@@ -317,13 +303,6 @@ onBeforeUnmount(() => {
   height: 5rem;
   padding: 0 1.25rem;
   background: linear-gradient(180deg, var(--shell-light), var(--pokedex-red) 38%, var(--shell-mid));
-  /*
-   * The clamshell's stepped edge: the left half of the lid is taller than the right. `--lid-step` is
-   * the one place that ratio is written, because it is also what the right-hand cluster has to stay
-   * above (`.device-title` and `.app-nav` below): the clip removes the last 42% of the right-hand
-   * side, and anything painted into that band is simply gone — which is how the `p` of "species" and
-   * the bottom of "Pokédex" were being cut off.
-   */
   --lid-step: 58%;
   clip-path: polygon(0 0, 100% 0, 100% var(--lid-step), 64% var(--lid-step), 60% 100%, 0 100%);
 }
@@ -380,14 +359,6 @@ onBeforeUnmount(() => {
 .green-light.is-lit {
   color: var(--light-green);
 }
-/*
- * The brand labels and the title are VT323 text on the lid, and VT323's ink is taller than its em
- * box (its ascent plus descent is about 1.01em, and a lowercase descender reaches past both): at
- * `line-height: 1` the glyphs painted outside their own line box and, for the two labels the stepped
- * edge cuts across, outside the lid. Every label here therefore declares a line box with room for its
- * descenders (`line-height` above 1 plus a little vertical padding), which is what
- * `test/browser-checks.ts` measures on the built app: no glyph's ink may touch its own box's edge.
- */
 .brand {
   display: flex;
   flex-direction: column;
@@ -407,12 +378,6 @@ onBeforeUnmount(() => {
   padding: 0.05rem 0;
   opacity: 0.85;
 }
-/*
- * The title and the section slabs sit on the right-hand side of the lid, which the step cuts at
- * `--lid-step` of the lid's height. `align-self: flex-start` plus a 0.3rem lead-in puts the pair in
- * the band the step leaves: the slabs end at 2.6rem of the 5rem lid against the step's 2.9rem, so
- * their lower border and their descenders are clear of the cut.
- */
 .device-title {
   align-self: flex-start;
   margin: 0.3rem 0 0 auto;
@@ -432,7 +397,6 @@ onBeforeUnmount(() => {
   gap: 0.4rem;
   margin-top: 0.3rem;
 }
-/* The original's navigation slabs: black, 3px radius, VT323, a bevel on two edges. */
 .nav-slab {
   display: flex;
   align-items: center;
@@ -449,19 +413,11 @@ onBeforeUnmount(() => {
   font-size: 1.3rem;
   line-height: 1.4;
 }
-/* The lid's tabs answer the pointer like every other control: the slab lifts and its bevel lights. */
 .nav-slab:hover {
   background: var(--ink-soft);
   border-top-color: var(--shell-light);
   border-right-color: var(--shell-light);
 }
-/*
- * The tab the reader is on. The two slabs used to be identical on both screens, so nothing said
- * which half of the device was open. The lit one is the same "this destination is live" material the
- * mobile tab bar uses (`.tab.is-on`, `MobileTabBar.vue`): the LCD's own green, with dark ink, which
- * is distinct from the black default (`--outline`), from the hover (`--ink-soft`) and from the press
- * (`--shell-deep`), and it is the one state the hover cannot reach.
- */
 .nav-slab.is-current {
   border-color: var(--lcd-border);
   background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
@@ -476,7 +432,6 @@ onBeforeUnmount(() => {
   border-right-color: var(--shell-mid);
   transform: translateY(1px);
 }
-/* The title is a link home: it lights on hover and presses in on the way down. */
 .device-title a:hover {
   color: var(--lcd-dim);
 }
@@ -485,7 +440,6 @@ onBeforeUnmount(() => {
   transform: translateY(1px);
 }
 
-/* ------------------------------------------------------------------ the screen */
 .screen {
   flex: 1 1 auto;
   display: flex;
@@ -504,15 +458,6 @@ onBeforeUnmount(() => {
   background: linear-gradient(180deg, var(--shell-dark), var(--shell-darker));
   box-shadow: inset 0 3px 8px rgb(0 0 0 / 70%);
 }
-/*
- * The LCD: the routed page renders here and scrolls here. The document never scrolls, so a
- * navigation cannot add or remove a scrollbar and cannot reflow the viewport.
- *
- * This is the app's **only** scroll container: a species screen whose readouts are taller than the
- * screen scrolls here (the panels fit their content, `Container.vue`), under a styled scrollbar, and
- * `scrollbar-gutter: stable` reserves its width at every size, so a screen that crosses the threshold
- * cannot shift the readouts sideways.
- */
 .lcd {
   flex: 1 1 auto;
   min-height: 0;
@@ -530,16 +475,10 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
 }
 
-/* The observation sentinel: a zero-height line after the routed page, in the LCD's flow. */
 .lcd-end {
   flex: 0 0 auto;
   height: 0;
 }
-/*
- * The scroll cue: a shadow along the LCD's bottom edge, shown while the routed page continues below
- * the fold (`moreBelow`, from the sentinel's intersection). It sits inside the LCD's border, over the
- * content, and never takes a pointer event.
- */
 .lcd-more {
   position: absolute;
   left: calc(0.5rem + 3px);
@@ -555,7 +494,6 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-/* ------------------------------------------------------------------ the status line */
 .status {
   flex: 0 0 auto;
   display: flex;
@@ -568,7 +506,6 @@ onBeforeUnmount(() => {
   border-radius: 3px;
   background: var(--outline);
   color: white;
-  /* a long message is truncated, never allowed to widen the strip */
   min-width: 0;
   overflow: hidden;
 }
@@ -592,7 +529,6 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A page's message outranks the sync readout: it is the one the reader has to act on. */
 .status-message {
   overflow: hidden;
   color: var(--shell-light);
@@ -609,7 +545,6 @@ onBeforeUnmount(() => {
   margin-left: auto;
 }
 
-/* ------------------------------------------------------------------ the controls */
 .controls {
   flex: 0 0 auto;
   display: flex;
@@ -641,15 +576,6 @@ onBeforeUnmount(() => {
   width: 3.6rem;
   height: 1.2rem;
 }
-/*
- * The pad is the cross plus a dot on each of its four arms: children 1 and 2 are the vertical and
- * horizontal bars, 3..6 are the direction dots. The version before this one had five children and
- * positioned only three dots (top, left, right), so the pad was missing its bottom direction: the
- * reader saw a cross with a lit top and sides and nothing below. Each dot is centred on its arm
- * (the bars span 1.2rem..2.4rem of the 3.6rem pad, so their centrelines are at 1.8rem; a 0.7rem dot
- * whose centre is 0.6rem from the pad's edge sits on the arm, at `left: 1.45rem` for the vertical
- * pair and `top: 1.45rem` for the horizontal pair).
- */
 .dpad i:nth-child(3),
 .dpad i:nth-child(4),
 .dpad i:nth-child(5),
@@ -674,7 +600,6 @@ onBeforeUnmount(() => {
 .dpad i:nth-child(6) {
   top: 2.65rem;
 }
-/* The original's hinge: alternating slabs and gaps down the middle of the clamshell. */
 .hinge {
   display: flex;
   gap: 0.5rem;
@@ -712,7 +637,6 @@ onBeforeUnmount(() => {
   background-position: 0.2rem 0.2rem;
 }
 
-/* ------------------------------------------------------------------ the phone */
 @media (max-width: 48rem) {
   .shell {
     gap: 0;
@@ -727,8 +651,6 @@ onBeforeUnmount(() => {
     height: 3.25rem;
     gap: 0.5rem;
     padding: 0 0.75rem;
-    /* The compact lid has no room for the step: at 3.25rem the cut lands at 1.9rem, through the
-       title's own line box. The stepped edge is a desk detail; on a phone the lid is one line. */
     clip-path: none;
   }
   .ball {
@@ -771,8 +693,6 @@ onBeforeUnmount(() => {
     right: calc(0.35rem + 3px);
     bottom: calc(0.35rem + 3px);
   }
-  /* The tab bar is the bottom of the device on a phone, so the decorative controls step aside and
-     the status line sits directly above it. The safe-area inset is the tab bar's own padding. */
   .controls {
     display: none;
   }
@@ -786,8 +706,6 @@ onBeforeUnmount(() => {
   .status-message {
     font-size: 0.95rem;
   }
-  /* A phone cannot show a readout and a message on one line: the message wins, and the LED still
-     carries the sync state. */
   .status[data-message='true'] .status-readout,
   .status[data-message='true'] .status-note {
     display: none;

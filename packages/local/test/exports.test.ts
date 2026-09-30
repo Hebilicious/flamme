@@ -74,18 +74,12 @@ describe('the store surface', () => {
     expect(typeof store.retry).toBe('function');
     expect(typeof store.subscribe).toBe('function');
     expect(typeof store.dispose).toBe('function');
-    // a store with no client is legal until something needs one
     expect(store.status).toEqual({ online: true, pending: 0, syncing: false, lastSyncedAt: null, error: null });
     store.dispose();
-    // disposing twice is a no-op
     store.dispose();
   });
 
   it('fails loudly for the retired hydrate() name', () => {
-    // `hydrate` already means SSR cache hydration in this codebase: `createFlamme({ hydrate })`,
-    // `client.hydrate` and `Cache.hydrate`. The store method that restores the durable snapshot is
-    // `restore()`, and the old name is kept only to name its replacement: it is typed `never` (so a
-    // caller still using it does not compile) and reading it throws this message.
     const store = local.createLocalFirst({ adapter: local.memoryAdapter(), events: null });
     expect(() => store.hydrate).toThrow(
       /hydrate\(\) was renamed to restore\(\).*SSR cache hydration/s,

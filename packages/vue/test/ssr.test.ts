@@ -45,15 +45,12 @@ describe('SSR', () => {
     expect(html).toContain('Bulbasaur');
     expect(html).toContain('/bulbasaur.png');
 
-    // the client: a fresh client hydrated with the payload, mounted before any component renders
     const fresh = new FakeClient();
     registerFragments(fresh.cache);
     fresh.hydrate(payload);
     const flamme = createFlamme({ client: asClient(fresh) });
     const wrapper = mount(SsrTree, { props: { id: 1 }, global: { plugins: [flamme.plugin] } });
 
-    // Vue's SSR adds fragment markers around a child component's roots; the markup they wrap is
-    // identical, so the comparison drops comments only.
     expect(wrapper.html()).toBe(html.replace(/<!--[\s\S]*?-->/g, ''));
     wrapper.unmount();
   });
@@ -61,7 +58,6 @@ describe('SSR', () => {
   it('serializes plain JSON-safe data with `toRaw` applied', async () => {
     const { payload, client } = await renderOnServer();
 
-    // the cache is never reactive, so `toRaw` is a guard rather than a fix-up (§8.11)
     expect(isReactive(client.cache)).toBe(false);
     const raw = toRaw(client);
     expect(isReactive(raw)).toBe(false);

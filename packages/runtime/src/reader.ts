@@ -75,10 +75,6 @@ export function readDocument<TData>(
   if (options.loading === true || artifact.enableLoadingState === undefined) {
     return stored;
   }
-  // A `@loading` artifact reads the stored value graph plus the frame, then fills only the fields
-  // the stored read could not answer (§7.1). This is the client's `loading: 'missing'` mode: a
-  // composite that has resolved stays a plain object even while a nested field is a frame, which is
-  // the `continue` consequence the frame-only read cannot express.
   const frame = cache.read<TData>({
     selection: artifact.selection,
     parent: options.parent ?? ROOT_RECORD,
@@ -88,8 +84,6 @@ export function readDocument<TData>(
   });
   return {
     ...stored,
-    // the merge walks the same selection the two reads used, so the merged value is the artifact's
-    // own `TData`; the walk itself is untyped because it descends plain JSON containers
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the merge preserves the read's shape
     data: mergeLoadingView(stored.data, frame.data) as TData | null,
   };
@@ -112,8 +106,6 @@ function mergeLoadingView(stored: unknown, frame: unknown): unknown {
     return stored;
   }
   if (Array.isArray(stored) && Array.isArray(frame)) {
-    // a stored list has resolved, so its entries win outright: the frame's `@loading(count:)`
-    // placeholder list never extends a list the cache already answered (§7.2)
     let changed = false;
     const out: unknown[] = stored.slice();
     const shared = Math.min(stored.length, frame.length);
@@ -204,8 +196,6 @@ function writeNestedRecords(
     if (spec.selection === undefined || !Object.hasOwn(record, name)) {
       continue;
     }
-    // a field a `@when`/`@when_not` spread contributed was not written by the main pass, so it must
-    // not be walked here either: its nested records would otherwise reappear through the back door
     if (!isIncluded(spec, variables)) {
       continue;
     }
@@ -219,7 +209,6 @@ function writeNestedRecords(
       const type = typeof single['__typename'] === 'string' ? single['__typename'] : spec.type;
       const id = recordIdFor(cache.config, type, single);
       if (id === null) {
-        // the main write inlined this value and stopped: its keyed descendants need their own write
         writeNestedRecords(cache, spec.selection, single, variables, options, true);
         continue;
       }

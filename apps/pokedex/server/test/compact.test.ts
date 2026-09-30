@@ -72,12 +72,9 @@ function fixture(overrides: Partial<CompactSnapshot> = {}): CompactSnapshot {
     source: 'https://example.test/api/v2',
     captured: '2026-01-01T00:00:00.000Z',
     count: 1,
-    // `[method id, level]`: MOVE_METHODS[0] is `level-up`.
     details: [[0, 1]],
-    // A generation bitmask: bit 0 is generation 1.
     gen_masks: [1],
     move_names: ['tackle'],
-    // Type id 6 is `normal` in the table (`TYPE_NAMES[0]` is `grass`).
     moves: [['Tackle', 6, 40, 100, 35]],
     species: [species()],
     ...overrides,
@@ -117,7 +114,6 @@ describe('the committed fixture encoding', () => {
   });
 
   it('expands one entry into one reference per generation its mask names', () => {
-    // 0b101: generations 1 and 3, and nothing in between.
     const decoded = decodeSnapshot(fixture({ gen_masks: [0b101] }));
 
     expect(decoded.species[0]?.moves).toEqual([
@@ -127,8 +123,6 @@ describe('the committed fixture encoding', () => {
   });
 
   it('expands one entry per method and level its details name', () => {
-    // `machine` (id 1) at level 0 in generation 1, and level-up at level 20 in generation 2. The
-    // decoded list is in generation order, which is how the extraction writes it.
     const decoded = decodeSnapshot(
       fixture({
         details: [
@@ -150,8 +144,6 @@ describe('the committed fixture encoding', () => {
     const snapshot = loadSnapshot();
 
     expect(decodeSnapshot(encodeSnapshot(snapshot))).toEqual(snapshot);
-    // Canonical: the committed bytes are exactly what re-encoding the decoded file produces, so a
-    // fetch that returns the same information cannot produce a different file.
     expect(`${JSON.stringify(encodeSnapshot(snapshot))}\n`).toBe(fixtureText());
   });
 
@@ -166,7 +158,6 @@ describe('the committed fixture encoding', () => {
     expect(wire.moves).toHaveLength(wire.move_names.length);
 
     for (const record of wire.species) {
-      // Slot 10 is the learnset: `[move index, detail index, mask index]`.
       for (const entry of record[10]) {
         expect(wire.move_names[entry[0]]).toBeDefined();
         expect(wire.moves[entry[0]]).toBeDefined();
@@ -179,8 +170,6 @@ describe('the committed fixture encoding', () => {
       }
     }
 
-    // The compression, as two numbers: 276,365 (species, generation, move) facts live in 111,877
-    // entries, each naming the generations it covers instead of repeating itself once per generation.
     expect(entries).toBe(111877);
     expect(references).toBe(276365);
   });
@@ -206,8 +195,6 @@ describe('the committed fixture encoding', () => {
   });
 
   it('is the only committed data file', () => {
-    // The expansion is derived at import (`server/dataset.ts`). `generate --dump` writes it locally,
-    // and this is what keeps that artifact out of the repository.
     const gitignore = readFileSync(new URL('../../.gitignore', import.meta.url), 'utf8');
 
     expect(gitignore).toMatch(/^data\/dataset\.json$/m);

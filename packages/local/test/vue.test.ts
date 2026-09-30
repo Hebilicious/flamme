@@ -101,7 +101,6 @@ describe('the vue entry', () => {
     expect(handle?.error.value?.kind).toBe('graphql');
     expect(handle?.pending.value).toBe(1);
 
-    // the handle's actions delegate to the store
     await handle?.retry();
     await nextTick();
     expect(handle?.pending.value).toBe(0);
@@ -125,7 +124,6 @@ describe('the vue entry', () => {
       optimistic: togglePayload(true),
     });
     await flushQueue();
-    // the scope disposed the subscription, so the handle kept the value it had
     expect(handle?.pending.value).toBe(0);
     harness.dispose();
   });
@@ -136,7 +134,6 @@ describe('the vue entry', () => {
     app.use(localFirstPlugin(client.local));
     const handle = app.runWithContext(() => useLocalFirst());
     expect(handle.pending.value).toBe(0);
-    // no scope was active, so there is nothing to dispose the subscription for
     expect(handle.status.value.online).toBe(true);
     client.dispose();
   });
@@ -210,7 +207,6 @@ describe('the local mutation handle', () => {
     const first = mounted.app.runWithContext(() => useLocalMutation());
     const second = mounted.app.runWithContext(() => useLocalMutation());
 
-    // the first call's entry is the queue head, so this call's delivery is the one on the wire
     const delivery = first.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },
       optimistic: togglePayload(true),
@@ -219,7 +215,6 @@ describe('the local mutation handle', () => {
     expect(gate.arrived()).toBe(true);
     expect(first.pending.value).toBe(true);
 
-    // the second call queues behind it: its own call is over while the first is still delivering
     const queued = await second.mutate(toggleFavoriteArtifact(), {
       variables: { id: 2 },
       optimistic: togglePayload(true),
@@ -227,8 +222,6 @@ describe('the local mutation handle', () => {
     expect(queued.status).toBe('queued');
     expect(second.pending.value).toBe(false);
     expect(second.result.value).toBe(queued);
-    // both entries are queued and a delivery pass is running, which is the queue-wide status, not
-    // this handle's pending: the second call is waiting for a later pass, not for its own delivery
     expect(harness.local.status.pending).toBe(2);
     expect(harness.local.status.syncing).toBe(true);
     expect(harness.local.queue).toHaveLength(2);
@@ -239,7 +232,6 @@ describe('the local mutation handle', () => {
     expect(first.pending.value).toBe(false);
     expect(first.result.value).toBe(confirmed);
 
-    // the queue drains the second entry, and neither call reports pending for that pass
     await flushQueue();
     expect(harness.local.status.pending).toBe(0);
     expect(harness.operations()).toEqual(['ToggleFavorite', 'ToggleFavorite']);
@@ -260,7 +252,6 @@ describe('the local mutation handle', () => {
       optimistic: togglePayload(true),
     });
 
-    // the call is over: what remains is a queue entry, which is where the app reads it from
     expect(parked.status).toBe('parked');
     expect(handle.pending.value).toBe(false);
     expect(handle.result.value).toBe(parked);
@@ -268,7 +259,6 @@ describe('the local mutation handle', () => {
     expect(harness.local.queue[0]?.artifact.name).toBe('ToggleFavorite');
     expect(harness.local.status.error?.message).toBe('the species does not exist');
 
-    // the pass that replays it is the store's, not this call's: the handle stays settled
     await harness.local.retry();
     expect(handle.pending.value).toBe(false);
     expect(harness.local.status.pending).toBe(0);

@@ -11,8 +11,6 @@
  * imports nothing from the workspace, never `vue` and never `@flamme/core` (§2.2 rule 3, D1).
  */
 
-/* -------------------------------------------------------------------------- values (§2.1) */
-
 export {
   isLoaded,
   isLoadingFrame,
@@ -63,8 +61,6 @@ export {
   UnknownPaginationError,
 } from './errors.js';
 
-/* ------------------------------------------------------------- the artifact format (§3.2) */
-
 export type {
   Artifact,
   ArtifactData,
@@ -99,11 +95,7 @@ export type {
   WhenCondition,
 } from './artifact.js';
 
-/* ------------------------------------------------------------------ the sentinel and predicates */
-
 export type { LoadedBranchOf, LoadingType } from './loading.js';
-
-/* ------------------------------------------------------------------------------ the runtime (§5) */
 
 export {
   Client,
@@ -203,8 +195,6 @@ export { devWarn, isProduction } from './dev.js';
 export { readDocument, reportPartial, writeDocument, ROOT_RECORD } from './reader.js';
 export type { DocumentRead, ReadDocumentOptions, WriteDocumentOptions } from './reader.js';
 
-/* -------------------------------------------------------------------------------- the cache (§6) */
-
 export {
   Cache,
   CacheSubscriptions,
@@ -247,7 +237,5 @@ export type {
   SerializedRecordFields,
   SerializedRecordLinks,
 } from './serialize.js';
-
-/* ------------------------------------------------------------------------------------ errors (§12) */
 
 export type { FlammeRuntimeErrorOptions } from './errors.js';

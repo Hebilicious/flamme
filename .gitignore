@@ -3,19 +3,15 @@ dist/
 coverage/
 *.tsbuildinfo
 
-# moon
 .moon/cache/
 .moon/docker/
 
-# rust compiler
 /target/
 packages/core/native/
 
-# tooling
 .vite/
 *.log
 .DS_Store
 
-# playwright-cli page snapshots (tool artifacts)
 .artifacts/
 .playwright-cli/

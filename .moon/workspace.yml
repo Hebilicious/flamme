@@ -1,15 +1,12 @@
-# Configures all projects within the workspace to create a project graph.
 projects:
   - 'packages/*'
   - 'apps/*'
 
-# Configures the version control system (VCS). Also known as source code management (SCM).
 vcs:
   client: 'git'
   defaultBranch: 'master'
   provider: 'github'
 
-# Configures aspects of task running and the action pipeline.
 hasher:
   walkStrategy: 'glob'
 

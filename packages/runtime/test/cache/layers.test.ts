@@ -97,7 +97,6 @@ describe('property 4 — optimistic layers (§6.2)', () => {
       layer,
     });
     expect(readFavorite(cache)).toBe(false);
-    // serialization reads the base layer only, so an open optimistic layer never reaches the wire
     expect(snapshot(cache)).toBe(before);
 
     cache.clearLayer(layer, { resolve: false });
@@ -145,7 +144,6 @@ describe('property 4 — optimistic layers (§6.2)', () => {
 
     expect(() => cache.clearLayer(outer, { resolve: false })).toThrow(/LIFO|topmost/);
     cache.clearLayer(inner, { resolve: false });
-    // the outer layer's optimistic value is still the visible one
     expect(readFavorite(cache)).toBe(false);
     cache.clearLayer(outer, { resolve: false });
     expect(readFavorite(cache)).toBe(true);
@@ -195,8 +193,6 @@ describe('property 4 — optimistic layers (§6.2)', () => {
     cache.clearLayer(layer, { resolve: false });
 
     expect(cache.storage.hasRecord('Species:9')).toBe(false);
-    // `knownRecords` is the GC's candidate universe: a record no remaining layer holds must not
-    // inflate `gc.recordCount` (correctness review C5)
     expect(cache.storage.knownRecords().has('Species:9')).toBe(false);
   });
 
@@ -212,8 +208,6 @@ describe('property 4 — optimistic layers (§6.2)', () => {
 
     cache.reset();
 
-    // the layer was detached by reset(), so the late write lands in the new base layer instead of
-    // vanishing silently: the mutation's own response is not lost (C6)
     cache.write({
       selection: speciesSelection,
       data: { __typename: 'Species', id: 1, name: 'Late' },
@@ -223,7 +217,6 @@ describe('property 4 — optimistic layers (§6.2)', () => {
     });
     expect(cache.storage.records().get(SPECIES)?.['name']).toBe('Late');
 
-    // the rollback the caller performs afterwards is a no-op, never a raw LIFO Error
     expect(() => cache.clearLayer(layer, { resolve: false })).not.toThrow();
     expect(cache.storage.records().get(SPECIES)?.['name']).toBe('Late');
   });

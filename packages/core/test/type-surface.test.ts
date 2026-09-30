@@ -278,11 +278,9 @@ describe('the generated type surface', () => {
 
   it('emits every variable with its optionality and the generated enum union', () => {
     const input = block('artifacts/Search.ts', 'Search$input');
-    // A non-null variable with no default is required.
     expect(input).toContain('readonly text: string;');
     expect(input).toContain('readonly id: string;');
     expect(input).toContain('readonly skipName: boolean;');
-    // Nullable, or non-null with a default: optional (spec §9.2).
     expect(input).toContain('readonly first?: number | null;');
     expect(input).toContain('readonly withDetail?: boolean;');
     expect(input).toContain('readonly episode?: Episode$options | null;');
@@ -296,7 +294,6 @@ describe('the generated type surface', () => {
     const result = block('artifacts/Search.ts', 'Search$result');
     expect(result).toContain('readonly timestamp: Date;');
     expect(result).toContain('readonly secret: unknown;');
-    // No `any` ever reaches a generated type (spec §9.1).
     expect(emitted('artifacts/Search.ts')).not.toMatch(/readonly \w+: any;/);
   });
 
@@ -305,7 +302,6 @@ describe('the generated type surface', () => {
     expect(result).toContain('readonly name?: string;');
     expect(result).toContain('readonly primaryFunction?: string | null;');
     expect(result).toContain('readonly homePlanet?: string | null;');
-    // `@required` drops the `| null` the schema's `homePlanet: String` would otherwise carry.
     const node = result.slice(
       result.indexOf('readonly node: {'),
       result.indexOf('readonly hero: {'),
@@ -319,13 +315,11 @@ describe('the generated type surface', () => {
     expect(result).toContain('readonly __typename: "Human";');
     expect(result).toContain('readonly __typename: "Droid";');
     expect(result).toContain('readonly __typename: "%other";');
-    // The interface selection keeps the branch's own field non-null: it carries no directive.
     const node = result.slice(
       result.indexOf('readonly node: {'),
       result.indexOf('readonly hero: {'),
     );
     expect(node).toContain('readonly primaryFunction: string | null;');
-    // An alias renames the response key; the Human branch keeps the aliased name non-null.
     expect(result).toContain('readonly callsign: string;');
   });
 
@@ -334,7 +328,6 @@ describe('the generated type surface', () => {
     expect(search).toContain('readonly " $fragments": {');
     expect(search).toContain('HumanFriends: FragmentRef;');
     expect(search).toContain('HumanExtra: FragmentRef;');
-    // A masked spread's composite field is a key with an erased value, and its scalars are absent.
     expect(search).toContain('readonly friends: ReadonlyArray<Record<string, never>>;');
     expect(search.slice(search.indexOf('readonly search:'))).not.toContain('readonly createdAt');
 
@@ -342,7 +335,6 @@ describe('the generated type surface', () => {
     expect(unmasked).toContain('readonly friends: ReadonlyArray<{');
     expect(unmasked).toContain('readonly createdAt?: Date;');
     expect(unmasked).toContain('readonly __typename: "Human";');
-    // An abstract element keeps the widened `__typename`; only a known concrete type is a literal.
     const friends = unmasked.slice(unmasked.indexOf('readonly friends: ReadonlyArray<{'));
     expect(friends).toContain('readonly __typename: string;');
   });
@@ -358,14 +350,10 @@ describe('the generated type surface', () => {
     expect(search).toContain(
       'export function hasHeroExtra(\n\tvalue: Incremental<NonNullable<Search$unmasked["hero"]>>,',
     );
-    // A `@defer` target inside a union branch reads its key off the branch that has it: the branch
-    // type is `Extract`ed (indexing the whole union is not valid TypeScript) and the body checks
-    // membership with `in`.
     expect(search).toContain(
       '\treadonly createdAt: NonNullable<Extract<NonNullable<Search$unmasked["search"]>[number], { readonly createdAt?: unknown }>["createdAt"]>;',
     );
     expect(search).toContain('\treturn "createdAt" in value && value["createdAt"] !== undefined;');
-    // A concrete path keeps the direct indexed read.
     expect(search).toContain('\treturn value["createdAt"] !== undefined;');
     expect(search).toContain(
       "import type { Artifact, FragmentRef, Incremental, QueryResult } from '@flamme/runtime'",
@@ -380,7 +368,6 @@ describe('the generated type surface', () => {
     const data = block('artifacts/HumanFriends.ts', 'HumanFriends$data');
     expect(data).toContain('readonly id: string;');
     expect(data).toContain('readonly friends: ReadonlyArray<{');
-    // The fragment's own view is the masked flatten: no injected `__typename` in the element.
     expect(data).not.toContain('__typename');
     expect(friends).toContain(
       "export type HumanFriends = Artifact<'fragment', HumanFriends$data, never, HumanFriends$key>",
@@ -399,20 +386,13 @@ describe('the generated type surface', () => {
   });
 
   it('compiles a hand-written check file over the generated tree', async () => {
-    // The harness already wrote the generated tree at `config.runtimeDir`.
     const runtimeDir = corpus.compiled.config.runtimeDir;
-    // The check file is loaded from the generated directory, as an application module live in the
-    // same program as the tree would be (the generated `tsconfig.json` includes `../src/**`).
     await writeFile(join(runtimeDir, 'check.ts'), CHECK_FILE, 'utf8');
-    // Resolve the real runtime package (its built declarations) the way a user's `node_modules`
-    // would, instead of reaching into its sources.
     const linkedModules = join(corpus.compiled.config.projectDir, 'node_modules/@flamme');
     await mkdir(linkedModules, { recursive: true });
     await symlink(join(REPO_ROOT, 'packages/runtime'), join(linkedModules, 'runtime'), 'dir').catch(
       () => undefined,
     );
-    // `props.ts` imports `vue`; the corpus does not read a prop descriptor, so it stays out of the
-    // program and the check needs no extra install. The golden suite covers `props.ts`.
     await writeFile(
       join(runtimeDir, 'tsconfig.check.json'),
       `${JSON.stringify(
@@ -463,17 +443,12 @@ describe('the generated type surface', () => {
         readonly stderr?: string;
         readonly code?: string | number;
       }) => {
-        // A non-zero exit is a compiler failure and carries the diagnostics, which the assertion
-        // below prints. Anything else (a spawn failure, a killed process) is not a compiler result
-        // and must fail the test loudly instead of satisfying `expect('').toBe('')`.
         if (typeof error.code !== 'number') {
           throw new Error(`tsc did not run: ${String(error.code)}`);
         }
         return { stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
       },
     );
-    // One invocation: the positives, the five suppressed negatives and their unused-directive
-    // errors are all decided by this single `tsc`.
     expect(`${result.stdout}${result.stderr}`.trim()).toBe('');
   }, 120_000);
 });

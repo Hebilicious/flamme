@@ -55,7 +55,6 @@ describe.skipIf(!nativeModuleBuilt())('saveCache is honoured by the native compi
     const state: string | undefined = run.response.cacheState;
     expect(typeof state).toBe('string');
     expect(state?.length).toBeGreaterThan(0);
-    // The state is the session cache, not an empty marker.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the state is JSON by contract
     const parsed = JSON.parse(state ?? '{}') as { documents?: unknown[]; schemaHash?: string };
     expect(parsed.schemaHash).toBeTypeOf('string');
@@ -63,8 +62,6 @@ describe.skipIf(!nativeModuleBuilt())('saveCache is honoured by the native compi
   });
 
   it('leaves the key out of the serialized response entirely', async () => {
-    // The `undefined` above is the JSON key's absence, which is what keeps the
-    // megabytes off the wire: assert it on the raw text, not only on the parsed value.
     const config = await pocConfig();
     const run = await runNative(config, {}, [], []);
     const text = JSON.stringify(run.response satisfies NativeResponse);

@@ -90,8 +90,6 @@ function mountRouteWith(
   dispose(): void;
 } {
   const flamme = createAppClient({ fetch: options.transport, adapter: memoryAdapter() });
-  // the generated records, their paths, params and loaders; the page alone, so the layout's own
-  // `Favorites` query is not part of a navigation's count
   const router = createRouter({
     history: createMemoryHistory(),
     routes: defineFlammeRoutes(pageRoutes(component), flamme.client),
@@ -132,12 +130,9 @@ function coldNextFixture(): readonly SpeciesFixture[] {
 
 /** Mounts the page at `path` and asserts the loader asked for `id` exactly once. */
 async function expectRouteId(mock: MockTransport, path: string, id: number): Promise<void> {
-  // counted as a delta: an earlier mount's neighbour warming may already have asked for this id
   const before = countForId(mock, COMPOSED_PAGE_OPERATION, id);
   const app = await mountRoute({ transport: mock.transport, path });
   await waitFor(() => dexOf(app.wrapper) === String(id), app.client, `dex ${id}`);
-  // the navigation's composed request names its own id, once; the warming the screen starts after
-  // it mounted issues composed requests of its own, and always for the species beside it
   expect(countForId(mock, COMPOSED_PAGE_OPERATION, id)).toBe(before + 1);
   expect(app.wrapper.find('[data-testid="flavor-text"]').text().length).toBeGreaterThan(0);
   app.dispose();
@@ -199,8 +194,6 @@ describe('REQ-1: one source of truth per route', () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
 
-    // The route's documents load in the background (`routing.loaders: 'background'`), so the page
-    // mounts with its own pending state and the loader's one request fills it in place.
     expect(app.wrapper.find('[data-testid="flavor-text"]').exists()).toBe(false);
     await waitFor(
       () => app.wrapper.find('[data-testid="flavor-text"]').text().length > 0,
@@ -210,9 +203,6 @@ describe('REQ-1: one source of truth per route', () => {
     expect(dexOf(app.wrapper)).toBe('1');
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
 
-    // The component's handle did read the document (it renders `Info` data) and still no second
-    // request went out: it is the same read, through the cache. Exactly one composed request, the
-    // one the navigation's loader started.
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
     await flushPromises();
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
@@ -235,18 +225,11 @@ describe('REQ-1: one source of truth per route', () => {
     expect(app.wrapper.find('[data-testid="rq-fetching"]').text()).toBe('false');
     expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe('');
     expect(app.wrapper.find('[data-testid="rq-source"]').text()).toBe('cache');
-    // `Info` no longer pages its move connection (the species screen reads the whole learnset once),
-    // so the handle has no `pageInfo` to report: the surface is absent, not empty.
     expect(app.wrapper.find('[data-testid="rq-next"]').text()).toBe('none');
 
-    // The handle's `refetch` reads its own document (`Info`), not the composed one the navigation
-    // used: the page's own read is the one request after the loader's.
     await app.wrapper.find('[data-testid="rq-refetch"]').trigger('click');
     await waitFor(() => mock.count('Info') >= 1, app.client, 'the refetch');
 
-    // the page handle refetches through its own document (`Info`), never through the composed one:
-    // the navigation's single composed request answered that document, so it was not requested on
-    // its own, and the refetch is the one extra `Info` request
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(1);
     expect(countForId(mock, 'Info', 1)).toBe(1);
     app.dispose();
@@ -257,7 +240,6 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
   it('mounts fragment children after the loader and issues no further request', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
-    // The route's documents load in the background: the page mounts first, the payload fills it
     await waitFor(
       () => app.wrapper.find('[data-testid="evolution-chain"]').findAll('a').length === 3,
       app.client,
@@ -265,10 +247,6 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
     );
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
-    // The page rendered its own fragment children (the evolution chain) out of the loader's data…
-
-    // …and mounting another consumer of the same colocated fragment, with the real reference the
-    // page's masked object carries, costs nothing: the fragment is already in the cache.
     const data = app.client.readQuery<Info$result>(Info, { id: 1 }).data;
     const form = data?.species?.evolution_chain?.[1];
     expect(form).toBeDefined();
@@ -288,8 +266,6 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
     const mock = createMockTransport({ species: FIXTURE_SPECIES, favorites: [2], delayMs: 5 });
     const app = await mountWholeApp({ transport: mock.transport, path: '/1' });
 
-    // The layout's `Favorites` read and the route's `Info` read: the layout fragment (the bar) comes
-    // from the first, the page fragments from the second.
     await waitFor(
       () => app.wrapper.find('[data-testid="favorites-list"] img').exists(),
       app.client,
@@ -301,7 +277,6 @@ describe('REQ-3: fragments resolve warm after the loader, with no waterfall', ()
     );
     expect(app.wrapper.find('[data-testid="evolution-chain"]').findAll('img')).toHaveLength(3);
 
-    // A second consumer of the layout fragment, mounted after both reads settled: still nothing.
     const list = app.client.readQuery(FavoritesQuery, {}).data?.favorites;
     const entry = Array.isArray(list) ? list[0] : undefined;
     expect(entry).toBeDefined();
@@ -322,15 +297,9 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
-    // Species 2's `SpeciesPreview` fields came with the page's own composed request (it is in the
-    // evolution chain, and the chain's entries are part of the `Info` selection the composed
-    // document carries), so the hover's fragment read is already warm and issues nothing.
     const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
     await entries[1]?.trigger('mouseenter');
     await flushPromises();
-    // Everything species 2 needed was already on the wire: the screen warms the species beside it on
-    // mount (one composed request per neighbour), so the hover's fragment read is a cache read and
-    // adds nothing.
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
@@ -343,15 +312,11 @@ describe('REQ-4: fragment-aware prefetch', () => {
   });
 
   it('warms a species the page never loaded, and the click that follows costs no request', async () => {
-    // A chain that does not contain the next species, so its record is genuinely cold.
     const species = coldNextFixture();
     const mock = createMockTransport({ species, delayMs: 5 });
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
-    // The screen itself warms its two neighbours on mount (`src/pages/[[id]]/+page.vue`): species 2's
-    // composed read is on the wire before the reader does anything. This is the
-    // requirement — "preload the next and previous species" — measured on its own.
     await waitFor(
       () =>
         app.client.readFragment(SpeciesPreviewFragment, {
@@ -364,15 +329,12 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const warmed = mock.calls.length;
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
 
-    // Hovering `next` therefore finds the fragment warm and issues nothing of its own…
     const next = app.wrapper.find('nav a');
     expect(next.attributes('href')).toBe('/2');
     await next.trigger('mouseenter');
     await flushPromises();
     expect(mock.calls.length).toBe(warmed);
 
-    // …and the navigation the hover was for is served from the same warm data: one composed request
-    // for species 2 in total, the one the screen's warm started.
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     await next.trigger('click');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
@@ -387,12 +349,9 @@ describe('REQ-5: route params to variables', () => {
   it('maps the route’s id segment into the loader’s variables', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES, delayMs: 5 });
 
-    // `/` (the absent segment), an explicit id, and a non-numeric segment that falls back to 1.
     await expectRouteId(mock, '/', 1);
     await expectRouteId(mock, '/2', 2);
     await expectRouteId(mock, '/bulbasaur', 1);
-    // three navigations (one composed request each, asserted per id above) and the one-step warming
-    // each mounted screen starts: `/` and `/bulbasaur` open species 1 and warm 2, `/2` warms 1 and 3
     expect(mock.count(COMPOSED_PAGE_OPERATION)).toBe(7);
   });
 
@@ -406,11 +365,7 @@ describe('REQ-5: route params to variables', () => {
     await app.router.push('/2');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
 
-    // the same component instance rendered the new id: no remount, no blank frame
     expect(app.wrapper.findComponent(SpeciesPage).vm.$.uid).toBe(uid);
-    // one composed read of the new id in total: the *first* screen warmed species 2 (it is next to
-    // 1), so the navigation that follows is a cache read or a join rather than a request of its own.
-    // The rest of the composed traffic is the species the two screens warmed beside themselves.
     expect(
       mock.calls.filter(
         (call) => call.variables['id'] === 2 && call.operationName === COMPOSED_PAGE_OPERATION,
@@ -449,13 +404,6 @@ describe('REQ-6: failure modes', () => {
       'the merged errors on the handle',
     );
 
-    // The failure is on the handle's `errors`, exactly once. It arrives from the **composed** loader:
-    // while a composed request is open, the record's own document loader is paused behind the claim,
-    // so it never sent a request of its own and its own `error` ref (`rq-loader-errors`) stays empty.
-    // `withComposedFailure` is what folds the composed loader's failure into `errors`, which is the
-    // surface the app renders: `[[id]]/+page.vue`'s error row reads `errors`/`fetching`, which is why an
-    // out-of-range id lands on `ErrorPanel` (`integration.test.ts`, "No Pokémon found with id 1026")
-    // rather than on a blank screen or a cancelled navigation.
     expect(app.wrapper.find('[data-testid="rq-errors"]').text()).toBe(
       'No Pokémon found with id 999',
     );
@@ -485,7 +433,6 @@ describe('REQ-3: navigation edge cases', () => {
     await app.router.push('/2');
     await waitFor(() => dexOf(app.wrapper) === '2', app.client, 'dex 2');
     const afterForward = mock.calls.length;
-    // the two visited species cost one composed read each (species 2's is the warm screen 1 started)
     expect(
       mock.calls.filter(
         (call) =>
@@ -496,11 +443,9 @@ describe('REQ-3: navigation edge cases', () => {
     app.router.back();
     await waitFor(() => dexOf(app.wrapper) === '1', app.client, 'dex 1 again');
 
-    // the way back is a cache read: not one new request, of any kind
     expect(mock.calls.length).toBe(afterForward);
     expect(app.wrapper.find('[data-testid="flavor-text"]').text()).toContain('seed');
     app.dispose();
   });
-
 
 });

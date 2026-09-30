@@ -251,7 +251,6 @@ export function rewriteCursorArgs(fieldKey: string, page: Variables): string {
       args.push(entry);
     }
   }
-  // SinglePage keys carry all four cursor arguments, missing ones as null (§6.8)
   for (const arg of CURSOR_ARGS) {
     if (!seen.has(arg)) {
       args.push({ name: arg, value: literalOf(page[arg]) });
@@ -304,14 +303,10 @@ export function cursorHandlers(
     requireRefetch();
     const connection = buildConnection(cache, artifact, variables);
     if (connection === null) {
-      // nothing has been loaded yet: the document's own first page owns the connection
       return;
     }
     const forward = direction === 'forward';
     const available = forward ? connection.pageInfo.hasNextPage : connection.pageInfo.hasPreviousPage;
-    // A `null` cursor with `hasNextPage: true` still fetches: the runtime keeps asking, and the
-    // *Vue* handle is what reports the arrows as unusable (a stuck arrow must not look live,
-    // `review-slice34-adversarial.md` M7, and the C5 behaviour below stays pinned).
     const cursor = forward ? connection.pageInfo.endCursor : connection.pageInfo.startCursor;
     if (!available) {
       return;
@@ -324,11 +319,6 @@ export function cursorHandlers(
       before: forward ? null : cursor,
     });
 
-    // SinglePage keys every page by its cursor arguments, so an already-seen page is a cache hit:
-    // adopting it performs no request at all (§6.8; back/forward navigation is free). Infinite
-    // mode always fetches: its pages merge into one record, and `adoptPage` cannot answer "is this
-    // page already here?" for a connection that is rebuilt in place, so asking it would let a
-    // `true` (the snapshot simply moved) suppress the request the next page still needs.
     if ((refetch?.mode ?? 'SinglePage') === 'SinglePage') {
       if (cache.adoptPage(artifact, variables, { direction, pageVariables })) {
         return;
@@ -382,8 +372,6 @@ function buildEdges(
   connection: Readonly<Record<string, unknown>>,
   connectionId: RecordId,
 ): { cursor: string | null; id: RecordId }[] {
-  // the payload is keyed by response key while the selection keeps the field name, so an aliased
-  // `myEdges: edges` has to be located by name and indexed by its response key (C3)
   const edgesName = responseKeyFor(field.selection, 'edges');
   if (edgesName === undefined) {
     return [];
@@ -529,8 +517,6 @@ export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandle
 
   const offsetOf = (variables: Variables): number => {
     const loaded = countPage(cache, artifact, variables);
-    // SinglePage keeps one page at a time, so the window start is the page's own offset plus the
-    // document's current `offset`; Infinite merges every page, so the array length is the start.
     const start = loaded > 0 ? loaded : pageSize;
     if (refetch?.mode !== 'SinglePage') {
       return start;
@@ -549,7 +535,7 @@ export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandle
       const offset = currentOffset ?? offsetOf(variables);
       const pageVariables: Variables =
         pageSize > 0
-          ? // the page size comes from `limit` (the compiler records it as `refetch.pageSize`)
+          ?
             { ...variables, offset, limit: pageSize }
           : { ...variables, offset };
       await client.fetchNextPage(artifact, pageVariables);

@@ -23,7 +23,6 @@
   --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', roboto, 'Helvetica Neue', sans-serif;
   --mono: ui-monospace, sfmono-regular, 'SF Mono', menlo, consolas, 'Liberation Mono', monospace;
 
-  /* White end of the palette: white paper, black ink, orange for anything actionable. */
   --bg: #ffffff;
   --bg-raised: #fafafa;
   --bg-sunken: #f4f4f5;
@@ -35,8 +34,6 @@
   --text-soft: #52525b;
   --text-faint: #6f6f78;
 
-  /* The flame. `--accent` is the readable one (4.9:1 on white); `--accent-strong` is its hover;
-     `--accent-bright` is for fills and rules, never for small text. */
   --accent: #c2410c;
   --accent-strong: #9a3412;
   --accent-bright: #f2610c;
@@ -61,7 +58,6 @@
 }
 
 html[data-theme='dark'] {
-  /* Black end: near-black paper, white ink, the same flame, lifted to stay readable on black. */
   --bg: #0b0b0c;
   --bg-raised: #121214;
   --bg-sunken: #17171a;
@@ -148,8 +144,6 @@ pre {
   color: var(--text-strong);
 }
 
-/* ---------------------------------------------------------------------- prose */
-
 .doc h1 {
   margin: 0 0 1rem;
   font-size: clamp(1.9rem, 1.5rem + 1.5vw, 2.4rem);
@@ -233,9 +227,6 @@ pre {
   height: auto;
 }
 
-/* The heading anchor is an empty element: the `#` is painted here, so the marker is never part of
-   the heading's text, its copy buffer or its accessible name, and it cannot appear as a stray
-   character before this stylesheet arrives. */
 .doc-anchor {
   margin-left: 0.4rem;
   color: var(--text-faint);
@@ -253,8 +244,6 @@ pre {
 .doc-anchor:focus-visible {
   opacity: 1;
 }
-
-/* ---------------------------------------------------------------- code blocks */
 
 .code-block {
   position: relative;
@@ -292,7 +281,6 @@ pre {
   background: var(--code-bg);
 }
 
-/* Shiki writes both themes onto every token; the stylesheet picks one. */
 .shiki {
   background: transparent;
 }
@@ -302,8 +290,6 @@ pre {
 html[data-theme='dark'] .shiki span {
   color: var(--shiki-dark);
 }
-
-/* ------------------------------------------------------------------- callouts */
 
 .callout {
   margin: 1.4rem 0;
@@ -337,8 +323,6 @@ html[data-theme='dark'] .shiki span {
 .callout > :last-child {
   margin-bottom: 0;
 }
-
-/* -------------------------------------------------------------------- figures */
 
 .diagram {
   margin: 1.8rem 0;
@@ -488,8 +472,6 @@ html[data-theme='dark'] .shiki span {
   fill: var(--accent-bright);
 }
 
-/* ------------------------------------------------------------- syntax switch */
-
 .style-switch {
   margin: 1.4rem 0;
   border: 1px solid var(--border);
@@ -531,20 +513,15 @@ html[data-theme='dark'] .shiki span {
   border: none;
   background: transparent;
 }
-/* No JavaScript: the first panel is the page. With it, the attribute picks one per style. */
 html[data-flamme-style='ts'] .style-switch-panel[data-style='gql'],
 html[data-flamme-style='gql'] .style-switch-panel[data-style='ts'] {
   display: none;
 }
 
-/* --------------------------------------------------------------------- proofs */
-
 .proof-anchor {
   display: block;
   height: 0;
 }
-
-/* -------------------------------------------------------------- route changes */
 
 /**
  * A route change animates one thing: the content area fades in. That fade is `src/navigation.ts`,

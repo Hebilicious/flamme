@@ -156,7 +156,6 @@ describe('the route-group conventions', () => {
       path: '/:id',
       params: [{ name: 'id', optional: false, catchAll: false }],
     });
-    // a group below a group
     expect(pathOfPage(['(a)', '(b)'], '404.vue').path).toBe('/');
   });
 });
@@ -171,7 +170,6 @@ describe('a route group in the plan', () => {
     expect(layout.segment).toBe('');
     expect(layout.parent).toBe('+layout');
     expect(layout.component).toBe('/app/src/pages/(shell)/+layout.vue');
-    // the layout's own document is what its record loads
     expect(layout.loaders.map(loaderTuple)).toEqual([
       ['Chrome', 'file', 'src/pages/(shell)/+layout.vue', []],
     ]);
@@ -185,7 +183,6 @@ describe('a route group in the plan', () => {
     expect(record(planned, '(shell).about').parent).toBe('(shell).+layout');
     expect(record(planned, '(shell).sub.note').path).toBe('/sub/note');
     expect(record(planned, '(shell).sub.note').parent).toBe('(shell).+layout');
-    // the pages keep their own documents, and the group layout is not a second loader on them
     expect(record(planned, '(shell).about').loaders.map((loader) => loader.document)).toEqual([
       'About',
     ]);
@@ -227,7 +224,6 @@ describe('a route group in the plan', () => {
     expect(layout.segment).toBe('');
     expect(layout.parent).toBe('admin.+layout');
     expect(record(planned, 'admin.(panel).users').path).toBe('/admin/users');
-    // an index page is the page *of* its directory, so `/admin` is the index record, not the layout
     expect(await matchedNames(planned, '/admin')).toEqual(['+layout', 'admin']);
     expect(await matchedNames(planned, '/admin/users')).toEqual([
       '+layout',
@@ -248,8 +244,6 @@ describe('a route group in the plan', () => {
       [],
     );
 
-    // `x.vue` owns `/x` and the group declares no ancestor layout record, so the group's layout is a
-    // root record at that URL; the page sorts before it, so `/x` still matches the page.
     expect(record(planned, 'x.(a).+layout').segment).toBe('/x');
     expect(record(planned, 'x.(a).+layout').path).toBe('/x');
     expect(record(planned, 'x.(a).+layout').parent).toBeUndefined();
@@ -278,7 +272,6 @@ describe('a route group in the plan', () => {
 
     expect(planned.routes.some((route) => route.name.includes('+page'))).toBe(false);
     expect(planned.routes.some((route) => route.name === '(shell)')).toBe(false);
-    // no loader anywhere runs the group's dropped document
     expect(
       planned.routes.flatMap((route) => route.loaders).map((loader) => loader.document),
     ).not.toContain('SpeciesTypes');
@@ -302,9 +295,6 @@ describe('a route group in the plan', () => {
   });
 
   it('renders a root group layout through meta.layout when no ancestor layout has a record', async () => {
-    // No root `+layout.vue`: the group's layout renders at `/` and owns no page there, so it has no
-    // record of its own and the pages inside it compose it with `meta.layout` (the same fallback a
-    // root layout that owns no page uses).
     const planned = planOf(
       {
         '/app/src/pages/index.vue': '<template><h1>Home</h1></template>',
@@ -321,9 +311,6 @@ describe('a route group in the plan', () => {
   });
 
   it('reports a group layout whose document has no record, and stays quiet without one', () => {
-    // No root layout record and no root-level page to anchor one (`(shell)/sub/note.vue` is two
-    // segments deep): the group's layout wraps its routes through `meta.layout`, and its own
-    // document has nowhere to load from.
     const planned = planOf(
       {
         '/app/src/pages/(shell)/+layout.vue': '<template><slot /></template>',
@@ -340,7 +327,6 @@ describe('a route group in the plan', () => {
       '/app/src/pages/(shell)/+layout.vue',
     );
 
-    // a group layout that declares no document loses nothing, so it is not reported
     const quiet = planOf(
       {
         '/app/src/pages/(shell)/+layout.vue': '<template><slot /></template>',
@@ -350,7 +336,6 @@ describe('a route group in the plan', () => {
     );
     expect(quiet.warnings).toEqual([]);
 
-    // a plain root layout with a document keeps the root layout's own warning, once
     const root = planOf(
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
@@ -367,8 +352,6 @@ describe('a route group in the plan', () => {
   });
 
   it('gives a group layout its own index page instead of redirecting `/` away', async () => {
-    // `(shell)/index.vue` is a page inside the group at the group's elided URL, so the group's
-    // layout record must not redirect `/` to a static anchor elsewhere
     const planned = planOf(
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
@@ -385,9 +368,6 @@ describe('a route group in the plan', () => {
   });
 
   it('plans no group layout record when nothing in the group can serve `/`', async () => {
-    // Static pages only: `/about` and `/contact` are URLs of their own, and `/` never reaches either,
-    // so neither the root layout nor the group's layout owns the URL `/`. The pages render them
-    // themselves through `meta.layout`.
     const planned = planOf(
       {
         '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
@@ -438,7 +418,6 @@ describe('route-group diagnostics', () => {
     expect(warning?.message).toContain('useFragment');
     expect(warning?.message).toContain('useQuery');
     expect(warning?.message).not.toContain('(types)');
-    // the retired spelling declares no loader: the route keeps its one primary document
     expect(record(planned, 'species').loaders.map((loader) => loader.document)).toEqual(['Info']);
   });
 
@@ -495,7 +474,6 @@ describe('the generated module for a route group', () => {
     expect(code).toContain("component: () => import('../src/pages/(shell)/+layout.vue')");
     expect(code).toContain("    name: '(shell).about',");
     expect(code).toContain("    path: '/about',");
-    // the group's document types its own layout record, and the page's its own
     expect(code).toContain("  '(shell).about': { file: 'src/pages/(shell)/about.vue', path: '/about'");
     expect(code).not.toContain('+page.vue');
   });

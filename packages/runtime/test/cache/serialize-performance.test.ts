@@ -36,7 +36,6 @@ describe('C4 — serialize is linear (§6.10)', () => {
   it(`serializes ${RECORD_BOUND} records in under ${TIME_BOUND_MS} ms`, () => {
     const cache = new Cache({ defaultKeys: ['id'] });
     cache.hydrate(snapshot(RECORD_BOUND));
-    // warm up once so the measurement is not the first JIT pass
     cache.serialize();
 
     const started = performance.now();
@@ -45,7 +44,6 @@ describe('C4 — serialize is linear (§6.10)', () => {
 
     expect(Object.keys(serialized.records)).toHaveLength(RECORD_BOUND);
     expect(Object.keys(serialized.links)).toHaveLength(RECORD_BOUND);
-    // the numbers the report quotes; printed so a regression shows the slope, not just the failure
     console.log(`C4 serialize ${RECORD_BOUND}=${elapsed.toFixed(1)}ms`);
     expect(elapsed).toBeLessThan(TIME_BOUND_MS);
   });

@@ -54,8 +54,6 @@ describe('the routing document exemption', () => {
   });
 
   it('still reports FLM1010 for two hand-written documents of one basename', async () => {
-    // The exemption is for the routing convention's own file names, not for a
-    // basename collision between documents a project wrote.
     const project = await createFixtureProject({
       'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'] }\n`,
       'server/schema.graphql': SCHEMA,

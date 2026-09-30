@@ -116,18 +116,14 @@ describe('the generated record modules', () => {
       const state = await stateFor(project.dir);
       await runBuildStart(state, context());
 
-      // a page and a route group each get their own module
       await expect(project.exists('.flamme/records/index.ts')).resolves.toBe(true);
       await expect(project.exists('.flamme/records/_types__panel.ts')).resolves.toBe(true);
       await expect(project.exists('.flamme/records.ts')).resolves.toBe(true);
-      // the layout's `+layout.gql` gets no module: `usePageQuery()` never returns a layout record's
-      // data (it runs in the guard, and the composable skips layout records by contract)
       await expect(project.exists('.flamme/records/_layout.ts')).resolves.toBe(false);
 
       const home = await project.read('.flamme/records/index.ts');
       expect(home).toContain("import type DocHome from '../artifacts/Home'");
       expect(home).toContain('export type PageQueryData = PageData<typeof DocHome>');
-      // no cast, and no type parameter a call site could fill with another record's document
       expect(home).not.toContain('as unknown');
       expect(home).not.toContain('as any');
       expect(
@@ -157,7 +153,6 @@ describe('the generated record modules', () => {
         join(project.dir, 'src/pages/index.vue'),
       );
       expect(home?.code).toContain("import { usePageQuery } from '$flamme/records/index'");
-      // the record's document stays on the page's watch list, now reached through the record module
       expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Home.ts'));
 
       const group = await runTransform(
@@ -170,7 +165,6 @@ describe('the generated record modules', () => {
         "import { usePageQuery } from '$flamme/records/_types__panel'",
       );
 
-      // a component that is not a route component keeps the untyped import and is left alone
       const panel = await runTransform(
         state,
         ctx,
@@ -179,7 +173,6 @@ describe('the generated record modules', () => {
       );
       expect(panel).toBeNull();
 
-      // neither does a layout component: its record's document is not what `usePageQuery()` returns
       const layout = await runTransform(
         state,
         ctx,
@@ -213,7 +206,6 @@ describe('the generated record modules', () => {
         component,
       );
       expect(rewritten?.code).toContain("import { usePageQuery } from '$flamme/records/__id__'");
-      // the record's document is on the component's watch list, reached through the record module
       expect(ctx.watched).toContain(join(project.dir, '.flamme/artifacts/Info.ts'));
     } finally {
       await project.cleanup();

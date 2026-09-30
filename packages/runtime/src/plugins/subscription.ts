@@ -81,9 +81,6 @@ export function subscriptionPlugin(): ClientPlugin {
         },
       });
       state.closeSubscription = close;
-      // `open` means "the transport accepted this subscription", which is the moment
-      // `config.subscribe` returned a closer. A transport that failed synchronously already fired
-      // `close`, so it must not open retroactively (`review-slice34-adversarial.md` M14).
       if (!state.subscriptionClosed) {
         reportOpened(state);
       }

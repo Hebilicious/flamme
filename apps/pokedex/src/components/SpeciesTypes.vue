@@ -80,22 +80,8 @@ const types = computed<readonly string[]>(() => {
   padding: 0;
   margin: 0.4rem 0 0;
   list-style: none;
-  /*
-   * The row's height while the species is absent: the chips' own box height, stated here as the
-   * same sum the badge computes (a 1rem line at line-height 1.3, its padding, its border). The row
-   * used to be empty *and* zero-height, and the chips appearing moved the flavour readout below it
-   * down by 27px.
-   *
-   * Nothing is rendered in the reserved row, deliberately: pending chips of an arbitrary width would
-   * move each other sideways when the real names replaced them, and an element that is *inserted*
-   * where space was already reserved moves nothing at all.
-   */
   min-height: calc(1.3em + 0.28rem + 2px);
 }
-/* The same badge `TypeBadge` renders; the colours come from the global palette in `styles.css`.
- * The fallback lives in the `var()` reference, not in a `--type-color` declaration: a scoped
- * declaration here is specificity 0,2,0 and would beat `[data-type='fire']` (0,1,0), which is how
- * this chip rendered `#a8a878` for every type. */
 .type-badge {
   display: inline-flex;
   align-items: center;

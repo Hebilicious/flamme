@@ -52,8 +52,6 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
     if (retryAllowed(request)) {
       const text = await safeText(first);
       if (isPersistedQueryMissText(text)) {
-        // Exactly one retry: `post` is called with `document: true`, which no
-        // longer satisfies `retryAllowed`, so a second miss is reported.
         const retry = await post(impl, options, request, signal, true);
         return classify(retry, limit, await safeText(retry));
       }
@@ -96,8 +94,6 @@ function post(
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      // §7.13: a document with `@defer`/`@stream` asks for incremental delivery, and only such a
-      // document does — every other request keeps the exact header set it had before.
       ...(request.artifact.deferred === undefined || request.artifact.deferred.length === 0
         ? {}
         : { accept: INCREMENTAL_ACCEPT }),

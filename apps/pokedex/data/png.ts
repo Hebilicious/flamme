@@ -55,15 +55,15 @@ export function encodePng(width: number, height: number, rgba: Uint8Array): Uint
   const stride = width * 4;
   const raw = new Uint8Array((stride + 1) * height);
   for (let row = 0; row < height; row += 1) {
-    raw[row * (stride + 1)] = 0; // filter: none
+    raw[row * (stride + 1)] = 0;
     raw.set(rgba.subarray(row * stride, (row + 1) * stride), row * (stride + 1) + 1);
   }
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  header[8] = 8; // bit depth
-  header[9] = 6; // colour type: RGBA
+  header[8] = 8;
+  header[9] = 6;
   const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
   const parts = [
     signature,
@@ -92,14 +92,13 @@ function ballPixel(x: number, y: number, size: number): readonly [number, number
     return null;
   }
   if (distance > radius * 0.9) {
-    return INK; // outline
+    return INK;
   }
   const band = size * 0.055;
   if (Math.abs(dy) <= band) {
-    return INK; // the band across the middle
+    return INK;
   }
   if (Math.hypot(dx, dy) <= radius * 0.3) {
-    // the button: a dark ring with a light centre
     return Math.hypot(dx, dy) <= radius * 0.17 ? WHITE : INK;
   }
   return dy < 0 ? RED : WHITE;

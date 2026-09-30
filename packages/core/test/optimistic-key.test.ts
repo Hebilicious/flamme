@@ -65,7 +65,6 @@ describe('@optimisticKey', () => {
     expect(messages(result)).toEqual([]);
     const artifact = result.document('AddSpecies');
     expect(speciesFields(artifact)['id']?.optimisticKey).toBe(true);
-    // only the marked field is a key candidate; its sibling is not
     expect(speciesFields(artifact)['name']?.optimisticKey).toBeUndefined();
     expect(artifact.optimisticKeys).toBe(true);
     expect(artifact.raw).not.toContain('optimisticKey');

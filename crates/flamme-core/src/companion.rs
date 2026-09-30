@@ -109,8 +109,6 @@ pub fn build_companions(
         let ast = match crate::graphql::parse_document(&raw) {
             Ok(ast) => ast,
             Err(error) => {
-                // a bug in the synthesis, not in the user's project: report it rather
-                // than emit a document nobody can parse
                 diagnostics.push(
                     DiagnosticInput::error(
                         "FLM2002",
@@ -124,8 +122,6 @@ pub fn build_companions(
                 continue;
             }
         };
-        // The clone lives in the companion's own document, so the index entry points
-        // there; the synthetic document list is `documents` plus `generated`.
         extended.fragments.insert(
             clone.clone(),
             IndexedFragment {
@@ -143,7 +139,6 @@ pub fn build_companions(
             kind: ArtifactKind::Query,
             raw,
             file: document.file.clone(),
-            // not a page document: route planning must never treat it as one
             relative_path: format!("{}{PAGINATION_QUERY_SUFFIX}", document.relative_path),
             surface: DocumentSurface::File,
             offset: 0,
@@ -214,9 +209,6 @@ fn resolve_entity(schema: &SchemaIndex, condition: &str) -> Option<Entity> {
     if keys.len() != 1 || keys[0] != "id" {
         return None;
     }
-    // Houdini: the condition is legal when it is a possible type of `Node`
-    // (`lists/validate.go:210-266`); a configured `resolve_query` is the other half,
-    // which Flamme's config does not carry yet.
     if !schema
         .possible_types_of("Node")
         .iter()
@@ -224,8 +216,6 @@ fn resolve_entity(schema: &SchemaIndex, condition: &str) -> Option<Entity> {
     {
         return None;
     }
-    // the wrapper has to be selectable, or the companion would be a document the
-    // server rejects (`node(id: ID!): Node` on the query root)
     let query_type = crate::ir::root_type_of(ArtifactKind::Query, schema);
     schema.field_type(&query_type, NODE_FIELD)?;
     let field_type = schema.field_type(condition, "id")?;
@@ -274,7 +264,6 @@ fn paginated_fields<'a>(
             direction: "forward".to_string(),
             parent_type: fragment.type_condition.name.value.clone(),
             page_size: page_size_of(entry.node),
-            // a fragment's pagination is embedded in whatever document reads it
             embedded: true,
         })
         .collect();
@@ -327,8 +316,6 @@ fn collect_paginated<'a>(
                     .unwrap_or_else(|| parent_type.to_string());
                 collect_paginated(schema, config, &inline.selection_set, &condition, path, out);
             }
-            // a spread's own `@paginate` belongs to the fragment it names, which has
-            // its own companion
             Selection::FragmentSpread(_) => {}
         }
     }
@@ -495,13 +482,7 @@ pub fn set_paginated_field_key(
         if let Some(nested) = field.selection.as_mut() {
             descend(nested, rest, key);
         }
-        // A fragment on an interface is re-resolved through an **abstract** wrapper
-        // (`node(id: $id) { ... on User { … } }`), so the path continues inside every concrete
-        // branch. The branch is what the writer reads (`selectionForWrite` merges it over the
-        // base), so a branch left with the clone's spelling stores the page under a second key
-        // and the fragment's read never gains it (`review-f8`).
         if let Some(branches) = field.abstract_fields.as_mut() {
-            // `keys()` borrows the map, so the names are collected before the rewrite
             let names: Vec<String> =
                 branches.keys().into_iter().map(str::to_string).collect();
             for branch_name in names {

@@ -52,7 +52,6 @@ describe('mutate without a queue', () => {
     const client = createClient({ fetch: mock.transport });
     const layer = clientLayer(client);
 
-    // the read that puts `Species:1` and the `species(id: 1)` link in the cache
     await Effect.runPromise(
       query(SpeciesFavourite, { variables: { id: 1 } }).pipe(Effect.provide(layer)),
     );
@@ -68,7 +67,6 @@ describe('mutate without a queue', () => {
       setTimeout(resolve, 0);
     });
 
-    // the optimistic layer is readable through the cache while the request is open
     expect(client.readQuery(SpeciesFavourite, { id: 1 }).data).toEqual({
       species: { id: 1, favourite: true },
     });
@@ -105,7 +103,6 @@ describe('mutate without a queue', () => {
     );
 
     await expect(Effect.runPromise(program)).resolves.toBe('offline');
-    // the rollback leaves the value the cache had before the optimistic layer went on
     expect(client.readQuery(SpeciesFavourite, { id: 1 }).data).toEqual({
       species: { id: 1, favourite: false },
     });

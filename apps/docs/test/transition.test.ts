@@ -61,7 +61,6 @@ describe('nothing is snapshotted for a route change', () => {
   });
 
   it('animates the content area and nothing else', () => {
-    // The fade is the only animation on the navigation path: one element, one property, one call.
     const navigation = code(resolve(appDir, 'src/navigation.ts'));
     expect(navigation).toContain("document.getElementById('content')");
     expect(navigation).toContain('fadeContentIn');
@@ -72,8 +71,6 @@ describe('nothing is snapshotted for a route change', () => {
 
 describe('a page knows which build it is', () => {
   it('carries the build tag placeholder in the shell', () => {
-    // `scripts/prerender.ts` fills it in; `src/sw.ts` compares it with its controller's version, which
-    // is how a page that booted with older markup reloads instead of running two builds at once.
     const shell = readFileSync(resolve(appDir, 'index.html'), 'utf8');
     expect(shell).toContain(`<meta name="flamme-build" content="${BUILD_PLACEHOLDER}" />`);
     const worker = readFileSync(resolve(appDir, 'src/sw.ts'), 'utf8');

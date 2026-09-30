@@ -74,8 +74,6 @@ describe('broken output pipes', () => {
         cwd: project.root,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      // The reader is gone before the CLI writes its file list, which is what
-      // `head -1` does once it has its line.
       child.stdout.on('error', () => undefined);
       child.stdout.destroy();
       let stderr = '';

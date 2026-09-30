@@ -34,7 +34,6 @@ export function applyStyle(style: string): void {
   try {
     localStorage.setItem(STYLE_KEY, style);
   } catch {
-    // A reader in private mode still gets the switch for this page; only the preference is lost.
   }
 }
 

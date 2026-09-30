@@ -89,8 +89,6 @@ describe('schema index', () => {
     try {
       const index = schemaOf(compiled);
       expect(index.keyFields['Species']).toEqual(['id']);
-      // The example's `SpeciesMove: { keys: ['name'] }` names a field the type does
-      // not have, so the type stays embedded and nothing changes.
       expect(index.isEmbedded('SpeciesMove')).toBe(true);
       expect(index.isEmbedded('SpeciesSprites')).toBe(true);
       expect(index.isEmbedded('Species')).toBe(false);
@@ -105,8 +103,6 @@ describe('schema index', () => {
       await compiled.dispose();
     }
 
-    // The key configuration is not part of the schema the hash identifies: the same
-    // SDL hashes the same with and without `types`.
     const plain = await compileFixture({ 'schema.graphql': sdl });
     try {
       expect(schemaOf(plain).hash).toBe(hash);
@@ -140,7 +136,6 @@ describe('schema index', () => {
     );
     try {
       expect(composite.diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
-      // the invalid key is dropped: the type has no key fields and stays embedded
       expect(schemaOf(composite).keyFieldsForType('Thing')).toEqual([]);
       expect(schemaOf(composite).isEmbedded('Thing')).toBe(true);
     } finally {
@@ -156,8 +151,6 @@ describe('schema index', () => {
       await twice.dispose();
     }
 
-    // A malformed `@key` argument is a schema the compiler cannot index: the run
-    // reports FLM2002 and has no schema surface at all.
     const malformed = await compileSdl(
       'type Query { t: Thing! }\ntype Thing @key(fields: 3) { a: ID! }',
     );
@@ -182,8 +175,6 @@ describe('schema index', () => {
       await invalid.dispose();
     }
 
-    // A schema that declares a directive the compiler also knows of is merged, not
-    // rejected as a duplicate, and the built-in `@loading` still applies.
     const merged = await compileFixture({
       'schema.graphql': 'directive @cache(policy: String) on QUERY\ntype Query { a: Int! }\n',
       'src/Q.gql': 'query Q @loading { a }\n',
@@ -247,10 +238,6 @@ describe('schema index', () => {
     ).rejects.toThrow(SchemaError);
   });
 
-  // The old "exposes the index as the plugin hook argument" case pinned
-  // `indexSdl`, `schemaKeyFields` and the graphql-js `GraphQLSchema` the deleted
-  // TypeScript index carried. The plugin `schema` hook is gone and none of those
-  // members survive; the observable surface is the test above.
 });
 
 function introspectionOf(source: string): unknown {

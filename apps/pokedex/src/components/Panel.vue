@@ -67,9 +67,6 @@ defineProps<{
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  /* No `overflow`: the panel is exactly as tall as its content (see `Container.vue`), and the LCD is
-     the one scroll container. An `auto` body here was an inner scroll region that clipped the
-     readouts with no affordance of its own. */
 }
 @media (max-width: 48rem) {
   .panel-left {

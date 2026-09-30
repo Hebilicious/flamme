@@ -64,7 +64,6 @@ describe('createFlamme', () => {
     expect(built).toHaveLength(1);
     expect(flamme.scope.active).toBe(true);
     expect(flamme.client).toBe(built[0]);
-    // hydration happened before any component could mount
     expect(flamme.client.serialize()).toEqual(payload);
   });
 
@@ -85,7 +84,6 @@ describe('createFlamme', () => {
   });
 
   it('builds the client from { fetch } alone (§8.1, review B3)', () => {
-    // the entry point every app uses: no explicit factory, the runtime's `createClient` is used
     const app = createFlamme({ fetch: new FakeClient().config.fetch });
     expect(typeof app.client.readQuery).toBe('function');
     app.dispose();

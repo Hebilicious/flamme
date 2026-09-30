@@ -45,7 +45,6 @@ describe('teardown', () => {
 
     const wrapper = mount(RowsHost, { props: { count: 5 }, global: { plugins: [plugin] } });
 
-    // five components, five stores, five cache subscriptions, five requests
     expect(client.cache.subscriptions.size).toBe(5);
     expect(client.observeCalls).toHaveLength(5);
     expect(client.sentRequests).toHaveLength(5);
@@ -53,7 +52,6 @@ describe('teardown', () => {
 
     wrapper.unmount();
 
-    // the last subscriber of each store aborts its request and drops its cache subscription
     expect(client.cache.subscriptions.size).toBe(baseline);
     expect(client.pendingCount).toBe(0);
     expect(client.sentRequests.every((entry) => entry.signal.aborted)).toBe(true);
@@ -88,7 +86,6 @@ describe('teardown', () => {
     expect(rows[0]?.vm.handle.data.value?.species?.name).toBe('Bulbasaur');
     expect(rows[1]?.vm.handle.data.value?.species?.name).toBe('Bulbasaur');
 
-    // the first unmount keeps the shared store alive for the second subscriber (§8.10)
     await wrapper.setProps({ showFirst: false });
     rows = wrapper.findAllComponents(QueryRow);
     expect(rows).toHaveLength(1);
@@ -122,8 +119,6 @@ describe('teardown while the app stays mounted', () => {
     expect(client.cache.subscriptions.size).toBe(1);
     expect(wrapper.get('[data-testid="name"]').text()).toBe('Bulbasaur');
 
-    // the subtree goes away, the app stays mounted: the fragment's subscription must be dropped by
-    // its own scope dispose, not by the app-level `client.dispose()` of `wrapper.unmount()`
     await wrapper.setProps({ species: null });
     expect(wrapper.findComponent(FragmentInspector).exists()).toBe(false);
     expect(client.cache.subscriptions.size).toBe(0);
@@ -154,7 +149,6 @@ describe('effectScope awareness', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { client, app } = harness();
 
-    // no scope at all: a plain function, a test or a route loader
     const handle = app.runWithContext(() => useQuery(Info, () => ({ id: 1 })));
 
     expect(handle).toBeDefined();

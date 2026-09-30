@@ -114,20 +114,13 @@ export function useMutation<A extends Artifact<'mutation'>>(
   type TInput = ArtifactInput<A>;
 
   const client = useClientFor(artifact);
-  // the mode is a property of the app, not of the call: `createFlamme({ local })` provided a store,
-  // or the app has none and every call is the plain §8.5 one. The `null` default keeps a local-free
-  // app from logging Vue's "injection not found" warning on every handle. A document compiled for a
-  // named client reads that client's store, because each client owns its own queue.
   const local = inject(
     artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client),
     null,
   );
-  // The generated document is `Artifact<'mutation', TData, TInput>`; the generic `A` only guarantees
-  // the constraint, so it is re-typed once at this boundary (§3.1).
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'mutation', TData, TInput>;
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
-  // seeded in two steps: `shallowRef` cannot pick an overload for a deferred conditional type
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   const outcome = shallowRef<MutationOutcome<TData> | null>(null);
   const inFlight = shallowRef(0);
@@ -149,8 +142,6 @@ export function useMutation<A extends Artifact<'mutation'>>(
       return result.data;
     }
     if (result.status === 'queued') {
-      // nothing failed: the write is durable and the queue will deliver it, so the handle has no
-      // error to report and no response data to show
       errors.value = null;
       data.value = null;
       return null;

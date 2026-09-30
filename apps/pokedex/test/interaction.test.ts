@@ -106,7 +106,6 @@ describe('every control answers the pointer and the keyboard', () => {
     const focus = selectors(globalStyles).filter((selector) => selector.includes(':focus-visible'));
     expect(focus).toContain(':focus-visible');
     expect(globalStyles).toContain('outline: 3px solid var(--light-yellow)');
-    // no component overrides the ring: one treatment, everywhere
     for (const control of CONTROLS) {
       expect(styles(read(`../${control.file}`))).not.toContain(':focus-visible');
     }

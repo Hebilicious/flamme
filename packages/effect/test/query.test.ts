@@ -251,7 +251,6 @@ describe('ManagedRuntime entry points', () => {
 
     expect(result.data).toEqual({ species: { id: '1', name: 'Bulbasaur' } });
     await runtime.dispose();
-    // the caller owns the client: the runtime did not dispose it
     expect(() => client.readQuery(Species, { id: '1' })).not.toThrow();
     client.dispose();
   });

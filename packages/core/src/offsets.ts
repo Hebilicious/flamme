@@ -21,9 +21,6 @@ export function buildLineIndex(text: string): readonly number[] {
   const starts: number[] = [0];
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
-    // LF, CRLF and a lone CR are all line terminators (JavaScript and GraphQL
-    // agree on this), so a file saved with classic-Mac endings still reports the
-    // line the token is on (F2).
     if (code === 13) {
       if (text.charCodeAt(index + 1) === 10) {
         index += 1;

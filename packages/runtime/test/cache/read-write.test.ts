@@ -72,24 +72,19 @@ describe('property 1 — a masked read returns the parent fields plus the marker
 
   it('a sibling fragment’s fields are absent even though they are in the cache', () => {
     const parent = read(cache).data ?? {};
-    // `sprites` is SpriteInfo’s field and is stored on the very same record…
     expect(parent['sprites']).toBeUndefined();
     expect(cache.storage.get(SPECIES, 'sprites')).toBeDefined();
 
-    // …and the fragment itself reads it, masked to its own selection.
     const fragment = cache.read<Record<string, unknown>>({
       selection: spriteInfoSelection,
       parent: SPECIES,
       variables: {},
     });
     expect(fragment.data?.['name']).toBe('Bulbasaur');
-    // the fragment's own masked read hides its injected `back`, exactly like the parent's does
     expect(fragment.data?.['sprites']).toEqual({ front: 'front-1.png' });
   });
 
   it('carries the ` $fragments` marker with one evaluated reference per spread', () => {
-    // Flat refs, no `{loading, values}` wrapper: `reference[' $fragments'][Name]` is the
-    // documented access path (§8.4) and the generated `{ Name: FragmentRef }` type (§3.2).
     const marker = read(cache).data?.[' $fragments'];
     expect(marker).toEqual({
       SpriteInfo: { parent: SPECIES, variables: {} },
@@ -125,9 +120,7 @@ describe('property 1 — a masked read returns the parent fields plus the marker
 
   it('an unmasked read adds the selection’s invisible fields, not another selection’s', () => {
     const { data } = read(cache, speciesSelection, SPECIES, { mask: false });
-    // `__typename` is injected into this selection and is returned only when masking is off…
     expect(data?.['__typename']).toBe('Species');
-    // …while `sprites` belongs to SpriteInfo and is not part of this selection at all
     expect(data?.['sprites']).toBeUndefined();
     expect(cache.storage.get(SPECIES, 'sprites')).toEqual({
       __typename: 'SpeciesSprites',
@@ -155,10 +148,7 @@ describe('§6.1/§4.5.1 — embedded types are inlined, keyed types become recor
   it('never assigns a record id to an embedded composite', () => {
     const records = [...cache.storage.records().keys()];
     expect(records).toContain(SPECIES);
-    // a keyed composite nested inside an embedded one is inlined with it, so `Move:tackle` is not
-    // a record here: the edge that holds it has no key of its own (§4.5.1)
     expect(records).not.toContain('Move:tackle');
-    // every key-less composite is inlined in its parent
     expect(records.some((id) => id.startsWith('SpeciesSprites:'))).toBe(false);
     expect(records.some((id) => id.startsWith('SpeciesMove:'))).toBe(false);
     expect(records.some((id) => id.startsWith('PageInfo:'))).toBe(false);
@@ -193,7 +183,6 @@ describe('§6.1/§4.5.1 — embedded types are inlined, keyed types become recor
       parent: SPECIES,
       variables: {},
     });
-    // `Move` is configured with keys: { keys: ['name'] }, so it is a record
     expect(cache.storage.records().has('Move:tackle')).toBe(true);
     expect(cache.storage.getLink(SPECIES, 'move')).toBe('Move:tackle');
     expect(cache.storage.get('Move:tackle', 'power')).toBe(40);
@@ -209,7 +198,6 @@ describe('§6.1/§4.5.1 — embedded types are inlined, keyed types become recor
     const id = connectionId(SPECIES, keyRaw);
     expect(cache.storage.getLink(SPECIES, keyRaw)).toBe(id);
     expect(cache.storage.get(id, '__typename')).toBe('SpeciesMoveConnection');
-    // the connection’s own write does not create a record for `PageInfo` or the edge
     expect([...cache.storage.records().keys()].some((record) => record.includes('SpeciesMoveEdge'))).toBe(
       false,
     );
@@ -236,7 +224,6 @@ describe('property 3 — structural sharing (§6.5)', () => {
   it('a write to one field keeps the identity of untouched subtrees (§6.5 rule 4)', () => {
     const before = read(cache, spriteInfoSelection, SPECIES, { variables: {} });
 
-    // an unrelated write: `favorite` is not in SpriteInfo’s selection
     cache.write({
       selection: speciesSelection,
       data: { __typename: 'Species', id: 1, favorite: false },
@@ -253,8 +240,6 @@ describe('property 3 — structural sharing (§6.5)', () => {
 
   it('rebuilds only the path to a changed leaf, reusing nested identities', () => {
     const before = read(cache, speciesSelection, SPECIES);
-    // `favorite` is a field of the top selection only: `evolution_chain` and its elements are
-    // Species records read through SpeciesPreview, which does not select it
     cache.write({
       selection: speciesSelection,
       data: { __typename: 'Species', id: 1, favorite: false },
@@ -265,7 +250,6 @@ describe('property 3 — structural sharing (§6.5)', () => {
 
     expect(after.data).not.toBe(before.data);
     expect(after.data?.['favorite']).toBe(false);
-    // the untouched array and its elements keep their identity, only the container is rebuilt
     expect(after.data?.['evolution_chain']).toBe(before.data?.['evolution_chain']);
     expect(after.data?.['moves']).toBe(before.data?.['moves']);
   });
@@ -289,7 +273,6 @@ describe('property 3 — structural sharing (§6.5)', () => {
       variables: VARIABLES,
       applyUpdates: ['append'],
     });
-    // a plain (non-`updates`) field is replaced, not appended; assert the array is a new identity
     const after = read(cache, speciesSelection, SPECIES, { previous: before.data });
     const chainAfter = asArray(after.data?.['evolution_chain']);
     expect(chainAfter).not.toBe(chainBefore);
@@ -452,7 +435,6 @@ describe('§6.4 — loading reads build frames (D3, §7.1)', () => {
     expect(species[' $fragments']).toEqual({
       SpriteInfo: { parent: 'Species:1', variables: {} },
     });
-    // the frame is marked with the runtime symbol, so `isPending` sees a placeholder at depth
     expect(isPending(species)).toBe(true);
   });
 });
@@ -485,8 +467,6 @@ describe('the read boundary owns the values it hands out (M8)', () => {
     const first = read(cache, selection);
     const chain: unknown = first.data?.['evolution_chain'];
     expect(Array.isArray(chain)).toBe(true);
-    // the array handed to a component is frozen, so the mutation a real component would attempt
-    // throws instead of silently rewriting the stored value
     expect(Object.isFrozen(chain)).toBe(true);
     expect(() => {
       if (Array.isArray(chain)) {
@@ -496,8 +476,6 @@ describe('the read boundary owns the values it hands out (M8)', () => {
 
     const second = read(cache, selection);
     expect(second.data?.['evolution_chain']).toHaveLength(2);
-    // structural sharing still works: a read that passes the previous snapshot reuses the
-    // identical value, which is what keeps an unchanged row from re-rendering (§6.5 rule 1)
     expect(read(cache, selection, SPECIES, { previous: second.data }).data?.['evolution_chain']).toBe(
       second.data?.['evolution_chain'],
     );

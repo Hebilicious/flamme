@@ -60,7 +60,6 @@ const listSelection: SubscriptionSelection = {
             type: 'Edge',
             modifiers: '[Edge!]!',
             keyRaw: 'edges',
-            // forced nullable by the compiler: its direct child `cursor` is @required
             nullable: true,
             visible: true,
             selection: {
@@ -174,7 +173,6 @@ describe('@required — a missing or null field nulls the enclosing object', () 
     const masked = cache.read<Record<string, unknown>>({ selection, variables: { id: 1 } });
     expect(asRecord(masked.data?.['species'])['id']).toBe(1);
     expect(masked.partial).toBe(false);
-    // an unmasked read sees the field, so the requirement applies there
     const unmasked = cache.read<Record<string, unknown>>({
       selection,
       variables: { id: 1 },
@@ -190,7 +188,6 @@ describe('@required — the null bubbles no further than the nearest nullable po
   it('nulls the nullable list whose non-null element holds the required field', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const cache = cacheWith(listSelection, {
-      // the element is there but its `@required` field is not
       connection: { __typename: 'Connection', edges: [{ __typename: 'Edge' }] },
     });
     const read = cache.read<Record<string, unknown>>({ selection: listSelection, variables: { id: 1 } });
@@ -220,7 +217,6 @@ describe('@required — the null bubbles no further than the nearest nullable po
       selection: abstractSelection,
       variables: { id: 'g1' },
     });
-    // the value is still an object, so a switch on `__typename` sees a branch that matches nothing
     expect(read.data?.['node']).not.toBeNull();
     const node = asRecord(read.data?.['node']);
     expect(node['__typename']).toBe(REQUIRED_MISSING_TYPENAME);

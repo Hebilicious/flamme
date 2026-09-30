@@ -27,7 +27,6 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      // Tests run against sources, so no build is required first.
       '@flamme/core': fromHere('../../../packages/core/src/index.ts'),
       '@flamme/runtime': fromHere('../../../packages/runtime/src/index.ts'),
       '@flamme/vue': fromHere('../../../packages/vue/src/index.ts'),
@@ -45,12 +44,7 @@ export default defineConfig({
       reporter: ['text', 'lcov'],
       reportsDirectory: 'coverage/pokedex',
       include: ['src/**/*.ts', 'server/**/*.ts'],
-      // `data/generate.ts` is exercised by `server/test/dataset.test.ts`, but its
-      // CLI entry point is not part of the app's runtime coverage scope.
       exclude: ['src/main.ts', 'server/test/**', 'server/vitest.config.ts'],
-      // Same gates as the workspace packages and the root configuration
-      // (root `vitest.config.ts`: lines 90, functions 90, branches 85,
-      // statements 90). A project-local config must not lower them.
       thresholds: {
         lines: 90,
         functions: 90,

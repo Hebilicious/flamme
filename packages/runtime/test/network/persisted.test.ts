@@ -96,7 +96,6 @@ describe('the persisted-query HTTP body', () => {
     expect(body['extensions']).toEqual({
       persistedQuery: { version: 1, sha256Hash: artifact.hash },
     });
-    // The document text is nowhere in the request, not even as a nested value.
     expect(JSON.stringify(body)).not.toContain(artifact.raw.slice(0, 40));
   });
 
@@ -144,7 +143,6 @@ describe('the not-found retry', () => {
     expect(fake.calls[1]?.body['extensions']).toEqual({
       persistedQuery: { version: 1, sha256Hash: infoArtifact().hash },
     });
-    // The retry runs under the same signal the caller passed.
     expect(fake.calls[1]?.signal).toBe(fake.calls[0]?.signal);
   });
 

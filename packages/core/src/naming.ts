@@ -15,7 +15,6 @@ export function fnv1a32(input: string): number {
   let hash = FNV_OFFSET_BASIS;
   for (let index = 0; index < input.length; index += 1) {
     hash ^= input.charCodeAt(index);
-    // Multiply by the FNV prime modulo 2^32, then keep the low 32 bits.
     hash = (hash * FNV_PRIME) % UINT32;
     hash >>>= 0;
   }

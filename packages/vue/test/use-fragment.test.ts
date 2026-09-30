@@ -40,7 +40,6 @@ describe('useFragment', () => {
 
     expect(data?.name).toBe('Bulbasaur');
     expect(data?.pokedexNumber).toBe(1);
-    // masking (§6.4): `favorite` and `sprites` belong to the parent's selection, not this fragment's
     expect(data === null ? null : Object.keys(data)).toEqual(['id', 'name', 'pokedexNumber', ' $fragments']);
     expect(wrapper.vm.isPending()).toBe(false);
     expect(wrapper.get('[data-testid="name"]').text()).toBe('Bulbasaur');
@@ -65,7 +64,6 @@ describe('useFragment', () => {
     expect(wrapper.vm.snapshot()?.name).toBe('Ivysaur');
     expect(wrapper.get('[data-testid="name"]').text()).toBe('Ivysaur');
 
-    // the subscription moved with the reference: the old record no longer wakes this component
     client.cache.write({
       selection: SpeciesPreview.selection,
       parent: 'Species:1',
@@ -97,8 +95,6 @@ describe('useFragment', () => {
     registerFragments(client.cache);
     const plugin = createFlamme({ client: asClient(client) }).plugin;
 
-    // the type system rejects this shape at compile time (see `types.test-d.ts`); the runtime
-    // warning is the only signal a JavaScript caller gets, which is what this test pins
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: the compile-time rejection is proven in `types.test-d.ts`, this is the JavaScript caller's runtime path
     const raw = { id: 1, name: 'Bulbasaur', pokedexNumber: 1 } as unknown as SpeciesPreview$key;
     const wrapper = mount(FragmentInspector, { props: { species: raw }, global: { plugins: [plugin] } });
@@ -108,7 +104,6 @@ describe('useFragment', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toMatch(/without a `SpeciesPreview` spread.*FLM4002/);
 
-    // a `null` reference is the ordinary "no frame yet" case and warns about nothing
     warn.mockClear();
     await wrapper.setProps({ species: null });
     expect(wrapper.vm.snapshot()).toBeNull();
@@ -124,7 +119,6 @@ describe('useFragment', () => {
     const plugin = createFlamme({ client: asClient(client) }).plugin;
     client.writeArtifact(Info, { species: speciesPayload() }, { id: 1 });
 
-    // a cold cache read for id 2: the parent's frame carries the ` $fragments` refs (D3)
     const frame = client.readTyped<{ species?: SpeciesPreview$key }>(Info, '_ROOT_', { id: 2 })?.species;
     if (frame === undefined) {
       throw new Error('the cold read produced no frame');
@@ -132,10 +126,8 @@ describe('useFragment', () => {
     const wrapper = mount(FragmentInspector, { props: { species: frame }, global: { plugins: [plugin] } });
 
     expect(wrapper.vm.isPending()).toBe(true);
-    // the fragment's own read is a frame too: placeholders, not the parent's stored fields
     expect(isPending(wrapper.vm.snapshot())).toBe(true);
 
-    // swapping in the loaded parent resolves it: `pending` is about the frame, not the fragment
     await wrapper.setProps({ species: parentFor(client, 1) });
     expect(wrapper.vm.isPending()).toBe(false);
     expect(wrapper.vm.snapshot()?.name).toBe('Bulbasaur');
@@ -156,7 +148,6 @@ describe('useFragment', () => {
     expect(wrapper.get('[data-testid="preview"]').text()).toBe('Bulbasaur');
     expect(wrapper.get('[data-testid="front"]').text()).toBe('/bulbasaur.png');
 
-    // the nested fragment has its own subscription: a `sprites` write wakes only it
     client.cache.write({
       selection: SpriteInfo.selection,
       parent: 'Species:1',

@@ -115,7 +115,6 @@ describe('the service worker', () => {
   it('never answers for the API: the local-first store owns the data', () => {
     const worker = read('../public/sw.js');
     expect(worker).toContain("url.pathname.startsWith('/graphql')");
-    // caching a POST is impossible, and the fixture's GET JSON must not shadow the store
     expect(worker).toContain("request.method !== 'GET'");
   });
 
@@ -128,10 +127,6 @@ describe('the service worker', () => {
   });
 
   it('precaches the sprite of a missing species and the device’s font', () => {
-    // The sprites the reader scrolls to are cached as they are fetched (the app also preloads the
-    // rows about to enter the viewport, `src/sprite-preload.ts`); the two files a cold start cannot
-    // fetch are precached. The font matters for the same reason the sprites do: without it a cold
-    // start offline draws every readout in the fallback face.
     const worker = read('../public/sw.js');
     expect(worker).toContain("'/sprites/missing.png'");
     expect(worker).toContain("'/fonts/vt323-latin.woff2'");
@@ -140,7 +135,6 @@ describe('the service worker', () => {
 
 describe('registerServiceWorker', () => {
   it('does nothing outside a production build, and reports the API it needs', () => {
-    // vitest runs with `import.meta.env.PROD === false`, so this is the dev path: no worker at all
     expect(serviceWorkersSupported()).toBe(false);
     expect(() => registerServiceWorker()).not.toThrow();
     expect(registrations()).toEqual([]);
@@ -149,7 +143,6 @@ describe('registerServiceWorker', () => {
   it('registers the worker in a production build, immediately when the page has loaded', () => {
     vi.stubEnv('PROD', true);
     installServiceWorker();
-    // jsdom reports `complete`, which is the path a late call takes (the app awaits IndexedDB first)
     registerServiceWorker();
 
     expect(registrations()).toEqual([['/sw.js', '/']]);

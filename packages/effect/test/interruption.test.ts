@@ -110,7 +110,6 @@ describe('interruption', () => {
     await Effect.runPromise(Fiber.interrupt(fiber));
 
     expect(mock.aborts).toHaveLength(1);
-    // the store the stream owned was cleaned up, not the client
     expect(isClientDisposed(client)).toBe(false);
     client.dispose();
   });
@@ -154,7 +153,6 @@ describe('interruption', () => {
     const program = Effect.gen(function* () {
       yield* query(Species, { variables: { id: '1' } });
       settled?.();
-      // keeps the fiber alive so the interrupt below lands after the request resolved
       yield* Effect.sleep('20 millis');
       return 'done';
     });

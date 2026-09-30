@@ -118,7 +118,6 @@ function page(...names: readonly string[]): Record<string, unknown> {
 function seeded(): Cache {
   const cache = new Cache(CONFIG);
   cache.write({ selection, parent: ROOT, data: page('tackle', 'growl'), variables: {} });
-  // the payload of the mutation that inserts a new move: the node's own record
   cache.write({
     selection: {
       fields: {
@@ -133,10 +132,6 @@ function seeded(): Cache {
   });
   return cache;
 }
-
-// ---------------------------------------------------------------------------
-// A keyed edge type: the server's edges are records, so `edges` is a link array
-// ---------------------------------------------------------------------------
 
 /**
  * The config the compiler produces for `type MoveEdge { id: ID! cursor: String node: Move! }`:
@@ -162,7 +157,6 @@ function keyedConnectionField(): FieldSpec {
           selection: {
             fields: {
               __typename: TYPENAME,
-              // the key field the compiler injects for a keyed edge type (§3.5)
               id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
               ...edges.selection!.fields,
             },
@@ -245,15 +239,12 @@ describe('a connection insert synthesizes an edge', () => {
 
     const { edges, partial } = readConnection(cache);
     expect(edges).toHaveLength(3);
-    // the synthesized edge is the fresh anonymous object Houdini writes: no cursor at all
     expect(edges[2]).toEqual({
       __typename: 'MoveEdge',
       cursor: null,
       node: { __typename: 'Move', name: 'flamethrower' },
     });
-    // the missing cursor is a compiler-injected value, so it is not partial data
     expect(partial).toBe(false);
-    // membership is still the id list the list system owns
     expect(cache.lists.ids('List_Moves')).toContain('Move:flamethrower');
   });
 
@@ -302,7 +293,6 @@ describe('a connection insert synthesizes an edge', () => {
       data: { __typename: 'Move', name: 'flamethrower' },
       variables: {},
     });
-    // no connection site: the operation updates membership and nothing else, with no throw
     expect(() =>
       cache.lists.apply(
         { action: 'insert', list: 'List_Moves', position: 'last' },
@@ -314,7 +304,6 @@ describe('a connection insert synthesizes an edge', () => {
   });
 
   it('delete drops the edge as well as the record, in both representations', () => {
-    // an inline (unkeyed) edge array: the node's fields live in the edge itself
     const inlineCache = seeded();
     inlineCache.lists.apply(
       { action: 'insert', list: 'List_Moves', position: 'last' },
@@ -332,7 +321,6 @@ describe('a connection insert synthesizes an edge', () => {
     ]);
     expect(inlineCache.storage.hasRecord('Move:flamethrower')).toBe(false);
 
-    // a link array: the node is a record, so the edge has to be dropped *before* the record goes
     const keyedCache = seededKeyed();
     keyedCache.lists.apply(
       { action: 'insert', list: 'List_Moves', position: 'last' },
@@ -361,7 +349,6 @@ describe('a connection whose edge type is keyed', () => {
       cache.storage.baseLayer(),
     );
 
-    // the whole array stays record ids: a link array never grows an inline object
     const raw = rawEdges(cache);
     expect(Array.isArray(raw)).toBe(true);
     expect(raw.every((entry) => typeof entry === 'string')).toBe(true);
@@ -369,22 +356,18 @@ describe('a connection whose edge type is keyed', () => {
 
     const { edges, partial } = readConnection(cache, keyedSelection);
     expect(edges.map((edge) => edge.node?.name)).toEqual(['tackle', 'growl', 'flamethrower']);
-    // every entry hydrates, the server's edges included: no raw record ids reach the caller
     expect(edges[0]).toMatchObject({ __typename: 'MoveEdge', id: 'e0', cursor: 'c0' });
     expect(edges[2]).toMatchObject({
       __typename: 'MoveEdge',
       cursor: null,
       node: { __typename: 'Move', name: 'flamethrower' },
     });
-    // the synthesized edge carries the key the link array needs, so `cursor` is the only gap
     expect(typeof edges[2]?.id).toBe('string');
     expect(partial).toBe(false);
   });
 
   it('keeps the link array when the edge type is configured with keys explicitly', () => {
     const cache = seededKeyed({ keys: { Move: ['name'], MoveEdge: ['id'] }, defaultKeys: ['id'] });
-    // before the fix this threw `MissingRecordError`: an explicitly keyed edge type must never
-    // receive a key-less edge from the list manager
     expect(() =>
       cache.lists.apply(
         { action: 'insert', list: 'List_Moves', position: 'last' },
@@ -422,8 +405,6 @@ describe('a connection whose edge type is keyed', () => {
 
   it('reads an array that holds both record ids and inline objects', () => {
     const cache = seededKeyed();
-    // The shape a cache written before the link array was protected holds: the server's edges as
-    // ids with a locally synthesized object appended. Reading it must not hand out record ids.
     cache.storage.set(
       CONNECTION_ID,
       'edges',

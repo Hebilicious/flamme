@@ -128,8 +128,6 @@ fn frozen_oracle_json(name: &str) -> serde_json::Value {
     });
     let mut value: serde_json::Value =
         serde_json::from_str(&text).expect("oracle.json is valid JSON");
-    // The snapshot was taken in this checkout; point it at the checkout running the
-    // test so a moved repository still resolves its fixtures.
     let dir = fixture(name).to_string_lossy().replace('\\', "/");
     let marker = format!("/{name}/");
     let rewrite = |text: &str| match text.find(&marker) {
@@ -177,7 +175,6 @@ fn validate(name: &str) -> Validated {
         imported_names: &extraction.imported_names,
         index: &prepared.index,
     });
-    // The order `generate.ts` assembles diagnostics in: schema, extraction, prepare, validate.
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     diagnostics.extend(schema.diagnostics.iter().cloned());
     diagnostics.extend(extraction.diagnostics.iter().cloned());
@@ -229,14 +226,12 @@ fn validate_ok_matches_the_frozen_expectation() {
     );
     assert_eq!(index.fragments["SpeciesHeader"].type_condition, "Species");
 
-    // The spread graph: neither fragment spreads another.
     let mut spread_names: Vec<&str> = index.spread_graph.keys().map(String::as_str).collect();
     spread_names.sort_unstable();
     assert_eq!(spread_names, vec!["SpeciesCard", "SpeciesHeader"]);
     assert!(index.spread_graph["SpeciesCard"].is_empty());
     assert!(index.spread_graph["SpeciesHeader"].is_empty());
 
-    // The list registry, with its element type, connection flag and spec.
     let list = index.lists.get("AllSpecies").expect("AllSpecies is registered");
     assert_eq!(list.name, "AllSpecies");
     assert_eq!(list.type_name, "Species");
@@ -246,7 +241,6 @@ fn validate_ok_matches_the_frozen_expectation() {
     assert!(list.spec.connection);
     assert_ne!(list.offset, 0, "the @list directive has an absolute offset");
 
-    // No cycle in a clean project.
     assert!(flamme_core::validate::find_fragment_cycle("SpeciesCard", index).is_none());
 }
 
@@ -256,22 +250,18 @@ fn validate_rules_matches_the_frozen_expectation() {
     let validated = validate("validate_rules");
     assert_diagnostics(&validated.expected, &validated.diagnostics, "validate_rules");
 
-    // A cycle is a printable chain, and `findFragmentCycle` reports the frozen one.
     let cycle = flamme_core::validate::find_fragment_cycle("CycleA", &validated.index)
         .expect("CycleA takes part in a cycle");
     assert_eq!(cycle, vec!["CycleA", "CycleB", "CycleA"]);
 
-    // The spread graph is per fragment, in source order.
     assert_eq!(validated.index.spread_graph["CycleA"], vec!["CycleB"]);
     assert_eq!(validated.index.spread_graph["CycleB"], vec!["CycleA"]);
     assert!(validated.index.spread_graph["SpeciesId"].is_empty());
 
-    // Fragment type conditions survive the index, unknown conditions included.
     assert_eq!(validated.index.fragments["SpeciesId"].type_condition, "Species");
     assert_eq!(validated.index.fragments["PageInfoFields"].type_condition, "PageInfo");
     assert_eq!(validated.index.fragments["UnknownThing"].type_condition, "Missing");
 
-    // `@list` registrations: the first declaration wins, and the conflict is reported.
     let bad = validated.index.lists.get("Bad").expect("Bad is registered");
     assert_eq!(bad.type_name, "Species", "the first @list(name: \"Bad\") wins");
     assert!(!bad.connection);
@@ -279,9 +269,6 @@ fn validate_rules_matches_the_frozen_expectation() {
     assert_eq!(species.type_name, "Species");
     assert!(!species.connection);
 
-    // The conflict is reported twice: `prepareProject` registers, then
-    // `validateProject` re-registers into the index it was handed, exactly like the
-    // frozen compiler (which mutates the same map twice).
     let conflicts = validated
         .diagnostics
         .iter()
@@ -308,24 +295,15 @@ fn validate_overlap_matches_the_frozen_expectation() {
         assert_eq!(diagnostic.severity, flamme_core::diagnostics::Severity::Error);
     }
 
-    // Every reason `reasonMessage` can build, verbatim.
     let messages: Vec<&str> =
         validated.diagnostics.iter().map(|diagnostic| diagnostic.message.as_str()).collect();
     for needle in [
-        // two aliases of different fields
         "Fields \"name\" conflict because \"name\" and \"id\" are different fields.",
-        // the same field name with different arguments
         "Fields \"species\" conflict because they have differing arguments.",
-        // the same field name on two parent types with conflicting return types
         "Fields \"d\" conflict because they return conflicting types \"String\" and \"String!\".",
-        // one level of subfields
         "Fields \"a\" conflict because subfields \"name\" conflict because \"name\" and \"id\" are different fields.",
-        // two levels of subfields
         "Fields \"a\" conflict because subfields \"b\" conflict because subfields \"name\" conflict because \"name\" and \"id\" are different fields.",
-        // a field def the rule cannot resolve still compares by name
         "Fields \"x\" conflict because \"name\" and \"__typename\" are different fields.",
-        // a fragment spread against a sibling field, and two fragments against
-        // each other: the first node may come from the fragment's own file
         "conflict because \"name\" and \"id\" are different fields.",
     ] {
         assert!(
@@ -334,9 +312,6 @@ fn validate_overlap_matches_the_frozen_expectation() {
         );
     }
 
-    // The two clean documents: same arguments in a different object-field order,
-    // and the same response name under two mutually exclusive object types. The
-    // rule is not allowed to report either.
     for file in ["SameArgs", "ExclusiveArgs"] {
         assert!(
             !messages.iter().any(|message| message.contains(file)),
@@ -371,8 +346,6 @@ fn validate_invalid_schemas_match_the_frozen_expectation() {
         }
     }
 
-    // A root type that is not an object, then the empty shapes, in the order
-    // `validateRootTypes` and `validateTypes` report them.
     let invalid = validate("validate_invalid_schema");
     assert_eq!(invalid.diagnostics.len(), 2, "one FLM2002 per document");
     assert_eq!(
@@ -386,7 +359,6 @@ fn validate_invalid_schemas_match_the_frozen_expectation() {
     assert_eq!(invalid.diagnostics[0].location.file, "src/First.gql");
     assert_eq!(invalid.diagnostics[1].location.file, "src/Second.gql");
 
-    // Field/argument types, interface implementations and unions.
     let types = validate("validate_invalid_schema_types");
     assert_eq!(types.diagnostics.len(), 1);
     let message = types.diagnostics[0].message.as_str();
@@ -407,8 +379,6 @@ fn validate_invalid_schemas_match_the_frozen_expectation() {
         assert!(message.contains(part), "missing {part:?} in {message}");
     }
 
-    // Directives, reserved names, input objects (circular non-null references and
-    // `@oneOf`) and deprecation of a required input field.
     let input = validate("validate_invalid_schema_input");
     assert_eq!(input.diagnostics.len(), 1);
     let message = input.diagnostics[0].message.as_str();
@@ -425,7 +395,6 @@ fn validate_invalid_schemas_match_the_frozen_expectation() {
     ] {
         assert!(message.contains(part), "missing {part:?} in {message}");
     }
-    // The messages are in `validateDirectives`, then `validateTypes`, order.
     let positions: Vec<usize> = [
         "The type of @bad(x:)",
         "Name \"__alsoBad\"",
@@ -436,16 +405,10 @@ fn validate_invalid_schemas_match_the_frozen_expectation() {
     .collect();
     assert!(positions[0] < positions[1] && positions[1] < positions[2], "{message}");
 
-    // A schema with no query root at all.
     let root = validate("validate_invalid_schema_root");
     assert_eq!(root.diagnostics.len(), 1);
     assert_eq!(root.diagnostics[0].message, "Invalid schema: Query root type must be provided.");
 
-    // The remaining branches: a non-object subscription root, a deprecated required
-    // directive argument, a required field argument, reserved names on an argument,
-    // an input field and an enum value, an input field that is not an input type, a
-    // duplicated union member, list and non-null covariance for an interface field,
-    // and an interface pair that would be circular.
     let more = validate("validate_invalid_schema_more");
     assert_eq!(more.diagnostics.len(), 1);
     let message = more.diagnostics[0].message.as_str();
@@ -490,7 +453,6 @@ fn unported_rules_are_named() {
     assert!(UNPORTED_GRAPHQL_RULES.is_empty(), "every reachable rule is ported");
     assert!(COVERED_GRAPHQL_RULES.contains(&"OverlappingFieldsCanBeMergedRule"));
     assert!(COVERED_GRAPHQL_RULES.contains(&"MaxIntrospectionDepthRule"));
-    // `specifiedRules` order, minus the two the frozen compiler drops.
     let overlap = COVERED_GRAPHQL_RULES
         .iter()
         .position(|rule| *rule == "OverlappingFieldsCanBeMergedRule")

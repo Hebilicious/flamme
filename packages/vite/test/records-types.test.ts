@@ -132,8 +132,6 @@ async function writeApp(dir: string): Promise<void> {
     ),
   );
 
-  // the pages as the rewrite leaves them: the index page and the page inside the group import
-  // their own record module, the layout keeps the untyped import (its record is not a page record)
   for (const [relative, record] of [
     ['src/pages/index.vue', '$flamme/records/index'],
     ['src/pages/(types)/panel.vue', '$flamme/records/_types__panel'],
@@ -143,7 +141,6 @@ async function writeApp(dir: string): Promise<void> {
     const rewritten = rewriteFile(source, {
       filename: join(dir, relative),
       relativePath: relative,
-      // the rewrite only needs the page-query record here; the document/artifact lookup is empty
       index: createArtifactIndex([]),
       pageQueryRecord: record,
     });
@@ -269,7 +266,6 @@ describe('the record bindings, checked by vue-tsc', () => {
     expect(checked.output).not.toMatch(/error TS/u);
     expect(checked.code).toBe(0);
 
-    // the emitted modules carry no cast and no `any` either
     for (const file of ['index.ts', '_types__panel.ts']) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- two files, read in order
       const source = await readFile(join(dir, '.flamme/records', file), 'utf8');
@@ -283,8 +279,6 @@ describe('the record bindings, checked by vue-tsc', () => {
     created.push(dir);
     await writeApp(dir);
 
-    // `home` belongs to the page's document, `types` to the group's: reading the other record's
-    // field from either call site is an error, which is what "no type argument" must not lose
     await writeFile(
       join(dir, 'src/pages/index.vue'),
       page('$flamme/records/index', 'const { data } = usePageQuery()\ndata.value?.types'),
@@ -295,7 +289,6 @@ describe('the record bindings, checked by vue-tsc', () => {
     expect(wrongField.output).toMatch(/error TS2339/u);
     expect(wrongField.output).toContain("Property 'types' does not exist");
 
-    // the same file with its own field compiles
     await writeFile(
       join(dir, 'src/pages/index.vue'),
       page('$flamme/records/index', 'const { data } = usePageQuery()\ndata.value?.home'),
@@ -329,14 +322,12 @@ describe('the record modules a deleted route leaves behind', () => {
     await writeTsconfig(dir);
   }
 
-
   it('is pruned, so the tree still type-checks', async () => {
     const dir = await mkdtemp(join(REPO, 'packages/vite/test/.records-types-'));
     created.push(dir);
     await writeTwoPageApp(dir);
     await codegen(dir);
 
-    // the two records, and the tree they live in, are sound to begin with
     await expect(readFile(join(dir, '.flamme/records/other.ts'), 'utf8')).resolves.toContain(
       "import type DocOther from '../artifacts/Other'",
     );
@@ -344,20 +335,16 @@ describe('the record modules a deleted route leaves behind', () => {
     expect(before.output).not.toMatch(/error TS/u);
     expect(before.code).toBe(0);
 
-    // delete the route: its component, its document and (with them) its artifact
     await rm(join(dir, 'src/pages/other.vue'));
     await rm(join(dir, 'src/pages/other'), { recursive: true });
     await codegen(dir);
 
-    // the stale module is gone, its import of the swept artifact with it
     await expect(readFile(join(dir, '.flamme/records/other.ts'), 'utf8')).rejects.toThrow(
       /ENOENT/u,
     );
     await expect(readFile(join(dir, '.flamme/artifacts/Other.ts'), 'utf8')).rejects.toThrow(
       /ENOENT/u,
     );
-    // and what is left is still a tree: without the prune this run reports TS2307 for
-    // `../artifacts/Other`, imported by the module nothing rewrote
     const after = await typecheck(dir);
     expect(after.output).not.toMatch(/error TS/u);
     expect(after.code).toBe(0);

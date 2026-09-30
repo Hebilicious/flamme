@@ -59,7 +59,6 @@ import {
 
 export { createPluginState };
 
-
 /** The env escape hatch that skips codegen (`spec/spec.md` §10.2 `buildStart`). */
 export const SKIP_GENERATE_ENV = 'FLAMME_SKIP_GENERATE';
 
@@ -129,8 +128,6 @@ async function resolveConfigForRoot(state: PluginState, root: string): Promise<v
   } catch (error) {
     state.configError = error;
     if (error instanceof CompileError) {
-      // A `config` plugin hook failed: the file loaded, so "no flamme.config.ts could be loaded"
-      // would send the reader to the wrong place. Report the plugin failure as itself.
       throw error;
     }
     if (!state.options.skipCodegen) {
@@ -184,8 +181,6 @@ async function ensureRoutes(state: PluginState): Promise<void> {
     state.recordModules = run.records;
     reportRouteWarnings(state, { routes: run });
   } catch (error) {
-    // a project that cannot be extracted reports through the codegen passes that follow; this hook
-    // must not make a dev server fail to start
     state.warn?.(`flamme: route generation skipped: ${
       error instanceof Error ? error.message : String(error)
     }`);
@@ -357,10 +352,6 @@ export async function runConfigureServer(
   try {
     await prepare(state);
   } catch (error) {
-    // A broken project (a deleted document still imported, a field that no longer
-    // exists) must not kill the dev server: report the diagnostics and wire the
-    // HMR runner anyway, so the next edit recovers (`research/review-slice25-correctness.md`
-    // C4). Build mode still fails loudly in `runBuildStart`.
     if (!(error instanceof CompileError)) {
       throw error;
     }
@@ -381,10 +372,6 @@ export async function runConfigureServer(
       const runtimeDir = state.config?.runtimeDir;
       await Promise.all(
         files.map(async (file) => {
-          // Prune the deleted document's artifact before regeneration: when the
-          // batch also carries unrelated codegen errors, `generate` returns before
-          // its stale-artifact sweep, and the stale module would otherwise survive
-          // the delete forever (`research/review-slice25-correctness.md` C4).
           const record = state.index.byFile(file);
           if (record !== undefined && runtimeDir !== undefined) {
             await rm(join(runtimeDir, record.artifactFile), { force: true }).catch(() => undefined);
@@ -404,16 +391,10 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
   if (config === undefined) {
     return [];
   }
-  // `files` is the change set, not a restriction on the tree: the run still
-  // describes every document, and the cache is what makes the other files cheap.
-  // A `files`-less run would re-read and re-parse the whole project on every
-  // keystroke, which is exactly what the cache exists to avoid.
   let run: CodegenRun;
   try {
     run = await runCodegen({ config, files, cache: state.cache });
   } catch (error) {
-    // The batch must resolve (an unhandled rejection inside the debounce timer has
-    // no visible cause) and the diagnostics must reach the logger and the overlay.
     if (!(error instanceof CompileError)) {
       throw error;
     }
@@ -544,7 +525,6 @@ async function secondaryTransform(
   });
   const documents = rewritten.documents.map((document) => document.name);
   if (record !== undefined) {
-    // The record module is what imports the artifact now, so the page's own watch list keeps it.
     documents.push(record.document);
   }
   const out = rewritten.code;
@@ -603,7 +583,6 @@ export async function runTransform(
   }
   watchArtifacts(state, context, [
     ...result.documents.map((document) => document.name),
-    // the record's own document, which the rewritten import reaches through the record module
     ...(record === undefined ? [] : [record.document]),
   ]);
   return { code: result.code, map: result.map === undefined ? null : viteMap(result.map, file) };
@@ -667,8 +646,6 @@ export async function runLoad(
     return manifestModule(state);
   }
   if (id === ROUTES_RESOLVED_ID) {
-    // the same module on disk (`<runtimeDir>/auto-routes.ts`), so an inspector and the bundler see
-    // byte-identical content
     const file = runRoutesFile(state);
     return file === undefined ? null : readFile(file, 'utf8').catch(() => null);
   }
@@ -703,11 +680,7 @@ export async function runHotUpdate(
   if (ownership === 'other') {
     return undefined;
   }
-  // Own writes are filtered inside the runner's queue as well; a generated path
-  // already returned above, so nothing else here can be a file we wrote.
   runner.enqueue({ file: event.file, type: event.type });
-  // A document file is not a module of its own: suppress Vite's cascade and let
-  // the artifact invalidation we push after codegen drive the update.
   const extensions =
     state.config === undefined ? [] : documentExtensionsOf(state.config.routing);
   return hasDocumentExtension(event.file, extensions) ? [] : undefined;

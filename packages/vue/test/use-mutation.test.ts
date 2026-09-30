@@ -49,7 +49,6 @@ describe('useMutation', () => {
       optimistic: { toggleFavorite: { id: 1, favorite: true } },
     });
 
-    // visible before resolution, in the cache itself, and `fetching` for exactly the request
     expect(handle.fetching.value).toBe(true);
     expect(handle.pending.value).toBe(true);
     expect(favoriteOf(client)).toBe(true);
@@ -106,7 +105,6 @@ describe('useMutation', () => {
     });
     client.resolveNext({ data: null, errors: [{ message: 'No Pokémon found with id 1' }] });
 
-    // `throwOnError` defaults to true: the response's errors reject instead of resolving null
     await expect(pending).rejects.toThrow('No Pokémon found with id 1');
     expect(handle.fetching.value).toBe(false);
     expect(handle.errors.value?.[0]?.message).toBe('No Pokémon found with id 1');

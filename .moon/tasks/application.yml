@@ -1,22 +1,14 @@
-# Inherited only by projects whose `layer` is `application`. Demonstrates moon
-# v2's configuration-based inheritance (`inheritedBy`) for stack-specific tasks.
 inheritedBy:
   layers:
     - 'application'
 
 tasks:
   typecheck:
-    # Applications contain `.vue` single file components, so type checking must
-    # go through vue-tsc instead of plain tsc.
     command: 'vue-tsc'
   build:
     command: 'vite'
     args:
       - 'build'
-    # `vite build` transpiles and bundles; it does not typecheck. Without this
-    # dependency a type error in app code (or in a `server/**` tsconfig) still
-    # produced a green bundle. `~:typecheck` is the app's own typecheck task,
-    # which the `application` layer resolves to `vue-tsc` above.
     deps:
       - '^:build'
       - '~:typecheck'
@@ -26,5 +18,4 @@ tasks:
     outputs:
       - 'dist'
     options:
-      # The inherited build task runs `tsc --build`; the app bundles with Vite.
       mergeArgs: 'replace'

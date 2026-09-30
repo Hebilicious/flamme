@@ -112,7 +112,6 @@ async function measure(count: number, pages: number): Promise<Measured> {
   cache.hydrate(snapshot(count, pages));
   const client = createClient({ fetch: async () => ({ data: null }), cache });
   const adapter = recordingAdapter();
-  // `now` is pinned so the queue stamps and `lastSyncedAt` are stable in the printed numbers
   const local = createLocalFirst({ adapter, client, events: null, now: () => 1 });
 
   const serializeMs = best(() => {
@@ -127,12 +126,10 @@ async function measure(count: number, pages: number): Promise<Measured> {
     await adapter.set('bench', encoded);
   });
 
-  // the first persist has nothing to compare against: it builds every fragment
   const fullPersistMs = await bestAsync(async () => {
     cache.storage.set('Species:0', 'flavor_text', `Dex 0. run`, cache.storage.baseLayer());
     await local.persist();
   }, 1);
-  // a navigation's write: one record changes, and only that record is re-encoded
   const incrementalMs = await bestAsync(async () => {
     cache.storage.set(
       'Species:1',
@@ -167,9 +164,7 @@ describe('the persist cost is proportional to the change, not to the cache', () 
           `full-persist=${measured.fullPersistMs.toFixed(2)}ms one-record=${measured.incrementalMs.toFixed(2)}ms`,
       );
       expect(measured.bytes).toBeGreaterThan(0);
-      // the old path, as the ceiling it was: a whole-cache walk plus a whole-cache stringify
       expect(whole).toBeLessThan(FULL_BOUND_MS);
-      // the new path: re-encoding one record, then concatenating fragments
       expect(measured.incrementalMs).toBeLessThan(INCREMENTAL_BOUND_MS);
       expect(measured.incrementalMs).toBeLessThan(whole);
     });

@@ -114,8 +114,6 @@ async function runGenerate(root: string): Promise<{ code: number; out: string; e
 async function compileTree(projectDir: string, config: FlammeConfig): Promise<FixtureTree> {
   const root = await mkdtemp(join(tmpdir(), 'flamme-docs-fixture-'));
   try {
-    // The whole project is copied, schema and documents together, so the compile reads exactly the
-    // files a reader can open next to this script.
     await cp(projectDir, root, { recursive: true });
     await writeFile(
       join(root, 'flamme.config.ts'),

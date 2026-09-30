@@ -51,13 +51,9 @@ function refsExitCode(result: ReferencesResult): ExitCode {
 /** Runs `flamme refs` and returns its exit code. */
 export async function runRefs(context: RefsContext): Promise<ExitCode> {
   const project = await loadProjectConfig(context.io, context.configFile);
-  // With `--client`, only that client's documents are compiled, so the index lists the spread sites
-  // of that client's schema and nothing another client happens to define.
   const config = clientScopeOf(project, context.client);
   const result = await findReferences(config, context.fragment);
 
-  // `--json` prints one JSON object on stdout and nothing else; `definition: null` is how a caller
-  // tells "no such fragment" from a parse failure, which is what the exit code `2` means.
   if (context.json) {
     context.io.stdout(JSON.stringify(jsonReferences(result, context.client), null, 2));
     return refsExitCode(result);

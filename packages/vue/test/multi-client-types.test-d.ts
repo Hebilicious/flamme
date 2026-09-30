@@ -27,11 +27,9 @@ test('createFlamme is exhaustive over the generated client names', () => {
   expectTypeOf(app.resolver).toEqualTypeOf<ClientResolver>();
   expectTypeOf(app.client).toEqualTypeOf<Client>();
 
-  // A client the build declares and the runtime forgets.
   // @ts-expect-error the record must name every generated client
   createFlamme<ClientName>({ clients: { shop: { fetch } } });
 
-  // A client the runtime invents.
   createFlamme<ClientName>({
     clients: {
       shop: { fetch },

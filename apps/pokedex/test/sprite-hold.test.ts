@@ -127,8 +127,6 @@ describe('the plate’s bitmap', () => {
       props: { pendingSrc: 'https://sprites.test/17.png' },
     });
     const { wrapper } = plate;
-    // the hand-over came off this document's own screen: it is decoded by definition and is painted
-    // without passing through the load and decode gates
     expect(wrapper.find('img').attributes('src')).toBe('https://sprites.test/17.png');
     expect(wrapper.find('img').classes()).not.toContain('is-hidden');
     expect(wrapper.find('.sprite-placeholder').exists()).toBe(false);
@@ -146,14 +144,11 @@ describe('the plate’s bitmap', () => {
     const hidden = (): boolean => wrapper.find('img').classes().includes('is-hidden');
     expect(painted()).toBe('https://sprites.test/17.png');
 
-    // The destination's own read lands. Its file is on the wire and cannot be painted yet, so the
-    // plate keeps painting the species the reader is leaving: this is the frame an empty plate was.
     await untilAsked('https://sprites.test/1.png');
     expect(painted()).toBe('https://sprites.test/17.png');
     expect(hidden()).toBe(false);
     expect(wrapper.find('.sprite-placeholder').exists()).toBe(false);
 
-    // ... and the moment it can be painted, the one element swaps to it
     GatedImage.of('https://sprites.test/1.png').load();
     GatedImage.of('https://sprites.test/1.png').settleDecode();
     await flushPromises();

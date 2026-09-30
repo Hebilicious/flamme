@@ -97,7 +97,6 @@ describe('the pagination handle follows refetch.method', () => {
 
     await handle.loadNextPage?.();
     await settle();
-    // the page request carries the cursor variables the connection's `cursorHandlers` build
     expect(ui.recorded[1]).toMatchObject({ first: 1, last: null, before: null });
     expect(typeof ui.recorded[1]?.['after']).toBe('string');
   });
@@ -106,7 +105,6 @@ describe('the pagination handle follows refetch.method', () => {
     const ui = harness<PagedData>(PAGED);
     await settle();
     const handle = ui.handle();
-    // Houdini's offset handle: no pageInfo, no previous arrow, no invented fields
     expect('pageInfo' in handle).toBe(false);
     expect('connection' in handle).toBe(false);
     expect('hasNextPage' in handle).toBe(false);
@@ -118,7 +116,6 @@ describe('the pagination handle follows refetch.method', () => {
 
     await handle.loadNextPage();
     await settle();
-    // the document's own defaults reach the wire (`$limit: Int = 2, $offset: Int = 0`)
     expect(ui.recorded[0]).toEqual({ limit: 2, offset: 0 });
     expect(ui.recorded[1]).toEqual({ limit: 2, offset: 2 });
     expect(handle.data.value?.species?.moves.map((move) => move.name)).toEqual([...MOVES]);
