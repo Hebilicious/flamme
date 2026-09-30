@@ -1859,8 +1859,16 @@ and each embedded element are then inlined inside that record. The rule is:
 | an explicit `@list(name:)` field | the list membership is a synthetic `List:<name>` record; the elements are records when keyed, inlined when embedded |
 
 This is also why a fragment may target an embedded type: `fragment MoveDisplay on SpeciesMove` reads its
-fields from the inlined object, and the ` $fragments` reference's `parent` is the *containing* record
-(the edge's connection record), which is what `useFragment` subscribes to (§6.6, §8.4).
+fields from the inlined object. A spread on the **embedded type itself** has no record id to name, so no
+` $fragments` reference is generated for it (`FLM1023`, §9.2) and its fields stay readable only through
+the unmasked read, which inlines them into the parent's selection.
+
+**Inlining stops at the field value.** A **keyed** composite reached *through* an embedded ancestor is
+still a record: `node` on an embedded `SpeciesMoveEdge` is written like any other keyed composite, and
+its id takes the place of the object inside the inlined value (`node: "Move:1"`), because the `links`
+table has no slot for a field no record holds. A fragment spread at that position gets the usual
+` $fragments` reference, with the node's own record id as `parent` (§6.4, §8.4), so the difference
+between `moves { ...F }` and `moves { edges { node { ...F } } }` is the extra hop, never addressability.
 
 ### 4.6 Naming and hashing
 
@@ -2869,6 +2877,9 @@ export interface WriteResult {
 * an embedded composite is read from the same field table entry it was written to (a plain object), and the
   read *descends into it* with the same selection and variable state, so masking applies to an embedded
   object's fields exactly as it does to a record's;
+* a string under a composite selection **inside** an inlined object is the id of a keyed descendant, and
+  the read resolves it to that record (§4.5.1). That is what puts a ` $fragments` reference at a position
+  whose ancestor is embedded, and an inlined array of ids is read element by element the same way;
 * `visible === false` fields are skipped when `mask` is true — this is the runtime half of D3 and REQ-2.3, and
   it is why a parent can never read a sibling fragment's field even though the field is on the same record
   `[houdini-architecture.md C, D]`;
@@ -2884,9 +2895,11 @@ export interface WriteResult {
 
 * computes each record's id from the key fields, creates the record if absent, and writes scalars directly
   and composites as links — **except** for an embedded composite (§4.5.1), which is written inline into the
-  parent's field as a plain JSON value and never becomes a record. A list or connection field whose element
-  type is embedded still gets its own record (§6.3 third form) so that pages and `@list` membership are
-  addressable, and its elements are then inlined inside it;
+  parent's field as a plain JSON value and never becomes a record. The walk continues inside that value, so
+  a **keyed** composite below it is still written as a record and the inline value holds its id in place of
+  the object. A list or connection field whose element type is embedded still gets its own record (§6.3
+  third form) so that pages and `@list` membership are addressable, and its elements are then inlined
+  inside it;
 * stores connection fields as id arrays and merges them according to `applyUpdates` (`append`/`prepend`) and
   the `updates` metadata emitted by `@paginate` `[houdini-architecture.md B.5, E.3]`;
 * applies `artifact.operations` (list inserts/removes/toggles) through the `ListManager` after the payload is
@@ -3301,7 +3314,8 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    values (a `Map` leak shows up as a missing field, and the assertion is that every value round-trips
    by `Object.is` on primitives and by deep equality on the rest). The cache is required to hold only
    JSON values by construction (§6.1): records are scalars, links, arrays of links and inlined embedded
-   objects, all of which `JSON.stringify` handles exactly.
+   objects — including the id of a keyed composite nested inside one, which is a plain string in the
+   inlined value (§4.5.1) — all of which `JSON.stringify` handles exactly.
 
 ### 6.11 Garbage collection
 
@@ -3393,7 +3407,7 @@ enum DedupeMatchMode { variables all }
 | Locations | `QUERY`, `MUTATION`, `SUBSCRIPTION`, `FIELD`, `FRAGMENT_DEFINITION`, `FRAGMENT_SPREAD` |
 | Semantics | Marks a subtree as eligible for placeholder values. On a document it cascades to every field and spread in the document (we call this **global** loading); on a field/spread/definition it applies to that selection (**local** loading). |
 | Artifact | `enableLoadingState: 'global'` for a document-level directive, `'local'` otherwise. Each affected visible field gets `loading: { kind }`: `kind: 'value'` for a leaf (the field's whole value becomes the `Pending` sentinel) and `kind: 'continue'` for a composite with a selection (descend and let the children supply placeholders). Each affected spread gets `loading: true`. |
-| Runtime | `cache.read({ selection, loading: true })` returns a **loading frame**: fields with `kind: 'value'` are `PendingValue`; composites with `kind: 'continue'` are objects whose leaves are `PendingValue`; every fragment entry keeps its `FragmentRef` (only fragments with `loading: true` appear in ` $fragments`, and the marker object itself is `{ loading: true, values: {…} }`). The frame object carries the runtime's non-enumerable `LOADING_FRAME` symbol, and the *generated type* for it carries `' $loadingFrame': true`; `isPending(value)` detects a `Pending` at any depth of a frame, including inside arrays, and `isLoaded(value)` treats a frame as unloaded (§8.7). |
+| Runtime | `cache.read({ selection, loading: true })` returns a **loading frame**: fields with `kind: 'value'` are `PendingValue`; composites with `kind: 'continue'` are objects whose leaves are `PendingValue`; every fragment entry keeps its `FragmentRef` (only fragments with `loading: true` appear in ` $fragments`, and the marker object itself is `{ loading: true, values: {…} }`). A frame read has no payload to decide embeddedness from: a composite whose link is not written yet names the **containing** record as `parent`, and a target under an embedded ancestor is addressable only when the config declares the type's key fields (§6.3). The frame object carries the runtime's non-enumerable `LOADING_FRAME` symbol, and the *generated type* for it carries `' $loadingFrame': true`; `isPending(value)` detects a `Pending` at any depth of a frame, including inside arrays, and `isLoaded(value)` treats a frame as unloaded (§8.7). |
 | Consequence of `continue` | A composite keeps its **shape** while loading, so "is this level loading?" is asked at the level being rendered: `isPending(species)` is true while `species` is a frame and **false once the composite resolves, even if a nested leaf is still pending**; the nested check is `isPending(species.moves)`. This is the deliberate difference from `kind: 'value'`, which would make the whole subtree unusable (§8.7 property 1, §14 row 17, pinned by a test in §13.1) |
 | Generated types | `$result = <normal> | <loading variant>`; in the loading variant every `kind: 'value'` field is `LoadingType`, composites recurse, and `loading: true` spreads are `LoadingType`. Field nullability is not repeated in the loading variant. `LoadingType` is exported from `@flamme/runtime` and is imported by the artifact module. |
 | Misuse | `@loading` on a spread whose fragment has no `@loading` is legal and produces `loading: true`; `@loading` on a selection that has neither children nor a spread (an empty selection set) is FLM1011. |

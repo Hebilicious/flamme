@@ -1689,6 +1689,9 @@ fn concrete_conditions(condition: &str, context: &TypeContext) -> Vec<String> {
 }
 
 /// The §9.2 total discriminated union for an abstract selection.
+///
+/// `addressable` describes the fallback `%other` branch only: each concrete branch decides for
+/// itself.
 #[allow(clippy::too_many_arguments)]
 fn render_abstract_union(
     selection: &SubscriptionSelection,
@@ -1719,7 +1722,7 @@ fn render_abstract_union(
                 frame_object,
                 top_level,
                 Some(&concrete),
-                addressable && !context.schema.is_embedded(&concrete),
+                !context.schema.is_embedded(&concrete),
             ));
         }
     }
@@ -1877,6 +1880,15 @@ fn key_comment(name: &str, _field: &FieldSpec, context: &TypeContext) -> Option<
     ))
 }
 
+/// `true` when the writer gives this field's value a record of its own whatever its type is: a
+/// single `@paginate`/`@list` field is a synthetic record even when its element type is embedded
+/// (§6.3 third form, the runtime's `needsRecord()`). An **array** field is not: its elements
+/// follow their own type.
+fn forced_record(field: &FieldSpec) -> bool {
+    let is_list = field.modifiers.trim_start().starts_with('[');
+    !is_list && (field.pagination.is_some() || field.list.is_some())
+}
+
 /// Applies the artifact's type-modifier string to produce the field's TS type.
 fn render_field_type(
     field: &FieldSpec,
@@ -1898,7 +1910,7 @@ fn render_field_type(
                     .as_ref()
                     .map(|loading| loading.kind == "continue")
                     .unwrap_or(false);
-            let child_addressable = addressable && !context.schema.is_embedded(named);
+            let child_addressable = !context.schema.is_embedded(named) || forced_record(field);
             let branches = field.abstract_fields.clone().unwrap_or_default();
             if field.abstract_ == Some(true) && !branches.is_empty() {
                 let mut selection = field.selection.clone().expect("selection present");

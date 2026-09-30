@@ -751,6 +751,135 @@ describe('write edges (§6.4, §6.8)', () => {
   });
 });
 
+describe('a keyed composite under an embedded ancestor (§4.5.1, §6.4)', () => {
+  /** `fragment MoveInfo on Move { name power }`, spread on a keyed `move` of an embedded object. */
+  const moveInfoSelection: SubscriptionSelection = {
+    fields: {
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+      name: field('String', 'name'),
+      power: field('Int', 'power'),
+    },
+  };
+
+  /** `node { learned_at move { ...MoveInfo } }`, with `node` an embedded type and `move` keyed. */
+  const nodeSelection: SubscriptionSelection = {
+    fields: {
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+      node: field('SpeciesMove', 'node', {
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            learned_at: field('Int', 'learned_at'),
+            move: field('Move', 'move', {
+              selection: {
+                fields: {
+                  __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                },
+                fragments: { MoveInfo: { arguments: {} } },
+              },
+            }),
+          },
+        },
+      }),
+    },
+  };
+
+  function seededNode() {
+    const cache = new Cache(CONFIG);
+    cache.registerFragment('MoveInfo', moveInfoSelection);
+    cache.write({
+      selection: nodeSelection,
+      data: {
+        node: {
+          __typename: 'SpeciesMove',
+          learned_at: 1,
+          move: { __typename: 'Move', name: 'tackle', power: 40 },
+        },
+      },
+      parent: SPECIES,
+      variables: {},
+    });
+    return cache;
+  }
+
+  it('writes the keyed composite as a record and links it from the inlined object', () => {
+    const cache = seededNode();
+    expect(cache.storage.records().has('Move:tackle')).toBe(true);
+    expect(cache.storage.get('Move:tackle', 'power')).toBe(40);
+    expect(cache.storage.get(SPECIES, 'node')).toEqual({
+      __typename: 'SpeciesMove',
+      learned_at: 1,
+      move: 'Move:tackle',
+    });
+  });
+
+  it('hands the spread a reference to that record, so the child reads its own fields', () => {
+    const cache = seededNode();
+    const read = cache.read<Record<string, unknown>>({
+      selection: nodeSelection,
+      parent: SPECIES,
+      variables: {},
+    });
+    const node = asRecord(read.data?.['node']);
+    expect(Object.hasOwn(node, ' $fragments')).toBe(false);
+    const move = asRecord(node['move']);
+    const marker = asRecord(move[' $fragments']);
+    expect(asRecord(marker['MoveInfo'])['parent']).toBe('Move:tackle');
+    expect(
+      cache.read({ selection: moveInfoSelection, parent: 'Move:tackle', variables: {} }).data,
+    ).toEqual({ name: 'tackle', power: 40 });
+  });
+
+  it('an inlined array of keyed elements holds links and reads back hydrated', () => {
+    const cache = new Cache(CONFIG);
+    const selection: SubscriptionSelection = {
+      fields: {
+        node: field('SpeciesMove', 'node', {
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              forms: field('Move', 'forms', {
+                modifiers: '[Move!]!',
+                selection: {
+                  fields: {
+                    __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                    name: field('String', 'name'),
+                  },
+                },
+              }),
+            },
+          },
+        }),
+      },
+    };
+    cache.write({
+      selection,
+      data: {
+        node: {
+          __typename: 'SpeciesMove',
+          forms: [
+            { __typename: 'Move', name: 'tackle', power: 40 },
+            { __typename: 'Move', name: 'growl', power: 0 },
+          ],
+        },
+      },
+      parent: SPECIES,
+      variables: {},
+    });
+    expect(cache.storage.get(SPECIES, 'node')).toEqual({
+      __typename: 'SpeciesMove',
+      forms: ['Move:tackle', 'Move:growl'],
+    });
+    const read = cache.read<Record<string, unknown>>({
+      selection,
+      parent: SPECIES,
+      variables: {},
+    });
+    const node = asRecord(read.data?.['node']);
+    expect(asArray(node['forms'])).toEqual([{ name: 'tackle' }, { name: 'growl' }]);
+  });
+});
+
 describe('list manager edges (§6.7)', () => {
   it('exposes registrations, snapshots and clearing', () => {
     const cache = new Cache(CONFIG);

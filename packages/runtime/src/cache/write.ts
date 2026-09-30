@@ -119,7 +119,8 @@ function writeField(
   const type = concreteType(spec, single);
   const id = recordIdFor(state.context.config, type, single);
   if (id === null && !needsRecord(spec)) {
-    state.context.storage.set(recordId, fieldKey, value, state.layer);
+    const inlined = inlineComposite(state, selectionForWrite(spec, type), single);
+    state.context.storage.set(recordId, fieldKey, inlined, state.layer);
     mark(state, recordId, fieldKey, before);
     return;
   }
@@ -165,7 +166,14 @@ function writeArrayField(
   const embedded = !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
 
   if (embedded) {
-    const merged = mergeInlineArray(state, spec, before, value);
+    const inlined = value.map((element) => {
+      const single = asRecord(element);
+      if (single === null) {
+        return element;
+      }
+      return inlineComposite(state, selectionForWrite(spec, concreteType(spec, single)), single);
+    });
+    const merged = mergeInlineArray(state, spec, before, inlined);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
     if (spec.list !== undefined) {
@@ -189,6 +197,61 @@ function writeArrayField(
   if (spec.list !== undefined) {
     seedMembership(state, spec, merged);
   }
+}
+
+/**
+ * The value stored for one inlined composite: its selection's fields, with every **keyed**
+ * descendant replaced by the id of the record it was written to (§4.5.1).
+ *
+ * The `links` table has no slot for a field no record holds, so the link lives inside the inlined
+ * JSON; without it the record is never written and a fragment read there has nothing to subscribe to.
+ */
+function inlineComposite(
+  state: WriteState,
+  selection: SubscriptionSelection,
+  value: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+    if (!Object.hasOwn(value, name)) {
+      continue;
+    }
+    if (!isIncluded(spec, state.variables)) {
+      continue;
+    }
+    out[name] = inlineFieldValue(state, spec, value[name]);
+  }
+  for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
+    if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
+      continue;
+    }
+    const fragment = state.context.fragments.get(name);
+    if (fragment !== undefined) {
+      Object.assign(out, inlineComposite(state, fragment, value));
+    }
+  }
+  return out;
+}
+
+/** One field of an inlined composite: a leaf verbatim, an embedded value inline, a keyed one a link. */
+function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): unknown {
+  if (spec.selection === undefined || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((element) => inlineFieldValue(state, spec, element));
+  }
+  const single = asRecord(value);
+  if (single === null) {
+    return value;
+  }
+  const type = concreteType(spec, single);
+  const id = recordIdFor(state.context.config, type, single);
+  if (id === null) {
+    return inlineComposite(state, selectionForWrite(spec, type), single);
+  }
+  writeRecord(state, selectionForWrite(spec, type), id, single);
+  return id;
 }
 
 /**
