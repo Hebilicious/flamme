@@ -46,11 +46,9 @@ describe('the loading predicates', () => {
     const wrapper = mount(SpeciesPanel, { props: { id: 1 }, global: { plugins: [plugin] } });
     const data = wrapper.vm.handle.data;
 
-    // (1) nothing cached: the whole selection is a frame
     expect(isPending(data.value?.species)).toBe(true);
     expect(isPending(data.value?.species?.moves)).toBe(true);
 
-    // (2) the species' own fields resolve while `moves` is still `@loading(count: 1)`
     client.writeArtifact(Info, { species: speciesWithoutMoves() }, { id: 1 });
     await flushPromises();
 
@@ -60,7 +58,6 @@ describe('the loading predicates', () => {
     expect(isPending(data.value?.species?.moves)).toBe(true);
     expect(isPending(data.value?.species?.moves.edges)).toBe(true);
 
-    // (3) the nested field resolves too
     client.writeArtifact(Info, infoPayload(), { id: 1 });
     await flushPromises();
 

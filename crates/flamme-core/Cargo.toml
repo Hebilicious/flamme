@@ -10,9 +10,6 @@ publish.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-# Embedded TypeScript/TSX parsing for document extraction (`extract.rs`).
-# The npm `oxc-parser` the TypeScript compiler uses is this same parser, so the
-# AST the port walks is the AST the oracle walks.
 oxc_allocator = "0.130.0"
 oxc_ast = "0.130.0"
 oxc_parser = "0.130.0"

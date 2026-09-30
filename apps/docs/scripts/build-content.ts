@@ -341,8 +341,6 @@ export async function renderMarkdown(
     figures: 0,
   };
 
-  // Proof fences are collected while rendering; the highlighted bodies are pre-computed here
-  // because `marked`'s renderer is synchronous and Shiki is not.
   const marked = new Marked({ gfm: true, extensions: [calloutExtension(page)] });
   const tokens = marked.lexer(source);
   for (const token of codeTokens(tokens)) {
@@ -370,9 +368,6 @@ export async function renderMarkdown(
       page.anchorCounts.set(base, seen + 1);
       const id = seen === 0 ? base : `${base}-${seen}`;
       page.headings.push({ __typename: 'Heading', id, text, depth: token.depth });
-      // The anchor is empty: the `#` is a `::after` in the stylesheet. A reader who copies the
-      // heading text gets the heading alone, the outline reads the same text, and a page whose
-      // stylesheet has not loaded yet cannot show a stray `#` next to the title.
       return `<h${token.depth} id="${escapeAttr(id)}">${inline}<a class="doc-anchor" href="#${escapeAttr(id)}" aria-hidden="true" tabindex="-1"></a></h${token.depth}>`;
     },
     link(token: Tokens.Link): string {
@@ -390,7 +385,6 @@ export async function renderMarkdown(
   for (let index = 0; index < list.length; index += 1) {
     const token = list[index];
     if (token === undefined) continue;
-    // A run of tagged fences is one control, so it is rendered as a unit rather than token by token.
     if (
       token.type === 'code' &&
       !isProofFence(token.lang ?? '') &&
@@ -402,7 +396,6 @@ export async function renderMarkdown(
       while (cursor < list.length) {
         const candidate = list[cursor];
         if (candidate === undefined) break;
-        // The blank line between two panels of one example is a `space` token in marked, not prose.
         if (candidate.type === 'space') {
           cursor += 1;
           continue;
@@ -427,8 +420,6 @@ export async function renderMarkdown(
 
 /** A `href` from the markdown to the route that serves it. Unknown targets are left alone. */
 function rewriteHref(href: string, linkFor: (slug: string) => string | null): string {
-  // Only a relative link to a markdown file is a route: a URL, a protocol-relative link and a
-  // bare fragment are the reader's, not the pipeline's.
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) {
     return href;
   }
@@ -685,12 +676,8 @@ export async function buildContent(): Promise<{
     }),
   );
 
-  // The reading order, from the front matter alone: the sidebar sections, the pager and the search
-  // index all read this one list, so none of them can disagree with another about where a page goes.
   const ordered = rendered.toSorted(compareReadingOrder);
   const items = ordered.map((page) => navItemOf(page));
-  // `ordered` holds objects this function just built, so filling in the pager mutates them rather
-  // than copying every page a second time.
   const pages = ordered.map((page, index) =>
     Object.assign(page, {
       prev: items[index - 1] ?? null,

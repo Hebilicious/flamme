@@ -73,7 +73,6 @@ async function openRandom(): Promise<void> {
   const id = 1 + Math.floor(Math.random() * DEX_SIZE);
   const warm = warmSpecies(id);
   await navigation.openSpecies(id);
-  // the read outlives the navigation: it is what fills the screen the route just committed to
   await warm;
 }
 </script>
@@ -133,19 +132,14 @@ async function openRandom(): Promise<void> {
     color: white;
     font-family: var(--readout);
     font-size: 1.05rem;
-    /* VT323's ink is taller than its em box: a `line-height` of 1 left the labels' descenders
-       outside their own line box. The label here has room for them. */
     line-height: 1.35;
     cursor: pointer;
   }
-  /* the current destination reads as an LCD, exactly like the device's other readouts */
   .tab.is-on {
     border-color: var(--lcd-border);
     background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
     color: var(--ink);
   }
-  /* The bar's tabs are the same slabs as the lid's, so they answer the pointer the same way; the tab
-     that is already open stays legible but stops lifting. */
   .tab:hover {
     background: var(--ink-soft);
     border-top-color: var(--shell-light);

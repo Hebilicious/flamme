@@ -43,7 +43,6 @@ describe('disposal is observable to a one-shot caller', () => {
     await promise.catch(() => undefined);
     await flush();
 
-    // the store never claims to be fetching data it will never receive
     expect(store.state.fetching).toBe(false);
     expect(isPending(store.state.data?.species)).toBe(false);
   });

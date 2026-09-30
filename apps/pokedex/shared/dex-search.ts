@@ -65,7 +65,6 @@ export function matchesDexSearch(entry: DexSearchEntry, query: string): boolean 
   if (haystack.includes(needle)) {
     return true;
   }
-  // Every word of the query has to appear somewhere, so "mime mr" finds Mr. Mime.
   return needle.split(' ').every((word) => haystack.includes(word));
 }
 
@@ -94,8 +93,6 @@ export function matchesDexFilter(entry: DexFilterEntry, filter: DexFilter): bool
     return false;
   }
   if (filter.type !== null) {
-    // The API answers with the `Type` enum's values (`Grass`); the dataset stores them lower-case.
-    // The comparison folds case so a filter typed either way matches the same rows.
     const wanted = filter.type.toLowerCase();
     if (!entry.types.some((type) => type.toLowerCase() === wanted)) {
       return false;

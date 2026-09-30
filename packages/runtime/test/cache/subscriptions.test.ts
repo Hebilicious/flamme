@@ -19,7 +19,6 @@ const VARIABLES: Variables = { id: 1 };
 const SPECIES = 'Species:1';
 const KEY: FragmentKey = `${SPECIES}::sprite-hash`;
 
-
 describe('property 8 — the subscription registry does not leak (REQ-2.4)', () => {
   let cache: Cache;
 
@@ -47,15 +46,12 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
 
     first();
     expect(cache.subscriptions.size).toBe(2);
-    // unsubscribing twice is a no-op, never a negative refcount
     first();
     expect(cache.subscriptions.size).toBe(2);
 
     second();
     third();
     expect(cache.subscriptions.size).toBe(0);
-    // the reverse index and the snapshot slot are dropped with the last listener, not merely the
-    // size counter: this is what kills the "refcount cleanup never runs" mutant (review C10)
     expect(cache.subscriptions.keysForRecords([SPECIES, 'Species:2'])).toEqual([]);
     expect(cache.subscriptions.pinnedRecords().has(SPECIES)).toBe(false);
   });
@@ -84,7 +80,6 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
 
   it('a listener that unsubscribes during notification is not called afterwards', () => {
     let calls = 0;
-    // the holder is captured by the listener, so the listener can drop itself mid-notification
     const holder: { off: (() => void) | null } = { off: null };
     holder.off = subscribe(() => {
       calls += 1;
@@ -127,7 +122,6 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
       variables: {},
     });
     cache.flush();
-    // the copy was taken before the first listener ran, so the second listener still fired
     expect(lateCalls).toBe(1);
     expect(cache.subscriptions.size).toBe(1);
 
@@ -172,16 +166,12 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
     cache.flush();
     expect(seen).toHaveLength(1);
 
-    // the refcount reached zero, so the last-snapshot slot went with it
     unsubscribe();
     subscribe(collect);
-    // a refresh dirties the key without changing a value: a leaked snapshot slot would make the
-    // rebuild Object.is-equal to the old one and suppress the notification entirely
     cache.refresh(SPECIES);
     cache.flush();
 
     expect(seen).toHaveLength(2);
-    // the new subscription had no previous snapshot, so it allocated a fresh object graph
     expect(seen[1]).not.toBe(seen[0]);
   });
 
@@ -196,10 +186,6 @@ describe('property 8 — the subscription registry does not leak (REQ-2.4)', () 
       onMessage: (message) => seen.push(message),
     };
     cache.subscribe(spec);
-    // The registry is the only caller of a spec's `onMessage` for updates; the client
-    // pushes a refetch message through the same callback shape (the type is part of
-    // the contract). Deliver one and assert it arrives by identity, unchanged, and
-    // that a dirty write in the same tick does not replace it with another message.
     const refetch: CacheMessage = { kind: 'refetch', session: { token: 'x' } };
     spec.onMessage(refetch);
     cache.write({ selection: infoSelection, data: { species: speciesPayload() }, variables: VARIABLES });
@@ -262,7 +248,6 @@ describe('§6.6 — coalescing, ordering and field granularity', () => {
         }
       },
     });
-    // `favorite` is not in SpriteInfo’s selection: this write dirties the Info key only
     cache.write({
       selection: speciesSelection,
       data: { __typename: 'Species', id: 1, favorite: false },

@@ -27,7 +27,6 @@ describe('the fake client', () => {
     expect(species, 'the species branch is loaded').not.toBeNull();
     expect(species?.name).toBe('Bulbasaur');
     expect(species?.pokedexNumber).toBe(1);
-    // masking: the parent reads its own fields and the marker, never the fragment's fields
     expect(Object.keys(species ?? {})).toContain(' $fragments');
     expect(result.partial).toBe(false);
   });
@@ -67,7 +66,6 @@ describe('the fake client', () => {
 
     const result = client.readQuery(Info, { id: 1 });
     expect(result.partial).toBe(true);
-    // the species container holds placeholders of its own (`pokedexNumber`, `favorite`, ...)
     expect(isPending(result.data?.species)).toBe(true);
     expect(isPending(result.data?.species)).toBe(true);
   });
@@ -99,7 +97,6 @@ describe('the fake client', () => {
     const after = client.readFragment(NameOnly, speciesReference).data;
 
     expect(after).toMatchObject({ name: 'Bulbasaur' });
-    // field-scoped dirty keys: a field the selection does not read never wakes it (§6.12)
     expect(notified).toHaveLength(0);
     expect(after).toBe(before);
     unsubscribe();

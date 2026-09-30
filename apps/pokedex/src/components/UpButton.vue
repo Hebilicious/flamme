@@ -28,8 +28,6 @@ defineEmits<{ readonly click: [] }>();
 </template>
 
 <style scoped>
-/* The original's arrow button: a circle with a groove border. No transform: the glyph already points
-   where the button goes. */
 .page-button {
   display: grid;
   place-items: center;
@@ -50,12 +48,9 @@ defineEmits<{ readonly click: [] }>();
   text-shadow: var(--shell-light) -1px 1px;
 }
 .page-button:disabled {
-  /* dimmed, not erased: a ghosted control the reader cannot identify is worse than a dim one */
   opacity: 0.5;
   cursor: default;
 }
-/* The arrow lights its groove on hover and presses in on the way down: the app's shared interaction
-   language (`src/styles.css`: a hover lights the material, an active press moves it one pixel). */
 .page-button:hover:not(:disabled) {
   border-color: var(--shell-deep);
   background: var(--control-plate);

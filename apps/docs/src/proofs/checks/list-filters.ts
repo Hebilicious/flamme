@@ -51,7 +51,6 @@ function recordedFilter(): unknown {
 }
 
 export const whenFilterMismatchKeepsList: ProofCheck = async (host): Promise<ProofOutcome> => {
-  // CI recompiles the fixture project: the shipped modules have to be the compiler's current output.
   if (host.environment === 'ci') {
     const { fixtureMatchesCompiler } = await import(/* @vite-ignore */ './proof-project-node.js');
     const fresh = await fixtureMatchesCompiler();

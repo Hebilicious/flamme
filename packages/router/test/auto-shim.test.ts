@@ -110,26 +110,16 @@ describe('createFlammeRouter and the generated shim', () => {
   });
 
   it('writes the shim specifier as a literal dynamic import a bundler can resolve', async () => {
-    // The seam is the importer, not the specifier: the production import has to be a literal for the
-    // Flamme Vite plugin's `resolveId` to see it. Held in a variable instead, the emitted chunk
-    // contains `import(theVariable)`, the plugin never answers the specifier, and the browser
-    // rejects the bare specifier at runtime. The literal also has to be the specifier
-    // `isMissingShimError` matches a resolution failure against, so it is compared to the constant
-    // rather than spelled out twice.
     const source = await readFile(
       fileURLToPath(new URL('../src/auto-shim-import.ts', import.meta.url)),
       'utf8',
     );
 
     expect(source).toContain(`import('${GENERATED_SHIM_ID}')`);
-    // the variable form is what put `import(Vm)` in the chunk; it must not come back
     expect(source).not.toContain('import(/* @vite-ignore */ GENERATED_SHIM_ID)');
   });
 
   it('rejects the default import with a missing module this process cannot resolve', async () => {
-    // The real importer, not a substituted one: this process has no Flamme plugin and no `$flamme`
-    // alias, so the literal is exactly the runtime rejection `isMissingShimError` has to classify as
-    // the opt-out. No `setGeneratedShimImporter` call in this test.
     vi.resetModules();
     const shimModule = await import('../src/auto-shim.js');
 
@@ -148,7 +138,6 @@ describe('createFlammeRouter and the generated shim', () => {
       handwritten: [legacy],
     });
 
-    // the base is empty rather than an error, and the hand-written table is the whole table
     expect(created.routes.map((route) => route.name)).toEqual(['legacy']);
     await created.router.push('/legacy');
     await created.router.isReady();
@@ -171,10 +160,8 @@ describe('createFlammeRouter and the generated shim', () => {
       ),
     );
 
-    // the failure is reported, not swallowed: every generated route would otherwise disappear
     expect(error.message).toMatch(/FLM4011/u);
     expect(error.message).toMatch(/failed to evaluate/u);
-    // and the real error stays reachable, so the broken generated tree is what gets fixed
     expect(error.cause).toBe(shim.failure);
     client.dispose();
   });
@@ -191,7 +178,6 @@ describe('createFlammeRouter and the generated shim', () => {
   });
 
   it('treats a bundler resolution failure that carries no code as the opt-out too', async () => {
-    // the dev server's and Rollup's spelling: no `code`, a message that names the specifier
     shim.failure = new Error(
       'Failed to load url $flamme/auto-routes (resolved id: $flamme/auto-routes) in ' +
         '/app/src/main.ts. Does the file exist?',
@@ -210,8 +196,6 @@ describe('createFlammeRouter and the generated shim', () => {
 
   for (const { engine, failure } of browserFailures()) {
     it(`treats the ${engine} bare-specifier rejection as the opt-out`, async () => {
-      // the browser never resolved the specifier, so there is no generated tree to lose: the same
-      // case as `ERR_MODULE_NOT_FOUND`, worded by the module loader instead of Node
       shim.failure = failure;
       const createFlammeRouter = await routerFactory();
       const client = new FakeClient();
@@ -227,8 +211,6 @@ describe('createFlammeRouter and the generated shim', () => {
   }
 
   it('does not read an evaluation failure that merely names the shim', async () => {
-    // the message mentions the specifier, so only the "could not be found or resolved" spelling may
-    // count as a missing module
     shim.failure = new Error('$flamme/auto-routes threw while evaluating the generated table');
     const createFlammeRouter = await routerFactory();
     const client = new FakeClient();
@@ -240,8 +222,6 @@ describe('createFlammeRouter and the generated shim', () => {
   });
 
   it('does not read a TypeError that merely mentions the Firefox spelling', async () => {
-    // Firefox's rejection is the bare phrase, so only the bare phrase may match: an evaluation
-    // failure that talks about module specifiers is still a broken generated tree
     shim.failure = new TypeError(
       'the generated tree mixes invalid module specifier syntax into its imports',
     );
@@ -277,7 +257,6 @@ describe('createFlammeRouter and the generated shim', () => {
   });
 
   it('still reports a shim that loads without installing a table (FLM4011)', async () => {
-    // the substituted import resolves and never calls `setGeneratedRoutes`, an empty generated tree
     shim.failure = undefined;
     const createFlammeRouter = await routerFactory();
     const client = new FakeClient();

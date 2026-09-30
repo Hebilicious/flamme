@@ -32,7 +32,6 @@ describe('InMemoryStorage (§6.1)', () => {
     storage.set('Species:1', 'name', 'other', first);
     expect(storage.get('Species:1', 'name')).toBe('layer');
 
-    // resolving merges the upper layer down: its value wins over the lower layer's
     storage.resolveLayer(second);
     expect(storage.get('Species:1', 'name')).toBe('layer');
     expect(storage.layers).toHaveLength(2);
@@ -62,7 +61,6 @@ describe('InMemoryStorage (§6.1)', () => {
     expect(storage.has('Species:1', 'name')).toBe(false);
     expect(storage.records().has('Species:1')).toBe(false);
 
-    // a write in the same layer after the delete only exposes the written fields
     storage.set('Species:1', 'name', 'Only', layer);
     expect(storage.get('Species:1', 'name')).toBe('Only');
     expect(storage.has('Species:1', 'favorite')).toBe(false);
@@ -138,7 +136,6 @@ describe('GarbageCollector (§6.11)', () => {
   it('evicts least-recently-touched first, deterministically', () => {
     const evicted: RecordId[][] = [];
     const collector = gc(evicted);
-    // four touches over three records; the counter is an integer, never a clock
     for (const id of ['a', 'b', 'c', 'b']) {
       collector.touch(id);
       if (collector.recordCount > 2) {
@@ -152,7 +149,6 @@ describe('GarbageCollector (§6.11)', () => {
   it('ties are broken by record id, so the order never depends on insertion order', () => {
     const first: RecordId[][] = [];
     const second: RecordId[][] = [];
-    // records nobody touched (a hydrated cache) all have counter 0: the order must still be total
     const a = new GarbageCollector({
       maxRecords: 1,
       records: () => ['m', 'z', 'a'],
@@ -209,7 +205,6 @@ describe('§6.11 — the cache wires GC to its pins', () => {
   it('a subscribed record is pinned; an unrelated one is evicted', () => {
     const cache = new Cache({ ...CONFIG, gc: { maxRecords: 3 } });
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
-    // the subscription is the pin, and it exists before the record does
     cache.subscribe({
       key: `${SPECIES}::sprite-hash`,
       rootType: 'Species',
@@ -234,7 +229,6 @@ describe('§6.11 — the cache wires GC to its pins', () => {
     const pageId = page?.ids[0] ?? '';
     expect(pageId).not.toBe('');
 
-    // push the cache over its budget with unrelated records
     const minimal = {
       fields: {
         __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
@@ -251,7 +245,6 @@ describe('§6.11 — the cache wires GC to its pins', () => {
     }
     cache.gc.collect();
 
-    // the page's connection record survived; the oldest unpinned record did not
     expect(cache.storage.records().has(pageId)).toBe(true);
     expect(cache.storage.records().has('Species:1')).toBe(false);
   });

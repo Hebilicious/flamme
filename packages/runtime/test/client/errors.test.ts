@@ -66,7 +66,6 @@ describe('behaviour 10 — errors', () => {
     expect(result.errors?.[0]).toBeInstanceOf(NetworkError);
     expect(result.data).toBeNull();
     expect(result.fetching).toBe(false);
-    // the loading frame is gone and the selection is missing, so the store reports partial
     expect(result.partial).toBe(true);
   });
 

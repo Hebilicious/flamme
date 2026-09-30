@@ -55,8 +55,6 @@ describe('a user client plugin composes with the defaults', () => {
   it('runs its stages around the defaults and reads the result the defaults committed', async () => {
     const stages: string[] = [];
     const sawData: boolean[] = [];
-    // A store installs its cache subscription with a `setup: true` request, which skips the
-    // forward pass; the fetch the test sends is the request that runs every stage.
     const user: ClientPlugin = {
       name: 'userPlugin',
       start: (context) => {
@@ -103,9 +101,7 @@ describe('a user client plugin composes with the defaults', () => {
     mock.respond('Info', { data: infoPayload() });
     await sent;
 
-    // the forward pass in list order, then `afterNetwork` on the way back, then `end`
     expect(stages).toEqual(['start', 'beforeNetwork', 'network', 'afterNetwork', 'end']);
-    // `end` runs after the kind plugin's `end`, so the write the defaults performed is visible
     expect(sawData).toEqual([true]);
     expect(store.state.data?.species?.name).toBe('Bulbasaur');
   });

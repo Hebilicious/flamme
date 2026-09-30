@@ -49,8 +49,6 @@ export const SpeciesPreviewHarness = defineComponent({
   props: { id: { type: Number, required: true } },
   setup(props) {
     const species = useSpecies(() => props.id);
-    // The chain is a field of the species screen's one read; this harness reads a species that
-    // already has it.
     const form = computed<EvolutionForm | null>(
       () => species.value?.evolution_chain?.[0] ?? null,
     );
@@ -66,8 +64,6 @@ export const FavoritePreviewHarness = defineComponent({
   name: 'FavoritePreviewHarness',
   setup() {
     const { data } = useQuery(Favorites);
-    // A bare list loading frame is a `LoadingType`, not an array, so the harness narrows like the
-    // component does before indexing the list.
     const favorite = computed(() => {
       const list = data.value?.favorites;
       return Array.isArray(list) ? (list[0] ?? null) : null;
@@ -150,8 +146,6 @@ export const MoveBrowserHarness = defineComponent({
       const value = handle.data.value?.species ?? null;
       return value !== null && isLoaded(value) ? value : null;
     });
-    // The page's own rule, mirrored: the URL's generation (this harness has no route of its own, so
-    // there is no choice), or the newest the species appears in.
     const learnset = computed(() =>
       (species.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
     );
@@ -189,7 +183,6 @@ export const RouteQueryHarness = defineComponent({
   name: 'RouteQueryHarness',
   props: { fetchOnMount: { type: Boolean, default: true } },
   setup(props) {
-    // the harness stands in for the page component, so it names that record's document
     const handle = usePageQuery<Info$result>({ fetchOnMount: props.fetchOnMount });
     const messages = computed(() => (handle.errors.value ?? []).map((error) => error.message));
     /** The loaded name, or `none`: a loading frame is not a name. */

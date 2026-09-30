@@ -38,8 +38,6 @@ describe('a write failure mid-emit', () => {
     });
     expect(await run(['generate'], project.io)).toBe(0);
 
-    // Block one target with a directory: its rename fails with EISDIR while the
-    // other artifacts are still written.
     await rm(join(project.root, '.flamme/artifacts/Beta.ts'), { force: true });
     await mkdir(join(project.root, '.flamme/artifacts/Beta.ts'));
     await project.write('src/Alpha.gql', 'query Alpha { species(id: 1) { id name } }\n');
@@ -52,8 +50,6 @@ describe('a write failure mid-emit', () => {
     expect(text).not.toContain('nothing was written');
     expect(text).toContain('may be incomplete');
     expect(hasStack([...project.out, ...project.err])).toBe(false);
-    // Premise of that wording: the sibling this run wrote was rolled back with it, so the tree is
-    // missing files rather than carrying a half-updated one.
     await expect(project.read('.flamme/artifacts/Alpha.ts')).rejects.toThrow(Error);
   });
 });
@@ -82,7 +78,6 @@ describe('an afterEmit failure after the write', () => {
     expect(text).toContain('afterEmit');
     expect(text).not.toContain('nothing was written');
     expect(text).toContain('the generated tree was written');
-    // Premise of that wording: the write happened before the hook failed.
     expect(await project.exists('.flamme/artifacts/Info.ts')).toBe(true);
     expect(await project.read('.flamme/manifest.json')).toContain('"Info"');
   });
@@ -102,7 +97,6 @@ describe('generate --force on a read-only generated directory', () => {
       expect(text).toMatch(/cannot clear/);
       expect(text).not.toContain('internal error');
       expect(hasStack([...project.out, ...project.err])).toBe(false);
-      // Nothing was destroyed: the previous tree is still complete.
       expect((await stat(join(runtimeDir, 'artifacts/Info.ts'))).isFile()).toBe(true);
     } finally {
       await chmod(runtimeDir, 0o755);

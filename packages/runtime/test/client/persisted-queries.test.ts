@@ -66,7 +66,6 @@ describe('the persisted marker on a request', () => {
 
     const request = requestsFor(mock, 'Info')[0];
     expect(request?.persistedQuery).toBeUndefined();
-    // The document is still on the request, exactly as before the feature.
     expect(request?.query).toBe(infoArtifact().raw);
 
     mock.respond('Info', () => ({ data: infoPayload() }));
@@ -115,7 +114,6 @@ describe('the not-found retry through a custom transport', () => {
     const result = await pending;
     expect(result.data?.species?.name).toBe('Bulbasaur');
     expect(result.errors).toBeNull();
-    // Still exactly two requests: the retry is not attempted again.
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
   });
 
@@ -129,8 +127,6 @@ describe('the not-found retry through a custom transport', () => {
     const outcome = await settled(pending, store);
 
     expect(requestsFor(mock, 'Info')).toHaveLength(1);
-    // A GraphQL error payload rejects with the error list, exactly like any other
-    // GraphQL error (§12.1): the persisted mode adds no error class of its own.
     expect(outcome.result.errors?.[0]?.message).toBe('PersistedQueryNotFound');
     expect(outcome.error).toEqual(outcome.result.errors);
   });

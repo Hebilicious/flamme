@@ -46,8 +46,6 @@ function operationsOf(result: CompiledFixture, name: string): readonly Operation
   if (species === undefined) {
     throw new Error('the compiled artifact has no toggleFavorite.species field');
   }
-  // the artifact's own shape is the contract under test here: a missing `operations` array is a
-  // failure rather than a type error
   return species.operations ?? [];
 }
 
@@ -166,8 +164,6 @@ describe('@listTarget', () => {
     );
 
     expect(messages(result)).toEqual([]);
-    // the operation lands in the list the directive names, and a named list is exactly one list, so
-    // the target is `single` whatever `defaultListTarget` says
     expect(operationsOf(result, 'M')).toEqual([
       { action: 'toggle', list: 'Moves', position: 'last', target: 'single' },
     ]);
@@ -221,9 +217,7 @@ describe('@listTarget', () => {
     });
 
     const found = messages(result);
-    // on a plain fragment spread the directive has nothing to target
     expect(found.some((message) => message.startsWith('FLM1008:') && message.includes('@listTarget'))).toBe(true);
-    // on a list operation spread the name is mandatory
     expect(found.some((message) => message.startsWith('FLM1011:') && message.includes('@listTarget'))).toBe(true);
     await result.dispose();
   });

@@ -117,7 +117,6 @@ describe('createVizeAnalyzer', () => {
     expect(analyzer.name).toBe('vize');
     expect(analysis.scripts.map((block) => block.kind)).toEqual(['setup']);
     expect(analysis.scripts[0]?.content).toBe('\nconst a = 1\n');
-    // Script offsets come from the source text: Vize's parseSfc has no offsets.
     expect(analysis.scripts[0]?.offset).toBe(SFC.indexOf('\nconst a = 1\n'));
   });
 });
@@ -173,9 +172,6 @@ describe('selectAnalyzer', () => {
   it('classifies the default path by whether the optional peer resolved', async () => {
     const choice = await selectAnalyzer({ hasVizePlugin: true });
 
-    // One unconditional assertion over the whole choice: an installed peer must
-    // be classified `vize-installed`, an absent one `vize-load-failed`, and
-    // nothing else is accepted either way.
     expect(choice).toMatchObject({
       reason: choice.analyzer.name === 'vize' ? 'vize-installed' : 'vize-load-failed',
       analyzer: { name: choice.analyzer.name },
@@ -228,8 +224,6 @@ describe('the compiled-module rewrite seam', () => {
       });
       await runBuildStart(state, context());
 
-      // The shape Vize's compiled module has: the `<script setup>` source with
-      // the tag intact (the template is already a render function).
       const compiled = [
         'import { graphql } from "$flamme";',
         'export const markDocument = graphql(`mutation Mark { favorite(id: 1) { id } }`);',
@@ -265,8 +259,6 @@ describe('the compiled-module rewrite seam', () => {
       });
       await runBuildStart(state, context());
 
-      // Written after codegen: `Late` has no artifact, so rewriting cannot bind
-      // the tag and the module would ship the runtime throw (D8's silent break).
       await project.write(
         'src/Late.vue',
         [

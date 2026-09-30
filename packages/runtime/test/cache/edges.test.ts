@@ -128,7 +128,6 @@ describe('read edges (§6.4)', () => {
       data: { species: speciesPayload() },
       variables: VARIABLES,
     });
-    // with no selection to recurse into, the payload is stored inline and read back unchanged
     const { data } = cache.read<Record<string, unknown>>({
       selection: { fields: { species: bare } },
       parent: '_ROOT_',
@@ -153,7 +152,6 @@ describe('read edges (§6.4)', () => {
       },
     };
     cache.write({ selection, data: { tags: ['a', 2, true] }, parent: SPECIES, variables: {} });
-    // the field type has no key fields, so the payload is inlined as JSON and read back as-is
     const { data } = cache.read<Record<string, unknown>>({ selection, parent: SPECIES, variables: {} });
     expect(data?.['tags']).toEqual(['a', 2, true]);
   });
@@ -239,7 +237,6 @@ describe('read edges (§6.4)', () => {
       previous: { id: 1 },
     });
     expect(shorter.data).not.toBe(first.data);
-    // a previous value that is not an object at all allocates
     const scalarPrevious = cache.read<Record<string, unknown>>({
       selection: speciesSelection,
       parent: SPECIES,
@@ -540,7 +537,6 @@ describe('write edges (§6.4, §6.8)', () => {
       parent: SPECIES,
       variables: VARIABLES,
     });
-    // `SpriteInfo` was not registered, so `sprites` was not written and no fragment fields exist
     expect(cache.storage.has(SPECIES, 'sprites')).toBe(false);
     expect(records).toContain(SPECIES);
   });
@@ -678,7 +674,6 @@ describe('write edges (§6.4, §6.8)', () => {
       applyUpdates: ['prepend'],
     });
     expect(cache.storage.getLink(SPECIES, 'evolution_chain')).toEqual(['Species:2', 'Species:1']);
-    // a prepended scalar keeps the value already in the cache
     expect(cache.storage.get(SPECIES, 'name')).toBe('first');
   });
 
@@ -773,7 +768,6 @@ describe('list manager edges (§6.7)', () => {
     expect(cache.lists.snapshot('Missing')).toBeNull();
     cache.lists.clear();
     expect(cache.lists.names).toEqual([]);
-    // membership itself lives in the storage, so only a cache reset removes it
     expect(cache.lists.ids('FavoriteSpecies')).toEqual(['Species:1']);
   });
 
@@ -786,7 +780,6 @@ describe('list manager edges (§6.7)', () => {
     });
     const layer = cache.createLayer(true);
     const modify: ListOperation = { action: 'modify', list: 'FavoriteSpecies' };
-    // `modify` carries its fields in the payload, not in the operation, so it is a no-op here
     cache.lists.apply(modify, 'Species:1', layer);
     const remove: ListOperation = { action: 'remove', list: 'FavoriteSpecies' };
     cache.lists.apply(remove, 'Species:1', layer);
@@ -840,11 +833,9 @@ describe('pagination helpers (§6.8, §6.10)', () => {
     expect(
       rewriteCursorArgs('moves(first: 1)', { first: 1, after: '0', last: null, before: null }),
     ).toBe('moves(first: 1, after: "0", last: null, before: null)');
-    // a key with no argument list at all still gets the full cursor set
     expect(rewriteCursorArgs('moves', { first: 2, after: null, last: null, before: null })).toBe(
       'moves(first: 2, after: null, last: null, before: null)',
     );
-    // non-cursor arguments survive, including nested and quoted ones
     expect(
       rewriteCursorArgs('moves(filter: {a: 1, b: "x,y"}, first: 1)', {
         first: 3,
@@ -853,7 +844,6 @@ describe('pagination helpers (§6.8, §6.10)', () => {
         before: null,
       }),
     ).toBe('moves(filter: {a: 1, b: "x,y"}, first: 3, after: null, last: null, before: null)');
-    // an escaped quote inside a string does not end it
     expect(
       rewriteCursorArgs('moves(label: "a \\" b", first: 1)', {
         first: 1,
@@ -884,7 +874,6 @@ describe('pagination helpers (§6.8, §6.10)', () => {
     };
     const wire = toSerializedPage(page, 'Infinite');
     expect(wire.mode).toBe('Infinite');
-    // `ids` falls back to the edge ids when the wire form does not carry one
     expect(fromSerializedPage(wire).ids).toEqual(['SpeciesMoveConnection:Species:1:moves']);
     expect(fromSerializedPage(wire).path).toEqual(['species', 'moves']);
   });
@@ -910,7 +899,6 @@ describe('pagination helpers (§6.8, §6.10)', () => {
   it('locating a connection needs the refetch path, the field and a parent link', () => {
     const cache = seeded();
     expect(cache.pageKey(infoArtifactWithoutRefetch(), VARIABLES)).toBeNull();
-    // a path whose field is not in the selection cannot be located
     const artifact = infoArtifact();
     const refetch = artifact.refetch;
     if (refetch === undefined) {
@@ -959,7 +947,6 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     expect(cache.lists.names).toEqual([]);
     expect(cache.subscriptions.size).toBe(0);
     expect(cache.page('Info.species.moves|species(id: 1, delay: 500)')).toBeNull();
-    // the instance is reusable after a dispose (SSR teardown, D6)
     cache.write({ selection: infoSelection, data: infoPayload(), variables: VARIABLES });
     expect(cache.read<Record<string, unknown>>({ selection: infoSelection, parent: '_ROOT_', variables: VARIABLES }).hasData).toBe(true);
   });
@@ -1019,12 +1006,7 @@ describe('cache lifecycle and hydration edges (§6.10, §6.11)', () => {
     cache.write({ selection: infoSelection, data: { species: speciesPayload({ id: 5 }) }, variables: VARIABLES });
     cache.gc.collect();
     cache.flush();
-    // The record budget is 2, so `collect()` has work to do, but the subscribed key
-    // pins `Species:1`: GC must keep it (the previous `>= 0` assertion proved nothing
-    // either way).
     expect(cache.storage.records().has(SPECIES)).toBe(true);
-    // Pinned records survive eviction, so the subscriber is notified at most once for
-    // the write itself and never for a rollback of its own record.
     expect(calls).toBe(1);
   });
 });
@@ -1098,7 +1080,6 @@ describe('stale manager internals (§6.9)', () => {
     expect(stale.isStale(SPECIES, 'name', 500)).toBe(false);
     now = 1_600;
     expect(stale.isStale(SPECIES, 'name', 500)).toBe(true);
-    // an unknown record has no time of its own and no snapshot time
     expect(stale.getFieldTime('Species:9', 'name')).toBeNull();
     expect(stale.fetchedAt()).toBe(1_000);
   });
@@ -1217,7 +1198,6 @@ describe('branch edges: writer, lists, pages, reader', () => {
         fields: {
           evolution_chain: {
             ...evolutionChainField(),
-            // the element type is configured with keys, so the array is stored as links
           },
         },
       },
@@ -1274,9 +1254,7 @@ describe('branch edges: writer, lists, pages, reader', () => {
     if (refetch === undefined) {
       throw new Error('fixture: the artifact has no refetch spec');
     }
-    // the species selection has no `missing` field
     expect(cache.connection({ ...artifact, refetch: { ...refetch, path: ['species', 'missing'] } }, VARIABLES)).toBeNull();
-    // `Species:1` has no link for a field named `nope`
     expect(
       cache.connection(
         {
@@ -1307,7 +1285,6 @@ describe('branch edges: writer, lists, pages, reader', () => {
       parent: SPECIES,
       variables: {},
     });
-    // a connection whose edges are explicitly null still produces a snapshot with no edges
     expect(cache.capturePage(infoArtifact(), VARIABLES)?.edges).toEqual([]);
 
     cache.write({
@@ -1320,7 +1297,6 @@ describe('branch edges: writer, lists, pages, reader', () => {
     if (second === null) {
       throw new Error('the connection should have been captured');
     }
-    // a node-less edge points at the connection record itself
     expect(second.edges).toEqual([{ cursor: null, id: second.ids[0] ?? '' }]);
     expect(second.pageInfo.hasNextPage).toBe(false);
   });
@@ -1397,7 +1373,6 @@ describe('branch edges: writer, lists, pages, reader', () => {
       variables: {},
     });
     expect(asArray(read.data?.['evolution_chain'])).toHaveLength(1);
-    // a list whose membership is present but whose element record is gone is partial
     cache.storage.deleteRecord('Species:1', cache.storage.baseLayer());
     const partial = cache.read<Record<string, unknown>>({
       selection: { fields: { evolution_chain: listField } },

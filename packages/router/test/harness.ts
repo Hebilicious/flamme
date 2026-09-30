@@ -28,7 +28,6 @@ export interface Harness {
 /** Builds an app + router with the loader plugin installed in the documented order. */
 export function createHarness(routes: RouteRecordRaw[]): Harness {
   const router = createRouter({ history: createMemoryHistory(), routes });
-  // The error tests assert the push rejection; without a handler vue-router also console.errors it.
   router.onError(() => {});
   const app = createApp({ render: () => null });
   app.use(DataLoaderPlugin, { router });

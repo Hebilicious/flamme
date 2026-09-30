@@ -3310,17 +3310,9 @@ async function main(): Promise<void> {
   try {
     await cli(['close']);
   } catch {
-    // no session open; nothing to close
   }
   await cli(['open', `${ORIGIN}/dex`]);
   try {
-    // 0. the fast scroll, **first**, on a session whose sprite cache is still cold
-    //
-    // Every later check worth its name has already warmed the sprite set (that is the point of the
-    // idle remainder), so a probe that ran after them would count zero requests and prove nothing
-    // about the prefetch. Read here, the numbers are the prefetch's own: what the gesture cost, and
-    // what the idle warm of the remainder cost once the gesture stopped.
-    // 12. the list under a fast scroll: a decoded sprite for every visible row, no checker anywhere
     const scroll: FastScrollMeasure = JSON.parse(await cli(['run-code', FAST_SCROLL_PROBE]));
     note(
       'scroll: per step (scrollTop: visible rows, visible placeholders, visible undecoded, visible without an img)',
@@ -3349,9 +3341,6 @@ async function main(): Promise<void> {
       scroll.worstWithoutImage === 0 ? 'every row has an img' : `${String(scroll.worstWithoutImage)} rows`,
       'every row has an img',
     );
-    // The prefetch is bounded in requests, not in ambition: six in flight, one request per URL, and
-    // the sprites of the rows ahead are fetched in order. The gesture passes ~166 rows; the idle warm
-    // of the remainder is what takes the total up towards the dex (1025), and it is the same budget.
     check(
       'scroll: one request per URL, and never more sprites than the dex',
       scroll.distinct <= 1025 ? 'bounded' : `${String(scroll.distinct)} distinct sprites`,
@@ -3362,9 +3351,6 @@ async function main(): Promise<void> {
       scroll.during <= scroll.rowsPassed + 600 ? 'bounded' : `${String(scroll.during)} requests`,
       'bounded',
     );
-    // The window is asymmetric (a few hundred rows ahead, two hundred behind) precisely so a reader
-    // who turns around is covered too: this is the same 15 steps, upward, after landing deep and
-    // settling there.
     note(
       'scroll: the upward fling (scrollTop: visible placeholders, visible undecoded)',
       scroll.upward
@@ -3379,7 +3365,6 @@ async function main(): Promise<void> {
       'decoded, at every step',
     );
 
-    // 1. the type palette, in the built stylesheet's own cascade
     await cli(['run-code', `async (page) => { await page.goto(${JSON.stringify(`${ORIGIN}/dex`)}); await page.waitForSelector('.dex-row'); await page.waitForTimeout(600); return 'ready'; }`]);
     const colours = (await cli(['eval', TYPE_COLOURS])).split('|');
     for (const [index, [type, expected]] of PALETTE.entries()) {
@@ -3389,7 +3374,6 @@ async function main(): Promise<void> {
       check(`type palette: a ${type} row's stripe is ${expected}`, field(parts, 2), expected);
     }
 
-    // 2. the toggle's paint isolation
     const toggle = (await cli(['run-code', TOGGLE_PROBE])).split('|');
     note('the lid: worst share of pixels that moved across the toggle', field(toggle, 1));
     note('the star: pixels that moved (the probe is not blind)', field(toggle, 2));
@@ -3397,8 +3381,6 @@ async function main(): Promise<void> {
     note('animations seen during the write', field(toggle, 4));
     note('the status strip during the write', JSON.stringify(field(toggle, 5)));
     check('toggle: no document view transition is started', field(toggle, 0), '0');
-    // A whole-document cross-fade moves every pixel of the lid; a repainted edge moves a few hundred
-    // of the 97,280, i.e. a fraction of a percent. 1% separates the two by two orders of magnitude.
     const lidMoved = Number.parseFloat(field(toggle, 1));
     check(
       'toggle: the lid stays painted (under 1% of its pixels move)',
@@ -3421,10 +3403,8 @@ async function main(): Promise<void> {
       'favorite-pop',
     );
 
-    // 3. the shell's overflow invariant, and what still scrolls
     for (const viewport of [DESKTOP, SHORT, PHONE]) {
       for (const [path, label] of SCREENS) {
-        // one browser, one page: each census navigates it, so the measurements cannot overlap
         // oxlint-disable-next-line no-await-in-loop -- sequential by construction
         const census = (await censusAt(viewport.width, viewport.height, path)).split('||');
         const where = `${String(viewport.width)}x${String(viewport.height)} ${path} (${label})`;
@@ -3438,7 +3418,6 @@ async function main(): Promise<void> {
       }
     }
 
-    // 3b. the LCD's scroll cue, the affordance the scroll model needs
     const cue = (await cli(['run-code', CUE_PROBE])).split('|');
     note('scroll cue: LCD overflows at 1280x720', field(cue, 1));
     check('scroll cue: shown while the page continues below the fold', field(cue, 0), 'true');
@@ -3446,7 +3425,6 @@ async function main(): Promise<void> {
     note('scroll cue: LCD overflows at 1280x900', field(cue, 4));
     check('scroll cue: hidden when the whole page fits', field(cue, 3), 'false');
 
-    // 4. the random button
     const random = (await cli(['run-code', RANDOM_PROBE])).split('|');
     note('random: click-to-first-paint (the target screen is on display)', `${field(random, 0)} ms`);
     note('random: click-to-content (the payload in place)', `${field(random, 1)} ms`);
@@ -3474,13 +3452,6 @@ async function main(): Promise<void> {
       landed !== '/dex' && landed.startsWith('/') ? 'species' : 'dex',
       'species',
     );
-    // Background route documents: the target's own screen (its panels, with their reserved boxes) is
-    // on display with the press, and the payload fills it in afterwards. The app's documents no longer
-    // ask the fixture for `delay`, so the gap between the two is one round trip rather than half a
-    // second: what this asserts is the order, which is the whole difference between "the reader waits
-    // for a screen" and "the reader watches a screen fill in". A cache that already holds the target
-    // makes the two the same frame, which is faster still, so the paint may not be later than the
-    // content.
     const firstPaint = numberField(random, 0);
     const content = numberField(random, 1);
     check(
@@ -3497,13 +3468,9 @@ async function main(): Promise<void> {
     );
     check('random: the move animates, cold as it is', field(random, 4), '1');
 
-    // 5. the navigation evidence: every trigger, and the plate's frames mid-flight
     const navigation: Record<string, NavigationMeasure> = JSON.parse(
       await cli(['run-code', TRANSITION_PROBE]),
     );
-    // Every trigger the owner listed. A click on a dex row (warm and cold), the lid's `species` slab,
-    // a move's prev/next, the first navigation after a load, and the browser's back button; the first
-    // four are also captured frame by frame.
     const moves: readonly (readonly [string, string])[] = [
       ['warm-row', '/4'],
       ['cold-row', '/6'],
@@ -3601,11 +3568,6 @@ async function main(): Promise<void> {
       );
       check(`${name}: exactly one view transition`, String(measured.svt), '1');
       check(`${name}: the route`, measured.path, path);
-      // The destination names the plate, and the probe's own measurement of it is the box the move has
-      // to end on. `namedAtReady` is the whole named set, so a second name (or a name on the sprite
-      // square inside the plate) would not parse and would fail here: exactly one element wears
-      // `sprite-slot`, and its box is the hero plate's. A cold route's pending plate is the same box:
-      // that is what makes the destination measurable before the payload lands.
       check(
         `${name}: names one element at the destination, and it is the hero plate`,
         destination !== null &&
@@ -3619,9 +3581,6 @@ async function main(): Promise<void> {
           : measured.namedAtReady,
         'the hero plate',
       );
-      // The source. A travelling move names the plate of the row the reader activated, which is what the
-      // plate grows out of; a species → species move and a history move name the hero plate they are
-      // leaving.
       if (travelMove) {
         check(
           `${name}: the source is a dex row's own plate`,
@@ -3631,8 +3590,6 @@ async function main(): Promise<void> {
           `the row's 52px plate at ${String(source?.x ?? '')},${String(source?.y ?? '')}`,
         );
       } else if (noSource.has(name)) {
-        // the row the reader would have travelled from is not rendered: nothing is named on the source
-        // side, and the plate appears at the hero
         check(`${name}: the source names nothing at all`, measured.namedAtStart, 'none');
       } else {
         check(
@@ -3643,9 +3600,6 @@ async function main(): Promise<void> {
           'the same box as the destination',
         );
       }
-      // The flash was the root cross-fade: both snapshots partly transparent, the page's own
-      // background showing through the device. No snapshot may animate its own opacity, the old plate
-      // snapshot may never be painted, and the plate's own share of the backdrop is zero.
       check(`${name}: the root snapshots carry no animation`, measured.rootAnimations, 'none / none');
       check(`${name}: both root snapshots are painted opaque`, measured.rootOpacities, '1');
       check(
@@ -3672,9 +3626,6 @@ async function main(): Promise<void> {
           : `hero plate ${String(hero?.width ?? 0)}x${String(hero?.height ?? 0)}, snapshots not stretched into it`,
         'drawn into the box',
       );
-      // The plate is never painted outside the LCD: the browser lays the group out and its own group
-      // animation is what positions it, and a group left at the viewport origin would paint the plate in
-      // the page's top-left corner, over the lid.
       check(
         `${name}: the plate is painted inside the LCD on every frame`,
         boxes.length > 0 && boxes.every((box) => insideLcd(box, measured.lcd))
@@ -3682,10 +3633,6 @@ async function main(): Promise<void> {
           : boxes.map((box) => `${String(box.x)},${String(box.y)}`).join(' ') || 'no frames',
         'inside the LCD',
       );
-      // The destination: the last sampled frame of the move is the hero plate's own box, measured
-      // independently off the live element, so the plate lands exactly where the sprite will live. The
-      // sampler sees the frames up to the transition's end and the tail of the easing is flat, so the
-      // tolerance is a couple of pixels; the settled screen itself is asserted by the landing check.
       check(
         `${name}: the move ends at the hero plate's box`,
         last !== null &&
@@ -3699,9 +3646,6 @@ async function main(): Promise<void> {
         "the hero plate's box",
       );
       if (travelMove) {
-        // One plate becoming the next. The group starts on the row's own 52px plate, passes through
-        // boxes strictly between the two, and ends on the hero plate's: that is the browser's
-        // interpolation, read from the group's computed box on every sampled frame.
         check(
           `${name}: the plate starts at the row's own box`,
           first !== null &&
@@ -3722,13 +3666,6 @@ async function main(): Promise<void> {
           'interpolating, frame by frame',
         );
         if (sourceInsideHero(source, hero)) {
-          // The lid's slab names row 1's plate, whose box lies **inside** the hero plate's box: the
-          // flight has no overhang outside the destination to measure, so the frames are asked the
-          // complementary question instead, the share of the hero plate's box the flight has not covered
-          // yet. More than one frame has to hold some of it, the flight has to cover more of the box as
-          // it goes, and the landed frame has to hold none of it: a plate that jumped straight to the
-          // destination would hold nothing on every frame, and a plate that never moved would hold the
-          // same thing on all of them.
           const held = measured.held;
           const inFlight = held.slice(0, -1);
           const firstHeld = inFlight[0] ?? 0;
@@ -3749,11 +3686,6 @@ async function main(): Promise<void> {
             'closing in on the destination, with nothing left on the landed frame',
           );
         } else {
-          // **the frames show the plate between the two boxes**: the pixels that differ from the settled
-          // screen and lie outside the hero plate's own box are the plate still in flight. More than one
-          // frame has to catch it, its box has to stay inside the LCD and be smaller than the hero's, and
-          // its centre has to move from the row toward the hero, so a plate that only appeared at the two
-          // ends would fail here.
           check(
             `${name}: frames catch the plate in flight, outside the hero plate's box`,
             inked.length >= 2
@@ -3800,8 +3732,6 @@ async function main(): Promise<void> {
               : inkedBoxes.map((box) => JSON.stringify(centreOf(box))).join(' ') || 'no frames',
             'a frame between the two',
           );
-          // and it lands: the last frame is the one taken after the transition finished, so nothing of
-          // the plate may still be painted outside the hero plate's box.
           const handover = measured.ink[measured.ink.length - 1] ?? '';
           check(
             `${name}: the plate lands in the hero plate's box, with nothing left outside it`,
@@ -3810,9 +3740,6 @@ async function main(): Promise<void> {
           );
         }
       } else if (noSource.has(name)) {
-        // A trigger with no visible source names nothing on the old side, so the browser has no pair to
-        // interpolate: the group sits on the hero plate's box, with no animation of its own. The plate
-        // appears at the hero rather than flying in from a row the reader cannot see.
         check(
           `${name}: the plate appears at the hero, with nothing to travel from`,
           boxes.length === 1 && sameBox(last, hero)
@@ -3821,9 +3748,6 @@ async function main(): Promise<void> {
           'one box, at the hero plate',
         );
       } else {
-        // a species → species move, or a history move: the source is the hero plate the reader is
-        // leaving, which is the same box as the destination's, so the series is one box. The browser's
-        // own group animation still runs for the stated duration (the aggregate check below reads it).
         check(
           `${name}: the plate does not move, so the box series is one box at the hero`,
           boxes.length === 1 && sameBox(last, hero)
@@ -3832,16 +3756,7 @@ async function main(): Promise<void> {
           'one box, at the hero plate',
         );
       }
-      // The destination screen is painted: a background route paints its pending state first and fills
-      // it in place, so a frame can be the destination with an empty sprite, but the reader is never
-      // left on the previous screen. Only the captured moves can be asked the question, because only
-      // they have frames.
       if (captured.has(name)) {
-        // A travelling move's frames are the destination screen (a long way from the screen before the
-        // click) with the sprite still in flight over it (a small share of it against the settled
-        // screen); a species → species move's frames are the destination screen with the sprite already
-        // in the hero's box, so the claim there is the small share alone. A frame that were still the
-        // previous screen would differ from the settled one by most of the LCD.
         const pairs = measured.frames
           .split(' ')
           .map((frame) => frame.split('/').map((value) => Number(value)));
@@ -3862,8 +3777,6 @@ async function main(): Promise<void> {
       }
       frameRows.push(`${name}: ${measured.frames || 'no frames'}`);
     }
-    // The comparison the requirement is about: the triggers are the same transition, measured rather
-    // than asserted, and the only thing that differs is whether there are two boxes to interpolate.
     const byName = new Map(moves.map(([name], index) => [name, measuredMoves[index]]));
     const readySets = new Set(
       [...toSpecies].map((name) => byName.get(name)?.namedAtReady ?? 'missing'),
@@ -3876,9 +3789,6 @@ async function main(): Promise<void> {
         : [...readySets].join(' / '),
       'the hero plate, on every one',
     );
-    // The animation is the browser's own group interpolation, on every trigger that has two boxes to
-    // interpolate between (a row plate and the hero plate, or two hero plates). An app-authored
-    // keyframe would show up here under its own name.
     const groupAnimationNames = [
       ...new Set(
         measuredMoves
@@ -3902,9 +3812,6 @@ async function main(): Promise<void> {
         : (byName.get('tab-offscreen')?.groupAnimations ?? 'missing'),
       'no group animation, the plate is at the hero',
     );
-    // The captured moves run with the move slowed to 4.2s so the frames land inside it; the two that
-    // are not captured carry the durations `styles.css` states: a push takes 260ms and a return settles
-    // faster, at 190ms.
     check(
       'a push takes 260ms and a return settles faster, at 190ms',
       `${durationOf(byName.get('arrow-next'))} / ${durationOf(byName.get('previous-move'))}`,
@@ -3924,7 +3831,6 @@ async function main(): Promise<void> {
         : measuredMoves.map((measured) => measured.boxes[0] ?? 'none').join(' | '),
       'inside the LCD on every frame',
     );
-    // 6. the lid's and the tab bar's labels: line boxes with room, and ink the step cannot cut
     const labels: LabelMeasure[] = JSON.parse(await cli(['run-code', LABEL_PROBE]));
     for (const label of labels) {
       note(`label ${label.selector} (${label.where})`, `font ${String(label.fontSize)}px, line box ${String(label.lineHeight)}px, box ${String(label.boxHeight)}px, ink ${String(label.inkTop)}..${String(label.inkBottom)}, ${label.whole ? 'whole' : 'cut'}`);
@@ -3949,7 +3855,6 @@ async function main(): Promise<void> {
       );
     }
 
-    // 6b. the lid's current tab: marked, lit, and distinguishable from hover and press
     const tabs = JSON.parse(await cli(['run-code', TAB_ACTIVE_PROBE]));
     note('tabs: on the list', `dex ${tabs.onList.dex.paint} (current ${String(tabs.onList.dex.current)}), species ${tabs.onList.species.paint} (current ${String(tabs.onList.species.current)})`);
     note('tabs: on a species reached by a row click', `dex ${tabs.onSpecies.dex.paint} (current ${String(tabs.onSpecies.dex.current)}), species ${tabs.onSpecies.species.paint} (current ${String(tabs.onSpecies.species.current)})`);
@@ -3989,7 +3894,6 @@ async function main(): Promise<void> {
       'three materials',
     );
 
-    // 7. the move switcher: upright arrows, in a column beside the readout, that still page
     const switcher: SwitcherMeasure = JSON.parse(await cli(['run-code', SWITCHER_PROBE]));
     const geometry = switcher.geometry;
     note('switcher: button transforms', `${geometry.previous.transform}, ${geometry.next.transform}`);
@@ -4057,7 +3961,6 @@ async function main(): Promise<void> {
       'pages',
     );
 
-    // 7b. the move list itself: the whole learnset, read once, paged in memory
     const learnset: MovesMeasure = JSON.parse(await cli(['run-code', MOVES_PROBE]));
     note('learnset: the first five', learnset.names.join(', '));
     note('learnset: counter', learnset.counters.map((entry) => entry.text).join(' -> '));
@@ -4088,8 +3991,6 @@ async function main(): Promise<void> {
       'one box',
     );
 
-    // 7c. the same box across generations: the chips on the list choose the learnset, and the counter
-    // that holds `1 / 2` also holds `1 / 246`
     const generations: GenerationCounterMeasure = JSON.parse(await cli(['run-code', LEARNSET_GENERATIONS_PROBE]));
     note('learnset: the counter per generation', Object.entries(generations.states).map(([name, box]) => `${name} ${box.text}`).join(' | '));
     note('learnset: the generation counter box', `${generations.widths.join(', ')} wide, right edge ${generations.rights.join(', ')} (min-width ${generations.states['newest']?.minWidth ?? ''})`);
@@ -4109,7 +4010,6 @@ async function main(): Promise<void> {
       'one box',
     );
 
-    // 7d. the species screen's own switcher: the same control, the same selection, no request
     const switcherGenerations = JSON.parse(await cli(['run-code', SPECIES_GENERATION_PROBE]));
     note('species generations: default', `${switcherGenerations.before.counter} (${switcherGenerations.before.active}) from ${switcherGenerations.before.chips}, first move ${switcherGenerations.before.move}`);
     note('species generations: after the screen’s own Gen 1 chip', `${switcherGenerations.gen1.counter} (${switcherGenerations.gen1.active}), first move ${switcherGenerations.gen1.move}, ${String(switcherGenerations.pressReads)} request(s) for the press`);
@@ -4141,17 +4041,12 @@ async function main(): Promise<void> {
       'one box',
     );
 
-    // 8. the plate's box on every sampled frame of a cold row click: inside the LCD, and travelling
     const bounds: BoundsMeasure = JSON.parse(await cli(['run-code', SPRITE_BOUNDS_PROBE]));
     note('sprite: sprite-panel pixels outside the LCD (baseline, then each frame)', `${String(bounds.baseline.outside)}/${String(bounds.baseline.inRuns)} in runs | ${bounds.frames.map((frame) => `${String(frame.outside)}/${String(frame.inRuns)}`).join(', ')}`);
     note('sprite: the destination is the hero plate', `${bounds.destination.names} ${JSON.stringify(bounds.destination)}`);
     note('sprite: the row plate the move starts from', bounds.source);
     note('sprite: the group’s box over the move (x,y,w,h)', bounds.heroBoxes.join(' -> ') || 'none');
     check('sprite: the navigation landed on the species page', bounds.path, '/5');
-    // The group is the app's shared sprite slot, and the browser's own group animation is what
-    // interpolates its box between the row's plate and the hero plate. This probe samples that box
-    // independently of the navigation probe above: it has to start on the row's own plate, hold more
-    // than one distinct box, and end on the destination's, and every box has to be inside the LCD.
     const groupBoxes = bounds.heroBoxes.map((entry) => boxOf(entry)).filter((box): box is ProbeBox => box !== null);
     const sourcePlate = boxOf(bounds.source);
     const destinationPlate: ProbeBox = bounds.destination;
@@ -4195,10 +4090,6 @@ async function main(): Promise<void> {
         : JSON.stringify(groupBoxes),
       'inside the LCD',
     );
-    // The chrome is identical before and after the navigation and holds no sprite panels: the lid's
-    // lit tab is excluded by its own rect, so what is left is the baseline the chrome contributes (the
-    // lens's highlight edge, the speaker's grey). A sprite panel flown outside the LCD put 139 such
-    // pixels there in runs of six or more.
     const outsideWorst = bounds.frames.reduce((worst, frame) => Math.max(worst, frame.inRuns), 0);
     check(
       'sprite: no sprite panel is painted outside the LCD during the navigation',
@@ -4215,7 +4106,6 @@ async function main(): Promise<void> {
       'inside',
     );
 
-    // 9. the pending screen is the loaded screen, block for block
     const pendingGeometry: PendingMeasure = JSON.parse(await cli(['run-code', PENDING_GEOMETRY_PROBE]));
     note('pending geometry: the pending screen', JSON.stringify(pendingGeometry.pending));
     note('pending geometry: the loaded screen', JSON.stringify(pendingGeometry.loaded));
@@ -4237,17 +4127,9 @@ async function main(): Promise<void> {
       'identical',
     );
 
-    // 10. the navigation records no layout shift
     const shifts: Record<string, ShiftMeasure> = JSON.parse(await cli(['run-code', CLS_PROBE]));
     for (const [name, measured] of Object.entries(shifts)) {
       note(`CLS ${name}`, `${measured.total.toFixed(6)} ${measured.shifts.length === 0 ? '' : JSON.stringify(measured.shifts)}`);
-      // The bound is 0.0005, a two-hundredth of the 0.1 that counts as "good" and a two-hundredth of
-      // what these moves measured before the pending screen was reserved (0.0137 for a list to
-      // detail, 0.0222 for a paging move, 0.0345 for a phone's random pick). What is left is
-      // Chromium attributing the *replacement* of a pending element by its loaded one inside an
-      // identically sized box: the geometry check above proves every reserved block's rect is equal,
-      // and a frame-by-frame census of the shell shows no element moving at all. The sources are
-      // reported so a regression that does move something names it.
       check(
         `CLS: a ${name} navigation shifts the layout by less than 0.0005`,
         measured.total <= 0.0005 ? 'within' : measured.total.toFixed(6),
@@ -4255,7 +4137,6 @@ async function main(): Promise<void> {
       );
     }
 
-    // 11. the list's counter keeps its box
     const counter: CounterMeasure = JSON.parse(await cli(['run-code', COUNTER_PROBE]));
     for (const state of counter.states) {
       note('counter', `${JSON.stringify(state.text)} width ${String(state.width)} right ${String(state.right)} (${state.align}, ${state.tabular}, min-width ${state.minWidth})`);
@@ -4264,13 +4145,11 @@ async function main(): Promise<void> {
     check('counter: the chip stays flush with the row', counter.sameRight ? 'flush' : 'moved', 'flush');
     check('counter: the count is right-aligned inside its reserved box', counter.states[0]?.align ?? 'none', 'right');
 
-    // 13. every control answers the pointer and the keyboard
     const hover: { readonly controls: readonly HoverMeasure[]; readonly focus: readonly FocusMeasure[] } =
       JSON.parse(await cli(['run-code', HOVER_PROBE]));
     for (const control of hover.controls) {
       note(`hover ${control.selector}`, `${control.disabled ? 'disabled' : 'enabled'}: hover changes ${control.hover.join(', ') || 'nothing'}; press changes ${control.active.join(', ') || 'nothing'}`);
       if (control.disabled) {
-        // a disabled control is deliberately inert: it has no hover state to answer with
         check(
           `hover: ${control.selector} is disabled, so it answers nothing`,
           control.hover.length === 0 && control.active.length === 0 ? 'inert' : 'answered',
@@ -4303,7 +4182,6 @@ async function main(): Promise<void> {
       'ringed',
     );
 
-    // 14. the D-pad is the cross plus four directions
     const dpad: DpadMeasure = JSON.parse(await cli(['run-code', DPAD_PROBE]));
     note('dpad', `${String(dpad.count)} children in ${String(dpad.width)}x${String(dpad.height)}px: ${dpad.children.map((child) => `(${String(child.cx)},${String(child.cy)}) ${String(child.width)}px`).join(' ')}`);
     const dots = dpad.children.filter((child) => child.round);
@@ -4326,8 +4204,6 @@ async function main(): Promise<void> {
       'up, down, left, right',
     );
 
-    // 15. the hero plate after the species screen's own moves: next, previous, the arrow keys and an
-    //     evolution entry, frame by frame
     const paint: Record<string, HeroPaintMeasure> = JSON.parse(await cli(['run-code', HERO_PAINT_PROBE]));
     for (const [name, measured] of Object.entries(paint)) {
       note(
@@ -4366,8 +4242,6 @@ async function main(): Promise<void> {
       );
     }
 
-    // 16. the sprite, every animation frame, across a move between two species: an empty hero plate
-    //     or an empty chain box must be impossible, on the owner's own examples and on a cold move
     const presence: Record<string, SpritePresenceMeasure> = JSON.parse(
       await cli(['run-code', SPRITE_PRESENCE_PROBE]),
     );
@@ -4417,9 +4291,6 @@ async function main(): Promise<void> {
         'none, on any frame',
       );
       if (name !== 'cold') {
-        // requirement: everything the destination screen paints is warmed **and decoded** before the
-        // move is committed. A move that had to fetch one of the bitmaps it paints would show it here,
-        // and the frames above would be the ones with an empty plate.
         const destination = new Set([measured.after.hero, ...measured.after.chain.split(',')]);
         const late = measured.fetched.filter((file) => destination.has(file));
         check(
@@ -4429,10 +4300,6 @@ async function main(): Promise<void> {
         );
       }
       if (name === 'cold') {
-        // The mechanism itself, with the window the probe owns rather than the fixture's. The store
-        // was emptied, the destination's own read was the request the gate held, and the frames of
-        // the held window are the frames taken before the release: every one of them has to be the
-        // previous chain, and the new chain has to arrive once the read it was waiting for is let go.
         check(
           'cold: the durable store was emptied before the app loaded, so the destination had to be read',
           measured.store !== null && measured.store.remaining === 0
@@ -4475,7 +4342,6 @@ async function main(): Promise<void> {
       }
     }
 
-    // 17. the move back: the hero shrinking into the row it came from, and the list's own place
     const back: ReturnMorphMeasure = JSON.parse(await cli(['run-code', RETURN_MORPH_PROBE]));
     const returnBoxes = back.fromList.measured.boxes
       .map((entry) => boxOf(entry))
@@ -4538,12 +4404,6 @@ async function main(): Promise<void> {
         : back.fromList.measured.ready,
       'the row’s 52px plate',
     );
-    // The series is an interpolation, asserted as a shape rather than as a count of samples: it starts
-    // on the hero plate's own box, ends on the row's 52px plate (the transition's `finished`, with the
-    // move slowed to 4.2s so the window is the probe's), and the frames in between are *between* the
-    // two: a box strictly smaller than the hero's and strictly larger than the row's. A jump from one
-    // end to the other has no such frame, and a sampler that caught two frames fails on the shape
-    // rather than on the number of samples it happened to get.
     const interpolated =
       heroBox !== null &&
       rowBox !== null &&
@@ -4588,7 +4448,6 @@ async function main(): Promise<void> {
       'the top',
     );
 
-    // 18. the controls are not text, the prose is
     const selection: SelectionMeasure = JSON.parse(await cli(['run-code', SELECTION_PROBE]));
     note('selection: the species screen’s controls', selectionState(selection.species.controls));
     note('selection: the species screen’s prose', selectionState(selection.species.prose));
@@ -4614,7 +4473,6 @@ async function main(): Promise<void> {
       'the page itself selects',
     );
 
-    // 19. the lid's `species` slab: the species the reader looked at last, across a reload
     const slab: SpeciesSlabMeasure = JSON.parse(await cli(['run-code', SPECIES_SLAB_PROBE]));
     note(
       'species slab: on /742, on the list, and back',
@@ -4654,7 +4512,6 @@ async function main(): Promise<void> {
       'the same species',
     );
 
-    // 17. the filters as URL state: a pasted URL, a reload, replace-versus-push, and no request
     const filters: UrlFilterMeasure = JSON.parse(await cli(['run-code', URL_FILTER_PROBE]));
     note('url: pasted', JSON.stringify(filters.pasted));
     note(
@@ -4686,9 +4543,6 @@ async function main(): Promise<void> {
         : JSON.stringify(filters.pasted),
       'the box, both chips, the Clear control and the count',
     );
-    // The device store is warm by the time this probe runs (earlier checks have read the dex), so the
-    // list may answer from IndexedDB with no request at all: what matters is that reading the URL
-    // costs **the list's one document and nothing more**.
     check(
       'url: reading a pasted URL costs the list’s one document, or none when the device has it',
       filters.pasted.reads <= 1 ? 'one document, or none' : String(filters.pasted.reads),
@@ -4792,7 +4646,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // a closed session is not a failure of the check
     }
   }
 }

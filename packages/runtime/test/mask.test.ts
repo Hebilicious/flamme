@@ -122,8 +122,6 @@ describe('hasFragment', () => {
   });
 
   it('is name-only: a marker entry validates whatever the spread’s `@when` condition says', () => {
-    // `@when`/`@when_not` drops the spread's *fields*, never its reference, so the marker is there
-    // either way and the fragment's own `$key` type requires it either way (§7.12, `cache/read.ts`).
     const conditionallySpread = { [fragmentKey]: { SpriteInfo: reference } };
     expect(hasFragment(conditionallySpread, 'SpriteInfo')).toBe(true);
   });

@@ -113,8 +113,6 @@ async function matched(
   await router.isReady();
   return {
     names: router.currentRoute.value.matched.map((entry) => String(entry.name)),
-    // vue-router's repeatable param is an array of segments; the URL's tail is what a consumer reads
-    // (`route.params.pathMatch.join('/')`), so the assertions compare that spelling.
     params: {
       ...router.currentRoute.value.params,
       ...(Array.isArray(router.currentRoute.value.params['pathMatch'])
@@ -211,8 +209,6 @@ describe('a catch-all under a layout', () => {
     const planned = planOf(ADMIN_TREE, [SETTINGS]);
     const found = await matched(planned, '/admin');
 
-    // the directory's index page is a top-level record beside the layout record (the planner's
-    // existing shape for a nested `index.vue`); the catch-all is not a record of this match
     expect(found.names).toEqual(['+layout', 'admin']);
     expect(found.params['pathMatch']).toBeUndefined();
   });
@@ -226,8 +222,6 @@ describe('a catch-all under a layout', () => {
   });
 
   it('renders the admin catch-all inside the admin layout, and the root one inside the root layout', async () => {
-    // no `admin/index.vue` here: an index page beside a directory layout is a record of its own in
-    // this planner, and the render chain this test is about is the layout's
     const planned = planOf(
       Object.fromEntries(
         Object.entries(ADMIN_TREE).filter(([path]) => path !== '/app/src/pages/admin/index.vue'),
@@ -242,7 +236,6 @@ describe('a catch-all under a layout', () => {
     expect(rootLayout).toBeGreaterThan(-1);
     expect(adminLayout).toBeGreaterThan(rootLayout);
     expect(catchAll).toBeGreaterThan(adminLayout);
-    // the app-wide catch-all is not a record of this match at all
     expect(admin).not.toContain('data-here="not-found"');
 
     const root = await rendered(planned, '/nope');
@@ -254,13 +247,10 @@ describe('a catch-all under a layout', () => {
     const planned = planOf(ADMIN_TREE, [SETTINGS]);
     const nested = record(planned, 'admin.not-found');
 
-    // the record keeps its kind and the absolute URL of the directory it catches; only the segment
-    // it is nested by is new
     expect(nested.kind).toBe('page');
     expect(nested.path).toBe('/admin');
     expect(nested.segment).toBe(':pathMatch(.*)*');
     expect(nested.params).toEqual([{ name: 'pathMatch', optional: false, catchAll: true }]);
-    // the layout record is the catch-all's host, so the record is one of its children
     expect(record(planned, 'admin.+layout').children).toEqual([
       'admin',
       'admin.not-found',
@@ -290,7 +280,6 @@ describe('a catch-all in a directory with no layout', () => {
     const found = await matched(planned, '/admin/nope');
     expect(found.names).toEqual(['+layout', 'admin', 'admin.not-found']);
     expect(found.params).toMatchObject({ pathMatch: 'nope' });
-    // the more specific page still wins, whether or not it is a sibling of the catch-all's host
     expect((await matched(planned, '/admin/settings')).names).toEqual([
       '+layout',
       'admin.settings',
@@ -301,8 +290,6 @@ describe('a catch-all in a directory with no layout', () => {
     const planned = planOf(FLAT_TREE, [SETTINGS]);
     const html = await rendered(planned, '/admin/nope');
 
-    // `admin` has no layout, so its `index.vue` is a page of the root layout and the catch-all is a
-    // child of it; the render chain is the root layout and then the catch-all
     expect(html.indexOf('data-here="+layout"')).toBeLessThan(
       html.indexOf('data-here="admin.not-found"'),
     );
@@ -323,8 +310,6 @@ describe('a catch-all two directories deep', () => {
     const planned = planOf(TREE);
     const nested = record(planned, 'admin.nested.not-found');
 
-    // `admin/nested/index.vue` owns `/admin/nested` and is itself pathless, so the catch-all is a
-    // child of the record that owns the directory's URL: the layout record above the index page
     expect(nested.parent).toBe('admin');
     expect(nested.segment).toBe('nested/:pathMatch(.*)*');
 
@@ -333,7 +318,6 @@ describe('a catch-all two directories deep', () => {
 
     expect(found.params).toMatchObject({ pathMatch: 'deep/thing' });
 
-    // a path outside the subtree is the root catch-all's, not this one's
     expect((await matched(planned, '/elsewhere')).names).toEqual(['+layout', 'not-found']);
     expect((await matched(planned, '/admin/other')).names).toEqual(['+layout', 'not-found']);
   });
@@ -345,8 +329,6 @@ describe('a catch-all two directories deep', () => {
     });
     const nested = record(planned, 'admin.nested.not-found');
 
-    // `admin/+layout.vue` owns `/admin`, and `admin/nested/index.vue` is its pathless child, so the
-    // catch-all nests under the layout with the directory it skipped spelled out
     expect(nested.parent).toBe('admin.+layout');
     expect(nested.segment).toBe('nested/:pathMatch(.*)*');
 
@@ -368,11 +350,9 @@ describe('a catch-all in a dynamic directory', () => {
     const planned = planOf(TREE);
     const nested = record(planned, '[id].not-found');
 
-    // `[id].vue` is the record that owns `/:id`, so the catch-all is its child
     expect(nested.parent).toBe('[id]');
     expect(nested.path).toBe('/:id');
     expect(nested.segment).toBe(':pathMatch(.*)*');
-    // the record's param list carries both, so `$id` is available on the catch-all too
     expect(nested.params.map((param) => param.name)).toEqual(['id', 'pathMatch']);
 
     const found = await matched(planned, '/5/nope');
@@ -387,7 +367,6 @@ describe('a catch-all in a dynamic directory', () => {
     });
     const nested = record(planned, '[id].not-found');
 
-    // the layout owns `/:id`, so the catch-all is its pathless-recursion child
     expect(nested.parent).toBe('[id].+layout');
     expect(nested.segment).toBe(':pathMatch(.*)*');
 
@@ -408,14 +387,11 @@ describe('a directory whose only file is the catch-all', () => {
   it('is reported rather than flattened into a second app-wide catch-all', async () => {
     const planned = planOf(TREE);
 
-    // `admin` declares nothing a record could be anchored at, so the catch-all has no host: a
-    // top-level record at `/admin` would match every path in the app
     expect(planned.routes.map((route) => route.name)).toEqual(['index', 'not-found']);
     const warning = planned.warnings.find((entry) => entry.code === 'FLM3010');
     expect(warning?.file).toBe('src/pages/admin/404.vue');
     expect(warning?.message).toContain('plans no record');
 
-    // the root catch-all answers `/admin/nope`, and the directory contributes no record of its own
     expect((await matched(planned, '/admin/nope')).names).toEqual(['index', 'not-found']);
     expect(await matches(planned, '/')).toBe(true);
   });
@@ -429,8 +405,6 @@ describe('a directory whose only file is the catch-all', () => {
   });
 
   it('does not let one catch-all host another', async () => {
-    // `shop/404.vue` is orphaned too, and an orphaned record is no host: the inner catch-all would
-    // otherwise hang off a record that matches nothing
     const planned = planOf({
       ...TREE,
       '/app/src/pages/shop/404.vue': '<template><p /></template>',
@@ -474,7 +448,6 @@ describe('404.vue and [...notFound].vue in one directory', () => {
         '<template><p>from the bracketed file</p></template>',
     });
 
-    // both files plan the same route name, and the first one wins with the planner's own diagnostic
     expect(record(planned, 'admin.not-found').component).toBe('/app/src/pages/admin/404.vue');
     const warning = planned.warnings.find((entry) => entry.code === 'FLM3001');
     expect(warning?.file).toBe('src/pages/admin/[...notFound].vue');
@@ -496,15 +469,10 @@ describe('404.vue and [...notFound].vue in one directory', () => {
         'query Settings { species(id: 1) { id name } }',
     });
 
-    // The generated table holds the child spelling on a nested record. A caller that filters the
-    // table (the Pokedex's page-only harness drops the layout) hands vue-router that record as a
-    // root, and a root path has to start with `/`: the segment is a nested spelling only.
     const generated = flatOf(planned);
     expect(record(planned, 'admin.settings').segment).toBe('admin/settings');
     const kept = generated.filter((route) => route.name !== '+layout');
     const names = new Set(kept.map((route) => route.name));
-    // The Pokedex's page-only harness drops the layout and clears the dangling `parent`, while the
-    // record keeps the `segment` the generated table wrote.
     const withoutLayout = kept.map((route) =>
       route.parent !== undefined && !names.has(route.parent)
         ? Object.assign({}, route, { parent: undefined })

@@ -148,9 +148,6 @@ export async function main(
       return EXIT_CODES.success;
     }
     if (parsed.kind === 'usage-error') {
-      // A caller that asked for `--json` gets one JSON error value on stdout even for a usage
-      // error; the usage text stays on stderr, and a line that was malformed before the flag was
-      // reached (the parser stops at the first bad token) keeps stdout empty.
       if (parsed.json) {
         resolved.stdout(jsonFailure('FLM2001', parsed.message));
       }

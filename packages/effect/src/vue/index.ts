@@ -32,28 +32,16 @@
  * `AsyncResult` cannot carry live in {@link FlammeAtoms.meta}, one derived atom away.
  */
 
-/* --------------------------------------------------------------------------------- the runtime */
-
 export { createFlammeAtoms, flammeAtomsKey, flammeAtomsPlugin, useFlammeAtoms } from './app.js';
 export type { FlammeAtoms, FlammeAtomsOptions } from './app.js';
 
-/* --------------------------------------------------------------------------------- the queries */
-
 export type { FlammeAtomMeta, QueryAtom, QueryAtomOptions } from './query.js';
-
-/* ------------------------------------------------------------------------------- the fragments */
 
 export type { FragmentAtom, FragmentAtomKey, FragmentKeyValue } from './fragment.js';
 
-/* ------------------------------------------------------------------------------- the mutations */
-
 export type { MutationAtom, MutationInput } from './mutation.js';
 
-/* --------------------------------------------------------------------------- the subscriptions */
-
 export type { SubscriptionAtom } from './subscription.js';
-
-/* ---------------------------------------------------------------------------- the Effect types */
 
 export type {
   FlammeError,

@@ -122,8 +122,6 @@ function diagnosticOf(value: unknown): CheckDiagnostic | null {
  * once. A check reports the part of the result its claim is about.
  */
 export async function runCheckCommands(): Promise<CheckRun> {
-  // The Node half is imported by name at runtime: `available()` has already answered, and the browser
-  // build must not try to resolve `node:fs` while bundling an asset of the app it describes.
   const { runCheck, writeProject } = await import(/* @vite-ignore */ './project-node.js');
   const broken = await writeProject(BROKEN_DOCUMENT);
   const clean = await writeProject(CLEAN_DOCUMENT);
@@ -132,7 +130,6 @@ export async function runCheckCommands(): Promise<CheckRun> {
     const json = await runCheck(broken.root, true);
     const ok = await runCheck(clean.root, false);
 
-    // `--json` prints one pretty-printed array on stdout, so the stream, not a line, is the value.
     let diagnostics: readonly CheckDiagnostic[] = [];
     let jsonParsed = false;
     try {

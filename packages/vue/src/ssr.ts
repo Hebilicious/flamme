@@ -35,10 +35,6 @@ export async function useAwaitedQuery<A extends Artifact<'query'>>(
   options?: UseQueryOptions,
 ): Promise<QueryHandle<ArtifactData<A>>> {
   const handle = useQuery(artifact, variables, options);
-  // Before the first `await`, so the read stays inside the setup scope. This is the context
-  // `useSSRContext()` returns (`@vue/server-renderer` provides it under this key), read with a
-  // default: the public reader warns in DEV when there is no SSR context, which is the *normal*
-  // case on the client, and a hydration warning per query is not acceptable noise.
   if (inject(SSR_CONTEXT_KEY, null) === null) {
     return handle;
   }

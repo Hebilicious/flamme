@@ -72,9 +72,6 @@ describe('generate', () => {
   });
 
   it('a partial run still emits the complete document set', async () => {
-    // An incremental run must merge with the documents it did not touch: compiling
-    // the batch alone would delete `artifacts/Other.ts` and rewrite the barrel from
-    // the batch (slice5 finding 1).
     const config = await makeProject({ 'src/Other.gql': 'query Other { species(id: 1) { id } }' });
     await generate(config);
     const barrel = await readFile(join(config.runtimeDir, 'index.ts'), 'utf8');
@@ -103,8 +100,6 @@ describe('generate', () => {
       ],
     });
     await generate(config);
-    // `generate(config)` takes the already-resolved config, so the `config` hook
-    // (which `loadConfig` runs) is declared but never called.
     expect(calls).toEqual([
       'configResolved',
       'beforeExtract',
@@ -114,9 +109,6 @@ describe('generate', () => {
   });
 
   it('reports FLM2005 for a plugin hook the Rust compiler cannot run', async () => {
-    // The deleted TypeScript compiler served these hooks from its own IR; there is no
-    // fallback compiler, so a run whose plugin declares one fails naming the plugin
-    // and the hook instead of compiling documents the hook never saw.
     const cases = [
       { hook: 'transformDocument', plugin: { name: 'legacy', transformDocument: () => undefined } },
       { hook: 'validate', plugin: { name: 'legacy', validate: () => undefined } },
@@ -165,8 +157,6 @@ describe('generate', () => {
     const poc = await createPocProject();
     projects.push(poc);
     const result = await generate(poc.config);
-    // The PoC's `...MoveDisplay` spread lands on the embedded `SpeciesMove`, which is the
-    // one FLM1023 warning; nothing in the PoC project is an error.
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1023']);
     const names = result.artifacts.map((artifact) => artifact.name);
     expect(names).toHaveLength(new Set(names).size);

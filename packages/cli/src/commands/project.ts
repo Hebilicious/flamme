@@ -56,8 +56,6 @@ async function loadConfigFor(
   io: ResolvedIo,
   configFile: string | undefined,
 ): Promise<ResolvedConfig> {
-  // The sink is how a `config` hook failure arrives as a diagnostic instead of a thrown
-  // `ConfigError`: it names the plugin, and the run fails like any other compile failure.
   const diagnostics: Diagnostic[] = [];
   let config: ResolvedConfig;
   if (configFile === undefined) {

@@ -657,7 +657,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // No session open; nothing to close.
     }
     await cli(['open', 'about:blank']);
 
@@ -725,7 +724,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close'], LATENCY_SESSION);
     } catch {
-      // No session open; nothing to close.
     }
     await cli(['open', 'about:blank'], LATENCY_SESSION);
     const latency = parseLatency(await cli(['run-code', LATENCY_PHASE], LATENCY_SESSION));
@@ -743,9 +741,6 @@ async function main(): Promise<void> {
         item.controlled,
         'gone',
       );
-      // The browser's own interaction timing is not always reported for a synthetic-but-trusted
-      // click in headless Chrome, so it is reported when it is there and never asserted on; the
-      // click-to-interactive figure above is measured from the page's own DOM events either way.
       check(`${item.label}: the click reached the page`, String(item.clicked), 'true');
       check(`${item.label}: no view transition was started`, String(item.transitions), '0');
       check(
@@ -753,9 +748,6 @@ async function main(): Promise<void> {
         String(item.chunkCompleteBeforeClick),
         String(item.prefetched),
       );
-      // The fade starts after the route's content is in the DOM, so interactivity is a frame or two
-      // behind the DOM update whatever the animation does. That is what "the transition does not
-      // block the page" measures.
       const gap = item.interactiveMs - item.domMs;
       check(
         `${item.label}: the new page is interactive as soon as it is in the DOM`,
@@ -778,12 +770,10 @@ async function main(): Promise<void> {
     try {
       await cli(['close'], SESSION);
     } catch {
-      // A closed session is not a failure of the check.
     }
     try {
       await cli(['close'], LATENCY_SESSION);
     } catch {
-      // A closed session is not a failure of the check.
     }
   }
 }

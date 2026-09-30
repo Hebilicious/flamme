@@ -146,8 +146,6 @@ export async function documentCandidatesOf(
         found.has(relativePath),
     });
   }
-  // A document the extraction found in a file the default include does not match (a `.gql` a
-  // client's own globs reach but the project shape does not) still has to be attributed.
   for (const path of found) {
     if (!candidates.has(path)) {
       candidates.set(path, { relativePath: path, document: true });

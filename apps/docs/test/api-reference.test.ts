@@ -77,19 +77,14 @@ const rows = rowsOf(page);
 
 describe('the API reference', () => {
   it('is the page the packages generate', async () => {
-    // The failure message is the generator's own report (the first line that differs, in both
-    // directions), which is the difference between "stale" and a line to fix.
     const result = await checkPage();
     labeled('api-reference.md', () => {
       expect(result.difference).toBeNull();
-      // A name that resolves to no declaration is a row the page would otherwise have lost.
       expect(result.unresolved).toEqual([]);
     });
   });
 
   it('has a section with rows for every package root and every subpath entry', () => {
-    // A section with no row is an entry point the page documents by name only, and a reader who
-    // imports it has nowhere to look. The subpaths are held to the same rule as the package roots.
     for (const entry of ENTRIES) {
       labeled(entry, () => {
         expect(rows.filter((row) => row.section === entry).length).toBeGreaterThan(0);
@@ -98,31 +93,22 @@ describe('the API reference', () => {
   });
 
   it('documents every symbol exactly once', () => {
-    // A name re-exported by a second entry point is documented by the entry that declares it, and
-    // the second section points at that row instead of repeating it, so a name seen twice means the
-    // ownership rule broke and two sections now disagree about the same symbol.
     const names = rows.map((row) => row.name);
     const repeated = names.filter((name, index) => names.indexOf(name) !== index);
     expect([...new Set(repeated)].toSorted()).toEqual([]);
   });
 
   it('reads back every row the generator wrote', async () => {
-    // The parser above is the subject: a cell that stopped matching it (a changed separator, a
-    // second table shape) would make the assertions below pass over a fraction of the page.
     const result = await checkPage();
     expect(rows.length).toBe(result.rows);
   });
 
   it('resolves every row to a declaration or a named dependency', () => {
-    // `unresolved` is the generator's own spelling for a name it could not follow to a declaration.
-    // Such a row has no kind and no file, so it must not exist on a page the check accepts.
     const unresolved = rows.filter((row) => row.kind === 'unresolved').map((row) => row.name);
     expect(unresolved).toEqual([]);
   });
 
   it('documents the public methods of a class beside its class row', () => {
-    // A class row alone cannot show `fetchFragmentPage`: the method rows name it, so a reader
-    // looking for the paginated fragment read finds it in the runtime section by name.
     const method = rows.filter((row) => row.name === 'Client.fetchFragmentPage');
     expect(method).toHaveLength(1);
     labeled('Client.fetchFragmentPage', () => {
@@ -132,7 +118,6 @@ describe('the API reference', () => {
   });
 
   it('reads the page the generator owns', () => {
-    // `checkPage` compares the packages against one path. This asserts the suite read the same file.
     expect(pagePath.endsWith(resolve('content/api-reference.md'))).toBe(true);
     expect(page).toContain('title: "API reference"');
   });

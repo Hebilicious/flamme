@@ -48,7 +48,6 @@ const NOTE_SELECTION = {
 function readNote(client: ProofClient, id: string): string | null {
   const read = client.client.cache.read<{ readonly note?: string }>({
     selection: NOTE_SELECTION,
-    // `flamme.config.ts` keys `ProofWrite` by `id`, so this is the record the write targets.
     parent: `ProofWrite:${id}`,
     variables: {},
   });
@@ -63,9 +62,6 @@ export const optimisticWriteVisibleFirst: ProofCheck = async (host): Promise<Pro
   const optimisticNote = `optimistic note ${String(stamp)}`;
   const serverNote = `server note ${String(stamp)}`;
 
-  // Two latches. `reached` resolves when the mutation actually arrives at the transport, which is the
-  // moment the optimistic layer is up and the check's window opens; `release` keeps the response on the
-  // wire until the check has read the cache.
   const held = deferred();
   const reached = deferred();
   const holding: TransportFn = async (
@@ -91,8 +87,6 @@ export const optimisticWriteVisibleFirst: ProofCheck = async (host): Promise<Pro
       variables: { id, note: optimisticNote },
       optimistic: { recordProofWrite: { id, note: optimisticNote, at: 0 } },
     });
-    // Inside the request's own window: the transport has been reached, so the optimistic layer is up
-    // and the response has not been written.
     await reached.promise;
     const during = readNote(client, id);
     const serverWritesDuring = source.writes.length;

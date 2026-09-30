@@ -15,7 +15,6 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
 import { createFixtureProject, type FixtureProject } from './fixtures.js';
 
-
 const SCHEMA = `type Query {
   items(status: String, limit: Int): [Item!]!
   favorites(offset: Int, limit: Int): [Item!]!
@@ -96,10 +95,8 @@ describe('list operation directives', () => {
     expect(mutation).toContain('"when": {');
     expect(mutation).toContain('"must": {');
     expect(mutation).toContain('"mustNot": {');
-    // the variable stays a variable: the runtime resolves it against the mutation's own
     expect(mutation).toContain('"kind": "Variable"');
     expect(mutation).toContain('"name": "status"');
-    // the list-declaring field carries its own arguments as the filters to compare
     const query = await compiled.artifact('Inbox');
     expect(query).toContain('"filters": {');
     expect(query).toContain('"kind": "StringValue"');

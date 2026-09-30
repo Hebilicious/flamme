@@ -58,7 +58,6 @@ describe('createTransport', () => {
   });
 
   it('raises an HttpError when the endpoint answers a body that is not a JSON object', async () => {
-    // A 200 whose body is valid JSON but not an object: no transport may hand that on as a result.
     const odd = createServer((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('null');
@@ -142,7 +141,6 @@ describe('the router resolves the optional id', () => {
       app.client,
       'dex 1',
     );
-    // the generated layout is the record for `/` and redirects to the default id's own path
     expect(app.router.currentRoute.value.path).toBe('/1');
     app.dispose();
   });

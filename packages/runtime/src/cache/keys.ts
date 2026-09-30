@@ -39,7 +39,6 @@ export function computeKey(field: string, args?: Readonly<Record<string, GraphQL
  * string is left alone and an escaped quote does not end the string (§6.3).
  */
 export function evaluateKey(keyRaw: string, variables: Variables): string {
-  // fast path: no variable interpolation needed
   if (!keyRaw.includes('$')) {
     return keyRaw;
   }
@@ -52,14 +51,12 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
   while (index < keyRaw.length) {
     const char = keyRaw[index] ?? '';
 
-    // we are in the middle of a variable name
     if (variableName !== '') {
       if (VARIABLE_CHARS.has(char)) {
         variableName += char;
         index += 1;
         continue;
       }
-      // the variable name ended: substitute it and re-handle this character
       evaluated += jsonValue(variables[variableName.slice(1)]);
       variableName = '';
       continue;
@@ -71,8 +68,6 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
       continue;
     }
 
-    // an escape sequence inside a string consumes the next character verbatim, so `\"` does not
-    // toggle the string state
     if (inString && char === '\\') {
       evaluated += char + (keyRaw[index + 1] ?? '');
       index += 2;
@@ -87,7 +82,6 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
     index += 1;
   }
 
-  // a variable that ends the key is still substituted
   if (variableName !== '') {
     evaluated += jsonValue(variables[variableName.slice(1)]);
   }
@@ -107,7 +101,6 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
 export function computeID(config: CacheConfig, type: string, data: unknown): string {
   const record = asRecord(data);
 
-  // third form: a connection field whose element type is embedded
   if (record !== null && typeof record['parent'] === 'string' && typeof record['keyRaw'] === 'string') {
     return `${type}:${record['parent']}:${record['keyRaw']}`;
   }
@@ -128,7 +121,6 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
     return values.join(KEY_SEPARATOR);
   }
 
-  // a type with no configured key set is embedded; this is only reachable through a direct call
   if (config.keys?.[type] === undefined || isProduction()) {
     return payloadID(type, record);
   }
@@ -169,8 +161,6 @@ export function recordIdFor(config: CacheConfig, type: string, data: unknown): s
   ) {
     return `${type}:${computeID(config, type, data)}`;
   }
-  // an explicitly configured key set is a contract: a payload that cannot satisfy it degrades in
-  // production and throws in dev, it never becomes an embedded record by accident
   if (config.keys?.[type] !== undefined) {
     return `${type}:${computeID(config, type, data)}`;
   }

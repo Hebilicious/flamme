@@ -107,7 +107,6 @@ const FAMILY_THREE: readonly string[] = ['1', '2', '3'].map(
 /** Runs the microtask queue until the registry has asked for `url`. */
 async function untilAsked(url: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    // a real timer as well as the microtask queue: the mock transport answers on a 1ms delay
     // oxlint-disable-next-line no-await-in-loop -- the registry's queue is driven one turn at a time
     await new Promise((resolve) => setTimeout(resolve, 5));
     // oxlint-disable-next-line no-await-in-loop -- the reads settle on the microtask queue
@@ -141,7 +140,6 @@ function chainLinks(app: MountedApp): readonly string[] {
 }
 
 beforeEach(() => {
-  // the registry is module state: a sprite one test left undecoded must not answer the next one
   resetPreloadedSprites();
   GatedImage.created.length = 0;
   Object.defineProperty(globalThis, 'Image', {
@@ -160,8 +158,6 @@ describe('the chain across a move between species', () => {
   it('keeps the previous forms painted until the new chain’s bitmaps are decoded', async () => {
     const mock = createMockTransport({ species: TWO_FAMILIES, delayMs: 1 });
     const app = await mountApp({ transport: mock.transport, path: '/3' });
-    // species 3's own screen, and only that: the warm for species 4 asks for its sprites, and they
-    // are left undecoded so the move below has something to hold
     await settleSprites(FAMILY_THREE);
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the chain of species 3');
     expect(chainSprites(app)).toEqual([
@@ -170,7 +166,6 @@ describe('the chain across a move between species', () => {
       'https://sprites.test/3.png',
     ]);
 
-    // the move: species 4's sprites are asked for but not decoded, so the boxes are the ones in flight
     await app.router.push('/4');
     await untilAsked('https://sprites.test/4.png');
     await waitFor(
@@ -182,16 +177,13 @@ describe('the chain across a move between species', () => {
     expect(app.wrapper.findAll('[data-testid="evolution-chain"] .preview-placeholder')).toHaveLength(
       3,
     );
-    // the boxes are **not** empty: they are painting the chain of the species the reader left
     expect(chainSprites(app)).toEqual([
       'https://sprites.test/1.png',
       'https://sprites.test/2.png',
       'https://sprites.test/3.png',
     ]);
-    // and no box fell back to its skeleton
     expect(app.wrapper.findAll('[data-testid="evolution-chain"] .preview-slot')).toHaveLength(0);
 
-    // the destination's own bitmaps land: the whole screen swaps, chain included
     await settleSprites();
     await waitFor(() => chainLinks(app).length === 3, app.client, 'the chain of species 4');
     expect(chainLinks(app)).toEqual(['/4', '/5', '/6']);
@@ -212,8 +204,6 @@ describe('the chain across a move between species', () => {
       app.client,
       'the route to species 4',
     );
-    // nothing was on screen to keep: the slot reserves its box and shows its own skeleton until the
-    // bitmaps of its own chain can be painted
     expect(chainLinks(app)).toHaveLength(0);
     expect(chainSprites(app)).toEqual([null, null, null]);
 

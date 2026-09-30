@@ -105,7 +105,6 @@ function buildFiles(version: string, chunk: string): string[] {
 describe('the generated service worker', () => {
   describe('the source-level guards', () => {
     it('names its cache after the build version', () => {
-      // A changed byte is a new cache name, which is what keeps two builds out of one cache.
       const script = renderServiceWorker({ version: 'abc123' });
       expect(script).toContain('const VERSION = "abc123"');
       expect(script).toContain(`const CACHE = ${JSON.stringify(GENERATION_PREFIX)} + VERSION;`);
@@ -119,15 +118,12 @@ describe('the generated service worker', () => {
     });
 
     it('carries the shared hashed-asset pattern, and gates the cache-first branch on it', () => {
-      // The pattern is `scripts/sw-policy.ts`'s, so the guard below and the worker cannot disagree.
       const script = renderServiceWorker({ version: 'abc123' });
       expect(script).toContain(`const HASHED = new RegExp(${JSON.stringify(HASHED_ASSET_PATTERN_SOURCE)});`);
       expect(script).toContain("if (request.mode !== 'navigate' && isHashed(url.pathname))");
     });
 
     it('revalidates every non-navigated URL it did not classify as hashed', () => {
-      // The one place a request is re-issued: `no-cache` is the revalidation a non-hashed URL needs.
-      // The only bare `fetch(request)` in the script is the hashed branch's network fallback.
       const script = renderServiceWorker({ version: 'abc123' });
       expect(script).toContain("await fetch(request, { cache: 'no-cache' })");
       expect(script.match(/return fetch\(request\);/g)).toHaveLength(1);
@@ -135,8 +131,6 @@ describe('the generated service worker', () => {
     });
 
     it('takes over only after a complete precache, and claims its pages', () => {
-      // `addAll` rejects on the first file it cannot fetch, so a rejected install never reaches
-      // `skipWaiting`; there is no waiting room for a completed one, and the open pages are claimed.
       const script = renderServiceWorker({ version: 'abc123' });
       expect(script).toMatch(/await precache\(\);[\s\S]*await self\.skipWaiting\(\)/);
       expect(script).toContain('await self.clients.claim()');
@@ -152,9 +146,6 @@ describe('the generated service worker', () => {
     });
 
     it('makes every non-hashed URL the build produces network-first', () => {
-      // The oracle is `precacheUrls`, the function that writes the manifest: whatever it emits is
-      // what the worker is asked for, and a URL whose name does not carry its content hash can change
-      // under that name. The list is the shapes the build produces for every asset class.
       const produced = [
         'index.html',
         'proofs/index.html',
@@ -167,13 +158,11 @@ describe('the generated service worker', () => {
         'precache-manifest.json',
         'assets/index-Bd3xY9z1.js.map',
       ];
-      // And the real build's own list, when one is on disk: the same assertion over the actual tree.
       const manifest = resolve(appDir, 'dist/precache-manifest.json');
       const built: string[] = existsSync(manifest) ? manifestFiles(readFileSync(manifest, 'utf8')) : [];
       const urls = [...precacheUrls(produced), ...built];
       const wrong = urls.filter((url) => (strategyFor(url) === 'cache-first') !== isContentHashed(url));
       expect(wrong).toEqual([]);
-      // The non-hashed classes are all here, so the assertion above is not vacuous.
       const plainly = ['/', '/proofs', '/search-index.json', '/favicon.svg', '/index.html'];
       const hashed = ['/assets/index-Bd3xY9z1.js', '/assets/style-Bdo8ZKHe.css'];
       expect(plainly.filter((url) => strategyFor(url) !== 'network-first')).toEqual([]);
@@ -193,8 +182,6 @@ describe('the generated service worker', () => {
     });
 
     it('precaches before it takes over, so an incomplete build never activates', async () => {
-      // `addAll` rejects on the first file it cannot fetch; the install fails, so `skipWaiting` is
-      // never reached and the previous version keeps serving.
       const network = tree(V1, buildFiles(V1, ENTRY_1));
       network.delete(ENTRY_1);
       const harness = new WorkerHarness(network);
@@ -245,8 +232,6 @@ describe('the generated service worker', () => {
     });
 
     it('revalidates a document instead of serving the cached copy', async () => {
-      // A poisoned cache entry of the current generation is the failure this rules out: HTML can
-      // change under its own URL, so a cached document is never the answer while the network is up.
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
       harness.cache(`${GENERATION_PREFIX}${V1}`).entries.set(
         '/proofs',
@@ -282,9 +267,6 @@ describe('the generated service worker', () => {
     });
 
     it('never writes a runtime request into the cache', async () => {
-      // The precache is complete by construction, so a miss is a URL the build did not produce. A
-      // cache that fills itself would hold responses no build vouches for, and the next request for
-      // the same URL would be answered from it.
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
       harness.network.set('/assets/late-abcdefgh.js', new FakeResponse('late chunk'));
       harness.network.set('/graphql', new FakeResponse('{"data":null}'));
@@ -316,8 +298,6 @@ describe('the generated service worker', () => {
 
   describe('the grace and the purge', () => {
     it('keeps the generation it replaced, and serves the old chunk from it', async () => {
-      // The page that has not reloaded yet still has the previous build's markup, which names the
-      // previous build's chunks. The deploy renamed them, so the previous cache is the only answer.
       const state = newState();
       await publish(state, V1, buildFiles(V1, ENTRY_1));
       const v2 = await publish(state, V2, buildFiles(V2, ENTRY_2));
@@ -339,8 +319,6 @@ describe('the generated service worker', () => {
     });
 
     it('deletes the oldest generation after two updates, and its chunks with it', async () => {
-      // The bound: one grace generation, never a pile of them. After two updates the first build is
-      // gone from the device, so an even older page cannot hold the app open forever.
       const state = newState();
       await publish(state, V1, buildFiles(V1, ENTRY_1));
       await publish(state, V2, buildFiles(V2, ENTRY_2));
@@ -362,8 +340,6 @@ describe('the generated service worker', () => {
     });
 
     it('keeps the current generation when the record of the previous one is gone', async () => {
-      // The record is a cache entry, not a fact about the world: losing it costs the grace and never
-      // the build being served, and the next activation records a fresh list.
       const state = newState();
       await publish(state, V1, buildFiles(V1, ENTRY_1));
       state.caches.get(META_CACHE_NAME)?.entries.clear();
@@ -385,7 +361,6 @@ describe('the generated service worker', () => {
     });
 
     it('still honours SKIP_WAITING from a page of an older build', async () => {
-      // Builds before this one shipped an update button; its click must not hang on the new worker.
       const harness = await publish(newState(), V1, buildFiles(V1, ENTRY_1));
       harness.skipped.length = 0;
       await harness.dispatch('message', { data: { type: SKIP_WAITING } });

@@ -37,7 +37,6 @@ function rooted(): Cache {
 describe('the three states of a @list membership (§6.7)', () => {
   it('never registered and never written reads as missing, not as an empty list', () => {
     const cache = rooted();
-    // the two inputs of the defect: `_ROOT_` exists, and the list name was never registered
     expect(cache.storage.hasRecord(ROOT)).toBe(true);
     expect(cache.lists.has('FavoriteSpecies')).toBe(false);
 
@@ -50,8 +49,6 @@ describe('the three states of a @list membership (§6.7)', () => {
     expect(read.partial).toBe(true);
     expect(read.hasData).toBe(false);
     expect(read.data).toBeNull();
-    // the missing field is still indexed, so the response that fills the membership dirties this
-    // key and a subscribed store re-reads it
     expect(read.readFields).toContain('ids');
   });
 
@@ -109,8 +106,6 @@ describe('the three states of a @list membership (§6.7)', () => {
       data: { favorites: [speciesPayload({ id: 1 })] },
       variables: {},
     });
-    // `lists.clear()` drops the registrations only; the membership array is a storage record, so
-    // the list is still *known* and must not turn into a missing field
     cache.lists.clear();
     expect(cache.lists.has('FavoriteSpecies')).toBe(false);
 

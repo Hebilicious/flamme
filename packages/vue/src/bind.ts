@@ -35,8 +35,6 @@ export interface BoundFlammeComposables {
  */
 export function bindClient(name: string): BoundFlammeComposables {
   const bound = <A extends { readonly client?: string }>(artifact: A): A => {
-    // Resolved once per call, in setup, exactly as the unbound composables resolve theirs; an
-    // unknown name throws here rather than at the first request.
     useFlamme(name);
     if (artifact.client === undefined) {
       return { ...artifact, client: name };

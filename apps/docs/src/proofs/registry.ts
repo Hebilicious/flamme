@@ -40,46 +40,32 @@ import type { ProofCheck } from './types.js';
 
 /** Every check the content may name, by name. */
 export const CHECKS: ReadonlyMap<string, ProofCheck> = new Map<string, ProofCheck>([
-  // The cache and the records it holds.
   ['warm-cache-paints', warmCachePaints],
   ['fragment-sees-cache-write', fragmentSeesCacheWrite],
   ['partial-read-reports-partial', partialReadReportsPartial],
-  // Fragments and what a component may read.
   ['masked-read-hides-parent-fields', maskedReadHidesParentFields],
   ['masked-read-is-compile-error', maskedReadIsCompileError],
-  // Directives.
   ['direct-selection-drops-optional-field', directSelectionDropsOptionalField],
   ['defer-renders-fallback-first', deferRendersFallbackFirst],
-  // The list surface: the filters a list operation applies under, and the page surface a fragment owns.
   ['when-filter-mismatch-keeps-list', whenFilterMismatchKeepsList],
   ['fragment-page-joins-the-read', fragmentPageJoinsTheRead],
-  // Local-first writes.
   ['offline-write-replays-once', offlineWriteReplaysOnce],
   ['optimistic-write-visible-first', optimisticWriteVisibleFirst],
-  // Subscriptions, server rendering and the plugin seam.
   ['subscription-receives-frame', subscriptionReceivesFrame],
   ['subscription-runs-over-graphql-sse', subscriptionRunsOverSse],
   ['ssr-renders-a-route', ssrRendersARoute],
   ['hydration-keeps-the-cache', ssrRendersARoute],
   ['client-plugin-sees-request', clientPluginSeesRequests],
-  // Errors and the command line.
   ['transport-failure-is-network-error', transportFailureIsNetworkError],
   ['flamme-check-reports-error', flammeCheckJsonDiagnostic],
   ['flamme-check-exit-code', flammeCheckExitCode],
   ['flamme-check-json-diagnostic', flammeCheckJsonDiagnostic],
-  // Effect.
   ['effect-program-runs-a-query', effectProgramRunsQuery],
-  // The route chain a navigation resolves, and what a second navigation costs.
   ['one-request-per-navigation', oneRequestPerNavigation],
-  // The composed operation: one request per navigation, named after the composed artifact.
   ['composition-one-request', compositionOneRequest],
-  // The escape hatch: a region whose data no loader in its chain selected owns its own request.
   ['component-query-owns-its-request', componentQueryOwnsItsRequest],
-  // The document extensions: a `.graphql` document is a `.gql` document.
   ['graphql-document-is-typed', graphqlDocumentIsTyped],
-  // Persisted queries: the id on the wire, and the retry that carries the document.
   ['persisted-query-sends-id-first', persistedQuerySendsIdFirst],
-  // The whole registry, as one verdict a reader can press. Last, and it skips itself.
   ['every-registered-check-passes', everyRegisteredCheckPasses],
 ]);
 

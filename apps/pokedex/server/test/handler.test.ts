@@ -278,7 +278,6 @@ describe('graphql handler', () => {
     const favorites = await post({ query: 'query { favorites { id name } }' });
     expect(favorites.body['data']).toEqual({ favorites: [{ id: 151, name: 'Mew' }] });
 
-    // Put the shared state back so other tests are order-independent.
     await post({
       query: 'mutation ($id: Int!) { toggleFavorite(id: $id) { species { id } } }',
       variables: { id: 151 },

@@ -100,10 +100,6 @@ import {
   type keyFieldsForType,
 } from '../src/index.js';
 
-/* -------------------------------------------------------------------------------------------------
- * 1. The ` $fragments` marker and `FragmentRef` (§3.2, D2, D3)
- * ----------------------------------------------------------------------------------------------- */
-
 /**
  * §3.4 `SpriteInfo$key`, spelled exactly as the compiler emits it: the marker and nothing else.
  * The discriminant stays on `$data`'s loading variant, never on `$key` (D3, §8.9).
@@ -113,20 +109,16 @@ type SpriteInfoKey = {
 };
 
 test('the marker key is ` $fragments`, with its leading space', () => {
-  // `satisfies` pins the declared literal type; the runtime value is pinned by mask.test.ts.
   const key: ' $fragments' = fragmentKey;
   void key;
   expectTypeOf<keyof SpriteInfoKey>().toEqualTypeOf<' $fragments'>();
   expectTypeOf<SpriteInfoKey>().not.toHaveProperty(' $loadingFrame');
   expectTypeOf<SpriteInfoKey[' $fragments']>().toEqualTypeOf<{ readonly SpriteInfo: FragmentRef }>();
-  // the unspaced spelling is a different key, so a hand-written one is not a valid parent
   expectTypeOf<{ readonly $fragments: { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
   expectTypeOf<{ readonly ' $fragments ': { readonly SpriteInfo: FragmentRef } }>().not.toExtend<SpriteInfoKey>();
 });
 
 test('FragmentMarker is the flat runtime shape stored under the marker key', () => {
-  // The cache stores the fragment references DIRECTLY under ` $fragments`
-  // (D3, spec 8.4), so the marker is a record of references and nothing else.
   expectTypeOf<FragmentMarker>().toEqualTypeOf<Readonly<Record<string, FragmentReference>>>();
 })
 
@@ -140,10 +132,6 @@ test('FragmentRef is the { parent, variables } payload, and both fields are requ
   expectTypeOf<{ readonly variables: Variables }>().not.toExtend<FragmentRef>();
   expectTypeOf<Record<string, never>>().not.toExtend<FragmentRef>();
 });
-
-/* -------------------------------------------------------------------------------------------------
- * 2. The loading-frame brand and the two predicates (§8.7, D3)
- * ----------------------------------------------------------------------------------------------- */
 
 type LoadedSpecies = {
   readonly id: number;
@@ -173,7 +161,6 @@ test('LoadedBranchOf removes exactly the frames, and keeps placeholder leaves', 
   expectTypeOf<LoadedBranchOf<Species>>().toEqualTypeOf<LoadedSpecies>();
   expectTypeOf<LoadedBranchOf<LoadedSpecies>>().toEqualTypeOf<LoadedSpecies>();
   expectTypeOf<LoadedBranchOf<{ readonly ' $loadingFrame': true }>>().toBeNever();
-  // a leaf union is untouched: `LoadingType` is a placeholder leaf, not a frame
   expectTypeOf<LoadedBranchOf<number | LoadingType>>().toEqualTypeOf<number | LoadingType>();
 });
 
@@ -219,10 +206,6 @@ test('a raw unmasked object is not assignable to a `$key` type (REQ-2.3)', () =>
   expectTypeOf<object>().not.toExtend<SpriteInfoKey>();
 });
 
-/* -------------------------------------------------------------------------------------------------
- * 3. Cache policies: one union, every surface (§5.5, D5)
- * ----------------------------------------------------------------------------------------------- */
-
 test('every policy surface uses the one CachePolicy union', () => {
   expectTypeOf<CachePolicy>().toEqualTypeOf<'CacheOrNetwork' | 'NetworkOnly' | 'CacheAndNetwork' | 'CacheOnly'>();
   expectTypeOf<NonNullable<ClientConfig['cachePolicy']>>().toEqualTypeOf<CachePolicy>();
@@ -231,14 +214,9 @@ test('every policy surface uses the one CachePolicy union', () => {
   expectTypeOf<NonNullable<ObserveOptions<unknown>['policy']>>().toEqualTypeOf<CachePolicy>();
   expectTypeOf<NonNullable<Artifact['policy']>>().toEqualTypeOf<CachePolicy>();
   expectTypeOf<NonNullable<QueryResult['source']>>().toEqualTypeOf<DataSource>();
-  // an arbitrary string is not a policy: the caller cannot smuggle a policy past the type
   expectTypeOf<string>().not.toExtend<CachePolicy>();
   expectTypeOf<'cache-or-network'>().not.toExtend<CachePolicy>();
 });
-
-/* -------------------------------------------------------------------------------------------------
- * 4. The §3.3 worked example: the `Info` artifact literal
- * ----------------------------------------------------------------------------------------------- */
 
 type InfoResult = {
   readonly species: {
@@ -403,7 +381,6 @@ test('the Artifact type accepts the §3.3 worked example', () => {
   expectTypeOf(document).toExtend<Artifact>();
   expectTypeOf(document.kind).toEqualTypeOf<'query'>();
   expectTypeOf(document.selection.fields?.['species']).toExtend<FieldSpec | undefined>();
-  // the handle keeps the literal `kind`, but widens the plain `string`/policy members
   expectTypeOf(infoArtifact.hash).toEqualTypeOf<'f2e3a6dce54cc74c801622b8e1d2a4dd63a0928b6b41c380bb9b4cc69295bf76'>();
   expectTypeOf(infoArtifact.rootType).toEqualTypeOf<'Query'>();
   expectTypeOf(infoArtifact.policy).toEqualTypeOf<'CacheOrNetwork'>();
@@ -443,7 +420,6 @@ test('a malformed artifact is rejected: the required members are not optional', 
   // @ts-expect-error `modifiers` carries the full GraphQL type string and is required (§3.2)
   const missingModifiers: FieldSpec = { type: 'Species', keyRaw: 'species(id: $id)' };
   expectTypeOf(field).toExtend<FieldSpec>();
-  // `missingModifiers` is a negative pin through `@ts-expect-error`: the assignment must fail.
   void missingModifiers;
 });
 
@@ -478,10 +454,6 @@ test('the list and mutation-payload metadata are part of the artifact surface', 
   expectTypeOf<GraphQLValue>().toExtend<GraphQLValue>();
 });
 
-/* -------------------------------------------------------------------------------------------------
- * 5. The transport, plugin, store and lifecycle contracts (§5)
- * ----------------------------------------------------------------------------------------------- */
-
 test('the transport seam and the client config are the declared shapes', () => {
   expectTypeOf<PipelineStage>().toEqualTypeOf<'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end'>();
   expectTypeOf<TransportRequest['variables']>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
@@ -505,10 +477,6 @@ test('the lifecycle seam is a factory of QueryLifecycle (REQ-2.9)', () => {
   >();
 });
 
-/* -------------------------------------------------------------------------------------------------
- * 6. The error taxonomy (§12.1)
- * ----------------------------------------------------------------------------------------------- */
-
 test('every runtime error carries its FLM code as a literal type', () => {
   expectTypeOf<NetworkError['code']>().toEqualTypeOf<'FLM3001'>();
   expectTypeOf<HttpError['code']>().toEqualTypeOf<'FLM3002'>();
@@ -522,7 +490,6 @@ test('every runtime error carries its FLM code as a literal type', () => {
   expectTypeOf<ClientDisposedError['code']>().toEqualTypeOf<'FLM4006'>();
   expectTypeOf<MaskedFieldReadError['code']>().toEqualTypeOf<'FLM4007'>();
   expectTypeOf<FrozenSnapshotError['code']>().toEqualTypeOf<'FLM4008'>();
-  // the family is catchable as one type, and the base code is the open `FLM${number}` shape
   expectTypeOf<FlammeRuntimeError['code']>().toEqualTypeOf<`FLM${number}`>();
   expectTypeOf<NetworkError>().toExtend<FlammeRuntimeError>();
   expectTypeOf<HttpError>().toExtend<FlammeRuntimeError>();
@@ -560,10 +527,6 @@ test('the error constructors take the message first, the code fields, then optio
     [message: string, field: string, recordId: RecordId, options?: FlammeRuntimeErrorOptions | undefined]
   >();
 });
-
-/* -------------------------------------------------------------------------------------------------
- * 7. Surface completeness: every declared contract is importable as a type
- * ----------------------------------------------------------------------------------------------- */
 
 /**
  * One reference per contract name the package exports, so a declaration that is missing, silently
@@ -650,7 +613,6 @@ test('every declared contract is importable as a type', () => {
   expectTypeOf<ContractSurface['serialized']>().toExtend<SerializedCache>();
   expectTypeOf<ContractSurface['stage']>().toEqualTypeOf<PipelineStage>();
   expectTypeOf<ContractSurface['createClient']>().returns.toExtend<Client>();
-  // the factory is generic; its uninstantiated return type is `QueryLifecycle<unknown>`
   expectTypeOf<ContractSurface['createQueryLifecycle']>().returns.toExtend<QueryLifecycle>();
   expectTypeOf<ContractSurface['cursorHandlers']>().returns.toHaveProperty('loadNextPage');
   expectTypeOf<ContractSurface['cursorHandlers']>().returns.toHaveProperty('previousCursor');

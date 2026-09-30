@@ -104,8 +104,6 @@ export const deferRendersFallbackFirst: ProofCheck = async (host): Promise<Proof
     if (request.operationName !== 'ProofDefer') {
       return base(request, signal);
     }
-    // The first payload: the parent's own fields, the deferred fragment's fields absent, `hasNext`.
-    // The spread's fields are the ones the patch will deliver, so they are the only ones dropped.
     const first = await base(request, signal);
     const page = first.data?.['page'];
     const wrapper = typeof page === 'object' && page !== null ? page : null;
@@ -134,9 +132,6 @@ export const deferRendersFallbackFirst: ProofCheck = async (host): Promise<Proof
   });
   try {
     const store = client.client.observe({ artifact: ProofDefer, variables: { slug: SLUG } });
-    // One subscriber starts the store's cache subscription, so the mounted boundary re-renders as
-    // each payload is committed rather than reading one frozen result. Both the subscription and the
-    // mount happen before the send: the first payload has to be observed while the patch is held.
     const off = store.subscribe(() => undefined);
     const boundary = mountBoundary(client, store, off);
     const sending = store.send({ variables: { slug: SLUG } });
@@ -146,8 +141,6 @@ export const deferRendersFallbackFirst: ProofCheck = async (host): Promise<Proof
     const firstLabel = first?.deferred?.[LABEL] ?? 'absent';
     const firstTitle = first?.data?.page?.title ?? null;
     const firstHtml = readHtml(client, SLUG);
-    // This check's transport is a wrapper, so the client's own log belongs to the transport the host
-    // built; the wrapper counts what the client asked it for.
     const requestsDuring = asked;
     const duringFallback = boundary.text();
 
@@ -196,7 +189,6 @@ async function firstPayload(
   store: { readonly state: { readonly hasNext: boolean; readonly data: unknown } | undefined },
 ): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    // The flag is set on the commit that also carries the payload, so both are there together.
     if (store.state !== undefined && store.state.hasNext && store.state.data !== null) return;
     // oxlint-disable-next-line eslint/no-await-in-loop -- the wait is the point: each turn re-reads
     await new Promise((resolve) => {

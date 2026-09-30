@@ -163,13 +163,6 @@ function count(): number {
 function start(url: string, remember: boolean, priority: 'high' | 'low'): void {
   const image = new Image();
   image.decoding = 'async';
-  // The two tiers fetch at different priorities, and they are the reader's own words for what they
-  // want: an **urgent** warm is the sprite of the screen the reader is about to be on (the species
-  // either side of this one, an evolution form, a hovered row), so it is as urgent as the sprite the
-  // reader is looking at, and it is marked `high` the way the rows' own `<img>` elements are. The
-  // **scroll window** and the idle remainder are speculative by definition: they stay `low`, so a
-  // warm can never occupy the browser's connections and leave the visible sprite waiting behind a
-  // tail.
   image.fetchPriority = priority;
   const release = (): void => {
     inFlight.delete(url);
@@ -187,12 +180,9 @@ function start(url: string, remember: boolean, priority: 'high' | 'low'): void {
       ready();
       return;
     }
-    // the decoded bitmap, not just the bytes: this is what lets a row's own `<img>` paint in the
-    // frame it mounts instead of showing an empty panel for one or two
     image.decode().then(ready, ready);
   });
   image.addEventListener('error', () => {
-    // a failure is an answer: the URL is not asked for again, and `Sprite.vue` shows its checker
     failed.add(url);
     release();
   });
@@ -222,13 +212,10 @@ function pump(): void {
     if (url === undefined) {
       return;
     }
-    // the urgent warms and the scroll window keep their bitmaps; the idle remainder only warms bytes
     const decode = urgentUrl !== undefined || windowUrl !== undefined;
     if (settled(url, decode)) {
       continue;
     }
-    // the urgent tier is the reader's next screen, so it fetches at the priority the reader's own
-    // sprites use; the scroll window and the remainder stay deliberately low (see `start`)
     start(url, decode, urgentUrl === undefined ? 'low' : 'high');
   }
 }
@@ -329,7 +316,6 @@ export function decodeSprite(url: string | null | undefined): Promise<boolean> {
   }
   const held = decoded.get(url);
   if (held !== undefined) {
-    // the LRU touch: the bitmap a caller is about to paint is the most recently wanted one
     decoded.delete(url);
     decoded.set(url, held);
     return Promise.resolve(true);
@@ -338,10 +324,6 @@ export function decodeSprite(url: string | null | undefined): Promise<boolean> {
   if (existing !== undefined) {
     return existing;
   }
-  // An engine that cannot decode on demand (jsdom, an old WebKit) never reports a bitmap either, so
-  // there is nothing to wait for: the caller paints, which is the same rule `Sprite.vue` states for
-  // its own `<img>`. Without this a caller that holds a bitmap until the next one is ready would
-  // hold it forever in a test environment.
   if (!engineDecodes()) {
     return Promise.resolve(true);
   }
@@ -360,8 +342,6 @@ export function decodeSprite(url: string | null | undefined): Promise<boolean> {
         finish(true);
         return;
       }
-      // a decode that rejects (a broken file, a browser without a decoder for it) still has bytes
-      // that can be painted, and showing them is better than holding the previous bitmap forever
       image.decode().then(
         () => {
           keepDecoded(url, image);

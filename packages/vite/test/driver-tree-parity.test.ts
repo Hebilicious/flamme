@@ -97,8 +97,6 @@ describe('the Vite driver and the CLI driver', () => {
       const run = await runCodegen({ config, cache: {} });
       await writeRoutes(run.routes, config.runtimeDir);
       const viteTree = await tree(config.runtimeDir);
-      // The route table is what this comparison is about: without it the comparison
-      // would pass on an empty diff of the wrong thing.
       expect([...viteTree.keys()]).toContain('routes.ts');
       expect([...viteTree.keys()]).toContain('auto-routes.ts');
 
@@ -129,9 +127,6 @@ describe('the Vite driver and the CLI driver', () => {
         expect(viteTree.has(file)).toBe(true);
         expect(cliTree.has(file)).toBe(false);
       }
-      // The Vite driver also owns the per-record modules of the records that declare a query, and
-      // the composed artifact of every composing record: the CLI driver without the routes plugin
-      // runs neither pass.
       const routeOwned = (key: string): boolean =>
         routeFiles.includes(key) ||
         key.startsWith('records/') ||
@@ -139,7 +134,6 @@ describe('the Vite driver and the CLI driver', () => {
       const routeOwnedFiles = [...viteTree.keys()].filter((key) => routeOwned(key));
       expect(routeOwnedFiles.length).toBeGreaterThan(0);
       expect(routeOwnedFiles.filter((key) => cliTree.has(key))).toEqual([]);
-      // Everything else is the compiler's, and it is identical.
       const rest = [...viteTree.keys()].filter((key) => !routeOwned(key)).toSorted();
       expect([...cliTree.keys()].toSorted()).toEqual(rest);
     } finally {

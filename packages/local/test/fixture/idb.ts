@@ -80,8 +80,6 @@ export function fakeIndexedDB(): FakeIndexedDB {
           },
           transaction: (store: string, mode): IDBTransactionLike => {
             modes.push(mode);
-            // a request that fails aborts its transaction, which is why the adapter can await
-            // completion instead of every single request
             const state: { failed: Error | null } = { failed: null };
             const storeHandle: IDBObjectStoreLike = {
               get: (key: string) => request(data.get(`${name}/${store}/${key}`) ?? undefined),

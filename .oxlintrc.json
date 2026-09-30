@@ -48,6 +48,12 @@
         "ts-check": false,
         "minimumDescriptionLength": 10
       }
+    ],
+    "eslint/no-inline-comments": [
+      "error",
+      {
+        "ignorePattern": "@vite-|__PURE__|webpackIgnore"
+      }
     ]
   },
   "overrides": [

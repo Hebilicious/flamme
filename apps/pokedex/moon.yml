@@ -5,22 +5,15 @@ language: 'typescript'
 stack: 'frontend'
 tags: ['typescript', 'application', 'vue']
 
-# The fixture API (`server/**`) and its vendored dataset (`data/**`) are task
-# inputs, on top of the groups inherited from `.moon/tasks/all.yml`.
 fileGroups:
   sources:
     - 'src/**/*'
     - 'shared/**/*'
     - 'server/**/*.ts'
     - 'server/schema.graphql'
-    # `data/.cache/` (the generator's raw PokeAPI responses, 197 MB) is deliberately not an input:
-    # it is a re-run cache, not a source. The derived files are.
     - 'data/*.ts'
-    # The committed fixture, named rather than globbed: `data/dataset.json` is a `generate --dump`
-    # artifact (gitignored) and must not hash this task.
     - 'data/pokeapi.json'
     - 'data/*.md'
-    # The sprite set and the PWA icons are copied into `dist/`, so a change is a build change.
     - 'public/**/*'
   tests:
     - 'test/**/*'
@@ -36,14 +29,6 @@ fileGroups:
 
 tasks:
   codegen:
-    # The CLI writes `.flamme/**`, the same tree the Vite plugin's
-    # `buildStart` writes (`spec/spec.md` §10.5, §10.6). `outputs` covers the
-    # WHOLE tree: `outputs` hydration deletes non-matching files and moon injects
-    # this glob into the inputs of every task that depends on `~:codegen`.
-    #
-    # `flamme.config.ts` lists `flammeRoutesPlugin()` from `@flamme/vite`, which writes the
-    # filesystem route table (`routes.ts`, `auto-routes.ts`) in the same pass, so the dependency on
-    # `^:build` is what makes that plugin importable by Node.
     command: 'flamme'
     args:
       - 'generate'
@@ -57,9 +42,6 @@ tasks:
     outputs:
       - '.flamme/**'
   test:
-    # `vitest.config.ts` declares both suites: the app (jsdom, `test/`) and the
-    # fixture API (node, `server/test/`), so one run covers the project. It also
-    # mounts `flamme()`, which the app's `graphql()`/`.gql` sources need.
     deps:
       - '~:codegen'
     options:
@@ -74,9 +56,6 @@ tasks:
       - '--coverage.thresholds.branches=85'
       - '--coverage.thresholds.statements=90'
   typecheck:
-    # The inherited task type-checks the Vue app (`vue-tsc -p tsconfig.json`),
-    # which extends the generated tsconfig; the fixture API is a strict Node
-    # project with its own tsconfig.
     deps:
       - 'typecheck-server'
       - '~:codegen'
@@ -86,8 +65,6 @@ tasks:
       - '-p'
       - 'server/tsconfig.json'
   build:
-    # Two bundles are produced: the default `@vitejs/plugin-vue` one (`build`)
-    # and the Vize one (`build-vize`). Both are type-gated on the generated tree.
     deps:
       - '^:build'
       - '~:codegen'

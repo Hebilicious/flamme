@@ -37,10 +37,6 @@ describe('scanBlock range recovery', () => {
   });
 
   it('documents the GraphQL<`…`> gap: core reports no candidate at all', () => {
-    // §4.3 step 3 lists `GraphQL<\`…\`>` as a document surface, but
-    // `scanCode` in @flamme/core extracts nothing for it, so there is no
-    // artifact to bind and the rewrite has nothing to replace. Pinned here so a
-    // core fix shows up as a failure of this test.
     const code = 'type A = GraphQL<`query Info { id }`>\n';
 
     expect(scan(code).ranges).toEqual([]);

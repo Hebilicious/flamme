@@ -138,7 +138,6 @@ function apqServer(manifest: Manifest): {
     calls.push({ body });
     const document = body['query'];
     if (typeof document === 'string') {
-      // The server's own registration rule: hash what it received.
       registered.set(hashDocument(document), document);
       return Promise.resolve(answer({ data: favoritesPayload() }));
     }
@@ -197,8 +196,6 @@ describe('a persisted request against a manifest-registered endpoint', () => {
 
   it('resolves through the manifest id and the not-found retry', async () => {
     const server = apqServer(manifest);
-    // A freshly deployed endpoint that has not loaded the manifest yet: the id
-    // is unknown, so the server answers with the APQ miss.
     server.registered.clear();
     const client = new Client({
       fetch: createFetchTransport({ url: '/graphql', fetch: server.fetch }),
@@ -210,14 +207,11 @@ describe('a persisted request against a manifest-registered endpoint', () => {
     const result = await client.query(runtimeArtifact(favorites), { variables: {} });
 
     expect(result.data?.['favorites']).toHaveLength(1);
-    // Two requests: the id alone, then the document after the miss.
     expect(server.calls).toHaveLength(2);
     expect('query' in (server.calls[0]?.body ?? {})).toBe(false);
     expect(server.calls[1]?.body['query']).toBe(favorites.raw);
-    // The server hashed the document it received and got the manifest id.
     expect(server.registered.has(favorites.hash)).toBe(true);
     expect(server.registered.get(favorites.hash)).toBe(favorites.raw);
-    // And that id is the one the manifest committed.
     expect(manifest.operations.find((entry) => entry.name === 'Favorites')?.id).toBe(favorites.hash);
   });
 
@@ -229,8 +223,6 @@ describe('a persisted request against a manifest-registered endpoint', () => {
       keys: { Species: ['id'] },
       defaultKeys: ['id'],
     });
-    // Warm the endpoint the way a deploy does: from the committed manifest, with
-    // no client involvement at all.
     const artifact = runtimeArtifact(favorites);
     expect(server.registered.get(artifact.hash)).toBe(artifact.raw);
 

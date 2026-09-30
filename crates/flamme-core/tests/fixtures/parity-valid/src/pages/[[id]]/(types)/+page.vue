@@ -19,8 +19,6 @@ import { isLoaded } from '@flamme/vue';
 
 import type { SpeciesTypes$result } from '$flamme';
 
-// `SpeciesTypes$result` is this record's own document: the generated registry holds every record's
-// data, so a group names its own. The runtime needs no argument at all.
 const { data } = usePageQuery<SpeciesTypes$result>();
 
 /**

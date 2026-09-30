@@ -246,19 +246,11 @@ function elementSprite(element: Element | null): { readonly src: string; readonl
  */
 export function prepareSpriteMorph(id: number | null, source?: Element | null): void {
   spriteSlotSource.value = id;
-  // A move whose destination is not a species is a move back to the list: the row of the species
-  // being left is the element the sprite shrinks into (`DexList.isSpriteSlotTarget`).
   spriteSlotTarget.value = id === null ? shownSpecies() : null;
-  // The element the reader pressed is the source when the caller has one (a chain entry, a slab, a
-  // row's own link); the row of `id` is the fallback, so a move from a screen with no such element
-  // (the arrow keys, the swipe, a history move) still measures the hero the reader is leaving.
   const element = source ?? (id === null ? null : rowSlot(id));
   const box = boxOf(element);
   const leaving = box !== null && !offScreen(box);
   const handed = leaving ? elementSprite(element) : null;
-  // ... and when neither the pressed element nor a visible row is painting anything, the hero on
-  // screen is: a species → species move's source is the plate the reader is looking at, and it keeps
-  // painting until the destination's own bitmap is decoded.
   heroPendingSprite.value = handed ?? heroSprite();
 }
 

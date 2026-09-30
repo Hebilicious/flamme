@@ -120,8 +120,6 @@ fn snapshot() -> &'static Extraction {
     SNAPSHOT.get_or_init(|| {
         let snapshots = frozen("extract_parity");
         let surface = extraction_from_json(&fixture("surface"), &snapshots["surface"]);
-        // A silent walk change (a fixture file that stops being discovered) would
-        // weaken every comparison below.
         assert_eq!(surface.inputs.len(), 60, "the surface fixture discovers 60 files");
         surface
     })
@@ -198,7 +196,6 @@ fn files_and_routing_helpers_match_the_discovered_project() {
     config.routing.document_file = "query.gql".into();
     config.routing.layout_document_file = "nested/layout.gql".into();
     assert_eq!(routing_document_name(&config, "page"), "query.gql");
-    // A configured document file never carries a separator.
     assert_eq!(routing_document_name(&config, "layout"), "+layout.gql");
     assert_eq!(page_module_role("src/pages/x/+page.ts"), Some("page"));
     assert_eq!(page_module_role("src/pages/x/+layout.ts"), Some("layout"));
@@ -217,7 +214,6 @@ fn extraction_reports_the_expected_diagnostics() {
         "the compiler moved away from the frozen snapshot; update the list"
     );
     let expected: Vec<(&str, &str, &str, u32, u32, &str)> = vec![
-        // The unbound-tag warning: FLM1011 at warning severity, with the exact text.
         (
             "FLM1011",
             "warning",
@@ -234,7 +230,6 @@ fn extraction_reports_the_expected_diagnostics() {
             25,
             "src/alias.ts: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
         ),
-        // `<script setup>` is scanned before `<script>` even when it comes second.
         (
             "FLM1011",
             "warning",
@@ -251,7 +246,6 @@ fn extraction_reports_the_expected_diagnostics() {
             15,
             "src/components/PlainFirst.vue: a graphql`…` tag is not bound to an import from '$flamme' and was ignored.",
         ),
-        // FLM1017: an imported `.gql` outside `include` (excluded, and missing).
         (
             "FLM1017",
             "error",
@@ -268,7 +262,6 @@ fn extraction_reports_the_expected_diagnostics() {
             1,
             "src/outside/Outside.gql is imported by src/outside-import.ts but is not matched by include; add it to flamme.config.ts.",
         ),
-        // FLM1028: a page module with no `Page` export.
         (
             "FLM1028",
             "error",
@@ -277,7 +270,6 @@ fn extraction_reports_the_expected_diagnostics() {
             1,
             "src/pages/missing/+page.ts:1:1 \"src/pages/missing/+page.ts\" has no \"Page\" export; export the page's query as `export const Page = graphql`…``, import it from a shared module, or delete the file.",
         ),
-        // FLM1029: `Page` does not resolve to a document, once per reason.
         (
             "FLM1029",
             "error",
@@ -310,7 +302,6 @@ fn extraction_reports_the_expected_diagnostics() {
             1,
             "src/pages/ambiguous/+page.ts:3:1 \"src/pages/ambiguous/+page.ts\" exports \"Page\" but it does not resolve to a document: \"../../shared/two\" declares 2 documents (Alpha, Beta); import one by name.",
         ),
-        // FLM1030: a directory that declares both the document and its loader.
         (
             "FLM1030",
             "error",
@@ -327,7 +318,6 @@ fn extraction_reports_the_expected_diagnostics() {
             1,
             "src/pages/layout/+layout.ts: this directory declares both \"+layout.gql\" and \"+layout.ts\"; \"+layout.gql\" is the layout's loader. Delete one of them.",
         ),
-        // FLM1027: a query declared in a component.
         (
             "FLM1027",
             "error",
@@ -336,7 +326,6 @@ fn extraction_reports_the_expected_diagnostics() {
             22,
             "src/components/Query.vue:4:22 \"src/components/Query.vue\" declares the query \"ComponentQuery\" (operation \"ComponentQuery\") in a component; move it to a colocated \"+page.gql\" document or a \"+page.ts\" Page export.",
         ),
-        // FLM1022: `GraphQL<…>` is not a document surface.
         (
             "FLM1022",
             "error",
@@ -345,8 +334,6 @@ fn extraction_reports_the_expected_diagnostics() {
             3,
             "src/graphql-type.ts:4:3 GraphQL<…> is not a supported document surface; use a .graphql/.gql file, a graphql`…` tag, or the Page export of a +page.ts.",
         ),
-        // A document that fails to parse: the parser's own position is mapped
-        // back through the cooked template's source offsets.
         (
             "FLM1011",
             "error",
@@ -371,7 +358,6 @@ fn extraction_reports_the_expected_diagnostics() {
             1,
             "src/broken.gql:3:1 cannot parse the document: Syntax Error: Expected Name, found \"}\".",
         ),
-        // A `.gql` file that holds more than one definition.
         (
             "FLM1011",
             "error",
@@ -380,7 +366,6 @@ fn extraction_reports_the_expected_diagnostics() {
             1,
             "src/multi.gql:1:1 a document must contain exactly one operation or fragment, found 2.",
         ),
-        // `graphql(…)` that is not called with exactly one static string.
         (
             "FLM1011",
             "error",
@@ -397,8 +382,6 @@ fn extraction_reports_the_expected_diagnostics() {
             32,
             "src/bad-call.ts: graphql`…` must be a static string; interpolation is not supported.",
         ),
-        // The SFC error shapes: a missing end tag, a duplicate block, `src` on
-        // `<script setup>`.
         (
             "FLM1011",
             "error",
@@ -483,7 +466,6 @@ fn extraction_reports_the_expected_diagnostics() {
         );
         assert!(keys.contains(&wanted), "missing diagnostic {expected:?}\nactual: {keys:#?}");
     }
-    // Every unbound-tag warning carries the same hint.
     for diagnostic in &result.diagnostics {
         if diagnostic.severity == flamme_core::diagnostics::Severity::Warning {
             assert_eq!(diagnostic.hint.as_deref(), Some("import { graphql } from '$flamme'"));
@@ -512,11 +494,8 @@ fn page_modules_resolve_to_the_expected_documents() {
     assert_eq!(resolve("src/pages/alias/+page.ts"), (Some("AliasPage".into()), None));
     assert_eq!(resolve("src/pages/wrapped/+page.ts"), (Some("WrappedPage".into()), None));
     assert_eq!(resolve("src/pages/imported/+page.ts"), (Some("SharedPage".into()), None));
-    // The specifier has no extension: `specifierCandidates` probes `.ts` first.
     assert_eq!(resolve("src/pages/probed/+page.ts"), (Some("MoveDisplay".into()), None));
-    // A `+page.ts` outside the pages directory is not a page module at all.
     assert_eq!(resolve("src/elsewhere/+page.ts"), (None, Some("FLM1028".into())));
-    // The generated `<Name>Document` spelling resolves by document name.
     assert_eq!(resolve("src/pages/named/+page.ts"), (Some("Alpha".into()), None));
     assert_eq!(resolve("src/pages/missing/+page.ts"), (None, Some("FLM1028".into())));
     assert_eq!(resolve("src/pages/bad/+page.ts"), (None, Some("FLM1029".into())));
@@ -524,8 +503,6 @@ fn page_modules_resolve_to_the_expected_documents() {
     assert_eq!(resolve("src/pages/reexport/+page.ts"), (None, Some("FLM1029".into())));
     assert_eq!(resolve("src/pages/ambiguous/+page.ts"), (None, Some("FLM1029".into())));
 
-    // A `<script src>` block is scanned as the target file, so its document is
-    // attributed to the target and de-duplicated against the direct scan.
     let shared: Vec<&RawDocument> = result
         .documents
         .iter()
@@ -549,8 +526,6 @@ fn poc_documents_match_the_frozen_expectation() {
     assert!(result.diagnostics.is_empty());
     assert!(result.imports.is_empty());
     assert_eq!(result.imported_names, vec!["graphql", "MoveDisplay", "SpeciesPreview", "SpriteInfo"]);
-    // Two queries from `.gql` files, one mutation from a `.ts` tag, four fragments
-    // from the components' `<script setup>` blocks.
     let count = |kind: flamme_core::contract::ArtifactKind| {
         result.documents.iter().filter(|document| document.kind == kind).count()
     };
@@ -584,21 +559,16 @@ fn cooked_templates_and_offsets_match_the_frozen_expectation() {
         expected.clone()
     };
 
-    // Escape sequences: `\t` cooks to a tab, `\\` to a backslash, `` \` `` to a
-    // backtick, `\u0041`/`\x42` to A/B and `\$` to a dollar; the line
-    // continuations cook away.
     let escaped = fact("src/escapes.ts", "Escaped");
     assert!(escaped["raw"].as_str().expect("raw").contains("a\tb\\\\c`dAB$e"));
     let continued = fact("src/escapes.ts", "Continued");
     assert_eq!(continued["raw"], "query Continued { \tfavorites { id } }");
 
-    // CRLF cooks to LF, and every produced character maps back to its file offset.
     let crlf = fact("src/crlf.ts", "Crlf");
     assert!(!crlf["raw"].as_str().expect("raw").contains('\r'));
     let offsets = crlf["sourceOffsets"].as_array().expect("offsets");
     assert_eq!(offsets.len(), crlf["raw"].as_str().expect("raw").encode_utf16().count() + 1);
 
-    // An astral character is two UTF-16 code units, so it takes two offsets.
     let emoji = fact("src/emoji.ts", "Emoji");
     let raw = emoji["raw"].as_str().expect("raw");
     let offsets = emoji["sourceOffsets"].as_array().expect("offsets");

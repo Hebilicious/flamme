@@ -78,9 +78,6 @@ async function treeOf(config: ResolvedConfig): Promise<Record<string, string>> {
 }
 
 describe('the compiler’s tree', () => {
-  // Dropped: "lists one plugin per default output, and gates the persisted plugin".
-  // `defaultPlugins()` is gone: the generated tree is the compiler's own response, so
-  // there is no plugin per output member to list or to gate.
   it('writes exactly the tree the compiler describes, byte for byte', async () => {
     const project = await createPocProject();
     projects.push(project);
@@ -103,7 +100,6 @@ describe('the compiler’s tree', () => {
         ...documents.map((name) => `artifacts/${name}.ts`),
       ].toSorted(),
     );
-    // a second run rewrites nothing: every file on disk already carries the compiler's bytes
     const second = await generate(project.config);
     expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(second.written).toEqual([]);
@@ -154,8 +150,6 @@ describe('the plugin host', () => {
   });
 
   it('refuses every hook that would change the compiler’s own documents', async () => {
-    // none of these hooks may run: the compiler built the documents before a
-    // TypeScript hook could see them, and there is no fallback compiler
     const calls: string[] = [];
     const cases: readonly (readonly [string, CompilerPlugin])[] = [
       [
@@ -250,8 +244,6 @@ describe('the plugin host', () => {
     expect(diagnostic?.message).toContain('broken');
     expect(diagnostic?.message).toContain('afterExtract');
     expect(diagnostic?.severity).toBe('error');
-    // the hook never ran, so its own error is not what is reported: there is no
-    // fallback compiler that could have run it
     expect(diagnostic?.message).not.toContain('kaboom');
     await expect(readdir(config.runtimeDir)).rejects.toThrow(Error);
     await expect(compileProject(config)).rejects.toThrow(CompileError);
@@ -300,8 +292,6 @@ describe('the plugin host', () => {
     const diagnostic = first.diagnostics.find((entry) => entry.code === 'FLM2005');
     expect(diagnostic?.message).toContain('afterEmit');
     expect(diagnostic?.message).toContain('too late');
-    // `afterEmit` observes a tree that is already written: the promise is "reported
-    // once the write happened", not "nothing was written"
     expect(first.written.length).toBeGreaterThan(0);
     await expect(readFile(join(config.runtimeDir, 'manifest.json'), 'utf8')).resolves.not.toBe('');
 
@@ -375,8 +365,6 @@ describe('an additive plugin needs no core change', () => {
     );
     const seen = contexts[0];
     expect(seen?.emit.has('manifest.json')).toBe(true);
-    // the compiler's own tree is in the bag before `beforeEmit` runs, under the
-    // artifact's own name
     expect(seen?.emit.get('artifacts/Info.ts')).toContain('Info');
     expect(seen?.emit.has('artifacts/Info.ts')).toBe(true);
   });
@@ -398,7 +386,6 @@ describe('an additive plugin needs no core change', () => {
         ],
       },
     );
-    // the first run keeps the built-in's file, so the second one has something to remove
     const first = await generate(config);
     expect(first.diagnostics).toEqual([]);
     expect(await readFile(join(config.runtimeDir, 'graphql/inputs.ts'), 'utf8')).not.toBe('');
@@ -449,8 +436,6 @@ describe('an additive plugin needs no core change', () => {
         ],
       },
     );
-    // `custom/boom.ts` is a directory, so the rename onto it fails after `custom/a.ts`
-    // has already been written.
     await mkdir(join(config.runtimeDir, 'custom/boom.ts'), { recursive: true });
 
     const result = await generate(config);
@@ -482,7 +467,6 @@ describe('an additive plugin needs no core change', () => {
       },
     );
     const result = await generate(config);
-    // the failure does not stop the next plugin's hook
     expect(calls).toEqual(['broken', 'after']);
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2005');
     expect(result.written).toEqual([]);
@@ -497,7 +481,6 @@ describe('an additive plugin needs no core change', () => {
     expect(first.written).toContain('artifacts/Info.ts');
     expect(first.written).toContain('artifacts/Other.ts');
 
-    // one edit of one source: the incremental run rebuilds `Info` alone
     await writeFile(
       join(config.projectDir, 'src/Info.gql'),
       'query Info { species(id: 1) { id name pokedexNumber } }',
@@ -628,8 +611,6 @@ describe('an additive plugin needs no core change', () => {
             beforeEmit: (context) => {
               context.emit.add('artifacts/./Dotted.ts', 'export const dotted = true\n');
               context.emit.add('artifacts//Doubled.ts', 'export const doubled = true\n');
-              // A backslash is a separator before normalization, as documented in
-              // apps/docs/content/plugins.md: the key is stored (and written) as a nested path.
               context.emit.add('custom\\Backslash.ts', 'export const backslash = true\n');
             },
           }),
@@ -638,8 +619,6 @@ describe('an additive plugin needs no core change', () => {
     );
     const result = await generate(config);
     expect(result.diagnostics).toEqual([]);
-    // the bag stores the normalised key, which is what `written` reports and what the
-    // stale sweep compares, so the file cannot be written and then swept away
     expect(result.written).toContain('artifacts/Dotted.ts');
     expect(result.written).toContain('artifacts/Doubled.ts');
     expect(result.written).not.toContain('artifacts/./Dotted.ts');
@@ -658,8 +637,6 @@ describe('an additive plugin needs no core change', () => {
 
 describe('a tree a failed run damaged', () => {
   it('does not cache a document whose artifact a failed emit never wrote', async () => {
-    // A plugin that reports an error while it fills the bag: compilation succeeds, the
-    // cache is built, and `emitProject` returns before anything is written.
     let block = false;
     const config = await makeProject(
       { 'src/Other.gql': 'query Other { species(id: 2) { id name } }' },
@@ -698,11 +675,8 @@ describe('a tree a failed run damaged', () => {
     expect(second.compiled).toEqual(['Info']);
     expect(second.diagnostics.map((entry) => entry.code)).toEqual(['FLM1001']);
     expect(second.written).toEqual([]);
-    // the previous tree is untouched
     expect(await readFile(join(config.runtimeDir, 'artifacts/Info.ts'), 'utf8')).toBe(original);
 
-    // The run that never wrote may not leave the cache claiming the edited document
-    // current: without a rebuild the artifact would stay stale until the next edit.
     block = false;
     const third = await generate(config, { files: [], cache });
     expect(third.diagnostics).toEqual([]);
@@ -732,9 +706,6 @@ describe('a tree a failed run damaged', () => {
       'query Info { species(id: 1) { id name pokedexNumber } }',
       'utf8',
     );
-    // A read-only `artifacts/`: the module writes fail before the rename, so every
-    // artifact keeps the bytes it already had, and the run rolls back the aggregate
-    // files it did manage to write.
     const artifacts = join(config.runtimeDir, 'artifacts');
     await chmod(artifacts, 0o555);
     let second: CodegenResult;
@@ -745,12 +716,8 @@ describe('a tree a failed run damaged', () => {
     }
     expect(second.diagnostics.map((entry) => entry.code)).toContain('FLM2003');
     expect(second.written).toEqual([]);
-    // The premise of the finding: the module still carries the old bytes, so the
-    // missing-module repair cannot see it.
     expect(await readFile(join(artifacts, 'Info.ts'), 'utf8')).toBe(original);
 
-    // The failed run may not cache the document: without a rebuild the next run would
-    // rewrite the manifest from the cache and leave the module stale forever.
     const third = await generate(config, { files: [], cache });
     expect(third.diagnostics).toEqual([]);
     expect(third.compiled).toEqual(['Info']);
@@ -774,8 +741,6 @@ describe('a tree a failed run damaged', () => {
     expect(first.written).toContain('artifacts/Info.ts');
     expect(first.written).toContain('artifacts/Other.ts');
 
-    // One edit, and a later file of the batch is blocked, so the run fails after
-    // `artifacts/Info.ts` landed; the rollback takes it away again.
     await writeFile(
       join(config.projectDir, 'src/Info.gql'),
       'query Info { species(id: 1) { id name pokedexNumber } }',
@@ -790,8 +755,6 @@ describe('a tree a failed run damaged', () => {
       Error,
     );
 
-    // The failed run may not advance the cache: `Info` is rebuilt, not re-used, so
-    // the artifact that the rollback took away is rewritten from the source.
     await rm(join(config.runtimeDir, 'manifest.json'), { recursive: true, force: true });
     const third = await generate(config, { files: [], cache });
     expect(third.diagnostics).toEqual([]);
@@ -830,7 +793,6 @@ describe('a tree a failed run damaged', () => {
       Error,
     );
 
-    // the delete was for that run only: the next run puts the artifact back
     remove = false;
     const third = await generate(config, { files: [], cache });
     expect(third.diagnostics).toEqual([]);

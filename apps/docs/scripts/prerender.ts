@@ -63,7 +63,6 @@ function escapeHtml(value: string): string {
 
 /** The static HTML one route gets: its head, its markup, and its cache payload. */
 function inject(template: string, result: RenderResult): string {
-  // `</script>` inside the payload would end the script element early, so every `<` is escaped.
   const payload = JSON.stringify(result.cache).replaceAll('<', '\\u003c');
   return template
     .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(result.title)}</title>`)
@@ -98,19 +97,12 @@ export async function prerender(): Promise<PrerenderResult> {
   const routes = loaded.routes;
   await Promise.all(routes.map((route) => writeRoute(loaded, template, route)));
 
-  // The search index is written into the build here rather than by the content step, so it is part of
-  // the same tree as the routes: the service worker precaches it from the manifest below, and a reader
-  // who is offline can still search.
   await writeFile(
     resolve(DIST, 'search-index.json'),
     await readFile(searchIndexPath, 'utf8'),
     'utf8',
   );
 
-  // `scripts/precache.ts` owns what the worker caches and the version its cache is named after; the
-  // update check rebuilds a served tree from the same two functions. The stamp comes between them:
-  // every page carries the version of the build it was rendered from, and the version itself was
-  // computed with that tag normalised, so it does not depend on itself.
   const plan = await planPrecache(DIST);
   await stampBuild(DIST, plan.version);
   await writePrecache(DIST, plan);

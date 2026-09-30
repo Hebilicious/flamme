@@ -83,7 +83,6 @@ describe('item 3 — a list without @loading(count:) is one Pending in the frame
       const frame = frameBranch(source, 'Frames');
       expect(frame).toContain('readonly evolution_chain: LoadingType;');
       expect(frame).not.toContain('evolution_chain: ReadonlyArray');
-      // the counted list keeps its array-of-frames shape (K1d)
       expect(frame).toMatch(/readonly edges: ReadonlyArray<\{\n\s*readonly node:/);
       expect(frame).toContain('readonly " $loadingFrame": true;');
 
@@ -110,11 +109,9 @@ describe('item 3 — a list without @loading(count:) is one Pending in the frame
       });
       const species = asRecord(asRecord(read.data)['species']);
       expect(isLoaded(species)).toBe(false);
-      // the whole list is one `Pending` *value* (not an array, not a frame object)
       expect(species['evolution_chain']).toBe(PendingValue);
       expect(Array.isArray(species['evolution_chain'])).toBe(false);
       expect(isPending(species['evolution_chain'])).toBe(true);
-      // the counted list is an array of `count` frames, exactly as the type says
       const moves = asRecord(species['moves']);
       const edges = moves['edges'];
       expect(Array.isArray(edges)).toBe(true);

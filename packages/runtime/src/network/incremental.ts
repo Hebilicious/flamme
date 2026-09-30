@@ -181,8 +181,6 @@ export function normalizePart(value: unknown, pending: Map<string, PendingTarget
       });
       continue;
     }
-    // `data: null` is not merged (Apollo's rule): a null data member on a defer patch means "nothing
-    // to merge here", and writing null would destroy the object the patch names.
     const data = entry['data'];
     patches.push({
       path: target.path,
@@ -193,7 +191,6 @@ export function normalizePart(value: unknown, pending: Map<string, PendingTarget
     });
   }
 
-  // The older single-payload form: a part with a top-level `path` and `data`.
   if (patches.length === 0 && value['path'] !== undefined) {
     patches.push({
       path: asArray(value['path']).filter(isPathPart),
@@ -203,7 +200,6 @@ export function normalizePart(value: unknown, pending: Map<string, PendingTarget
     });
   }
 
-  // `completed: [{ id, errors? }]` (2024 shape) carries no data; its errors belong to the result.
   const completedErrors = asArray(value['completed']).flatMap((entry) =>
     isObject(entry) ? (asErrors(entry['errors']) ?? []) : [],
   );
@@ -296,8 +292,6 @@ export async function* parseMultipart(
     buffer += decoder.decode(chunk, { stream: true });
     for (;;) {
       if (!started) {
-        // before the first delimiter (or after a part that was already emitted): the delimiter opens
-        // the next part, and everything in front of it is preamble
         const index = buffer.indexOf(delimiter);
         if (index === -1) {
           break;
@@ -313,7 +307,6 @@ export async function* parseMultipart(
       }
       const index = buffer.indexOf(delimiter);
       if (index === -1) {
-        // no delimiter yet: the part is still emitted when its own body is complete
         const complete = completePart(buffer);
         if (complete === undefined) {
           break;
@@ -342,7 +335,6 @@ export async function* parseMultipart(
       return;
     }
   }
-  // A body that never sent its terminating boundary still has one last part to deliver.
   if (started) {
     const text = emit(buffer);
     if (text !== undefined) {
@@ -371,8 +363,6 @@ function completePart(
     return { text: text.trim(), rest: buffer.slice(bodyStart + text.length) };
   }
   const text = body.trim();
-  // cheap guard before the parse: a part is a JSON object (or array); anything else waits for the
-  // delimiter and is reported by the same "not valid JSON" diagnostic the delimiter path uses
   if (!(text.startsWith('{') && text.endsWith('}')) && !(text.startsWith('[') && text.endsWith(']'))) {
     return undefined;
   }

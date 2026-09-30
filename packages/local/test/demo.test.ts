@@ -30,7 +30,6 @@ describe('the local-first Pokédex', () => {
     await first.local.persist();
     first.unmount();
 
-    // a second page load: the cache is warm, so the route's loader and the bar are both hits
     const warmTransport = createDemoTransport();
     const second = await createDemoApp({ adapter, transport: warmTransport, restoreFirst: true });
     await second.goto('/1');
@@ -56,10 +55,8 @@ describe('the local-first Pokédex', () => {
     await tick();
 
     expect(outcome).toMatchObject({ status: 'queued' });
-    // visible immediately: the star and the favourites bar both moved
     expect(app.probe.favorite).toBe(true);
     expect(app.probe.favorites?.favorites.length).toBe(1);
-    // queued durably and reported
     expect(app.local.status.pending).toBe(1);
     expect(app.local.queue[0]?.artifact.name).toBe('ToggleFavorite');
     expect(operations(app).toSorted()).toEqual(['Favorites', 'Info']);
@@ -67,8 +64,6 @@ describe('the local-first Pokédex', () => {
     await app.local.persist();
     app.unmount();
 
-    // a reload while the mutation is still queued and the host is still offline: the queue and the
-    // local write both come back, and nothing is sent (the transport is offline before hydration)
     const reloadedTransport = createDemoTransport();
     reloadedTransport.online = false;
     const reloaded = await createDemoApp({
@@ -79,18 +74,15 @@ describe('the local-first Pokédex', () => {
     await reloaded.goto('/1');
     await tick();
 
-    // the snapshot answered both reads, so the reload paints the queued favourite with no request
     expect(reloaded.local.status.pending).toBe(1);
     expect(reloaded.probe.favorite).toBe(true);
     expect(reloaded.probe.favorites?.favorites.length).toBe(1);
     expect(operations(reloaded)).toEqual([]);
 
-    // reconnecting replays in order, drains the queue, and the server's state agrees
     reloadedTransport.online = true;
     await reloaded.local.flush();
     await tick();
 
-    // the only request of the whole reload is the queued mutation, replayed in order
     expect(operations(reloaded)).toEqual(['ToggleFavorite']);
     expect(reloaded.transport.calls[0]?.variables).toEqual({ id: 1 });
     expect(reloaded.local.status.pending).toBe(0);
@@ -112,7 +104,6 @@ describe('the local-first Pokédex', () => {
     await app.local.persist();
     app.unmount();
 
-    // the next page load is online again: hydration itself drives the replay
     const nextTransport = createDemoTransport();
     const next = await createDemoApp({ adapter, transport: nextTransport, restoreFirst: true });
     await next.goto('/1');
@@ -143,8 +134,6 @@ describe('the local-first Pokédex', () => {
     await tick();
     expect(app.probe.favorites?.favorites).toEqual([]);
 
-    // online: the delivery happens inside `mutate()`, so the optimistic layer is already dropped by
-    // the time the call returns, and only the confirmed base layer can answer the list read
     const outcome = await app.probe.toggle?.();
     await tick();
 
@@ -152,7 +141,6 @@ describe('the local-first Pokédex', () => {
     expect(app.local.status.pending).toBe(0);
     const list = app.client.readQuery(favoritesArtifact(), {}).data?.favorites;
     expect(Array.isArray(list) ? list.map((entry) => entry.id) : []).toEqual([1]);
-    // the bar renders from the same list, with no request and no queued entry left to lean on
     expect(app.probe.favorites?.favorites.map((entry) => entry.id)).toEqual([1]);
     expect(operations(app)).toEqual(['Favorites', 'Info', 'ToggleFavorite']);
     app.unmount();

@@ -243,7 +243,6 @@ impl<'a> Scanner<'a> {
                 }
                 continue;
             }
-            // The SFC root is the HTML namespace, so a CDATA section is reported here.
             if let Some(error) = self.cdata_error(lt, 0) {
                 return Err(error);
             }
@@ -267,8 +266,6 @@ impl<'a> Scanner<'a> {
                 continue;
             }
             let Some(tag) = self.parse_open_tag(lt)? else {
-                // The file ends inside the tag name: the tokenizer never closes the
-                // element and never reports it either.
                 break;
             };
             pos = tag.next;
@@ -294,8 +291,6 @@ impl<'a> Scanner<'a> {
                 pos = next;
                 continue;
             }
-            // Every other root tag is RCDATA: its content runs to `</tag` and is
-            // never scanned for elements.
             let (content_end, next) = self.scan_rcdata(&tag.name, tag.next, lt)?;
             elements.push(Element {
                 tag: tag.name,
@@ -349,8 +344,6 @@ impl<'a> Scanner<'a> {
                     return Ok((sequence_start, next));
                 }
                 Some(_) => from = sequence_start + 1,
-                // A sequence at the very end of the file never gets the delimiter
-                // check the tokenizer performs on the next character.
                 None => return Err(self.error("Element is missing end tag.", tag_start)),
             }
         }
@@ -380,8 +373,6 @@ impl<'a> Scanner<'a> {
                 }
                 continue;
             }
-            // SVG and MathML content is an XML context, where the tokenizer accepts a
-            // CDATA section instead of reporting it.
             if let Some(error) = self.cdata_error(lt, stack[0].ns) {
                 return Err(error);
             }
@@ -447,7 +438,6 @@ impl<'a> Scanner<'a> {
             stack.insert(0, OpenElement { tag: tag.name, start: lt, ns, html_encoding });
             pos = tag.next;
         }
-        // EOF with an open element: the parser reports the innermost one.
         Err(self.error("Element is missing end tag.", stack[0].start))
     }
 
@@ -536,7 +526,6 @@ impl<'a> Scanner<'a> {
                     }
                 }
             }
-            // Directive props are not static attributes (`:src`, `@click`, `v-bind`).
             let directive = attr_name.starts_with(':')
                 || attr_name.starts_with('@')
                 || attr_name.starts_with('#')
@@ -718,8 +707,6 @@ mod tests {
 
     #[test]
     fn cdata_inside_rcdata_is_raw_text() {
-        // `<script>`, `<style>`, `<title>` and `<textarea>` content is never scanned
-        // for elements, so a CDATA sequence in it is text, exactly as in the oracle.
         let script = with_script("");
         assert!(analyze_vue_sfc(&script, "src/Comp.vue").is_ok());
         let title = "<script setup lang=\"ts\"></script>\n<template>\n<title><![CDATA[ x ]]></title>\n</template>\n";
@@ -737,7 +724,6 @@ mod tests {
 
     #[test]
     fn a_partial_or_lowercase_sequence_is_a_declaration() {
-        // The tokenizer compares the sequence case-sensitively and only after the `[`.
         assert!(analyze_vue_sfc("<template>\n  <![cdata[ x ]]>\n</template>\n", "C.vue").is_ok());
         assert!(analyze_vue_sfc("<template>\n  <![CDATA x ]]>\n</template>\n", "C.vue").is_ok());
         assert!(analyze_vue_sfc("<template>\n  <![CDATAx]]>\n</template>\n", "C.vue").is_ok());

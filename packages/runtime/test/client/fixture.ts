@@ -43,8 +43,6 @@ const scalar = (type: string, keyRaw: string, extra: Partial<FieldSpec> = {}): F
   ...extra,
 });
 
-/* ------------------------------------------------------------------ fragment: SpriteInfo */
-
 /** `fragment SpriteInfo on Species { id name sprites { front } }`. */
 export const spriteInfoSelection: SubscriptionSelection = {
   fields: {
@@ -68,8 +66,6 @@ export const spriteInfoSelection: SubscriptionSelection = {
   },
 };
 
-/* ------------------------------------------------------------------------- the connection */
-
 /** `moves(first: 1, after: $after, last: null, before: $before) @paginate(SinglePage)`. */
 export const connectionSelection: SubscriptionSelection = {
   fields: {
@@ -79,7 +75,6 @@ export const connectionSelection: SubscriptionSelection = {
       modifiers: '[SpeciesMoveEdge!]!',
       keyRaw: 'edges',
       visible: true,
-      // `@loading(count: 3)` on the list: three placeholder entries while the page is missing
       loading: { kind: 'value', list: { depth: 1, count: 3 } },
       selection: {
         fields: {
@@ -194,8 +189,6 @@ const movesField = (): FieldSpec => ({
   selection: connectionSelection,
 });
 
-/* ------------------------------------------------------------------------------ documents */
-
 const speciesSelection: SubscriptionSelection = {
   fields: {
     __typename: TYPENAME,
@@ -207,7 +200,6 @@ const speciesSelection: SubscriptionSelection = {
       type: 'SpeciesSprites',
       modifiers: 'SpeciesSprites',
       keyRaw: 'sprites',
-      // the spread's fields are inlined into the parent and masked out of its result
       visible: false,
       loading: { kind: 'continue' },
       selection: {
@@ -301,8 +293,6 @@ export const toggleSelection: SubscriptionSelection = {
             keyRaw: 'species',
             nullable: true,
             visible: true,
-            // the `...FavoriteSpecies_toggle` spread sits inside `species`, so the compiler records
-            // the operation on this field (§7.4)
             operations: [
               { action: 'toggle', list: 'FavoriteSpecies', position: 'last', target: 'single' },
             ],
@@ -494,8 +484,6 @@ export function spriteInfoArtifact(): Artifact<'fragment', SpeciesData, unknown,
     pluginData: {},
   };
 }
-
-/* ------------------------------------------------------------------------------- payloads */
 
 export function infoPayload(
   options: {

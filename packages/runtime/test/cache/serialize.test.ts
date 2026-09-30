@@ -50,7 +50,6 @@ function seededCache(): Cache {
     data: { moves: movesPayload('1', { hasNextPage: false, hasPreviousPage: true }) },
     variables: {},
   });
-  // the client’s write path captures the page snapshot after a document write (§6.10)
   cache.capturePage(infoArtifact(), VARIABLES);
   return cache;
 }
@@ -69,12 +68,9 @@ describe('property 7 — serialize → hydrate round-trips to an equal cache', (
     const restored = new Cache(CONFIG);
     restored.hydrate(snapshot);
 
-    // the storage tables are equal…
     expect(restored.storage.serialize()).toEqual(cache.storage.serialize());
-    // …and so are the metadata tables
     expect(wire(restored)).toEqual(snapshot);
 
-    // a masked read of the hydrated cache is equal to the original’s
     const original = cache.read<Record<string, unknown>>({
       selection: infoSelection,
       parent: '_ROOT_',
@@ -87,7 +83,6 @@ describe('property 7 — serialize → hydrate round-trips to an equal cache', (
     });
     expect(hydrated).toEqual(original);
 
-    // and the second serialize is byte-identical (deterministic output)
     expect(JSON.stringify(wire(restored))).toBe(JSON.stringify(snapshot));
   });
 
@@ -96,8 +91,6 @@ describe('property 7 — serialize → hydrate round-trips to an equal cache', (
     expect(encoded).not.toContain('undefined');
     expect(encoded).not.toContain('=>');
     expect(encoded).not.toContain('[object');
-    // if any value were a Map/Set/Date/function, JSON.parse would drop or stringify it and the
-    // re-encoded bytes would differ; this is the round-trip contract of §6.10 rule 8.
     expect(JSON.stringify(JSON.parse(encoded))).toBe(encoded);
   });
 
@@ -134,7 +127,6 @@ describe('property 7 — hydrate rejects a malformed or foreign payload with a t
     if (expectedFound !== undefined) {
       expect(thrown.found).toBe(expectedFound);
     }
-    // the cache is untouched: no partial hydration
     expect(JSON.stringify(wire(cache))).toBe(before);
     expect(
       cache.read<Record<string, unknown>>({
@@ -193,7 +185,6 @@ describe('property 7 — hydrate rejects a malformed or foreign payload with a t
 
   it('leaves a foreign payload out of the cache entirely', () => {
     expect.hasAssertions();
-    // a payload missing the required `fetchedAt` marker is not a v1 snapshot
     expectRejected({
       records: { 'Species:9': { __typename: 'Species', id: 9 } },
       links: {},
@@ -208,7 +199,6 @@ describe('property 7 — hydrate rejects a malformed or foreign payload with a t
 describe('§6.9 — hydration timestamps (rule 5)', () => {
   it('a hydrated record is fresh until staleTime elapses, with no per-field timestamps', () => {
     let now = 1_000;
-    // both caches share the fake clock, so the hydrated `fetchedAt` is comparable to `now`
     const source = seededClockCache(() => now);
     const cache = new Cache({ ...CONFIG, staleTime: 500 }, () => now);
     cache.hydrate(source.serialize());
@@ -257,7 +247,6 @@ describe('§6.1 — the storage snapshot is the wire format’s core', () => {
     const snapshot = seededCache().storage.serialize();
     expect(snapshot.records[SPECIES]?.['evolution_chain']).toBeUndefined();
     expect(snapshot.links[SPECIES]?.['evolution_chain']).toEqual(['Species:1', 'Species:2']);
-    // embedded objects stay inline
     expect(snapshot.records[SPECIES]?.['sprites']).toEqual({
       __typename: 'SpeciesSprites',
       front: 'front-1.png',

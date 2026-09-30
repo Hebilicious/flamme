@@ -129,8 +129,6 @@ function selectGeneration(pressed: number): void {
  * `errors` is already the page's whole error surface: the loader's failure and this read's own
  * errors, merged and deduplicated by the composable.
  */
-// The type argument is the record's own document: the generated registry holds every record's data
-// (the species page's `Info` and the list's `SpeciesList`), and the read picks its loader at runtime.
 const query = useScreenQuery<Info$result>();
 const { data, errors, fetching, refetch } = query;
 
@@ -210,7 +208,6 @@ const failed = computed(
  * bitmaps are decoded, so the species, its flavour, its types and its chain never land in different
  * frames. */
 const loading = computed(() => !screenReady.value || (species.value === null && !failed.value));
-
 
 /**
  * The species' **whole** learnset, every generation of it, as the screen read it: `Info` selects the
@@ -439,9 +436,6 @@ watch(
     if (missing.length === 0) {
       return;
     }
-    // The urgent warm: these are the pictures of the screen the reader is looking at or about to be
-    // on (`src/sprite-preload.ts` drains the urgent tier first, ahead of the scroll window and the
-    // idle remainder).
     for (const url of missing) {
       preloadSprite(url);
     }
@@ -450,8 +444,6 @@ watch(
       const broken = new Set(failedBitmaps.value);
       for (const [index, decoded] of results.entries()) {
         const url = missing[index] ?? '';
-        // `decodeSprite` answers `true` for an engine that cannot report a bitmap at all (jsdom, an
-        // old WebKit), which is the same rule `Sprite.vue` states: there is nothing to wait for.
         (decoded ? ready : broken).add(url);
       }
       readyBitmaps.value = ready;
@@ -488,7 +480,6 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
-  // the device outlives this screen: its messages must not
   clearDeviceMessages();
 });
 
@@ -541,8 +532,6 @@ async function retryFavorite(): Promise<void> {
 
 <template>
   <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
-  <!-- The swipe handlers live on the page, not on a panel: the gesture is the page's, and it has to
-       work wherever the finger lands. -->
   <Container v-else :data-species-id="id" @touchstart.passive="swipe.onTouchStart" @touchend="swipe.onTouchEnd">
     <SpeciesPanel
       :species="shown"
@@ -555,9 +544,6 @@ async function retryFavorite(): Promise<void> {
       @remove="removeFavorite"
       @retry="retryFavorite"
     >
-      <!-- The types row: a fragment of this page's payload, read by the component that paints it. It
-           is handed the same gate-held species the panels are, so the chips are painted in the frame
-           the rest of the screen is. -->
       <template #types><SpeciesTypes :species="shown" /></template>
     </SpeciesPanel>
 
@@ -574,19 +560,10 @@ async function retryFavorite(): Promise<void> {
       @next="showNextMove"
       @previous="showPreviousMove"
     >
-      <!-- The chain is one of the fields this screen's one read carries, so it needs no boundary and
-           no state of its own: `EvolutionChain` holds the previous species' forms until the
-           destination's own are decoded. -->
       <template #chain><EvolutionChain :species="shown" /></template>
     </MoveBrowser>
   </Container>
 </template>
 
 <style scoped>
-/*
- * There is no status paragraph here. What this screen has to report (a refused write, a partial
- * read) is published to the device's status strip (`src/device-message.ts`), which is always
- * rendered at a fixed height. A `<p>` in this flow moved both panels by 67px whenever it appeared;
- * the strip changes a word instead.
- */
 </style>

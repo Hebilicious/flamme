@@ -122,9 +122,6 @@ function readRecord(
   stamp?: string,
 ): RecordRead {
   if (!state.context.storage.hasRecord(recordId, state.top)) {
-    // A missing record still resolves *which* fields the selection reads. Returning without the
-    // refs (the pre-fix behaviour) dropped the key from the registry's reverse index, so a later
-    // write of the record could never dirty it again (C1): the index has to outlive the data.
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
     return { value: null, cascaded: false };
@@ -133,7 +130,6 @@ function readRecord(
   const out: Record<string, unknown> = {};
   let found = 0;
   let cascade = false;
-  // the counter this record's selection reads at; every field descends from that same base
   const stepsHere = state.stepsFromConnection;
 
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
@@ -152,7 +148,6 @@ function readRecord(
     const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
     state.stepsFromConnection = stepsHere;
     if (result.missing && embeddedCursor) {
-      // an edge a mutation synthesized locally has no cursor yet; that is not partial data
       if (!state.mask) {
         out[name] = null;
       }
@@ -161,7 +156,6 @@ function readRecord(
     if (result.missing || (result.value === null && spec.required === true)) {
       state.partial = true;
       if (spec.required === true) {
-        // `@required`: a null is the same as absent, and the enclosing object takes the null
         warnRequiredMissing(recordId, name);
         cascade = true;
       } else if (!state.mask) {
@@ -177,11 +171,9 @@ function readRecord(
         continue;
       }
       if (spec.nullable !== true) {
-        // a non-null position: the null climbs to the nearest nullable ancestor
         cascade = true;
         continue;
       }
-      // the null stops here, and a null the selection holds is data: `found` counts it
       out[name] = result.value;
       found += 1;
       continue;
@@ -190,19 +182,10 @@ function readRecord(
     out[name] = result.value;
   }
 
-  // The `@includeListID` stamp belongs in the object *before* `reuse` runs, both because a frozen
-  // container cannot take a new property afterwards and because a key the previous snapshot already
-  // carries is what keeps its identity across reads (§6.5 rule 1, §6.7).
   if (stamp !== undefined) {
     out['__id'] = stamp;
   }
 
-  // The marker is the **masked** read's channel to a child fragment (§3.5, §6.4): an unmasked read
-  // inlines the spread's fields instead (`$unmasked` declares no marker), so it must not carry one.
-  // A spread with `@when`/`@when_not` keeps its reference either way: the reference points at the
-  // parent record, which exists whatever the condition says, and the child's `$key` type is a
-  // required-property shape — only the *fields* are conditional, so a child read of an excluded
-  // spread reports `partial: true` with the fields absent.
   if (
     state.mask &&
     selection.fragments !== undefined &&
@@ -290,12 +273,6 @@ function readField(
     return MISSING;
   }
 
-  // An array under a composite selection is read element by element when it holds record ids: a
-  // string element hydrates the record it names. The shapes are decided per element because an
-  // array written before the invariant held (a snapshot from an older version) can hold both a
-  // record id and an inline object, and handing out a raw record id as data is worse than
-  // hydrating it (`review-f1`). An array of plain values with no embedded object in it is inline
-  // JSON and stays verbatim.
   if (
     Array.isArray(resolved.value) &&
     spec.selection !== undefined &&
@@ -305,13 +282,8 @@ function readField(
   }
 
   if (!resolved.link) {
-    // an inlined embedded value (or a scalar): a plain JSON object, array or primitive
     const value = resolved.value;
     if (spec.selection === undefined) {
-      // A stored array/object is handed out as a frozen copy, never as the cache's own value: a
-      // component that mutates what it was given would otherwise rewrite the cache with no write
-      // and no invalidation (`review-slice34-adversarial.md` M8). Identity is preserved across
-      // reads through `previous`, so structural sharing (§6.5 rule 1) still holds.
       return { missing: false, value: copyLeaf(value, previous) };
     }
     return readInline(state, spec, value, previous);
@@ -319,8 +291,6 @@ function readField(
 
   const link = resolved.value;
   if (spec.selection === undefined) {
-    // a link to a keyed record read without a sub-selection is a plain reference; an id *array*
-    // (an inline `[String!]` field) is copied for the same reason as above
     return { missing: false, value: copyLeaf(link, previous) };
   }
   if (!isLinkValue(link)) {
@@ -370,9 +340,6 @@ function readElementArray(
           )
         : readInline(state, spec, entry, previousValue(previous, index));
     if (read.cascaded === true) {
-      // The null of a `@required` descendant reaches this element. An abstract element keeps its
-      // slot (poisoned) because only one branch declares the required child; otherwise the whole
-      // list takes the null, which the compiler made room for on the field.
       if (spec.abstractHasRequired === true) {
         elements.push(poison());
         continue;
@@ -440,11 +407,6 @@ function readListField(
     return MISSING;
   }
   state.refs.push([listRecordId(list.name), LIST_IDS_FIELD]);
-  // A list the cache knows nothing about is *missing*, not empty: `ids()` answers `[]` for an
-  // unregistered list too, and reporting that as a present value made a cold `@list` document a
-  // complete cache hit (`hasData: true`, `partial: false`), so it rendered empty forever and never
-  // fetched under `CacheOrNetwork`. The field keeps its ref either way, so the response that writes
-  // the membership dirties this key (§6.7, §6.12).
   const ids = state.context.lists.knownIds(list.name);
   if (ids === null) {
     return MISSING;
@@ -542,7 +504,6 @@ function readInlineObject(
       continue;
     }
     if (!(name in value)) {
-      // an embedded edge's missing cursor is the synthesized-edge marker, not partial data
       if (evaluateKey(spec.keyRaw, state.variables) === 'cursor' && stepsHere === 1) {
         if (!state.mask) {
           out[name] = null;
@@ -570,7 +531,6 @@ function readInlineObject(
       } else if (spec.nullable !== true) {
         cascade = true;
       } else {
-        // the null stops here, and a null the selection holds is data
         out[name] = null;
         found += 1;
       }
@@ -585,15 +545,10 @@ function readInlineObject(
     found += 1;
     out[name] = field.value;
   }
-  // No ` $fragments` marker here: an inlined object is not addressable as a record, so a reference
-  // has no `parent` to point at. The compiler stops promising one at such a position (K1), and the
-  // fragment's fields stay readable through the unmasked read, which inlines the spread (§6.4).
   if (cascade) {
     return { value: null, cascaded: true };
   }
   if (found === 0) {
-    // an inlined selection that resolved nothing reads as an empty object; `reuse` keeps its
-    // identity stable across reads so every enclosing container keeps its own (§6.5 rule 1)
     return { value: reuse(previous, {}), cascaded: false };
   }
   return { value: reuse(previous, out), cascaded: false };
@@ -608,7 +563,6 @@ function inlineOwner(
   if (typeof typename === 'string') {
     return typename;
   }
-  // fall back to the first field's key so the warning still names the read that produced it
   const first = Object.values(selection.fields ?? {})[0];
   return first === undefined ? 'an inlined object' : `an inlined ${first.type}`;
 }
@@ -630,12 +584,9 @@ function buildFrame(
       continue;
     }
     const fieldKey = recordId === null ? spec.keyRaw : evaluateKey(spec.keyRaw, state.variables);
-    // a frame for a composite belongs to the *target* record, which is where a child fragment
-    // subscribes: `species`'s frame carries the `Species:1` reference (§4.5.1, D3)
     const target = frameTarget(state, spec, recordId, fieldKey);
 
     if (spec.loading === undefined) {
-      // a field outside the loading subtree keeps its stored value in the frame
       if (recordId === null) {
         continue;
       }
@@ -658,9 +609,6 @@ function buildFrame(
     selection.fragments !== undefined &&
     Object.keys(selection.fragments).length > 0
   ) {
-    // §7.1/§8.7: a frame keeps its `FragmentRef`s so it is assignable to a child's `$key`; a
-    // composite the compiler does not promise a reference for keeps the key count the generated
-    // frame type has and carries no marker (K1/K1c).
     const marker = buildMarker(selection, recordId, state.variables, true);
     if (addressable && Object.keys(marker).length > 0) {
       out[fragmentKey] = marker;
@@ -689,10 +637,8 @@ function frameTarget(
     return { id: link, addressable: true };
   }
   if (state.context.storage.has(recordId, fieldKey, state.top)) {
-    // an inlined (embedded) value has no record of its own, and neither does anything below it
     return { id: recordId, addressable: false };
   }
-  // nothing written yet: the artifact's key configuration is the only signal the runtime has
   return {
     id: recordId,
     addressable: keyFieldsForType(state.context.config, spec.type).length > 0,
@@ -944,7 +890,6 @@ function copyLeaf(value: unknown, previous: unknown): unknown {
   }
   const current = asRecord(value);
   if (current === null) {
-    // a scalar, a `Pending`, or a value the storage holds as-is: nothing to copy
     return value;
   }
   const previousRecord = asRecord(previous);
@@ -957,6 +902,5 @@ function copyLeaf(value: unknown, previous: unknown): unknown {
       return previous;
     }
   }
-  // a fresh plain record: a caller mutating it can never reach the stored object
   return freeze({ ...current });
 }

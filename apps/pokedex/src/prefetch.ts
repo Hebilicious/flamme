@@ -42,7 +42,6 @@ export function useSpeciesPrefetch(): (id: number) => Promise<void> {
     try {
       await prefetchRoute(client, router, speciesPath(id));
     } catch {
-      // a failed warm is not a failure the reader sees: the navigation reads (or fetches) it again
     }
   };
 }
@@ -112,7 +111,6 @@ function chainSprites(
       }
     }
   } catch {
-    // a warm that cannot read the cache has nothing to preload; the navigation reads it itself
   }
   return urls;
 }

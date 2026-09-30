@@ -142,9 +142,6 @@ describe('init', () => {
     expect(await project.read('.gitignore')).toBe('node_modules\n.flamme/\n');
   });
 
-  // `generate` imports the config file with Node (and vitest transforms it),
-  // which needs both a resolvable `@flamme/core` and the generated
-  // tsconfig the app tsconfig extends. Both are staged by the test itself.
   it.skipIf(!coreIsBuilt())(
     'writes a config core can load, so generate works straight after init',
     async () => {

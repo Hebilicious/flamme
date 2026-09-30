@@ -26,8 +26,6 @@ import {
   type WebSocketTransportOptions,
 } from '../../src/index.js';
 
-/* ------------------------------------------------------------------------------- the fake socket */
-
 interface SentFrame {
   readonly id?: string;
   readonly type: string;
@@ -129,8 +127,6 @@ class FakeSocket implements WebSocketLike {
     }
   }
 }
-
-/* ------------------------------------------------------------------------------------- the fixture */
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
@@ -305,7 +301,6 @@ describe('createWebSocketTransport', () => {
     expect(ids).toEqual([1, 2, 3]);
     expect(seen.errors).toEqual([]);
     expect(seen.completions).toEqual([]);
-    // nothing closed: the stream is still live
     expect(socket.closed).toBeNull();
     subscribe.dispose();
   });
@@ -320,7 +315,6 @@ describe('createWebSocketTransport', () => {
     socket.message({ type: 'ping' });
     expect(socket.framesOfType('pong')).toHaveLength(1);
 
-    // the ignored frame is a DEV warning; the test asserts the frame did not kill the stream
     const original = console.warn;
     console.warn = () => undefined;
     try {
@@ -343,13 +337,11 @@ describe('createWebSocketTransport', () => {
 
     socket.message({ id, type: 'error', payload: [{ message: 'not allowed' }] });
 
-    // the error is delivered through `next`, which is what puts it on the store's result
     expect(seen.results).toHaveLength(1);
     expect(seen.results[0]?.errors).toEqual([{ message: 'not allowed' }]);
     expect(seen.errors).toEqual([]);
     expect(socket.closed).toBeNull();
 
-    // and the socket keeps working: the next payload still arrives
     socket.message({ id, type: 'next', payload: payload(9) });
     expect(seen.results).toHaveLength(2);
     subscribe.dispose();
@@ -364,7 +356,6 @@ describe('createWebSocketTransport', () => {
     first.message({ id, type: 'next', payload: payload(1) });
     expect(seen.results).toHaveLength(1);
 
-    // the socket drops: nothing is reported as an error, because the transport will reconnect
     first.fail();
     expect(FakeSocket.instances).toHaveLength(1);
     expect(seen.errors).toEqual([]);
@@ -372,19 +363,16 @@ describe('createWebSocketTransport', () => {
     vi.advanceTimersByTime(100);
     expect(FakeSocket.instances).toHaveLength(2);
     const second = connect();
-    // the same subscription is re-opened on the new socket, under the same id
     expect(second.framesOfType('subscribe')).toHaveLength(1);
     expect(subscriptionId(second)).toBe(id);
 
     second.message({ id, type: 'next', payload: payload(2) });
     expect(seen.results).toHaveLength(2);
 
-    // the completed handshake reset the backoff, so the next drop waits the initial delay again
     second.fail();
     vi.advanceTimersByTime(100);
     expect(FakeSocket.instances).toHaveLength(3);
 
-    // two failures in a row double the delay: the second attempt waits 200 ms, not 100
     FakeSocket.last.fail();
     vi.advanceTimersByTime(199);
     expect(FakeSocket.instances).toHaveLength(3);
@@ -402,16 +390,13 @@ describe('createWebSocketTransport', () => {
     subscribe(request('A'), { next: first.next, error: first.error, complete: first.complete });
     const socket = connect();
 
-    // the socket drops; a reconnect is pending
     socket.fail();
     vi.advanceTimersByTime(100);
     const reconnected = FakeSocket.last;
 
-    // a second subscription arrives before the new handshake completes
     const second = collect();
     subscribe(request('B'), { next: second.next, error: second.error, complete: second.complete });
 
-    // it is queued, not sent on an un-acked socket, and not failed
     expect(reconnected.framesOfType('subscribe')).toHaveLength(0);
     expect(second.errors).toEqual([]);
 
@@ -452,11 +437,9 @@ describe('createWebSocketTransport', () => {
 
     subscribe.dispose();
 
-    // the client says goodbye to the server, then closes the socket
     expect(socket.framesOfType('complete').map((frame) => frame.id)).toEqual([id]);
     expect(socket.closed).not.toBeNull();
     expect(seen.completions).toHaveLength(1);
-    // a second dispose is a no-op, and no reconnect is scheduled
     subscribe.dispose();
     vi.advanceTimersByTime(10_000);
     expect(FakeSocket.instances).toHaveLength(1);
@@ -469,7 +452,6 @@ describe('createClient with the transport', () => {
     const client = createClient({ fetch: async () => ({ data: null }), subscribe });
     const results: QueryResult<ToggledData>[] = [];
     const off = client.subscribe(toggledArtifact(), {}, { next: (result) => results.push(result) });
-    // fake timers are on, so the pipeline's microtasks need an explicit drain
     await vi.advanceTimersByTimeAsync(1);
 
     const socket = connect();
@@ -477,11 +459,8 @@ describe('createClient with the transport', () => {
     socket.message({ id, type: 'next', payload: payload(4) });
     await vi.advanceTimersByTimeAsync(1);
 
-    // the store's seed (the cache read) and every later state reach the caller; the payload is last
     expect(results.length).toBeGreaterThan(0);
     expect(results.at(-1)?.data?.speciesFavoriteToggled.species.name).toBe('Species 4');
-    // the payload was written to the cache, not just handed to the caller. The wrapper type has no
-    // key field, so the writer inlines it under the root record (the documented embedded case).
     expect(client.cache.storage.resolve('_ROOT_', 'speciesFavoriteToggled').value).toEqual({
       species: { id: 4, name: 'Species 4' },
     });
@@ -507,7 +486,6 @@ describe('createClient with the transport', () => {
     connect().fail();
     await vi.advanceTimersByTimeAsync(1);
 
-    // the failure is on the result, wrapped by the subscription plugin in the §12.1 taxonomy
     const failure = results.at(-1)?.errors?.[0];
     expect(failure).toBeDefined();
     expect(errorCode(failure)).toBe('FLM3004');
@@ -525,7 +503,6 @@ describe('createWebSocketTransport options', () => {
     let socket = connect();
     expect(socket.framesOfType('connection_init')[0]?.payload).toEqual({ token: 'abc' });
 
-    // the function form is re-read per connection, which is what an expiring token needs
     socket.fail();
     vi.advanceTimersByTime(100);
     socket = connect();
@@ -568,7 +545,6 @@ describe('createWebSocketTransport options', () => {
     expect(FakeSocket.instances).toHaveLength(2);
     FakeSocket.last.fail();
 
-    // the attempt budget is spent: the failure is final, no third socket, no pending timer
     expect(seen.errors).toHaveLength(1);
     expect(seen.errors[0]).toBeInstanceOf(NetworkError);
     vi.advanceTimersByTime(10_000);
@@ -588,8 +564,8 @@ describe('createWebSocketTransport options', () => {
     const seen = collect();
     subscribe(request(), { next: seen.next, error: seen.error, complete: seen.complete });
 
-    expect(onError).toHaveLength(1); // the observer sees it once
-    expect(seen.errors).toEqual([onError[0]]); // and the caller is failed, not left waiting
+    expect(onError).toHaveLength(1);
+    expect(seen.errors).toEqual([onError[0]]);
     vi.advanceTimersByTime(10_000);
     expect(FakeSocket.instances).toHaveLength(0);
     subscribe.dispose();
@@ -615,7 +591,6 @@ describe('createWebSocketTransport options', () => {
   it('jitters the backoff when jitter is on', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0);
     try {
-      // delay = 100/2 + 0 * 50 = 50
       const subscribe = transport({ jitter: true, initialDelayMs: 100 });
       const seen = collect();
       subscribe(request(), { next: seen.next, error: seen.error, complete: seen.complete });
@@ -643,14 +618,12 @@ describe('createWebSocketTransport options', () => {
     expect(onError).toHaveLength(1);
     expect(onError[0]).toBeInstanceOf(NetworkError);
 
-    // frames that carry no result: a keep-alive, an unknown operation, a JSON scalar
     socket.message({ type: 'ka' });
     socket.message({ id: 'no-such-operation', type: 'next', payload: payload(1) });
     socket.raw('42');
     socket.raw('null');
     expect(seen.results).toEqual([]);
 
-    // ... and a next with no payload at all is an empty response, not a crash
     socket.message({ id, type: 'next' });
     expect(seen.results).toEqual([{}]);
     subscribe.dispose();
@@ -693,13 +666,11 @@ describe('createWebSocketTransport options', () => {
     const seen = collect();
     subscribe(request(), { next: seen.next, error: seen.error, complete: seen.complete });
     connect().fail();
-    // the retry is scheduled, the socket is gone
     subscribe.dispose();
 
     vi.advanceTimersByTime(10_000);
     expect(FakeSocket.instances).toHaveLength(1);
     expect(seen.errors).toEqual([]);
-    // the open subscription was completed by the dispose, not by a transport failure
     expect(seen.completions).toHaveLength(1);
     expect(subscribe.disposed).toBe(true);
     expect(subscribe.connected).toBe(false);

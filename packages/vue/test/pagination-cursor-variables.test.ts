@@ -124,11 +124,9 @@ describe('useQuery pagination with document-default cursor variables', () => {
     const harness = mountPanel();
     await settle();
 
-    // the request the cache wrote its keys from carries the document default
     expect(harness.recorded).toHaveLength(1);
     expect(harness.recorded[0]).toEqual({ id: 1, first: 1 });
     expect(marshalInputs(boundCursorArtifact(), INFO_VARIABLES)).toEqual({ id: 1, first: 1 });
-    // the connection is addressable with the marshalled variables, so the arrow is usable
     expect(harness.handle().hasNextPage!.value).toBe(true);
     expect(harness.handle().pageInfo!.value?.endCursor).toBe('0');
   });

@@ -168,8 +168,6 @@ function opaqueIdOf(value: unknown): unknown {
   return descriptor === undefined ? undefined : (descriptor.value as unknown);
 }
 
-/* ------------------------------------------------------------------------------- connections */
-
 function writeConnection(cache: Cache, id: string, friendIds: readonly number[]): void {
   cache.write({
     selection: connectionSelection,
@@ -224,7 +222,6 @@ function targetedInsert(
   target: string = 'Friend:9',
   variables: Variables = {},
 ): void {
-  // the mutation payload writes the node's own record before its list operation applies (§7.4)
   cache.write({
     selection: { fields: { __typename: TYPENAME, id: idField() } },
     parent: target,
@@ -251,7 +248,6 @@ describe('@includeListID', () => {
 
     expect(opaqueIdOf(data['friends'])).toBe('User:1::All_Friends');
     expect(opaqueIdOf(data['posts'])).toBe('User:1::User_Posts');
-    // two lists on one parent never share the opaque id
     expect(opaqueIdOf(data['friends'])).not.toBe(opaqueIdOf(data['posts']));
   });
 
@@ -313,7 +309,6 @@ describe('@listID', () => {
 
     expect(edgeCount(cache, USER_1)).toBe(2);
     expect(edgeCount(cache, USER_2)).toBe(1);
-    // one membership array per name: the record is in the list either way
     expect(cache.list(LIST).ids()).toContain('Friend:9');
   });
 
@@ -341,7 +336,6 @@ describe('@listID', () => {
       console.warn = warn;
     }
 
-    // the most recently written site, exactly as a bare name lookup would target
     expect(edgeCount(cache, USER_1)).toBe(1);
     expect(edgeCount(cache, USER_2)).toBe(2);
     expect(warnings.join('\n')).toContain('FLM4003');

@@ -69,7 +69,6 @@ function configOf(
   },
   extra: Record<string, unknown> = {},
 ) {
-  // An untyped record is how the config suite passes deliberately invalid options.
   const raw: Record<string, unknown> = { clients, ...extra };
   return resolveConfig(raw, root);
 }
@@ -284,7 +283,6 @@ describe('the ownership check', () => {
       const candidates = await documentCandidatesOf(config, ['outside/Orphan.gql']);
       const byPath = new Map(candidates.map((candidate) => [candidate.relativePath, candidate]));
       expect(byPath.get('src/shop/util.ts')?.document).toBe(false);
-      // A document the extraction found outside the project's own shape is still attributed.
       expect(byPath.get('outside/Orphan.gql')?.document).toBe(true);
     } finally {
       await root.dispose();
@@ -334,7 +332,6 @@ describe('the synthesized root of the generated tree', () => {
       expect(ambiguous.diagnostics[0]?.code).toBe('FLM2008');
       expect(ambiguous.diagnostics[0]?.message).toContain('"shop" and "cms"');
 
-      // The same pair with no importer is emitted once and reports nothing.
       const quiet = mergeAmbient(config, [
         declaration('shop', 'Info', false),
         declaration('cms', 'Info', false),
@@ -423,7 +420,6 @@ describe('the CLI planning path', () => {
       );
       const result = await generate(config);
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-      // The hook ran once, over both clients' documents: one plan, one route table.
       expect(seen).toEqual([{ clients: ['shop', 'cms'], documents: 2 }]);
       expect(result.written).toContain('shop/artifacts/Product.ts');
       expect(result.written).toContain('cms/artifacts/Page.ts');
@@ -466,7 +462,6 @@ describe('the CLI planning path', () => {
       );
       const result = await generate(config);
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-      // The composed document was compiled in the shop pass and nowhere else.
       expect(result.written).toContain('shop/artifacts/RouteHome_shop_test1.ts');
       expect(result.written).not.toContain('cms/artifacts/RouteHome_shop_test1.ts');
       expect(result.artifacts.some((artifact) => artifact.name === 'RouteHome_shop_test1')).toBe(
@@ -500,8 +495,6 @@ describe('the CLI planning path', () => {
       );
       const result = await generate(config);
       expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2006');
-      // An unowned document fails the run before the planner runs: there is no plan to make for a
-      // project whose ownership is ambiguous.
       expect(planned).toBe(false);
       expect(result.written).toEqual([]);
     } finally {
@@ -551,7 +544,6 @@ describe('the multi-client driver paths', () => {
       const result = await generate(config);
       expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM2007');
       expect(result.written).toEqual([]);
-      // The ownership check runs before a pass, so no artifact was ever emitted.
       expect(result.artifacts).toEqual([]);
     } finally {
       await root.dispose();
@@ -573,8 +565,6 @@ describe('the multi-client driver paths', () => {
     const root = await project();
     try {
       const config = configOf(root.root);
-      // The shape the Vite driver uses: the extraction is done, and the caller planned the
-      // composition, so `generate()` compiles once per client and writes the merged tree.
       const extracted = await compileDocuments(config);
       const options: GenerateOptions = {
         routeDocuments: [],
@@ -652,8 +642,6 @@ describe('the multi-client driver paths', () => {
     const root = await project();
     try {
       const config = configOf(root.root);
-      // A regular file where the generated directory has to be: `mkdir` fails, the batch rolls
-      // back, and the run reports the failure the way it reports any other error.
       await writeFile(config.runtimeDir, 'not a directory', 'utf8');
       const result = await generate(config);
       expect(result.written).toEqual([]);
@@ -671,7 +659,6 @@ describe('the multi-client driver paths', () => {
       const result = await generate(config, { check: true });
       expect(result.written).toEqual([]);
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-      // The client trees were never created.
       await expect(
         import('node:fs/promises').then((fs) => fs.stat(join(config.runtimeDir, 'shop'))),
       ).rejects.toThrowError(/ENOENT/u);
@@ -688,7 +675,6 @@ describe('the multi-client driver paths', () => {
       await generate(config, { cache });
       expect(Object.keys(cache.clients ?? {})).toEqual(['shop', 'cms']);
       expect(cache.native).toBeUndefined();
-      // The second run re-uses every client's state: nothing is rebuilt.
       const second = await generate(config, { cache });
       expect(second.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
       expect(second.written).toEqual([]);
@@ -704,8 +690,6 @@ describe('the multi-client driver paths', () => {
       const cache: NonNullable<GenerateOptions['cache']> = {};
       const first = await generate(config, { cache });
       expect(first.written).toContain('shop/artifacts/Product.ts');
-      // A previous run's rollback (or a plugin's `emit.delete`) can remove a module the
-      // incremental cache still considers current: the next run has to put it back.
       await rm(join(config.runtimeDir, 'shop/artifacts/Product.ts'));
       const second = await generate(config, { cache });
       expect(second.written).toContain('shop/artifacts/Product.ts');
@@ -776,8 +760,6 @@ describe('the multi-client driver paths', () => {
       );
       const compiled = await compileDocuments(config);
       expect(compiled.clients?.map((client) => client.name)).toEqual(['shop']);
-      // One client is one schema, and the shared member keeps answering it for every existing
-      // reader; two clients make the schema a property of the client.
       expect(compiled.schema).toBeDefined();
     } finally {
       await root.dispose();

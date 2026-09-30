@@ -39,17 +39,14 @@ export const Page = SharedDocument
 
 export const Page = SharedDocument
 `,
-  // both surfaces in one directory: the document file wins
   '/app/src/pages/d.vue': '<template><p>d</p></template>',
   '/app/src/pages/d/+page.gql': 'query D { species(id: 1) { id } }',
   '/app/src/pages/d/+page.ts': `import { graphql } from '$flamme'
 
 export const Page = graphql\`query DModule { species(id: 2) { id } }\`
 `,
-  // a page module that exports no Page: no loader, no crash
   '/app/src/pages/e.vue': '<template><p>e</p></template>',
   '/app/src/pages/e/+page.ts': 'export const unrelated = 1\n',
-  // layouts are symmetric
   '/app/src/pages/+layout.vue': '<template><RouterView /></template>',
   '/app/src/pages/+layout.ts': `import { LayoutDocument } from '../documents/layout.js'
 

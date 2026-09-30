@@ -15,7 +15,6 @@ import type { Diagnostic } from '../src/diagnostics.js';
 import { generate } from '../src/generate.js';
 import { createFixtureProject, type FixtureProject } from './fixtures.js';
 
-
 const SCHEMA = `type Query {
   moves(first: Int, after: String, last: Int, before: String): MoveConnection!
   movesOffset(offset: Int, limit: Int, first: Int): MoveConnection!
@@ -53,7 +52,6 @@ async function compile(
     {
       schemaPath: './server/schema.graphql',
       include: [...INCLUDE],
-      // pinned: the oracle raises no diagnostic for a missing `name` and does not plan offset pages
       ...extra,
     },
     project.root,
@@ -89,7 +87,6 @@ describe('@paginate(name:) and offset pagination', () => {
     expect(compiled.diagnostics[0]?.severity).toBe('warning');
     expect(compiled.diagnostics[0]?.message).toContain('has no "name"');
     expect(compiled.diagnostics[0]?.hint).toContain('...Moves_insert');
-    // the document still compiles: it simply has no list spec to target from a mutation
     expect(await compiled.artifact('Q')).not.toContain('"list"');
   });
 
@@ -129,7 +126,6 @@ describe('@paginate(name:) and offset pagination', () => {
     });
     expect(neither.diagnostics.map((entry) => entry.code)).toEqual(['FLM1037']);
 
-    // SinglePage exempts the cursor requirements, exactly as Houdini's guard does
     const single = await compile({
       'src/E.gql':
         'query E { moves @paginate(mode: SinglePage, name: "E") { edges { node { name } } } }',
@@ -151,18 +147,13 @@ describe('@paginate(name:) and offset pagination', () => {
     expect(source).toContain('"append"');
     expect(source).toContain('"paginated": false');
     expect(source).toContain('"name": "Paged_Moves"');
-    // the page variables are declared and the literal survives as the injected variable's default
     expect(source).toContain('paged(limit: $limit, offset: $offset)');
     expect(source).toContain('$offset: Int');
     expect(source).toContain('"offset": 0');
-    // a list has no pageInfo to inject or read
     expect(source).not.toContain('pageInfo');
   });
 
   it('records the resolved mode for a bare @paginate', async () => {
-    // The residual from the previous slice: a bare `@paginate` resolves to the
-    // configured default (`Infinite`), and the artifact's recorded `directives` entry
-    // has to name the same mode the `pagination` spec does.
     const compiled = await compile({
       'src/B.gql': 'query B { moves(first: 3) @paginate(name: "Bare_Moves") { edges { node { name } } } }',
     });
@@ -177,8 +168,6 @@ describe('@paginate(name:) and offset pagination', () => {
       'src/M.gql':
         'query M { movesOffset(offset: 0, limit: 2) @paginate(mode: Infinite, name: "Moves") { edges { node { name } } } }',
     });
-    // `movesOffset` returns a connection, so it is a *cursor* connection whose legal argument shape
-    // happens to be offset; the arguments only supply the page size
     expect(compiled.diagnostics).toEqual([]);
     const source = await compiled.artifact('M');
     expect(source).toContain('"method": "cursor"');

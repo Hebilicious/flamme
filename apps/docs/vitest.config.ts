@@ -25,8 +25,6 @@ export default defineConfig({
   plugins: [flamme(), vue()],
   resolve: {
     alias: {
-      // The generated tree is a directory alias; `flamme()` injects the same pair, and repeating it
-      // keeps a bare `vitest` run working without the plugin's `config` hook.
       $flamme: fromHere('.flamme'),
       '$flamme/*': fromHere('.flamme/*'),
     },
@@ -36,10 +34,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['test/**/*.test.ts'],
     passWithNoTests: false,
-    // Same bound as the root config: `moon run :test` starts every project at once, and each project
-    // spawns its own worker pool.
     maxWorkers: 2,
-    // The proof suite runs three real client lifecycles, each of which restores a snapshot.
     testTimeout: 20000,
   },
 });

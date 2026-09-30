@@ -24,14 +24,12 @@ describe('conflicts', () => {
     expect(harness.readSpecies()?.favorite).toBe(false);
     harness.transport.online = false;
 
-    // the local intent says true
     await harness.local.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },
       optimistic: togglePayload(true),
     });
     expect(harness.readSpecies()?.favorite).toBe(true);
 
-    // the server answers false: it is authoritative, and the local guess disappears
     harness.transport.script = () => ({ data: toggleData(false) });
     harness.transport.online = true;
     await harness.local.flush();
@@ -47,8 +45,6 @@ describe('conflicts', () => {
     const harness = createHarness();
     await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     harness.transport.online = false;
-    // the local write touches `name`; the response only carries `favorite`, so the local `name`
-    // disappears with the layer and the base value is visible again
     await harness.local.mutate(setNameArtifact(), {
       variables: { id: 1, name: 'Ivysaur' },
       optimistic: namePayload('Ivysaur'),
@@ -77,7 +73,6 @@ describe('conflicts', () => {
     });
     expect(harness.readSpecies()?.name).toBe('Venusaur');
 
-    // the server answers each rename with a name it chose itself
     let answer = 0;
     harness.transport.script = () => {
       answer += 1;
@@ -105,8 +100,6 @@ describe('conflicts', () => {
       variables: { id: 1, name: 'Local' },
       optimistic: namePayload('Local'),
     });
-    // a confirmed write from elsewhere lands while the local intent is pending: the local layer is
-    // on top, so the local value is what the app renders
     harness.transport.script = () => ({ data: speciesData({ name: 'Remote again', favorite: true }) });
     await harness.client.query(infoArtifact(), { variables: { id: 1 }, policy: 'NetworkOnly' });
     await flushQueue();
@@ -123,8 +116,6 @@ describe('conflicts', () => {
       variables: { id: 1, name: 'Local' },
       optimistic: namePayload('Local'),
     });
-    // another client renamed the species in the meantime; this replay overwrites it and the local
-    // snapshot never learns the intermediate value (documented limitation, no version check)
     let renames = 0;
     harness.transport.script = (request) => {
       renames += 1;

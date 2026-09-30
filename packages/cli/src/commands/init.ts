@@ -271,11 +271,6 @@ export async function runInit(context: InitContext): Promise<ExitCode> {
     return EXIT_CODES.success;
   }
 
-  // All-or-nothing: write every planned file, and if any of them fails restore
-  // the ones that succeeded, so `init` never leaves a half-initialized project
-  // behind (A4). The failure is a single one-line config error, not an internal
-  // error with a stack. Each write is captured instead of rejected so the
-  // outcome of every target is known before anything is reverted.
   const attempts = await Promise.all(
     changes.map(async (change) => {
       try {

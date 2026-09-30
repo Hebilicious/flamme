@@ -20,8 +20,6 @@ async function start(): Promise<void> {
     clients: flamme.clients,
     history: createWebHistory(),
   });
-  // A bare `RouterView` root: the generated table already nests every page under the root layout
-  // record, so mounting `+layout.vue` here as well would render the shell twice.
   const app = createApp({ render: () => h(RouterView) });
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());

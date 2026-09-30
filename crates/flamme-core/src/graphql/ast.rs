@@ -464,10 +464,6 @@ pub struct NonNullType {
     pub loc: Option<Loc>,
 }
 
-// ---------------------------------------------------------------------------
-// Type system (SDL)
-// ---------------------------------------------------------------------------
-
 /// The type system document `buildSchema` consumes.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct SchemaDocument {

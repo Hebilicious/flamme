@@ -42,7 +42,6 @@ describe('memoryAdapter', () => {
     expect(await adapter.get('fresh')).toBe('written');
     await adapter.remove('fresh');
     expect(await adapter.get('fresh')).toBeNull();
-    // removing a key that is not there is not an error
     await adapter.remove('never-stored');
   });
 });
@@ -87,14 +86,12 @@ describe('indexedDBAdapter', () => {
   it('round-trips a value through a database and object store', async () => {
     const fake = fakeIndexedDB();
     const adapter = indexedDBAdapter({ factory: fake.factory, database: 'test', store: 'records' });
-    // a key that was never written (and a value that is not a string) reads as absent
     expect(await adapter.get('key')).toBeNull();
     await adapter.set('key', 'value');
     expect(fake.data.get('test/records/key')).toBe('value');
     expect(await adapter.get('key')).toBe('value');
     await adapter.remove('key');
     expect(await adapter.get('key')).toBeNull();
-    // the store was created by the upgrade hook and reused afterwards
     expect(fake.modes).toEqual(['readonly', 'readwrite', 'readonly', 'readwrite', 'readonly']);
   });
 

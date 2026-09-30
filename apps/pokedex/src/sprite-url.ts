@@ -31,8 +31,6 @@ export function useSpriteUrl(): (
       const front = read.data?.sprites?.front;
       return typeof front === 'string' && !isPending(front) ? front : null;
     } catch {
-      // A read after the client was disposed (an unmount raced the call) is not an error a
-      // preloader reports: there is nothing left to preload for.
       return null;
     }
   };

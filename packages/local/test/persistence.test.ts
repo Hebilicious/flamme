@@ -104,7 +104,6 @@ describe('the snapshot codec', () => {
     }
     expect(decoded.dropped).toBe(2);
     expect(decoded.snapshot.queue).toHaveLength(1);
-    // a non-numeric timestamp is not a timestamp
     expect(decoded.snapshot.lastSyncedAt).toBeNull();
   });
 
@@ -130,7 +129,6 @@ describe('persist and restore', () => {
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
     await flushQueue();
 
-    // the cache half is the confirmed state: the optimistic write is not in it
     const snapshot = decodedSnapshot(harness.adapter.read(DEFAULT_KEY) ?? '');
     expect(snapshot.cache.records['Species:1']).toBeUndefined();
     expect(snapshot.queue).toHaveLength(1);
@@ -141,7 +139,6 @@ describe('persist and restore', () => {
     const adapter = recordingAdapter();
     const first = createHarness({ adapter });
     await first.local.restore();
-    // seed a confirmed record through the normal pipeline, then go offline and queue a toggle
     await first.client.query(infoArtifact(), { variables: { id: 1 } });
     first.transport.online = false;
     await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
@@ -153,7 +150,6 @@ describe('persist and restore', () => {
     second.transport.online = false;
     await second.local.restore();
     expect(second.local.status.pending).toBe(1);
-    // the confirmed fields come from the snapshot, the local write from the queue
     expect(second.readSpecies()?.name).toBe('Bulbasaur');
     expect(second.readSpecies()?.favorite).toBe(true);
     expect(second.operations()).toEqual([]);
@@ -205,7 +201,6 @@ describe('persist and restore', () => {
     });
     await harness.local.restore();
     expect(errors[0]).toMatch(/the disk is gone/);
-    // the store still works in memory: the queue accepts and holds the entry
     harness.transport.online = false;
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
     await flushQueue();
@@ -226,7 +221,6 @@ describe('persist and restore', () => {
     await flushQueue();
     expect(errors.at(-1)).toMatch(/QuotaExceededError/);
     expect(harness.local.status.pending).toBe(1);
-    // a storage failure does not park the queue: the entry is still deliverable
     harness.transport.online = true;
     await harness.local.flush();
     await flushQueue();

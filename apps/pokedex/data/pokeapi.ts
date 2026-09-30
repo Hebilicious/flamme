@@ -126,8 +126,6 @@ function generationNumber(name: string): number {
   };
   const generation = table[roman];
   if (generation === undefined) {
-    // A generation the fixture does not know is not a value to guess at: the learnsets are
-    // partitioned by it, and a wrong number would silently move a move's games.
     throw new Error(`"${name}" is not a generation this fixture knows (Gen 1..9).`);
   }
   return generation;
@@ -182,7 +180,6 @@ async function request(url: string, attempts = 4): Promise<string> {
         headers: { accept: 'application/json', 'user-agent': 'flamme-pokedex-fixture' },
       });
       if (response.status === 404) {
-        // A missing resource is an answer, not a failure: the caller decides what to do with it.
         return '';
       }
       if (response.status === 429 || response.status >= 500) {
@@ -476,9 +473,6 @@ export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise
     }
   });
 
-  // Every version group a learnset entry names, so a move's games can be read as a generation. The
-  // learnset is partitioned by generation, and this is the only place that mapping comes from: it is
-  // PokeAPI's own (`/version-group/{name}`), never a table this generator keeps in step by hand.
   const versionGroups: string[] = [
     ...new Set(
       pairs.flatMap((pair): string[] =>
@@ -509,8 +503,6 @@ export async function fetchSnapshot(options: FetchSnapshotOptions = {}): Promise
     const family = chainUrl === undefined ? [] : (families.get(chainUrl) ?? []);
     return {
       id: pair.pokemon.id,
-      // The **species** slug, not the default form's: PokeAPI names form 386 `deoxys-normal` and
-      // species 386 `deoxys`, and the dex is a species list.
       name: pair.species.name,
       display_name: displayName(pair.species),
       types: [...pair.pokemon.types]

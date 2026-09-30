@@ -87,8 +87,6 @@ export const fragmentSeesCacheWrite: ProofCheck = async (host): Promise<ProofOut
     let requestsAfterWrite = 0;
     let text = '';
     try {
-      // `NetworkOnly` (`QueryOptions.policy`): the point is a second response arriving, which the cache
-      // would otherwise answer without asking the transport.
       await client.client.query(ProofParent, { variables: { slug: SLUG }, policy: 'NetworkOnly' });
       requestsAfterWrite = requests;
       text = probe.log.text();
@@ -96,11 +94,8 @@ export const fragmentSeesCacheWrite: ProofCheck = async (host): Promise<ProofOut
       probe.unmount();
     }
 
-    // The probe prints the object it read, which carries the fragment's key field alongside the
-    // field it selected, so the assertion looks for the value rather than for an exact shape.
     const sawBefore = text.includes(`"title":${JSON.stringify(before)}`);
     const sawWritten = text.includes(`"title":${JSON.stringify(WRITTEN)}`);
-    // The one extra request is the `NetworkOnly` read itself: nothing the child did added another.
     const ok =
       sawBefore &&
       sawWritten &&

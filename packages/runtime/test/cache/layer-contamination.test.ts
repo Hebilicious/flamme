@@ -45,7 +45,6 @@ describe('a network write never lands in an open optimistic layer', () => {
     const mock = createMockTransport();
     const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
 
-    // the mutation is parked (no responder) and its optimistic layer is open
     const mutation = client.observe<ToggleData>({
       artifact: toggleFavoriteArtifact(),
       variables: { id: 9 },
@@ -61,7 +60,6 @@ describe('a network write never lands in an open optimistic layer', () => {
     });
     await settle();
 
-    // a different request is answered while that layer is open
     const snapshot = infoPayload({ name: 'CONFIRMED-QUERY-DATA' });
     mock.respond('Info', { data: snapshot });
     await client.query(infoArtifact(), { variables: { ...INFO_VARIABLES } });
@@ -71,12 +69,9 @@ describe('a network write never lands in an open optimistic layer', () => {
     const serialized = client.serialize();
 
     expect(speciesName(live)).toBe('CONFIRMED-QUERY-DATA');
-    // the confirmed record is base-layer data, so the wire snapshot carries it…
     expect(serialized.records['Species:1']?.['name']).toBe('CONFIRMED-QUERY-DATA');
-    // …and the optimistic record is still layer-only
     expect(serialized.records['Species:9']).toBeUndefined();
 
-    // the mutation fails: the rollback must not take the confirmed payload with it
     mock.respond('ToggleFavorite', { fail: 'network' });
     await pending.catch(() => undefined);
     client.flushNow();
@@ -105,7 +100,6 @@ describe('a network write never lands in an open optimistic layer', () => {
     });
     await settle();
 
-    // live reads see the optimistic value while the wire snapshot does not (§6.10 rule 6)
     expect(client.serialize().records['Species:9']).toBeUndefined();
     expect(client.cache.storage.hasRecord('Species:9')).toBe(true);
 
@@ -121,7 +115,6 @@ describe('a network write never lands in an open optimistic layer', () => {
     client.flushNow();
     await settle();
 
-    // the layer resolved into the base: the confirmed value is now on the wire
     expect(client.serialize().records['Species:9']?.['name']).toBe('Species 9');
   });
 });

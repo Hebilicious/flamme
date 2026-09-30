@@ -115,13 +115,10 @@ describe('P0: escaping, collisions and masking shape', () => {
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const artifact = artifactOf(result, 'Tpl');
     const source = result.artifact(artifact.name);
-    // The emitted template literal must not interpolate: every `${` is escaped.
     const hazard = source.split('\n').find((line) => line.includes('globalThis')) ?? '';
     expect(hazard).toContain('\\${globalThis}');
-    // Every `${` in the template literal is escaped, not only the first line's.
     const rawBlock = source.slice(source.indexOf('"raw": `'), source.indexOf('`,\n', source.indexOf('"raw": `')));
     expect(rawBlock).not.toMatch(/[^\\]\$\{/);
-    // …and the module, once evaluated, carries the document and its hash.
     const module = await importSource(source);
     expect(module['raw']).toBe(artifact.raw);
     expect(module['hash']).toBe(artifact.hash);
@@ -152,7 +149,6 @@ describe('P0: escaping, collisions and masking shape', () => {
     expect(reserved).toHaveLength(1);
     expect(reserved[0]?.message).toContain('class');
     expect(reserved[0]?.location.file).toBe('src/class.gql');
-    // Nothing is written for a rejected document.
     const written = await generate(result.config);
     expect(written.written).toEqual([]);
   });
@@ -224,7 +220,6 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     expect(result88).toContain('readonly __typename: "User";');
     expect(result88).toContain('readonly __typename: "Bot";');
     expect(result88).toContain('readonly __typename: "%other";');
-    // The union collapses `| null` into one member list: `actor` is nullable.
     expect(result88).toMatch(/readonly actor: \{[\s\S]*\} \| \{[\s\S]*\} \| \{[\s\S]*\} \| null;/);
   });
 
@@ -239,9 +234,6 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const alias = await compile({ 'src/R.gql': 'query R { favorites { __typename: name } }' });
     const favorites = fieldOf(artifactOf(alias, 'R').selection, 'favorites');
     const element = favorites.selection;
-    // the user field aliased *to* `__typename` is a normal, visible field; `keyRaw` stays the
-    // schema field name (`name`), so its cache slot never collides with the injected `__typename`
-    // and an aliased write updates the unaliased reader (C7, §3.2)
     expect(element?.fields?.['__typename']).toMatchObject({ keyRaw: 'name', visible: true });
     const aliasSource = alias.artifact('R');
     expect(aliasSource).toContain('"visible": true');
@@ -280,7 +272,6 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     expect(user.selection?.fragments?.['UserBits']).toBeUndefined();
     const friend = user.selection?.fields?.['bestFriend'];
     expect(friend?.selection?.fragments?.['UserBits']).toEqual({ arguments: {} });
-    // …and the emitted type agrees: the marker is in the `bestFriend` object only.
     const source = result.artifact(artifact.name);
     const result88 = source.slice(source.indexOf('export type Q$result'), source.indexOf('export type Q$input'));
     expect(directKeysOf(objectBlockOf(result88, 'readonly user: '))).not.toContain(' $fragments');
@@ -296,7 +287,6 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const element = fieldOf(artifactOf(result, 'Q').selection, 'favorites').selection;
     expect(element?.fragments?.['Bits']).toBeUndefined();
     expect(element?.fields?.['name']).toMatchObject({ visible: true, keyRaw: 'name' });
-    // …and the masked default keeps the marker and hides the fields.
     const masked = await compile({
       'src/Q.gql': 'query Q { favorites { id ...Bits } }',
       'src/Bits.gql': 'fragment Bits on Species { name favorite }',
@@ -335,7 +325,6 @@ const doc = graphql\`query Ticked { post(id: "a\\\`b") { id } }\`
       const document = artifact.document;
       const written = document.source.slice(document.start, document.end);
       expect(written.length).toBeGreaterThan(0);
-      // The span is the template content exactly as written, escapes included.
       expect(written).toBe(
         document.raw
           .replaceAll('\r\n', '\n')
@@ -363,11 +352,8 @@ const doc = graphql\`fragment Bad on Post {
     );
     const unknown = result.diagnostics.find((entry) => entry.code === 'FLM1007');
     expect(unknown).toBeDefined();
-    // `nope` is on line 5 (1-based) of the CRLF file, at column 3.
     expect(unknown?.location.line).toBe(5);
     expect(unknown?.location.column).toBe(3);
-    // The run's extraction is its read of the unmodified bytes: the span slices them.
-    // (A failed compile returns no IR, so the extraction is where the span is read.)
     const run = await generate(result.config);
     const document = run.extraction?.documents[0];
     expect(document?.source.slice(document.start, document.end)).toContain('nope');
@@ -377,7 +363,6 @@ const doc = graphql\`fragment Bad on Post {
     const source = `<script setup lang="ts">\rimport { graphql } from '$flamme'\r\rconst doc = graphql\`fragment Lone on Post {\r  nope\r}\`\r</script>\r`;
     const result = await compile({ 'src/Lone.vue': source }, { include: ['src/**/*.vue'] });
     const unknown = result.diagnostics.find((entry) => entry.code === 'FLM1007');
-    // `nope` sits on the fifth CR-separated line, at column 3.
     expect(unknown?.location.line).toBe(5);
     expect(unknown?.location.column).toBe(3);
   });
@@ -389,7 +374,6 @@ const doc = graphql\`fragment Bad on Post {
     const source = result.artifact('Q');
     expect(source).toContain('readonly filter?: PostFilter | null;');
     expect(source).toContain("import type { PostFilter } from '../graphql/inputs'");
-    // A nested input-object field is its interface, not `unknown` (A9).
     const inputs = result.file('graphql/inputs.ts');
     expect(inputs).toContain('readonly nested?: NestedFilter | null;');
   });
@@ -415,7 +399,6 @@ describe('coverage of the extraction and emission branches', () => {
     const escaped = result.documents[0]?.document;
     expect(escaped?.raw).toContain('aAbBcCdq');
     expect(escaped?.source.slice(escaped.start, escaped.end)).toBe(template);
-    // A syntax error is reported at the offending character, not the document start.
     const bad = await compile({ 'src/Bad.gql': 'query Bad {\n  post(id: "1") {\n    id!\n  }\n}\n' });
     const diagnostic = bad.diagnostics.find((entry) => entry.code === 'FLM1011');
     expect(diagnostic?.location.line).toBe(3);
@@ -482,10 +465,6 @@ describe('P3: project-wide rules', () => {
     const result = await compile({
       'src/Q.gql': 'query Q { user(id: "1") { posts @list(name: "Posts", connection: false) { edges { node { id } } } } }',
     });
-    // What a user reads is `flamme explain`: the registration exists and is not a
-    // connection. (The old case also asserted that `indexProject` alone registers
-    // nothing and `prepareProject` is what fills the map; that split is the deleted
-    // TypeScript pipeline's own, not an observable fact.)
     const lists = explainDocument(artifactOf(result, 'Q'), schemaOf(result)).lists;
     expect(lists.map((entry) => ({ name: entry.name, connection: entry.connection }))).toEqual([
       { name: 'Posts', connection: false },
@@ -497,8 +476,6 @@ describe('P3: project-wide rules', () => {
       'src/Q.gql': 'query Q { favorites @list(name: "Favs") { id } }',
       'src/M.gql': 'mutation M { toggle(id: 1) { species { id ...Favs_toggle } } }',
     });
-    // The list registration `Q` declares reaches `M`'s operation, which is what the
-    // old case read off the index: no FLM1016 "unknown list" is reported.
     expect(result.diagnostics.filter((entry) => entry.code === 'FLM1016')).toEqual([]);
     const operations = artifactOf(result, 'M').selection.fields?.['toggle']?.selection?.fields?.[
       'species'
@@ -539,8 +516,6 @@ describe('P3: writing', () => {
     const result = await compile({ 'src/Q.gql': 'query Q { post(id: "1") { id } }' });
     await generate(result.config);
     const target = join(result.config.runtimeDir, 'artifacts', 'Q.ts');
-    // A non-empty directory where the artifact has to go: `rename` cannot replace it,
-    // whatever the process uid is, so the failure is deterministic.
     await rm(target, { force: true });
     await mkdir(target, { recursive: true });
     await writeFile(join(target, 'blocker'), 'occupied\n', 'utf8');
@@ -549,7 +524,6 @@ describe('P3: writing', () => {
     const diagnostic = failed.diagnostics.find((entry) => entry.code === 'FLM2003');
     expect(diagnostic).toBeDefined();
     expect(diagnostic?.severity).toBe('error');
-    // No half-written artifact and no temporary left behind.
     const artifacts = await readdir(join(result.config.runtimeDir, 'artifacts'));
     expect(artifacts.filter((entry) => entry.endsWith('.tmp'))).toEqual([]);
     expect(await readFile(join(target, 'blocker'), 'utf8')).toBe('occupied\n');
@@ -649,8 +623,6 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
       });
     }
   }
-  // The index no longer carries a graphql-js `GraphQLSchema`; the SDL it kept is
-  // what this independent walker parses, so the check still does not read the IR.
   const graphqlSchema: GraphQLSchema = buildSchema(schema.sdl);
   const problems: string[] = [];
   const walk = (
@@ -692,8 +664,6 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
       }
     }
   };
-  // `raw` carries the definition plus every transitive fragment, so pick the
-  // artifact's own definition: the operation, or the fragment with its name.
   const operation = ast.definitions.find(
     (definition) => definition.kind === Kind.OPERATION_DEFINITION,
   );
@@ -748,12 +718,10 @@ describe('the cross-package masking contract (A3)', () => {
     expect(Array.isArray(favorites)).toBe(true);
     const list = asArray(favorites);
     const element = asRecord(list[0]);
-    // No `{loading, values}` wrapper: the documented path resolves directly.
     const marker = asRecord(element[' $fragments']);
     expect(Object.keys(marker)).toEqual(['Bits']);
     const reference = marker['Bits'];
     expect(reference).toEqual({ parent: expect.any(String), variables: {} });
-    // The generated `$key` type declares exactly this shape (§3.2/§9.2).
     const source = result.artifact(artifact.name);
     expect(source).toContain('readonly " $fragments": {');
     void source;

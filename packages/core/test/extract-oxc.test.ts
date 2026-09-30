@@ -42,12 +42,9 @@ describe('Oxc span-to-offset conversion', () => {
       return;
     }
     expect(candidate.text).toBe('query Emoji { emoji }');
-    // The document starts exactly where `indexOf` finds it.
     const start = code.indexOf('query Emoji');
     expect(candidate.offset).toBe(start);
     expect(candidate.sourceOffsets[0]).toBe(start);
-    // A UTF-8 byte offset would be later: each emoji is two UTF-16 units but four
-    // bytes, so the two conventions are distinguishable on this input.
     const emoji = code.slice(0, start).split('😀').length - 1;
     expect(emoji).toBe(2);
     expect(Buffer.byteLength(code.slice(0, start))).toBe(start + 2 * emoji);
@@ -62,9 +59,6 @@ describe('Oxc span-to-offset conversion', () => {
     if (candidate === undefined) {
       return;
     }
-    // Every character of `raw` maps to its own offset in the file (an astral
-    // character to each of its two units), and the last entry is the offset just
-    // past the document's last source character.
     expect(candidate.sourceOffsets).toHaveLength(document.length + 1);
     for (let index = 0; index < document.length; index += 1) {
       expect(code[candidate.sourceOffsets[index] ?? 0]).toBe(document[index]);
@@ -83,11 +77,8 @@ describe('Oxc span-to-offset conversion', () => {
     }
     const start = code.indexOf(raw);
     expect(candidate.offset).toBe(start);
-    // The span is the template content exactly as written, CRLF included.
     expect(written(code, candidate)).toBe(raw);
     expect(candidate.sourceOffsets[candidate.text.length]).toBe(start + raw.length);
-    // A cooked `\n` is mapped to the `\n` of the `\r\n` pair it came from, so the
-    // line's first character still maps to the file's own character.
     const line = candidate.text.indexOf('\n') + 1;
     expect(candidate.text[line]).toBe(' ');
     expect(code[candidate.sourceOffsets[line] ?? 0]).toBe(' ');
@@ -102,9 +93,6 @@ describe('Oxc span-to-offset conversion', () => {
     if (candidate === undefined) {
       return;
     }
-    // The cooked text is one character shorter than its source: the escape cooks
-    // to one character, mapped at the backslash, and the span still covers the
-    // escape sequence exactly.
     expect(candidate.sourceOffsets[candidate.text.length]).toBe(candidate.offset + raw.length);
     expect(written(code, candidate)).toBe(raw);
     const tick = candidate.text.indexOf('`');
@@ -120,12 +108,8 @@ describe('Oxc span-to-offset conversion', () => {
     if (candidate === undefined) {
       return;
     }
-    // A `\uXXXX` escape cooks to one character mapped at its backslash.
     expect(code[candidate.sourceOffsets[candidate.text.indexOf('é')] ?? 0]).toBe('\\');
     expect(candidate.text).not.toBe(raw);
-    // The literal's span excludes both quotes: it starts after the opening quote
-    // and the final offset is the closing quote itself, so the Vite rewrite can
-    // replace exactly the text between them.
     const openQuote = code.indexOf("'query S");
     const closeQuote = code.indexOf("')");
     expect(code[openQuote]).toBe("'");
@@ -186,7 +170,6 @@ describe('Oxc AST shapes the walker has to visit', () => {
     const result = scan(code, 'tsx');
     expect(result.candidates).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1022', 'FLM1022']);
-    // Both point at the declaration's own start, not at the document.
     const lineOf = (needle: string): number => code.slice(0, code.indexOf(needle)).split('\n').length;
     expect(result.diagnostics.map((entry) => entry.location.line)).toEqual([
       lineOf('export interface A'),
@@ -202,8 +185,6 @@ describe('Oxc AST shapes the walker has to visit', () => {
     expect(scan(jsx, 'jsx').candidates.map((candidate) => candidate.text)).toEqual([
       'query FromJsx { x }',
     ]);
-    // JSX in a `.js` block has to keep parsing: the old plugin set enabled `jsx`
-    // for `.js` as well, and Oxc only parses JSX under its `jsx`/`tsx` languages.
     expect(scan(jsWithJsx, 'js').candidates.map((candidate) => candidate.text)).toEqual([
       'query FromJsJsx { x }',
     ]);
@@ -240,9 +221,6 @@ describe('a script the parser rejects degrades to a diagnostic', () => {
   });
 
   it('rejects the early errors Babel rejected while parsing', () => {
-    // Babel performed these checks inline; Oxc needs its semantic pass for them,
-    // and the extraction contract ("a script that cannot parse is reported") keeps
-    // them errors rather than silently extracting from a broken block.
     for (const code of ['let x = 1; let x = 2;\n', 'break;\n', 'with (a) {}\n']) {
       const result = scan(code);
       expect(result.candidates).toEqual([]);

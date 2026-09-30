@@ -83,8 +83,6 @@ function readState(input: DeferredInput | null | undefined): {
     if (value === null || value === undefined) {
       return { deferred: {}, hasNext: false };
     }
-    // A whole result and a handle both carry `deferred`/`hasNext`; unwrapping either is the same
-    // call, which is why the boundary needs no discriminant (a handle has `data` too).
     return { deferred: unwrapDeferred(value.deferred), hasNext: unwrapFlag(value.hasNext) };
   }
   return { deferred: unwrapDeferred(input.deferred), hasNext: unwrapFlag(input.hasNext) };

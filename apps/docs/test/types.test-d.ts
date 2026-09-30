@@ -20,17 +20,13 @@ declare const page: ParentPage;
 /** The key the parent hands the child component that declares the fragment. */
 declare const key: ProofMaskChild$key;
 
-// The parent reads the field it selected, and it selected it directly.
 const parentTitle: string = page.title;
 void parentTitle;
 
-// The fragment's own view: its selection, and nothing the parent added.
 declare const childData: ProofMaskChild$data;
 const childSlug: string = childData.slug;
 void childSlug;
 
-// The masked reference is a marker, not the parent's object: a field the fragment does not name is not
-// reachable through it. These are the reads the claim calls errors.
 // @ts-expect-error the fragment does not name `title`, so the masked reference has no such field
 const maskedTitle: string = key.title;
 void maskedTitle;
@@ -38,7 +34,6 @@ void maskedTitle;
 const maskedHtml: string = key.html;
 void maskedHtml;
 
-// And a fragment key does not widen back into the parent's object: the mask is not a cast target.
 // @ts-expect-error a fragment key is not the parent's DocPage
 const asParent: ParentPage = key;
 void asParent;

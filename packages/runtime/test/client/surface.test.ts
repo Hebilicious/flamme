@@ -298,7 +298,6 @@ describe('dedupe variants (§7.9)', () => {
     expect(requestKey(all, { id: 1 })).toBe(all.hash);
     expect(requestKey(all, { id: 2 })).toBe(all.hash);
     expect(requestKey(artifact, { id: 1 })).not.toBe(requestKey(artifact, { id: 2 }));
-    // a pluginData that is not a dedupe record keeps the default
     expect(requestKey({ ...artifact, pluginData: { dedupe: 'nope' } }, {})).toContain('::');
   });
 
@@ -343,8 +342,6 @@ describe('the client surface', () => {
       warnings.push(message);
     };
     try {
-      // the guard exists for untyped callers, so the test must hand `readFragment` a value its
-      // parameter type rightly rejects
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: `isFragmentRef` is the guard under test
       const malformed = { parent: SPECIES_1 } as unknown as FragmentReference;
       const result = client.readFragment(spriteInfoArtifact(), malformed);
@@ -442,7 +439,6 @@ describe('the client surface', () => {
     const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
     expect(store.snapshot).toBe('Info');
     expect(store.state.data).toBeNull();
-    // the replacement has no `setResult`, so the store-level `set` refuses rather than lying
     expect(() => store.set(store.state)).toThrow(/setResult/);
     await store.send({ variables: INFO_VARIABLES });
     await expect(client.query(infoArtifact(), { variables: INFO_VARIABLES })).resolves.toBeTruthy();
@@ -574,7 +570,6 @@ describe('the Client.subscribe payload channel (§8.6)', () => {
     );
     await flush();
 
-    // the payload channel opens and seeds the current (frame-only) result
     expect(events).toContain('open');
     expect(isPending(seen.at(-1)?.data?.species)).toBe(true);
 
@@ -584,7 +579,6 @@ describe('the Client.subscribe payload channel (§8.6)', () => {
     expect(seen.at(-1)?.source).toBe('network');
 
     off();
-    // the transport is closed and the close hook fired exactly once
     expect(events).toContain('closed:InfoStream');
     expect(events.filter((entry) => entry === 'close')).toHaveLength(1);
   });

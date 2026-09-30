@@ -50,7 +50,6 @@ import TypeHandoffChild from './fixtures/TypeHandoffChild.vue';
 test('the frame and the loaded branch are both `$key`s, a raw object is not', () => {
   expectTypeOf<LoadingSpecies>().toExtend<SpriteInfo$key>();
   expectTypeOf<LoadedSpecies>().toExtend<SpriteInfo$key>();
-  // the frame's discriminant is what makes `isLoaded` decidable, and it is not what `$key` requires
   expectTypeOf<LoadingSpecies>().not.toExtend<{ readonly ' $loadingFrame'?: undefined }>();
   expectTypeOf<{ id: number; name: string }>().not.toExtend<SpriteInfo$key>();
   expectTypeOf<Record<string, never>>().not.toExtend<SpriteInfo$key>();
@@ -60,7 +59,6 @@ test('a raw unmasked object cannot be handed to the fragment component', () => {
   const raw = { id: 1, name: 'Bulbasaur', sprites: { front: '/x.png' } };
   // @ts-expect-error the prop is the fragment `$key`, not an unmasked payload
   const wrapper = mount(TypeHandoffChild, { props: { species: raw } });
-  // the runtime path a JavaScript caller reaches: no marker, so no data and a shimmer
   expect(wrapper.get('[data-testid="sprite"]').text()).toBe('-');
   wrapper.unmount();
 });
@@ -69,7 +67,6 @@ test('the generated runtime descriptor is checked by vue-tsc exactly like the ty
   const key: SpriteInfo$key = {
     ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } },
   };
-  // the descriptor form accepts the same `$key` the type-only form accepts
   mount(PropsHandoffChild, { props: { species: key } });
   // @ts-expect-error the descriptor's prop is required and non-null, so `null` is not a `$key`
   mount(PropsHandoffChild, { props: { species: null } });
@@ -82,7 +79,6 @@ test('the generated runtime descriptor is checked by vue-tsc exactly like the ty
 
   expectTypeOf(SpriteInfoProp.species.type).toExtend<PropType<SpriteInfo$key>>();
   expectTypeOf<typeof SpriteInfoProp.species.required>().toEqualTypeOf<true>();
-  // requirement 4: the generic form still works for a component that prefers `defineProps<...>()`
   mount(TypeHandoffChild, { props: { species: key } });
 });
 
@@ -105,7 +101,6 @@ test('useQuery returns the §8.3 handle over the artifact’s own data type', ()
   expectTypeOf(handle.partial).toEqualTypeOf<ComputedRef<boolean>>();
   expectTypeOf(handle.stale).toEqualTypeOf<ComputedRef<boolean>>();
   expectTypeOf(handle.variables).toEqualTypeOf<ShallowRef<Variables | null>>();
-  // the cursor members are optional: an offset-paginated document's handle has none of them
   expectTypeOf(handle.pageInfo).toEqualTypeOf<ComputedRef<PageInfo | null> | undefined>();
   expectTypeOf<QueryHandle<Info$result>['loadNextPage']>().returns.toEqualTypeOf<Promise<void>>();
   expectTypeOf<NonNullable<QueryHandle<Info$result>['loadPreviousPage']>>().returns.toEqualTypeOf<
@@ -142,6 +137,5 @@ test('useFragment is typed by its artifact, including nested composition', () =>
 
   const nested = useFragment(() => null as SpeciesPreview$key | null, SpeciesPreview);
   expectTypeOf(nested.data).toEqualTypeOf<ComputedRef<SpeciesPreview$data | null>>();
-  // the nested handoff: a fragment's own `$data` is a valid `$key` for the fragment it spreads
   expectTypeOf<SpeciesPreview$data>().toExtend<SpriteInfo$key>();
 });

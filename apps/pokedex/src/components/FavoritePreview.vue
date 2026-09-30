@@ -113,8 +113,6 @@ function onContextMenu(event: MouseEvent): void {
   height: 2.75rem;
   image-rendering: pixelated;
 }
-/* A drawer entry is a link: the plate behind the sprite lights on hover, and the sprite itself
-   brightens, so the whole slot reads as pressable. */
 .favorite-preview {
   border-radius: 0.3rem;
 }
@@ -127,12 +125,6 @@ function onContextMenu(event: MouseEvent): void {
 .favorite-preview:active .favorite-sprite {
   transform: scale(0.94);
 }
-/*
- * The phone's drawer slot is 2.3rem (36.8px) square, so the desktop sprite would stick 4px out of it
- * on every side: the slot is a scroll container, and the overflow was six pixels of a favourite
- * clipped behind a scrollbar the drawer does not draw (`test/browser-checks.ts` measures every
- * container in the shell). The sprite is sized to the slot it actually has.
- */
 @media (max-width: 48rem) {
   .favorite-sprite {
     width: 2rem;

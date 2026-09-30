@@ -50,7 +50,6 @@ describe('the Effect path through the queue', () => {
     const { state, wire, client, local } = offlineStore();
     await local.restore();
     const layer = clientLayer(client, { local });
-    // the record the query reads is on the device before it goes offline
     state.online = true;
     await client.query(SpeciesFavourite, { variables: { id: 1 } });
     state.online = false;
@@ -66,7 +65,6 @@ describe('the Effect path through the queue', () => {
     expect(queued).toEqual({ status: 'queued', id: expect.any(String) });
     expect(local.status.pending).toBe(1);
     expect(wire.calls).toHaveLength(0);
-    // the optimistic write is the device's state, not the server's
     expect(client.readQuery(SpeciesFavourite, { id: 1 }).data).toEqual({
       species: { id: 1, favourite: true },
     });
@@ -85,7 +83,6 @@ describe('the Effect path through the queue', () => {
   it('is still queued when the transport fails while online: the queue owns the retry', async () => {
     const { state, wire, client, local } = offlineStore();
     await local.restore();
-    // the platform says online, so the queue does try to deliver: the transport is what fails
     state.online = true;
     state.failing = true;
     const layer = clientLayer(client, { local });
@@ -150,7 +147,6 @@ describe('the atoms over a queued write', () => {
       registry: AtomRegistry.make(),
     });
 
-    // seed the cache with the server's current value, through the atoms
     state.online = true;
     const species = atoms.query(SpeciesFavourite, { id: 1 });
     const unmountQuery = atoms.registry.mount(species);
@@ -169,12 +165,10 @@ describe('the atoms over a queued write', () => {
     await waitForSuccess(atoms, mutation);
     await settle();
 
-    // the atom carries the queue's outcome …
     expect(AsyncResult.value(atoms.registry.get(mutation)).pipe(Option.getOrNull)).toEqual({
       status: 'queued',
       id: expect.any(String),
     });
-    // … and the query atom already shows the offline write
     expect(
       AsyncResult.value(atoms.registry.get(species)).pipe(Option.getOrNull)?.species?.favourite,
     ).toBe(false);

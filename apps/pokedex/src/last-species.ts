@@ -37,8 +37,6 @@ function readStored(): number | null {
     const parsed = raw === null ? Number.NaN : Number(raw);
     return openable(parsed) ? parsed : null;
   } catch {
-    // A browser that refuses storage (a blocked third-party context, a full quota) is not an error
-    // the reader sees: the slab falls back to the default, which is where it always was.
     return null;
   }
 }
@@ -60,7 +58,6 @@ export function rememberSpecies(id: number): void {
   try {
     globalThis.sessionStorage?.setItem(LAST_SPECIES_STORAGE_KEY, String(id));
   } catch {
-    // the in-memory ref is still right for this page load; persistence is a bonus
   }
 }
 
@@ -70,6 +67,5 @@ export function resetLastSpecies(): void {
   try {
     globalThis.sessionStorage?.removeItem(LAST_SPECIES_STORAGE_KEY);
   } catch {
-    // nothing to clear
   }
 }

@@ -146,9 +146,6 @@ export function formatExplanation(
       lines.push(index === 0 ? line('keys', value) : line('', value));
     });
   }
-  // The client a multi-client project compiled this document for (`--client`). It is appended, not
-  // inserted, so every line above keeps the position a single-schema run gives it and the two golden
-  // files stay byte-for-byte the output they pin.
   if (client !== undefined) {
     lines.push(line('client', client));
   }

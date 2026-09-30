@@ -78,7 +78,6 @@ describe('useSubscription', () => {
 
     expect(wrapper.get('[data-testid="live"]').text()).toBe('true');
     expect(handle.data.value?.speciesFavoriteToggled.favorite).toBe(true);
-    // the payload went through the cache, so a reader of the same record sees it too (§8.6)
     const favorite = client.readMasked<{ favorite?: unknown }>(
       { fields: { favorite: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'favorite', visible: true } } },
       'Species:1',

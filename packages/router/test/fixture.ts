@@ -68,8 +68,6 @@ export function helloPayload(message: string): Record<string, unknown> {
 /** The fixture's default variables (assignable both to `Variables` and to the document's input). */
 export const VARIABLES: Variables & HelloInput = { id: 1 };
 
-/* ------------------------------------------------------------------- the fragment fixture */
-
 /**
  * A second document pair, shaped like the generated ones: `SpeciesInfo` selects a keyed `Species`
  * record and spreads `NameOnly`, and `NameOnly` selects a subset of that record. It exists so
@@ -155,8 +153,6 @@ export function nameOnlyArtifact(): Artifact<'fragment', NameOnlyData, never, Na
 export function speciesPayload(id: number, name: string): Record<string, unknown> {
   return { species: { __typename: 'Species', id, name } };
 }
-
-/* ------------------------------------------------------------------- the route-group fixture */
 
 /**
  * A third document that selects a root field **no other fixture document selects**.

@@ -65,11 +65,8 @@ describe('the incremental emit filter', () => {
 
     const cold = await run();
     expect([...cold.written].toSorted()).toContain('artifacts/Info.ts');
-    // A cold run rebuilt everything, so there is nothing to narrow.
     expect(seen[0]).toBeUndefined();
 
-    // An edit reaches one document; the other's module keeps the bytes it has, and
-    // the plugin sees exactly the rebuilt set.
     const other = join(runtimeDir, 'artifacts/Other.ts');
     const before = (await stat(other)).mtimeMs;
     await writeFile(join(root, 'src/Info.gql'), `query Info { species(id: 1) { id name types } }\n`);
@@ -82,7 +79,6 @@ describe('the incremental emit filter', () => {
     expect(incremental.written).not.toContain('artifacts/Other.ts');
     expect((await stat(other)).mtimeMs).toBe(before);
     expect([...(seen[1] ?? [])]).toEqual(['Info']);
-    // The untouched artifact is still the document it was, and the rebuilt one moved.
     expect(await readFile(other, "utf8")).toContain('"name": "Other"');
     expect(await readFile(join(runtimeDir, 'artifacts/Info.ts'), 'utf8')).toContain('types');
   });

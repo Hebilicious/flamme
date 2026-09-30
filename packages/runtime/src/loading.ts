@@ -27,8 +27,6 @@ export class Pending {
   private constructor() {}
 
   static {
-    // The singleton is created here because the constructor is private; `Object.freeze` prevents
-    // accidental mutation of the one shared placeholder.
     pendingValue = new Pending();
     Object.freeze(pendingValue);
   }

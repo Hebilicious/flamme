@@ -1,19 +1,9 @@
 packages:
   - 'packages/*'
   - 'apps/*'
-# pnpm 11 does not run dependency build scripts unless they are allowed. Only
-# esbuild needs one (Vite's dependency optimizer and the bundle-size notes build
-# on it); the entry was left as the literal placeholder text
-# `set this to true or false`, which made every `pnpm install` fail with
-# ERR_PNPM_IGNORED_BUILDS.
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
-  # Rollup ships its platform binaries as separate packages that are published
-  # alongside the main release, so a fresh `rollup` pin trips pnpm's default
-  # release-age gate on 26 optional @rollup/rollup-* entries and makes
-  # `pnpm install` (and moon's install action) fail on a lockfile that is
-  # otherwise correct. Exempting the scope is narrower than relaxing the policy.
   - '@rollup/*'
   - 'rollup'
   - '@vizejs/native-darwin-arm64@0.419.0'

@@ -18,7 +18,6 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 const SLUG = 'proofs';
 
 export const effectProgramRunsQuery: ProofCheck = async (host): Promise<ProofOutcome> => {
-  // Its own adapter and key, so the read that follows the program is about the cache the program filled.
   const client = await host.createClient({ key: 'proof.effect', adapter: host.memoryAdapter() });
   try {
     const program = Effect.provide(

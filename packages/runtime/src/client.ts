@@ -271,8 +271,6 @@ export class Client {
         throw abortReasonOf(options.signal);
       }
       if (isClientDisposed(this)) {
-        // a disposed client aborted this request: resolving would hand the caller a loading frame
-        // it cannot tell apart from data (`review-slice34-adversarial.md` M6)
         throw new ClientDisposedError(
           'The client was disposed while this query was in flight (FLM4006).',
           { hint: 'keep one client per app (or per SSR request) alive for the whole request' },
@@ -336,7 +334,6 @@ export class Client {
     const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
     const off = lifecycle.subscribe((result) => handlers?.next(result));
     void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {
-      // a subscription transport failure is already in the store's errors
     });
     let closed = false;
     return () => {
@@ -619,8 +616,6 @@ export function createClientResolver<N extends string>(
   const names = Object.keys(clients);
   const byName: Readonly<Record<string, Client | undefined>> = clients;
   const fallbackName = defaultName ?? names[0];
-  // A single-schema app has no named clients at all, and its one client is still the answer a
-  // name-less lookup gives (`useFlamme()`, every composable that predates `clients`).
   const fallback =
     (fallbackName === undefined ? undefined : byName[fallbackName]) ?? single;
   const resolve = (name?: string): Client => {
@@ -709,8 +704,6 @@ export interface MutationOptions {
    */
   readonly signal?: AbortSignal;
 }
-
-/* ------------------------------------------------------------------- the client's own state */
 
 const INTERNALS: unique symbol = Symbol('flamme.client');
 
@@ -809,9 +802,6 @@ async function fetchPage(
   const mode = refetch.mode;
   const policy: CachePolicy =
     mode === 'Infinite' ? 'NetworkOnly' : (artifact.policy ?? client.config.cachePolicy);
-  // A SinglePage page replaces its window, so it never merges; an Infinite offset page always
-  // appends, because the pages are the field's own array entries whatever direction the caller
-  // asked for (`selection.go:1373-1394`); an Infinite cursor page follows the direction.
   const applyUpdates: readonly ('append' | 'prepend')[] =
     mode !== 'Infinite'
       ? []

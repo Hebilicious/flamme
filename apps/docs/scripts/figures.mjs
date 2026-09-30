@@ -52,7 +52,6 @@ const drawnSize = (size) => Math.round((size ?? 12.5) * TEXT_SCALE * 10) / 10;
 const drawnLineHeight = (lineHeight, size) =>
   lineHeight === undefined ? Math.round(size * 1.45) : Math.round(lineHeight * TEXT_SCALE);
 
-
 /** Human labels for the build's error message when a `::: diagram` names an unknown figure. */
 export const FIGURE_NAMES = [
   'compile-pipeline',
@@ -155,8 +154,6 @@ function createFigure({ id, title, desc, width, height }) {
       text(x, cursor, line.text, {
         ...options,
         ...line,
-        // The authored size, scaled once inside `text`; `options.size` is what a line without its
-        // own size inherits.
         size: line.size ?? options.size,
       });
       cursor += lineHeight;
@@ -297,10 +294,6 @@ ${body.map((element) => `  ${element}`).join('\n')}
   return { id, box, frame, text, lines, textInBox, arrow, elbow, link, svg, overflow };
 }
 
-// ---------------------------------------------------------------------------------------
-// The figures
-// ---------------------------------------------------------------------------------------
-
 /** Getting started: what you write, what the compiler writes, what the app imports. */
 function compilePipeline() {
   const f = createFigure({
@@ -404,7 +397,6 @@ function fragmentMasking() {
     ['query Info {', '  species(id: $id) {', '    id', '    name', '    ...SpriteInfo', '  }', '}'],
     { mono: true, size: 12, lineHeight: 18, tone: 'ink' },
   );
-  // The per-field annotations sit in a right-aligned column so the quoted document stays intact.
   f.text(434, 106, 'visible: true', { anchor: 'end', size: 11, mono: true, tone: 'accent-2' });
   f.text(434, 124, 'visible: true', { anchor: 'end', size: 11, mono: true, tone: 'accent-2' });
   f.text(434, 142, 'masked', { anchor: 'end', size: 11, mono: true, tone: 'accent', weight: 650 });
@@ -427,8 +419,6 @@ function fragmentMasking() {
   f.text(954, 106, 'visible: true', { anchor: 'end', size: 11, mono: true, tone: 'accent-2' });
   f.text(954, 142, 'visible: true', { anchor: 'end', size: 11, mono: true, tone: 'accent-2' });
 
-  // The boundary itself: a dashed rule between the two boxes, plus the spread that crosses it.
-  // Its label runs up the rule, because the two box headers already own the space above them.
   f.link('M505 34 L505 198', { tone: 'soft', dash: true, head: false, width: 1.2 });
   f.text(497, 116, 'read-time boundary', {
     anchor: 'middle',
@@ -474,7 +464,6 @@ function fragmentMasking() {
     tone: 'accent-2',
   });
 
-  // The masked-away field: a dashed element with a cut through it, because the read never had it.
   f.box({ x: 44, y: 414, w: 572, h: 34, rx: 6, tone: 'danger', dash: true, width: 1.4 });
   f.text(58, 436, 'sprites: undefined', { mono: true, size: 12, tone: 'danger' });
   f.text(600, 436, 'cut from the read by the mask', { anchor: 'end', size: 11, tone: 'danger' });
@@ -722,7 +711,6 @@ function routeLoading() {
   }
   const [you, router, loader, cache] = lanes.map(([, cx]) => cx);
 
-  // The time axis: the sequence is read downward, so the axis is drawn downward too.
   f.arrow(16, 90, 16, 552, { tone: 'faint' });
   f.text(14, 330, 'time', { size: 10.5, tone: 'faint', rotate: -90, anchor: 'middle' });
 
@@ -850,7 +838,6 @@ function scriptableSurfaces() {
     return box;
   });
 
-  // One entry point fans out to three surfaces: a bus keeps the three arrows from crossing.
   f.elbow(
     [
       [generate.cx, generate.bottom],
@@ -906,8 +893,6 @@ function oneOperation() {
     height: 566,
   });
 
-  // What the reader writes. The page document is one file; each fragment is declared in the
-  // component that reads it, and nothing imports one from the other.
   f.frame({ x: 20, y: 34, w: 960, h: 176, label: 'WHAT YOU WRITE' });
 
   f.box({ x: 40, y: 64, w: 440, h: 140, tone: 'plain' });
@@ -951,8 +936,6 @@ function oneOperation() {
   f.arrow(500, 210, 500, 252, { tone: 'accent' });
   f.text(516, 236, 'the compiler puts them back together', { size: 10.5, tone: 'soft' });
 
-  // What the compiler emits: ONE artifact for the page operation. The two halves are the two keys
-  // the runtime reads, `raw` for the wire and `selection` for the cache.
   f.frame({
     x: 20,
     y: 252,
@@ -994,7 +977,6 @@ function oneOperation() {
   f.arrow(175, 428, 175, 466, { tone: 'accent' });
   f.text(192, 452, 'one POST for the whole document, not four', { size: 10.5, tone: 'soft' });
 
-  // The runtime: one request, one write, and the reads that need no request of their own.
   f.box({ x: 30, y: 466, w: 290, h: 80, tone: 'accent' });
   f.text(46, 490, 'ONE REQUEST', { size: 10.5, tone: 'accent', mono: true, header: true });
   f.lines(46, 512, ['POST /graphql: the page document,', 'fragment definitions included'], {

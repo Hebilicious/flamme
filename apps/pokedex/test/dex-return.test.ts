@@ -52,7 +52,6 @@ beforeEach(() => {
   resetDexPosition();
   clearSpriteMorph();
   heroPendingSprite.value = null;
-  // The one browser input the window needs, stubbed the way `test/integration.test.ts` stubs the LCD's
   Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
     configurable: true,
     get(this: HTMLElement) {
@@ -126,7 +125,6 @@ describe('the dex list position', () => {
     });
     app.dispose();
 
-    // a fresh mount with no memory: the top of the dex, which is the documented default
     resetDexPosition();
     const fresh = await mountApp({
       transport: createMockTransport({ species: BIG_DEX }).transport,
@@ -147,13 +145,10 @@ describe('the dex list position', () => {
       'the species screen',
     );
 
-    // the lid's slab: a move whose destination is not a species, so the row of the species being left
-    // is the element the sprite has to shrink back into
     await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/dex', app.client, 'the list');
     await waitFor(() => app.wrapper.findAll('.dex-row').length > 0, app.client, 'the dex rows');
 
-    // centred: the reader sees species 1000's neighbourhood rather than the top of the dex
     const centring = CENTRED_1000;
     expect(scroller(app).scrollTop).toBe(centring);
     expect(renderedIds(app)).toContain('1000');
@@ -167,9 +162,6 @@ describe('the dex list position', () => {
     await app.wrapper.find('.dex-row[data-id="1000"] .dex-row-link').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/1000', app.client, 'the species');
 
-    // The transition stub runs the update and reads the DOM **inside** it, which is the moment the
-    // browser captures the new screen. `clearSpriteMorph` runs after `finished`, so this is the one
-    // place the destination name is observable from a test.
     const captured: string[] = [];
     let released: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {
@@ -188,9 +180,6 @@ describe('the dex list position', () => {
       value: (callback: () => unknown) => {
         const finished = (async (): Promise<void> => {
           await callback();
-          // The list's rows are a cache read, but the read still settles a task or two after the route
-          // commits on a loaded machine: the name is captured as soon as it exists, inside the
-          // transition, which is the only place it is observable (the move clears it at the end).
           for (let attempt = 0; attempt < 20 && namedRows() === ''; attempt += 1) {
             // oxlint-disable-next-line no-await-in-loop -- the capture waits for the rows, one task at a time
             await flushPromises();
@@ -209,15 +198,12 @@ describe('the dex list position', () => {
       Reflect.deleteProperty(document, 'startViewTransition');
     }
 
-    // exactly one row wears the app's one name, and it is the row of the species being left
     expect(captured).toEqual(['1000']);
     expect(spriteSlotSource.value).toBeNull();
     app.dispose();
   });
 
   it('reveals the species being left even when the list has no memory of the reader', async () => {
-    // reached by URL: the reader never scrolled the list, so the only thing that can reveal the row is
-    // the species the screen is on
     const app = await mountApp({
       transport: createMockTransport({ species: BIG_DEX }).transport,
       path: '/1000',

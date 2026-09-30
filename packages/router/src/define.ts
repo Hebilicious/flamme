@@ -178,16 +178,9 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
   background?: boolean,
 ): RouteQueryLoader<ArtifactData<A>> {
   const shared = deduped(clientForLoader(client, artifact));
-  // The client's own arbitration slot: two clients' composed requests for one record are two
-  // requests that must both run, so the longest-chain rule applies inside a client and never
-  // across clients.
   const slot = artifact.client ?? '';
   /** The route the arbitration last claimed on, so the request can mark the same navigation. */
   let claimed: RouteLocation | undefined;
-  // Every request this loader issues is marked on the navigation's claim while it is open. A read of
-  // one of the record's own documents (what `usePageQuery()` renders) consults that mark: while the
-  // composed request is still streaming its `@defer` patches the cache read is partial, and fetching
-  // the participant document at that moment is a second request for data already on its way.
   const tracked: Client = new Proxy(shared, {
     get(target, property, receiver): unknown {
       if (property !== 'query') {
@@ -399,13 +392,7 @@ function pauseWhileComposed(
     client: deduped(client),
     artifact: loader.artifact,
     variables: (route: RouteLocation) => loader.variables(route),
-    // Only this client's composed request pauses the read (`spec/spec.md` §4.10): a navigation that
-    // spans two schemas has two composed requests open at once, and each one carries its own
-    // client's fields.
     enabled: (route: RouteLocation) => !composedRequestInFlight(route, loader.artifact.client),
-    // The pause changes *whether* this read sends, never how the navigation treats it: a background
-    // document loader stays background, so the page's handle still reports `fetching` while the
-    // composed request that carries its fields is open.
     ...(loader.background ? { background: true } : {}),
   });
 }
@@ -432,9 +419,6 @@ export function defineFlammeRoutes(
   routes: readonly FlammeRoute[],
   client?: Client | ClientResolverFn,
 ): RouteRecordRaw[] {
-  // A single client (or a structural test double) resolves every name to itself; a multi-client app
-  // passes the resolver its container built, and each generated factory answers for its own
-  // document's client.
   const resolve: ClientResolverFn | undefined =
     client === undefined ? undefined : typeof client === 'function' ? client : () => client;
   const byName = new Map<string, FlammeRoute>();
@@ -460,9 +444,6 @@ export function defineFlammeRoutes(
 
   const build = (route: FlammeRoute, isNested: boolean): Nested => {
     const childRecords = (childrenOf.get(route.name) ?? []).map((child) => build(child, true));
-    // Each definition is materialised exactly once, so a record's loaders are the navigation
-    // guard's list and the instances a component reads, which is what keeps one request per
-    // document.
     const materialise = (
       definitions: readonly FlammeLoaderDefinition[] | undefined,
     ): RouteQueryLoader<unknown>[] => {
@@ -471,8 +452,6 @@ export function defineFlammeRoutes(
         return loaders;
       }
       for (const definition of definitions ?? []) {
-        // A single-schema factory answers with one loader; a multi-client record whose chain spans
-        // schemas answers with one per client (`spec/spec.md` §4.10), and the guard runs them all.
         const built = definition.load(resolve);
         if (typeof built === 'function') {
           loaders.push(built);
@@ -485,25 +464,10 @@ export function defineFlammeRoutes(
       return loaders;
     };
     const loaders = materialise(route.loaders);
-    // A page may carry its own layout (a pathless `+layout.vue` that owns no page): the layout is
-    // composed around the page here, so the record keeps one component and the layout still wraps
-    // the page's `<router-view>` position.
-    //
-    // The composition is a real component object, not a bare arrow function: vue-router treats any
-    // function without `displayName`/`props` as a **lazy** component and calls it for a promise, so
-    // a functional wrapper would be mistaken for one more dynamic import. Each side is resolved to
-    // a component once, here, so a re-render does not create a new async component (which would
-    // remount the subtree).
     const component =
       route.component === undefined || route.layout === undefined
         ? route.component
         : composeLayout(route.component, route.layout);
-    // A composed record's own document loaders are what `usePageQuery()` renders, and they must not
-    // issue their own request while the composed request is still open: the composed write carries
-    // their fields, and during a `@defer` stream their cache read is partial, which would make
-    // `CacheOrNetwork` fetch a second time (`research/route-composition-design.md` §3.3). The loader
-    // is rebuilt with that pause, and nothing else about it changes: same artifact, same variables,
-    // same policy, same `refetch()`/`loadNextPage()` surface.
     const unattached = materialise(route.unattachedLoaders).map((loader) =>
       resolve === undefined || route.composedChain === undefined
         ? loader
@@ -578,16 +542,6 @@ function routeRecord(
   children: readonly RouteRecordRaw[],
   isNested: boolean,
 ): RouteRecordRaw {
-  // vue-router reads a child's `path` against its parent's, so a generated record nests by its
-  // `segment` (the path its planner computed relative to its parent); `path` stays the absolute URL.
-  // A hand-written record that declares no `segment` keeps its `path` as the child spelling. The
-  // test is `undefined` and not falsiness: `''` is the pathless child, and falling back to the
-  // absolute `path` there would install a second record on the parent's own URL.
-  //
-  // `segment` is only a *nested* spelling. A record the table hands to vue-router as a root (its
-  // parent is absent, which is what a caller that filters the table produces) keeps its absolute
-  // `path`: a root path has to start with `/`, and a segment like `:id?` makes vue-router reject the
-  // whole table.
   const base = {
     name: route.name,
     path: isNested && route.segment !== undefined ? route.segment : route.path,
@@ -623,8 +577,6 @@ function renderable(
   const loader = component as unknown as () => Promise<{
     readonly default: NonNullable<RouteRecordRaw['component']>;
   }>;
-  // `defineAsyncComponent` unwraps the module the loader resolves, which is the component the
-  // record declared, so its return already satisfies the record's field type.
   return defineAsyncComponent(loader);
 }
 

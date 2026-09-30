@@ -197,8 +197,6 @@ impl DocumentIndex {
         match document.ast.definitions.get(entry.definition)? {
             crate::graphql::ast::Definition::Fragment(node) => Some(node),
             crate::graphql::ast::Definition::Operation(_) => None,
-            // The index only holds fragments, so this is a type system definition the
-            // extraction would have rejected before the index was built.
             crate::graphql::ast::Definition::TypeSystem(_) => None,
         }
     }
@@ -255,10 +253,6 @@ pub fn prepare_project(
     documents: &[RawDocument],
 ) -> PreparedProject {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    // Every spelling the configured extensions imply, not one name per role: a project
-    // whose `documentExtensions` covers `.gql` and `.graphql` has a legal `+page.gql`
-    // in one directory and a legal `+page.graphql` in another, and FLM1010 must not
-    // fire for either.
     let exempt_documents: Vec<String> = config
         .routing
         .document_file_names("page")
@@ -291,16 +285,10 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
     let schema = options.schema;
     let documents = options.documents;
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    // The index is borrowed, but `registerLists` may add to the registry, so the
-    // caller's index is re-registered into a local clone exactly like the oracle
-    // (which mutates the map it was handed).
     let mut index = options.index.clone();
     register_lists(documents, schema, &mut index, &mut diagnostics);
 
     let view = SchemaView::build(schema);
-    // `validate()` asserts the schema is valid before it runs any rule; the oracle
-    // reports the thrown message once per document (FLM2002), so the check is
-    // computed once and handed to every document.
     let schema_errors = schema_validation_errors(&view);
     let mut cycles: HashSet<String> = HashSet::new();
     for document in documents {
@@ -495,10 +483,6 @@ pub fn field_response_key(field: &Field) -> &str {
     field.response_key()
 }
 
-// ---------------------------------------------------------------------------
-// Indexing (§4.4b, §4.4c)
-// ---------------------------------------------------------------------------
-
 /// Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1020.
 fn index_project(
     documents: &[RawDocument],
@@ -570,7 +554,6 @@ fn index_project(
         if !matches!(definition, Definition::Operation(_)) {
             continue;
         }
-        // The *document's* name, which is the artifact name.
         let name = document.name.clone();
         if name.is_empty() {
             continue;
@@ -601,8 +584,6 @@ fn index_project(
         operation_order.push(name);
     }
 
-    // FLM1020: an operation and a fragment may legally share a name in GraphQL, but
-    // they are two artifacts.
     for name in &operation_order {
         let Some(position) = operation_names.get(name) else { continue };
         let Some(fragment) = fragments.get(name) else { continue };
@@ -629,11 +610,8 @@ fn index_project(
         );
     }
 
-    // FLM1010: two standalone documents share a basename.
     let mut by_basename: HashMap<String, usize> = HashMap::new();
     for (position, document) in documents.iter().enumerate() {
-        // A composed document is synthetic: its name is unique by construction and it is never
-        // imported as `./<basename>`, so the basename rule has nothing to say about it.
         if document.surface != DocumentSurface::File
             || document.surface == DocumentSurface::Composed
             || is_routing_document(document, exempt_documents)
@@ -736,8 +714,6 @@ fn definition_spread_names(definition: &Definition) -> Vec<String> {
     match definition {
         Definition::Operation(node) => collect_spread_names(&node.selection_set),
         Definition::Fragment(node) => collect_spread_names(&node.selection_set),
-        // A type system definition holds no spreads, and the extraction rejects such a
-        // document before validation runs.
         Definition::TypeSystem(_) => Vec::new(),
     }
 }
@@ -776,10 +752,6 @@ pub fn find_fragment_cycle(name: &str, index: &DocumentIndex) -> Option<Vec<Stri
 pub fn compiler_version_major() -> &'static str {
     "0"
 }
-
-// ---------------------------------------------------------------------------
-// Document validation (§4.5)
-// ---------------------------------------------------------------------------
 
 /// `@defer`/`@stream` inside a **fragment definition** is FLM1008 (§7.13).
 fn check_defer_supported(
@@ -881,8 +853,6 @@ fn validate_document(
         return;
     };
 
-    // FLM1019: a document name that cannot be a TypeScript type alias or a barrel binding. A
-    // composed name is `Route<...>_<hash>` by construction, so the check cannot fire for it.
     if document.surface != DocumentSurface::Composed
         && !document.name.is_empty()
         && !is_usable_document_name(&document.name)
@@ -919,9 +889,6 @@ fn validate_document(
         }
     }
 
-    // FLM2002: `graphql.validate` runs `assertValidSchema` first and throws when the
-    // schema is invalid, so the oracle reports the thrown message at the document's
-    // definition and skips every rule (and the deprecation pass) for that document.
     if !schema_errors.is_empty() {
         diagnostics.push(DiagnosticInput::error(
             "FLM2002",
@@ -931,8 +898,6 @@ fn validate_document(
         return;
     }
 
-    // FLM1007: the reference implementation's own rules, run against the document
-    // plus its transitively referenced fragments.
     let validation = document_with_fragments(document, documents, index);
     let conditional_variables = collect_conditional_variables(&validation);
     let outcome = run_validation(view, &validation);
@@ -1011,7 +976,6 @@ fn validate_document(
         }
     }
 
-    // Definition-level directives.
     for directive in definition_directives(definition) {
         let name = directive.name.value.as_str();
         if RESERVED_DIRECTIVES.contains(&name) || name == "key" {
@@ -1057,8 +1021,6 @@ fn validate_document(
     let start_type = match definition {
         Definition::Fragment(node) => ctx.view.named_type_name(&node.type_condition.name.value),
         Definition::Operation(_) => root_type,
-        // A type system definition never reaches validation: the extraction rejects the
-        // document, so the root type is only a total value here.
         Definition::TypeSystem(_) => root_type,
     };
     let loading = has_document_loading(definition);
@@ -1071,7 +1033,6 @@ fn validate_document(
         diagnostics,
     );
 
-    // FLM1006: fragment spread cycles, reported once per document that takes part.
     let cycle = find_fragment_cycle(&document.name, index);
     let signature = cycle
         .as_ref()
@@ -1104,8 +1065,6 @@ fn root_type_of(definition: &Definition, view: &SchemaView) -> Option<String> {
     match definition {
         Definition::Fragment(node) => view.named_type_name(&node.type_condition.name.value),
         Definition::Operation(node) => view.root_type(node.operation),
-        // A type system definition selects against no root, and the extraction rejects
-        // such a document before validation runs.
         Definition::TypeSystem(_) => None,
     }
 }
@@ -1333,9 +1292,6 @@ fn register_lists(
                     if let Some(field_type) = field_type {
                         let directive = find_directive(&field.directives, "list");
                         let list_name = directive_string_argument(directive, "name");
-                        // §7.10: `@paginate(name:)` names the paginated connection the same way
-                        // `@list(name:)` names a list, so `...<Name>_insert` reaches it. The two
-                        // share one namespace (Houdini's `discovered_lists`).
                         let paginate = find_directive(&field.directives, "paginate");
                         let paginate_name = directive_string_argument(paginate, "name");
                         if list_name.is_some() || paginate_name.is_some() {
@@ -1365,8 +1321,6 @@ fn register_lists(
                                     );
                                 }
                             }
-                            // The paginated connection's connection-ness comes from its value type
-                            // (Houdini's `type_modifiers NOT LIKE '%]%'`), never from an argument.
                             if let (Some(directive), Some(name)) = (paginate, paginate_name) {
                                 if !name.is_empty() {
                                     register(
@@ -1415,8 +1369,6 @@ fn register_lists(
             Definition::Fragment(node) => named_type_name(schema, &node.type_condition.name.value),
             Definition::Operation(node) => root_name_of(schema, node.operation)
                 .and_then(|name| named_type_name(schema, &name)),
-            // Unreachable: the extraction rejects a document holding a type system
-            // definition before this walk runs.
             Definition::TypeSystem(_) => None,
         };
         visit(
@@ -1453,8 +1405,6 @@ fn root_name_of(schema: &SchemaIndex, operation: OperationType) -> Option<String
         matches!(definition, crate::graphql::ast::TypeSystemDefinition::Schema(_))
     });
     if has_schema_definition {
-        // An explicit `schema { … }` with no entry for this operation: extensions
-        // may still declare one.
         let extension = schema.document.definitions.iter().find_map(|definition| {
             if let crate::graphql::ast::TypeSystemDefinition::Schema(node) = definition {
                 if !node.is_extension {
@@ -1488,10 +1438,6 @@ fn named_type_name(schema: &SchemaIndex, name: &str) -> Option<String> {
     }
     None
 }
-
-// ---------------------------------------------------------------------------
-// The schema view the validation rules read
-// ---------------------------------------------------------------------------
 
 /// One argument of a field or directive in the view.
 #[derive(Clone, Debug)]
@@ -1585,7 +1531,6 @@ impl<'a> SchemaView<'a> {
             subscription_type: None,
         };
 
-        // Base definitions first, extensions after, exactly like `buildSchema`.
         for extension_pass in [false, true] {
             for definition in &schema.document.definitions {
                 let TypeSystemDefinition::Type(entry) = definition else {
@@ -1672,7 +1617,6 @@ impl<'a> SchemaView<'a> {
             view.kinds.entry((*name).to_string()).or_insert(SchemaTypeKind::Enum);
         }
 
-        // The schema index's own view fills anything the SDL parse did not carry.
         for entry in &schema.types {
             view.kinds.entry(entry.name.clone()).or_insert(entry.kind);
             if matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface)
@@ -1732,7 +1676,6 @@ impl<'a> SchemaView<'a> {
             }
         }
 
-        // The specified scalars and the introspection types every schema carries.
         for name in SPECIFIED_SCALARS {
             view.kinds.entry((*name).to_string()).or_insert(SchemaTypeKind::Scalar);
         }
@@ -1921,8 +1864,6 @@ impl<'a> SchemaView<'a> {
                 found.push(candidate.clone());
             }
         }
-        // One transitive closure step is enough for the interface hierarchies a
-        // schema may declare: repeat until stable.
         loop {
             let mut added = false;
             for (candidate, interfaces) in &self.interfaces {
@@ -2263,10 +2204,6 @@ const FALLBACK_ENUMS: &[(&str, &[&str])] = &[
     ("DedupeMatchMode", &["variables", "all"]),
 ];
 
-// ---------------------------------------------------------------------------
-// Suggestions (graphql-js `suggestionList` and `didYouMean`)
-// ---------------------------------------------------------------------------
-
 /// The names closest to `input`, sorted by distance then natural order.
 fn suggestion_list(input: &str, options: &[String]) -> Vec<String> {
     let input_utf16: Vec<u16> = input.encode_utf16().collect();
@@ -2301,7 +2238,6 @@ fn lexical_distance(input: &[u16], option: &str, threshold: usize) -> Option<usi
     if a_length.saturating_sub(b_length) > threshold {
         return None;
     }
-    // Damerau-Levenshtein with the same transposition rule as graphql-js.
     let mut previous: Vec<usize> = (0..=b_length).collect();
     let mut previous_two: Vec<usize> = vec![0; b_length + 1];
     for i in 1..=a_length {
@@ -2401,10 +2337,6 @@ fn natural_compare(a: &str, b: &str) -> std::cmp::Ordering {
     (a.len() as i64).cmp(&(b.len() as i64))
 }
 
-// ---------------------------------------------------------------------------
-// Literal printing, for the `ValuesOfCorrectType` messages
-// ---------------------------------------------------------------------------
-
 /// graphql-js's `print` for a value node.
 fn print_literal(node: &Value) -> String {
     match node {
@@ -2468,10 +2400,6 @@ fn print_block_string(value: &str) -> String {
 fn is_block_white_space(line: &str) -> bool {
     line.starts_with([' ', '\t'])
 }
-
-// ---------------------------------------------------------------------------
-// The per-document field walk (§7.1–§7.14)
-// ---------------------------------------------------------------------------
 
 /// True when the type reference has a list at its outermost position.
 fn has_list(node: &TypeNode) -> bool {
@@ -2658,7 +2586,6 @@ fn walk_field(
     let field_type = parent_type.and_then(|parent| view.field_type(parent, &field.name.value));
     let named = field_type.as_ref().map(|node| node.named_type().name.value.clone());
 
-    // FLM1021: an alias that renames a different field to a key field name.
     if let (Some(parent), Some(alias)) = (parent_type, field.alias.as_ref()) {
         if alias.value != field.name.value
             && view.key_fields_for_type(parent).iter().any(|key| *key == alias.value)
@@ -2688,7 +2615,7 @@ fn walk_field(
             continue;
         }
         if !SUPPORTED_DIRECTIVES.contains(&name) && !PASS_THROUGH_DIRECTIVES.contains(&name) {
-            continue; // unknown directives are FLM1007 through graphql.validate
+            continue;
         }
         if name == "listTarget" {
             diagnostics.push(DiagnosticInput::error(
@@ -2714,9 +2641,6 @@ fn walk_field(
             ).build());
             continue;
         }
-        // §4: `@when`/`@when_not` filter a list operation spread; on a field they
-        // have nothing to filter, and the boolean gate they used to spell is
-        // `@include`/`@skip`.
         if name == "when" || name == "when_not" {
             if find_argument(directive, "argument").is_some() {
                 diagnostics.push(old_when_diagnostic(directive, ctx));
@@ -2737,8 +2661,6 @@ fn walk_field(
             }
             continue;
         }
-        // §5: `@includeListID` puts an opaque `__id` on the list value, so the field
-        // has to declare a list (`@list` or `@paginate(name:)`) to expose.
         if name == "includeListID" {
             if find_directive(&field.directives, "list").is_none()
                 && find_directive(&field.directives, "paginate").is_none()
@@ -2776,7 +2698,6 @@ fn walk_field(
             );
         }
         if name == "paginate" {
-            // §8: "Paginated fields cannot be inside of lists" (`lists/validate.go:1369-1379`).
             if in_list {
                 diagnostics.push(
                     DiagnosticInput::error(
@@ -2894,8 +2815,6 @@ fn walk_field(
             let field_type = field_type.clone().expect("checked");
             let named = field_type.named_type().name.value.clone();
             let connection = view.schema().field_type(&named, "edges").is_some();
-            // §7.10: `@paginate(name:)` already enrols the field in the list system, so `@list`
-            // on the same field is redundant. Houdini's own wording, and the same rule.
             if find_directive(&field.directives, "list").is_some() {
                 diagnostics.push(DiagnosticInput::error(
                     "FLM1033",
@@ -2903,9 +2822,6 @@ fn walk_field(
                     ctx.at(directive.loc),
                 ).build());
             } else if directive_string_argument(Some(directive), "name").is_none() {
-                // Houdini declares `name: String!` but never enforces it, and a bare `@paginate`
-                // pages perfectly well; the name is only needed to target the connection from a
-                // mutation. Flamme keeps the document legal and names the missing piece.
                 diagnostics.push(
                     DiagnosticInput::warning(
                         "FLM1032",
@@ -2975,8 +2891,6 @@ fn walk_field(
         if !view.is_leaf(&named) {
             validate_key_availability(ctx, field, &named, diagnostics);
         }
-        // a list-typed field constrains everything under it: a `@paginate` there has
-        // no single connection to page
         let child_in_list = in_list || field_type.as_ref().is_some_and(has_list);
         walk_selections(ctx, selection, Some(&named), cascade, child_in_list, diagnostics);
     }
@@ -3051,9 +2965,6 @@ fn walk_spread(
                 ).build());
             }
         }
-        // §4: `@when`/`@when_not` are list filters, so a spread that is not a list
-        // operation has nothing to filter. The old boolean-variable gate is diagnosed
-        // by its `argument:` shape, wherever it appears.
         for directive in &spread.directives {
             let directive_name = directive.name.value.as_str();
             if directive_name != "when" && directive_name != "when_not" {
@@ -3079,7 +2990,6 @@ fn walk_spread(
         }
     }
     if let Some((list_name, action)) = reserved {
-        // §7.10: `@listTarget(name:)` pins the operation to a list some document declares.
         if let Some(list_target) = find_directive(&spread.directives, "listTarget") {
             match directive_string_argument(Some(list_target), "name") {
                 None => diagnostics.push(DiagnosticInput::error(
@@ -3102,9 +3012,6 @@ fn walk_spread(
                 }
             }
         }
-        // §4: `@allLists` selects every cached instance, so naming one instance beside
-        // it is contradictory (Houdini's `@parentID cannot appear alongside @allLists`,
-        // `lists/validate.go:115-163`).
         if find_directive(&spread.directives, "allLists").is_some()
             && find_directive(&spread.directives, "listTarget").is_some()
         {
@@ -3117,8 +3024,6 @@ fn walk_spread(
                 ctx.at(spread.loc),
             ).build());
         }
-        // §5: `@listID(value:)` carries the opaque list id the runtime resolves back
-        // to one instance, so it has to have a value.
         if let Some(list_id) = find_directive(&spread.directives, "listID") {
             if find_argument(list_id, "value").is_none() {
                 diagnostics.push(
@@ -3145,9 +3050,6 @@ fn walk_spread(
                     ctx.at(directive.loc),
                 ).build());
             }
-            // §4: the two polarities are complementary (`must` and `must_not`), so both
-            // may appear on one spread; an empty one is a diagnostic, and the old
-            // `argument:` gate points at the standard directives.
             if directive_name != "when" && directive_name != "when_not" {
                 continue;
             }
@@ -3180,9 +3082,6 @@ fn walk_spread(
         }
         return;
     }
-    // §8: a paginated field a fragment owns cannot be spread inside a list either:
-    // the page request needs one connection per owner record, and a list element is
-    // not addressable that way (`lists/validate.go:542-555, 1369-1379`).
     if in_list && fragment_paginates(ctx, &name, &mut Vec::new()) {
         diagnostics.push(
             DiagnosticInput::error(
@@ -3307,10 +3206,6 @@ fn walk_inline(
     );
 }
 
-// ---------------------------------------------------------------------------
-// The document the reference validator sees
-// ---------------------------------------------------------------------------
-
 /// One definition of the validation document, with the document it came from.
 struct ValidationDefinition<'a> {
     /// The definition node.
@@ -3376,7 +3271,6 @@ fn document_with_fragments<'a>(
     for spread in definition_spread_names(definition) {
         walk(&spread, index, &mut names, &mut seen);
     }
-    // A fragment that takes part in a cycle reaches itself through its spreads.
     if let Definition::Fragment(node) = definition {
         names.retain(|name| name != &node.name.value);
         seen.remove(&node.name.value);
@@ -3478,7 +3372,7 @@ fn report_deprecations(
                 .first_node_source
                 .is_some_and(|source| source != base_source)
         {
-            continue; // declared in another document, which reports it at its own location
+            continue;
         }
         let location = match error.site {
             Some(site) => {
@@ -3523,10 +3417,6 @@ fn definition_selection_set(definition: &Definition) -> &SelectionSet {
         Definition::TypeSystem(_) => &EMPTY,
     }
 }
-
-// ---------------------------------------------------------------------------
-// The reference validator (`graphql.validate`)
-// ---------------------------------------------------------------------------
 
 /// One error the reference validator reported.
 #[derive(Clone, Debug)]
@@ -3952,7 +3842,6 @@ impl<'a> Validator<'a> {
     fn run(&mut self) -> Result<(), String> {
         let definitions = self.definitions;
         if self.mode == Pass::Rules {
-            // `ExecutableDefinitions`: this AST can only hold executable definitions.
             self.operation_count = definitions
                 .definitions
                 .iter()
@@ -4004,8 +3893,6 @@ impl<'a> Validator<'a> {
                 self.walk_selection_set(&fragment.selection_set, Prune::default())?;
                 self.ti.leave(TiKind::Fragment);
             }
-            // A type system definition is never walked: the extraction rejects such a
-            // document before the reference validator runs.
             Definition::TypeSystem(_) => {}
         }
         Ok(())
@@ -4162,7 +4049,6 @@ impl<'a> Validator<'a> {
 
     /// Walks one object literal field.
     fn walk_object_field(&mut self, node: &'a ObjectField, prune: Prune) {
-        // `TypeInfo` has an `OBJECT_FIELD` transition but no node of its own.
         self.ti.enter(self.view, TiNode::ObjectField(node));
         if self.mode == Pass::Rules {
             if !prune.values {
@@ -4229,7 +4115,6 @@ impl<'a> Validator<'a> {
 
     /// Walks one fragment spread.
     fn walk_spread(&mut self, node: &'a FragmentSpread) -> Result<(), String> {
-        // `FragmentSpread` has no `TypeInfo` transition.
         if self.mode == Pass::Rules {
             self.possible_fragment_spreads_spread(node);
             self.unique_directives(&node.directives);
@@ -4276,8 +4161,6 @@ impl<'a> Validator<'a> {
                 conflict.response_name,
                 overlap_reason_message(&conflict.reason)
             );
-            // The node may live in a fragment's file, and `error.locations[0]` is
-            // resolved against the source the node was parsed from.
             let site = conflict
                 .node
                 .loc
@@ -4288,17 +4171,6 @@ impl<'a> Validator<'a> {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// The rules themselves, in `specifiedRules` order
-// ---------------------------------------------------------------------------
-
-// `OverlappingFieldsCanBeMergedRule` is ported below as [`OverlapState`]: the
-// `SelectionSet` enter handler at the position the rule holds in `specifiedRules`
-// (after `VariablesInAllowedPosition`, before `UniqueInputFieldNames`). It is the
-// only `specifiedRules` member that visits a `SelectionSet`, so it reports before
-// any error the fields of that set produce, exactly like the oracle's single
-// `visitInParallel` traversal.
 
 impl<'a> Validator<'a> {
     /// The node site of a location in the current definition.
@@ -5191,7 +5063,6 @@ impl<'a> Validator<'a> {
     fn provided_required_arguments_directive(&mut self, node: &'a Directive) {
         let directive_name = node.name.value.clone();
         if directive_name == "when" || directive_name == "when_not" {
-            // the filters are free-form; an empty one is FLM1038, not a missing-argument error
             return;
         }
         let Some(required) = self.required_directive_args.get(&directive_name).cloned() else {
@@ -5459,10 +5330,6 @@ impl<'a> Validator<'a> {
         fragments
     }
 }
-
-// ---------------------------------------------------------------------------
-// Rule helpers
-// ---------------------------------------------------------------------------
 
 impl<'n> TiNode<'n> {
     /// The `TypeInfo` node for a value literal.
@@ -5893,10 +5760,6 @@ fn directive_if(directive: &Directive) -> Result<Option<bool>, String> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// `OverlappingFieldsCanBeMergedRule`
-// ---------------------------------------------------------------------------
-
 /// One `[parentType, node, fieldDef]` entry of the rule's field map.
 #[derive(Clone)]
 struct OverlapField<'a> {
@@ -6026,7 +5889,6 @@ impl<'a> OverlapState<'a> {
             return;
         };
         let other = self.get_referenced_fields_and_fragment_names(view, fragment, source);
-        // Do not compare a fragment's field map to itself.
         if field_map == other {
             return;
         }
@@ -6207,9 +6069,6 @@ impl<'a> OverlapState<'a> {
         field1: &OverlapField<'a>,
         field2: &OverlapField<'a>,
     ) -> Option<OverlapConflict<'a>> {
-        // Two parent types that can never apply at the same time may diverge in
-        // field and arguments. Only two *object* types are known to be disjoint:
-        // interfaces and unions may overlap in a future schema version.
         let exclusive = parent_exclusive
             || (field1.parent_type != field2.parent_type
                 && field1
@@ -6420,7 +6279,6 @@ fn same_arguments(node1: &Field, node2: &Field) -> bool {
     if args2.is_empty() || args1.len() != args2.len() {
         return false;
     }
-    // `new Map(args2.map(…))`: a duplicated argument name keeps its *last* value.
     let mut values2: HashMap<&str, &Value> = HashMap::new();
     for arg2 in args2 {
         values2.insert(arg2.name.value.as_str(), &arg2.value);
@@ -6482,10 +6340,6 @@ fn overlap_types_conflict(view: &SchemaView<'_>, type1: &TypeNode, type2: &TypeN
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// `assertValidSchema` (`graphql/type/validate.js`)
-// ---------------------------------------------------------------------------
 
 /// `Name "…" must not begin with "__", which is reserved by GraphQL introspection.`
 fn reserved_name_message(name: &str) -> String {
@@ -6584,8 +6438,6 @@ fn validate_schema_types(view: &SchemaView<'_>, errors: &mut Vec<String>) {
             continue;
         }
         let name = node.name().to_string();
-        // A name `extendSchema` resolves through its `stdTypeMap` never becomes the
-        // user's type, and introspection types opt out of `validateName`.
         if is_specified_scalar(&name) || introspection_kind(&name).is_some() {
             continue;
         }
@@ -6670,7 +6522,6 @@ fn validate_interfaces(view: &SchemaView<'_>, name: &str, errors: &mut Vec<Strin
             errors.push(format!("Type {name} can only implement {iface} once."));
             continue;
         }
-        // `validateTypeImplementsAncestors`.
         for transitive in view.interfaces.get(iface).cloned().unwrap_or_default() {
             if interfaces.contains(&transitive) {
                 continue;

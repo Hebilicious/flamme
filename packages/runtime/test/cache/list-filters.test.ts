@@ -209,8 +209,6 @@ describe('@when / @when_not list filters', () => {
 
   it('a registration without filters leaves the ones already remembered', () => {
     const cache = seeded({ status: 'active' });
-    // the mutation payload's own `listSpecFor` lookup registers without filters (see the mutation
-    // plugin): it must not erase what the list's own query stored
     cache.lists.register(LIST, spec());
     insert(cache, { must: { status: text('active') } }, {});
     expect(cache.list(LIST).ids()).toEqual([ITEM_1, ITEM_2]);

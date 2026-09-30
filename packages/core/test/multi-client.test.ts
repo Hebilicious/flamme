@@ -94,7 +94,6 @@ function fileReader(runtimeDir: string): (path: string) => string {
     if (existing !== undefined) {
       return existing;
     }
-    // A synchronous read keeps the assertions readable; the file exists because the run wrote it.
     const contents = readFileSync(join(runtimeDir, path), 'utf8');
     cache.set(path, contents);
     return contents;
@@ -217,7 +216,6 @@ describe('client ownership', () => {
     const diagnostics = clientOwnershipDiagnostics(config, [
       { relativePath: 'src/shop/Product.gql', document: true },
       { relativePath: 'src/floating/Orphan.gql', document: true },
-      // A source file with no document in it is ordinary code and is never reported.
       { relativePath: 'src/floating/util.ts', document: false },
     ]);
     expect(diagnostics).toHaveLength(1);
@@ -269,28 +267,24 @@ describe('the generated multi-client tree', () => {
       const result = await generate(config);
       expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
 
-      // The generated client names, and the root barrel that exports only them.
       expect(result.written).toContain('clients.ts');
       expect(result.written).toContain('index.ts');
       expect(result.written).toContain('manifest.json');
       expect(result.written).toContain('ambient.d.ts');
       expect(result.written).toContain('tsconfig.json');
 
-      // Each client's own barrel and artifacts.
       expect(result.written).toContain('shop/index.ts');
       expect(result.written).toContain('shop/artifacts/Product.ts');
       expect(result.written).toContain('cms/index.ts');
       expect(result.written).toContain('cms/artifacts/Page.ts');
       expect(result.written.some((file) => file.startsWith('shop/'))).toBe(true);
 
-      // The artifact carries the client it was compiled for, which is what the runtime resolves.
       expect(result.artifacts.map((artifact) => [artifact.client, artifact.name])).toEqual([
         ['shop', 'Product'],
         ['cms', 'Page'],
       ]);
 
       const generated = fileReader(config.runtimeDir);
-      // `$flamme/shop` resolves through the wildcard alias to the client's own barrel.
       expect(generated('clients.ts')).toContain("'shop',");
       expect(generated('clients.ts')).toContain(
         'export type ClientName = (typeof clients)[number]',
@@ -298,18 +292,14 @@ describe('the generated multi-client tree', () => {
       expect(generated('index.ts')).toContain("export * from './clients'");
       expect(generated('shop/index.ts')).toContain('export { default as Product }');
       expect(generated('cms/index.ts')).toContain('export { default as Page }');
-      // The artifact literal names its client, so `useQuery(Product)` resolves the shop client.
       expect(generated('shop/artifacts/Product.ts')).toContain('"client": "shop"');
       expect(generated('cms/artifacts/Page.ts')).toContain('"client": "cms"');
-      // The merged declarations point at the client-qualified module.
       expect(generated('ambient.d.ts')).toContain("declare module '*/Product.gql'");
       expect(generated('ambient.d.ts')).toContain("typeof import('./shop/artifacts/Product')");
       expect(generated('ambient.d.ts')).toContain("typeof import('./cms/artifacts/Page')");
-      // One program covers every client tree, and no per-client tsconfig shadows it.
       expect(generated('tsconfig.json')).toContain('"shop/**/*.ts"');
       expect(generated('tsconfig.json')).toContain('"cms/**/*.ts"');
       expect(result.written).not.toContain('shop/tsconfig.json');
-      // The aggregate manifest names every document with the client that compiled it.
       const manifest: {
         clients: { name: string }[];
         documents: { client: string; file: string }[];
@@ -319,7 +309,6 @@ describe('the generated multi-client tree', () => {
         'cms/artifacts/Page.ts',
         'shop/artifacts/Product.ts',
       ]);
-      // Each client keeps its own manifest, and the two schemas hash differently.
       const shopManifest: { client: string; schemaHash: string } = JSON.parse(
         generated('shop/manifest.json'),
       );
@@ -336,7 +325,6 @@ describe('the generated multi-client tree', () => {
 
   it('validates a document against its own schema only', async () => {
     const project = await twoClients({
-      // `title` exists on the CMS Page, not on the shop Product.
       'src/shop/Wrong.gql': `
 query WrongProduct {
   product(id: "1") {
@@ -351,7 +339,6 @@ query WrongProduct {
       const errors = result.diagnostics.filter((entry) => entry.severity === 'error');
       expect(errors.length).toBeGreaterThan(0);
       expect(errors.some((entry) => entry.message.includes('title'))).toBe(true);
-      // Nothing was written: an error diagnostic stops the write.
       expect(result.written).toEqual([]);
     } finally {
       await project.dispose();

@@ -36,34 +36,22 @@ export default defineConfig({
   plugins: [flamme(), vue()],
   resolve: {
     alias: {
-      // Tests run against sources, so no build is required first.
       '@flamme/core': fromHere('../../packages/core/src/index.ts'),
-      // the subpath entry must precede the bare one: Vite picks the first alias whose key is a
-      // prefix of the specifier, so `@flamme/router` would otherwise swallow `/auto`
       '@flamme/router/auto': fromHere('../../packages/router/src/auto.ts'),
       '@flamme/router': fromHere('../../packages/router/src/index.ts'),
       '@flamme/runtime': fromHere('../../packages/runtime/src/index.ts'),
       '@flamme/vue': fromHere('../../packages/vue/src/index.ts'),
       '@flamme/vite': fromHere('../../packages/vite/src/index.ts'),
       '@flamme/cli': fromHere('../../packages/cli/src/index.ts'),
-      // the same prefix rule for `@flamme/local`: `/vue` must precede the bare entry
       '@flamme/local/vue': fromHere('../../packages/local/src/vue.ts'),
       '@flamme/local': fromHere('../../packages/local/src/index.ts'),
-      // The generated tree is a directory alias; `flamme()` injects the same
-      // pair, and repeating it keeps a bare `vitest` run working without the
-      // plugin's `config` hook.
       '$flamme': fromHere('.flamme'),
       '$flamme/*': fromHere('.flamme/*'),
     },
   },
   test: {
     passWithNoTests: false,
-    // The fixture API answers `Info` after a 500 ms artificial delay (the example's shimmers need
-    // it), and the integration suite navigates several times per test.
     testTimeout: 20000,
-    // Same bound as the root config: `moon run :test` starts every project at once, and the app
-    // suite also spawns the fixture server, so unbounded workers oversubscribe the host and fail
-    // with worker-start timeouts that have nothing to do with the code under test.
     maxWorkers: 2,
     projects: [
       project('pokedex-app', 'test/**/*.test.ts', 'jsdom'),
@@ -74,12 +62,7 @@ export default defineConfig({
       reporter: ['text', 'lcov'],
       reportsDirectory: 'coverage/pokedex',
       include: ['src/**/*.ts', 'server/**/*.ts', 'shared/**/*.ts'],
-      // `data/generate.ts` is exercised by `server/test/dataset.test.ts`, but its
-      // CLI entry point is not part of the app's runtime coverage scope.
       exclude: ['src/main.ts', 'server/test/**', 'server/vitest.config.ts', 'vitest.config.ts'],
-      // Same gates as the workspace packages and the root configuration
-      // (root `vitest.config.ts`: lines 90, functions 90, branches 85,
-      // statements 90). A project-local config must not lower them.
       thresholds: {
         lines: 90,
         functions: 90,

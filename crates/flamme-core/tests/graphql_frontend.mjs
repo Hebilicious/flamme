@@ -53,10 +53,6 @@ function errorShape(error) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Type system summaries: the same shape `graphql_frontend.rs` builds from the AST.
-// ---------------------------------------------------------------------------
-
 function descriptionOf(node) {
   return node.description ? node.description.value : null;
 }
@@ -97,7 +93,6 @@ function enumValueShape(node) {
 }
 
 function definitionShape(node) {
-  // A schema extension has no name, so the shared fields are built per case.
   const directives = directivesOf(node);
   const named = () => ({
     kind: node.kind,
@@ -151,10 +146,6 @@ function definitionShape(node) {
       throw new Error(`summary does not know ${node.kind}`);
   }
 }
-
-// ---------------------------------------------------------------------------
-// Locations: the walker mirrors the one in `graphql_frontend.rs`.
-// ---------------------------------------------------------------------------
 
 function collectLocs(document) {
   const out = [];
@@ -275,10 +266,6 @@ function collectValue(value, out) {
       throw new Error(`locs do not know ${value.kind}`);
   }
 }
-
-// ---------------------------------------------------------------------------
-// The report.
-// ---------------------------------------------------------------------------
 
 const report = {
   valid: {},

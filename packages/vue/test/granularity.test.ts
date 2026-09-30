@@ -46,21 +46,18 @@ describe('reactivity granularity', () => {
     expect(one.get('[data-testid="preview-name"]').text()).toBe('Bulbasaur');
     expect(two.get('[data-testid="preview-name"]').text()).toBe('Ivysaur');
 
-    // (1) an unrelated record: `Species:2`'s rendered field changes, `Species:1`'s component is untouched
     write(client, SpeciesPreview, 'Species:2', { __typename: 'Species', id: 2, name: 'Venusaur' });
     await flushPromises();
     expect(first.count).toBe(0);
     expect(second.count).toBe(1);
     expect(two.get('[data-testid="preview-name"]').text()).toBe('Venusaur');
 
-    // (2) an unrelated field on the same record: `favorite` is in neither fragment's selection
     write(client, SpeciesPreview, 'Species:1', { __typename: 'Species', id: 1, favorite: true });
     await flushPromises();
     expect(first.count).toBe(0);
     expect(second.count).toBe(1);
     expect(one.get('[data-testid="preview-name"]').text()).toBe('Bulbasaur');
 
-    // (3) the rendered field itself
     write(client, SpeciesPreview, 'Species:1', { __typename: 'Species', id: 1, name: 'Bulbasaur!' });
     await flushPromises();
     expect(first.count).toBe(1);
@@ -84,14 +81,11 @@ describe('reactivity granularity', () => {
     });
     expect(panel.get('[data-testid="preview-dex"]').text()).toBe('1');
 
-    // `name` is inside the fragment's selection, so the snapshot is rebuilt and the selector runs
-    // again; its output is `1` before and after, so the identity gate stops the re-render
     write(client, SpeciesPreview, 'Species:1', { __typename: 'Species', id: 1, name: 'Ivysaur' });
     await flushPromises();
     expect(counter.count).toBe(0);
     expect(panel.get('[data-testid="preview-dex"]').text()).toBe('1');
 
-    // ... and the rendered value changing does re-render it
     write(client, SpeciesPreview, 'Species:1', { __typename: 'Species', id: 1, pokedexNumber: 2 });
     await flushPromises();
     expect(counter.count).toBe(1);
@@ -112,14 +106,12 @@ describe('reactivity granularity', () => {
       global: { plugins: [plugin] },
     });
 
-    // `sprites.front` belongs to the *SpriteInfo* spread on the same record, not to SpeciesPreview
     write(client, SpriteInfo, 'Species:1', {
       sprites: { __typename: 'SpeciesSprites', front: '/ivysaur.png' },
     });
     await flushPromises();
     expect(counter.count).toBe(0);
 
-    // the rendered field still changes exactly once
     write(client, SpeciesPreview, 'Species:1', { __typename: 'Species', id: 1, name: 'Ivysaur' });
     await flushPromises();
     expect(counter.count).toBe(1);

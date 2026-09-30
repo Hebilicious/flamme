@@ -62,7 +62,6 @@ describe('behaviour 8 — mutations', () => {
     expect(result.errors).toBeNull();
     expect(result.fetching).toBe(false);
     expect(result.source).toBe('network');
-    // the payload reached the cache, including the keyed record nested inside the embedded payload
     expect(client.cache.storage.hasRecord('Species:3')).toBe(true);
     expect(client.cache.storage.get('Species:3', 'favorite')).toBe(true);
   });
@@ -123,7 +122,6 @@ describe('behaviour 8 — mutations', () => {
     });
     await flush();
 
-    // the optimistic write is visible to every reader, including the favourites bar
     expect(mutation.state.source).toBe('optimistic');
     expect(mutation.state.fetching).toBe(true);
     expect(mutation.state.data?.toggleFavorite?.species?.id).toBe(7);
@@ -137,7 +135,6 @@ describe('behaviour 8 — mutations', () => {
     expect(mutation.state.errors?.[0]).toBeInstanceOf(NetworkError);
     expect(mutation.state.fetching).toBe(false);
     expect(mutation.state.stale).toBe(true);
-    // the layer is gone: the membership and the payload are back to the pre-mutation values
     expect(client.cache.lists.ids('FavoriteSpecies')).not.toContain('Species:7');
     expect(favoriteIds(favoritesStore.state.data)).toEqual([1, 2]);
   });
@@ -157,7 +154,6 @@ describe('behaviour 8 — mutations', () => {
     mock.respond('ToggleFavorite', { data: togglePayload(8, false) });
     await pending;
 
-    // the server payload wins over the optimistic guess
     expect(mutation.state.source).toBe('network');
     expect(mutation.state.data?.toggleFavorite?.species?.favorite).toBe(false);
     expect(mutation.state.stale).toBe(false);
@@ -185,13 +181,11 @@ describe('behaviour 8 — mutations', () => {
     });
     await flush();
     expect(mock.inFlight).toBe(1);
-    // the optimistic layer is open while the request is in flight
     expect(client.cache.storage.get('Species:3', 'favorite')).toBe(true);
 
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 
-    // the transport observed the abort, and the interruption left no optimistic state behind
     expect(mock.aborted).toBe(1);
     expect(client.cache.storage.get('Species:3', 'favorite')).toBeUndefined();
   });

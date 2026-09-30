@@ -247,7 +247,6 @@ fn follow_import(
     if in_file.len() == 1 {
         return Attempt { document: in_file.first().copied(), detail: String::new() };
     }
-    // The generated spelling of a document export is `<Name>Document`.
     let stem = imported.strip_suffix("Document").unwrap_or(imported);
     let named: Vec<usize> = in_file
         .iter()
@@ -286,7 +285,6 @@ fn specifier_candidates(
         return Vec::new();
     }
     if !specifier.starts_with('.') && !specifier.starts_with('/') {
-        // A package specifier is not a project document.
         return Vec::new();
     }
     let base = if specifier.starts_with('/') {
@@ -324,7 +322,6 @@ mod tests {
     fn an_extensionless_specifier_probes_the_configured_document_extensions() {
         let candidates = specifier_candidates("/p/src/pages/index/+page.ts", "./Q", &gqlx());
         assert!(candidates.contains(&"/p/src/pages/index/Q.gqlx".to_string()), "{candidates:?}");
-        // The built-in module extensions are still probed, and the written path first.
         assert_eq!(candidates.first().map(String::as_str), Some("/p/src/pages/index/Q"));
         assert!(candidates.contains(&"/p/src/pages/index/Q.ts".to_string()));
         assert!(candidates.contains(&"/p/src/pages/index/Q.gql".to_string()));
@@ -334,7 +331,6 @@ mod tests {
     fn only_the_project_extensions_are_added() {
         let candidates = specifier_candidates("/p/src/pages/a/+page.ts", "./Q", &[".gqlx".into()]);
         assert!(candidates.contains(&"/p/src/pages/a/Q.gqlx".to_string()));
-        // `.gql` is not configured, so it is only there because the module list has it.
         assert_eq!(candidates.iter().filter(|entry| entry.ends_with("Q.gql")).count(), 1);
     }
 
@@ -342,8 +338,6 @@ mod tests {
     fn a_specifier_with_its_own_extension_is_not_re_probed() {
         let candidates = specifier_candidates("/p/src/pages/a/+page.ts", "./Q.gqlx", &gqlx());
         assert_eq!(candidates.first().map(String::as_str), Some("/p/src/pages/a/Q.gqlx"));
-        // The written path, the ten module extensions, and `.gqlx`: `.gql` and
-        // `.graphql` are in both lists, so each is probed once.
         assert_eq!(candidates.len(), MODULE_EXTENSIONS.len() + 1, "one base plus every probe");
         assert_eq!(
             candidates.iter().filter(|entry| entry.as_str() == "/p/src/pages/a/Q.gqlx").count(),

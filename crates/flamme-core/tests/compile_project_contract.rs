@@ -117,9 +117,6 @@ fn an_unreadable_directory_reports_the_stable_message() {
     fs::create_dir_all(&locked).expect("mkdir locked");
     fs::write(locked.join("B.gql"), "query B {\n  ok\n}\n").expect("write locked query");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod 0o000");
-    // Running as root bypasses permission bits (`geteuid() == 0`): the directory
-    // stays readable and there is no diagnostic to assert. `read_dir` is the
-    // portable form of that check, and it also covers CAP_DAC_OVERRIDE.
     if fs::read_dir(&locked).is_ok() {
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("restore");
         dispose(&root);
@@ -137,14 +134,11 @@ fn an_unreadable_directory_reports_the_stable_message() {
         format!("Cannot read directory \"{}\"", to_posix(&locked.to_string_lossy())),
         "the message is the TypeScript walk's message, byte for byte"
     );
-    // The readable half of the project is still discovered.
     assert_eq!(
         response.sources.iter().map(|file| file.relative.as_str()).collect::<Vec<_>>(),
         vec!["src/A.gql"]
     );
 
-    // Restore the bits before removing: `remove_dir_all` must descend into the
-    // directory, which mode 0 forbids.
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("restore");
     dispose(&root);
 }

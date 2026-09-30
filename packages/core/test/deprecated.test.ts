@@ -69,13 +69,11 @@ describe('FLM1031 — deprecated fields and enum values', () => {
     expect(found).toHaveLength(1);
     const diagnostic = found[0];
     expect(diagnostic?.severity).toBe('warning');
-    // The rule's own message, verbatim; the location is the diagnostic's own field.
     expect(diagnostic?.message).toBe('The field Species.oldName is deprecated. Use name instead.');
     expect(diagnostic?.location.file).toBe('src/Q.gql');
     expect(diagnostic?.location.line).toBe(1);
     expect(diagnostic?.location.column).toBe(FIELD_DOC.indexOf('oldName') + 1);
     expect(diagnostic?.hint).toBeUndefined();
-    // A deprecation is a warning: the document itself still compiles.
     expect(diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
   });
 

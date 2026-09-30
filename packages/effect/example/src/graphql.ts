@@ -13,8 +13,6 @@
  */
 import type { Artifact, FieldSpec, FragmentRef, SubscriptionSelection } from '@flamme/runtime';
 
-/* ------------------------------------------------------------------------------- type fixtures */
-
 /** `SpeciesList$data`: the list plus the key each row hands to the card fragment. */
 export interface SpeciesListData {
   readonly species: ReadonlyArray<{
@@ -39,8 +37,6 @@ export type SpeciesCardKey = {
 export interface ToggleFavoriteData {
   readonly toggleFavorite: { readonly id: number; readonly favorite: boolean };
 }
-
-/* ------------------------------------------------------------------------------------- selections */
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
@@ -93,8 +89,6 @@ const listSelection: SubscriptionSelection = {
     },
   },
 };
-
-/* ------------------------------------------------------------------------------------ artifacts */
 
 function artifact<K extends Artifact['kind'], TData, TInput, TKey = never>(document: {
   readonly name: string;

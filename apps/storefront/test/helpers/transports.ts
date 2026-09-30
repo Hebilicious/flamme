@@ -99,8 +99,6 @@ export const FIXTURE_PAGE = {
  * route's `id`, so one responder covers the page's own document and the composed navigation document.
  */
 export function shopResponse(request: TransportRequest): TransportResponse {
-  // The only variable the shop documents carry is the route's `id`, and the runtime hands it over as
-  // the string the URL segment was.
   const value = request.variables['id'];
   const product = FIXTURE_PRODUCTS.find((entry) => entry.id === value);
   if (product === undefined) {

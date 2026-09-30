@@ -118,7 +118,6 @@ describe('decodeSprite', () => {
     fire('/sprites/4.png', 'load');
     await settle();
     await expect(decodeSprite('/sprites/4.png')).resolves.toBe(true);
-    // a held bitmap is not requested again: the element the caller is about to paint shares it
     expect(asked()).toHaveLength(1);
   });
 
@@ -128,7 +127,6 @@ describe('decodeSprite', () => {
     expect(fetchedSpriteCount()).toBe(0);
     fire('/sprites/9.png', 'load');
     await expect(pending).resolves.toBe(true);
-    // kept alive, so the next asker is answered without a request at all
     expect(decodedSprite('/sprites/9.png')).toBe(true);
     expect(fetchedSpriteCount()).toBe(1);
   });

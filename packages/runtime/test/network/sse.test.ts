@@ -30,8 +30,6 @@ import {
   type TransportResponse,
 } from '../../src/index.js';
 
-/* ------------------------------------------------------------------------------------- the fixture */
-
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
 const toggledSelection: SubscriptionSelection = {
@@ -142,8 +140,6 @@ function errorCode(value: unknown): string | undefined {
 function messageOf(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
 }
-
-/* ------------------------------------------------------------------------------------ the fake wire */
 
 interface Recorded {
   readonly url: string;
@@ -354,8 +350,6 @@ class FakeServer {
     return operationCalls(this.fetch).map(operationIdOf);
   }
 }
-
-/* ------------------------------------------------------------------------------------ the transport */
 
 function transport(
   fetch: FakeFetch,
@@ -757,7 +751,6 @@ describe('createSseTransport in single connection mode', () => {
     await settle();
     server.open().send(sse('next', { id: '1', payload: payload(1) }));
 
-    // the server ends the stream: the transport reconnects rather than failing the subscription
     server.open().close();
     await settle();
     expect(seen.errors).toEqual([]);
@@ -785,12 +778,10 @@ describe('createSseTransport in single connection mode', () => {
     await settle();
     expect(server.operationIds()).toEqual(['1']);
 
-    // the connection drops; its reconnect is pending
     server.open().fail(new Error('the stream died'));
     await settle();
     expect(server.connections).toHaveLength(1);
 
-    // a second subscription arrives while the transport is down: queued, not failed, not sent
     const second = collect();
     subscribe(request('B'), { next: second.next, error: second.error, complete: second.complete });
     await settle();
@@ -822,7 +813,6 @@ describe('createSseTransport in single connection mode', () => {
     subscribe(request('A'), { next: seen.next, error: seen.error, complete: seen.complete });
     await settle();
 
-    // the server names its own reconnection time; it replaces the transport's initial delay
     server.open().send('retry: 25\n\n', sse('next', { id: '1', payload: payload(1) }));
     await settle();
     server.open().close();
@@ -857,7 +847,6 @@ describe('createSseTransport in single connection mode', () => {
     expect(seen.errors).toHaveLength(1);
     expect(seen.errors[0]).toBeInstanceOf(NetworkError);
 
-    // the budget is spent: no third attempt, whatever the clock does
     await vi.advanceTimersByTimeAsync(10_000);
     expect(attempts).toBe(2);
     expect(subscribe.active).toBe(0);
@@ -886,7 +875,6 @@ describe('createSseTransport in single connection mode', () => {
     expect(subscribe.connected).toBe(true);
     expect(subscribe.active).toBe(1);
 
-    // the connection is still multiplexing for the operation that is left
     server.open().send(sse('next', { id: '2', payload: payload(2) }));
     await settle();
     expect(second.results.map(nextSpeciesId)).toEqual([2]);
@@ -924,7 +912,6 @@ describe('createSseTransport in single connection mode', () => {
     expect(connection?.headers['authorization']).toBe('Bearer first');
     expect(connection?.headers['x-graphql-event-stream-token']).toBeUndefined();
 
-    // the header function is read again for the next connection, which is what a rotated token needs
     token = 'second';
     server.open().close();
     await vi.advanceTimersByTimeAsync(100);

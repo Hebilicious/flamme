@@ -56,14 +56,9 @@ export function mutationPlugin(): ClientPlugin {
         ctx.commit({ fetching: true, variables: ctx.variables, errors: null });
         return;
       }
-      // §7.14: `@optimisticKey` lets the payload omit the id the server will assign. The record is
-      // stamped with a generated id *before* it is written, so the record, its list membership and
-      // every link to it are all written under one id, and the confirmation remaps them together.
       const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
       state.optimisticKeySites = stamped.sites;
       writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, { layer });
-      // the list operations of the optimistic payload land in the same layer, so a rollback undoes
-      // them and a resolve merges them down (§6.2, §7.4); the response payload is not re-applied
       applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
       const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
         layer,
@@ -87,12 +82,6 @@ export function mutationPlugin(): ClientPlugin {
       if (failed(ctx, state.response)) {
         return;
       }
-      // The server confirmed the payload: apply the payload's list operations. They land in the
-      // **base** layer even when an `optimistic` payload supplied this request's operations,
-      // because they are the server's answer and the mutation layer holds a *guess*: writing them
-      // only into the layer loses the confirmed membership the moment that layer is rolled back
-      // (`review-slice34-adversarial.md` M3). A successful mutation merges its layer on top of
-      // these, so an idempotent action lands once; a rollback leaves the confirmed membership.
       applyOperations(
         ctx.client.cache,
         ctx.artifact,
@@ -111,19 +100,12 @@ export function mutationPlugin(): ClientPlugin {
       const partialAllowed = ctx.artifact.partial ?? ctx.client.config.partial;
 
       if (failed(ctx, state.response)) {
-        // rollback: the layer is dropped, its fields are marked stale and the store re-reads (§6.2).
-        // The layer handle is dropped only *after* the rollback ran, so a throwing rollback cannot
-        // orphan the layer (the optimistic values would otherwise stay live forever, and
-        // `serialize()` would disagree with every read, `review-slice34-adversarial.md` M4). A
-        // rollback that refuses to run is retried as a raw drop, so the optimistic values never
-        // outlive the failure; the rollback's own error is never the outcome the caller sees.
         const rollback = rollbackLayer(cache, layer);
         state.layer = null;
         const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
           previous: ctx.result.data,
         });
         ctx.commit({
-          // the rollback restores what the store held before the request, not the empty re-read
           data: state.beforeData ?? null,
           partial: reportPartial(read.partial, partialAllowed),
           stale: true,
@@ -141,8 +123,6 @@ export function mutationPlugin(): ClientPlugin {
         return;
       }
 
-      // §7.14: move every stamped record to the id the server assigned before the layer resolves,
-      // so the merge into the base layer carries the real ids and no generated one.
       remapOptimisticKeys(ctx, layer);
       state.layer = null;
       cache.clearLayer(layer, { resolve: true });
@@ -158,7 +138,6 @@ export function mutationPlugin(): ClientPlugin {
       });
     },
     cleanup: (ctx: RequestContext) => {
-      // a torn-down mutation aborts its layer rather than leaving optimistic values behind
       const state = requestStateOf(ctx);
       if (state.layer === null) {
         return;
@@ -245,9 +224,6 @@ export function applyOperations(
 
   for (const { operation, target } of operations) {
     if (!cache.lists.has(operation.list)) {
-      // A list whose own query has not resolved yet can still be registered if the artifact
-      // declares the `@list` spec anywhere (the compiler emits it on the field that declares the
-      // list); a document that declares it nowhere is the FLM4003 case of §12.2.
       const spec = listSpecFor(artifact.selection, operation.list);
       if (spec === null) {
         devWarn(
@@ -280,7 +256,6 @@ function rollbackLayer(cache: Cache, layer: CacheLayer): unknown {
       cache.stale.dropLayer(layer.id);
       cache.refresh(recordsOfLayer(layer));
     } catch {
-      // the cache is already gone (a disposed client): there is nothing left to drop
     }
     return error;
   }

@@ -156,7 +156,6 @@ export class WorkerHarness {
       if (response === undefined) throw new Error(`no network response for ${key}`);
       return response;
     };
-    // The worker script is a string by design; running it against stubs is the whole harness.
     // oxlint-disable-next-line no-implied-eval
     const factory = new Function('self', 'caches', 'fetch', 'Response', 'URL', script);
     factory(self, caches, fetchImpl, FakeResponse, URL);

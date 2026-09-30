@@ -11,7 +11,6 @@ const props = defineProps<{ species: SpeciesPreview$key | null }>();
 
 const { data, pending } = useFragment(() => props.species, SpeciesPreview);
 
-// exposed as functions: `wrapper.vm` unwraps refs, so a raw ref would be unreadable from a test
 defineExpose({ snapshot: () => data.value, isPending: () => pending.value });
 </script>
 

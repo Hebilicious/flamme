@@ -20,14 +20,11 @@ import type { ProofCheck, ProofOutcome } from '../types.js';
 const SLUG = 'proofs';
 
 export const oneRequestPerNavigation: ProofCheck = async (host): Promise<ProofOutcome> => {
-  // Its own adapter and key: the claim is about the requests one navigation makes.
   const client = await host.createClient({ key: 'proof.one-navigation', adapter: host.memoryAdapter() });
   try {
-    // The document, as the loader issues it: one request for the whole page.
     const first = await client.client.query(DocPage, { variables: { slug: SLUG } });
     const names = client.requests().map((request) => request.operationName);
 
-    // The same route again: the document is in the cache, so nothing is issued.
     const second = client.client.readQuery(DocPage, { slug: SLUG });
     const total = client.requests().length;
 

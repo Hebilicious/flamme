@@ -91,8 +91,6 @@ async function compileOnce(config: ResolvedConfig, context: GenerateContext): Pr
   if (context.force) {
     await clearRuntimeDir(config);
   }
-  // `--client` is validated before anything is written, so a typo fails the run instead of writing a
-  // tree the user did not ask for. It does not narrow the write: see `GenerateContext`.
   assertClientName(config, context.client);
   const result = await generate(config, { update: true, persisted: context.persisted });
   const run = runDiagnosticsOf(result, config);
@@ -107,10 +105,6 @@ export async function runGenerate(context: GenerateContext): Promise<ExitCode> {
     return code;
   }
 
-  // Rebuilds are serialized: a batch that arrives mid-run waits for it. The
-  // config is re-read on every change so edits to it take effect immediately,
-  // and the whole project is recompiled because core's `files` option replaces
-  // the project (it deletes artifacts outside the batch).
   const lock = createPipelineLock();
   const runtimeDir = toPosix(relative(config.projectDir, config.runtimeDir));
   const session = watchDirectory({

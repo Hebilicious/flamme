@@ -111,14 +111,12 @@ describe('--client in the command line', () => {
     for (const argv of cases) {
       const result = parseArgs(argv);
       expect(`${argv.join(' ')} => ${result.kind}`).toBe(`${argv.join(' ')} => command`);
-      // `init` is the one command that has no `--client`, and it is not in `cases`.
       const client =
         result.kind === 'command' && result.args.command !== 'init'
           ? result.args.client
           : undefined;
       expect(client).toBe(argv.join(' ').includes('cms') ? 'cms' : 'shop');
     }
-    // Without the flag every parsed command still carries the field, as `undefined`.
     const bare = parseArgs(['check']);
     const bareClient =
       bare.kind === 'command' && bare.args.command !== 'init' ? bare.args.client : 'missing';
@@ -130,10 +128,8 @@ describe('--client in the command line', () => {
     expect(missing.kind).toBe('usage-error');
     expect(missing.kind === 'usage-error' ? missing.message : '').toContain('--client');
     expect(parseArgs(['check', '--client='])).toMatchObject({ kind: 'usage-error' });
-    // `init` has no config to point at, so it has no clients to narrow either.
     expect(parseArgs(['init', '--client', 'shop'])).toMatchObject({ kind: 'usage-error' });
 
-    // The flag reaches `--help`, globally and per command, and `init` does not have it.
     const global = usageLines();
     expect(
       global.some((line) =>
@@ -150,7 +146,6 @@ describe('--client in the command line', () => {
 
 describe('check --client', () => {
   it('reports only the named client diagnostics', async () => {
-    // The broken document replaces the shop one: `Product` is one name, declared once.
     const project = await fixture({
       'src/shop/Product.gql': null,
       'src/shop/Broken.gql': SHOP_BROKEN,
@@ -160,14 +155,12 @@ describe('check --client', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^src\/shop\/Broken\.gql:1:\d+ {2}FLM1007 {2}shop {2}/);
     expect(project.out.join('\n')).not.toContain('cms');
-    // Core emits no artifacts for a failed run, so the count is the run's own.
     expect(project.out.at(-1)).toBe(
       'flamme: checked 0 document(s) in client "shop": 1 error(s), 0 warning(s).',
     );
   });
 
   it('exits 0 on a clean client even when the other client is broken', async () => {
-    // `--client` compiles one client, so a failure in the other one is not this run's business.
     const project = await fixture({
       'src/cms/Page.gql': null,
       'src/cms/Broken.gql': 'query Page { page(slug: "x") { nope } }\n',
@@ -212,7 +205,6 @@ describe('check on a two-client project', () => {
   it('says which clients it checked on a clean run', async () => {
     const project = await fixture();
     expect(await run(['check'], project.io)).toBe(0);
-    // A clean run names the clients it covered and has no per-client breakdown to add.
     expect(project.out).toEqual([
       'flamme: checked 2 document(s) in clients shop, cms: 0 error(s), 0 warning(s).',
     ]);
@@ -229,7 +221,6 @@ describe('check on a two-client project', () => {
     const records = recordsOf(project);
     expect(records).toHaveLength(2);
     expect(records.map((record) => record['client'])).toEqual(['cms', 'shop']);
-    // The record still has every documented member; a multi-client run only adds the client.
     expect(Object.keys(records[0] ?? {}).toSorted()).toEqual([
       'client',
       'code',
@@ -254,7 +245,6 @@ describe('explain --client', () => {
     expect(document['name']).toBe('Page');
     expect(document['rootType']).toBe('Query');
     expect(document['source']).toBe('src/cms/Page.gql');
-    // The shop client's document is not part of this compile.
     expect(report['names']).not.toContain('Product');
   });
 
@@ -268,7 +258,6 @@ describe('explain --client', () => {
 
   it('cannot reach a document of the other client', async () => {
     const project = await fixture();
-    // `Page` belongs to cms: compiled as shop, it does not exist.
     expect(await run(['explain', '--client', 'shop', 'Page'], project.io)).toBe(2);
     expect(project.err.join('\n')).toContain('no document named "Page"');
     expect(project.err.join('\n')).toContain('Product');
@@ -306,8 +295,6 @@ describe('generate --client', () => {
   it('writes the whole project tree so the root files stay correct', async () => {
     const project = await fixture();
     expect(await run(['generate', '--client', 'shop'], project.io)).toBe(0);
-    // The root files describe every client, so a narrowed write could not keep them correct; the
-    // flag narrows the report only, and the tree is the one a plain generate writes.
     expect(project.out).toContain('.flamme/clients.ts');
     expect(project.out).toContain('.flamme/shop/artifacts/Product.ts');
     expect(project.out).toContain('.flamme/cms/artifacts/Page.ts');
@@ -352,7 +339,6 @@ describe('--client errors', () => {
     ];
     for (const argv of cases) {
       project.clear();
-      // Sequential on purpose: each case asserts on the output the previous one cleared.
       // oxlint-disable-next-line eslint/no-await-in-loop -- one assertion per command, in order
       const code = await run(argv, project.io);
       expect(`${argv.join(' ')} => ${code}`).toBe(`${argv.join(' ')} => 2`);
@@ -360,7 +346,6 @@ describe('--client errors', () => {
       expect(text).toContain("--client nope is not one of the project's clients");
       expect(text).toContain('shop, cms');
     }
-    // Nothing was written by the two runs that would have written a tree.
     expect(await project.exists('.flamme')).toBe(false);
   });
 });
@@ -384,7 +369,6 @@ describe('per-client persisted reporting', () => {
     project.clear();
     expect(await run(['check', '--persisted'], project.io)).toBe(0);
 
-    // Only the shop manifest drifts: the run still reports the shop one, and only it.
     await project.write('.flamme/shop/persisted.json', '{"operations":[]}\n');
     project.clear();
     expect(await run(['check', '--persisted'], project.io)).toBe(1);

@@ -104,7 +104,6 @@ export function coercionOf(
     default:
       break;
   }
-  // A custom scalar is only coercible when the config says what TS type it parses to.
   const scalar = config?.scalars?.[namedType];
   if (scalar === undefined) {
     return 'unknown';
@@ -234,7 +233,6 @@ export function paramSources(
   overrides: RouteParamOverrides | undefined,
 ): readonly RouteParamSource[] {
   const renamed = overrides?.[pathPattern] ?? {};
-  // A rename is `{ param: variable }`; invert it so the lookup stays variable-first.
   const byVariable = new Map<string, string>();
   for (const [param, variable] of Object.entries(renamed)) {
     byVariable.set(variable, param);
@@ -310,8 +308,6 @@ export function coerceParam(value: unknown, coercion: VariableCoercion | undefin
     case 'string':
       return typeof value === 'string' ? value : value.toString();
     default:
-      // An unknown scalar (or a list type) is handed over as the param carried it: the param is a
-      // string, and the runtime's own marshaling decides what to send.
       return value;
   }
 }

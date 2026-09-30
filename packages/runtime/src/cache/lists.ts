@@ -269,7 +269,6 @@ export class ListManager {
         const ids = this.ids(name);
         const layer = layerOf(this.#storage, options);
         if (ids.includes(recordId)) {
-          // already a member: Houdini writes the node's fields and touches no edge
           return;
         }
         this.#write(name, insertAt(ids, recordId, position), layer);
@@ -282,8 +281,6 @@ export class ListManager {
           this.ids(name).filter((id) => id !== recordId),
           layer,
         );
-        // the edge goes first: dropping it needs the node's record to resolve the edge that points
-        // at it, and `deleteRecord` removes it (a ghost row otherwise, §6.7)
         this.#onRemove(spec, recordId, layer, undefined);
         this.#storage.deleteRecord(recordId, layer);
         this.#onRecordsChanged?.([recordId, listRecordId(name)]);
@@ -342,8 +339,6 @@ export class ListManager {
 
   /** A frozen summary of a list, or `null` when it is not registered. */
   snapshot(name: string, mask?: boolean): ListSnapshot | null {
-    // `mask` is reserved: a snapshot carries membership ids and no field values, so there is
-    // nothing in it for the masking rule to hide (§6.7).
     void mask;
     const spec = this.#lists.get(name);
     if (spec === undefined) {
@@ -382,8 +377,6 @@ export class ListManager {
     this.#storage.recordOperation(layer, operation);
     const spec = this.#lists.get(located.name);
     if (spec === undefined) {
-      // FLM4003: the caller (the mutation plugin) registers a declared list before applying; a
-      // direct `cache.lists.apply` for an unknown name throws rather than dropping the operation
       throw new UnknownListError(
         `Unknown list "${located.name}": no @list(name: "${located.name}") field has been written or registered.`,
         located.name,
@@ -558,9 +551,6 @@ export class ListManager {
       this.ids(spec.name).filter((id) => id !== nodeId),
       layer,
     );
-    // the edge is dropped *before* the record: `#dropEdge` resolves the node's key fields off the
-    // edge it is looking at, and a deleted record leaves it looking at a dangling link, so the
-    // edge would survive the delete as a ghost row (`review-f2`, §6.7)
     this.#onRemove(spec, nodeId, layer, edge);
     this.#storage.deleteRecord(nodeId, layer);
     this.#onRecordsChanged?.([nodeId, listRecordId(spec.name)]);

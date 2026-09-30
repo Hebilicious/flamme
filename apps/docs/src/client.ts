@@ -74,7 +74,6 @@ export interface DocsClient extends FlammeApp {
 /** Builds the app's container. Await `flamme.ready` before the router and the first render. */
 export function createDocsClient(options: DocsClientOptions = {}): DocsClient {
   const useLocal = options.local ?? true;
-  // Held in a const so the factory below narrows it: a property read inside a closure would not.
   const persistedQueries = options.persistedQueries;
   const flamme = createFlamme({
     fetch: options.transport ?? createLocalTransport(),

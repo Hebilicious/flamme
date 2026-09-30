@@ -106,7 +106,6 @@ describe('behaviour 3b: a read that joins an in-flight request', () => {
   it('shares one one-shot read between two callers and answers both with the same data', async () => {
     const { client: runtime, mock } = client();
 
-    // the loader's own read path: `client.query` twice for one `(hash, variables)`
     const first = runtime.query(infoArtifact(), { variables: INFO_VARIABLES });
     const second = runtime.query(infoArtifact(), { variables: INFO_VARIABLES });
     await flush();
@@ -129,12 +128,10 @@ describe('behaviour 3b: a read that joins an in-flight request', () => {
       seen.push(result);
     };
 
-    // the warm: the request that leads
     const warm = runtime.query(artifact, { onFirstPayload });
     await flush();
     expect(stream.count()).toBe(1);
 
-    // the read that follows while the warm is unanswered: it joins, and it never sends
     const joined = runtime.query(artifact, { onFirstPayload });
     await flush();
     expect(stream.count()).toBe(1);
@@ -142,8 +139,6 @@ describe('behaviour 3b: a read that joins an in-flight request', () => {
     stream.answer({ message: 'from the warm' });
     await flush();
 
-    // both readers learned the first payload while the patch is still on the wire, and the
-    // document's declared target is `pending` rather than answered
     expect(stream.count()).toBe(1);
     expect(seen).toHaveLength(2);
     for (const result of seen) {
@@ -152,8 +147,6 @@ describe('behaviour 3b: a read that joins an in-flight request', () => {
       expect(result.data).toMatchObject({ message: 'from the warm' });
     }
 
-    // the read itself still settles with the whole response: the hook is an observation, not a
-    // second settle point for every caller
     stream.release({ path: [], data: { extra: 'patched' }, label: 'extra', hasNext: false });
     const [warmResult, joinedResult] = await Promise.all([warm, joined]);
 
@@ -253,7 +246,6 @@ describe('behaviour 5 — disposing a store aborts its in-flight request and wri
     await expect(oneShot).rejects.toMatchObject({ name: 'AbortError' });
     expect(mock.aborted).toBe(1);
 
-    // a later request on the same (shared) cache is unaffected
     mock.respond('Info', () => ({ data: infoPayload() }));
     const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
     const result = await store.send({ variables: INFO_VARIABLES });
@@ -261,8 +253,6 @@ describe('behaviour 5 — disposing a store aborts its in-flight request and wri
     expect(result.data?.species?.name).toBe('Bulbasaur');
   });
 });
-
-/* ------------------------------------------------------- the deferred read of behaviour 3b */
 
 /** The masked result of `query DeferredMessage { message extra }`. */
 interface DeferredMessage {

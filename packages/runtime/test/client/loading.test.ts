@@ -28,24 +28,20 @@ describe('behaviour 9 — @loading frames', () => {
     const data = store.state.data;
     expect(store.state.fetching).toBe(true);
     expect(store.state.partial).toBe(false);
-    // the document-level @loading cascades into `species`, `moves` and `pageInfo`
     expect(isPending(data?.species)).toBe(true);
     expect(isPending(data?.species?.moves)).toBe(true);
     expect(isPending(data?.species?.moves?.pageInfo)).toBe(true);
-    // `@loading(count: 3)` on `edges`: three placeholders at one list level
     const edges = data?.species?.moves?.edges;
     expect(Array.isArray(edges)).toBe(true);
     expect(edges).toHaveLength(3);
     for (const entry of edges ?? []) {
       expect(entry).toBeInstanceOf(Pending);
     }
-    // the frame is not the loaded branch
     expect(isLoaded(data?.species)).toBe(false);
 
     mock.respond('Info', () => ({ data: infoPayload() }));
     await pending;
 
-    // the frames disappear when the data lands
     expect(store.state.fetching).toBe(false);
     expect(isPending(store.state.data?.species)).toBe(false);
     expect(isLoaded(store.state.data?.species)).toBe(true);
@@ -55,7 +51,6 @@ describe('behaviour 9 — @loading frames', () => {
 
   it('uses the stored value for a field outside the loading subtree', async () => {
     const { client: runtime, mock } = client();
-    // `favorite` has no collected value yet on the first send, so it is a placeholder too
     const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
     store.subscribe(() => {});
     const pending = store.send({ variables: INFO_VARIABLES });
@@ -91,7 +86,6 @@ describe('behaviour 9 — @loading frames', () => {
     store.subscribe(() => {});
     await flush();
 
-    // the Species' own fields land; `moves` (under @loading(count: 3)) is still missing
     runtime.cache.write({
       selection: infoSelection,
       parent: ROOT,
@@ -109,14 +103,12 @@ describe('behaviour 9 — @loading frames', () => {
     });
     runtime.flushNow();
 
-    // the resolved composite is a plain object; only its missing child is a frame
     expect(store.state.data?.species?.name).toBe('Bulbasaur');
     expect(isPending(store.state.data?.species)).toBe(false);
     expect(isLoaded(store.state.data?.species)).toBe(true);
     expect(isPending(store.state.data?.species?.moves)).toBe(true);
     expect(store.state.data?.species?.moves?.edges).toHaveLength(3);
 
-    // the nested connection resolves and its placeholders disappear
     runtime.cache.write({
       selection: infoSelection,
       parent: ROOT,
@@ -132,11 +124,9 @@ describe('behaviour 9 — @loading frames', () => {
     const { client: runtime, mock } = client();
     const store = runtime.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
     store.subscribe(() => {});
-    // a queued (not persistent) response, so the refetch below stays in flight
     mock.respond('Info', { data: infoPayload() });
     await store.send({ variables: INFO_VARIABLES });
 
-    // a NetworkOnly refetch keeps the loaded data on screen while fetching
     const refetch = store.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
     await flush();
     expect(store.state.fetching).toBe(true);

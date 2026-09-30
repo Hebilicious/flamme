@@ -305,7 +305,6 @@ describe('queryLoader — defensive inputs', () => {
 
     await router.push('/hello/1');
 
-    // the artifact's own defaults are applied by the client, which is what marshalInputs merges
     expect(client.calls[0]?.options.variables).toEqual({ id: 1 });
   });
 
@@ -401,7 +400,6 @@ describe('queryLoader — route params and variables', () => {
     await router.push('/hello/1');
     expect(dataOf(app, loader).value?.message).toBe('id:1');
 
-    // the same route record, a different param: the loader re-runs for the new variables
     await router.push('/hello/2');
     expect(client.calls).toHaveLength(2);
     expect(client.calls[1]?.options.variables).toEqual({ id: 2 });
@@ -434,7 +432,6 @@ describe('queryLoader — redirects and cancellation leave nothing loading', () 
     await router.push('/redirect');
 
     expect(router.currentRoute.value.path).toBe('/fast');
-    // the redirect short-circuited before the request, and the handle is not left loading
     expect(client.calls.filter((call) => call.artifact.name === 'Hello')).toHaveLength(0);
     const state = app.runWithContext(() => redirecting());
     expect(state.isLoading.value).toBe(false);

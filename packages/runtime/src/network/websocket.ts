@@ -205,7 +205,6 @@ export function createWebSocketTransport(
     acknowledged = false;
     sync();
     for (const subscription of subscriptions.values()) {
-      // the new socket has to re-open this subscription: the old one died with the socket
       subscription.sent = false;
     }
     if (disposed || subscriptions.size === 0 || !reconnect || retries >= maxRetries) {
@@ -245,7 +244,6 @@ export function createWebSocketTransport(
       return;
     }
     if (frame.id === undefined) {
-      // `ka`/`pong`/anything else without an operation id carries no result
       return;
     }
     const subscription = subscriptions.get(frame.id);
@@ -257,7 +255,6 @@ export function createWebSocketTransport(
       return;
     }
     if (type === 'error') {
-      // an operation error is data: the result carries it and the socket stays up
       subscription.handlers.next({ errors: errorPayload(frame.payload) });
       return;
     }
@@ -278,8 +275,6 @@ export function createWebSocketTransport(
     }
     let created: WebSocketLike;
     try {
-      // both the url function and the factory are the caller's code: a throw is reported like any
-      // other failure to open, never left to escape the `subscribe` seam
       const url = typeof options.url === 'function' ? options.url(first.request) : options.url;
       created = factory(url, protocols);
     } catch (error) {
@@ -302,7 +297,6 @@ export function createWebSocketTransport(
       try {
         parsed = JSON.parse(event.data);
       } catch {
-        // a keep-alive or a server that speaks something else: nothing here can act on it
         devWarn('The subscription socket sent a frame that is not JSON; the frame was ignored.');
         return;
       }

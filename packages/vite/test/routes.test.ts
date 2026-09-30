@@ -16,7 +16,6 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-
 import { extractProject, generate, loadConfig, resolveConfig, type ResolvedConfig } from '@flamme/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -225,10 +224,8 @@ describe('the generated route table', () => {
     expect(code).toContain("name: 'teams.+layout',");
     expect(code).toContain("name: 'teams.[teamId]',");
     expect(code).toContain("name: 'teams.members.[memberId]',");
-    // the nested directory's layout nests under the root one
     expect(code).toContain("parent: '+layout',");
     expect(code.match(/parent: 'teams\.\+layout',/gu)).toHaveLength(2);
-    // every record but the root layout carries a parent
     const records = code.slice(code.indexOf('export const records'), code.indexOf(']\n\n/**'));
     const names = [...records.matchAll(/name: '([^']+)',/gu)].map((match) => match[1]);
     const parents = [...records.matchAll(/parent: '([^']+)',/gu)].map((match) => match[1]);
@@ -291,11 +288,9 @@ describe('the generated route table', () => {
   it('lazily imports every component once, through a path relative to the generated tree', async () => {
     const { code } = await generateProject();
 
-    // Components are dynamic imports, so a page lands in its own chunk instead of the entry.
     expect(dynamicImportOf(code, '../src/pages/+layout.vue')).toBeDefined();
     expect(dynamicImportOf(code, '../src/pages/[id].vue')).toBeDefined();
     expect(dynamicImportOf(code, '../src/pages/teams/members/[memberId].vue')).toBeDefined();
-    // one import per file, never two
     expect(code.match(/import\('\.\.\/src\/pages\/index\.vue'\)/gu)).toHaveLength(1);
     const componentImports = code
       .split('\n')
@@ -311,7 +306,6 @@ describe('the generated route table', () => {
     expect(code).toContain("'teams.members.[memberId]': null as unknown as PageData<typeof DocMember>,");
     expect(code).toContain("declare module '@flamme/router/auto' {");
     expect(code).toContain("    readonly '[id]': PageData<typeof DocSpecies>");
-    // the loader-less page is not in the registry
     expect(code).not.toContain("'plain': null as unknown as PageData");
     expect(code).not.toContain("readonly plain:");
   });
@@ -414,8 +408,6 @@ describe('a project whose resolveConfig supplies the routing defaults', () => {
     const config = resolveConfig({ schema: SCHEMA, include: ['src/**/*'] }, process.cwd());
     const extraction = await extractProject(config, {});
 
-    // a project that configured no `routing` still gets the resolved conventions, `documentExtensions`
-    // included: the planner and the compiler have to agree on which files are documents
     expect(config.routing?.pagesDir).toBe('src/pages');
     expect(config.routing?.documentFile).toBe('+page.gql');
     expect(config.routing?.layoutDocumentFile).toBe('+layout.gql');
@@ -450,8 +442,6 @@ describe('the CLI codegen path', () => {
       ),
     );
 
-    // the CLI driver: `generate()` runs the plugin's `afterEmit`, which plans from the IR documents
-    // the pass just emitted and writes both modules synchronously
     const result = await generate(config);
 
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
@@ -460,10 +450,7 @@ describe('the CLI codegen path', () => {
     expect(routes).toContain("name: '[[optional]]',");
     expect(routes).toContain("createPageLoader(client, DocOptional,");
     expect(shim).toContain('setGeneratedRoutes(records)');
-    // the CLI driver writes the per-record modules too: a route component's rewritten
-    // `$flamme/records/<record>` import has to resolve in a tree the CLI generated
     const records = await readdir(join(config.runtimeDir, 'records'));
-    // one module per page record, named after the record (`[[optional]]` -> `__optional__`)
     expect(records.toSorted()).toEqual([
       '__optional__.ts',
       '_id_.ts',
@@ -488,10 +475,8 @@ describe('the CLI codegen path', () => {
       artifacts: extraction.documents.map((document) => document.name),
     });
 
-    // first write creates both, the second finds them current
     const first = await writeRoutes(run, config.runtimeDir);
     const second = await writeRoutes(run, config.runtimeDir);
-    // the route table, the shim, the barrel and one module per record that declares a loader
     expect(first).toContain(ROUTES_FILE);
     expect(first).toContain(ROUTES_SHIM_FILE);
     expect(first).toContain('records.ts');
@@ -522,7 +507,6 @@ describe('the colocated documents a narrow include would have missed', () => {
   it('resolves the convention’s documents into include', async () => {
     const config = await fixture(NARROW);
 
-    // the user's own glob is kept, and the two convention globs are added
     expect(config.include).toContain('src/**/*.vue');
     expect(config.include).toContain('src/pages/**/+page.gql');
     expect(config.include).toContain('src/pages/**/+layout.gql');
@@ -541,7 +525,6 @@ describe('the colocated documents a narrow include would have missed', () => {
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     expect(extraction.documents.map((document) => document.name)).toContain('Layout');
     expect(run.files.get(ROUTES_FILE)).toContain("documents: ['Layout']");
-    // and the artifact is emitted, so the generated loader names a module that exists
     await expect(readFile(join(config.runtimeDir, 'artifacts/Layout.ts'), 'utf8')).resolves.toContain(
       'query Layout',
     );
@@ -566,8 +549,6 @@ describe('the convention with a routing configuration of its own', () => {
       { path: 'app/routes/+query.graphql', content: 'query Home {\n  favorites {\n    id\n  }\n}\n' },
     ]);
 
-    // one glob per configured extension for each document name: `+query.graphql` keeps its stem and
-    // the default pair names both spellings
     expect(config.include).toEqual([
       'src/**/*.vue',
       'app/routes/**/+query.gql',
@@ -596,8 +577,6 @@ describe('the convention with a routing configuration of its own', () => {
       ),
     );
 
-    // only the globs the convention can name are added; an escaping directory and a path-shaped
-    // document name add nothing
     expect(config.include).toEqual(['src/**/*.vue']);
   });
 });

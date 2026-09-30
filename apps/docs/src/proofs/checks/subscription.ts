@@ -87,8 +87,6 @@ export const subscriptionReceivesFrame: ProofCheck = async (host): Promise<Proof
     }
     const connected = field(lines, 'connected');
     const last = field(lines, 'frame');
-    // The probe reports the handle's four fields; what the claim is about is the frame inside them,
-    // because the payload is what the cache is written from.
     const parsed: unknown = last === null ? null : JSON.parse(last);
     const reported =
       typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'proofFrame') : null;

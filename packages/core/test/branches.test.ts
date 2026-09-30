@@ -69,9 +69,6 @@ describe('extraction branches', () => {
   it('reads a <script src> target inside the project', async () => {
     const result = await compile({
       'src/Block.vue': `<script lang="ts" src="./Block.ts"></script>\n<template><div /></template>\n`,
-      // The component's script block comes from `src/Block.ts`: the walk follows the `src`
-      // attribute and compiles the fragment it declares. An *operation* in a component script is
-      // `FLM1027` now, so the src target carries the fragment and the colocated document the query.
       'src/Block.ts': "import { graphql } from '$flamme'\nexport const q = graphql`fragment FromSrc on Species { name }`\n",
       'src/query.graphql': 'query FromGqlSrc { favorites { id ...FromSrc } }',
     });
@@ -92,9 +89,6 @@ export const doc = graphql\`query FromRequire { favorites { id } }\`
   });
 
   it('rejects the GraphQL<``> type signature instead of ignoring it', async () => {
-    // `GraphQL<\`…\`>` is not a document surface (orchestrator ruling): it is reported instead of
-    // being silently ignored, and it never produces a candidate. The scanner reports it, and the
-    // compiler fails the project with the same code.
     const source = 'export interface V { q: GraphQL<`query FromType { favorites { id } }`> }';
     const scanned = scanCode(source, '/a.tsx', 'a.tsx', 0, source, 'tsx');
     expect(scanned.candidates).toEqual([]);
@@ -151,9 +145,6 @@ fragment Four on Species { id }\`
 <template><div /></template>
 `,
     });
-    // Two definitions in one tag is FLM1011, and `Three`/`Four` produce no artifact. An error
-    // fails the whole run, so the malformed tag is compiled on its own: the oracle emitted the
-    // sibling documents anyway, the compiler emits none.
     expect(codes(result.diagnostics)).toContain('FLM1011');
     expect(result.artifacts.some((artifact) => artifact.name === 'Three')).toBe(false);
   });
@@ -258,7 +249,6 @@ describe('validation branches', () => {
   });
 
   it('reports @cache misuse, reserved directives on spreads and duplicate operations', async () => {
-    // The valid pair, so the policy and the kind are observable: an error anywhere fails the run.
     const valid = await compile({
       'src/A.gql': 'query A @cache(policy: CacheOnly) { favorites { id } }',
       'src/B.gql': 'mutation B @cache(policy: CacheOnly) { toggleFavorite(id: 1) { id } }',
@@ -303,7 +293,6 @@ describe('validation branches', () => {
     );
     const artifact = result.artifacts[0];
     const selection = JSON.stringify(artifact?.selection);
-    // the user's literal `after: "c"` is bound to the page variable and kept as its default
     expect(selection).toContain(
       '"keyRaw":"moves(first: $first, after: $after, last: $last, before: $before)"',
     );
@@ -341,8 +330,6 @@ describe('IR and emitter branches', () => {
     const cascade = result.artifacts.find((artifact) => artifact.name === 'C');
     expect(cascade?.enableLoadingState).toBe('local');
     expect(result.sources.get('C') ?? '').toContain('LoadingType');
-    // `@paginate` inside a fragment definition is compiled into a companion query, so the old
-    // `FLM1008` "fragment pagination rejection" assertion is gone: the fragment compiles.
     const fragment = result.artifacts.find((artifact) => artifact.name === 'F');
     expect(fragment?.paginated).toEqual([['moves']]);
     expect(fragment?.paginationCompanion).toBe('F_Pagination_Query');

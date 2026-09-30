@@ -9,8 +9,6 @@
  */
 import type { Artifact, FieldSpec, FragmentRef, SubscriptionSelection } from '@flamme/runtime';
 
-/* ------------------------------------------------------------------------------- type fixtures */
-
 /** The parent query's masked data: `species(id: $id) { id name ...FavouriteBadge }`. */
 export interface SpeciesInfoData {
   readonly species: {
@@ -40,8 +38,6 @@ export interface SetFavouriteData {
 export interface FavouriteChangedData {
   readonly favouriteChanged: { readonly id: number; readonly favourite: boolean };
 }
-
-/* ------------------------------------------------------------------------------------- selections */
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
@@ -105,8 +101,6 @@ const speciesInfoSelection: SubscriptionSelection = {
 function speciesField(selection: SubscriptionSelection): FieldSpec {
   return composite('Species', 'Species', 'species(id: $id)', selection, { nullable: true });
 }
-
-/* ------------------------------------------------------------------------------------ artifacts */
 
 function artifact<K extends Artifact['kind'], TData, TInput, TKey = never>(document: {
   name: string;
@@ -258,8 +252,6 @@ export const FavouriteChanged: Artifact<'subscription', FavouriteChangedData, ne
     },
   },
 });
-
-/* ------------------------------------------------------------------------------------- payloads */
 
 /** What `SpeciesInfo` answers with; the write stores only the fields a document selects. */
 export function speciesPayload(

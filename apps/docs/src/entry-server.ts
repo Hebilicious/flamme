@@ -65,10 +65,6 @@ export async function render(url: string): Promise<RenderResult> {
   const flamme = createDocsClient({
     adapter: memoryAdapter(),
     key: 'flamme.docs.ssr',
-    // `navigator` exists in Node but has no `onLine`, so the store's platform default reads as
-    // offline there and the prerendered badge would say "Offline" while the browser says the
-    // opposite - a hydration mismatch on every page. The prerender knows it is online: it just
-    // fetched the content it is rendering.
     online: () => true,
   });
   try {

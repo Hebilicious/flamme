@@ -205,12 +205,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
   /** Answers one request from the fixture data. */
   function respond(request: TransportRequest): TransportResponse {
     const variables = request.variables;
-    // A composed operation selects the union of its participants' selections, so one payload that
-    // satisfies the record's widest participant (`Info`, which carries the `SpeciesTypes` fragment
-    // the chips row reads) satisfies the composed document this app issues: the cache writer stores
-    // only the fields the selection names and ignores the rest. The layout's `Favorites` is a
-    // component-level read that no record composes (the layout owns no document), so no composed
-    // selection names it and it is not part of this payload either.
     if (composed.has(request.operationName)) {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 1;
       const species = byId.get(id);
@@ -260,9 +254,6 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       };
     }
 
-    // The favourite write, idempotent exactly as the fixture's `setFavorite` is: the value is the
-    // state to reach, not a flip, so the mock **sets** it. A test can therefore assert that a
-    // duplicated or replayed write leaves the server (and the star) where it asked to be.
     if (request.operationName === 'SetFavoriteOn' || request.operationName === 'SetFavoriteOff') {
       const id = typeof variables['id'] === 'number' ? variables['id'] : 0;
       if (request.operationName === 'SetFavoriteOn') {

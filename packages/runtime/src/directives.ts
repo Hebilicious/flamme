@@ -56,8 +56,6 @@ export function isIncluded(
         continue;
       }
       conditional = true;
-      // `@when_not` holds for anything that is not the boolean `true`, so a variable the caller
-      // never passed still excludes a `@when` field and includes a `@when_not` one
       if ((variables[variable] === true) === (directive.name === 'when')) {
         conditionalHolds = true;
       }

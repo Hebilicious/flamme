@@ -52,7 +52,6 @@ export class DocumentStore<TData = unknown> {
     if (this.#subscriberCount === 1 && !this.#started) {
       this.#started = true;
       void this.send({ setup: true }).catch(() => {
-        // a setup pass performs no request, so the only failure possible is a disposed client
         this.#started = false;
       });
     }

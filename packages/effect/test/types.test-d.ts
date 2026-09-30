@@ -65,7 +65,6 @@ test('mutate resolves with the outcome union, so `queued` is not a failure', () 
   const program = Effect.gen(function* () {
     const outcome = yield* mutate(ToggleFavourite, { variables: { id: '1' } });
     if (outcome.status === 'queued') {
-      // the discriminant narrows to the queued member
       expectTypeOf(outcome.id).toEqualTypeOf<string>();
       return yield* Effect.succeed('queued' as const);
     }
@@ -167,7 +166,6 @@ test('catchTags narrows every tag, and the map is exhaustive over the union', ()
     FlammeUnknownError: (error) => Effect.succeed(String(error.cause)),
   });
 
-  // a handler for every tag: the union is exactly these eleven, and E is empty afterwards
   expectTypeOf(program).toEqualTypeOf<
     Effect.Effect<QueryResult<SpeciesData> | string, never, Flamme>
   >();

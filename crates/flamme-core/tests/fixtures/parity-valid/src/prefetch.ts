@@ -36,10 +36,8 @@ export function useSpeciesPrefetch(): (id: number) => void {
         { parent: `${SpeciesPreview.rootType}:${String(id)}`, variables: {} },
         { parent: Info, variables: { id } },
       ),
-      // the page's second document, so the navigation's other loader is a cache read too
       prefetch(client, SpeciesTypes, { id }),
     ])
-      // a hover that fails is not an error the page renders: the navigation will fetch it itself
       .catch(() => undefined);
   };
 }

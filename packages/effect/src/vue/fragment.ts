@@ -129,8 +129,6 @@ export function makeFragmentAtoms<A extends Artifact<'fragment'>>(
   key: FragmentAtomKey<A>,
 ): FragmentAtoms<ArtifactData<A>> {
   type TData = ArtifactData<A>;
-  // the generated document is `Artifact<'fragment', TData, never, ArtifactKey<A>>`; the generic `A`
-  // only guarantees the constraint, so the document is re-typed once at this boundary (§3.1)
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const parent: Atom.Atom<FragmentKeyValue<A>> = Atom.isAtom(key)
@@ -138,11 +136,6 @@ export function makeFragmentAtoms<A extends Artifact<'fragment'>>(
     : Atom.make<FragmentKeyValue<A>>(key ?? null);
   /** The meta of the last read; the value atom's read is what writes it. */
   const box: { current: FlammeAtomMeta } = { current: neutralMeta<TData>(null) };
-  // Register the fragment's selection with the cache now: a document that spreads this fragment
-  // writes the spread's fields from its own payload through the *registered* selection, so a parent
-  // whose response lands before anything read the fragment would store none of them. `useFragment`
-  // does the same thing by reading with a null reference at setup; here the read happens when the
-  // atom is built, which is a component's setup.
   client.readFragment<TData, ArtifactKey<A>>(document, null);
 
   const atom: FragmentAtom<TData> = Atom.readable((get) => {
@@ -172,8 +165,6 @@ export function makeFragmentAtoms<A extends Artifact<'fragment'>>(
         ? AsyncResult.initial<TData, FlammeError>(false)
         : AsyncResult.success<TData, FlammeError>(result.data);
     };
-    // the immediate first delivery re-reads the entry the call below reads, so the subscription is
-    // what makes a later write to the parent record reach this atom
     const off = client.subscribeFragment<TData, ArtifactKey<A>>(document, reference, (result) => {
       get.setSelf(wrap(result));
     });
@@ -181,7 +172,6 @@ export function makeFragmentAtoms<A extends Artifact<'fragment'>>(
     return wrap(client.readFragment<TData, ArtifactKey<A>>(document, reference));
   });
 
-  // reading the meta reads the value first, so one cache subscription serves both
   const meta: Atom.Atom<FlammeAtomMeta> = Atom.readable((get) => {
     get(atom);
     return box.current;

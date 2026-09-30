@@ -103,7 +103,6 @@ const files = {
     'utf8',
   ),
 
-  // -- `.gql` documents -------------------------------------------------------
   'src/routes/+page.gql': INFO_QUERY,
   'src/other/Outside.gql': MOVE_FRAGMENT,
   'src/shared/page-query.gql': `query SharedPage {
@@ -112,8 +111,6 @@ const files = {
 \t}
 }
 `,
-  // A document that fails to parse: at a bad token (with an escape before it, so
-  // the position has to map through `sourceOffsets`) and at the file's end.
   'src/broken-tag.ts': `import { graphql } from '$flamme'
 
 export const mid = graphql\`query BrokenMid {
@@ -135,7 +132,6 @@ export const tail = graphql\`query BrokenTail {
   'src/multi.gql': `query First { favorites { id } }\nquery Second { favorites { id } }\n`,
   'src/empty.gql': '\n',
 
-  // -- `.vue` surfaces --------------------------------------------------------
   'src/components/Both.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
@@ -152,8 +148,6 @@ export const plain = graphql\`${SPECIES_FRAGMENT}\`
   <div />
 </template>
 `,
-  // The plain block comes first in the file: the oracle scans `<script setup>`
-  // first, and the two unbound tags make that order observable.
   'src/components/PlainFirst.vue': `<script lang="ts">
 const plain = graphql\`query PlainUnbound { nope }\`
 </script>
@@ -182,7 +176,6 @@ div {
 }
 </style>
 `,
-  // A `graphql("…")` call inside a `.vue`: the document's surface is `script`.
   'src/components/Called.vue': `<script setup lang="ts">
 import { graphql } from '$flamme'
 
@@ -193,7 +186,6 @@ const fragment = graphql(${JSON.stringify(FAVORITE_FRAGMENT)})
   <div>{{ fragment.name }}</div>
 </template>
 `,
-  // A block with no `lang`: the compiler's `blockLang` answers `js`.
   'src/components/NoLang.vue': `<script>
 import { graphql } from '$flamme'
 
@@ -204,7 +196,6 @@ const fragment = graphql\`${SPECIES_FRAGMENT}\`
   <div>{{ fragment.name }}</div>
 </template>
 `,
-  // A `<script>` inside a `<template>` is template content, not a block.
   'src/components/Nested.vue': `<template>
   <div><script>const a = 1</script></div>
 </template>
@@ -215,8 +206,6 @@ import { graphql } from '$flamme'
 const fragment = graphql\`${SPECIES_FRAGMENT}\`
 </script>
 `,
-  // Tokenizer-level shapes: an XML declaration outside XML, a duplicate
-  // attribute, `<style vars>` and `<template functional>`.
   'src/components/XmlDecl.vue': `<?xml version="1.0"?>
 
 <script setup lang="ts">
@@ -245,7 +234,6 @@ const a = 1
 const a = 1
 </script>
 `,
-  // A closing tag with nothing open, and a template whose child never closes.
   'src/components/StrayClose.vue': `</div>
 
 <script setup lang="ts">
@@ -315,7 +303,6 @@ const fragment = graphql\`query UnboundInComponent { nope }\`
 </template>
 `,
 
-  // -- `.ts` surfaces ---------------------------------------------------------
   'src/mutations/toggle.ts': `import { graphql } from '$flamme'\n\nexport const ToggleFavorite = graphql(${JSON.stringify(TOGGLE_MUTATION)})\n`,
   'src/unbound.ts':
     'const graphql = (value: string): string => value\n\nexport const notADocument = graphql(`query Local { nope }`)\n\nexport const tag = graphql`query AlsoLocal { nope }`\n',
@@ -359,7 +346,6 @@ type Bare = GraphQL
 
 export type { Props, Alias, Bare }
 `,
-  // Every shape of `graphql(…)` that is not one static string.
   'src/bad-call.ts': `import { graphql } from '$flamme'
 
 const name = 'x'
@@ -384,9 +370,6 @@ import { graphql } from '$flamme'
 
 export const emoji = graphql\`query Emoji { favorites @list(name: "🐙") { id } }\`
 `,
-  // The file carries the escapes verbatim: `\t`/`\u0041`/`\x42`/`\$` cook to
-  // TAB/A/B/$, `\\\\` cooks to a GraphQL `\\` escape and `` \` `` cooks to a
-  // backtick. The second tag is a line-continuation test.
   'src/escapes.ts': `import { graphql } from '$flamme'
 
 export const escaped = graphql\`query Escaped {
@@ -410,7 +393,6 @@ export const continued = graphql\`query Continued { \\
     '',
   ].join('\r\n'),
 
-  // -- `.tsx` / `.js` ---------------------------------------------------------
   'src/tsx/Component.tsx': `import { graphql } from '$flamme'
 
 const fragment = graphql\`${SPECIES_FRAGMENT}\`
@@ -424,7 +406,6 @@ export function Component() {
 export const plain = graphql\`${SPECIES_FRAGMENT}\`
 `,
 
-  // -- the `+page.ts` / `+layout.ts` surface ----------------------------------
   'src/shared/script.ts': SHARED_SCRIPT,
   'src/shared/two.ts': TWO_DOCUMENTS,
   'src/pages/ok/+page.ts': `import { graphql } from '$flamme'
@@ -443,9 +424,7 @@ export const Page = Also
 export const Page = (graphql\`query WrappedPage { favorites { id } }\`)
 `,
   'src/pages/imported/+page.ts': "import { Page } from '../../shared/page-query.gql'\n\nexport { Page }\n",
-  // No extension: the specifier probes `.ts`, `.tsx`, … in order.
   'src/pages/probed/+page.ts': "import { Page } from '../../shared/script'\n\nexport { Page }\n",
-  // Outside the pages directory: the convention does not apply, so no diagnostic.
   'src/elsewhere/+page.ts': 'export const notPage = 1\n',
   'src/pages/named/+page.ts': "import { AlphaDocument } from '../../shared/two'\n\nexport { AlphaDocument as Page }\n",
   'src/pages/ambiguous/+page.ts': "import { Nope } from '../../shared/two'\n\nexport const Page = Nope\n",

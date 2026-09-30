@@ -153,9 +153,6 @@ const OPTION_LINES: readonly OptionLine[] = [
     commands: ['generate', 'check', 'explain', 'refs'],
   },
   {
-    // The scope of the flag differs per command, and the help has to say which: `check`, `explain`
-    // and `refs` narrow the whole run to that client, while `generate` always writes the project's
-    // complete tree (its root files describe every client) and narrows only what it reports.
     flag: '--client <name>',
     description: 'one client of a multi-client project; generate still writes the whole tree',
     commands: ['generate', 'check', 'explain', 'refs'],

@@ -59,8 +59,6 @@ export function composeFlammeRoutes(
   handwritten: readonly FlammeRoute[],
 ): readonly FlammeRoute[] {
   if (handwritten.length === 0) {
-    // the common case, and the one that must stay allocation-free: an app with no hand-written route
-    // installs exactly the generated table
     return generated;
   }
 
@@ -78,8 +76,6 @@ export function composeFlammeRoutes(
     handwrittenNames.add(route.name);
   }
 
-  // every name the composed table declares: the generated records plus the hand-written ones, which
-  // is also the set a `parent` may point at
   const generatedByName = new Map(generated.map((route) => [route.name, route]));
   const generatedNames = new Set(generatedByName.keys());
   const declared = new Set<string>(generatedNames);
@@ -96,10 +92,6 @@ export function composeFlammeRoutes(
     }
   }
 
-  // the composed table, in order: a replacement keeps the generated record's slot, and a
-  // hand-written record that declares a new name is appended. Built before the collision rule
-  // because ownership is a property of the *result*: a replacement that moves a generated record's
-  // path frees the path the generated table had for it.
   const composed = generated.map((route) => replacements.get(route.name) ?? route);
   for (const route of handwritten) {
     if (!generatedNames.has(route.name)) {
@@ -107,16 +99,12 @@ export function composeFlammeRoutes(
     }
   }
 
-  // the path each record owns, with the record that owns it, so the diagnostic can name both sides.
-  // Empty paths are skipped here: they are the pathless-child convention, and many may share one.
   const byPath = new Map<string, FlammeRoute>();
   for (const route of composed) {
     if (route.path === '') {
       continue;
     }
     const owner = byPath.get(route.path);
-    // Two records of one generated table are the generator's own business: the composition never
-    // polices a table it did not write. A hand-written record on either side is its business.
     if (
       owner !== undefined &&
       owner.name !== route.name &&
@@ -127,10 +115,6 @@ export function composeFlammeRoutes(
     byPath.set(route.path, route);
   }
 
-  // A replacement still parents every record that nested under the generated record by name. Those
-  // children were planned against the generated record's path **and** its parent link, so a
-  // replacement that moves either is reported rather than left to move a pathless child's URL (it
-  // renders at its parent's URL) or to relocate the whole subtree silently.
   for (const [name, replacement] of replacements) {
     const original = generatedByName.get(name);
     if (original === undefined) {

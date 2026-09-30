@@ -197,8 +197,6 @@ fn a_walked_run_matches_the_frozen_tree_and_diagnostics() {
 fn a_second_run_with_the_cache_rebuilds_nothing_and_emits_nothing_new() {
     let session = cold("cache");
     let cache = session.first.cache_state.clone().expect("the cold run caches");
-    // The cold run's tree is on disk, which is the state an incremental run starts
-    // from: only the aggregates are left to emit.
     write_tree(&session.runtime, &tree_of(&session.first));
     let second = flamme_core::compile_project(&request(
         &expectations().config,
@@ -241,10 +239,6 @@ fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
         Some(vec!["src/Frag.gql".to_string()]),
     ));
     assert_eq!(second.compiled, vec!["SpeciesFields", "Parent"], "the fragment and its parent");
-    // The same edit compiled from scratch by the TypeScript compiler, frozen: the
-    // incremental tree has to describe the same project, whichever documents a run
-    // happened to rebuild. The artifacts the run re-used are the ones already on
-    // disk; the ones it rebuilt come from the response.
     let fresh = &expectations().edited_files;
     let mut incremental: BTreeMap<String, String> = fs::read_dir(session.runtime.join("artifacts"))
         .expect("artifacts")
@@ -273,8 +267,6 @@ fn an_unchanged_file_is_never_read_again() {
     let session = cold("unread");
     let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
-    // A same-size rewrite with the old modification time: the stamp still matches, so
-    // the cache must serve the file without reading it. Nothing may notice the bytes.
     let target = session.root.join("src/Sibling.gql");
     let stamp = fs::metadata(&target).expect("stat").modified().expect("mtime");
     let original = fs::read_to_string(&target).expect("read");
@@ -287,8 +279,6 @@ fn an_unchanged_file_is_never_read_again() {
         .expect("open")
         .set_modified(stamp)
         .expect("set mtime");
-    // A real edit to the fragment, so the change set is honest and the run rebuilds
-    // the one document the fragment reaches.
     fs::write(
         session.root.join("src/Frag.gql"),
         "fragment SpeciesFields on Species {\n  id\n  name\n  flavor\n}\n",
@@ -302,9 +292,6 @@ fn an_unchanged_file_is_never_read_again() {
         Some(&cache),
         Some(vec!["src/Frag.gql".to_string()]),
     ));
-    // The observable is the set the run rebuilt and the text it compiled from, never
-    // the stamp itself: the sibling is re-used, so it is not in `compiled` and the
-    // text the run reports for it is the cached one, not the poison on disk.
     assert_eq!(second.compiled, vec!["SpeciesFields", "Parent"], "the sibling is untouched");
     let artifact_names: Vec<&str> =
         second.artifacts.iter().map(|artifact| artifact.name.as_str()).collect();
@@ -334,7 +321,6 @@ fn a_rewrite_the_change_set_misses_is_still_re_read() {
     write_tree(&session.runtime, &tree_of(&session.first));
     let target = session.root.join("src/Sibling.gql");
     fs::write(&target, SIBLING.replace("    id\n", "    id\n    name\n")).expect("write");
-    // `files: []` claims nothing changed; the stamp says otherwise, and the stamp wins.
     let second = flamme_core::compile_project(&request(
         &expectations().config,
         &expectations().schema,
@@ -385,9 +371,6 @@ fn a_deleted_file_drops_its_document() {
 fn a_non_utf8_file_is_read_the_way_node_reads_it() {
     let session = cold("utf8");
     let cache = session.first.cache_state.clone().expect("the cold run caches");
-    // An invalid byte becomes U+FFFD, exactly as `readFile(_, 'utf8')` replaces it,
-    // instead of failing the read. It sits in a comment, so the document still parses
-    // and the text that reaches the compiler is the one Node would produce.
     fs::write(
         session.root.join("src/Sibling.gql"),
         b"query Sibling { species(id: 2) { id } }\n# \xff\n",
@@ -457,7 +440,6 @@ fn save_cache_false_builds_and_serializes_no_state() {
     assert!(outcome.response.cache_state.is_none(), "and none is serialized");
     let json = serde_json::to_string(&outcome.response).expect("serialize the response");
     assert!(!json.contains("cacheState"), "the response carries no cache key at all");
-    // Only the state is skipped: the compile itself is unchanged.
     assert_eq!(
         tree_of(&outcome.response),
         expectations().cold_files,

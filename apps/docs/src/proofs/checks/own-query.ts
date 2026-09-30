@@ -112,7 +112,6 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
     const started = await until(() => gated.requests().length === 1);
     const during = gated.requests().map((request) => request.operationName);
     const variables = gated.requests()[0]?.variables ?? {};
-    // The template's own loading state, read while the region's request is still open.
     const loadingShown = root.querySelector('[data-testid=linked-from-loading]') !== null;
     const listBefore = root.querySelector('[data-testid=linked-from-list]') !== null;
 
@@ -122,8 +121,6 @@ export const componentQueryOwnsItsRequest: ProofCheck = async (host): Promise<Pr
     const paths = anchors.map((anchor) => anchor.getAttribute('href'));
     const after = gated.requests().length;
 
-    // The landing page's own prose links to `/routing`, so the region has a page to name and the
-    // check is not satisfied by an empty list.
     const ok =
       !selects('backlinks') &&
       started &&

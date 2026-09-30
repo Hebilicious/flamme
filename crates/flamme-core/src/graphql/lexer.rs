@@ -240,8 +240,6 @@ impl Lexer {
     /// is lexed from its units and reported the way JavaScript reports it
     /// (`Invalid character within String: U+D83D.`).
     pub(crate) fn from_units(body: Vec<u16>) -> Self {
-        // `new Token(TokenKind.SOF, 0, 0, 0, 0)`: the start-of-file token has line
-        // and column 0, because it is not derived from a character.
         let start_of_file =
             Token { kind: TokenKind::Sof, start: 0, end: 0, line: 0, column: 0, value: None };
         Self { body, tokens: vec![start_of_file], cursor: 0, last: 0, line: 1, line_start: 0 }
@@ -371,28 +369,23 @@ impl Lexer {
         while position < body_length {
             let code = self.code_at(position);
             match code {
-                // Ignored: BOM, tab, space and comma.
                 0xfeff | 0x0009 | 0x0020 | 0x002c => {
                     position += 1;
                     continue;
                 }
-                // LineTerminator: \n
                 0x000a => {
                     position += 1;
                     self.line += 1;
                     self.line_start = position;
                     continue;
                 }
-                // LineTerminator: \r or \r\n
                 0x000d => {
                     position += if self.code_at(position + 1) == 0x000a { 2 } else { 1 };
                     self.line += 1;
                     self.line_start = position;
                     continue;
                 }
-                // Comment
                 0x0023 => return self.read_comment(position),
-                // Punctuators
                 0x0021 => {
                     return Ok(self.create_token(TokenKind::Bang, position, position + 1, None));
                 }
@@ -444,7 +437,6 @@ impl Lexer {
                 0x007d => {
                     return Ok(self.create_token(TokenKind::BraceR, position, position + 1, None));
                 }
-                // StringValue
                 0x0022 => {
                     if self.code_at(position + 1) == 0x0022
                         && self.code_at(position + 2) == 0x0022
@@ -456,11 +448,9 @@ impl Lexer {
                 _ => {}
             }
 
-            // IntValue | FloatValue (Digit | -)
             if is_digit(code) || code == 0x002d {
                 return self.read_number(position, code);
             }
-            // Name
             if is_name_start(code) {
                 return self.read_name(position);
             }
@@ -506,13 +496,11 @@ impl Lexer {
         let mut code = first_code;
         let mut is_float = false;
 
-        // NegativeSign (-)
         if code == 0x002d {
             position += 1;
             code = self.code_at(position);
         }
 
-        // Zero (0)
         if code == 0x0030 {
             position += 1;
             code = self.code_at(position);
@@ -531,7 +519,6 @@ impl Lexer {
             code = self.code_at(position);
         }
 
-        // Full stop (.)
         if code == 0x002e {
             is_float = true;
             position += 1;
@@ -540,12 +527,10 @@ impl Lexer {
             code = self.code_at(position);
         }
 
-        // E e
         if code == 0x0045 || code == 0x0065 {
             is_float = true;
             position += 1;
             code = self.code_at(position);
-            // + -
             if code == 0x002b || code == 0x002d {
                 position += 1;
                 code = self.code_at(position);
@@ -554,7 +539,6 @@ impl Lexer {
             code = self.code_at(position);
         }
 
-        // Numbers cannot be followed by . or NameStart
         if code == 0x002e || is_name_start(code) {
             return Err(syntax_error(
                 &self.body,
@@ -600,13 +584,11 @@ impl Lexer {
         while position < body_length {
             let code = self.code_at(position);
 
-            // Closing Quote (")
             if code == 0x0022 {
                 value.push_str(&self.slice(chunk_start, position));
                 return Ok(self.create_token(TokenKind::Str, start, position + 1, Some(value)));
             }
 
-            // Escape Sequence (\)
             if code == 0x005c {
                 value.push_str(&self.slice(chunk_start, position));
                 let (escaped, size) = if self.code_at(position + 1) == 0x0075 {
@@ -624,12 +606,10 @@ impl Lexer {
                 continue;
             }
 
-            // LineTerminator (\n | \r)
             if code == 0x000a || code == 0x000d {
                 break;
             }
 
-            // SourceCharacter
             if is_unicode_scalar_value(code) {
                 position += 1;
             } else if self.is_supplementary_code_point(position) {
@@ -655,23 +635,19 @@ impl Lexer {
         position: Offset,
     ) -> Result<(String, Offset), SyntaxError> {
         let mut point: i32 = 0;
-        // Cannot be larger than 12 chars (\u{00000000}).
         let mut size: Offset = 3;
 
         while size < 12 {
             let code = self.code_at(position + size);
             size += 1;
 
-            // Closing Brace (})
             if code == 0x007d {
-                // Must be at least 5 chars (\u{0}) and encode a Unicode scalar value.
                 if size < 5 || !is_unicode_scalar_value_i32(point) {
                     break;
                 }
                 return Ok((scalar_to_string(point), size));
             }
 
-            // Append this hex digit to the code point.
             point = (point << 4) | read_hex_digit(code);
             if point < 0 {
                 break;
@@ -699,16 +675,12 @@ impl Lexer {
             return Ok((scalar_to_string(code), 6));
         }
 
-        // GraphQL allows JSON-style surrogate pair escape sequences, but only when a
-        // valid pair is formed.
         if is_leading_surrogate(code)
             && self.code_at(position + 6) == 0x005c
             && self.code_at(position + 7) == 0x0075
         {
             let trailing_code = self.read_16_bit_hex_code(position + 8);
             if is_trailing_surrogate(trailing_code) {
-                // JavaScript encodes the pair as two code units; Rust has one
-                // character for it.
                 let combined = 0x10000 + ((code - 0xd800) << 10) + (trailing_code - 0xdc00);
                 return Ok((scalar_to_string(combined), 12));
             }
@@ -769,7 +741,6 @@ impl Lexer {
         while position < body_length {
             let code = self.code_at(position);
 
-            // Closing Triple-Quote (""")
             if code == 0x0022
                 && self.code_at(position + 1) == 0x0022
                 && self.code_at(position + 2) == 0x0022
@@ -784,19 +755,17 @@ impl Lexer {
                 return Ok(token);
             }
 
-            // Escaped Triple-Quote (\""")
             if code == 0x005c
                 && self.code_at(position + 1) == 0x0022
                 && self.code_at(position + 2) == 0x0022
                 && self.code_at(position + 3) == 0x0022
             {
                 current_line.push_str(&self.slice(chunk_start, position));
-                chunk_start = position + 1; // skip only slash
+                chunk_start = position + 1;
                 position += 4;
                 continue;
             }
 
-            // LineTerminator
             if code == 0x000a || code == 0x000d {
                 current_line.push_str(&self.slice(chunk_start, position));
                 block_lines.push(std::mem::take(&mut current_line));
@@ -807,7 +776,6 @@ impl Lexer {
                 continue;
             }
 
-            // SourceCharacter
             if is_unicode_scalar_value(code) {
                 position += 1;
             } else if self.is_supplementary_code_point(position) {
@@ -845,14 +813,14 @@ impl Lexer {
 
 /// `dedentBlockStringLines(lines)` from `language/blockString.js`.
 fn dedent_block_string_lines(lines: &[String]) -> Vec<String> {
-    let mut common_indent = usize::MAX; // Number.MAX_SAFE_INTEGER
+    let mut common_indent = usize::MAX;
     let mut first_non_empty_line: Option<usize> = None;
     let mut last_non_empty_line: i64 = -1;
 
     for (index, line) in lines.iter().enumerate() {
         let indent = leading_whitespace(line);
         if indent == js_len(line) {
-            continue; // skip empty lines
+            continue;
         }
         if first_non_empty_line.is_none() {
             first_non_empty_line = Some(index);
@@ -863,8 +831,6 @@ fn dedent_block_string_lines(lines: &[String]) -> Vec<String> {
         }
     }
 
-    // Remove common indentation from all lines but the first, then drop the leading
-    // and trailing blank lines.
     let start = first_non_empty_line.unwrap_or(0);
     let end = (last_non_empty_line + 1).max(0) as usize;
     lines

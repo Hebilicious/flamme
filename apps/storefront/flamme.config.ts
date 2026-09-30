@@ -32,16 +32,10 @@ export default defineConfig({
       schemaPath: './schema/cms.graphql',
       url: '/graphql/cms',
       include: ['src/pages/+layout.gql', 'src/cms/**'],
-      // `Page` is keyed by its slug: the schema has no `id`, so the runtime's default key (`id`)
-      // would store every page under the same missing field. This is a per-client option, because
-      // the two schemas know different types; the generated `$flamme/cms` exports the resulting
-      // `cacheKeys`, which is what `src/client.ts` hands the cms client.
       types: {
         Page: { keys: ['slug'] },
       },
     },
   },
-  // The route table (`$flamme/routes`, `$flamme/auto-routes`) is written by this plugin's own codegen
-  // pass, so `flamme generate` writes the complete tree without the Vite plugin having to start.
   plugins: [flammeRoutesPlugin()],
 });

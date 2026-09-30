@@ -219,10 +219,6 @@ impl Default for RustConfig {
             default_cache_policy: CachePolicy::CacheOrNetwork,
             default_partial: false,
             default_paginate_mode: "Infinite".into(),
-            // The resolved defaults (`packages/core/src/config.ts:352-357`): a test that builds a
-            // `RustConfig::default()` must see the config a project's `resolveConfig` produces, or
-            // an assertion about a defaulted position/target pins a config no project can have
-            // (`review-f5f`).
             default_list_position: "last".into(),
             default_list_target: "single".into(),
             default_fragment_masking: "enable".into(),
@@ -266,7 +262,6 @@ mod tests {
             document_extensions: vec!["GQL".into(), ".graphql".into(), "graphql".into()],
             ..RoutingConfig::default()
         };
-        // lowercased, dotted, de-duplicated
         assert_eq!(routing.document_extensions(), vec![".gql".to_string(), ".graphql".to_string()]);
 
         let narrowed = RoutingConfig {
@@ -276,7 +271,6 @@ mod tests {
         assert_eq!(narrowed.document_file_names("page"), vec!["+page.gql".to_string()]);
         assert!(!narrowed.has_document_extension("src/pages/index/+page.graphql"));
 
-        // a document file whose own extension is not configured still contributes its stem
         let custom = RoutingConfig {
             document_file: "query.gql".into(),
             document_extensions: vec![".graphqls".into()],
@@ -287,8 +281,6 @@ mod tests {
 
     #[test]
     fn an_unusable_extension_list_falls_back_to_the_default_pair() {
-        // the TypeScript resolver rejects an empty list; the native side never sees "no documents",
-        // because a project with no document extension has no documents at all
         let routing = RoutingConfig {
             document_extensions: vec!["not an extension".into(), String::new()],
             ..RoutingConfig::default()
@@ -298,7 +290,6 @@ mod tests {
 
     #[test]
     fn a_routing_config_without_the_field_deserializes_to_the_default_pair() {
-        // the shape an older config file (or an older compiler's resolved config) produces
         let routing: RoutingConfig =
             serde_json::from_str(r#"{"pagesDir":"src/pages","documentFile":"+page.gql"}"#)
                 .expect("routing deserializes");

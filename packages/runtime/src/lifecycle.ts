@@ -105,10 +105,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionOpen = options.onSubscriptionOpen;
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#variables = marshalInputs(options.artifact, options.variables ?? {});
-    // §7.13: a document that declares `@defer`/`@stream` starts *pending* — the very first render
-    // must show the boundary's fallback rather than flash the content and then take it away when
-    // the initial payload announces `hasNext`. `hasNext` is `true` for exactly that window; a
-    // response that ignored the directives flips every label to `ready` in one commit.
     const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
     this.#result = freezeResult<TData>({
       data: options.initialValue ?? null,
@@ -222,7 +218,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         return { result: this.#result, failure, aborted: false, abortReason: undefined };
       }
       if (policy === 'CacheAndNetwork' && !pageRequest) {
-        // the cache value is delivered first; the network keeps updating the same store
         this.#seed(ctx, true);
         const background = runPipeline(this.#plugins, ctx, { setup: false });
         void this.#complete(background, entry, requestId, generation, before);
@@ -272,9 +267,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#context = null;
     this.#listeners.clear();
     if (this.#result.fetching || isLoadingFrame(this.#result.data)) {
-      // teardown is not a state change a component should render, so this never notifies. A
-      // loading frame is cleared with the request that would have filled it: a torn-down store must
-      // not claim data is still coming (`review-slice34-adversarial.md` M6).
       this.#result = freezeResult({
         ...this.#result,
         fetching: false,
@@ -299,8 +291,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#notify();
   }
 
-  /* ------------------------------------------------------------------ request plumbing */
-
   /**
    * Attaches this request's `onFirstPayload` observer to the entry it leads or joined (§7.13).
    *
@@ -322,7 +312,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     }
     this.#stopFirstPayload = entry.onFirstPayload((result) => {
       if (requestId !== this.#requestId || generation !== this.#generation) {
-        // a superseded or torn-down read must not hand its caller a payload any more
         return;
       }
       observer(result);
@@ -361,14 +350,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         if (!this.#commit(init.requestId, patch)) {
           return;
         }
-        // §7.13: a store that joined this request shares the leader's commits as they happen, so its
-        // `hasNext`, `deferred` and data track the stream rather than freezing until the leader
-        // settles. Only the leader publishes: an entry this request merely joined has its own leader.
         if (entry !== null && entry.controller === init.controller) {
           entry.joins.publish(patch);
           if (patch.hasNext === true) {
-            // the commit that announces more payloads is the first payload: every read that asked
-            // for it (this one and every joiner) settles on the state it just wrote
             entry.publishFirstPayload(this.#result);
           }
         }
@@ -383,7 +367,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
         void this.fetch(this.#variables, { policy }).catch(() => {
-          // the resend's failure is already in the store's errors; nothing else to do here
         });
       },
       ...(this.#onSubscriptionOpen === undefined
@@ -427,10 +410,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   ): Promise<RequestOutcome<TData>> {
     entry.refs += 1;
     this.#commit(requestId, { fetching: true, variables: resolved, errors: null });
-    // §7.13: the leader publishes every commit it accepts, so a store that joined mid-stream sees
-    // the patches as they land — its `hasNext`/`deferred` and the data a patch wrote — instead of
-    // only the final result. The guard is the same one the copy below uses: a joiner that was
-    // superseded, or torn down, writes nothing.
     const leave = entry.joins.add((patch) => {
       if (requestId === this.#requestId && generation === this.#generation) {
         this.#write(patch, false);
@@ -449,9 +428,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
           stale: shared.stale,
           source: shared.source,
           extensions: shared.extensions,
-          // §7.13: a store that joined an in-flight request shares the leader's whole result,
-          // incremental state included — otherwise its `@defer` labels would stay pending forever
-          // while the data they gate is already on screen.
           hasNext: shared.hasNext,
           deferred: shared.deferred,
           fetching: false,
@@ -504,7 +480,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       : this.#result;
     if (this.#silentRequestId === requestId) {
       if (Object.is(produced.data, before.data)) {
-        // the request changed nothing the store renders: the whole send stays invisible
         this.#result = before;
         return;
       }
@@ -548,7 +523,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
   #installSubscription(dispose: () => void): void {
     if (this.#context === null) {
-      // the request finished after teardown: a late subscription must not leak
       dispose();
       return;
     }
@@ -582,7 +556,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
   #notify(): void {
     const result = this.#result;
-    // copied before iterating: a listener may unsubscribe during notification
     for (const listener of Array.from(this.#listeners)) {
       listener(result);
     }

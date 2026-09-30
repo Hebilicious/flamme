@@ -42,7 +42,6 @@ describe('a throwing config hook', () => {
     expect(text).toContain('kaboom');
     expect(text).not.toContain('FLM2001');
     expect(text).not.toContain('internal error');
-    // nothing was generated: the failure happens before the write
     await expect(project.exists('.flamme/manifest.json')).resolves.toBe(false);
   });
 

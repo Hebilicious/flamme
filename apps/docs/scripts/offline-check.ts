@@ -202,13 +202,9 @@ async function main(): Promise<void> {
     server.listen(PORT, '127.0.0.1', ready);
   });
   try {
-    // A fresh session every run: a service worker from an earlier build would otherwise answer the
-    // first navigation from a cache whose asset names no longer exist, and the run would test that
-    // stale worker instead of the one this build wrote.
     try {
       await cli(['close']);
     } catch {
-      // No session open; nothing to close.
     }
     await cli(['open', `${ORIGIN}${PAGE}`]);
     check('online: the content is rendered', await pageContains(CONTENT), 'yes');
@@ -222,8 +218,6 @@ async function main(): Promise<void> {
       'activated',
     );
 
-    // The first load is uncontrolled until the worker claims it; one reload makes the page a client
-    // of the worker, which is the state the offline reload is about.
     await cli(['reload']);
     check(
       'service worker: controls the page',
@@ -232,8 +226,6 @@ async function main(): Promise<void> {
     );
     check('online: the content is still rendered', await pageContains(CONTENT), 'yes');
 
-    // The build the page reports, against the build the served tree names: a page of any other
-    // generation would mean the worker answered from somewhere it should not have.
     const version = await manifestVersion(resolve(appDir, 'dist'));
     check('build: the served tree names a version', version === null ? '(none)' : 'yes', 'yes');
     check('build: the page carries the build on disk', await pageBuild(), version ?? '(none)');
@@ -262,14 +254,10 @@ async function main(): Promise<void> {
       'yes',
     );
 
-    // The harness itself, offline. The proof lives on the page that makes its claim, so the browser
-    // navigates there (a route the precache answers) and presses the button with the network off.
     await cli(['goto', `${ORIGIN}/cache`]);
     check('offline: a page that is not the entry gets its proof', await cli(['eval', "document.querySelector('[data-check=\"warm-cache-paints\"]') ? 'yes' : 'no'"]), 'yes');
     checkProofInBrowser('warm-cache-paints', await runProofInBrowser('warm-cache-paints'));
 
-    // Two proofs that exercise something CI cannot: WebCrypto on the page's own origin, and a
-    // synthetic `text/event-stream` body read through the platform's `ReadableStream`.
     await cli(['goto', `${ORIGIN}/persisted-queries`]);
     checkProofInBrowser(
       'persisted-query-sends-id-first',
@@ -281,8 +269,6 @@ async function main(): Promise<void> {
       await runProofInBrowser('subscription-runs-over-graphql-sse'),
     );
 
-    // The list and pagination surface, in a real browser: both checks drive the compiled proof project
-    // the app bundles, so this is the same code path CI runs, without the recompile CI adds.
     await cli(['goto', `${ORIGIN}/directives`]);
     checkProofInBrowser(
       'when-filter-mismatch-keeps-list',
@@ -293,15 +279,12 @@ async function main(): Promise<void> {
       'fragment-page-joins-the-read',
       await runProofInBrowser('fragment-page-joins-the-read'),
     );
-    // Composition, in a real browser: the check builds the app's own router over the generated table
-    // and counts the requests one navigation makes, which is the same code path CI runs.
     await cli(['goto', `${ORIGIN}/routing`]);
     checkProofInBrowser(
       'composition-one-request',
       await runProofInBrowser('composition-one-request'),
     );
 
-    // A full navigation while still offline: the worker answers this route from the precache.
     await cli(['goto', `${ORIGIN}/offline`]);
     check(
       'offline: another route is served from the precache',
@@ -309,7 +292,6 @@ async function main(): Promise<void> {
       'yes',
     );
 
-    // The offline reload is also the hydration path: a mismatch would be a console error.
     check(
       'offline: no console errors after hydration',
       /Errors: (\d+)/.exec(await cli(['console']))?.[1] ?? 'unknown',
@@ -325,7 +307,6 @@ async function main(): Promise<void> {
     try {
       await cli(['close']);
     } catch {
-      // A closed session is not a failure of the check.
     }
   }
 }

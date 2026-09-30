@@ -61,8 +61,6 @@ describe('useQuery options', () => {
     });
 
     expect(client.sentRequests).toHaveLength(0);
-    // paused, not unsubscribed: the component still holds the store's subscription (the cache
-    // subscription itself is installed by the first send, §5.3)
     expect(wrapper.vm.handle.store.subscriberCount).toBe(1);
     expect(wrapper.vm.handle.variables.value).toEqual({ id: 1 });
 
@@ -113,7 +111,6 @@ describe('useQuery options', () => {
     });
     expect(client.sentRequests).toHaveLength(1);
 
-    // a new object with the same contents is the same request, not a second one
     await wrapper.setProps({ variables: { id: 1 } });
 
     expect(client.sentRequests).toHaveLength(1);
@@ -205,7 +202,6 @@ describe('useFragment diagnostics', () => {
     const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const { client, app } = harness();
 
-    // a parent with a string id, one with no id, and one that is not an object at all
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- deliberate: each entry is a shape a JavaScript caller can pass
     const parents = [{ id: 'species-1' }, { name: 'Bulbasaur' }, 42] as unknown as SpriteInfo$key[];
     for (const parent of parents) {
@@ -216,7 +212,6 @@ describe('useFragment diagnostics', () => {
       expect(handle?.pending.value).toBe(false);
     }
 
-    // one warning per fragment, not per call (warnOnce), and no subscription was left behind
     expect(warnings).toHaveBeenCalledTimes(1);
     expect(String(warnings.mock.calls[0]?.[0])).toMatch(/FLM4002/);
     expect(client.cache.subscriptions.size).toBe(0);
@@ -247,8 +242,6 @@ describe('useFragment diagnostics', () => {
     expect(wrapper.text()).toBe('Bulbasaur');
     const subscriptionCount = client.cache.subscriptions.size;
 
-    // a new parent object with the *same* ` $fragments` reference re-reads nothing and re-registers
-    // nothing: the marker comparison is by value (§8.4)
     await wrapper.setProps({ parent: { ...parent } });
 
     expect(wrapper.text()).toBe('Bulbasaur');
@@ -267,7 +260,6 @@ describe('useFragment diagnostics', () => {
 
     const species = app.runWithContext(() => useFragment(() => parent, SpriteInfo));
 
-    // the record is absent, so the read is the fragment's loading frame, not `null`
     expect(isPending(species.data.value)).toBe(true);
     expect(client.cache.subscriptions.size).toBe(1);
     expect(
@@ -292,7 +284,6 @@ describe('mutation and subscription error carriers', () => {
     const plain = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
     client.rejectNext(new Error('plain'));
     await plain;
-    // the previous list is not overwritten by a rejection that carries none
     expect(mutation?.errors.value).toEqual([{ message: 'inner' } as GraphQLResponseError]);
 
     const notAnObject = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
@@ -320,7 +311,6 @@ describe('mutation and subscription error carriers', () => {
     completions[0]?.();
     expect(handle?.connected.value).toBe(false);
 
-    // `close()` is idempotent
     handle?.close();
     handle?.close();
     expect(handle?.connected.value).toBe(false);

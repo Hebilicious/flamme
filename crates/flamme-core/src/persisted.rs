@@ -172,8 +172,6 @@ pub fn persisted_manifest_diagnostic(
             hint: Some(hint.into()),
         }));
     };
-    // Member order and formatting are irrelevant: the ids are what CI enforces, so
-    // a hand-reformatted but equivalent manifest is accepted.
     let drift = persisted_id_drift(documents, Some(committed));
     if drift.is_empty() {
         return None;

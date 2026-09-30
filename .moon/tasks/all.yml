@@ -1,6 +1,3 @@
-# moon v2 task inheritance: `.moon/tasks/all.yml` replaces v1's `.moon/tasks.yml`
-# and is inherited by every project (no `inheritedBy` condition). Conditional
-# inheritance lives in the sibling files, for example `application.yml`.
 fileGroups:
   sources:
     - 'src/**/*'
@@ -37,23 +34,8 @@ tasks:
       - '/tsconfig.base.json'
   test:
     command: 'vitest'
-    # There is one compiler, the Rust crate, so this is what every suite runs
-    # against: a green `:test` is evidence for the compiler a user gets.
-    #
-    # `core:native` is what makes the Rust compiler the one under test: the module is
-    # rebuilt first (a no-change rebuild is ~0.2s), so a checkout without a built
-    # module fails the suite with the diagnostic a user would get, rather than
-    # silently testing something else.
     deps:
       - 'core:native'
-    # The coverage gate (90 lines / 90 functions / 85 branches / 90 statements)
-    # is repeated here as CLI arguments on purpose. `coverage` is a root-only
-    # option in vitest, so a project that supplies its own config file replaces
-    # the root `coverage` object outright and would silently drop its
-    # `thresholds`. CLI arguments win over any config file, and a project that
-    # overrides `args` (via `options.mergeArgs: 'replace'`) must repeat these
-    # four flags to keep its own gate. Keep in sync with `COVERAGE_THRESHOLDS` in
-    # `/vitest.config.ts`.
     args:
       - 'run'
       - '--root'

@@ -155,8 +155,6 @@ describe('the composer merge', () => {
     expect(result.artifacts.map((artifact) => artifact.name).toSorted()).toContain('Routeindex');
     expect(result.artifacts.map((artifact) => artifact.name).toSorted()).toContain('Routelayout');
 
-    // A composer that plans nothing leaves the single-pass result: nothing is composed,
-    // so the second pass never runs.
     const quiet = await generate(
       { ...config, runtimeDir, plugins: [composer('quiet', [])] },
       { update: false },
@@ -241,7 +239,6 @@ describe('the schema sources', () => {
     );
     expect(missingFile).toContain('Cannot read schema file');
 
-    // An introspection payload without `__schema` is rejected with its own message.
     expect(await failure({ projectDir: root, schema: { data: {} } })).toContain(
       'has no __schema field',
     );
@@ -335,9 +332,6 @@ describe('the read-only drivers', () => {
     expect(phases).toContain('native');
     expect(cold.written).toContain('artifacts/Q.ts');
 
-    // A rollback or a plugin's delete can remove a module the cache still considers
-    // current; a later run puts it back rather than leaving a manifest naming a file
-    // that is gone.
     await rm(join(runtimeDir, 'artifacts/Q.ts'), { force: true });
     const cache: GenerateCache = {};
     const repaired = await generate({ ...config, runtimeDir }, { cache });
@@ -359,9 +353,6 @@ describe('a composed finding', () => {
       { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
       project.root,
     );
-    // The composed document selects a field the schema does not offer, at a path the
-    // participants do not cover: the finding exists only in the union, so it is kept,
-    // moved to the record's file and named as a composed finding.
     const composed: RouteDocument = {
       name: 'Routeindex',
       raw: 'query Routeindex { site { tagline brokenField } }\n',

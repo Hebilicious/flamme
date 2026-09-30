@@ -75,11 +75,9 @@ describe('a standalone document in a route directory', () => {
     const state = await stateFor(project.dir);
     await runBuildStart(state, context());
 
-    // its own artifact module, exactly like any other document
     const artifact = await project.read('.flamme/artifacts/Chrome.ts');
     expect(artifact).toContain('query Chrome');
 
-    // the barrel exports the value and the generated types under the document's name
     const barrel = await project.read('.flamme/index.ts');
     expect(barrel).toContain("export { default as Chrome } from './artifacts/Chrome'");
     expect(barrel).toContain(
@@ -105,7 +103,6 @@ describe('a standalone document in a route directory', () => {
     const loaders = run.plan.routes.flatMap((route) => route.loaders);
     expect(loaders.map((loader) => loader.document)).toEqual(['Home']);
     expect(loaders.some((loader) => loader.document === 'Chrome')).toBe(false);
-    // and the generated module says the same: the route imports its own document and nothing else
     const generated = run.files.get('routes.ts') ?? '';
     expect(generated).toContain("import DocHome from '$flamme/artifacts/Home'");
     expect(generated).not.toContain('$flamme/artifacts/Chrome');

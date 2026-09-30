@@ -113,7 +113,6 @@ describe('formatExplanation', () => {
     expect(text).toContain('policy      NetworkOnly');
     expect(text).toContain('partial     true');
     expect(text).toContain('lists       Items (Item, connection)');
-    // A paginated path with no matching field still prints its path.
     expect(text).toContain('pagination  items (cursor, Infinite, pageSize 10), nowhere');
     expect(text).toContain('keys        items[]  Item  id [injected]');
     expect(text).toContain('            items[].sub  Sub  (none)');

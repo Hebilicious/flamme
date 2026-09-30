@@ -107,8 +107,6 @@ export function analyzeVueSfc(source: string, filename: string): SfcAnalysis {
   const { descriptor, errors } = parseSfc(source, { filename });
   if (errors.length > 0) {
     const first = errors[0];
-    // Report the offending tag, not an I/O failure at 1:1 with the absolute path
-    // (F6): the SFC error carries its own source position.
     const at = sfcErrorPosition(first);
     throw new SfcParseError(first?.message ?? 'invalid SFC', at.line, at.column);
   }

@@ -58,7 +58,6 @@ describe('createFlammeAtoms', () => {
   });
 
   it('throws when the layer cannot be built, rather than handing back a half-built app', () => {
-    // a layer that cannot be built: the only way to reach `createFlammeAtoms`'s error path
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the failing layer is the test's point; `createFlammeAtoms` takes a layer with no error type
     const failing = Layer.effect(
       Flamme,

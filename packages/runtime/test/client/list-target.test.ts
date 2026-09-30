@@ -153,7 +153,6 @@ describe('@listTarget with @append and @prepend', () => {
   it('@listTarget + @append adds the record to the named list, at the end', async () => {
     const ids = await insert('last', 5);
 
-    // the named list is the one the operation lands in; the spread's implied list is untouched
     expect(ids.recent).toEqual(['Species:7', 'Species:5']);
     expect(ids.favorites).toEqual(['Species:1', 'Species:2']);
   });

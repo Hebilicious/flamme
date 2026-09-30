@@ -69,9 +69,6 @@ function decodeEntities(text: string): string {
 function proseOf(html: string): string {
   return decodeEntities(
     html
-      // A rendered block is `<div class="code-block"><span class="code-lang">…</span>` followed by
-      // Shiki's own `<pre>…</pre>`, so the `<pre>` run is taken out first: a lazy match to the first
-      // `</div>` stops inside the frame and leaves a fence caption behind as if it were prose.
       .replaceAll(/<figure[\s\S]*?<\/figure>/g, ' ')
       .replaceAll(/<pre[\s\S]*?<\/pre>/g, ' ')
       .replaceAll(/<span class="code-(?:lang|caption)">[\s\S]*?<\/span>/g, ' ')
@@ -124,7 +121,6 @@ function codeBlocksOf(page: PageContent): readonly CodeBlock[] {
       const attributes = match[1] ?? '';
       const body = match[2] ?? '';
       const caption = /<span class="code-caption">([\s\S]*?)<\/span>/.exec(body);
-      // The badge and the caption come before the body, so the code starts after them.
       const rest = body.replace(
         /^(?:<span class="(?:code-lang|code-caption)">[\s\S]*?<\/span>)+/,
         '',
@@ -178,8 +174,6 @@ function searchEntryFrom(value: unknown): SearchEntry | null {
     return null;
   }
   const headings = written.filter((heading): heading is string => typeof heading === 'string');
-  // A dropped heading would make the shipped index a quietly different one, so a non-string is a
-  // rejection rather than something to filter away.
   if (headings.length !== written.length) {
     return null;
   }
@@ -248,7 +242,6 @@ function exportedNames(entry: PackageEntry): ReadonlySet<string> {
  * API that does not exist.
  */
 const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: PackageEntry }[] = [
-  // The Vue surface: what a page's examples are written against.
   { name: 'createFlamme', owner: '@flamme/vue' },
   { name: 'useQuery', owner: '@flamme/vue' },
   { name: 'usePageQuery', owner: '@flamme/router/auto' },
@@ -260,7 +253,6 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'useAwaitedQuery', owner: '@flamme/vue' },
   { name: 'useDeferred', owner: '@flamme/vue' },
   { name: 'useFlamme', owner: '@flamme/vue' },
-  // The router: the loaders, the prefetch pair, and the errors a loader reports.
   { name: 'useRouteQuery', owner: '@flamme/router' },
   { name: 'createRouteLoaders', owner: '@flamme/router' },
   { name: 'queryLoader', owner: '@flamme/router' },
@@ -274,7 +266,6 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'composeFlammeRoutes', owner: '@flamme/router/auto' },
   { name: 'createPageLoader', owner: '@flamme/router/auto' },
   { name: 'setGeneratedRoutes', owner: '@flamme/router/auto' },
-  // Local-first: the store, its three adapters, and the Vue half.
   { name: 'createLocalFirst', owner: '@flamme/local' },
   { name: 'browserAdapter', owner: '@flamme/local' },
   { name: 'indexedDBAdapter', owner: '@flamme/local' },
@@ -282,7 +273,6 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'memoryAdapter', owner: '@flamme/local' },
   { name: 'useLocalMutation', owner: '@flamme/local/vue' },
   { name: 'localFirstPlugin', owner: '@flamme/local/vue' },
-  // The runtime: the client, the transports and the errors a read can fail with.
   { name: 'createClient', owner: '@flamme/runtime' },
   { name: 'countPage', owner: '@flamme/runtime' },
   { name: 'createFetchTransport', owner: '@flamme/runtime' },
@@ -292,21 +282,18 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'FlammeRuntimeError', owner: '@flamme/runtime' },
   { name: 'GraphQLHttpError', owner: '@flamme/runtime' },
   { name: 'hasFragment', owner: '@flamme/runtime' },
-  // The compiler: config and codegen, plus the two inspectors and the diagnostic formatters.
   { name: 'definePlugin', owner: '@flamme/core' },
   { name: 'generate', owner: '@flamme/core' },
   { name: 'explainDocument', owner: '@flamme/core' },
   { name: 'findReferences', owner: '@flamme/core' },
   { name: 'formatDiagnostic', owner: '@flamme/core' },
   { name: 'formatDiagnostics', owner: '@flamme/core' },
-  // Effect: the layer a program is built from, and the atoms half over the same client.
   { name: 'clientLayer', owner: '@flamme/effect' },
   { name: 'flammeLayer', owner: '@flamme/effect' },
   { name: 'FlammeGraphQLError', owner: '@flamme/effect' },
   { name: 'createFlammeAtoms', owner: '@flamme/effect/vue' },
   { name: 'flammeAtomsPlugin', owner: '@flamme/effect/vue' },
   { name: 'useFlammeAtoms', owner: '@flamme/effect/vue' },
-  // The build integration and the command line, which the operating pages name by entry point.
   { name: 'flammeRoutesPlugin', owner: '@flamme/vite' },
   { name: 'formatDiagnosticList', owner: '@flamme/vite' },
   { name: 'parseArgs', owner: '@flamme/cli' },
@@ -315,7 +302,6 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
 
 /** `true` when any page names the identifier, in prose or in an example. */
 function documented(name: string): boolean {
-  // Every curated name is an identifier of word characters, so `\b` is the whole boundary rule.
   const pattern = new RegExp(`\\b${name}\\b`);
   return docs.pages.some((page) => pattern.test(page.html));
 }
@@ -330,9 +316,6 @@ describe('the pages the content ships', () => {
     const slugs = docs.pages.map((page) => page.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
 
-    // Every page is this app's own `content/**`, one page per file. A page here with no source, or a
-    // source with no page, is a page a reader cannot reach or prose the build silently dropped. A
-    // failure right after a markdown edit means `.content` is stale: run the app's `content` task.
     const appFiles = readdirSync(resolve(appDir, 'content'))
       .filter((file) => file.endsWith('.md'))
       .toSorted();
@@ -341,10 +324,6 @@ describe('the pages the content ships', () => {
   });
 
   it('serves every retired route but the syntax-switch page', () => {
-    // The retired site's page list, by slug, kept here rather than derived from the content it
-    // checks: a reader's bookmark has to keep resolving after the cutover. `switch-demo` is the one
-    // page the app deliberately does not carry, because it documented the retired site's own syntax
-    // switch rather than Flamme; nothing links to it and no page may name it.
     const retired = [
       'index',
       'getting-started',
@@ -375,8 +354,6 @@ describe('the pages the content ships', () => {
   });
 
   it('gives every page a title, a group, an order and rendered HTML', () => {
-    // The sidebar, the pager and the page head all read these four fields, so an empty one is a
-    // blank heading or an unsorted entry rather than a build failure.
     for (const page of docs.pages) {
       labeled(page.slug, () => {
         expect(page.title.trim().length).toBeGreaterThan(0);
@@ -388,8 +365,6 @@ describe('the pages the content ships', () => {
   });
 
   it('serves the pages the documentation promises by name', () => {
-    // The published slugs. A rename here breaks a URL a reader may have bookmarked, so the list is
-    // written out rather than derived from the content it checks.
     const promised = [
       'index',
       'getting-started',
@@ -422,8 +397,6 @@ describe('the pages the content ships', () => {
 
 describe('the proofs the content declares', () => {
   it('names a registered check in every proof', () => {
-    // The check name is a string in the prose, so nothing but this assertion connects it to the
-    // function the proof panel calls: an unknown name ships as a button that reports no check.
     const registered = new Set(checkNames());
     const unknown = declaredProofs
       .filter(({ proof }) => !registered.has(proof.check))
@@ -432,8 +405,6 @@ describe('the proofs the content declares', () => {
   });
 
   it('leaves no registered check unnamed', () => {
-    // The other direction: a check in the registry that no page claims is dead code, or a proof whose
-    // name was edited on one side only.
     const named = new Set(declaredProofs.map(({ proof }) => proof.check));
     expect(
       checkNames()
@@ -443,8 +414,6 @@ describe('the proofs the content declares', () => {
   });
 
   it('anchors every proof in the page that declares it', () => {
-    // The proof panel is rendered next to the claim the block was written beside, so the page has to
-    // both list the proof and leave the anchor the card hangs off.
     for (const { page, proof } of declaredProofs) {
       labeled(`${page.slug}/${proof.id}`, () => {
         expect(page.proofs.map((entry) => entry.id)).toContain(proof.id);
@@ -456,9 +425,6 @@ describe('the proofs the content declares', () => {
 
 describe('the prose a reader reads', () => {
   it('keeps the build machinery of this repository out of the prose', () => {
-    // A reader of the published site cannot run this repository's scripts or edit its scripts tree:
-    // naming the repository's own tooling in the prose sends them to a command that does not exist
-    // for them.
     const machinery = [
       'VitePress',
       'vitepress',
@@ -475,43 +441,30 @@ describe('the prose a reader reads', () => {
   });
 
   it('never sends the reader to the task runner', () => {
-    // The retired suite allowed one bare `moon` in agents-and-ci, inside the paragraph that says it is
-    // this repository's internal tooling. The content names it nowhere at all today, so the rule is
-    // stated without an exemption; a page that needs it has to say so here first.
     expect(proseHits(/\bmoon\b/gi)).toEqual([]);
   });
 
   it('writes the prose without an em dash', () => {
-    // House style: a comma, a colon or a parenthesis carries the same contrast without the dash.
     expect(proseHits(/\u2014/g)).toEqual([]);
   });
 
   it('writes the prose in the third person', () => {
-    // "we" and "our" make a claim about who did the work; the documentation states what the code
-    // does. Fenced code and inline spans are already out of `proseOf`, so an identifier that happens
-    // to contain those letters cannot trip this.
     expect(proseHits(/\b(we|our|us)\b/gi)).toEqual([]);
   });
 });
 
 describe('the generated-file banner', () => {
   it('finds the generated-file examples the pages show', () => {
-    // The retired suite counted 6 marked and 1 JSON across the VitePress build. The count moves as
-    // pages are added, so only the floor is asserted; the banner test below is the real rule.
     expect(generatedExamples.length).toBeGreaterThanOrEqual(7);
     expect(markedExamples.length).toBeGreaterThanOrEqual(6);
     expect(jsonExamples.length).toBeGreaterThan(0);
   });
 
   it('marks every generated-file example with the banner', () => {
-    // A page that shows a generated file without the banner teaches that the file is hand-written,
-    // and a reader who copies the example gets a file the emitter would overwrite.
     expect(unmarkedExamples.map((block) => `${block.page}: ${block.caption}`)).toEqual([]);
   });
 
   it('does not put a comment in the JSON example', () => {
-    // JSON cannot hold a comment, so the one JSON example must not pretend to: a reader who pastes
-    // the banner into it gets a file that does not parse.
     const pretending = jsonExamples
       .filter((block) => block.code.trimStart().startsWith('/**'))
       .map((block) => `${block.page}: ${block.caption}`);
@@ -519,8 +472,6 @@ describe('the generated-file banner', () => {
   });
 
   it('states the banner rule where the generated tree is introduced', () => {
-    // Showing the banner is not enough: the page that introduces `.flamme/` has to say what the line
-    // means, or the reader has to guess why one example starts with a comment.
     const concepts = docs.pages.find((page) => page.slug === 'concepts');
     const withoutCode = (concepts?.html ?? '').replaceAll(
       /<div class="code-block"[\s\S]*?<\/div>/g,
@@ -532,16 +483,10 @@ describe('the generated-file banner', () => {
 
 describe('the offline guarantee', () => {
   it('renders a worker that names no third-party or cross-origin URL', () => {
-    // The worker is the offline mechanism, so one remote URL in it is one request that fails with the
-    // network off. The check is absolute rather than "except localhost": the worker reaches its own
-    // origin through `self.location.origin` and fetches only what the manifest lists.
     expect(renderServiceWorker({ version: 'docs-test' })).not.toMatch(/https?:\/\//);
   });
 
   it('names its cache after the build version', () => {
-    // A changed byte is a new cache name, which is what keeps two builds out of one cache: the fetch
-    // handler only ever answers a non-hashed URL from the generation it is running, and the purge
-    // keeps that generation and the one before it, never a pile of older ones.
     const script = renderServiceWorker({ version: 'docs-test' });
     expect(script).toContain('const VERSION = "docs-test"');
     expect(script).toContain(`const CACHE = ${JSON.stringify(GENERATION_PREFIX)} + VERSION;`);
@@ -551,8 +496,6 @@ describe('the offline guarantee', () => {
   });
 
   it('takes over as soon as it has installed, and tells the pages', () => {
-    // The update model: no waiting room, no button. `install` precaches and then skips the wait,
-    // `activate` claims the pages and announces the version each of them is now on.
     const script = renderServiceWorker({ version: 'docs-test' });
     expect(script).toMatch(/await precache\(\);[\s\S]*await self\.skipWaiting\(\)/);
     expect(script).toContain('await self.clients.claim()');
@@ -561,23 +504,17 @@ describe('the offline guarantee', () => {
   });
 
   it('carries the build tag the page compares itself against', () => {
-    // A page whose markup came from an older build than its controller reloads itself; the tag is
-    // written by `scripts/prerender.ts` and read by `src/sw.ts`, and both sides name it here.
     expect(readFileSync(resolve(appDir, 'scripts/precache.ts'), 'utf8')).toContain('stampBuild');
     expect(readFileSync(resolve(appDir, 'index.html'), 'utf8')).toContain('name="flamme-build"');
   });
 
   it('precaches the manifest the build wrote, and nothing it did not', () => {
-    // The manifest is the app's own file at the app's own root, and `addAll` is the only place the
-    // worker learns a URL: a remote list cannot enter the cache without a remote manifest first.
     const script = renderServiceWorker({ version: 'docs-test' });
     expect(script).toContain("const MANIFEST = '/precache-manifest.json';");
     expect(script).toContain('cache.addAll(manifest.files)');
   });
 
   it('builds the shell, the manifest and the search index from files inside the app', () => {
-    // The three artifacts an offline reader gets. Each has a producer under `apps/docs`, so a remote
-    // template or a hosted corpus would have to be added here before it could ship.
     for (const file of [
       'index.html',
       'scripts/build-content.ts',
@@ -588,8 +525,6 @@ describe('the offline guarantee', () => {
         expect(existsSync(resolve(appDir, file))).toBe(true);
       });
     }
-    // The shell the prerender pass fills is this app's `index.html`: the placeholder is what makes
-    // the first paint static HTML rather than an empty container.
     expect(readFileSync(resolve(appDir, 'index.html'), 'utf8')).toContain('<!--app-html-->');
     expect(readFileSync(resolve(appDir, 'scripts/prerender.ts'), 'utf8')).toContain(
       'precache-manifest.json',
@@ -600,7 +535,6 @@ describe('the offline guarantee', () => {
     expect(readFileSync(resolve(appDir, 'scripts/build-content.ts'), 'utf8')).toContain(
       'search-index.json',
     );
-    // Both generated assets live in the app's own gitignored tree, never in a remote one.
     expect(searchIndexPath.startsWith(appDir)).toBe(true);
     expect(contentModulePath.startsWith(appDir)).toBe(true);
   });
@@ -612,8 +546,6 @@ describe('the search index', () => {
   const rebuilt = buildSearchIndex(docs);
 
   it('carries the version of the format', () => {
-    // A reader offline gets the index from the precache, so a stale asset has to be recognisable by
-    // the file itself rather than by the cache name alone.
     expect(shipped.version).toBe(1);
     expect(rebuilt.version).toBe(1);
   });
@@ -628,18 +560,14 @@ describe('the search index', () => {
         expect(entry.headings.length).toBeGreaterThan(0);
       });
     }
-    // The landing page is the one route whose path is not a slug.
     expect(shipped.entries.find((entry) => entry.slug === 'index')?.path).toBe('/');
   });
 
   it('is the index the content it ships with builds', () => {
-    // Compared as a signature rather than as text: a diff of half a megabyte is not a diagnostic.
     expect(indexSignature(shipped.entries)).toEqual(indexSignature(rebuilt.entries));
   });
 
   it('mentions the words a reader searches for', () => {
-    // An index that dropped every occurrence of the framework's own vocabulary would still pass the
-    // shape assertions above, so three words a reader arrives with are asserted by name.
     const text = shipped.entries.map((entry) => entry.text).join(' ');
     for (const word of ['fragment', 'cache', 'partial']) {
       labeled(word, () => {
@@ -651,9 +579,6 @@ describe('the search index', () => {
 
 describe('the API names the documentation uses', () => {
   it('exports every documented name from the package that owns it', () => {
-    // The anti-drift check. A page may only name an API that exists, so a rename in a package without
-    // the same rename in the prose fails here rather than shipping a reader an example that cannot
-    // compile.
     const missing: string[] = [];
     for (const { name, owner } of DOCUMENTED_APIS) {
       if (!usedApiNames.has(name)) {
@@ -667,8 +592,6 @@ describe('the API names the documentation uses', () => {
   });
 
   it('keeps the curated list the names the documentation actually uses', () => {
-    // A curated list that stopped matching the prose would make the check above vacuous, so a name
-    // that no page names any more is a stale entry rather than a harmless one.
     expect([...usedApiNames].toSorted()).toEqual(DOCUMENTED_APIS.map((api) => api.name).toSorted());
   });
 });

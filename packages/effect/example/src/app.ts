@@ -104,8 +104,6 @@ export function createApp(options: AppOptions): App {
   const atoms = createFlammeAtoms(
     flammeLayer({
       transport: options.transport,
-      // the layer builds the client, so the store is built from the client it built: the one object
-      // the atoms, the route loaders and the queue all share
       local: (client) => {
         const store = createLocalFirst({
           client,
@@ -138,8 +136,6 @@ export function createApp(options: AppOptions): App {
     atoms.fragment(SpeciesCard, keyOf(id)),
   );
 
-  // The queue's status is the store's, not the library's: the app mirrors it into an atom so a
-  // component renders it with `useAtomValue` like everything else.
   const registry = atoms.registry;
   const queue = Atom.make<LocalStatus>({
     online: options.online?.() ?? true,

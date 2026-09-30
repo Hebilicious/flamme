@@ -49,8 +49,6 @@ function isTransportResponse(value: unknown): value is TransportResponse {
  */
 export function createTransport(endpoint: string): TransportFn {
   return async (request, signal) => {
-    // §7.13: only a document that declares `@defer`/`@stream` asks for incremental delivery, so
-    // every other request keeps the exact header set (and the exact JSON path) it had before.
     const incremental =
       request.artifact.deferred !== undefined && request.artifact.deferred.length > 0;
     const response = await fetch(endpoint, {

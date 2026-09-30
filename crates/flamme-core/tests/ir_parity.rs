@@ -224,8 +224,6 @@ fn canonical(value: &Value, mode: Mode) -> String {
             }
             let mut parts: Vec<String> = Vec::new();
             for (key, entry) in pairs {
-                // The Rust contract cannot tell an omitted `fields` from an empty
-                // one, and no consumer can either.
                 if matches!(key.as_str(), "fields" | "fragments" | "abstractFields")
                     && entry.as_object().is_some_and(|object| object.is_empty())
                 {

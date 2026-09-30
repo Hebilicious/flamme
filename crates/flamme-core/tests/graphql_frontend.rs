@@ -106,10 +106,6 @@ fn frozen_error(value: &Value) -> (String, i64, i64) {
     )
 }
 
-// ---------------------------------------------------------------------------
-// 1. Valid executable documents print byte for byte.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn valid_documents_print_like_graphql_js() {
     for (fixture, expected) in fixture_entries("valid", "valid") {
@@ -130,10 +126,6 @@ fn valid_documents_print_like_graphql_js() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 4. Round trip: parse, print, parse, print is stable.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn printed_documents_round_trip() {
     for (fixture, expected) in fixture_entries("valid", "valid") {
@@ -150,10 +142,6 @@ fn printed_documents_round_trip() {
         );
     }
 }
-
-// ---------------------------------------------------------------------------
-// 2. Type system documents and type references.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn type_system_documents_match_the_frozen_report() {
@@ -275,7 +263,6 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
     match definition {
         ast::TypeSystemDefinition::Schema(node) => {
             let kind = if node.is_extension { "SchemaExtension" } else { "SchemaDefinition" };
-            // A schema extension has no name in graphql-js either.
             json!({
                 "kind": kind,
                 "description": description_of(&node.description),
@@ -393,10 +380,6 @@ enum FieldList<'a> {
     InputFields(&'a [ast::InputValueDefinition]),
 }
 
-// ---------------------------------------------------------------------------
-// 3. Syntax errors.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn invalid_documents_report_the_frozen_error() {
     for (fixture, value) in fixture_entries("invalid", "invalid") {
@@ -422,10 +405,6 @@ fn invalid_type_system_documents_report_the_frozen_error() {
         assert_eq!(error.column as i64, expected.2, "{}: column", fixture.name);
     }
 }
-
-// ---------------------------------------------------------------------------
-// UTF-16 locations.
-// ---------------------------------------------------------------------------
 
 #[test]
 fn locations_match_the_frozen_report_in_utf16_units() {
@@ -483,11 +462,6 @@ fn collect_locs(document: &ast::Document) -> Vec<Value> {
                 }
                 collect_selection_set(&node.selection_set, &mut out);
             }
-            // A type system definition is not part of any corpus fixture: the pipeline
-            // rejects such a document at extraction, so the report's walker and this one
-            // never see the same one. `the_executable_entry_point_parses_what_the_pipeline_rejects`
-            // covers the parse, and the node is named rather than skipped so a fixture
-            // added later fails loudly here instead of silently comparing less.
             ast::Definition::TypeSystem(node) => {
                 push_loc(&mut out, "TypeSystemDefinition", String::new(), node.loc())
             }
@@ -585,10 +559,6 @@ fn push_loc(out: &mut Vec<Value>, kind: &str, label: String, loc: Option<ast::Lo
     out.push(json!([kind, label, loc.start, loc.end]));
 }
 
-// ---------------------------------------------------------------------------
-// The split between the two grammars.
-// ---------------------------------------------------------------------------
-
 /// graphql-js 16 has a single `parse`, so the executable entry point accepts a type
 /// system definition and the pipeline rejects the document at extraction with the
 /// frozen compiler's `FLM1011`. `SchemaDocument` is a different type that cannot hold an
@@ -600,13 +570,10 @@ fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
     assert_eq!(document.definitions.len(), 1);
     assert!(matches!(document.definitions[0], Definition::TypeSystem(_)));
 
-    // An extension is a type system definition too, and it parses the same way.
     let document = parse_document("extend type Foo @dir").expect("graphql-js parses an extension");
     assert_eq!(document.definitions.len(), 1);
     assert!(matches!(document.definitions[0], Definition::TypeSystem(_)));
 
-    // A malformed extension, and a malformed definition, report what graphql-js
-    // reports for them.
     let error = parse_document("extend}").expect_err("malformed extension");
     assert_eq!(error.message, "Syntax Error: Unexpected \"}\".");
     assert_eq!(error.column, 7);
@@ -617,8 +584,6 @@ fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
         parse_type_system_document("query Q { a }").expect_err("type system mode rejects queries");
     assert_eq!(error.message, "Syntax Error: Unexpected Name \"query\".");
 
-    // The shorthand form is rejected at its `{`, after the selection set parses, so a
-    // malformed selection set still reports what graphql-js reports for it.
     let error =
         parse_type_system_document("{ a }").expect_err("type system mode rejects the shorthand");
     assert_eq!(error.message, "Syntax Error: Unexpected \"{\".");
@@ -626,8 +591,6 @@ fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
     let error = parse_type_system_document("{ a").expect_err("malformed shorthand");
     assert_eq!(error.message, "Syntax Error: Expected Name, found <EOF>.");
 
-    // A description still takes the description error first, as `parseDefinition`
-    // checks it before the `extend` keyword.
     let error =
         parse_document("\"d\" extend schema @dir").expect_err("descriptions on SDL are rejected");
     assert_eq!(
@@ -645,10 +608,6 @@ fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
 /// behaviour so a change to the AST shows up here.
 #[test]
 fn descriptions_on_executable_definitions_round_trip() {
-    // graphql-js 16 parses a description on an operation, a fragment and a variable
-    // definition, and `print` emits it; the frozen bytes (and therefore the
-    // document hash) depend on keeping it.
-    // The expected strings are graphql-js 16.14.2 `print(parse(source))` output.
     let source = "\"a described query\" query Q { a }";
     let document = parse_document(source).expect("parses");
     assert_eq!(print_document(&document), "\"a described query\"\nquery Q {\n  a\n}");

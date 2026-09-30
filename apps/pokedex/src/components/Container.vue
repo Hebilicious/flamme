@@ -33,20 +33,14 @@
 .container {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  /* One row, as tall as the taller panel's content. */
   grid-template-rows: auto;
   gap: 0;
-  /* Grow to fill the LCD; never shrink below the panels' content. Neither the container nor a panel
-     body declares `overflow`: nothing clips its own readouts, so there are no inner scroll regions. */
   flex: 1 0 auto;
   min-height: auto;
 }
 @media (max-width: 48rem) {
   .container {
     grid-template-columns: minmax(0, 1fr);
-    /* On a phone the two halves stack and the same rule applies in one column. `flex: 0 0 auto`
-       because the content is always taller than the screen there, and a grown row would only stretch
-       the panels' empty tail. */
     flex: 0 0 auto;
   }
 }

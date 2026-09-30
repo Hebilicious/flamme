@@ -284,8 +284,6 @@ function readPage(
   return client.readQuery(artifact, { id: 1 });
 }
 
-/* ------------------------------------------------------------------------------- multipart */
-
 /** The 20220824 wire body: initial payload, one patch, terminating boundary. */
 const MULTIPART_20220824 = [
   '\r\n---\r\n',
@@ -373,8 +371,6 @@ describe('the multipart parser', () => {
     const body = scriptedBody();
     const parts = parseMultipart(body.chunks, '-');
     const first = parts.next();
-    // the initial payload, complete, with the patch's delimiter not written yet: the parked patch
-    // is exactly the case the cache write (and so a route loader) must not have to wait for
     body.write(
       '\r\n---\r\ncontent-type: application/json\r\n\r\n{"data":{"species":{"id":1}},"hasNext":true}',
     );
@@ -396,8 +392,6 @@ describe('the multipart parser', () => {
     const body = scriptedBody();
     const parts = parseMultipart(body.chunks, '-');
     const first = parts.next();
-    // the declared length is authoritative: the part is padded, so the JSON parses one byte short of
-    // what the part says its body is, and the parser must still wait for the declared bytes
     const json = '{"data":{"species":{"id":1}}}';
     const payload = `${json}   `;
     body.write(
@@ -414,7 +408,6 @@ describe('the multipart parser', () => {
     body.end();
     expect(await collect(parts)).toHaveLength(0);
   });
-
 
   it('reads every part of a 20220824 body, whatever the chunking', async () => {
     for (const size of [7, 64, MULTIPART_20220824.length]) {
@@ -505,7 +498,6 @@ describe('the multipart parser', () => {
     );
     expect(initial.hasNext).toBe(true);
     expect(pending.size).toBe(1);
-    // the older wire form carries its patch at the top level of a part
     const legacy = normalizePart(
       { data: { homeworld: { name: 'Tatooine' } }, path: ['person'], hasNext: false },
       new Map(),
@@ -526,7 +518,6 @@ describe('the multipart parser', () => {
       },
       new Map(),
     );
-    // the `items` entry is a stream patch, the `data: null` entry is an errors-less no-op
     expect(part.patches).toHaveLength(2);
     expect(part.patches[0]?.items).toEqual([{ title: 'A New Hope' }]);
     expect(part.patches[1]?.data).toBeUndefined();
@@ -541,7 +532,6 @@ describe('the multipart parser', () => {
         return data === undefined ? {} : { data: recordOf(data) ?? {} };
       },
     );
-    // Nothing about the single-part path changed: no `hasNext`, no patch stream.
     expect(response.hasNext).toBeUndefined();
     expect(response.patches).toBeUndefined();
     expect(response.data).toEqual({ species: { id: 1 } });
@@ -577,7 +567,6 @@ describe('the multipart parser', () => {
   });
 
   it('carries the first part\'s own incremental entries into the patch stream', async () => {
-    // Apollo's InitialResult allows `incremental` on the first payload; the client must not drop it.
     const body = [
       '\r\n---\r\ncontent-type: application/json\r\n\r\n',
       '{"data":{"species":{"id":1}},"hasNext":true,"incremental":[{"data":{"id":1},"path":["species"],"label":"a"}]}\r\n',
@@ -609,7 +598,6 @@ describe('the multipart parser', () => {
 
   it('reads a body with no readable stream (a polyfilled fetch)', async () => {
     const response = responseWith(MULTIPART_20220824);
-    // jsdom/undici always expose `body`; a transport without one falls back to one `text()` read.
     Object.defineProperty(response, 'body', { value: null });
     const parsed = await readTransportResponse(response, () => ({}));
     expect(parsed.data).toEqual({ species: { id: 1 } });
@@ -635,15 +623,12 @@ describe('the multipart parser', () => {
     expect(response.data).toEqual({ species: { id: 1 } });
     const iterate = async (): Promise<void> => {
       for await (const patch of response.patches ?? []) {
-        // the first patch never arrives: the part is truncated
         void patch;
       }
     };
     await expect(iterate()).rejects.toThrow(/not valid JSON/);
   });
 });
-
-/* ------------------------------------------------------------------------------- the merge */
 
 describe('merging a patch into the cache', () => {
   it('keeps the fragment reference while the fields are still missing, then fills them in', () => {
@@ -660,8 +645,6 @@ describe('merging a patch into the cache', () => {
     const species = objectOf(before.data?.species);
     const reference = fragmentsOf(species)['EvolutionChain'];
     expect(reference).toEqual({ parent: SPECIES_1, variables: {} });
-    // The parent's masked read is complete: the deferred fields are not part of it (masking), and
-    // the marker it promises is there. The *child* read is the one that reports `partial`.
     expect(before.partial).toBe(false);
 
     const fragmentArtifact: Artifact<'fragment', { evolution_chain?: readonly unknown[] }> = {
@@ -695,7 +678,6 @@ describe('merging a patch into the cache', () => {
     const childAfter = client.readFragment(fragmentArtifact, reference);
     expect(childAfter.partial).toBe(false);
     expect(childAfter.data?.evolution_chain).toEqual([{ id: 2, name: 'Ivysaur' }]);
-    // the marker survived the patch: the parent can still hand the same reference over
     const after = readPage(client, deferredArtifact);
     expect(fragmentsOf(after.data?.species)['EvolutionChain']).toEqual({
       parent: SPECIES_1,
@@ -750,9 +732,7 @@ describe('merging a patch into the cache', () => {
 
   it('appends items that arrive without an index (the older wire form)', () => {
     expect(insertItems([1, 2], [3], undefined)).toEqual([1, 2, 3]);
-    // out of order: an index past the end appends rather than creating a hole
     expect(insertItems([1], [3], 4)).toEqual([1, 3]);
-    // an index inside the list replaces exactly the slots the patch covers
     expect(insertItems([1, 2, 3], [9], 1)).toEqual([1, 9, 3]);
     expect(insertItems(undefined, [1], 0)).toEqual([1]);
   });
@@ -780,8 +760,6 @@ describe('merging a patch into the cache', () => {
       hasNext: false,
     });
     expect(outcome.applied).toBe(true);
-    // The chain is hidden from the parent's masked read (the spread is masked), so the check reads
-    // the record itself.
     const read = client.cache.read<Record<string, unknown>>({
       selection: deferredArtifact.selection,
       parent: ROOT,
@@ -823,7 +801,6 @@ describe('merging a patch into the cache', () => {
       path: ['species'],
       hasNext: false,
     });
-    // an errors-only patch: nothing to write, and no path was needed to decide that
     expect(outcome.applied).toBe(false);
     expect(outcome.missingPath).toBe(false);
   });
@@ -832,7 +809,6 @@ describe('merging a patch into the cache', () => {
     const client = cacheClient();
     const other: Artifact = {
       ...deferredArtifact,
-      // a target whose label no field carries (a hand-written artifact, or one from another build)
       deferred: [{ ...CHAIN_DEFER, label: 'missing' }],
     };
     client.cache.write({
@@ -852,7 +828,6 @@ describe('merging a patch into the cache', () => {
       data: { species: { __typename: 'Species', id: 1 } },
       variables: { id: 1 },
     });
-    // `id` is a leaf: it has no selection to walk into
     const outcome = applyIncrementalPatch(client.cache, deferredArtifact, { id: 1 }, {
       path: ['species', 'id', 'deeper'],
       data: { nope: true },
@@ -905,8 +880,6 @@ describe('merging a patch into the cache', () => {
   });
 });
 
-/* ------------------------------------------------------------------------- the label state */
-
 describe('the per-label delivery state', () => {
   it('is empty for a document with no incremental directive', () => {
     const { deferred: _dropped, ...withoutDeferred } = deferredArtifact;
@@ -921,7 +894,6 @@ describe('the per-label delivery state', () => {
   });
 
   it('marks everything ready when the server ignored the directives', () => {
-    // One part, no `hasNext`: the whole document came at once, so nothing is awaited.
     expect(initialDeferredState(deferredArtifact, { id: 1 }, false)).toEqual({ chain: 'ready' });
   });
 
@@ -987,8 +959,6 @@ describe('the per-label delivery state', () => {
       },
       variables: { id: 1 },
     });
-    // what a hydrated SSR payload looks like: the fields are in the cache, so the store must not
-    // start a boundary in `pending` and disagree with the server's HTML
     expect(cacheDeferredState(client.cache, deferredArtifact, { id: 1 })).toEqual({
       chain: 'ready',
     });
@@ -999,14 +969,12 @@ describe('the per-label delivery state', () => {
 
   it('does not count a loading frame as a delivered key', () => {
     const client = cacheClient();
-    // the initial payload of the Pokedex species page: the record is there, the deferred list is not
     client.cache.write({
       selection: loadingDeferredArtifact.selection,
       parent: ROOT,
       data: { species: { __typename: 'Species', id: 1 } },
       variables: { id: 1 },
     });
-    // what a `@loading(count: 3)` document reads the absent field as: three placeholders, not data
     const frame = client.cache.read<Record<string, unknown>>({
       selection: loadingChainSelection(),
       parent: SPECIES_1,
@@ -1015,12 +983,10 @@ describe('the per-label delivery state', () => {
       mask: false,
     });
     expect(isPending(frame.data?.['evolution_chain'])).toBe(true);
-    // a frame is not presence: the boundary stays pending until its patch lands
     expect(cacheDeferredState(client.cache, loadingDeferredArtifact, { id: 1 })).toEqual({
       chain: 'pending',
     });
 
-    // real data is presence, whatever shape the field takes
     client.cache.write({
       selection: loadingDeferredArtifact.selection,
       parent: ROOT,
@@ -1068,8 +1034,6 @@ describe('the per-label delivery state', () => {
     expect(after).toEqual({ chain: 'ready' });
   });
 });
-
-/* ----------------------------------------------------------------------- end to end (client) */
 
 /**
  * A transport that answers the deferred document with an initial payload and one patch, delivered
@@ -1169,8 +1133,6 @@ describe('a request whose transport streams patches', () => {
     store.subscribe((result) => seen.push(result));
 
     const running = store.send();
-    // The fragment child reads through the reference the *first* payload already carries: it has no
-    // fields yet, so it reports `partial` instead of "no reference".
     const fragmentArtifact: Artifact<'fragment', { evolution_chain?: readonly unknown[] }> = {
       name: 'EvolutionChain',
       kind: 'fragment',
@@ -1187,7 +1149,6 @@ describe('a request whose transport streams patches', () => {
     childStates.push(client.readFragment(fragmentArtifact, reference));
 
     expect(transport.calls()).toBe(1);
-    // The first commit that carries data is the pending one: no chain, `hasNext` true.
     const pending = seen.find((result) => result.data !== null && result.hasNext);
     expect(pending).toBeDefined();
     expect(pending?.deferred).toEqual({ chain: 'pending' });
@@ -1196,12 +1157,10 @@ describe('a request whose transport streams patches', () => {
     expect(pendingSpecies['evolution_chain']).toBeUndefined();
     expect(pendingSpecies[' $fragments']).toBeDefined();
 
-    // Then the filled one: the patch merged, the label ready, the stream over.
     const filled = seen.at(-1);
     expect(filled?.hasNext).toBe(false);
     expect(filled?.deferred).toEqual({ chain: 'ready' });
     expect(isDeferred(filled ?? { deferred: {} }, 'chain')).toBe(true);
-    // And the child read that started `partial` is complete now.
     const child = childStates[0];
     expect(child?.partial).toBe(false);
     expect(child?.data?.evolution_chain).toEqual([{ id: 2, name: 'Ivysaur' }]);
@@ -1223,7 +1182,6 @@ describe('a request whose transport streams patches', () => {
     expect(state.errors?.some((error) => error.message.includes('ended before its last patch'))).toBe(
       true,
     );
-    // The data that did arrive stays: a torn stream is not a rollback.
     expect(objectOf(state.data?.species)['id']).toBe(1);
   });
 
@@ -1239,7 +1197,6 @@ describe('a request whose transport streams patches', () => {
       true,
     );
     expect(store.state.hasNext).toBe(false);
-    // A patch with no data still completes the target: nothing more is coming for it.
     expect(store.state.deferred).toEqual({ chain: 'ready' });
   });
 
@@ -1261,8 +1218,6 @@ describe('a request whose transport streams patches', () => {
   });
 
   it('shares the incremental state with a store that joined the in-flight request', async () => {
-    // §5.6 dedupe: a second store with the same `(hash, variables)` joins the first request and
-    // never sees a commit of its own. It must still learn that the deferred patch arrived.
     const transport = incrementalTransport([
       {
         path: ['species'],
@@ -1276,7 +1231,6 @@ describe('a request whose transport streams patches', () => {
     const joiner = client.observe({ artifact: deferredArtifact, variables: { id: 1 } });
     const [leaderRun, joinerRun] = await Promise.all([
       leader.send(),
-      // a macrotask later, so the joiner really joins an in-flight request rather than starting one
       new Promise((resolve) => setTimeout(resolve, 0)).then(() => joiner.send()),
     ]);
     expect(transport.calls()).toBe(1);
@@ -1287,10 +1241,6 @@ describe('a request whose transport streams patches', () => {
   });
 
   it('fans every patch commit out to a store that joined the in-flight request', async () => {
-    // §5.6 + §7.13: a second store joins the leader's request, and the leader's *intermediate*
-    // commits (the initial payload, then each patch) reach it as they happen. The second patch stays
-    // parked, so what the joiner shows after the first one is a state only the fan-out can produce:
-    // the leader's final result is not copied until the stream is over.
     const transport = gatedIncrementalTransport(
       {
         species: {
@@ -1324,7 +1274,6 @@ describe('a request whose transport streams patches', () => {
     await flush();
     expect(leader.state.hasNext).toBe(true);
 
-    // a store created now reads the initial payload from the cache, then joins the same request
     const joiner = client.observe({ artifact: streamArtifact, variables: { id: 1 } });
     const joinerRun = joiner.send();
     await flush();
@@ -1333,8 +1282,6 @@ describe('a request whose transport streams patches', () => {
 
     transport.release();
     await flush();
-    // the leader read the first patch and the stream is still open (`hasNext`): the joiner sees the
-    // same commit, with the item the patch appended, rather than waiting for the leader to settle
     expect(moveNames(leader.state)).toEqual(['tackle', 'ember']);
     expect(leader.state.hasNext).toBe(true);
     expect(moveNames(joiner.state)).toEqual(['tackle', 'ember']);
@@ -1349,9 +1296,6 @@ describe('a request whose transport streams patches', () => {
   });
 
   it('starts a store that joins after the first payload pending, until its patch lands', async () => {
-    // the Pokedex page's own read joins the loader's request one payload in: the species record is
-    // already in the cache, the deferred list is not, and a `@loading` read answers it with
-    // placeholders — which is `pending`, not `ready`, so the boundary renders its fallback
     const transport = gatedIncrementalTransport({ species: { __typename: 'Species', id: 1 } }, [
       {
         path: ['species'],

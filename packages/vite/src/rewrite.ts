@@ -155,9 +155,6 @@ function pageQueryImports(
       continue;
     }
     const clause = match[0].replace(/^[ \t]*import\b/u, '').replace(/from\s*['"][^'"]+['"][ \t]*;?\s*$/u, '');
-    // `import type { … } from '…'`: the statement-level `type` belongs to the statement,
-    // not to any one specifier, so it has to be carried onto both of the statements the
-    // rewrite produces. Dropping it turns a type-only import into a value import.
     const statementType = /^\s*type\b/u.test(clause);
     const bindings = statementType ? clause.replace(/^\s*type\s*/u, '') : clause;
     const named = namedSpecifiers(bindings);
@@ -176,8 +173,6 @@ function pageQueryImports(
       (entry) => `import ${modifier}{ ${entry.text} } from '${record.replaceAll("'", "\\'")}'`,
     );
     if (kept.length > 0) {
-      // Everything else the file imported from the entry stays on the original statement. A default
-      // or namespace binding is part of `bindings` before the brace and is preserved as written.
       const before = bindings.slice(0, bindings.indexOf('{')).trim().replace(/,$/u, '');
       const head = before.length > 0 ? `${before}, ` : '';
       imports.unshift(
@@ -333,7 +328,6 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
   const documents: RewriteDocument[] = [];
   const needed: { name: string; specifier: string }[] = [];
 
-  // Surfaces 1 and 2: `graphql()` tags/calls and `.gql` imports in script blocks.
   for (const block of blocks) {
     for (const range of block.scan.ranges) {
       const name = documentNameOf(range.text);
@@ -360,7 +354,6 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
     used: usedIdentifiers(blanked),
   });
 
-  // Apply the document replacements with their bound local names.
   for (const block of blocks) {
     for (const range of block.scan.ranges) {
       const name = documentNameOf(range.text);
@@ -372,26 +365,16 @@ export function rewriteFile(source: string, options: RewriteOptions): RewriteRes
     }
   }
 
-  // The page's own `usePageQuery` import: rewritten to the record module that types it, inside the
-  // statement's own range, so the call site is typed and the statement itself does not move.
   for (const entry of pageQuery) {
     magenta.update(entry.start, entry.end, entry.replacement);
   }
 
-  // Insert the artifact imports at the top of the file's first script block
-  // (`<script setup>` wins, so its imports are visible to `<script>` too). The
-  // spec calls this `unshift`: a new declaration goes above existing imports.
   if (plan.imports.length > 0) {
-    // One line, no newline: an inserted line shifts every mapped position after
-    // it and the build's map composition does not compensate for it, while a
-    // `;`-joined insertion keeps every original line number (`C3` in
-    // `research/review-slice25-correctness.md`; dev mode masked the drift).
     const statements = plan.imports
       .map((entry) => `import ${entry.local} from '${entry.specifier.replaceAll("'", "\\'")}';`)
       .join('');
     const target = blocks[0];
     if (isVue && target === undefined) {
-      // Appended at the end of the file, so nothing before it can shift.
       magenta.append(`\n<script setup>\n${statements}\n</script>\n`);
     } else if (target !== undefined) {
       magenta.appendLeft(target.offset, statements);

@@ -89,8 +89,6 @@ function askVersion(worker: ServiceWorker | null): Promise<string | null> {
       },
       { once: true },
     );
-    // A port that only has a listener is not delivering anything yet; `onmessage` starts one and
-    // `addEventListener` does not, which is a silence rather than an error.
     channel.port1.start();
     try {
       worker.postMessage({ type: ASK_VERSION }, [channel.port2]);
@@ -146,11 +144,7 @@ function reloadOnce(): void {
       sessionStorage.setItem(RELOADED_KEY, JSON.stringify({ version: from, at: Date.now() }));
     }
   } catch {
-    // A reader in private mode gets the in-memory guard alone; a loop is still impossible in one
-    // document, which is the case the flag covers.
   }
-  // The check runs at boot, which is before `load`: a reload issued now would interrupt the load the
-  // reader is waiting for. It is the same reload, one event later.
   if (document.readyState === 'complete') {
     location.reload();
     return;
@@ -183,7 +177,6 @@ function incomingWorkers(current: ServiceWorker | null): readonly ServiceWorker[
 /** The worker that is on its way in but not yet serving, or `null` when none is. */
 function pendingWorker(): ServiceWorker | null {
   const worker = registration === null ? null : (registration.installing ?? registration.waiting);
-  // A redundant worker is not arriving: it is an install that failed, and the page is stale after all.
   return worker === null || worker.state === 'redundant' ? null : worker;
 }
 
@@ -241,8 +234,6 @@ async function checkBuildNow(
   if (documentVersion === null) return;
   const workerVersion = await askVersion(worker);
   if (workerVersion === null) {
-    // Recursive rather than a loop, for the reason `waitForBuild` in the update check is: each try is
-    // a round trip to another program, and they have to stay in order.
     if (attempt + 1 >= HANDSHAKE_ATTEMPTS) return;
     await new Promise((done) => setTimeout(done, HANDSHAKE_RETRY_MS));
     return checkBuildNow(worker, attempt + 1, arrivals);
@@ -252,10 +243,6 @@ async function checkBuildNow(
     if (await isArriving(documentVersion)) return;
     const pending = pendingWorker();
     if (pending !== null) {
-      // The build this document was rendered from may belong to a worker that is still installing, and
-      // such a worker cannot always answer a message yet. Wait for it to settle, then look again; this
-      // is the deploy-in-flight case, and reloading into it is the state that must not happen. The wait
-      // is outside the comparison queue, so a takeover that arrives meanwhile is not held behind it.
       void workerSettled(pending, INCOMING_WAIT_MS).then(() =>
         checkBuild(navigator.serviceWorker.controller, true),
       );
@@ -276,8 +263,6 @@ async function checkBuildNow(
  * mistake the newest build for a stale one. See {@link incomingWorkers}.
  */
 async function isArriving(documentVersion: string, index = 0): Promise<boolean> {
-  // Recursive rather than a loop, for the reason the handshake is: each ask is a round trip to another
-  // program, and they have to stay in order.
   const workers = incomingWorkers(navigator.serviceWorker.controller);
   if (index >= workers.length) return false;
   if ((await askVersion(workers[index] ?? null)) === documentVersion) return true;
@@ -307,11 +292,8 @@ function releaseWaiting(): void {
  * install precaches, activates, and the reload above follows. Never rejects.
  */
 export function checkForUpdate(): void {
-  // A worker that is waiting is a reader on the previous build: release it before, in case one is
-  // already there, and let the install this call may start be caught by the `updatefound` listener.
   releaseWaiting();
   void registration?.update().catch(() => {
-    // An update check that cannot reach the network is not a page failure.
   });
 }
 
@@ -367,19 +349,12 @@ export function registerServiceWorker(): () => void {
     .then(async (created) => {
       registration = created;
       created.addEventListener('updatefound', onUpdateFound);
-      // A worker may already be waiting from an earlier page load.
       releaseWaiting();
-      // A page that boots uncontrolled is claimed by the worker that installs next; one that boots
-      // under a worker is compared with it here, before the reader has read anything, and with the
-      // settle a deploy in flight needs.
       await checkBuild(navigator.serviceWorker.controller, true);
-      // And ask straight away: a reader who reloads a page they left open should not have to navigate
-      // before the deploy they reloaded for can reach them.
       checkForUpdate();
       return undefined;
     })
     .catch((error: unknown) => {
-      // A registration failure is not a page failure: the app is local-first either way.
       console.warn('[docs] no service worker:', error);
     });
   return () => {

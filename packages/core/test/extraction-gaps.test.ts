@@ -105,8 +105,6 @@ describe('the oxc semantic pass', () => {
 
 describe('a <script src="…"> target the walk did not discover', () => {
   it('is read from disk and compiled', async () => {
-    // `src/Comp.ts` is excluded by `include`, so the walk hands the extraction only
-    // the component; the oracle reads the target itself, and so does the port.
     const compiled = await compileFixture(
       project({
         'src/Comp.vue':
@@ -225,9 +223,6 @@ describe('a lone surrogate escape in a template', () => {
   });
 
   it('reports an escape past U+10FFFF instead of silently dropping its backslash', async () => {
-    // `String.fromCodePoint(0x110000)` throws, and the TypeScript compiler aborted
-    // the whole run on it. The port keeps the escape as written, so the document
-    // fails to lex: a diagnostic, and never a different document.
     const compiled = await compileFixture(
       project({
         'src/A.ts': `${IMPORT}export const q = graphql\`query A { search(term: "\\u{110000}") { id } }\`\n`,

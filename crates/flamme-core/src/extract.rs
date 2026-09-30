@@ -151,10 +151,6 @@ pub struct ExtractResult {
     pub files: Vec<DiscoveredFile>,
 }
 
-// ---------------------------------------------------------------------------
-// Path arithmetic (`node:path`, posix flavour)
-// ---------------------------------------------------------------------------
-
 /// `path.isAbsolute`.
 pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
@@ -396,10 +392,6 @@ impl Utf16Map {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Template cooking
-// ---------------------------------------------------------------------------
-
 /// One string literal discovered by the scanner, before parsing.
 #[derive(Clone, Debug)]
 pub(crate) struct Candidate {
@@ -539,7 +531,6 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
     while index < source.len() {
         let unit = source[index];
         if unit != u16::from(b'\\') {
-            // A line terminator cooks to LF: CRLF, and a lone CR as well.
             if unit == u16::from(b'\r') {
                 let crlf = source.get(index + 1) == Some(&u16::from(b'\n'));
                 let at = start + if crlf { index as u32 + 1 } else { index as u32 };
@@ -547,7 +538,6 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
                 index += if crlf { 2 } else { 1 };
                 continue;
             }
-            // One unit per push: a surrogate pair is two pushes, one offset each.
             push_units(&mut units, &mut offsets, &[unit], start + index as u32);
             index += 1;
             continue;
@@ -557,7 +547,6 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
             index += 1;
             continue;
         };
-        // A line continuation produces nothing.
         if next == u16::from(b'\n') {
             index += 2;
             continue;
@@ -598,10 +587,6 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
                         push_units(&mut units, &mut offsets, &code_point_units(code), at);
                     }
                     None => {
-                        // `String.fromCodePoint` throws past U+10FFFF (and for a
-                        // negative value); the port keeps the escape as written
-                        // instead of aborting the run, so the document fails to lex
-                        // rather than silently compiling to a different document.
                         for (step, unit) in escape_units(braced, &raw).iter().enumerate() {
                             push_units(&mut units, &mut offsets, &[*unit], at + step as u32);
                         }
@@ -611,7 +596,6 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
                 continue;
             }
         }
-        // An unrecognised escape is the escaped character itself.
         push_units(&mut units, &mut offsets, &[next], at);
         index += 2;
     }
@@ -623,10 +607,6 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
 pub fn unescape_template(raw: &str) -> String {
     raw.replace("\\`", "`")
 }
-
-// ---------------------------------------------------------------------------
-// The code scanner
-// ---------------------------------------------------------------------------
 
 /// What one local name in a scanned module is bound to (`+page.ts` Page resolution).
 #[derive(Clone, Debug)]
@@ -1069,8 +1049,6 @@ impl<'a> CodeScanner<'a> {
         )));
     }
 
-    // -- pass 1: bindings ---------------------------------------------------
-
     fn visit_import(&mut self, node: &ImportDeclaration<'_>) {
         let specifier = node.source.value.as_str().to_string();
         let Some(specifiers) = &node.specifiers else {
@@ -1132,9 +1110,6 @@ impl<'a> CodeScanner<'a> {
                 });
             }
         }
-        // The reference implementation also carries a re-export block here, but an
-        // `ImportDeclaration` never has an `exported` specifier, so it is dead code:
-        // `export { X } from './y'` is an ExportNamedDeclaration.
     }
 
     fn visit_export_named(&mut self, node: &ExportNamedDeclaration<'_>) {
@@ -1159,8 +1134,6 @@ impl<'a> CodeScanner<'a> {
 
     fn visit_export_default(&mut self, node: &ExportDefaultDeclaration<'_>) {
         let at = self.start_of(node);
-        // `declaredNames` reads an `id` field, so an expression default
-        // (`export default Page`) declares nothing at all.
         let name = match &node.declaration {
             ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
                 function.id.as_ref().map(|id| id.name.as_str().to_string())
@@ -1185,7 +1158,6 @@ impl<'a> CodeScanner<'a> {
     fn visit_variable_declarator(&mut self, node: &VariableDeclarator<'_>) {
         let init = node.init.as_ref();
         let id = &node.id;
-        // `const { graphql } = require('$flamme')`
         if matches!(init, Some(Expression::CallExpression(_)))
             && matches!(id, BindingPattern::ObjectPattern(_))
         {
@@ -1249,8 +1221,6 @@ impl<'a> CodeScanner<'a> {
             document,
         });
     }
-
-    // -- pass 2: candidates -------------------------------------------------
 
     fn visit_tagged_template(&mut self, node: &TaggedTemplateExpression<'_>) {
         let Expression::Identifier(identifier) = &node.tag else {
@@ -1334,8 +1304,6 @@ impl<'a> CodeScanner<'a> {
             );
             return None;
         }
-        // The enclosing `TemplateLiteral` is backtick-inclusive, so the document's
-        // source span is one character narrower on each side.
         let start = self.at(quasi.span.start) + 1;
         let end = self.at(quasi.span.end) - 1;
         let cooked =
@@ -1367,7 +1335,6 @@ impl<'a> CodeScanner<'a> {
             return;
         }
         if reference.type_arguments.is_none() {
-            // A bare `GraphQL` reference is not a document surface at all.
             return;
         }
         let where_ = location_at(self.source, self.relative_path, at, 1);
@@ -1380,8 +1347,6 @@ impl<'a> CodeScanner<'a> {
             where_,
         )));
     }
-
-    // -- the traversal ------------------------------------------------------
 
     fn walk_program(&mut self, program: &Program<'_>) {
         for statement in &program.body {
@@ -1716,7 +1681,6 @@ impl<'a> CodeScanner<'a> {
         inherited_expression_arms!(self, Expression, expression);
     }
 
-
     fn walk_array_element(&mut self, element: &ArrayExpressionElement<'_>) {
         match element {
             ArrayExpressionElement::SpreadElement(spread) => {
@@ -1980,7 +1944,6 @@ impl<'a> CodeScanner<'a> {
         ts_type_arms!(self, TSType, node);
     }
 
-
     fn walk_tuple_element(&mut self, element: &TSTupleElement<'_>) {
         match element {
             TSTupleElement::TSOptionalType(optional) => {
@@ -2092,16 +2055,11 @@ pub(crate) fn scan_code_with_extensions(
     let source_type = match lang {
         "ts" => SourceType::ts(),
         "tsx" => SourceType::tsx(),
-        // Babel's `jsx` plugin was enabled for `.js` too.
         _ => SourceType::jsx(),
     };
     let parsed = Parser::new(&allocator, code, source_type)
         .with_options(ParseOptions { preserve_parens: false, ..ParseOptions::default() })
         .parse();
-    // Oxc's parser does not perform the early-error checks Babel did while parsing
-    // (duplicate lexical declarations, `break` outside a loop, …), so the oracle turns
-    // `showSemanticErrors` on and oxc's semantic pass reports them. The parser's own
-    // errors come first; the semantic ones are the tail of the same list there.
     let failure = parsed
         .errors
         .iter()
@@ -2138,7 +2096,6 @@ pub(crate) fn scan_code_with_extensions(
     scanner.pass = Pass::Candidates;
     scanner.walk_program(&parsed.program);
 
-    // Pass 3: name bindings, now that every candidate has an index.
     let declarations = std::mem::take(&mut scanner.declarations);
     for declaration in declarations {
         if declaration.document {
@@ -2180,8 +2137,6 @@ pub(crate) fn document_name_of(units: &[u16], text: &str) -> String {
                 operation.name.as_ref().map(|name| name.value.clone()).unwrap_or_default()
             }
             Some(Definition::Fragment(fragment)) => fragment.name.value.clone(),
-            // A type system definition names a type, not an artifact, so it has no
-            // document name; the extraction rejects the document before it is named.
             Some(Definition::TypeSystem(_)) | None => String::new(),
         },
         Err(_) => String::new(),
@@ -2197,9 +2152,6 @@ fn kind_of(definition: &Definition) -> Option<ArtifactKind> {
             OperationType::Subscription => Some(ArtifactKind::Subscription),
         },
         Definition::Fragment(_) => Some(ArtifactKind::Fragment),
-        // graphql-js parses a type system definition in a document and the oracle
-        // rejects it at extraction with `only operations and fragments can be compiled
-        // into artifacts.`, which is exactly this `None`.
         Definition::TypeSystem(_) => None,
     }
 }
@@ -2252,13 +2204,9 @@ fn document_from_candidate(
     surface: DocumentSurface,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<RawDocument> {
-    // The code units, not `candidate.text`: a cooked lone surrogate has to reach the
-    // lexer to produce the error the oracle produces.
     let ast = match crate::graphql::parse_document_units(&candidate.units, &candidate.text) {
         Ok(ast) => ast,
         Err(error) => {
-            // The parser's own position is the offending character, so map it back
-            // to the file instead of reporting the document start.
             let local = local_index(candidate, error.line, error.column);
             let where_ = location_at(source, relative_path, absolute_at(candidate, local), 1);
             diagnostics.push(create_diagnostic(DiagnosticInput::error(
@@ -2319,10 +2267,6 @@ fn document_from_candidate(
         source: source.clone(),
     })
 }
-
-// ---------------------------------------------------------------------------
-// Per-file extraction
-// ---------------------------------------------------------------------------
 
 /// One file's contribution to an extraction.
 #[derive(Clone, Debug, Default)]
@@ -2712,8 +2656,6 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             let mut target_source = source.clone();
             let mut target_offset = block.offset;
             if let Some(src) = &block.src {
-                // The dependency pass ignores a target that leaves the project; the
-                // read below reports it.
                 let _ = resolve_script_target(src, entry, &source, 0, config, &mut Vec::new());
                 let resolved = resolve_script_target(
                     src,
@@ -2726,14 +2668,8 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 let Some((absolute, relative)) = resolved else {
                     continue;
                 };
-                // The oracle reads every `<script src>` target from disk, whether or
-                // not the walk discovered it: a target the project's `include` globs
-                // exclude still compiles. The walk's own text wins when it has the
-                // file, so a caller's view of it is not read twice.
                 let read = match files.iter().find(|file| file.relative == relative) {
                     Some(prepared) => Ok(prepared.text.clone()),
-                    // `readFile(_, 'utf8')`: an invalid sequence is replaced, so only a
-                    // real I/O failure is an error.
                     None => std::fs::read(&absolute)
                         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
                         .map_err(|error| read_error_message(&error, &absolute)),
@@ -2757,8 +2693,6 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 content = text.clone();
                 target_source = SourceText::new(&text);
                 target_offset = 0;
-                // The incremental cache re-extracts this file when its target changed.
-                // The oracle records the target even when the read failed.
                 residue.dependencies.push(target_relative.clone());
             }
             let scanned = scan_code_with_extensions(
@@ -2785,8 +2719,6 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 let Some(document) = document else {
                     continue;
                 };
-                // A **query** in a `.vue` is a removed surface (FLM1027): the page's
-                // query belongs to `+page.gql` or to the `Page` export of `+page.ts`.
                 if document.kind == ArtifactKind::Query {
                     residue
                         .diagnostics
@@ -2882,10 +2814,6 @@ fn unbound_tag_diagnostic(relative_path: &str, source: &SourceText, offset: Offs
     )
 }
 
-// ---------------------------------------------------------------------------
-// Project extraction
-// ---------------------------------------------------------------------------
-
 /// Runs extraction over the files the TypeScript side discovered and read.
 pub fn extract_project(config: &RustConfig, files: &[SourceFile]) -> ExtractResult {
     let stale: HashSet<String> = files.iter().map(|file| file.relative.clone()).collect();
@@ -2923,17 +2851,12 @@ pub fn extract_project_cached(
         })
         .collect();
 
-    // The record of this run, for the next one's cache. Only files the run covered:
-    // a file without a residue was never read, so nothing may be claimed about it.
     let records: HashMap<String, CachedFileResidue> = files
         .iter()
         .zip(residues.iter())
         .map(|(entry, residue)| (entry.relative.clone(), residue.to_cache(&entry.text)))
         .collect();
 
-    // Assembly runs over the walk's order, so the assembled result cannot depend on
-    // which files a cache happened to hold: every document passes the same
-    // project-wide de-duplication.
     for residue in &residues {
         diagnostics.extend(residue.diagnostics.iter().cloned());
         imports.extend(residue.imports.iter().cloned());
@@ -2947,9 +2870,6 @@ pub fn extract_project_cached(
         }
     }
 
-    // FLM1050: a parenthesised directory shares a layout and declares no page. The check is on
-    // the file's own name and directory, so it fires whether or not the file's contents are a
-    // document the compiler accepts.
     let pages_prefix = crate::page_module::routing_pages_prefix(config);
     let page_documents = config.routing.document_file_names("page");
     for entry in files.iter() {
@@ -2963,8 +2883,6 @@ pub fn extract_project_cached(
         diagnostics.push(group_page_diagnostic(&entry.relative, group, &source));
     }
 
-    // The programmatic page-query surface: the `Page` export of a `+page.ts`/
-    // `+layout.ts` inside the pages directory.
     let file_set: HashSet<&str> = files.iter().map(|file| file.relative.as_str()).collect();
     for (index, entry) in files.iter().enumerate() {
         let Some(module_source) = residues[index].source.as_ref() else {
@@ -3001,8 +2919,6 @@ pub fn extract_project_cached(
         }
     }
 
-    // FLM1017: an imported `.gql` file that `include` does not match, or that has no
-    // document.
     for entry in &imports {
         let relative_target = match &entry.resolved {
             Some(resolved) => to_posix(&relative_path(&config.project_dir, resolved)),
@@ -3143,20 +3059,15 @@ mod tests {
     fn a_lone_surrogate_escape_cooks_to_its_code_unit() {
         let body = "query A { species(id: 1) { name(arg: \"\\uD83D\") } }";
         let result = cooked(body);
-        // The cooked sequence is the oracle's `String`, unit for unit: the escape is
-        // one lone surrogate, and `text` (which cannot hold one) decodes it lossily.
         assert_eq!(result.units.len(), body.encode_utf16().count() - 5);
         assert!(result.units.contains(&0xd83d), "the lone surrogate survives as a unit");
         assert_eq!(result.text, text_of(&result.units));
         assert_eq!(result.text.matches('\u{fffd}').count(), 1);
-        // One offset per cooked unit, plus the end of the span.
         assert_eq!(result.source_offsets.len(), result.units.len() + 1);
-        // The document reaches the lexer and fails exactly where the oracle's does.
         let error = crate::graphql::parse_document_units(&result.units, &result.text)
             .expect_err("a lone surrogate cannot lex");
         assert_eq!(error.message, "Syntax Error: Invalid character within String: U+D83D.");
         assert_eq!((error.line, error.column), (1, 39), "the lexer reports the surrogate's own position");
-        // A lone *trailing* surrogate cooks the same way and is reported by name too.
         let trailing = cooked("query A { f(arg: \"\\uDE00\") }");
         let error = crate::graphql::parse_document_units(&trailing.units, &trailing.text)
             .expect_err("a lone trailing surrogate cannot lex");
@@ -3183,11 +3094,6 @@ mod tests {
 
     #[test]
     fn an_escape_past_the_unicode_range_keeps_its_backslash() {
-        // `String.fromCodePoint` throws for each of these, so the oracle aborts the
-        // whole compilation; the port keeps the escape as written, which makes the
-        // document fail to lex instead of compiling to a different document.
-        // The lexer quotes the escape it read, which is not the whole written sequence
-        // for a value it stops on (`-`, or a digit run past its own ceiling).
         let cases = [
             ("\\u{110000}", "Syntax Error: Invalid Unicode escape sequence: \"\\u{110000}\"."),
             ("\\u{-1}", "Syntax Error: Invalid Unicode escape sequence: \"\\u{-\"."),
@@ -3208,9 +3114,6 @@ mod tests {
 
     #[test]
     fn a_malformed_braced_escape_still_cooks_the_way_javascript_does() {
-        // `Number.parseInt('', 16)` and `Number.parseInt('ZZ', 16)` are `NaN`, so the
-        // oracle falls through to its unrecognised-escape case: the backslash is
-        // dropped. That is what the port does too, and it is not the range case above.
         assert_eq!(cooked("\\u{}").text, "u{}");
         assert_eq!(cooked("\\u{ZZ}").text, "u{ZZ}");
     }
@@ -3226,8 +3129,6 @@ mod tests {
             diagnostic.message,
             "src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)"
         );
-        // The label is at the *first* declaration, and the diagnostic itself is the
-        // block's own location, which is what the oracle reports.
         assert_eq!((diagnostic.location.line, diagnostic.location.column), (1, 1));
     }
 
@@ -3293,7 +3194,6 @@ mod tests {
     #[test]
     fn a_script_src_target_outside_the_walk_is_read_from_disk() {
         let root = scratch("script-src");
-        // `src/Comp.ts` is not matched by `include`, so the walk never discovers it.
         let vue = input(
             &root,
             "src/Comp.vue",
@@ -3315,7 +3215,6 @@ mod tests {
             "the document belongs to the target file"
         );
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-        // The target is a dependency of the component, so an incremental run re-reads it.
         assert!(result.files.is_empty() || result.files[0].relative == "src/Comp.vue");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3328,7 +3227,6 @@ mod tests {
             "src/Comp.vue",
             "<script lang=\"ts\" src=\"./Comp.ts\"></script>\n<template><div /></template>\n",
         );
-        // One invalid byte, as `readFile(_, 'utf8')` reads it: replaced, not an error.
         let source = b"import { graphql } from '$flamme'\nexport const frag = graphql`fragment CompFields on Species { id }`\n// \x80\n";
         std::fs::write(root.join("src/Comp.ts"), source).expect("write the target");
         let result = extract_project(&config(&root, &["src/**/*.vue"]), &[vue]);

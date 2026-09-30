@@ -264,7 +264,6 @@ impl SchemaIndexOptions {
 
 /// True when the SDL already declares the named directive.
 pub fn has_directive_definition(sdl: &str, name: &str) -> bool {
-    // `new RegExp('(^|\\n)\\s*directive\\s+@' + name + '\\b').test(sdl)`
     for_each_line_start(sdl, |text| matches_directive_declaration(text, name))
 }
 
@@ -411,7 +410,6 @@ pub fn index_sdl_for(sdl: &str) -> String {
         return merge_directive_definitions(sdl);
     }
     let merged = merge_directive_definitions(sdl);
-    // `String.prototype.replace` with a string pattern replaces the first occurrence.
     match merged.find(PLAIN_KEY_DIRECTIVE) {
         Some(index) => {
             let mut replaced = String::with_capacity(merged.len());
@@ -467,10 +465,6 @@ fn index_document(
                 .find(|field| field.name == name)
                 .is_some_and(|field| is_leaf_named_type(&field.type_node, &slots, &positions))
         };
-        // A schema `@key` naming a field the type cannot offer is FLM1015 and is dropped;
-        // a configured key naming a composite field stays, so a selection can report
-        // FLM1005 ("configured with keys the selection cannot provide"). Default keys
-        // are always filtered to leaf fields, which is what keeps a type embedded.
         let invalid: Vec<&String> =
             from_schema.iter().filter(|name| !leaf(name.as_str())).collect();
         if !invalid.is_empty() {
@@ -579,10 +573,6 @@ pub fn is_nullable_type(node: &TypeNode) -> bool {
     !matches!(node, TypeNode::NonNull(_))
 }
 
-// ---------------------------------------------------------------------------
-// Type map construction
-// ---------------------------------------------------------------------------
-
 /// One type while the index is built: the merged definition, the base definition's
 /// directives (what graphql-js exposes as `type.astNode.directives`, and the only
 /// place `@key` is read from) and the position of the type in the type map.
@@ -605,9 +595,6 @@ fn build_type_map(
     let mut slots: Vec<TypeSlot> = Vec::new();
     let mut positions: HashMap<String, usize> = HashMap::new();
 
-    // Definitions first, in document order. A name `extendSchema` resolves through
-    // its `stdTypeMap` (a built-in scalar or an introspection type) is substituted,
-    // and an introspection type is filtered out of every read anyway.
     for definition in &document.definitions {
         let TypeSystemDefinition::Type(node) = definition else {
             continue;
@@ -620,8 +607,6 @@ fn build_type_map(
         slots.push(TypeSlot { schema_type, base_directives });
     }
 
-    // Extensions, in document order: fields/values/members/interfaces appended,
-    // directives appended.
     for definition in &document.definitions {
         let TypeSystemDefinition::Type(node) = definition else {
             continue;
@@ -639,9 +624,6 @@ fn build_type_map(
     let sdl_names: Vec<String> =
         slots.iter().map(|slot| slot.schema_type.name.clone()).collect();
 
-    // The built-in scalars. graphql-js pulls String and Boolean in through the
-    // introspection types and the rest when the SDL references them; the index
-    // knows all five so `is_leaf` answers for a scalar the SDL never names.
     for name in STANDARD_SCALAR_NAMES {
         if positions.contains_key(*name) {
             continue;
@@ -662,9 +644,6 @@ fn build_type_map(
         });
     }
 
-    // `GraphQLSchema`'s `collectReferencedTypes` order: each type is removed from
-    // the collected set and re-added together with everything it references, so a
-    // type lands where it was first referenced.
     let mut by_name: HashMap<String, usize> = HashMap::new();
     for (index, slot) in slots.iter().enumerate() {
         by_name.insert(slot.schema_type.name.clone(), index);
@@ -910,10 +889,6 @@ fn possible_types_of(entry: &SchemaType, types: &[SchemaType]) -> Vec<String> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Key resolution
-// ---------------------------------------------------------------------------
-
 /// The key fields a type declares with `@key`, reporting FLM1015 like `schemaKeysOf`.
 fn schema_keys_of(
     entry: &SchemaType,
@@ -973,10 +948,6 @@ fn type_location(entry: &SchemaType, text: &SourceText, file: &str) -> SourceLoc
     location_at(text, file, offset, entry.name.encode_utf16().count() as u32)
 }
 
-// ---------------------------------------------------------------------------
-// SDL validation (`buildSchema`'s `assertValidSDL`)
-// ---------------------------------------------------------------------------
-
 /// The position `specifiedSDLRules` runs each rule at, for ordering a report that
 /// several rules contribute to.
 const RULE_LONE_SCHEMA_DEFINITION: usize = 1;
@@ -1022,7 +993,6 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
         }
     }
 
-    // LoneSchemaDefinitionRule and UniqueTypeNamesRule.
     let mut schema_definitions = 0usize;
     for definition in &document.definitions {
         match definition {
@@ -1060,7 +1030,6 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
         }
     }
 
-    // PossibleTypeExtensionsRule.
     for definition in &document.definitions {
         let TypeSystemDefinition::Type(node) = definition else {
             continue;
@@ -1096,8 +1065,6 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
         }
     }
 
-    // KnownDirectivesRule: every applied directive must be declared, and must be
-    // declared for the location it is applied at.
     let mut directive_locations: HashMap<String, Vec<String>> = specified_directive_locations();
     for definition in &document.definitions {
         if let TypeSystemDefinition::Directive(node) = definition {
@@ -1134,7 +1101,6 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
         }
     }
 
-    // UniqueDirectivesPerLocationRule.
     let mut type_directives: HashMap<String, Vec<String>> = HashMap::new();
     let mut schema_directives: Vec<String> = Vec::new();
     for definition in &document.definitions {
@@ -1159,14 +1125,10 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
                 );
             }
             TypeSystemDefinition::Directive(_) => {
-                // The AST has no `directives` on a directive definition, which the
-                // default parser options do not produce either.
             }
         }
     }
 
-    // KnownTypeNamesRule: every type reference must resolve, unless it is one of
-    // the names graphql-js knows without a definition.
     let mut type_names: Vec<String> =
         STANDARD_TYPE_NAMES.iter().map(|name| (*name).to_string()).collect();
     type_names.extend(defined_order.iter().map(|name| (*name).to_string()));
@@ -1379,10 +1341,6 @@ fn push_fields(
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// `didYouMean` (`graphql/jsutils`)
-// ---------------------------------------------------------------------------
 
 /// `didYouMean(suggestions)`: ` Did you mean "A", "B", or "C"?`, or the empty string.
 fn did_you_mean(suggestions: &[String]) -> String {
@@ -1774,7 +1732,6 @@ mod tests {
 
     #[test]
     fn schema_keys_drop_list_entries_that_are_not_strings() {
-        // `value.values.flatMap((entry) => (entry.kind === Kind.STRING ? [entry.value] : []))`
         let mixed = Value::ListValue {
             values: vec![
                 Value::IntValue { value: "1".into(), loc: None },
@@ -1892,13 +1849,11 @@ mod tests {
             indexed.diagnostics[0].message,
             "@key on type \"Parent\" names \"child\", which is not a scalar field of the type."
         );
-        // the default key still applies to the type
         assert_eq!(indexed.key_fields_for_type("Parent"), ["id"]);
     }
 
     #[test]
     fn a_key_naming_a_list_of_scalars_is_a_key() {
-        // `isLeafType(getNamedType(field.type))` unwraps the list wrappers.
         let tags = TypeNode::List(crate::graphql::ast::ListType {
             type_node: Box::new(non_null(named("String"))),
             loc: None,

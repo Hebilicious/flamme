@@ -69,7 +69,6 @@ describe('explainDocument', () => {
     expect(info.source).toBe('src/routes/[[id]]/+page.gql');
     expect(info.raw).toBe(documentNamed(documents, 'Info').raw);
     expect(info.types).toEqual(['Info$result', 'Info$input', 'Info$unmasked', 'Info$artifact']);
-    // The document's own variable plus the four cursors `@paginate` injected.
     expect(info.variables.map((entry) => entry.name)).toEqual([
       'after',
       'before',
@@ -82,8 +81,6 @@ describe('explainDocument', () => {
       type: 'Int!',
       hasDefault: true,
     });
-    // A cursor argument the document wrote as a literal arrives as a defaulted
-    // variable in the compiled input.
     expect(info.variables.find((entry) => entry.name === 'first')?.hasDefault).toBe(true);
   });
 
@@ -109,8 +106,6 @@ describe('explainDocument', () => {
     const rows = favoritesRow?.fields ?? [];
     const id = rows.find((entry) => entry.key === 'id');
     expect(id?.visible).toBe(true);
-    // The masked spread inlines its fields as invisible, which is what the
-    // runtime read filters on.
     expect(rows.find((entry) => entry.key === 'name')?.visible).toBe(false);
     const spread = rows.find((entry) => entry.kind === 'fragment');
     expect(spread?.key).toBe('...FavoritePreview');
@@ -122,7 +117,6 @@ describe('explainDocument', () => {
   it('reports the document metadata: loading, lists and pagination', () => {
     const info = explainDocument(documentNamed(documents, 'Info'), schema);
     expect(info.loading).toBe('global');
-    // `@paginate(name:)` enrols the connection in the list system, so the inspect rows show it.
     expect(info.lists).toEqual([{ name: 'Paged_fixtures', type: 'SpeciesMove', connection: true }]);
     expect(info.paginated).toEqual([['species', 'moves']]);
     expect(info.refetch?.path).toEqual(['species', 'moves']);
@@ -135,7 +129,6 @@ describe('explainDocument', () => {
     const speciesRow = info.selection.find((entry) => entry.key === 'species');
     const moves = (speciesRow?.fields ?? []).find((entry) => entry.key === 'moves');
     expect(moves?.pagination?.mode).toBe('SinglePage');
-    // `updates` only exists for Infinite pagination; SinglePage merges nothing.
     expect(moves?.updates).toBeUndefined();
   });
 
@@ -166,11 +159,8 @@ describe('explainDocument', () => {
       const species = doc.selection.find((entry) => entry.key === 'species');
       const spread = (species?.fields ?? []).find((entry) => entry.kind === 'fragment');
       expect(spread?.fragment).toBe('Preview');
-      // No ` $fragments` entry exists for an unmasked spread (§7.12); the source
-      // AST is what keeps the spread visible in the explanation.
       expect(spread?.inlined).toBe(true);
       expect(spread?.visible).toBe(true);
-      // The fragment's field is the parent's own, so it is visible too.
       expect((species?.fields ?? []).find((entry) => entry.key === 'name')?.visible).toBe(true);
     } finally {
       await compiled.dispose();
@@ -221,10 +211,7 @@ type B implements Thing {
       const doc = explainDocument(compiled.document('Things'), compiled.schema);
       const things = doc.selection.find((entry) => entry.key === 'things');
       const inline = (things?.fields ?? []).filter((entry) => entry.kind === 'inline');
-      // `%other` is the compiler's bucket for the fields no type condition claims.
       expect(inline.map((entry) => entry.key)).toEqual(['on %other', 'on A', 'on B']);
-      // The `%other` bucket holds the fields written outside a type condition;
-      // each concrete condition carries its own injected `__typename`.
       expect(inline.find((entry) => entry.key === 'on A')?.fields?.map((entry) => entry.key)).toEqual(
         ['__typename', 'id', 'a'],
       );
@@ -239,12 +226,9 @@ type B implements Thing {
     const species = favorites.keys.find((entry) => entry.type === 'Species');
     expect(species?.fields).toEqual(['id']);
     expect(species?.path).toEqual(['favorites[]']);
-    // The document wrote `id` itself, so nothing was injected here.
     expect(species?.injected).toBe(false);
-    // An embedded type has no key fields, and the entry says so.
     expect(favorites.keys.find((entry) => entry.type === 'SpeciesSprites')?.fields).toEqual([]);
 
-    // A fragment gets its key field injected at its root (§3.5).
     const sprite = explainDocument(documentNamed(documents, 'SpriteInfo'), schema);
     const root = sprite.keys.find((entry) => entry.type === 'Species');
     expect(root?.path).toEqual([]);
@@ -259,11 +243,8 @@ type B implements Thing {
     expect(spread?.fragment).toBe('SpriteInfo');
     expect(spread?.arguments).toEqual({});
     expect(spread?.type).toBe('Species');
-    // Masking is on by default, so this row is a real ` $fragments` reference:
-    // the spread's fields are invisible in the parent's own result.
     expect(spread?.visible).toBe(false);
     expect(spread?.inlined).toBeUndefined();
-    // The nested spread inside `evolution_chain` is reported at its own depth.
     const chain = (species?.fields ?? []).find((entry) => entry.key === 'evolution_chain');
     expect((chain?.fields ?? []).find((entry) => entry.kind === 'fragment')?.fragment).toBe(
       'SpeciesPreview',
@@ -286,14 +267,12 @@ describe('the explain drivers', () => {
         'SpriteInfo',
         'ToggleFavorite',
       ]);
-      // The fragment filter excludes an operation with the same name.
       const filtered = await explainDocumentOf(project.config, 'Favorites', { fragment: true });
       expect(filtered.explanation).toBeUndefined();
       const found = await explainDocumentOf(project.config, 'Favorites');
       expect(found.explanation?.kind).toBe('query');
       const references = await findReferences(project.config, 'FavoritePreview');
       expect(references.references).toHaveLength(1);
-      // The PoC fixture carries its own FLM1023 warning; only errors matter here.
       expect(references.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     } finally {
       await project.dispose();
@@ -338,7 +317,6 @@ describe('findFragmentReferences', () => {
           fromPreview?.column ?? 0,
         ),
       ).resolves.toBe('...SpriteInfo');
-      // SpriteInfo is also spread by the Info query through SpeciesPreview.
       expect(references.map((entry) => entry.document)).toEqual(['SpeciesPreview', 'Info']);
     } finally {
       await project.dispose();

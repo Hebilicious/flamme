@@ -50,17 +50,14 @@ describe('behaviour 1 — observe creates a DocumentStore; the cache subscriptio
     const atSubscribe = store.state;
     const off = store.subscribe(listener);
 
-    // the first subscriber gets the current state synchronously (§5.3)
     expect(listener).toHaveBeenCalled();
     expect(listener.mock.calls[0]?.[0]).toBe(atSubscribe);
     expect(store.subscriberCount).toBe(1);
 
     await flush();
     expect(client.cache.subscriptions.size).toBe(1);
-    // the setup pass installed the initial state without a request
     expect(listener.mock.calls.at(-1)?.[0]?.fetching).toBe(false);
 
-    // a second subscriber shares the one cache subscription
     const off2 = store.subscribe(() => {});
     await flush();
     expect(client.cache.subscriptions.size).toBe(1);

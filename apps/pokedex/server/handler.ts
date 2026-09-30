@@ -227,7 +227,6 @@ async function writeIncremental(
   writePart(response, {
     ...initial,
     ...(trimmed === undefined ? {} : { data: trimmed }),
-    // A plan with no patch at all (a stream whose list was already complete) answers in one part.
     ...(total === 0 ? {} : { hasNext: true }),
   });
 
@@ -247,9 +246,6 @@ async function writeIncremental(
       variableValues: args.variableValues,
     });
     const atPath = valueAtPath(value.data, target.path);
-    // A deferred selection under a list field applies to every element: one patch per element, with
-    // the index in the path (the specification's "one label, several payloads" case). Everywhere
-    // else the patch carries the object the deferred fields belong to.
     const entries = Array.isArray(atPath)
       ? atPath.map((element, index) => ({
           data: element,
@@ -278,9 +274,6 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
   const deferDelayMs = options.deferDelayMs ?? 0;
   const context = options.context ?? createContext();
   const schema = options.schema ?? createSchema(context);
-  // With an externally supplied schema, its own context stays authoritative
-  // unless the caller also passes one explicitly; otherwise the context created
-  // here *is* the schema's context, so it must be handed to every execution.
   const contextValue = options.schema === undefined ? context : options.context;
 
   return async function handle(request, response): Promise<void> {
@@ -330,9 +323,6 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
         return;
       }
 
-      // §7.13: only a request that advertised 20220824 incremental delivery *and* a document that
-      // uses the directives switches the response to multipart/mixed. Everything else, including a
-      // `@defer` document from a client that did not ask, keeps the single JSON part byte for byte.
       if (wantsIncremental(request.headers['accept']) && hasIncrementalDirectives(document)) {
         const operation = operationOf(document, operationName);
         const plan =

@@ -88,8 +88,6 @@ describe('planIncremental', () => {
   });
 
   it('treats an if: that is neither a boolean nor a variable as enabled', () => {
-    // `@defer(if: "yes")` never survives `validate()`; the planner is total anyway, and a target it
-    // cannot prove is off stays on (the specification's recommendation to honour the directive).
     const result = plan('query { species(id: 1) { ... on Species @defer(if: "yes", label: "x") { name } } }');
     expect(result?.defers).toHaveLength(1);
   });
@@ -102,7 +100,6 @@ describe('planIncremental', () => {
     expect(result?.initial).not.toContain('flavor_text');
     expect(result?.defers[0]?.path).toEqual(['species']);
     expect(result?.defers[0]?.label).toBe('flavor');
-    // the follow-up keeps the path and the operation's variables, and drops the directive
     expect(result?.defers[0]?.query).toContain('species(id: $id)');
     expect(result?.defers[0]?.query).toContain('flavor_text');
     expect(result?.defers[0]?.query).not.toContain('@defer');
@@ -148,9 +145,7 @@ describe('the stream helpers', () => {
     expect(streamPatches(data, { label: 'moves', path: ['species', 'moves'], initialCount: 1 })).toEqual([
       { items: [{ name: 'b' }, { name: 'c' }], path: ['species', 'moves', 1], label: 'moves' },
     ]);
-    // a list that is already complete produces nothing
     expect(streamPatches(data, { path: ['species', 'moves'], initialCount: 3 })).toEqual([]);
-    // a path that names something that is not a list produces nothing
     expect(streamPatches(data, { path: ['species'], initialCount: 0 })).toEqual([]);
     expect(streamPatches(data, { path: ['species', 'nope'], initialCount: 0 })).toEqual([]);
   });
@@ -160,11 +155,9 @@ describe('the stream helpers', () => {
     expect(trimStreamedLists(data, [{ path: ['species', 'moves'], initialCount: 1 }])).toEqual({
       species: { moves: [{ name: 'a' }] },
     });
-    // nothing to trim, and a path that does not resolve, both leave the payload alone
     expect(trimStreamedLists(data, [{ path: ['species', 'nope'], initialCount: 0 }])).toEqual(data);
     expect(trimStreamedLists('scalar', [{ path: [], initialCount: 0 }])).toBe('scalar');
     expect(trimStreamedLists(data, [{ path: [], initialCount: 0 }])).toEqual(data);
-    // indices address list levels, so a patch path can be read back out of a payload
     expect(valueAtPath(data, ['species', 'moves', 0])).toEqual({ name: 'a' });
     expect(valueAtPath(data, ['species', 'moves'])).toEqual([{ name: 'a' }]);
     expect(valueAtPath(data, ['species', 'moves', 5])).toBeUndefined();

@@ -61,8 +61,6 @@ async function withDeadline<T>(work: Promise<T>, message: string): Promise<T> {
 
 describe('a navigation that spans both clients', () => {
   it('issues exactly one request per endpoint, and the two are in flight together', async () => {
-    // The gate releases only once both transports are inside their request. A sequential
-    // implementation would leave the first one waiting for a second that never starts.
     const gate = createBarrier(2);
     const { shop, cms } = transports({ gate });
     const app = await withDeadline(
@@ -72,14 +70,10 @@ describe('a navigation that spans both clients', () => {
     try {
       expect(shop.count()).toBe(1);
       expect(cms.count()).toBe(1);
-      // Each client's composed document carries that client's variables and nothing of the other's.
       expect(shop.calls[0]?.variables).toEqual({ id: '1' });
       expect(cms.calls[0]?.variables).toEqual({});
-      // Each client ran the product record's composition for its own schema: the same record, one
-      // composed document per client (never one shared operation).
       expect(shop.operations()[0]).toMatch(/^Routeproduct__id_/u);
       expect(cms.operations()[0]).toMatch(/^Routeproduct__id_/u);
-      // Mounting the screen afterwards reads what the loaders wrote: the app's own reads cost nothing.
       await flushPromises();
       expect(shop.count()).toBe(1);
       expect(cms.count()).toBe(1);
@@ -94,10 +88,8 @@ describe('a navigation that spans both clients', () => {
     try {
       const { shop: shopClient, cms: cmsClient } = namedClients(app.flamme);
       const variables = { id: '1' };
-      // The shop document is in the shop cache, and the cms cache does not know it.
       expect(shopClient.readQuery(Product, variables).data).not.toBeNull();
       expect(cmsClient.readQuery(Product, variables).data).toBeNull();
-      // The layout document is in the cms cache, and the shop cache does not know it.
       expect(cmsClient.readQuery(Chrome, {}).data).not.toBeNull();
       expect(shopClient.readQuery(Chrome, {}).data).toBeNull();
     } finally {
@@ -112,7 +104,6 @@ describe('the bound composables', () => {
     const flamme = createStorefrontClient({ shop: shop.fetch, cms: cms.fetch });
     const Name = defineComponent({
       setup() {
-        // No client argument: `Product` carries `client: 'shop'`, and so does this `useQuery`.
         const { data } = useShopQuery(Product, { id: '1' });
         return () => h('span', data.value?.product?.name ?? '');
       },
@@ -121,7 +112,6 @@ describe('the bound composables', () => {
     try {
       await flushPromises();
       expect(wrapper.text()).toBe('Desk lamp');
-      // The request went to the shop endpoint, and only there.
       expect(shop.count()).toBe(1);
       expect(cms.count()).toBe(0);
       const { shop: shopClient, cms: cmsClient } = namedClients(flamme);
@@ -142,7 +132,6 @@ describe('the bound composables', () => {
         mount(
           defineComponent({
             setup() {
-              // `Chrome` is the cms layout's document: the shop barrel must not read it.
               shopBound.useQuery(Chrome);
               return {};
             },
@@ -162,8 +151,6 @@ describe('the app router', () => {
     const { shop, cms } = transports();
     const flamme = createStorefrontClient({ shop: shop.fetch, cms: cms.fetch });
     try {
-      // No history and no `defaultClient`: both defaults are the app's own (a browser history, and
-      // the first declared client).
       const { router } = await createStorefrontRouter({ clients: flamme.clients });
       expect(
         router
@@ -182,16 +169,13 @@ describe('the ready gate', () => {
     const { shop, cms } = transports();
     const flamme = createStorefrontClient({ shop: shop.fetch, cms: cms.fetch });
     try {
-      // What the gate promised: not one client usable early, but both present when it resolves.
       const seen = await flamme.ready.then(() => Object.keys(flamme.clients));
       expect(seen).toEqual(['shop', 'cms']);
       expect(flamme.resolver.names).toEqual(['shop', 'cms']);
       const { shop: shopClient, cms: cmsClient } = namedClients(flamme);
-      // The default client is the first declared one, so a name-less lookup is the shop's.
       expect(flamme.resolver.default).toBe(shopClient);
       expect(flamme.client).toBe(shopClient);
       expect(shopClient).not.toBe(cmsClient);
-      // Both clients answer once the gate has resolved.
       await Promise.all([
         shopClient.query(Product, { variables: { id: '1' } }),
         cmsClient.query(Chrome, {}),

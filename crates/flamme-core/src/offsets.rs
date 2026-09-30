@@ -84,7 +84,6 @@ impl SourceText {
     /// Converts a byte offset into a UTF-16 offset.
     pub fn to_utf16(&self, byte_offset: usize) -> Offset {
         let byte_offset = byte_offset.min(self.text.len()) as u32;
-        // Characters that start before the byte offset contribute their difference.
         let count = self.irregular.partition_point(|entry| entry.byte_start < byte_offset);
         let extra = if count == 0 { 0 } else { self.irregular[count - 1].delta_through };
         byte_offset - extra
@@ -101,7 +100,6 @@ impl SourceText {
             if entry.utf16_start + entry.utf16_len <= offset {
                 extra = entry.delta_through;
             } else if entry.utf16_start < offset {
-                // Inside the character: round down to its first byte.
                 return entry.byte_start as usize;
             } else {
                 break;

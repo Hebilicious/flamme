@@ -44,7 +44,6 @@ function cacheState(client: ProofClient): { readonly partial: boolean; readonly 
 }
 
 export const partialReadReportsPartial: ProofCheck = async (host): Promise<ProofOutcome> => {
-  // Its own adapter and key: the proof is about the state one client's cache is in.
   const client = await host.createClient({ key: 'proof.partial-read', adapter: host.memoryAdapter(), local: false });
   try {
     const home = await client.client.query(Home);
@@ -57,8 +56,6 @@ export const partialReadReportsPartial: ProofCheck = async (host): Promise<Proof
     const partialState = cacheState(client);
     const requestsAfterRead = client.requests().length;
 
-    // `NetworkOnly` (`QueryOptions.policy`): a loader asks the network for its own document, and the
-    // claim is about the state the cache is in before that request, not about a cache-first read.
     await client.client.query(DocPage, { variables: { slug: SLUG }, policy: 'NetworkOnly' });
     const after = cacheState(client);
 

@@ -100,7 +100,6 @@ describe('the prop descriptor module', () => {
   it('lower-camels each fragment’s root type: a Species fragment gets `species`, a SpeciesMove one `speciesMove`', async () => {
     const compiled = await compileProps(FRAGMENTS);
     const text = compiled.file('props.ts');
-    // the object a species fragment receives is `species`
     expect(text).toContain(descriptor('SpeciesPreview', 'species'));
     expect(text).toContain(descriptor('SpriteInfo', 'species'));
     expect(text).toContain(descriptor('MoveDisplay', 'speciesMove'));
@@ -111,18 +110,15 @@ describe('the prop descriptor module', () => {
   it('emits one validator and one descriptor per fragment, sorted by name, with the real imports', async () => {
     const compiled = await compileProps(FRAGMENTS);
     const text = compiled.file('props.ts');
-    // the module doc names the one thing that cannot be fixed and the two directive decisions
     expect(text).toContain(GENERATED_BANNER);
     expect(text).toContain('A type argument alone cannot carry a runtime validator');
     expect(text).toContain('@vue/compiler-sfc');
     expect(text).toContain('`@when`/`@when_not` on a spread never removes the reference');
     expect(text).toContain('`@mask_disable` writes no marker at all');
-    // the imports are the vue descriptor type, the runtime helper and the generated `$key` types
     expect(text).toContain("import type { PropType } from 'vue'");
     expect(text).toContain("import { hasFragment } from '@flamme/runtime'");
     expect(text).toContain("import type { SpeciesPreview$key } from './artifacts/SpeciesPreview'");
     expect(text).toContain("import type { SpriteInfo$key } from './artifacts/SpriteInfo'");
-    // the validator is a thin predicate over the runtime helper
     expect(text).toContain(
       [
         'export function isSpeciesPreviewKey(value: unknown): value is SpeciesPreview$key {',
@@ -130,18 +126,11 @@ describe('the prop descriptor module', () => {
         '}',
       ].join('\n'),
     );
-    // the descriptor carries the generated type and the validator, not just `Object`
     expect(text).toContain(descriptor('SpeciesPreview', 'species'));
     expect(text).toContain(descriptor('SpriteInfo', 'species'));
-    // sorted by fragment name
     expect(text.indexOf('isSpeciesPreviewKey')).toBeLessThan(text.indexOf('isSpriteInfoKey'));
     await compiled.dispose();
 
-    // Dropped: "groups the `$key` imports of fragments that share an artifact module"
-    // and "whatever order the caller passes". Both pinned the options of the deleted
-    // TypeScript emitter (`artifactModule`): the compiler imports each `$key` from its
-    // own `./artifacts/<Name>` module and sorts the fragments, and no config reaches
-    // either decision.
   });
 
   it('emits a self-describing module when the project declares no fragments', async () => {
@@ -156,9 +145,6 @@ describe('the prop descriptor module', () => {
   });
 
   it('keeps the Vue suite’s checked-in mirror equal to the compiler output', async () => {
-    // `packages/vue` must not depend on `@flamme/core` (D1), so its fixture carries a copy of this
-    // module for its two fake fragments. The copy is only trustworthy while it stays byte-equal;
-    // `UPDATE_GOLDENS=1` rewrites it from the compiler.
     const compiled = await compileProps(MIRROR_FRAGMENTS);
     try {
       const emitted = compiled.file('props.ts');
@@ -167,9 +153,6 @@ describe('the prop descriptor module', () => {
         return;
       }
       const mirror = await readFile(VUE_MIRROR, 'utf8');
-      // The descriptors and the module doc are the compiler's own bytes. Only the import block
-      // differs: the compiler imports each `$key` from its own artifact module, while the mirror
-      // groups the two into `./artifacts.js` for a fixture whose artifacts share that module.
       expect(fragmentBlocks(mirror)).toBe(fragmentBlocks(emitted));
       expect(withGroupedImports(emitted)).toBe(mirror);
     } finally {

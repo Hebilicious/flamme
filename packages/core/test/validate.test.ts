@@ -220,9 +220,6 @@ describe('validation diagnostics', () => {
       'src/b.gql':
         'query B { species { moves(first: 1) @list(name: "Fav") { edges { node { learned_at } } } } }',
     });
-    // The conflict is an error naming the other declaration. The compiler reports it once from
-    // each side, so the list holds the same finding twice; the fact is the conflict and its text,
-    // not the count.
     const conflicts = diagnostics.filter((entry) => entry.code === 'FLM1012');
     expect(conflicts.length).toBeGreaterThanOrEqual(1);
     for (const conflict of conflicts) {
@@ -256,7 +253,6 @@ describe('validation diagnostics', () => {
 type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! }`,
       'src/a.gql': 'query Q { thing { id } }',
     });
-    // The schema-level finding is an error diagnostic of the run, exactly like a document's.
     expect(diagnostics.map((entry) => entry.code)).toEqual(['FLM1015']);
     expect(diagnostics[0]?.message).toBe(
       'Type "Thing" has more than one @key directive; declare the key fields once.',
@@ -297,7 +293,6 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
     );
   });
 
-
   it('FLM1023: not reported for a keyed type or a keyed interface, and reported for an embedded interface', async () => {
     const keyed = await diagnose({
       'src/a.gql': 'query A { species(id: 1) { id ...Preview } }',
@@ -305,9 +300,6 @@ type Thing @key(fields: ["child"]) @key(fields: ["id"]) { id: ID! child: Thing! 
     });
     expect(keyed.map((entry) => entry.code)).toEqual([]);
 
-    // `Node`'s only implementation is keyed, so its reference is addressable; `Loose`'s only
-    // implementation has no key, so the spread there cannot be addressed. `defaultKeys` is what
-    // makes `Node` keyed, exactly as the config would.
     const interfaceDiagnostics = await diagnose(
       {
         'schema.graphql': `type Query { nodes: [Node!]! loose: [Loose!]! }
@@ -324,7 +316,6 @@ type LooseImpl implements Loose { label: String! }`,
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain('is spread on "Loose"');
 
-    // a spread whose parent is not a composite is FLM1007, never FLM1023
     const scalar = await diagnose({
       'src/a.gql': 'query A { species(id: 1) { name { ...Preview } } }',
       'src/Preview.gql': 'fragment Preview on Species { name }',
@@ -343,9 +334,6 @@ type LooseImpl implements Loose { label: String! }`,
     expect(diagnostic.message).toContain('@paginate sends String');
     expect(diagnostic.location.file).toBe('src/a.gql');
 
-    // a compatible declaration is reused, not reported. (`mode: SinglePage`/`name:` keep the
-    // cursor-argument rules FLM1034/FLM1032 out of the way: those are separate findings the
-    // compiler reports for a bare infinite-mode `@paginate` and are not what this test is about.)
     const compatible = await diagnose({
       'src/a.gql': `query A($first: Int) { species(id: 1) { moves(first: $first) @paginate(mode: SinglePage, name: "Moves") { edges { node { learned_at } } } } }`,
     });

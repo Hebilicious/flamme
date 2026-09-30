@@ -119,7 +119,6 @@ describe('a @paginate connection that selects only nodes', () => {
     const { document, diagnostics } = await compile(DOCUMENT);
     expect(diagnostics).toEqual([]);
 
-    // the compiler asks the server for the edges the runtime writes an insert into
     expect(document.raw).toContain('edges {');
     expect(document.raw).toContain('nodes {');
     const moves = document.selection.fields?.['moves'];
@@ -128,25 +127,19 @@ describe('a @paginate connection that selects only nodes', () => {
     expect(edges?.visible).toBe(false);
     expect(edges?.selection?.fields?.['node']?.selection?.fields?.['__typename']).toBeDefined();
 
-    // the compiled artifact drives the runtime
     const artifact = artifactOf(document);
     const cache = new Cache({ keys: {}, defaultKeys: ['id'] });
     cache.write({ selection: artifact.selection, parent: ROOT, data: page('tackle', 'growl'), variables: VARIABLES });
 
     const read = (): MovesData | null =>
       cache.read<MovesData>({ selection: artifact.selection, parent: ROOT, variables: VARIABLES, mask: false }).data;
-    // the user's own selection reads the page's data
     expect(read()?.moves?.nodes?.map((move) => move.name)).toEqual(['tackle', 'growl']);
-    // the injected edges mirror the page: one edge per server row, each node keyed so the connection
-    // can list it
     expect(read()?.moves?.edges).toEqual([
       { __typename: 'MoveEdge', node: { __typename: 'Move', id: '1' } },
       { __typename: 'MoveEdge', node: { __typename: 'Move', id: '2' } },
     ]);
     expect(cache.lists.ids('Moves_List')).toEqual(['Move:1', 'Move:2']);
 
-    // the mutation payload's own record (a real payload selects the created node's keys), then the
-    // list operation the spread compiles to
     cache.write({
       selection: {
         fields: {
@@ -165,13 +158,9 @@ describe('a @paginate connection that selects only nodes', () => {
       cache.storage.baseLayer(),
     );
 
-    // the injected edges selection is what lets the insert write at all: without it the list
-    // manager finds no `edges` to attach the synthesized edge to and the operation is a silent
-    // no-op (`connectionEdges` in `cache/index.ts`), so the array would still hold two rows
     expect(read()?.moves?.edges).toEqual([
       { __typename: 'MoveEdge', node: { __typename: 'Move', id: '1' } },
       { __typename: 'MoveEdge', node: { __typename: 'Move', id: '2' } },
-      // the synthesized edge: the fresh anonymous object the list manager writes
       { __typename: 'MoveEdge', node: { __typename: 'Move', id: '3' } },
     ]);
     expect(cache.lists.ids('Moves_List')).toEqual(['Move:1', 'Move:2', 'Move:3']);

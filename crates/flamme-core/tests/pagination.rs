@@ -110,10 +110,6 @@ fn ir_of(text: &str) -> IrDocument {
     build_ir(&documents[0], &documents, &prepared.index, &schema, &config)
 }
 
-// ---------------------------------------------------------------------------
-// `@paginate(name:)`
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_named_paginate_enrols_the_connection_in_the_list_system() {
     let document = ir_of(
@@ -134,7 +130,6 @@ fn a_named_paginate_enrols_the_connection_in_the_list_system() {
         list.type_name, "Move",
         "the element type, not the connection type"
     );
-    // the artifact still carries the pagination spec beside it
     assert_eq!(
         moves.pagination.as_ref().map(|spec| spec.method.as_str()),
         Some("cursor")
@@ -163,7 +158,6 @@ fn a_paginate_without_a_name_warns_and_names_the_fix() {
         "the hint names the fix: {:?}",
         diagnostic.hint
     );
-    // and the document still compiles: a bare `@paginate` pages, it just cannot be targeted
     assert_eq!(
         codes_of("query Q { moves(first: 1) @paginate { edges { node { id } } } }"),
         ["FLM1032"]
@@ -182,10 +176,6 @@ fn list_and_paginate_on_one_field_is_rejected_with_houdinis_reasoning() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The four argument shapes (`lists/validate.go:1402-1448`)
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_cursor_connection_needs_first_or_last_outside_single_page() {
     let diagnostic = only(
@@ -198,7 +188,6 @@ fn a_cursor_connection_needs_first_or_last_outside_single_page() {
             .contains("with cursor-based pagination must have either")
     );
     assert!(diagnostic.message.contains("add \"first: 10\""));
-    // SinglePage exempts it, exactly as Houdini's `paginateMode != "SinglePage"` guard does
     assert_eq!(
         codes_of(
             "query Q { moves @paginate(mode: SinglePage, name: \"M\") { edges { node { id } } } }"
@@ -275,18 +264,11 @@ fn a_field_with_neither_strategy_is_rejected() {
 
 #[test]
 fn a_non_pagination_field_keeps_its_connection_diagnostic_only() {
-    // `plainNeither` is a list without offset/limit, so it is a valid *list* for `@list` and an
-    // invalid pagination target for `@paginate` (FLM1037). A field that is neither a connection nor
-    // a list is FLM1007, not a strategy diagnostic.
     assert_eq!(
         codes_of("query Q { plainNeither @paginate(mode: Infinite, name: \"P\") { id } }"),
         ["FLM1037"]
     );
 }
-
-// ---------------------------------------------------------------------------
-// The IR's method, direction and offset data
-// ---------------------------------------------------------------------------
 
 #[test]
 fn the_method_comes_from_the_value_type_and_the_direction_from_the_schema() {
@@ -367,11 +349,8 @@ fn an_offset_list_paginates_forward_with_limit_offset_variables() {
             .is_some_and(|child| child.fields.get("pageInfo").is_none()),
         "a list has no pageInfo to inject"
     );
-    // `keyRaw` keeps the user's own spelling (the offset literal included), which is what makes
-    // every Infinite page land under one key; `raw` is where the page variables appear.
     assert_eq!(plain.key_raw, "plain(limit: $limit, offset: 0)::paginated");
 
-    // the literal `offset: 0` becomes a page variable with that default; `limit` was already one
     assert!(
         document
             .raw
@@ -394,7 +373,6 @@ fn an_offset_list_paginates_forward_with_limit_offset_variables() {
         "the user's own declaration is untouched: {}",
         document.raw
     );
-    // the literal arrives as the injected variable's default in `input.defaults`
     assert_eq!(
         document.input.defaults.get("offset"),
         Some(&serde_json::json!(0))
@@ -471,10 +449,6 @@ fn an_infinite_connection_records_its_page_size_and_merge_directions() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// `_upsert` is a list-operation spread
-// ---------------------------------------------------------------------------
-
 #[test]
 fn upsert_is_recognised_as_a_list_operation_spread() {
     let config = RustConfig::default();
@@ -510,7 +484,6 @@ fn upsert_is_recognised_as_a_list_operation_spread() {
         imported_names: &[],
         index: &prepared.index,
     });
-    // No FLM1001: the pseudo-fragment resolves instead of being an unknown fragment.
     let unknown: Vec<&Diagnostic> = diagnostics
         .iter()
         .filter(|entry| entry.code == "FLM1001")
@@ -521,7 +494,6 @@ fn upsert_is_recognised_as_a_list_operation_spread() {
     );
     let action = flamme_core::validate::list_fragment_action("Fav_upsert");
     assert_eq!(action, Some(("Fav".to_string(), "upsert".to_string())));
-    // the operation reaches the artifact as `upsert`, which the runtime's `ListManager` applies
     let mutation = build_ir(&documents[1], &documents, &prepared.index, &schema, &config);
     let operations = mutation
         .selection
@@ -532,7 +504,6 @@ fn upsert_is_recognised_as_a_list_operation_spread() {
     assert_eq!(operations.len(), 1, "the spread records one operation");
     assert_eq!(operations[0].action, "upsert");
     assert_eq!(operations[0].list, "Fav");
-    // `_update` records no artifact operation and `_delete` is a directive, so neither is adopted.
     assert_eq!(
         flamme_core::validate::list_fragment_action("Fav_update"),
         None
@@ -542,10 +513,6 @@ fn upsert_is_recognised_as_a_list_operation_spread() {
         None
     );
 }
-
-// ---------------------------------------------------------------------------
-// The resolved `@paginate` mode in the artifact's recorded directives
-// ---------------------------------------------------------------------------
 
 /// A bare `@paginate` records the **resolved** mode, not the directive's spelling.
 ///
@@ -645,10 +612,8 @@ fn a_nodes_only_connection_gets_the_edges_tree_injected() {
             .is_some_and(|selection| selection.fields.get("__typename").is_some()),
         "the node carries __typename"
     );
-    // the user's own selection is untouched
     assert!(connection.fields.get("nodes").is_some());
 
-    // the wire document asks for the same repair, or the server returns no edges to write into
     let raw = &document.raw;
     assert!(
         raw.contains("edges {"),

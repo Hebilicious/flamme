@@ -81,7 +81,6 @@ export async function runCheck(root: string, json: boolean): Promise<Finished> {
     const result = await execFileAsync(process.execPath, args, { cwd: root, env: process.env });
     return { code: 0, out: splitLines(result.stdout), err: splitLines(result.stderr) };
   } catch (error) {
-    // A non-zero exit is `execFile`'s rejection, and both streams are on the error.
     return {
       code: exitCodeOf(error),
       out: splitLines(streamOf(error, 'stdout')),

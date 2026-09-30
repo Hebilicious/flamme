@@ -45,7 +45,6 @@ export const spriteInfoSelection: SubscriptionSelection = {
         fields: {
           ...typename(),
           front: { type: 'String', modifiers: 'String!', keyRaw: 'front', visible: true },
-          // injected for the parent write but masked out of the fragment's own read
           back: { type: 'String', modifiers: 'String!', keyRaw: 'back', visible: false },
         },
       },
@@ -114,8 +113,6 @@ export const connectionSelection: SubscriptionSelection = {
       type: 'PageInfo',
       modifiers: 'PageInfo!',
       keyRaw: 'pageInfo',
-      // the user selected `pageInfo { hasNextPage hasPreviousPage }`, so the field itself is part of
-      // the parent's own masked result; only the injected cursors are invisible
       visible: true,
       selection: {
         fields: {

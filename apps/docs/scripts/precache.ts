@@ -92,8 +92,6 @@ export async function versionOf(dist: string, urls: readonly string[]): Promise<
   );
   for (const [url, bytes] of parts) {
     hash.update(url);
-    // By the file, not by the URL: `/` and `/index.html` are the same bytes under two names, and the
-    // build tag has to be normalised for both of them.
     const html = fileFor(url).endsWith('.html');
     hash.update(html ? normaliseBuildTag(bytes.toString('utf8')) : bytes);
   }

@@ -132,7 +132,6 @@ describe('behaviour 2 — the cache policies', () => {
     const { client, mock } = seeded();
     const store = client.observe<InfoData>({ artifact: infoArtifact(), variables: INFO_VARIABLES });
 
-    // no queued response: the request stays in flight until `respond` is called
     const result = await store.send({ variables: INFO_VARIABLES, policy: 'CacheAndNetwork' });
 
     expect(result.data?.species?.name).toBe('Bulbasaur');

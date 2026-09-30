@@ -13,9 +13,6 @@
 
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-// `URL` is imported, not taken from the global: a jsdom test environment replaces
-// the global with one that resolves a relative path against `http://localhost`, and
-// the binding path would come out as `undefined`.
 import { fileURLToPath, URL } from 'node:url';
 
 /** Where the built module lives, relative to this package. */

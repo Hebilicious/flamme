@@ -122,15 +122,11 @@ function restored(queue: readonly StoredMutation[] = [queued()]): {
 
 describe('a restored snapshot fills the payload, it does not replace it', () => {
   it('keeps the payload values and adds what only the snapshot has', async () => {
-    // no queue: this case is about the merge, and a replayed write would move the very records it
-    // asserts on (its optimistic layer writes one of them, and its confirmation writes the other
-    // half of the answer into the base layer)
     const { harness } = restored([]);
     harness.client.hydrate(payload());
     await harness.local.restore();
 
     const records = harness.client.serialize().records;
-    // the payload's record is what a read returns, not the device's older copy
     expect(records['Species:1']).toEqual({
       __typename: 'Species',
       id: 1,
@@ -138,7 +134,6 @@ describe('a restored snapshot fills the payload, it does not replace it', () => 
       favorite: false,
     });
     expect(readName(harness, 'Species:1')).toBe('PAYLOAD');
-    // ...and a record the payload never carried still comes from the device
     expect(records['Species:99']).toEqual({
       __typename: 'Species',
       id: 99,
@@ -164,13 +159,10 @@ describe('a restored snapshot fills the payload, it does not replace it', () => 
     await harness.local.restore();
 
     expect(harness.local.queue).toHaveLength(1);
-    // the queued write's optimistic layer is derived from the queue, as before the change; the
-    // layer is above the base, so the read sees it while the payload's own record is untouched
     expect(harness.client.cache.storage.get('Species:99', 'name')).toBe('Renamed');
     expect(harness.local.status.pending).toBe(1);
     harness.dispose();
 
-    // the reload with a network: the queued write goes out once and the queue drains
     const transport = harness.transport;
     transport.online = true;
     const second = createHarness({ adapter, transport, withPlugin: true });
@@ -214,8 +206,6 @@ describe('a restored snapshot fills the payload, it does not replace it', () => 
     harness.client.hydrate(payload());
     await harness.local.restore();
 
-    // the payload is untouched, nothing from the older build's snapshot came in, and the refusal
-    // is reported rather than swallowed
     expect(harness.client.serialize().records['Species:1']?.['name']).toBe('PAYLOAD');
     expect(harness.client.serialize().records['Species:99']).toBeUndefined();
     expect(errors[0]).toMatch(/the stored cache was refused/);

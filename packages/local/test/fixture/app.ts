@@ -103,8 +103,6 @@ export async function createDemoApp(options: DemoAppOptions = {}): Promise<DemoA
   const transport = options.transport ?? createDemoTransport();
   const adapter = options.adapter ?? memoryAdapter();
   const online = options.online ?? ((): boolean => transport.online);
-  // the two-step wiring: the store exists first, so its pipeline plugin can go into the client's
-  // plugin list, and `connect()` binds it to the client that list built
   const local = createLocalFirst({
     adapter,
     online,
@@ -133,8 +131,6 @@ export async function createDemoApp(options: DemoAppOptions = {}): Promise<DemoA
 
   const records: readonly FlammeRoute[] = [
     {
-      // the generator's own shape: a layout at `/` that redirects to its index page, and the page
-      // record nested under it with an absolute path and its params
       name: '+layout',
       path: '/',
       redirect: '/1',
@@ -165,7 +161,6 @@ export async function createDemoApp(options: DemoAppOptions = {}): Promise<DemoA
     },
   ];
 
-  // the generated shim's own call: the router then reads the table through its documented path
   setGeneratedRoutes(records);
   const { router, dataLoader } = await createFlammeRouter({
     client,
@@ -173,7 +168,6 @@ export async function createDemoApp(options: DemoAppOptions = {}): Promise<DemoA
   });
 
   if (options.restoreFirst === true) {
-    // the documented order: the cache and the queue exist before the first component renders
     await local.restore();
   }
 

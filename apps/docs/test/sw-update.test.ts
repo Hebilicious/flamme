@@ -95,7 +95,6 @@ class StubContainer {
 
   register(): Promise<unknown> {
     this.controller = this.worker;
-    // The worker on its way in, as the browser reports it in each state. Live, as the browser's are.
     const arriving = (): StubWorker | null => this.arriving;
     const installing = (): StubWorker | null =>
       arriving()?.state === 'installing' ? arriving() : null;
@@ -174,8 +173,6 @@ async function settle(ms = 30): Promise<void> {
   await new Promise((done) => setTimeout(done, ms));
 }
 
-
-
 /** Loads a fresh copy of the page module, so its module-level state starts empty. */
 async function loadPage(): Promise<PageModule> {
   vi.resetModules();
@@ -206,9 +203,7 @@ describe('the version handshake', () => {
   beforeEach(() => {
     sessionStorage.clear();
     document.head.innerHTML = '';
-    // The page says why it is reloading; the test reads that rather than printing it eight times.
     warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    // jsdom cannot navigate, so the observation is that the page asked to.
     reload = vi.fn<() => void>();
     Object.defineProperty(window, 'location', {
       value: { reload, href: 'http://localhost/proofs/', origin: 'http://localhost' },
@@ -279,8 +274,6 @@ describe('the version handshake', () => {
   });
 
   it('leaves a document with no build tag alone', async () => {
-    // A dev server, and the placeholder before the stamp: there is nothing to compare, so nothing is
-    // reloaded. Reloading here would be a loop on every page of a dev server.
     const { stop } = await page(null, 'build-two');
     const placeholder = await page(BUILD_PLACEHOLDER, 'build-two');
     await expectNothing();
@@ -296,8 +289,6 @@ describe('the version handshake', () => {
   });
 
   it('reloads a page that a new worker claims, on the takeover message', async () => {
-    // The page booted under a worker of its own build; a deploy replaces it and the new worker
-    // announces itself. The page's markup is now a build behind, and this is how it finds out.
     const { container, stop } = await page('build-one', 'build-one');
     await expectNothing();
     expect(reload).not.toHaveBeenCalled();
@@ -317,18 +308,12 @@ describe('the version handshake', () => {
   });
 
   it('reloads a page that boots under a newer worker, without any event', async () => {
-    // The browser's update check runs before the document is created, so a page can boot with an
-    // older build's markup under a newer worker and never see a `controllerchange` at all.
     const { stop } = await page('build-one', 'build-three');
     expect(await waitForReloads(1)).toBe(1);
     stop();
   });
 
   it('does not reload a page that is the build of the worker on its way in', async () => {
-    // The deploy-in-flight case, and the reason it is not a reload: the navigation was answered with
-    // the *new* build's HTML while that build's worker was still installing, so the page reads as the
-    // new build under the worker being replaced. The page is already current; reloading it would
-    // discard it, mid-load, into a navigation the incoming worker still has to answer.
     const { stop } = await page('build-two', 'build-one', 'build-two');
     expect(reload).not.toHaveBeenCalled();
     expect(warned).not.toHaveBeenCalled();
@@ -336,9 +321,6 @@ describe('the version handshake', () => {
   });
 
   it('reloads when the worker on its way in turns out to be a different build', async () => {
-    // The page's markup is a build no worker has, so it is stale. The arrival is waited for first,
-    // because a worker that is still installing cannot always answer yet, and the reload follows the
-    // install that does not serve this document.
     const { container, stop } = await page('build-one', 'build-two', 'build-three');
     await expectNothing();
     expect(reload).not.toHaveBeenCalled();
@@ -348,8 +330,6 @@ describe('the version handshake', () => {
   });
 
   it('does not reload a page while the worker that serves it is still installing', async () => {
-    // The page's markup is the arriving worker's build, but the worker cannot answer yet, so the page
-    // waits: reloading into an install would be reloading into the state this check exists for.
     const { container, stop } = await page('build-three', 'build-two', 'build-three');
     await expectNothing();
     expect(reload).not.toHaveBeenCalled();
@@ -360,9 +340,6 @@ describe('the version handshake', () => {
   });
 
   it('releases a worker that installed and is waiting', async () => {
-    // A worker that ends up waiting is a reader on the previous build with the previous build's
-    // cache; any open page tells it to take over. A worker that is already waiting when the page
-    // registers is released immediately.
     const { container, stop } = await page('build-one', 'build-one', 'build-two', 'installed');
     expect(container.arriving?.sent).toContainEqual({ type: SKIP_WAITING });
     stop();
@@ -379,8 +356,6 @@ describe('the version handshake', () => {
   });
 
   it('waits for the document to load before reloading it', async () => {
-    // The check runs at boot, which is before `load`. A reload issued then interrupts the load the
-    // reader is waiting for, so it is deferred by exactly one event.
     Object.defineProperty(document, 'readyState', { value: 'loading', configurable: true });
     const { stop } = await page('build-one', 'build-two');
     await expectNothing();
@@ -391,9 +366,6 @@ describe('the version handshake', () => {
   });
 
   it('does not reload twice for the same document', async () => {
-    // The bound on the loop: a deploy whose HTML never reaches the reader (a proxy, a broken stamp)
-    // must leave a page a build behind rather than reloading it forever. The page comes back with the
-    // same markup it reloaded away from, and the second comparison stays put.
     const { container, stop } = await page('build-one', 'build-two');
     expect(await waitForReloads(1)).toBe(1);
     container.dispatch('controllerchange');

@@ -51,8 +51,6 @@ function parseParts(body: string): readonly Part[] {
       continue;
     }
     const raw = chunk.slice(separator + 4);
-    // The last part is followed by the terminating boundary (`\r\n-----\r\n`), which the split on
-    // the part delimiter leaves attached to it.
     const terminator = raw.indexOf('\r\n---');
     const payload = (terminator === -1 ? raw : raw.slice(0, terminator)).trim();
     if (payload === '' || payload.startsWith('--')) {
@@ -152,8 +150,6 @@ describe('without the accept header', () => {
     const species = isJsonObject(data) ? data['species'] : undefined;
     expect(isJsonObject(species)).toBe(true);
     expect(isJsonObject(species) ? species['name'] : undefined).toBe('Bulbasaur');
-    // The whole point: a client that did not ask for incremental delivery, or a server that does not
-    // implement it, still receives the deferred fields in the first (and only) payload.
     expect(isJsonObject(species) ? species['evolution_chain'] : undefined).toBeDefined();
   });
 
@@ -193,7 +189,6 @@ describe('with the accept header', () => {
     const species = isJsonObject(initial?.data) ? initial.data['species'] : undefined;
     expect(isJsonObject(species)).toBe(true);
     expect(isJsonObject(species) ? species['name'] : undefined).toBe('Bulbasaur');
-    // The deferred fragment's fields are genuinely absent from the first payload.
     expect(isJsonObject(species) ? 'evolution_chain' in species : true).toBe(false);
 
     expect(patch?.hasNext).toBe(false);
@@ -294,8 +289,6 @@ fragment EvolutionChain on Species {
 `,
       { accept: ACCEPT },
     );
-    // The species resolver throws for an out-of-range id, so even the initial payload carries the
-    // error; the deferred patch must not turn it into a broken HTTP response.
     expect(response.status).toBe(200);
     expect(response.parts.length).toBeGreaterThanOrEqual(1);
     const errors = response.parts.flatMap((part) => part.errors ?? []);
@@ -374,7 +367,6 @@ fragment EvolutionChain on Species {
 `,
       { accept: ACCEPT },
     );
-    // Nothing follows the initial payload, so it carries the whole list and no `hasNext`.
     expect(response.parts).toHaveLength(1);
     const species = isJsonObject(response.parts[0]?.data) ? response.parts[0].data['species'] : undefined;
     expect(Array.isArray(isJsonObject(species) ? species['evolution_chain'] : undefined)).toBe(true);
@@ -394,7 +386,6 @@ fragment EvolutionChain on Species {
 `,
       { accept: ACCEPT, variables: { with: false } },
     );
-    // Nothing is deferred, so the plan is empty and the handler answers the plain JSON response.
     expect(response.contentType.startsWith('application/json')).toBe(true);
     const parsed: unknown = JSON.parse(response.body);
     const species = isJsonObject(parsed) && isJsonObject(parsed['data']) ? parsed['data']['species'] : undefined;
@@ -422,7 +413,6 @@ fragment EvolutionChain on Species {
       });
       const reader = response.body?.getReader();
       expect(reader).toBeDefined();
-      // The first chunk arrives well before the deferred patch does.
       const first = await reader?.read();
       const firstAt = Date.now() - started;
       expect(firstAt).toBeLessThan(150);

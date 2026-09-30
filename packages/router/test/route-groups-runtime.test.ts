@@ -205,7 +205,6 @@ function routes(page: Component, group: Component): readonly FlammeRoute[] {
       loaders: [],
     },
     {
-      // the group layout: no URL segment of its own, so it renders at the root layout's URL
       name: '(types).+layout',
       path: '/',
       parent: '+layout',
@@ -216,7 +215,6 @@ function routes(page: Component, group: Component): readonly FlammeRoute[] {
       loaders: [{ load: loaderOf(TYPES, ID_PARAM) }],
     },
     {
-      // a page inside the group: the group elides its segment, so its URL is `/:id`
       name: '(types).[id]',
       path: '/:id',
       parent: '(types).+layout',
@@ -276,7 +274,6 @@ describe('a group’s loader belongs to the group’s record', () => {
   it('gives each component the loader of the record that renders it', async () => {
     const mounted = await mountGroup(barrierTransport(DOCUMENTS).fetch);
 
-    // the page reads its own document; the group reads its own, and neither reads the other's
     expect(mounted.text('[data-testid="page"]')).toBe('Bulbasaur');
     expect(mounted.text('[data-testid="group"]')).toBe('types of 1');
 
@@ -288,10 +285,7 @@ describe('a group’s loader belongs to the group’s record', () => {
     const mounted = await mountGroup(transport.fetch);
 
     expect(transport.names.toSorted()).toEqual([...DOCUMENTS].toSorted());
-    // every request was on the wire before any answer arrived: a guard that awaited its loaders one
-    // at a time can never reach two, and its barrier rejections are swallowed as expected errors
     expect(transport.maxInFlight()).toBe(DOCUMENTS.length);
-    // the navigation completed: no loader was left waiting on another
     expect(mounted.router.currentRoute.value.path).toBe('/1');
     expect(mounted.text('[data-testid="group"]')).toBe('types of 1');
 
@@ -299,8 +293,6 @@ describe('a group’s loader belongs to the group’s record', () => {
   });
 
   it('loads a declared document no component reads', async () => {
-    // the group layout's component renders without reading: the declaration is what the
-    // navigation's loader list is built from, so the request goes out anyway
     const transport = barrierTransport(DOCUMENTS);
     const mounted = await mountGroup(transport.fetch, Page, SilentGroup);
 
@@ -312,13 +304,9 @@ describe('a group’s loader belongs to the group’s record', () => {
   });
 
   it('rejects a request issued before its siblings, so a waterfall regression fails here', async () => {
-    // The barrier above is only evidence if it has teeth: one request on its own (what a guard that
-    // awaited its loaders in sequence would issue first) never gets an answer.
     const transport = barrierTransport(DOCUMENTS);
     const flamme = createFlamme({ fetch: transport.fetch });
 
-    // the client wraps the transport's rejection in a `NetworkError`, so the barrier's own message
-    // is the cause
     const rejection: unknown = await flamme.client.query(SPECIES, { variables: { id: 1 } }).then(
       () => null,
       (error: unknown) => error,
@@ -334,7 +322,6 @@ describe('a group’s loader belongs to the group’s record', () => {
 describe('the retired document option', () => {
   it('throws a message that points at fragments and component-owned queries', async () => {
     const mounted = await mountGroup(barrierTransport(DOCUMENTS).fetch);
-    // the option is gone from the type, which is the point, so the call is forced through it
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an absent option is the case under test
     const retired = { document: 'types' } as unknown as Parameters<typeof usePageQuery>[0];
 

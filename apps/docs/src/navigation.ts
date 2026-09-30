@@ -51,13 +51,10 @@ function prefetchRoute(router: Router, href: string): void {
     for (const record of router.resolve(href).matched) {
       for (const component of Object.values(record.components ?? {})) {
         if (!isLazyLoader(component)) continue;
-        // The import's own promise, deliberately not awaited: it is warm by the time the reader
-        // finishes the click, and a chunk that will not load is the navigation's problem.
         component().catch(() => {});
       }
     }
   } catch {
-    // An unresolvable location is the router's to report; a hover must not throw.
   }
 }
 
@@ -81,8 +78,6 @@ function routedLink(event: MouseEvent): { readonly anchor: HTMLAnchorElement; re
   }
   if (url.origin !== location.origin) return null;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  // A file the static host serves (an asset, the search index) is not a route: a path with an
-  // extension is left to the browser, so a future download link keeps working.
   if (/\.[a-z0-9]+$/i.test(url.pathname)) return null;
   return { anchor, url };
 }
@@ -131,7 +126,6 @@ async function pushAndSettle(router: Router, to: string): Promise<void> {
   await router.push(to);
   await nextTick();
   scrollToTarget();
-  // Last, and deliberately not awaited: the navigation is over when the new page is in the DOM.
   fadeContentIn();
 }
 
@@ -184,28 +178,18 @@ export function installClientNavigation(router: Router, options: NavigationOptio
     const link = routedLink(event);
     if (link === null) return;
     const current = new URL(location.href);
-    // An anchor on the page the reader is already on is the browser's: the URL changes, no loader
-    // runs, and the browser scrolls. A fragment on another path is this module's, because the
-    // element does not exist until the new page renders.
     if (link.url.pathname === current.pathname && link.url.search === current.search) return;
     event.preventDefault();
     void navigateTo(router, `${link.url.pathname}${link.url.search}${link.url.hash}`).catch(() => {
-      // A navigation the router aborted (a guard, a duplicate) leaves the reader where they are.
     });
   };
 
   const onHover = (event: Event): void => prefetchFromEvent(router, event);
 
-  // `pointerover`/`focusin` are the two delegated events that cover a mouse and a keyboard: an
-  // anchor's own `pointerenter` does not bubble, and a keyboard reader tabs straight to a link.
-  // `click` bubbles rather than captures, so a handler of the app's own that calls
-  // `preventDefault()` is honoured before this one routes the link.
   document.addEventListener('click', onClick);
   document.addEventListener('pointerover', onHover, { passive: true });
   document.addEventListener('focusin', onHover);
 
-  // Viewport entry: the links a reader can already see are warmed before the click, which is what
-  // makes a first navigation feel instant on a page full of links.
   const seen = new WeakSet<Element>();
   const observer =
     typeof IntersectionObserver === 'function'

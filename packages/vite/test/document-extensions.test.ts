@@ -149,13 +149,10 @@ const MIXED: readonly FixtureFile[] = [
   { path: 'src/pages/+layout.graphql', content: 'query Chrome { favorites { id } }\n' },
   { path: 'src/pages/index.vue', content: page('<h1>Home</h1>') },
   { path: 'src/pages/index/+page.graphql', content: 'query Home { favorites { id name } }\n' },
-  // two routes with the same document basename: the routing convention's own document
-  // (`+page.graphql`) is exempt from FLM1010 however many routes declare one
   { path: 'src/pages/other.vue', content: page('<p>Other</p>') },
   { path: 'src/pages/other/+page.graphql', content: 'query Other { favorites { name } }\n' },
   { path: 'src/pages/about.vue', content: page('<p>About</p>') },
   { path: 'src/pages/about/+page.gql', content: 'query About { favorites { flavorText } }\n' },
-  // a standalone `.graphql` document, imported by ordinary source
   { path: 'src/documents/Info.graphql', content: 'query Info { favorites { name } }\n' },
   {
     path: 'src/used.ts',
@@ -172,17 +169,14 @@ describe('.graphql documents', () => {
 
     const result = await generate(config);
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    // the standalone `.graphql` document compiled like any other
     await expect(readFile(join(dir, '.flamme/artifacts/Info.ts'), 'utf8')).resolves.toContain(
       'query Info',
     );
-    // and both extensions are declared for every document surface
     const ambient = await readFile(join(dir, '.flamme/ambient.d.ts'), 'utf8');
     expect(ambient).toContain("declare module '*/Info.graphql'");
     expect(ambient).toContain("declare module '*/Info.gql'");
     expect(ambient).toContain("declare module '*/Home.graphql'");
 
-    // the router: `+page.graphql` is the page's document, `+page.gql` is the other page's
     const extraction = await extractProject(config, {});
     const routes = await generateRoutes({
       config,
@@ -197,7 +191,6 @@ describe('.graphql documents', () => {
     expect(table).toContain('DocChrome');
     expect(routes.warnings).toEqual([]);
 
-    // the typed import: `import Info from './documents/Info.graphql'` resolves
     await writeTsconfig(dir);
     const checked = await typecheck(dir);
     expect(checked.output).not.toMatch(/error TS/u);
@@ -210,8 +203,6 @@ describe('.graphql documents', () => {
     await generate(config);
     await writeTsconfig(dir);
 
-    // removing the `.graphql` declaration is what "only `.gql`" used to mean: the same import is
-    // an unresolved module, so the passing run above is not a vacuous one
     const ambientPath = join(dir, '.flamme/ambient.d.ts');
     const ambient = await readFile(ambientPath, 'utf8');
     await writeFile(
@@ -239,7 +230,6 @@ describe('.graphql documents', () => {
       { path: 'src/pages/extra/+page.graphql', content: 'query Extra { favorites { id } }\n' },
     ]);
     const narrowedConfig = await loadConfig(narrowed);
-    // the default include is built from the list, so `.graphql` is not even discovered
     expect(narrowedConfig.include[0]).toBe('src/**/*.{vue,ts,tsx,gql}');
     const narrowedResult = await generate(narrowedConfig);
     expect(narrowedResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
@@ -250,7 +240,6 @@ describe('.graphql documents', () => {
       /ENOENT/u,
     );
 
-    // extended to a custom extension: discovery, compilation, ambient and the route document
     const custom = await project([
       { path: 'schema.graphql', content: SCHEMA },
       {

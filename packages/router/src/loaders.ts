@@ -108,7 +108,6 @@ export function createRouteLoaders(client: Client): RouteLoaders {
  * ```
  */
 export function routeLoadersKey<TMap extends object>(): InjectionKey<TMap> {
-  // A fresh symbol per call is the runtime identity; the map's shape is the caller's declaration.
   return Symbol('flamme-route-loaders');
 }
 

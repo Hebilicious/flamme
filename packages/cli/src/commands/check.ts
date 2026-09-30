@@ -34,9 +34,6 @@ export interface CheckContext {
 /** Runs `flamme check` and returns its exit code. */
 export async function runCheck(context: CheckContext): Promise<ExitCode> {
   const project = await loadProjectConfig(context.io, context.configFile);
-  // The client's own config is what compiles: its schema, its globs, its generated directory. The
-  // project config stays the reporting scope, because ownership (`FLM2006`/`FLM2007`) and the
-  // declared client list are project-level facts a narrowed config no longer carries.
   const scope = clientScopeOf(project, context.client);
   const result = await generate(scope, { check: true, persisted: context.persisted });
   const run = runDiagnosticsOf(result, project);

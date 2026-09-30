@@ -212,8 +212,6 @@ function encodeLearnset(
   maskIds: Map<number, number>,
   masks: number[],
 ): CompactLearnRef[] {
-  // One entry per (move, method, level): the generations it appears in become a mask. The entry is
-  // keyed by what it holds, so two generations that agree collapse into one bit each.
   const grouped = new Map<string, { move: number; method: number; level: number; mask: number }>();
   for (const ref of record.moves) {
     const move = moveIds.get(ref.name);
@@ -341,8 +339,6 @@ function decodeLearnRef(wire: CompactSnapshot, ref: CompactLearnRef): SnapshotMo
   const [method, level] = pair;
   const learnedBy = methodName(method);
   const refs: SnapshotMoveRef[] = [];
-  // One bit is one generation, and the loop stops at the mask's highest set bit: `shift` is this
-  // generation's bit, which is cheaper than recomputing it (and validating it) per reference.
   let shift = 1;
   for (let generation = 1; bits >>> (generation - 1) !== 0; generation += 1, shift <<= 1) {
     if ((bits & shift) !== 0) {
@@ -387,11 +383,6 @@ function decodeSpecies(wire: CompactSnapshot, record: CompactSpecies): SnapshotS
     generation,
     flavor_text,
     evo_chain: [...evo_chain],
-    // The file groups a move's generations into one entry; the readable shape is one reference per
-    // generation, in the order `data/pokeapi.ts` extracts them: generation, then method rank, then
-    // level. The rank is precomputed because the comparator runs a few million times over the dex,
-    // and ties are left to the sort's stability: the file's entries are in move-slug order, which is
-    // the tie order the extraction writes.
     moves: learnset
       .flatMap((entry) => decodeLearnRef(wire, entry))
       .map((move) => ({ move, rank: METHOD_RANKS.get(move.method) ?? MOVE_METHODS.length }))

@@ -100,7 +100,6 @@ export class RequestRegistry {
             listeners.delete(listener);
           };
         },
-        // copied before iterating: a joiner may leave while the fan-out is running
         publish: (patch) => {
           for (const listener of Array.from(listeners)) {
             listener(patch);
@@ -108,7 +107,6 @@ export class RequestRegistry {
         },
       },
       onFirstPayload: (listener) => {
-        // a read that joins after the payload landed still learns it: the entry remembers it
         if (entry.firstPayload !== null) {
           listener(entry.firstPayload);
           return () => {};
@@ -120,7 +118,6 @@ export class RequestRegistry {
       },
       publishFirstPayload: (result) => {
         if (entry.firstPayload !== null) {
-          // a `hasNext: true` commit later in the same stream is a patch, not the first payload
           return;
         }
         entry.firstPayload = result;

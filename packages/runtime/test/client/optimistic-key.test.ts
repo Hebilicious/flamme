@@ -192,7 +192,6 @@ describe('@optimisticKey', () => {
       throw new Error('the optimistic insert is missing from the list');
     }
     expect(temporary.startsWith('Species:@@optimistic:')).toBe(true);
-    // the record itself is readable at the generated id, and so is the link the payload wrote
     expect(client.cache.storage.resolve(temporary, 'name').value).toBe('Bulbasaur');
     expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').value).toBe(temporary);
 
@@ -218,10 +217,8 @@ describe('@optimisticKey', () => {
     await promise;
     await flush();
 
-    // the list membership and the parent link both point at the real id
     expect(listIds(client)).toEqual(['Species:1', 'Species:2', 'Species:42']);
     expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').value).toBe('Species:42');
-    // the record's own fields moved with it, and the temporary record is gone from the cache
     expect(client.cache.storage.resolve('Species:42', 'name').value).toBe('Bulbasaur');
     const serialized = client.serialize();
     expect(serialized.records['Species:42']?.['name']).toBe('Bulbasaur');
@@ -245,7 +242,6 @@ describe('@optimisticKey', () => {
     await expect(promise).rejects.toThrow(/rejected before a response existed/);
     await flush();
 
-    // the layer is gone: the optimistic membership, the link and the record with it
     expect(listIds(client)).toEqual(['Species:1', 'Species:2']);
     expect(client.cache.storage.resolve('ToggleFavoriteOutput:p1', 'species').found).toBe(false);
     expect(client.cache.storage.resolve(temporary, 'name').found).toBe(false);
@@ -263,9 +259,6 @@ describe('@optimisticKey', () => {
     await flush();
     const temporary = listIds(client)[2] ?? '';
 
-    // something removed the optimistic record before the server answered (here: a delete landed on
-    // the row). The confirmed id can no longer move the record; the remap has to say so rather than
-    // leaving a generated id in the cache.
     client.cache.delete(temporary, { layer: client.cache.storage.topLayer() });
 
     const warnings: string[] = [];
@@ -283,12 +276,9 @@ describe('@optimisticKey', () => {
 
     expect(warnings.some((message) => message.includes('@optimisticKey'))).toBe(true);
     expect(warnings.some((message) => message.includes(temporary))).toBe(true);
-    // no generated id survives anywhere: the delete that removed the optimistic row wins for the
-    // list membership, which is the documented outcome of removing a record that is still in flight
     expect(listIds(client)).toEqual(['Species:1', 'Species:2']);
     expect(listIds(client).some((id) => id.includes('@@optimistic:'))).toBe(false);
     expect(client.serialize().records[temporary]).toBeUndefined();
-    // the confirmed record itself is on the wire under its real id: only the remap was skipped
     expect(client.cache.storage.resolve('Species:42', 'name').value).toBe('Bulbasaur');
     client.dispose();
   });

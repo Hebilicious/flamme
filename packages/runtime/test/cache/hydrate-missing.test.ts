@@ -115,8 +115,6 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
     cache.hydrateMissing(snapshot());
 
     const serialized = cache.serialize();
-    // record-level precedence: the payload's record is untouched, and a field the payload never
-    // selected does not come back from the older copy
     expect(serialized.records[SPECIES]).toEqual({ __typename: 'Species', id: 1, name: 'PAYLOAD' });
     expect(serialized.records['Species:99']).toEqual({
       __typename: 'Species',
@@ -125,14 +123,11 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
     });
     expect(serialized.links[SPECIES]).toEqual({ evolution_chain: 'Species:1' });
     expect(serialized.links['Species:99']).toEqual({ evolution_chain: 'Species:1' });
-    // the payload's list membership is the answer for that list; the snapshot had a different one
     expect(cache.list('FavoriteSpecies').ids()).toEqual(['Species:1']);
-    // the payload's page is not replaced, and the snapshot's page is knowledge the payload lacked
     expect(Object.keys(serialized.pages).toSorted()).toEqual([
       'Info.species|{"id":1}',
       'Info.species|{"id":99}',
     ]);
-    // the payload's write time survives: a restore must not make fresh data look old
     expect(serialized.fetchedAt).toBe(5_000);
   });
 
@@ -197,13 +192,11 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
     cache.setPage('kept', connectionSnapshot([SPECIES], '0'), 'SinglePage');
     cache.hydrateMissing(snapshot());
     expect(cache.serialize().pages['kept']).toBeDefined();
-    // and the snapshot's own page came along
     expect(cache.serialize().pages['Info.species|{"id":99}']).toBeDefined();
   });
 
   it('seeds a list the cache registered without a membership array', () => {
     const cache = new Cache(CONFIG, clock);
-    // registration alone is not an answer about membership: only the membership array is
     cache.lists.register('FavoriteSpecies', {
       name: 'FavoriteSpecies',
       type: 'Species',
@@ -215,9 +208,6 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
 
   it('keeps a record the payload wrote through the ordinary write path', () => {
     const cache = new Cache(CONFIG, clock);
-    // `flavor_text` is selected by the root species record only: the fixture's `evolution_chain`
-    // entries carry the same `Species:1` key with a different name, so a name assertion would be
-    // about the nested preview record rather than about this write
     cache.write({
       selection: infoSelection,
       data: { species: speciesPayload({ flavor_text: 'WRITTEN' }) },

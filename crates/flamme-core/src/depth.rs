@@ -71,8 +71,6 @@ pub fn document_depth(document: &Document) -> usize {
         let root = match definition {
             Definition::Operation(operation) => &operation.selection_set,
             Definition::Fragment(fragment) => &fragment.selection_set,
-            // A type system definition has no selection set, and the extraction rejects
-            // the document before this walk sees it.
             Definition::TypeSystem(_) => continue,
         };
         deepest = deepest.max(selection_set_depth(root));
@@ -241,14 +239,11 @@ fn expansion_depths(nodes: &[SpreadNode], index: &HashMap<String, usize>) -> Has
                     Some(position) => {
                         outside = outside.max(depth.saturating_add(depths[*position]));
                     }
-                    // An unknown fragment is not inlined at all.
                     None => {}
                 }
             }
         }
         let value = if cyclic {
-            // A path through the component visits at most `component.len()` of its
-            // fragments, each adding its own nesting and the depth of its spread.
             plain.max(outside).saturating_add(
                 component.len().saturating_mul(plain.saturating_add(inside).saturating_add(1)),
             )
@@ -375,7 +370,6 @@ pub fn scan_nesting(source: &str, max: usize) -> Option<(usize, usize)> {
             }
             b'"' => {
                 if bytes.get(index + 1) == Some(&b'"') && bytes.get(index + 2) == Some(&b'"') {
-                    // A block string: `\"""` is an escaped terminator, `"""` ends it.
                     index += 3;
                     while index < length {
                         if bytes[index] == b'\\'
@@ -396,8 +390,6 @@ pub fn scan_nesting(source: &str, max: usize) -> Option<(usize, usize)> {
                         index += 1;
                     }
                 } else {
-                    // A plain string. A newline ends it here; the lexer reports the
-                    // unterminated literal with graphql-js's own message.
                     index += 1;
                     while index < length {
                         match bytes[index] {
@@ -440,11 +432,6 @@ mod tests {
         let document = parse_document("query Deep { me { friends { id } } }").expect("parses");
         assert_eq!(document_depth(&document), 3);
 
-        // 400 nested selection sets, under the parser's own ceiling: the walk must
-        // measure it without recursing, since that is what makes it safe on a
-        // document the parser accepted at the ceiling itself. The depth is kept well
-        // under the ceiling because a debug build's frames are larger and this test
-        // runs on the harness's thread stack.
         let mut body = "id".to_string();
         for _ in 0..400 {
             body = format!("friends {{ {body} }}");
@@ -466,8 +453,6 @@ mod tests {
                 MAX_PARSE_NESTING
             )
         );
-        // The position is the character that crossed the ceiling, not the source's
-        // start: the scan reports as it goes and never builds a tree.
         assert_eq!(error.line, 1);
         assert_eq!(error.column, (MAX_PARSE_NESTING + 1) as u32);
     }
@@ -479,8 +464,6 @@ mod tests {
             "query Deep { me { ...More } }\nfragment More on User { friends { friends { id } } }",
         )
         .expect("parses");
-        // The query nests two sets and the fragment three; the spread is a reference,
-        // so the document's depth is the fragment's three, never two plus three.
         assert_eq!(document_depth(&document), 3);
     }
 
@@ -515,12 +498,9 @@ mod tests {
             "fragment More on User { id ...Next }",
             "fragment Next on User { friends { id } }",
         ]);
-        // `More` nests one set and spreads `Next`, which nests two: expanding `More`
-        // reaches depth three, and the query's own two sets put the document at five.
         assert_eq!(expansion.depth_of("More"), Some(3));
         assert_eq!(expansion.depth_of("Next"), Some(2));
         assert_eq!(document_expansion_depth(&documents[0], &expansion), 5);
-        // The flat measure is what the document is written as: two sets, one spread.
         assert_eq!(document_depth(&documents[0]), 2);
     }
 
@@ -568,7 +548,6 @@ mod tests {
         assert_eq!(scan_nesting("{ a(b: \"\"\"{{{{\"\"\") }", 4), None);
         assert_eq!(scan_nesting("# {\n{ a }", 4), None);
         assert_eq!(scan_nesting("{{{{{", 4).map(|(depth, _)| depth), Some(5));
-        // The byte offset is the opening character that crossed the limit.
         assert_eq!(scan_nesting("{ {{{", 2), Some((3, 3)));
     }
 }

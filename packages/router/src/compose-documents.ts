@@ -240,9 +240,6 @@ function planGroup(
   const byName = new Map(input.plan.routes.map((route) => [route.name, route]));
   const documentsByName = new Map<string, RawDocument>();
   for (const document of groupDocuments) {
-    // A composed document is never a participant and never a collision source: the composer runs
-    // twice in one run (once to compile the documents, once to emit the route module), and the
-    // second call sees what the first produced.
     if (document.surface === 'composed') {
       continue;
     }
@@ -351,7 +348,6 @@ function participantsOf(
     }
     const document = documentsByName.get(loader.document);
     if (document === undefined) {
-      // The planner reported FLM3002 for it; a document the compiler never saw cannot be merged.
       continue;
     }
     seen.add(loader.document);
@@ -377,9 +373,6 @@ function composeRecord(input: {
 }): ComposeOutcome {
   const { route, participants, config, client } = input;
   const warnings: Diagnostic[] = [];
-  // The operation name **is** the artifact name the compiler emits (`document.name` comes from the
-  // operation), so the planner and the emitter have to spell it the same way, client included
-  // (`spec/spec.md` §4.10).
   const name = composedDocumentName(route.name, client);
 
   const variables = mergeVariables(route, participants, warnings);
@@ -404,9 +397,6 @@ function composeRecord(input: {
   }
   const directives = mergeOperationDirectives(participants, config);
   if (directives.dedupeConflict) {
-    // §2.7: the composed operation carries no `@dedupe` and the runtime default applies. The
-    // request is still one per navigation, which is the point of composition, so the warning does
-    // not fall the record back.
     warnings.push(dedupeConflictWarning(route, participants));
   }
 
@@ -421,8 +411,6 @@ function composeRecord(input: {
   warnings.push(...policyWarnings(route, participants, config));
   return { raw: `${print(operation)}\n`, warnings, failure: undefined };
 }
-
-/* ------------------------------------------------------------------ variables (§2.2) */
 
 /** The merged variable list, or the `FLM3011` warning that forbids the merge. */
 function mergeVariables(
@@ -447,8 +435,6 @@ function mergeVariables(
       const existingType = print(existing.type);
       const incomingType = print(variable.type);
       if (existingType !== incomingType) {
-        // No type satisfies both declarations, and coercing one side changes what the other side's
-        // server-visible argument means.
         return {
           definitions: [],
           failure: diag(route, 'FLM3011', first, existing, {
@@ -462,16 +448,12 @@ function mergeVariables(
         };
       }
       if (existing.defaultValue === undefined && variable.defaultValue !== undefined) {
-        // A default makes the variable omittable; dropping it would turn today's "falls back to the
-        // default" into a missing required variable.
         byVariable.set(variableName, variable);
       } else if (
         existing.defaultValue !== undefined &&
         variable.defaultValue !== undefined &&
         print(existing.defaultValue) !== print(variable.defaultValue)
       ) {
-        // Two defaults disagree; the request can only send one, and the first participant's is the
-        // outermost layout's, which is the more stable choice.
         warnings.push(
           diag(route, 'FLM3013', participant.document, variable, {
             message:
@@ -491,8 +473,6 @@ function mergeVariables(
       .filter((variable): variable is VariableDefinitionNode => variable !== undefined),
   };
 }
-
-/* ------------------------------------------------------------------ labels (§2.3) */
 
 /** `FLM3012` when two participants declare the same explicit label. */
 function labelConflict(
@@ -514,8 +494,6 @@ function labelConflict(
         });
         continue;
       }
-      // An explicit label is the author's handle: the generated `has<Label>` predicate is keyed by
-      // it, so it is reported rather than rewritten.
       return diag(route, 'FLM3012', existing.document, existing.node, {
         message:
           `The route "${route.name}" composes "${existing.document.relativePath}" and ` +
@@ -582,8 +560,6 @@ function rewriteLabels(document: RawDocument, taken: Set<string>): SelectionSetN
   return mapSelections(definitionOf(document).selectionSet, document.name, { value: 0 }, taken);
 }
 
-/* ------------------------------------------------------------------ @paginate (§2.4) */
-
 /** `FLM3015` when two participants paginate a field: one paginated field per document. */
 function paginateConflict(
   route: PlannedRoute,
@@ -611,8 +587,6 @@ function paginateConflict(
     related: relatedAt(first.document, first.node),
   });
 }
-
-/* ------------------------------------------------------------------ selections (§2.1) */
 
 /** The merged root selection set, or the response-key conflict that forbids the merge. */
 function mergeSelections(
@@ -711,11 +685,6 @@ function mergeSelectionSets(
       if (state.conflict !== undefined) {
         continue;
       }
-      // A different condition on the same key: the occurrences print (they are legal GraphQL and
-      // the server applies each condition). They still land in one response shape on the server, so
-      // they may not conflict with each other either - at this level or in their sub-selections, or
-      // `graphql.validate` rejects the composed document outright and the whole build fails where a
-      // fallen-back record would have worked (§2.1).
       let conflict: Conflict | undefined;
       for (const candidate of conditions?.values() ?? []) {
         conflict = mergeConflict(candidate.node, candidate.from, field, entry.from, key, path);
@@ -892,8 +861,6 @@ function printArguments(field: FieldNode): string {
   return (field.arguments ?? []).map((argument) => print(argument)).join(', ');
 }
 
-/* ------------------------------------------------------------------ operation directives (§2.7) */
-
 /**
  * The merged operation directives, and whether the participants' `@dedupe` values conflict.
  *
@@ -940,16 +907,12 @@ function mergeOperationDirectives(
       arguments: cacheArguments,
     });
   }
-  // `@loading` is definition-level: copied when any participant carries one.
   const loading = definitions
     .flatMap((definition) => definition.directives ?? [])
     .find((directive) => directive.name.value === 'loading');
   if (loading !== undefined) {
     directives.push(loading);
   }
-  // `@dedupe` is a property of a request and there is now one request. A `cancelFirst: true`
-  // copied from one participant would abort the whole composed request, which no author asked for,
-  // so a conflict drops the directive (the runtime default applies) and warns FLM3014.
   const dedupes = definitions
     .flatMap((definition) => definition.directives ?? [])
     .filter((directive) => directive.name.value === 'dedupe');
@@ -958,8 +921,6 @@ function mergeOperationDirectives(
   if (!dedupeConflict && dedupes[0] !== undefined) {
     directives.push(dedupes[0]);
   }
-  // Anything else on an operation (a directive the compiler does not model) is copied when the
-  // participants agree, and left out rather than printed twice when they do not.
   const others = definitions
     .flatMap((definition) => definition.directives ?? [])
     .filter((directive) => !['cache', 'loading', 'dedupe'].includes(directive.name.value));
@@ -992,8 +953,6 @@ function effectivePartial(document: RawDocument, config: ResolvedConfig): boolea
   const value = definitionArgumentOf(definitionOf(document), 'cache', 'partial');
   return value?.kind === Kind.BOOLEAN ? value.value : config.defaultPartial;
 }
-
-/* ------------------------------------------------------------------ helpers */
 
 /** The single operation definition of a participant document. */
 function definitionOf(document: RawDocument): OperationDefinitionNode {

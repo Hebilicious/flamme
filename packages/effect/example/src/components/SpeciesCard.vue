@@ -22,7 +22,6 @@ const [outcome, toggle] = useAtom(() => app.toggle, { mode: 'promise' });
 
 const favorite = computed(() => Option.getOrNull(AsyncResult.value(value.value))?.favorite ?? null);
 const label = computed(() => (favorite.value === true ? '★ favourite' : '☆ favourite'));
-// `AsyncResult.match` hands each handler its *variant*, so the outcome is `result.value`
 const saved = computed(() =>
   AsyncResult.match(outcome.value, {
     onInitial: () => '',

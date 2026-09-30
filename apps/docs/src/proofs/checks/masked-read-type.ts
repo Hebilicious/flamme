@@ -58,8 +58,6 @@ export const maskedReadIsCompileError: ProofCheck = async (): Promise<ProofOutco
   if (page === null) {
     return { ok: false, observed: 'ProofMaskParent does not select a page, so there is nothing to mask' };
   }
-  // The parent's own read is its visible set; the fragment's read is its own selection. The fields the
-  // parent selected and the fragment did not are the ones its component cannot reach.
   const parentReads = keysOf(page, true);
   const parentHolds = keysOf(page, false);
   const childReads = keysOf(child, true);

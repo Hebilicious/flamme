@@ -151,8 +151,6 @@ describe('@when — the write path stores the spread only when the variable says
   });
 
   it('skips the conditionally spread fragment through the fragments map', () => {
-    // the parent's own inline fields are unconditional here, so only the `fragments` map entry
-    // (and its `when`) can keep the child fragment's fields out of the cache
     const selection: SubscriptionSelection = {
       fields: {
         species: {
@@ -178,7 +176,6 @@ describe('@when — the read path returns the fields absent, not null', () => {
     expect('name' in species).toBe(false);
     expect(species['name']).toBeUndefined();
     expect(species['id']).toBe(1);
-    // the reference is unconditional: it points at a record that exists either way
     expect(Object.keys(asRecord(species[' $fragments']))).toEqual(['SpriteInfo']);
   });
 
@@ -190,7 +187,6 @@ describe('@when — the read path returns the fields absent, not null', () => {
       variables: { id: 1, isLoggedIn: false },
     });
     expect('name' in asRecord(offRead.data?.['species'])).toBe(false);
-    // written with the variable true, the same artifact read with it true carries the field
     const on = seeded(selection, { id: 1, isLoggedIn: true });
     const onRead = on.read<Record<string, unknown>>({
       selection,

@@ -90,9 +90,6 @@ export function useRouteQuery<TData>(
     loaderEnabled === undefined && handleEnabled === undefined
       ? undefined
       : (): boolean => (loaderEnabled?.(route) ?? true) && (handleEnabled?.() ?? true);
-  // `loader()` is what starts a loader that no navigation guard runs (the `meta.pageLoaders`
-  // shape), so a paused handle pauses that one call: it still reads the loader's refs, which are
-  // its failure surface, and sends nothing.
   const state =
     enabled === undefined || enabled()
       ? readLoaderState(loader)
@@ -140,8 +137,6 @@ export function useRouteQuery<TData>(
     deferred: query.deferred,
     source: query.source,
     variables: query.variables,
-    // the cursor surface is present only for a cursor-paginated document; an offset one has none
-    // of it (`QueryHandle` types the members as optional, so the handle stays honest)
     ...(query.connection === undefined ? {} : { connection: query.connection }),
     ...(query.pageInfo === undefined ? {} : { pageInfo: query.pageInfo }),
     ...(query.hasNextPage === undefined ? {} : { hasNextPage: query.hasNextPage }),

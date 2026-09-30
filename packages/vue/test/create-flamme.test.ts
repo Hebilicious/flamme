@@ -56,7 +56,6 @@ describe('createFlamme entry point', () => {
       hydrate: snapshot,
     });
 
-    // hydration is synchronous and before mount: a read answers from the hydrated payload
     expect(app.client.readQuery(infoArtifact(), { id: 1 }).data).not.toBeNull();
     expect(Object.hasOwn(app.client.cache.config.keys ?? {}, 'Species')).toBe(true);
 
@@ -93,7 +92,6 @@ describe('createFlamme entry point', () => {
   it('warns when one client is installed into a second app on the server (§8.11, M15)', () => {
     resetWarnings();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    // a server render has no `window`; the diagnostic is inert in the browser on purpose
     vi.stubGlobal('window', undefined);
     try {
       const client = createClient({ fetch: () => Promise.resolve({ data: {} }) });

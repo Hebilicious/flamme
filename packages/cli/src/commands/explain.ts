@@ -54,16 +54,12 @@ function explainExitCode(result: ExplainResult): ExitCode {
 /** Runs `flamme explain` and returns its exit code. */
 export async function runExplain(context: ExplainContext): Promise<ExitCode> {
   const project = await loadProjectConfig(context.io, context.configFile);
-  // With `--client`, the project is compiled as that client: its schema, its documents and its
-  // generated tree, so the explanation is the one that client's artifact was built from.
   const config = clientScopeOf(project, context.client);
   const name = context.fragment ?? context.document ?? '';
   const result = await explainDocumentOf(config, name, {
     fragment: context.fragment !== undefined,
   });
 
-  // `--json` prints one JSON object on stdout and nothing else, so a caller parses one value
-  // whichever way the run ends. The exit code carries the same meaning as the human path.
   if (context.json) {
     context.io.stdout(JSON.stringify(jsonExplanation(result, context.client), null, 2));
     return explainExitCode(result);

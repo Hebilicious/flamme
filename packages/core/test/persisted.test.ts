@@ -148,8 +148,6 @@ describe('the persisted-query manifest', () => {
       for (const operation of manifest.operations) {
         const artifact = byName.get(operation.name);
         expect(artifact).toBeDefined();
-        // The server-side registration rule: hashing the body it receives must
-        // produce the advertised id, which is also `artifact.hash`.
         expect(hashDocument(operation.body)).toBe(operation.id);
         expect(artifact?.hash).toBe(operation.id);
         expect(operation.body).toBe(artifact?.raw);
@@ -179,8 +177,6 @@ describe('the persisted-query manifest', () => {
 
   it('is stable across formatting-only edits and unstable across semantic ones', async () => {
     const plain = await compileOne(PLAIN);
-    // Whitespace, indentation, line breaks and comments are formatting-only: the
-    // printer normalizes them away, so the id does not move.
     const reformatted = await compileOne({
       'src/Favorites.gql': `query Favorites{favorites{id
           ...FavoritePreview}}   # a comment the printer drops
@@ -195,8 +191,6 @@ describe('the persisted-query manifest', () => {
     });
     expect(reformatted.raw).toBe(plain.raw);
     expect(reformatted.hash).toBe(plain.hash);
-    // The fragment definitions a document carries are always in name order, no
-    // matter which file declared them or in which order.
     const withSprites = await compileOne({
       'src/Favorites.gql': PLAIN['src/Favorites.gql'] ?? '',
       'src/ZzPreview.gql': `fragment FavoritePreview on Species {
@@ -214,7 +208,6 @@ describe('the persisted-query manifest', () => {
     expect(withSprites.raw.indexOf('fragment FavoritePreview')).toBeLessThan(
       withSprites.raw.indexOf('fragment SpriteInfo'),
     );
-    // A semantic edit changes the printed document and therefore the id.
     const semantic = await compileOne({
       ...PLAIN,
       'src/Favorites.gql': (PLAIN['src/Favorites.gql'] ?? '').replace(

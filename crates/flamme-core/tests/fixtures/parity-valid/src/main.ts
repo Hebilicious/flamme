@@ -27,30 +27,21 @@ import { RouterView, createWebHistory } from 'vue-router';
 import { createAppClient } from './client.js';
 import { createAppRouter } from './routes.js';
 
-// Vite's CSS pipeline is entered through a bare import, and there is no binding to assign.
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css';
 
 async function start(): Promise<void> {
   const flamme = createAppClient();
-  // before the router and before the first render: the loaders must be able to read the restored
-  // cache, and the restore is what re-derives a queued local write into its optimistic layer
   await flamme.ready;
   const { router, dataLoader } = await createAppRouter({
     client: flamme.client,
     history: createWebHistory(),
   });
-  // A bare `RouterView` root: the generated table already nests every page under the root layout
-  // record, so mounting `+layout.vue` here as well would render the shell twice.
   const app = createApp({ render: () => h(RouterView) });
 
   app.use(flamme.plugin);
   app.use(DataLoaderPlugin, dataLoader());
   app.use(router);
-  // Mounted before the first navigation settles (the page's loader makes `isReady()` wait for its
-  // request). The shell renders its own loading state and the layout's `Favorites` query is issued
-  // against an empty cache; waiting for the loader first would leave that query reading the cache
-  // the loader had just written, and it would never send a request of its own.
   app.mount('#app');
 }
 

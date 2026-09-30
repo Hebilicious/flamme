@@ -260,7 +260,6 @@ export function nameOfPage(segments: readonly string[], file: string): string {
   if (isNotFoundFile(file)) {
     return [...segments, NOT_FOUND_ROUTE_NAME].join('.');
   }
-  // `index.vue` and `+page.vue` are the record of their directory, so the name is the directory's.
   if (base === 'index' || file === PAGE_COMPONENT_FILE) {
     return nameOfRecord(segments);
   }

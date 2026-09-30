@@ -95,10 +95,8 @@ export function reduceFavorite(
 ): FavoriteState | null {
   switch (event.type) {
     case 'request':
-      // the caller has already established that this is not the value the machine holds
       return { status: 'writing', favorite: event.favorite, reason: null, entryId: null };
     case 'confirm':
-      // the server's answer wins, whatever the request was
       return synced(event.favorite);
     case 'queue':
       return state === null || state.status === 'writing'
@@ -116,10 +114,8 @@ export function reduceFavorite(
         ? { status: 'writing', favorite: state.favorite, reason: null, entryId: null }
         : state;
     case 'reconcile':
-      // a read cannot outrank a write in flight or a parked intent
       return state !== null && isLocal(state.status) ? state : synced(event.favorite);
     default: {
-      // every event is handled above: this is the exhaustiveness claim, checked by the compiler
       const unhandled: never = event;
       return unhandled;
     }
@@ -256,8 +252,6 @@ export function requestFavorite(id: number, favorite: boolean): FavoriteRequest 
   const seq = nextSequence(id);
   const parked = state !== null && state.status === 'failed' ? state.entryId : null;
   if (state !== null && state.favorite === favorite) {
-    // the value is already the machine's (the server's answer, a write in flight, or a parked
-    // intent): the reader's click asks for what is already shown, so there is nothing to send
     return { write: false, discard: null, epoch, seq };
   }
   apply(id, { type: 'request', favorite }, epoch, seq);

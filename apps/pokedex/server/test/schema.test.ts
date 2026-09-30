@@ -123,7 +123,7 @@ function moveDefinition(key: string) {
   return move;
 }
 
-const SPECIES_QUERY = /* GraphQL */ `
+const SPECIES_QUERY = `
   query Species($id: Int!, $delay: Int) {
     species(id: $id, delay: $delay) {
       id
@@ -169,7 +169,7 @@ const SPECIES_QUERY = /* GraphQL */ `
   }
 `;
 
-const MOVES_QUERY = /* GraphQL */ `
+const MOVES_QUERY = `
   query Moves($id: Int!, $first: Int, $after: String, $generation: Int) {
     species(id: $id) {
       moves(first: $first, after: $after, generation: $generation) {
@@ -196,7 +196,7 @@ const MOVES_QUERY = /* GraphQL */ `
   }
 `;
 
-const POKEMON_QUERY = /* GraphQL */ `
+const POKEMON_QUERY = `
   query Pokemon($first: Int, $after: String) {
     pokemon(first: $first, after: $after) {
       edges {
@@ -217,7 +217,7 @@ const POKEMON_QUERY = /* GraphQL */ `
   }
 `;
 
-const TOGGLE_FAVORITE_MUTATION = /* GraphQL */ `
+const TOGGLE_FAVORITE_MUTATION = `
   mutation ToggleFavorite($id: Int!) {
     toggleFavorite(id: $id) {
       species {
@@ -282,7 +282,7 @@ function stripClientDirectives(document: DocumentNode): DocumentNode {
   });
 }
 
-const EXAMPLE_DOCUMENTS = /* GraphQL */ `
+const EXAMPLE_DOCUMENTS = `
   fragment SpriteInfo on Species @loading {
     name
     sprites {
@@ -513,7 +513,6 @@ describe('pokemon dataset', () => {
     expect(count(at(data, 'pokemon', 'totalCount'), 'pokemon.totalCount')).toBe(1025);
     expect(edges).toHaveLength(1025);
     expect(at(edges[150], 'node')).toMatchObject({ id: 151, name: 'Mew' });
-    // Gen 9's last species is the end of the dex, not Mew.
     expect(at(edges[1024], 'node')).toMatchObject({ id: 1025, name: 'Pecharunt' });
     expect(at(data, 'pokemon', 'pageInfo', 'hasNextPage')).toBe(false);
   });
@@ -529,7 +528,6 @@ describe('species query', () => {
     expect(species).toMatchObject({
       id: 1,
       pokedexNumber: 1,
-      // The resolver capitalises the stored dataset value (`bulbasaur`).
       name: 'Bulbasaur',
       favorite: false,
       types: record.types.map(capitalize),
@@ -647,15 +645,12 @@ describe('learnset generations', () => {
     const bulbasaur = await executeOk(schema, MOVES_QUERY, { id: 1, first: 500 });
     const bulbasaurMoves = at(bulbasaur, 'species', 'moves');
     const bulbasaurEdges = rows(at(bulbasaurMoves, 'edges'), 'moves.edges');
-    // 48 moves in Scarlet/Violet, not the 86 the nine generations union to.
     expect(bulbasaurEdges).toHaveLength(48);
     expect(bulbasaurEdges.every((edge) => at(edge, 'node', 'generation') === 9)).toBe(true);
     expect(bulbasaurEdges.map((edge) => at(edge, 'node', 'move', 'name'))).toEqual(
       defaultMoves(1).map((move) => moveDefinition(move.name).name),
     );
 
-    // 248 of the 1025 species have no Gen 9 learnset: Caterpie's newest is Gen 8 (4 moves), and an
-    // empty move panel would be the wrong answer for them.
     const caterpie = await executeOk(schema, MOVES_QUERY, { id: 10, first: 500 });
     const caterpieEdges = rows(at(caterpie, 'species', 'moves', 'edges'), 'moves.edges');
     expect(caterpieEdges).toHaveLength(4);
@@ -678,8 +673,6 @@ describe('learnset generations', () => {
     const firstNames = firstEdges.map((edge) => at(edge, 'node', 'move', 'name'));
     const ninthNames = ninthEdges.map((edge) => at(edge, 'node', 'move', 'name'));
     expect(firstNames).not.toEqual(ninthNames);
-    // The union of all nine generations is 86 moves: bigger than either list, and exactly what the
-    // fixture used to answer with for every request.
     expect(new Set([...firstNames, ...ninthNames]).size).toBeLessThan(86);
     expect(speciesRecord(1).moves.length).toBe(463);
     expect(new Set(speciesRecord(1).moves.map((move) => move.name)).size).toBe(86);
@@ -688,8 +681,6 @@ describe('learnset generations', () => {
   it('serves every generation at once for the "all generations" value', async () => {
     const schema = createSchema(createContext());
 
-    // `generation: 0` is what the app's own document sends: one read of every partition, which the
-    // species screen then filters with the generation chips, so a chip press costs no request.
     const result = await executeOk(schema, MOVES_QUERY, { id: 1, first: 500, generation: 0 });
     const moves = at(result, 'species', 'moves');
     const edges = rows(at(moves, 'edges'), 'moves.edges');
@@ -697,7 +688,6 @@ describe('learnset generations', () => {
     expect(edges).toHaveLength(speciesRecord(1).moves.length);
     expect(edges).toHaveLength(463);
     expect(count(at(moves, 'totalCount'), 'moves.totalCount')).toBe(463);
-    // Oldest generation first, the order the fixture stores the references in.
     expect(at(edges[0], 'node', 'generation')).toBe(1);
     expect(at(edges.at(-1), 'node', 'generation')).toBe(9);
   });
@@ -705,7 +695,6 @@ describe('learnset generations', () => {
   it('answers an empty connection for a generation the species is not in', async () => {
     const schema = createSchema(createContext());
 
-    // Mewtwo is in every generation; a Gen 9 species has no Red/Blue learnset.
     const result = await executeOk(schema, MOVES_QUERY, { id: 906, first: 500, generation: 1 });
     const moves = at(result, 'species', 'moves');
 
@@ -735,7 +724,7 @@ describe('pokemon connection', () => {
   });
 });
 
-const SPECIES_LIST_QUERY = /* GraphQL */ `
+const SPECIES_LIST_QUERY = `
   query SpeciesList(
     $search: String
     $type: Type
@@ -814,7 +803,6 @@ describe('species list query', () => {
       types: ['Grass', 'Poison'],
       generation: 1,
     });
-    // A row carries the local sprite path and the physical data the detail page renders.
     expect(at(list[0], 'sprites', 'front')).toBe('/sprites/1.png');
     expect(at(list[0], 'sprites', 'back')).toBe('/sprites/back/1.png');
     expect(count(at(list[0], 'height'), 'height')).toBe(7);
@@ -835,7 +823,6 @@ describe('species list query', () => {
     const second = await executeOk(schema, SPECIES_LIST_QUERY, { limit: 3, offset: 3 });
     expect(listedIds(second)).toEqual([4, 5, 6]);
 
-    // Past the end: an empty window, not an error.
     const past = await executeOk(schema, SPECIES_LIST_QUERY, { limit: 3, offset: 2000 });
     expect(listed(past)).toEqual([]);
   });
@@ -846,7 +833,6 @@ describe('species list query', () => {
     const byName = await executeOk(schema, SPECIES_LIST_QUERY, { search: 'pika' });
     expect(listedIds(byName)).toEqual([25]);
 
-    // Accent-folded and punctuation-folded: the search rules are shared with the app.
     const accented = await executeOk(schema, SPECIES_LIST_QUERY, { search: 'flabebe' });
     expect(listed(accented)[0]).toMatchObject({ id: 669, name: 'Flabébé' });
 
@@ -954,7 +940,7 @@ describe('favorites', () => {
 
 describe('schema factory', () => {
   it('refuses an SDL without the Subscription type', () => {
-    const sdl = /* GraphQL */ `
+    const sdl = `
       type Query {
         species(id: Int!): Species
       }
@@ -968,7 +954,7 @@ describe('schema factory', () => {
   });
 
   it('refuses an SDL without the speciesFavoriteToggled field', () => {
-    const sdl = /* GraphQL */ `
+    const sdl = `
       type Query {
         species(id: Int!): Species
       }
@@ -985,7 +971,7 @@ describe('schema factory', () => {
   });
 
   it('refuses an SDL that is missing a resolver field', () => {
-    const sdl = /* GraphQL */ `
+    const sdl = `
       type Query {
         favorites: [String!]!
       }

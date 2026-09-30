@@ -8,8 +8,6 @@
  */
 import type { Artifact, DeferredSpec, FieldSpec, SubscriptionSelection } from '@flamme/runtime';
 
-/* ------------------------------------------------------------------------------- type fixtures */
-
 /** The query's data: `species(id: $id) { id name }`. */
 export interface SpeciesData {
   readonly species: { readonly id: string; readonly name: string } | null;
@@ -24,8 +22,6 @@ export interface ToggleFavouriteData {
 export interface SpeciesToggledData {
   readonly speciesToggled: { readonly id: string; readonly favourite: boolean };
 }
-
-/* ------------------------------------------------------------------------------------- selections */
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
 
@@ -70,8 +66,6 @@ const favouriteSelection: SubscriptionSelection = {
     favourite: leaf('Boolean', 'Boolean!', 'favourite'),
   },
 };
-
-/* ------------------------------------------------------------------------------------ artifacts */
 
 function artifact<K extends Artifact['kind'], TData, TInput>(document: {
   name: string;

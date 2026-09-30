@@ -38,7 +38,6 @@ function countingClient(): CountingClient {
 
 describe('an awaited useQuery for SSR', () => {
   it('renders the data on the server, then hydrates with no second request', async () => {
-    // ---- the server: the component awaits its own query, no loader seeded the cache
     const server = countingClient();
     const flamme = createFlamme({ client: server.client });
     const app = createSSRApp(AwaitedRoot, { id: 1 });
@@ -48,12 +47,10 @@ describe('an awaited useQuery for SSR', () => {
     const payload = toRaw(flamme.client).serialize();
     flamme.dispose();
 
-    // the server rendered the loaded value, not the fallback
     expect(html).toContain('data-testid="awaited-name">Bulbasaur<');
     expect(html).not.toContain('data-testid="awaited-name">-<');
     expect(server.requests).toHaveLength(1);
 
-    // ---- the client: the payload is the only source of data
     const browser = countingClient();
     browser.client.hydrate(payload);
     const hydrated = createFlamme({ client: browser.client });
@@ -65,7 +62,6 @@ describe('an awaited useQuery for SSR', () => {
     await flushPromises();
 
     expect(browser.requests).toEqual([]);
-    // Vue's SSR adds fragment markers; the markup they wrap is identical
     expect(wrapper.html()).toBe(html.replace(/<!--[\s\S]*?-->/g, ''));
     wrapper.unmount();
   });

@@ -119,15 +119,11 @@ fn a_document_past_the_limit_is_reported_and_dropped() {
         response.diagnostics[0].hint.as_deref(),
         Some("split the chain across fragments so no definition nests deeper than 128 selection sets.")
     );
-    // The document is dropped, not compiled: it is gone from the extraction the
-    // response reports while its sibling stays. The error stops the run before the IR,
-    // exactly as an unparsable document does, so nothing is emitted at all.
     let documents: Vec<&str> =
         response.documents.iter().map(|document| document.name.as_str()).collect();
     assert_eq!(documents, vec!["Sibling"], "only the deep document left the run");
     assert!(response.artifacts.is_empty(), "the run failed before the IR");
     assert!(response.files.is_empty(), "nothing is emitted");
-    // The sources are still reported: the walk read the file the guard refused.
     let sources: Vec<&str> = response.sources.iter().map(|file| file.relative.as_str()).collect();
     assert_eq!(sources, vec!["src/Deep.gql", "src/Sibling.gql"]);
     dispose(&root);
@@ -146,9 +142,6 @@ fn a_spread_chain_past_the_limit_is_reported_not_crashed() {
         "the chain is reported as over the depth limit, got {:?}",
         &codes[..codes.len().min(8)]
     );
-    // The first fragment carries the whole chain below it, so its own expansion is
-    // the 701 documents, and the operation that reaches it is deeper still. The
-    // message names the expansion, not the two selection sets the file is written as.
     let deepest = response
         .diagnostics
         .iter()
@@ -160,8 +153,6 @@ fn a_spread_chain_past_the_limit_is_reported_not_crashed() {
         deepest.contains("reaches 701 selection sets deep once its fragment spreads are expanded"),
         "{deepest}"
     );
-    // The run stopped at the guard: nothing was expanded, so no artifact exists and
-    // no tree was emitted.
     assert!(response.artifacts.is_empty(), "no artifact survives the guard");
     assert!(response.files.is_empty(), "nothing is emitted");
     dispose(&root);
@@ -180,7 +171,6 @@ fn a_spread_chain_below_the_limit_still_compiles() {
         codes(&response)
     );
     assert!(response.diagnostics.is_empty(), "{:?}", codes(&response));
-    // The operation plus every fragment.
     assert_eq!(response.artifacts.len(), 31);
     dispose(&root);
 }

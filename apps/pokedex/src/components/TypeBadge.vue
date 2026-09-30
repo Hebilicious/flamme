@@ -24,7 +24,6 @@ const props = defineProps<{ readonly type: string; readonly size?: 'sm' | 'md' }
   align-items: center;
   padding: 0.08rem 0.4rem;
   border-radius: 0.25rem;
-  /* solid, like the games' own badges: it has to read on the LCD from across a room */
   background: var(--type-color, #7c8088);
   border: 1px solid color-mix(in srgb, var(--type-color, #7c8088) 70%, black);
   color: white;

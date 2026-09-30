@@ -476,9 +476,6 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
 
   const routing = resolveRouting(config.routing);
   const extensions = documentExtensionsOf(routing);
-  // `clients` never reaches the returned object: it is either absent (single-schema project) or
-  // replaced by its resolved form below, so the declared `ResolvedConfig` shape is the only one a
-  // caller ever holds.
   const { clients: declaredClients, ...project } = config;
   if (declaredClients !== undefined) {
     assertMultiClientOptions(config);
@@ -494,9 +491,6 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       scalars,
       types,
     });
-    // The project-level globs are the union of what the clients own: they are what a driver that
-    // walks "the project" reads (the Vite plugin's extraction, the ownership check, HMR). A file
-    // owned by no client is deliberately still outside this union; `FLM2006` reports it.
     const include = [...new Set(Object.values(clients).flatMap((client) => client.include))];
     const exclude = [...new Set(Object.values(clients).flatMap((client) => client.exclude))];
     rejectRuntimeDirInInclude(include, runtimeDirName, extensions, isAbsolute(runtimeDirOption));
@@ -526,9 +520,6 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     config.include ?? defaultInclude(extensions),
     routing,
   );
-  // A `runtimeDir` inside `include` is self-defeating: `DEFAULT_EXCLUDE` hides it
-  // from discovery, so every document under it is invisible, while the emitter
-  // still writes the barrel over the user's own file (A21). Reject it loudly.
   rejectRuntimeDirInInclude(
     config.include ?? defaultInclude(extensions),
     runtimeDirName,
@@ -541,7 +532,6 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
 
   let schemaPath = config.schemaPath;
   if (schemaPath === undefined && config.schema === undefined && config.url === undefined) {
-    // Houdini's convention-based fallback: `./schema.graphql` when it exists.
     if (existsSync(join(root, 'schema.graphql'))) {
       schemaPath = './schema.graphql';
     } else {
@@ -764,15 +754,11 @@ function resolveClients(
   const resolved: Record<string, ResolvedClientConfig> = {};
   for (const name of names) {
     const client = clients[name]!;
-    // The routing convention owns its page surfaces in a single-client project, exactly as it does
-    // today. With two clients the convention cannot guess an owner, so it adds nothing: a page's
-    // document must appear in one client's `include`, and one that appears in none is `FLM2006`.
     const configured = client.include ?? input.defaultInclude;
     const include = single ? withRoutingDocuments(configured, input.routing) : configured;
     const exclude = (client.exclude ?? DEFAULT_EXCLUDE).map((pattern) =>
       pattern.replaceAll('<runtimeDir>', input.runtimeDirName),
     );
-    // A client's generated directory is `<runtimeDir>/<name>`, never an absolute path of its own.
     rejectRuntimeDirInInclude(include, input.runtimeDirName, input.extensions, false);
     const conventionSchema =
       single && existsSync(join(input.root, 'schema.graphql')) ? './schema.graphql' : undefined;
@@ -892,7 +878,6 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
 
 /** The default discovery globs for a project that configured none, from its document extensions. */
 export function defaultInclude(extensions: readonly string[]): readonly string[] {
-  // Sorted, so the glob a project gets is stable whatever order the extensions were written in.
   const documents = [...extensions]
     .map((extension) => extension.slice(1))
     .toSorted()
@@ -1061,9 +1046,6 @@ export async function loadConfig(
   if (options.extraPlugins !== undefined && options.extraPlugins.length > 0) {
     config = { ...config, plugins: [...(config.plugins ?? []), ...options.extraPlugins] };
   }
-  // The `config` hooks run through the same contract as every other plugin hook: awaited, ordered
-  // by `enforce`, and a throw (or a rejected promise) becomes one `FLM2005` diagnostic that names
-  // the plugin and the hook. A failed hook leaves the config as it found it and the rest still run.
   const failures: Diagnostic[] = [];
   for (const plugin of orderByEnforce(config.plugins ?? [])) {
     try {

@@ -235,15 +235,9 @@ function toAstNode(value: unknown): AstNode {
  */
 function parserOptionsFor(lang: 'js' | 'jsx' | 'ts' | 'tsx'): ParserOptions {
   return {
-    // Babel's `jsx` plugin was enabled for `.js` too, and Oxc only parses JSX
-    // under the `jsx`/`tsx` langs.
     lang: lang === 'js' ? 'jsx' : lang,
     sourceType: 'module',
     preserveParens: false,
-    // Babel performs early-error checks while parsing (duplicate declarations,
-    // illegal `break`, `with` in strict mode, …). Oxc's parser does not, so the
-    // semantic pass is what keeps "a script that cannot parse degrades to
-    // FLM1011" true for the same inputs.
     showSemanticErrors: true,
   };
 }
@@ -329,7 +323,6 @@ export function cookTemplate(
   while (index < slice.length) {
     const char = slice[index] ?? '';
     if (char !== '\\') {
-      // A line terminator cooks to LF: CRLF, and a lone CR as well.
       if (char === '\r') {
         const crlf = slice[index + 1] === '\n';
         push('\n', start + (crlf ? index + 1 : index));
@@ -346,7 +339,6 @@ export function cookTemplate(
       index += 1;
       continue;
     }
-    // A line continuation produces nothing.
     if (next === '\n') {
       index += 2;
       continue;
@@ -373,7 +365,6 @@ export function cookTemplate(
         continue;
       }
     }
-    // An unrecognised escape is the escaped character itself (JavaScript semantics).
     push(next, at);
     index += 2;
   }
@@ -442,8 +433,6 @@ export function scanCode(
   let ast: AstNode;
   try {
     const parsed = parseSync(file, code, parserOptionsFor(lang));
-    // Oxc reports syntax errors instead of throwing, and only some of them are
-    // fatal: warnings and advice do not stop a file from being scanned.
     const failure = parsed.errors.find((entry) => (entry.severity as string) === 'Error');
     if (failure !== undefined) {
       throw new Error(parseFailureMessage(failure, code, relativePath));
@@ -461,7 +450,6 @@ export function scanCode(
     return { candidates, diagnostics, imports, importedNames, unbound, bindings, exports };
   }
 
-  // Pass 1: bindings. Which local names are `graphql` imported from `$flamme`?
   walkAst(ast, (node) => {
     if (node.type === 'ImportDeclaration') {
       const specifier = stringField(childNode(node, 'source'), 'value');
@@ -503,7 +491,6 @@ export function scanCode(
           });
         }
       }
-      // `export { X } from './y'` binds the exported name without a local declaration.
       const reexport = stringField(childNode(node, 'source'), 'value');
       if (reexport.length > 0) {
         for (const entry of childNodes(node, 'specifiers')) {
@@ -550,7 +537,6 @@ export function scanCode(
     if (node.type === 'VariableDeclarator') {
       const init = childNode(node, 'init');
       const id = childNode(node, 'id');
-      // `const { graphql } = require('$flamme')`
       if (init?.type === 'CallExpression' && id?.type === 'ObjectPattern') {
         const args = childNodes(init, 'arguments');
         if (
@@ -589,7 +575,6 @@ export function scanCode(
     }
   });
 
-  // Pass 2: document candidates.
   const candidateAt = new Map<number, number>();
   walkAst(ast, (node) => {
     if (node.type === 'TaggedTemplateExpression') {
@@ -666,17 +651,10 @@ export function scanCode(
     if (type?.type !== 'TSTypeReference' || stringField(childNode(type, 'typeName'), 'name') !== 'GraphQL') {
       return;
     }
-    // Oxc names a type reference's arguments `typeArguments` (Babel: `typeParameters`).
     const parameters = childNode(type, 'typeArguments');
     if (parameters === undefined) {
-      // A bare `GraphQL` reference (no type argument) is not a document surface at
-      // all: it is some other type, and it stays ignored.
       return;
     }
-    // `GraphQL<\`…\`>` is not a document surface: the compiler does not extract it and
-    // the transform has no rewrite branch for it, so it is reported rather than
-    // silently ignored (orchestrator ruling; the code used to be silently skipped
-    // when the type argument was not a template literal).
     const where = locationAt(source, relativePath, offset + numberField(node, 'start'));
     diagnostics.push(
       createDiagnostic({
@@ -688,7 +666,6 @@ export function scanCode(
     );
   });
 
-  // Pass 3: name bindings, now that every candidate has an index.
   for (const declaration of declarations) {
     if (declaration.document) {
       const index = candidateAt.get(declaration.initStart);
@@ -750,12 +727,6 @@ function readTemplate(
     );
     return undefined;
   }
-  // Oxc spans a `TemplateElement` differently per AST flavour: the `js` flavour
-  // spans only the text between the delimiters (as Babel did), the `ts` flavour
-  // spans from the opening delimiter through the closing one. The enclosing
-  // `TemplateLiteral` is backtick-inclusive in every flavour (and in Babel), so
-  // the document's source span is taken from the quasi and narrowed by one
-  // character on each side, which is flavour-independent.
   const start = offset + numberField(quasi, 'start') + 1;
   const end = offset + numberField(quasi, 'end') - 1;
   const cooked = cookTemplate(source.slice(start, end), start);
@@ -805,8 +776,6 @@ function documentFromCandidate(
   try {
     ast = parseGraphQL(candidate.text);
   } catch (error) {
-    // The parser's own position is the offending character, so map it back to the
-    // file instead of reporting the document start (F7).
     const position = parserLocation(error);
     const local = position === undefined ? 0 : localIndex(candidate, position.line, position.column);
     const where = locationAt(source, relativePath, absoluteAt(candidate, local));
@@ -1054,10 +1023,6 @@ function extractFile(
         if (document === undefined) {
           continue;
         }
-        // A component declares fragments (and the operations that are not page
-        // queries); a **query** in a `.vue` is a removed surface (FLM1027): the
-        // page's query belongs to `+page.gql` or to `+page.ts`, so that adding a
-        // field to a component never means editing a page.
         if (document.kind === 'query') {
           diagnostics.push(inlineQueryDiagnostic(document, config, target.source));
           continue;
@@ -1166,8 +1131,6 @@ export async function extractProject(
 
   const previous = options.previous;
   const changed = options.files === undefined ? undefined : new Set(options.files);
-  // A file whose `<script src>` target changed is stale too: part of its text was
-  // scanned out of that target.
   const dependents = new Set<string>();
   if (previous !== undefined && changed !== undefined) {
     for (const record of previous.byFile.values()) {
@@ -1182,15 +1145,9 @@ export async function extractProject(
     !changed.has(path) &&
     !dependents.has(path);
 
-  // Every file the change set does not name is reused from the previous
-  // extraction, after a `stat` confirms nothing rewrote it behind the watcher's
-  // back. Only the remainder is read and parsed.
   const records = new Map<string, FileExtraction>();
   const stale: DiscoveredFile[] = [];
   if (previous === undefined || changed === undefined) {
-    // No cache to reuse from, or no change set that would justify it: everything
-    // is read and parsed. `files` without `previous` is the partial scan the
-    // caller asked for (the change set alone, as it has always been).
     stale.push(
       ...(changed === undefined ? allFiles : allFiles.filter((entry) => changed.has(entry.relative))),
     );
@@ -1216,8 +1173,6 @@ export async function extractProject(
     });
   }
 
-  // Files and their `src` targets are read concurrently: extraction is I/O bound
-  // and the per-file work below stays synchronous and ordered.
   const prepared = await timed(observe, 'extract:read', () =>
     Promise.all(stale.map((entry) => prepareFile(entry, config))),
   );
@@ -1228,7 +1183,6 @@ export async function extractProject(
       const stamp = stamps[index];
       records.set(item.entry.relative, {
         relative: item.entry.relative,
-        // -1 marks a file that could not be stamped, so it is never reused.
         size: stamp?.size ?? -1,
         mtimeMs: stamp?.mtimeMs ?? -1,
         documents: residue.documents,
@@ -1241,9 +1195,6 @@ export async function extractProject(
     });
   });
 
-  // Assembly runs over the walk's sorted order whatever was reused, so the
-  // assembled result cannot depend on which files the cache happened to hold:
-  // every document passes the same project-wide de-duplication.
   const byFile = new Map<string, FileExtraction>();
   for (const entry of allFiles) {
     const record = records.get(entry.relative);
@@ -1264,9 +1215,6 @@ export async function extractProject(
     }
   }
 
-  // FLM1050: a parenthesised directory shares a layout and declares no page. The check is on the
-  // file's own name and directory, so it fires whether or not the file holds a document the
-  // compiler accepts.
   const pagesPrefix = routingPagesPrefix(config);
   const pageDocuments = documentFileNames(config.routing, 'page');
   for (const entry of allFiles) {
@@ -1282,10 +1230,6 @@ export async function extractProject(
     );
   }
 
-  // The programmatic page-query surface: the `Page` export of a `+page.ts`/`+layout.ts`
-  // **inside the pages directory** (§4.3). A module that is not matched by `include` is
-  // invisible to the compiler, so it is resolved here, where every document is known,
-  // rather than in the router.
   const fileSet = new Set(allFiles.map((entry) => entry.relative));
   await timed(observe, 'extract:pages', async () => {
     for (const entry of allFiles) {
@@ -1323,7 +1267,6 @@ export async function extractProject(
     }
   });
 
-  // FLM1017: an imported `.gql` file that `include` does not match, or that has no document.
   for (const entry of imports) {
     const relativeTarget =
       entry.resolved === undefined ? entry.specifier : toPosix(relative(config.projectDir, entry.resolved));

@@ -59,15 +59,6 @@ const emit = defineEmits<{ readonly select: [generation: number] }>();
 </template>
 
 <style scoped>
-/*
- * The same small slabs the dex list's filter bar uses, in their own row.
- *
- * The reserved height is the chip's own box, written as the sum rather than as a round number: a 1rem
- * line at `line-height: 1.35` (1.35rem), its 0.1rem padding on two sides (1.55rem) and two 2px
- * borders. The measured layout shift is zero because an empty row is exactly as tall as a row holding
- * nine chips — the first version reserved 1.65rem and the loaded row grew by 2.39px, which moved the
- * move readout and its arrows under it.
- */
 .move-generations {
   display: flex;
   flex-wrap: wrap;
@@ -89,7 +80,6 @@ const emit = defineEmits<{ readonly select: [generation: number] }>();
   line-height: 1.35;
   cursor: pointer;
 }
-/* the active learnset, in the same lit-LCD material as the lid's current tab */
 .gen-chip.is-on {
   border-color: var(--lcd-border);
   background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);

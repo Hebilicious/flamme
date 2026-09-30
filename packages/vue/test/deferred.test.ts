@@ -178,7 +178,6 @@ const Page = defineComponent({
   name: 'DeferredPage',
   setup() {
     const query = useQuery(pageArtifact);
-    // deliberately not a ref: counting renders through reactive state would re-trigger the render
     const counts = { renders: 0 };
     return () => {
       counts.renders += 1;
@@ -216,7 +215,6 @@ async function mountPage(): Promise<{
 describe('the deferred boundary', () => {
   it('renders the fallback first and the deferred fragment after its patch', async () => {
     const { wrapper, transport } = await mountPage();
-    // the query was sent by the mount, and the initial payload is committed while the patch is parked
     await settle();
 
     expect(transport.calls()).toBe(1);
@@ -239,9 +237,6 @@ describe('the deferred boundary', () => {
     transport.release();
     await settle();
     const after = Number(wrapper.find('[data-testid="renders"]').text());
-    // The page re-renders once: the boundary's own slot flips from fallback to content. The child's
-    // data render is the fragment subscription, not a page render, so the count stays small and the
-    // page's `data` identity is untouched by the patch (the spread is masked).
     expect(after - before).toBeLessThanOrEqual(1);
     expect(wrapper.find('[data-testid="chain"]').text()).toBe('Ivysaur');
     wrapper.unmount();
@@ -253,7 +248,6 @@ describe('the deferred boundary', () => {
       keys: { Species: ['id'] },
       defaultKeys: ['id'],
     });
-    // A result whose stream already ended with the label still pending: the boundary must stop.
     const state = ref<{ readonly deferred: DeferredState; readonly hasNext: boolean }>({
       deferred: { chain: 'pending' },
       hasNext: false,
@@ -296,8 +290,6 @@ describe('the deferred boundary', () => {
   it('waits for the fragment reference before the fields: useFragment reports partial', async () => {
     const { wrapper, transport } = await mountPage();
     await settle();
-    // Before the patch the child is not rendered by the boundary; the parent's own result already
-    // carries the reference (asserted at the runtime level), and the child's read is `partial`.
     const client = createClient({ fetch: transport.fetch, keys: { Species: ['id'] }, defaultKeys: ['id'] });
     client.cache.registerFragment('EvolutionChain', chainSelection);
     client.cache.write({

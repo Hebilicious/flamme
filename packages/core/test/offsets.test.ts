@@ -52,7 +52,6 @@ describe('offsets', () => {
   });
 
   it('sums a block offset with a node offset without any line conversion', () => {
-    // The `pad` trap: content starts at loc.start.offset, so offsets add directly.
     const blockOffset = SAMPLE.indexOf('second');
     const node = { loc: { start: 0, end: 6 } };
     const range = nodeRange(node, 'second line\n\nfourth');

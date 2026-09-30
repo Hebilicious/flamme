@@ -174,19 +174,15 @@ describe('the plugin codegen pass on the native compiler', () => {
         const log = await interpose(project);
         const config = await loadConfig(project.dir);
 
-        // The plugin's full pass (`prepare` in `../src/actions.js`).
         const cache: GenerateCache = {};
         const first = await runCodegen({ config, cache });
 
         expect(first.result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
         expect(first.result.artifacts.map((artifact) => artifact.name)).toContain('Home');
         expect(first.result.written.length).toBeGreaterThan(0);
-        // The cache the plugin hands the next pass is the native state of this run.
         expect(typeof cache.native).toBe('string');
         expect(cache.native).not.toBe('');
 
-        // The route flow runs inside the same pass; the plugin writes the route table, the shim and
-        // the per-record `usePageQuery()` modules (with the barrel over them).
         expect(first.routes.plan.routes.map((route) => route.path)).toEqual(['/']);
         const written = await writeRoutes(first.routes, project.runtimeDir);
         expect(written).toContain('routes.ts');
@@ -195,7 +191,6 @@ describe('the plugin codegen pass on the native compiler', () => {
         expect(written.filter((file) => file.startsWith('records/'))).toEqual(['records/index.ts']);
         expect(await project.exists('.flamme/routes.ts')).toBe(true);
 
-        // The plugin's change-set pass (`regenerate`): one edited document plus the cache.
         await project.write('src/pages/index/+page.gql', PAGE_QUERY_EDITED);
         const second = await runCodegen({
           config,
@@ -210,9 +205,6 @@ describe('the plugin codegen pass on the native compiler', () => {
           'flavorText',
         );
 
-        // The requests the Rust compiler actually received. A full run lets the native
-        // side walk; a change-set run sends the `SourceFile` array, and that array is
-        // where the reported `missing field 'size'` would have to come from.
         const requests = await recorded(log);
         expect(requests.map((entry) => entry.entry)).toEqual(['compileProject', 'compile']);
         expect(requests[0]?.request.files).toBeUndefined();

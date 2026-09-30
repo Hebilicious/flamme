@@ -129,13 +129,10 @@ describe('the generated-file banner', () => {
       .filter(([, content]) => !content.startsWith(`${GENERATED_BANNER}\n`))
       .map(([file]) => file)
       .toSorted();
-    // nothing outside the documented set may skip the banner
     expect(without.filter((file) => WITHOUT_BANNER[file] === undefined)).toEqual([]);
-    // and the documented set is not vacuous: the three members are really there
     expect(without).toContain('manifest.json');
     expect(without).toContain('tsconfig.json');
     expect(without).toContain('schema.graphql');
-    // the documented alternative holds for the JSON members
     const unparsable = without.filter((file) => {
       try {
         JSON.parse(tree[file] ?? '');
@@ -154,11 +151,8 @@ describe('the generated-file banner', () => {
     });
     try {
       const tree = await goldenTree();
-      // the compiler emits the same members as the golden tree, plus the persisted
-      // manifest the golden tree does not carry
       const extra = [...compiled.tree.keys()].filter((file) => tree[file] === undefined).toSorted();
       expect(extra).toEqual(['persisted.json']);
-      // every file of the run is either bannered or in the documented set
       const without = [...compiled.tree]
         .filter(([, content]) => !content.startsWith(`${GENERATED_BANNER}\n`))
         .map(([file]) => file)
@@ -167,16 +161,10 @@ describe('the generated-file banner', () => {
       expect(without).toContain('persisted.json');
       expect(compiled.file('persisted.json').startsWith(GENERATED_BANNER)).toBe(false);
       expect(Object.keys(WITHOUT_BANNER)).toContain('persisted.json');
-      // `manifest.json` is JSON whatever the document set is
       expect(() => JSON.parse(compiled.file('manifest.json'))).not.toThrow();
     } finally {
       await compiled.dispose();
     }
   });
 
-  // Dropped: "normalizes an emitter's older header instead of stacking two of them".
-  // `withGeneratedBanner` was an internal string helper of the deleted TypeScript
-  // emitter. The Rust compiler normalizes its own headers before it returns a tree
-  // and a plugin's `emit.set` bytes are written verbatim, so a legacy `// GENERATED
-  // by …` header is not a surface a project can observe.
 });

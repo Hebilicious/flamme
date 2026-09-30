@@ -46,7 +46,6 @@ describe('the status object', () => {
       }
     });
 
-    // a delivery that does not answer until the test releases it, so `syncing` is observable
     let release: (() => void) | undefined;
     const released = (): void => {
       release?.();
@@ -70,8 +69,6 @@ describe('the status object', () => {
     expect(last).toMatchObject({ syncing: false, pending: 0 });
     expect(last.lastSyncedAt).not.toBeNull();
 
-    // every published status is a fresh object; `pending` rises with the enqueue and falls with
-    // the confirmation, and `syncing` brackets the delivery
     expect(seen.map((status) => status.pending)).toEqual([1, 1, 0, 0]);
     expect(seen.map((status) => status.syncing)).toEqual([false, true, true, false]);
     expect(new Set(seen).size).toBe(seen.length);
@@ -103,10 +100,8 @@ describe('the status object', () => {
         changes += 1;
       }
     });
-    // a flush with an empty queue has nothing to send, so it publishes nothing
     await harness.local.flush();
     expect(changes).toBe(0);
-    // and neither has a second flush after a drain
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
     const settled = changes;
     await harness.local.flush();
@@ -122,7 +117,6 @@ describe('the status object', () => {
     });
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
     await flushQueue();
-    // the queue still advanced, and the failure is visible on the status
     expect(harness.local.status.pending).toBe(1);
     expect(harness.local.status.error?.message).toMatch(/listener/);
     harness.dispose();
@@ -139,7 +133,6 @@ describe('the event stream', () => {
       optimistic: togglePayload(true),
     });
     await flushQueue();
-    // the meaningful events, in order; the `change` events between them are the status updates
     expect(events.map((event) => event.type).filter((type) => type !== 'change')).toEqual([
       'queued',
       'confirmed',
@@ -150,7 +143,6 @@ describe('the event stream', () => {
     const confirmed = events.find(
       (event): event is Extract<LocalEvent, { type: 'confirmed' }> => event.type === 'confirmed',
     );
-    // the payload is the server's own response, `__typename` included
     expect(confirmed?.payload.data).toMatchObject(toggleData(true));
     expect(confirmed?.payload.mutation.artifact.name).toBe('ToggleFavorite');
     const synced = events.find((event): event is Extract<LocalEvent, { type: 'synced' }> => event.type === 'synced');
@@ -180,7 +172,6 @@ describe('the event stream', () => {
     harness.local.subscribe((event) => second.push(event.type));
     await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
     await flushQueue();
-    // the listener that removed itself saw one event; the other one kept receiving
     expect(first).toEqual(['queued']);
     expect(second).toContain('queued');
     expect(second.length).toBeGreaterThan(first.length);
@@ -213,7 +204,6 @@ describe('the browser wiring', () => {
     target.dispatch('pagehide');
     await flushQueue();
     expect(adapter.read(DEFAULT_KEY)).not.toBeNull();
-    // the write carries the confirmed cache
     expect(decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '').queue).toEqual([]);
     target.dispatch('freeze');
     await flushQueue();
@@ -283,7 +273,6 @@ describe('the two-phase wiring', () => {
     ).rejects.toThrow(/has no client yet/);
     const harness = createHarness();
     expect(() => local.connect(harness.client)).not.toThrow();
-    // a second, different client is a wiring error
     const other = createHarness();
     expect(() => local.connect(other.client)).toThrow(/second client/);
     local.dispose();
@@ -296,7 +285,6 @@ describe('the two-phase wiring', () => {
     const local = createLocalFirst({ adapter, events: null });
     expect(local.plugin.name).toBe('localFirst');
     expect(typeof local.plugin.end).toBe('function');
-    // the plugin's write is coalesced through `schedulePersist`, which is a no-op with no client
     local.schedulePersist();
     await flushQueue();
     expect(adapter.read(DEFAULT_KEY)).toBeNull();

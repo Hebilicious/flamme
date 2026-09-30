@@ -66,7 +66,6 @@ export const offlineWriteReplaysOnce: ProofCheck = async (host): Promise<ProofOu
     before.dispose();
   }
 
-  // The reload: a new client, the same device (the adapter) and the same server (the transport).
   const after = await host.createClient({
     transport: server,
     adapter,

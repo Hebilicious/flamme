@@ -209,13 +209,11 @@ describe('the generated route module', () => {
   it('reports the bindings it chose, so a caller can assert the imports', () => {
     const emitted = emitRoutesModule(plan());
 
-    // in the order the records reference them; the emitted imports are sorted separately
     expect([...emitted.artifacts]).toEqual([
       ['Favorites', 'DocFavorites'],
       ['Species', 'DocSpecies'],
       ['Home', 'DocHome'],
     ]);
-    // every component is a lazy import, so a component's binding is its specifier
     expect([...emitted.components]).toEqual([
       ['/app/src/pages/+layout.vue', '../src/pages/+layout.vue'],
       ['/app/src/pages/[id].vue', '../src/pages/[id].vue'],
@@ -228,7 +226,6 @@ describe('the generated route module', () => {
     const code = emitRoutesModule(plan()).code;
 
     expect(code.match(/import\('\.\.\/src\/pages\/index\.vue'\)/gu)).toHaveLength(1);
-    // the artifact import, the loader, the pageQueries entry and the registry member
     expect(code.match(/DocHome/gu)).toHaveLength(4);
   });
 
@@ -285,7 +282,6 @@ describe('the generated route module', () => {
       }),
     );
 
-    // the document loader passes the policy slot it does not use, then `true`
     expect(background.code).toContain('undefined, true),');
   });
 
@@ -332,8 +328,6 @@ describe('the generated route module', () => {
     });
 
     const code = emitted.code;
-    // the guard's loader: the composed artifact, the params, the chain, then `true` (wrapped,
-    // because the line budget is what keeps a generated file readable)
     expect(code).toContain(
       '          createComposedPageLoader(\n' +
         '            client,\n' +
@@ -343,7 +337,6 @@ describe('the generated route module', () => {
         '            true,\n' +
         '          ),',
     );
-    // and the record's own document loader (`meta.pageLoaders`) agrees
     expect(code).toContain('undefined, true),');
   });
 
@@ -387,8 +380,6 @@ describe('the generated record modules', () => {
   it('writes one typed usePageQuery() per record that declares a loader', () => {
     const emitted = emitRoutesModule(plan());
 
-    // every page record gets a module; the layout record does not, because `usePageQuery()`
-    // skips layout records (its own loader is read as a cache read, not through the composable)
     expect([...emitted.files.keys()]).toEqual([
       'records/_id_.ts',
       'records/index.ts',
@@ -399,17 +390,13 @@ describe('the generated record modules', () => {
     expect(id).toContain("// import { usePageQuery } from '$flamme/records/_id_'");
     expect(id).toContain("import type DocSpecies from '../artifacts/Species'");
     expect(id).toContain('export type PageQueryData = PageData<typeof DocSpecies>');
-    // The exported function takes no type parameter: a call site cannot claim another record's
-    // document, and there is no cast anywhere in the module.
     expect(id).toContain(
       'export function usePageQuery(options?: UseRouteQueryOptions): RouteQueryHandle<PageQueryData> {',
     );
     expect(id).toContain('  return useRecordPageQuery<PageQueryData>(options)');
     expect(id).not.toContain('as unknown');
     expect(id).not.toContain('as any');
-    // A record with no loader gets no module.
     expect(emitted.files.has('records/plain.ts')).toBe(false);
-    // Nor does a layout record, whatever it declares: `usePageQuery()` never returns its data.
     expect(emitted.files.has('records/_layout.ts')).toBe(false);
     expect(emitted.files.get('records/index.ts')).toContain(
       'export type PageQueryData = PageData<typeof DocHome>',
@@ -424,7 +411,6 @@ describe('the generated record modules', () => {
       document: 'Species',
     });
     expect(emitted.records.get('/app/src/pages/index.vue')?.document).toBe('Home');
-    // the page with no query is not a record module: its component keeps the untyped import
     expect(emitted.records.get('/app/src/pages/plain.vue')).toBeUndefined();
   });
 
@@ -474,8 +460,6 @@ describe('the generated record modules', () => {
       }),
     );
     const keys = [...emitted.files.keys()].filter((file) => file.startsWith('records/'));
-    // `[[id]]`-style brackets and route-group parentheses are not file names; the two records that
-    // sanitize onto `_id_` stay apart.
     expect(keys).toEqual([
       'records/_types__panel.ts',
       'records/_id_.ts',
@@ -495,7 +479,6 @@ describe('the generated record modules', () => {
     const barrel = emitRoutesModule(plan()).files.get('records.ts') ?? '';
     expect(barrel).toContain("export * as _id_ from './records/_id_.js'");
     expect(barrel).toContain("export * as index from './records/index.js'");
-    // the registry augmentation lives in the route table, which the barrel pulls in
     expect(barrel).toContain("export * from './routes'");
   });
 });

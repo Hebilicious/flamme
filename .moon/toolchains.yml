@@ -1,6 +1,3 @@
-# moon v2 toolchains (plural). Only the shared JavaScript settings and the exact
-# versions we pin in `.prototools` are declared; task inference is disabled so
-# `.moon/tasks/*.yml` stays the single source of truth for task definitions.
 javascript:
   packageManager: 'pnpm'
   inferTasksFromScripts: false

@@ -105,7 +105,6 @@ describe('useQuery pagination against the real Client', () => {
     await harness.handle().loadNextPage();
     await settle();
 
-    // the forward page request carries `first`/`after` with `last`/`before` null (§6.8)
     expect(harness.recorded[1]).toEqual({
       id: 1,
       first: 1,
@@ -125,13 +124,11 @@ describe('useQuery pagination against the real Client', () => {
     await harness.handle().loadNextPage();
     await settle();
 
-    // the second page replaced the first: the handle's page info moved to the new cursors
     expect(harness.handle().pageInfo!.value?.endCursor).toBe('1');
     expect(harness.handle().pageInfo!.value?.hasNextPage).toBe(false);
     expect(harness.handle().hasNextPage!.value).toBe(false);
     expect(edges(harness)).toBe(1);
 
-    // the end arrow is disabled at the end of the connection: another click is a no-op
     await harness.handle().loadNextPage();
     await settle();
     expect(harness.recorded).toHaveLength(2);
@@ -192,7 +189,6 @@ describe('useQuery pagination against the real Client', () => {
   it('loadPreviousPage walks back to the remembered page without another request', async () => {
     const harness = mountPanel();
     await settle();
-    // page one has no previous page, so the arrow is disabled and the call is a no-op
     await harness.handle().loadPreviousPage!();
     await settle();
     expect(harness.recorded).toHaveLength(1);
@@ -206,8 +202,6 @@ describe('useQuery pagination against the real Client', () => {
     await harness.handle().loadPreviousPage!();
     await settle();
 
-    // page one is remembered in the page cache, so going back repoints the connection and sends
-    // nothing (§6.8: SinglePage keys every page by its cursor arguments, back/forward is free)
     expect(harness.recorded).toHaveLength(2);
     expect(harness.handle().pageInfo!.value?.endCursor).toBe('0');
     expect(harness.handle().hasNextPage!.value).toBe(true);
@@ -221,7 +215,6 @@ describe('useQuery pagination against the real Client', () => {
       defaultKeys: DEFAULT_KEYS,
       fetch: (request: TransportRequest) => {
         recorded.push({ ...request.variables });
-        // the document's own page has no next page and reports one before it
         return Promise.resolve({
           data: infoPayload({ cursor: '9', hasNextPage: false, hasPreviousPage: true }),
         });
@@ -247,7 +240,6 @@ describe('useQuery pagination against the real Client', () => {
     app.unmount();
   });
 
-
   it('does not re-request the current page when the server repeats a null cursor', async () => {
     const recorded: Variables[] = [];
     const client = createClient({
@@ -255,7 +247,6 @@ describe('useQuery pagination against the real Client', () => {
       defaultKeys: DEFAULT_KEYS,
       fetch: (request: TransportRequest) => {
         recorded.push({ ...request.variables });
-        // `hasNextPage: true` with no cursor at all: there is nothing to page from
         return Promise.resolve({
           data: {
             species: {
@@ -297,8 +288,6 @@ describe('useQuery pagination against the real Client', () => {
     app.mount(document.createElement('div'));
     await settle();
 
-    // the arrow is disabled because no cursor can advance the connection: `hasNextPage` reports
-    // what pagination can actually do, so a template never renders a live-looking dead arrow
     expect(handle?.hasNextPage!.value).toBe(false);
     expect(handle?.pageInfo!.value?.hasNextPage).toBe(false);
     expect(handle?.pageInfo!.value?.endCursor).toBeNull();

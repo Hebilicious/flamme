@@ -42,8 +42,6 @@ const POC = fileURLToPath(
 const temporary: string[] = [];
 
 beforeEach(() => {
-  // A path that cannot exist: the loader's missing-module contract is the default
-  // state of every test in this file.
   process.env['FLAMME_NATIVE_PATH'] = join(tmpdir(), `flamme-missing-${process.pid}.node`);
   resetNativeModule();
 });
@@ -101,8 +99,6 @@ async function installFakeNative(
   const file = join(directory, 'fake-native.cjs');
   const log = join(directory, 'requests.json');
   const ir = options.ir === true;
-  // A full run sends no file list: the fake answers as if it had walked the project
-  // and found these sources.
   const walked = options.sources ?? [
     {
       relative: 'src/Fake.gql',
@@ -293,20 +289,15 @@ describe('the native compile request', () => {
     expect(request.config.defaultKeys).toEqual(['id']);
     expect(request.schema.sdl).toContain('type Query');
     expect(request.schema.file).toContain('schema.graphql');
-    // A full run sends no file list: discovery and reading are the native side's.
     expect(request.files).toBeUndefined();
     expect(request.cache).toBeNull();
     expect(request.options).toMatchObject({
       check: false,
       persisted: false,
       includeIr: false,
-      // No cache to keep: the state a run would return is the IR of every document,
-      // and the CLI drops it.
       saveCache: false,
     });
-    // The walk's own result comes back as the response's sources.
     expect(run.discovered.map((file) => file.relative)).toEqual(['src/routes/+layout.gql']);
-    // The extraction the driver rebuilds is complete enough for the route pass.
     expect(run.extraction.documents.length).toBeGreaterThan(0);
     expect(run.extraction.documents[0]?.ast.kind).toBe('Document');
     expect(run.extraction.documents[0]?.source).toContain('query Favorites');
@@ -328,8 +319,6 @@ describe('the native compile request', () => {
       options: { files?: string[]; saveCache: boolean };
       cache: string | null;
     };
-    // The walk is complete, but only the change set was read: every other file
-    // travels as a path and is served from the cache by the native side.
     expect(request.files.length).toBeGreaterThan(1);
     expect(
       request.files.filter((file) => file.text.length > 0).map((file) => file.relative),
@@ -362,7 +351,6 @@ describe('the native compile request', () => {
     const { host, documentNames } = await prepareNativeTree(run, [plugin]);
     expect(documentNames).toEqual(['Fake']);
     expect(host.emit.get('index.ts')).toBe('// native\n');
-    // `prepareNativeTree` fills the bag; `generate` runs the emit hooks after it.
     expect(host.emit.get('extra.ts')).toBeUndefined();
     await host.beforeEmit();
     expect(host.emit.get('extra.ts')).toBe('// extra\n');
@@ -397,7 +385,6 @@ describe('the native tree', () => {
     expect(result.written.toSorted()).toEqual(['artifacts/Fake.ts', 'custom.ts', 'manifest.json']);
     expect(await readFile(join(runtimeDir, 'custom.ts'), 'utf8')).toBe('// custom\n');
     expect(await readFile(join(runtimeDir, 'artifacts/Fake.ts'), 'utf8')).toBe('// artifact\n');
-    // The tombstoned path is gone from disk: reading it fails.
     await expect(readFile(join(runtimeDir, 'index.ts'), 'utf8')).rejects.toThrow(/ENOENT/);
     expect(result.artifacts.map((artifact) => artifact.name)).toEqual(['Fake']);
     expect(result.compiled).toEqual(['Fake']);
@@ -421,7 +408,6 @@ describe('the native tree', () => {
     );
     expect(result.written).toEqual([]);
     expect(result.diagnostics.map((entry) => entry.code)).toContain('FLM1025');
-    // Check mode writes nothing, so the file the response described is absent.
     await expect(readFile(join(runtimeDir, 'index.ts'), 'utf8')).rejects.toThrow(/ENOENT/);
   });
 
@@ -443,7 +429,6 @@ describe('the native tree', () => {
     await writeFile(join(runtimeDir, 'artifacts/Old.ts'), '// old\n');
     await installFakeNative([{ path: 'artifacts/Fake.ts', contents: '// artifact\n' }]);
     await generate(config, { update: true });
-    // The sweep removed the artifact the native tree no longer names.
     await expect(readFile(join(runtimeDir, 'artifacts/Old.ts'), 'utf8')).rejects.toThrow(/ENOENT/);
     expect(absoluteSchemaPath(config, './server/schema.graphql')).toBe(
       join(POC, 'server/schema.graphql'),

@@ -37,7 +37,6 @@ function fragmentReferenceOf(
   artifact: ReturnType<typeof infoArtifact>,
   variables: typeof INFO_VARIABLES,
 ): FragmentReference | null {
-  // the runtime marker is flat: ` $fragments.SpriteInfo` is the `{ parent, variables }` entry
   const species = recordOf(client.readQuery(artifact, variables).data) ?? {};
   const marker = recordOf(species['species']);
   const entry = recordOf(marker?.[' $fragments']);
@@ -74,7 +73,6 @@ describe('behaviour 11 — disposal', () => {
     expect(order).toEqual(['third', 'second', 'first']);
     expect(stack.size).toBe(0);
 
-    // idempotent: a second dispose runs nothing
     stack.dispose();
     expect(order).toEqual(['third', 'second', 'first']);
   });

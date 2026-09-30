@@ -103,7 +103,6 @@ watch(
     generation += 1;
     const token = generation;
     if (!ready) {
-      // the species' read has not landed (or a new species has just cleared it): keep painting
       shown.value = { forms: shown.value.forms, stale: true };
       return;
     }
@@ -111,8 +110,6 @@ watch(
       const url = form === null ? null : spriteUrl(form[' $fragments'].SpriteInfo);
       return url === null ? [] : [url];
     });
-    // `every` over an empty list is true, which is right: a chain with no sprite URL to wait for is
-    // one there is nothing to hold the boxes for
     if (urls.every((url) => decodedSprite(url))) {
       shown.value = { forms: next, stale: false };
       return;
@@ -130,10 +127,6 @@ watch(
 </script>
 
 <template>
-  <!-- No `Deferred` boundary: the chain is a field of the species screen's one read, so there is no
-       patch to wait for and no second paint. A species whose read has not answered has no forms, and
-       the three placeholders below are the box the loaded chain fills; a slot the **previous**
-       species filled keeps painting that form's bitmap, so a move never shows an empty chain. -->
   <div class="evolution" data-testid="evolution-chain">
     <template v-for="slot in slots" :key="slot.index">
       <SpeciesPreview v-if="slot.form && !slot.stale" :species="slot.form" :number="slot.index + 1" />

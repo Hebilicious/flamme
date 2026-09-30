@@ -21,7 +21,6 @@ import { createTempProject } from './helpers/fixtures.js';
 
 describe('scan primitives', () => {
   it('finds an unescaped closing quote and skips escapes', () => {
-    // The source text is `a\`b` : the escaped backtick does not close it.
     expect(closingQuote('`a\\`b`', 1, '`')).toBe(5);
     expect(closingQuote('`unterminated', 1, '`')).toBeUndefined();
   });

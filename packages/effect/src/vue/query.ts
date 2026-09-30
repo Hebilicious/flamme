@@ -155,7 +155,6 @@ function cacheAtom<TData, TInput>(
       ...(options.policy === undefined ? {} : { policy: options.policy }),
     });
     box.current = store;
-    // the first delivery restates the store's own cache read; every later one is a cache change
     const off = store.subscribe((result) => {
       get.setSelf(result);
     });
@@ -216,11 +215,7 @@ export function makeQueryAtoms<TData, TInput>(
                   : { policy: options.policy }),
             }),
           ).pipe(
-            // one refetch, one forced request
             Effect.ensuring(Atom.set(network, false)),
-            // publish the response's own result: it is the store's `source`, `partial`, `errors`,
-            // `hasNext` and `deferred` for the value the request produced. A later write by another
-            // path commits a cache read over it, which is what makes those signals honest again.
             Effect.tap((result) =>
               Effect.sync(() => {
                 box.current?.set(result);
@@ -235,8 +230,6 @@ export function makeQueryAtoms<TData, TInput>(
         resultError(result, artifact.name, variables, isCacheMiss),
       ),
     (refresh) => {
-      // a refetch is the request's refresh: the cache read is already live, and refreshing it would
-      // only re-read the records it is subscribed to
       refresh(request);
     },
   );

@@ -119,13 +119,6 @@ export async function walkFiles(
     try {
       entries = (await readdir(directory)).toSorted();
     } catch {
-      // One stable sentence with no platform text (finding 3, option (b)); the
-      // matching comment is in `crates/flamme-core/src/session.rs`. Node reports
-      // libuv's `EACCES: permission denied, scandir '<path>'` and Rust reports
-      // `Permission denied (os error 13)`, and the two can never be byte-identical
-      // on every platform (libuv's errno strings and the path spelling differ), so
-      // both backends report the path alone. The code and severity carry what
-      // failed.
       diagnostics.push({
         code: 'FLM2001',
         severity: 'error',

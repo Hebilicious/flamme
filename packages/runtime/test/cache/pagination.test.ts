@@ -143,7 +143,6 @@ describe('extractPageInfo (§6.8)', () => {
       parent: SPECIES,
       variables: VARIABLES,
     });
-    // `data` is the species object itself, so the connection sits at `moves`
     expect(extractPageInfo(data, ['moves'])).toEqual({
       startCursor: null,
       endCursor: null,
@@ -211,7 +210,6 @@ describe('property 6 — pagination serves cached pages and replaces in SinglePa
     const handlers = cursorHandlers(infoArtifact(), client);
     await handlers.loadNextPage(VARIABLES);
 
-    // page 1 is still in the page cache: going back is free
     await handlers.loadPreviousPage(VARIABLES);
     expect(client.fetches).toHaveLength(0);
     const connection = client.readConnection(infoArtifact(), VARIABLES);
@@ -238,7 +236,6 @@ describe('property 6 — pagination serves cached pages and replaces in SinglePa
 
   it('a page request with no next page is a no-op', async () => {
     const { cache: last, client: lastClient } = seeded();
-    // the current page is the last one: `hasNextPage` is false
     last.write({
       selection: { fields: { moves: pageField(PAGE_1) } },
       parent: SPECIES,
@@ -253,7 +250,6 @@ describe('property 6 — pagination serves cached pages and replaces in SinglePa
   it('C5: a server whose endCursor repeats keeps being fetched', async () => {
     client.onFetchPage((_direction, variables) => {
       const after = typeof variables['after'] === 'string' ? variables['after'] : null;
-      // the server always answers with the same endCursor and `hasNextPage: true`
       writePage(cache, after, { cursor: '0', hasNextPage: true, moveName: 'loop' });
     });
     const handlers = cursorHandlers(infoArtifact(), client);
@@ -364,9 +360,6 @@ describe('§6.8 — Infinite pagination appends through the cache', () => {
 describe('§6.7/§6.4 — a synthesized edge has no cursor, and that is not partial data', () => {
 
   it('suppresses the missing cursor for a bare @paginate connection with no list name', () => {
-    // `movesField()` carries `pagination` and **no** `list`: that is what a bare `@paginate`
-    // compiles to. The counter has to key off the connection, not off the list registration
-    // (`review-f5e`), or every locally inserted edge would make the read partial.
     const bare = movesField();
     expect(bare.list).toBeUndefined();
     expect(bare.pagination?.paginated).toBe(true);

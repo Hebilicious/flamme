@@ -63,8 +63,6 @@ export class InMemoryStorage {
   /** `layer.id` → that layer's append-only operation log (the same array the layer exposes). */
   readonly #operations = new Map<number, ListOperation[]>();
 
-  // the base layer's log is registered in the constructor, before any other layer exists
-
   /**
    * Record ids whose base-layer entry changed since the previous {@link drainBaseChanges}.
    *
@@ -119,8 +117,6 @@ export class InMemoryStorage {
   /** Merges an optimistic layer into the layer below and splices it out (LIFO, §6.2). */
   resolveLayer(layer: CacheLayer): void {
     if (this.isDetached(layer)) {
-      // the layer was dropped by a `reset()`/`dispose()` while a mutation was in flight: there is
-      // nothing left to merge, and a late resolve is not caller error (C6)
       return;
     }
     const index = this.#topmostIndex(layer, 'resolve');
@@ -128,8 +124,6 @@ export class InMemoryStorage {
     if (below === undefined) {
       throw new Error(`layer ${layer.id} cannot be resolved: there is no layer below it`);
     }
-    // a resolve into the base layer is a confirmed write: every record it touches changes the
-    // snapshot, and a record it creates or removes can flip a page's base-only status
     const base = below === this.#base;
     const before = base
       ? new Map<RecordId, boolean>(
@@ -140,7 +134,6 @@ export class InMemoryStorage {
         )
       : null;
 
-    // deletions first: a layer's `deleted` set hides the layers below it, never its own writes
     for (const recordId of layer.deleted) {
       below.fields.delete(recordId);
       below.links.delete(recordId);
@@ -179,7 +172,6 @@ export class InMemoryStorage {
   /** Drops a layer without merging it (a rollback), refusing anything but the topmost layer. */
   removeLayer(layer: CacheLayer): void {
     if (this.isDetached(layer)) {
-      // a rollback of a layer a `reset()` already dropped is a no-op, not a raw Error (C6)
       return;
     }
     const index = this.#topmostIndex(layer, 'roll back');
@@ -269,12 +261,9 @@ export class InMemoryStorage {
     const target = this.#writeTarget(layer);
     const base = target === this.#base;
     if (base && this.#holdsValue(target.fields, recordId, field, value)) {
-      // writing the value the base layer already holds changes no snapshot: skipping it is what
-      // keeps a re-read of an unchanged payload from scheduling a persist at all
       return;
     }
     const existed = base && this.#exists(target, recordId);
-    // a field has exactly one value per layer: writing it inline drops any link the same layer held
     target.links.get(recordId)?.delete(field);
     ensureRecord(target.fields, recordId).set(field, value);
     this.#known.add(recordId);
@@ -295,12 +284,9 @@ export class InMemoryStorage {
     if (base && this.#holdsValue(destination.links, recordId, field, target)) {
       return;
     }
-    // the array is copied so the caller's array is never aliased into the cache (which would make a
-    // later in-place edit invisible to the copy-on-write rules of §6.5)
     const stored: string | string[] | null =
       typeof target === 'string' || target === null ? target : [...target];
     const existed = base && this.#exists(destination, recordId);
-    // a field has exactly one value per layer: writing it as a link drops any inline value
     destination.fields.get(recordId)?.delete(field);
     ensureRecord(destination.links, recordId).set(field, stored);
     this.#known.add(recordId);
@@ -314,7 +300,6 @@ export class InMemoryStorage {
     const target = this.#writeTarget(layer);
     const base = target === this.#base;
     if (base && !this.#exists(target, recordId) && target.deleted.has(recordId)) {
-      // already gone from the base layer: nothing to write and nothing to re-serialize
       return;
     }
     const existed = base && this.#exists(target, recordId);
@@ -441,7 +426,6 @@ export class InMemoryStorage {
       }
       this.#known.add(recordId);
     }
-    // the whole base layer was replaced: every previous record is gone and every hydrated one is new
     this.#full = true;
     this.#dirty.clear();
     this.#existence.clear();
@@ -513,7 +497,6 @@ export class InMemoryStorage {
     this.#operations.clear();
     this.#nextLayerID = 1;
     this.#known.clear();
-    // every record the previous base held is gone: there is no delta to describe that
     this.#full = true;
     this.#dirty.clear();
     this.#existence.clear();
@@ -542,8 +525,6 @@ export class InMemoryStorage {
       for (const recordId of layer.deleted) {
         fields.delete(recordId);
         links.delete(recordId);
-        // a layer's own writes for a deleted record are applied below, so a delete followed by a
-        // write in the same layer exposes exactly the written fields
       }
       for (const [recordId, values] of layer.fields) {
         let target = fields.get(recordId);

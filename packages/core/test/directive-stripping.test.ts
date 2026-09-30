@@ -57,7 +57,6 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       },
       markers: ['@mask_disable'],
       ir: (artifact) => {
-        // unmasked: the fragment's fields are the parent's own and no marker is promised
         expect(JSON.stringify(artifact.selection)).not.toContain('"fragments"');
       },
     },
@@ -206,10 +205,6 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
   }
 
   it('rejects @key in a document instead of emitting a raw document that carries it', async () => {
-    // `@key` is schema-only: the compiler fails the document with FLM1008, so there is no artifact
-    // and no `raw` for the directive to reach. The old table case checked that `@key` was absent
-    // from the raw text of an artifact the run emitted anyway; with the Rust compiler the run
-    // emits nothing, which is the stronger form of the same fact.
     const result = await compile({
       'src/Q.gql': 'query Q @key(fields: ["id"]) { species(id: 1) { id } }',
     });
@@ -240,7 +235,6 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       expect(raw).toContain('flavor_text @skip(if: $terse)');
       expect(raw).toContain('...SpriteInfo @include(if: $with)');
       expect(raw).toContain('... @skip(if: $terse) {');
-      // the pass-through directives are still recorded for the read-time evaluation
       expect(JSON.stringify(artifactOf(result).selection)).toContain('"name":"include"');
       expect(JSON.stringify(artifactOf(result).selection)).toContain('"name":"skip"');
     } finally {

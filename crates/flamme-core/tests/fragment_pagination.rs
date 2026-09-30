@@ -124,10 +124,6 @@ fn project() -> Vec<(&'static str, &'static str)> {
     vec![("src/Paged.gql", PAGED), ("src/Viewer.gql", VIEWER)]
 }
 
-// ---------------------------------------------------------------------------
-// The companion document
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_paginated_fragment_generates_its_companion_query() {
     let response = compile(&project());
@@ -143,8 +139,6 @@ fn a_paginated_fragment_generates_its_companion_query() {
         .refetch
         .as_ref()
         .expect("the companion is paginated");
-    // §3: the companion's `refetch.path` drops the wrapper element the fragment's own
-    // data does not have (`artifacts/selection.go:366-375`).
     assert_eq!(refetch.path, vec!["friends".to_string()]);
     assert!(
         !refetch.embedded,
@@ -154,7 +148,6 @@ fn a_paginated_fragment_generates_its_companion_query() {
     assert_eq!(refetch.method, "cursor");
     assert_eq!(refetch.page_size, 10);
 
-    // the companion re-resolves the owner record by key and spreads the internal clone
     assert!(
         companion.raw.contains("node(id: $id)"),
         "the wrapper is the Node resolve field: {}",
@@ -177,7 +170,6 @@ fn a_paginated_fragment_generates_its_companion_query() {
         "the clone is folded into the companion's raw: {}",
         companion.raw
     );
-    // the page variables are the canonical ones, and the field's own argument is kept
     assert!(companion.raw.contains("first: $first"), "{}", companion.raw);
     assert!(companion.raw.contains("after: $after"), "{}", companion.raw);
     assert!(
@@ -185,7 +177,6 @@ fn a_paginated_fragment_generates_its_companion_query() {
         "{}",
         companion.raw
     );
-    // the page size survives as the variable default
     assert!(
         companion.raw.contains("$first: Int = 10"),
         "{}",
@@ -296,7 +287,6 @@ fn the_companion_module_carries_the_abstract_branch_map() {
         module.contains("\"User\": {"),
         "the `User` branch is the one the companion resolves: {module}"
     );
-    // the branch is the concrete selection, not an empty placeholder: it holds the clone's spread
     let branch = module
         .split("\"abstractFields\": {")
         .nth(1)
@@ -315,7 +305,6 @@ fn the_fragment_ir_points_at_its_companion() {
         fragment.pagination_companion.as_deref(),
         Some("UserFriends_Pagination_Query")
     );
-    // the companion itself is nobody's companion
     let companion = artifact(&response, "UserFriends_Pagination_Query");
     assert_eq!(companion.pagination_companion, None);
 }
@@ -356,7 +345,6 @@ fn a_paginated_fragment_exposes_its_page_info() {
             .and_then(|spec| spec.visible),
         Some(true)
     );
-    // a document keeps the injection out of the user's masked view
     let query = compile(&[(
         "src/Q.gql",
         "query Q { viewer { friends(first: 10) @paginate(name: \"User_Friends\") { edges { node { id } } } } }",
@@ -428,17 +416,11 @@ fn the_companion_writes_the_fragments_cache_key() {
         branch_key, fragment_key,
         "the branch is what `selectionForWrite` merges over the base, so it carries the fragment's key"
     );
-    // the branch is the selection the writer actually uses for a `User` payload
     assert_eq!(merged_friends_key(&companion), fragment_key);
 }
 
-// ---------------------------------------------------------------------------
-// Rules and limits
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_fragment_on_a_non_node_type_cannot_paginate() {
-    // a plain fragment on a type that is not re-resolvable is still fine
     let response = compile(&[
         (
             "src/PlantBits.gql",
@@ -455,9 +437,6 @@ fn a_fragment_on_a_non_node_type_cannot_paginate() {
         response.diagnostics
     );
 
-    // a paginated fragment whose type condition does not implement Node cannot be
-    // re-resolved from its keys, so no companion is generated (Houdini's rule,
-    // `lists/validate.go:244-261`).
     let response = compile(&[
         (
             "src/PlantLeaves.gql",
@@ -474,7 +453,6 @@ fn a_fragment_on_a_non_node_type_cannot_paginate() {
         "no companion for an unresolvable owner"
     );
 }
-
 
 /// The key the writer resolves for a `User` payload: `selectionForWrite` merges the concrete branch
 /// over the base selection, so the branch's spelling is the one a page write uses.

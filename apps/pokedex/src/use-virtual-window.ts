@@ -80,15 +80,10 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
     const scrollTop = element === null ? 0 : element.scrollTop;
     const height = measure();
     const count = options.count.value;
-    // What the reader can see: the rows the viewport actually intersects, with no overscan. A row
-    // outside this range is clipped by the scroll container, so it must stay out of the browser's
-    // snapshot tree (see `firstVisible`).
     const visibleFirst = Math.max(0, Math.floor(scrollTop / options.rowHeight));
     const visibleLast = Math.min(count, Math.ceil((scrollTop + height) / options.rowHeight));
     firstVisible.value = Math.min(visibleFirst, Math.max(0, count - 1));
     lastVisible.value = Math.max(firstVisible.value, visibleLast);
-    // Never scroll past the last row: a container whose content shrank, or a scroll position left
-    // over from a longer list, must still render the final row.
     const first = Math.min(
       Math.max(0, count - 1),
       Math.max(0, Math.floor(scrollTop / options.rowHeight) - overscan),
@@ -124,8 +119,6 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
   );
   const totalHeight = computed(() => options.count.value * options.rowHeight);
 
-  // The window is computed once during setup, so the **first** render already shows rows: mounting
-  // does not need a second pass, and a render that happens before `onMounted` is not empty.
   update();
 
   onMounted(() => {

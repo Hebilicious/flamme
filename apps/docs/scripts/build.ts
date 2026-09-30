@@ -32,8 +32,6 @@ export async function buildApp(): Promise<void> {
     console.warn(`build: content warning: ${warning}`);
   }
 
-  // `dist-ssr` is a build scratch directory: the prerender imports it, then it is only kept for a
-  // reader who wants to inspect the render entry.
   await rm(resolve(appDir, 'dist-ssr'), { recursive: true, force: true });
 
   await build({

@@ -94,28 +94,19 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 
 <template>
   <Panel side="right" id="move-panel" title="Moves">
-    <!-- The evolution chain, in the slot the page fills: the original's right panel is "what this
-         species becomes, and what it learns", and the chain is what fills the panel's upper half. -->
     <slot name="chain" />
 
-    <!-- The learnset's generation, the same control the dex list's filter bar carries over the same
-         URL key (`src/generation-filter.ts`): the reader picks a generation here and the counter under
-         it follows that partition. The page owns the write, because the choice is the route's query. -->
     <GenerationChips
       :generations="props.generations ?? []"
       :active="props.generation ?? null"
       @select="(generation) => emit('selectGeneration', generation)"
     />
 
-    <!-- The reference's move summary: the readout, and the two round paging arrows beside it. -->
     <div class="move-summary">
       <MoveDisplay :move="props.move" />
       <span id="move-controls" class="move-controls">
         <UpButton :disabled="previousDisabled" @click="emit('previous')" />
         <DownButton :disabled="nextDisabled" @click="emit('next')" />
-        <!-- Where the reader is in the learnset they are paging. The arrows page a list that is
-             already in memory, so the counter is the only thing that tells them where they are —
-             and it is a fixed 9ch box, so `3 / 47` and `375 / 375` occupy the same one. -->
         <span class="move-counter" data-testid="move-counter">{{ counter }}</span>
       </span>
     </div>
@@ -140,11 +131,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 </template>
 
 <style scoped>
-/*
- * The readout and the arrow column, side by side: the readout takes the width, the column is flush
- * with the panel's inner right edge (`justify-content: end` on the grid's second track would be
- * implicit; the column's own width is what makes it flush) and is centred on the readout's height.
- */
 .move-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -152,7 +138,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
-/* The arrow column: two 44px buttons, centred on the readout, against the panel's inner edge. */
 .move-controls {
   display: flex;
   flex: 0 0 auto;
@@ -161,18 +146,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   justify-content: center;
   gap: 0.5rem;
 }
-/*
- * The counter. Its box is **fixed at the widest text a learnset can produce** (three digits either
- * side of the slash: Mew's 246 move Gen 8 learnset is the largest partition in the dex), so `1 / 23`
- * and `246 / 246` are the same box and the readout beside it never moves — including when a
- * generation chip changes the list under it. The pending screen renders `- / -` in the same box,
- * which is what keeps the pending and loaded panels identical.
- *
- * The reserve is `10ch` for a nine-character value because `ch` is the advance of `0` and VT323's
- * digits are wider than it (8.02px against 7.36px at this size): nine characters of `246 / 246` come
- * to 70.2px, and a strict `9ch` (66.2px) would let the box grow by four pixels on exactly the
- * species with the most moves.
- */
 .move-counter {
   min-width: 10ch;
   text-align: right;
@@ -182,7 +155,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* The original's two black slabs, pinned to the bottom of the panel. */
 .species-nav {
   display: flex;
   justify-content: space-between;
@@ -213,8 +185,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   background: var(--ink-soft);
   color: var(--ink-faint);
 }
-/* The two black slabs are the same control as the lid's tabs, so they light up the same way (and an
-   active press moves them one pixel, from `NavLink`). */
 .species-nav :deep(a:hover) {
   background: var(--ink-soft);
   border-top-color: var(--shell-light);
