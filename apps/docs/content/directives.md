@@ -12,9 +12,9 @@ selection it sits on.
 
 | Group | Directives | What happens to them |
 | --- | --- | --- |
-| Compiler directives | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID` | Consumed and stripped from the artifact's `raw`. |
+| Compiler directives | `@loading`, `@paginate`, `@list`, `@mask_enable`, `@mask_disable`, `@cache`, `@dedupe`, `@prepend`, `@append`, `@listTarget`, `@optimisticKey`, `@required`, `@when`, `@when_not`, `@allLists`, `@listID`, `@includeListID`, `@arguments`, `@with`, `@as` | Consumed and stripped from the artifact's `raw`. |
 | Pass-through directives | `@include`, `@skip`, `@defer`, `@stream` | Stay in `raw` and are evaluated at read time, or by the server. |
-| Reserved directives | `@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar` | Always rejected with `FLM1008`. |
+| Reserved directives | `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`, `@componentField`, `@__runtimeScalar` | Always rejected with `FLM1008`. |
 | Schema directive | `@key` | Read from the schema index; rejected on a document or a definition with `FLM1008`. |
 
 A directive in none of these groups is unknown, and `graphql.validate` reports it as `FLM1007`. The
@@ -32,11 +32,16 @@ directive @allLists on FRAGMENT_SPREAD
 directive @listID(value: ID!) on FRAGMENT_SPREAD
 directive @includeListID on FIELD
 directive @listTarget(name: String!) on FRAGMENT_SPREAD
+directive @arguments on FRAGMENT_DEFINITION
+directive @with on FRAGMENT_SPREAD
+directive @as(name: String!) on FRAGMENT_SPREAD
 enum PaginateMode { SinglePage Infinite }
 ```
 
 `@when` and `@when_not` declare no arguments because their arguments **are** the filter: each key is a
 name the list field also takes, and each value is compared with what that argument resolved to.
+`@arguments` and `@with` declare none for the same reason: their arguments are the fragment's own
+parameters.
 
 ## Reference
 
@@ -59,7 +64,10 @@ name the list field also takes, and each value is compared with what that argume
 | `@listID` | `value: ID!` | list-operation spread | The operation targets the one list instance the opaque id names. | `FLM1044`, `FLM1045` |
 | `@optimisticKey` | none | field | A record written before the request under a generated id, remapped on confirmation. | `FLM1008` |
 | `@required` | none | field, fragment spread | A non-null field in the generated types, with the null landing on the nearest nullable parent. | `FLM1011` (warning), `FLM1008`, `FLM1007` |
-| `@include` | `if: Boolean!` | field, fragment spread, inline fragment | A field skipped when `if` is false, on the client and on the server. | `FLM1007` |
+| `@arguments` | one `name: { type: "T", default: v }` entry per parameter | fragment definition | A fragment that takes parameters; each spread binds them. | `FLM1051`, `FLM1052` |
+| `@with` | one `name: value` entry per bound parameter | fragment spread | The fragment's fields under these values; the reference carries them. | `FLM1053` to `FLM1056` |
+| `@as` | `name: String!` | fragment spread | A second binding of a fragment on one record, as its own reference under `name`. | `FLM1057` |
+| `@include` | `if: Boolean!` | field, fragment spread, inline fragment | A field skipped when `if` is false, on the client and on the server; on a spread, an `undefined` reference. | `FLM1007` |
 | `@skip` | `if: Boolean!` | field, fragment spread, inline fragment | The inverse of `@include`. | `FLM1007` |
 | `@defer` | `if: Boolean = true`, `label: String` | fragment spread, inline fragment | The target's fields arrive in a patch, and a fallback renders until then. | `FLM1008`, `FLM1007`, `FLM1026` |
 | `@stream` | `if: Boolean = true`, `label: String`, `initialCount: Int = 0` | field | A list arrives in pieces: `initialCount` items first, the rest in patches. | `FLM1008`, `FLM1007`, `FLM1026` |
@@ -149,6 +157,16 @@ than null and optional (`?`) in the generated types, so `'sprites' in species` i
 `species.sprites === null` never is. Both are built-ins: the compiler declares nothing, the server fetches
 exactly what the client keeps, and a misuse is `FLM1007`.
 
+On a fragment spread the condition decides the **reference**. `...SpeciesTypes @include(if: $withTypes)`
+is sent as written, so with `$withTypes` false the server never resolves the fragment's fields, and
+the masked read writes the spread's ` $fragments` entry as `undefined`, even when the fragment's data
+is already in the cache from another read. `useFragment` handed that entry reads nothing, subscribes
+to nothing and warns about nothing (a missing entry would be `FLM4002`; an `undefined` one is a spread
+the parent made and its condition switched off). The generated entry is `FragmentRef | undefined` for
+a variable condition, `undefined` for a literal false and `FragmentRef` for a literal true, and every
+`$key` entry accepts `undefined`, so such a parent still passes its object to the child. An aliased
+spread (`@as`) follows the same rule for the alias itself.
+
 A gated field costs no second request when the read omits it:
 
 ```proof
@@ -157,6 +175,89 @@ claim: A field gated on a false variable is absent from the result and costs no 
 check: direct-selection-drops-optional-field
 expected: With the variable false the gated field is not in the data; with it true it is there, and the second read costs no request.
 ```
+
+## `@arguments`, `@with` and `@as`
+
+A fragment can take parameters. `@arguments` on the definition declares each one with a type and an
+optional default, the fragment reads it as a variable, and every spread binds it with `@with`:
+
+```graphql
+fragment LocalizedName on Species @arguments(locale: { type: "String!", default: "en" }) {
+  name(locale: $locale)
+}
+
+query Info($id: Int!, $lang: String!) {
+  species(id: $id) {
+    id
+    ...LocalizedName @with(locale: $lang)
+  }
+}
+```
+
+A bound value is a literal, a variable of the operation, or, inside another fragment, one of that
+fragment's own parameters, which the outer spread's binding resolves in turn. An argument the spread
+does not bind takes its default; a nullable argument with no default is left out, and the field that
+reads it is sent without it.
+
+**The binding travels with the reference.** The masked read writes the spread's ` $fragments` entry
+as `{ parent, variables }` with the bound values in `variables`, so `useFragment(LocalizedName, ref)`
+reads `name(locale: "ja")` for a parent that bound `"ja"`. The child never rebuilds the arguments, and
+its cache subscription is keyed by them: two bindings of one fragment are two subscriptions, and a
+write to `name(locale: "ja")` re-renders the `"ja"` reader only.
+
+GraphQL has no fragment variables, so the compiler sends every bound spread as a **clone**: a fragment
+named `<Name>_<6 base36 chars>`, hashed over the resolved arguments, whose fields carry the bound
+values in place of the fragment's variables. The artifact keeps the fragment's own name and records
+the binding on the spread, and validation runs over the same resolved document, so a value of the
+wrong type in a field position is reported where the fragment uses it (`FLM1007`) as well as at the
+spread (`FLM1054`).
+
+```graphql:Info.gql (as sent)
+query Info($id: Int!, $lang: String!) {
+    species(id: $id) {
+        __typename
+        id
+        ...LocalizedName_7yx5te
+    }
+}
+
+fragment LocalizedName_7yx5te on Species {
+    __typename
+    name(locale: $lang)
+}
+```
+
+**Two bindings on one record.** A record has one ` $fragments` slot per fragment, so two unaliased
+spreads of one fragment with different bindings in one selection are `FLM1056`. `@as(name:)` gives a
+spread its own property instead, a reference shaped like the fragment's `$key`:
+
+```graphql
+fragment Names on Species {
+  ...LocalizedName @with(locale: "en") @as(name: "english")
+  ...LocalizedName @with(locale: "ja") @as(name: "japanese")
+}
+```
+
+`Names$data` then has `english` and `japanese`, each assignable to `LocalizedName$key`, and a
+component reads `useFragment(LocalizedName, data.japanese)`. On the wire an aliased spread's clone
+aliases every field of the record whose arguments read a binding, `name_<hash>: name(locale: "ja")`,
+so the two bindings never merge into one response field; each is written under its own cache key.
+A field whose value is stored inline (an embedded type with no key fields) keeps its name, because
+two response keys would write one inline slot, so two bindings that differ inside an embedded value
+conflict on the wire and validation reports it (`FLM1007`).
+
+| Situation | What the compiler reports |
+| --- | --- |
+| `@arguments(locale: "String")`, `@arguments(locale: { type: "Strin" })` or an unknown key | `FLM1051` |
+| `@arguments(locale: { type: "String!", default: 3 })` | `FLM1052` |
+| `@with(lang: "ja")` on a fragment that declares only `locale` | `FLM1053` |
+| `@with(locale: 3)`, or a variable whose type cannot flow into the argument's | `FLM1054` |
+| A spread that does not bind a non-null argument with no default | `FLM1055` |
+| `...F @with(locale: "en") ...F @with(locale: "ja")` in one selection | `FLM1056`; alias one of them |
+| `@as` without a name, with `@mask_disable`, on an embedded parent, on a list operation, or colliding with a field | `FLM1057` |
+
+A fragment that pages (`@paginate`) and takes arguments declares them as variables of its
+`<Name>_Pagination_Query` companion, so a page request carries the reference's bound values.
 
 ## `@when` and `@when_not`
 
@@ -495,13 +596,12 @@ type Species @key(fields: ["id"]) {
 
 ## Reserved directives
 
-`@arguments` and `@with` are the reserved directives a reader is most likely to reach for: they would
-define what a fragment is handed or fetches, which changes both the request and the stored record. A
-document that uses either is rejected with `FLM1008` rather than compiled into a selection that silently
-ignores it: ignoring one would return data the reader did not ask for.
+A reserved directive would change what a document fetches or how its record is stored, so a document
+that uses one is rejected with `FLM1008` rather than compiled into a selection that silently ignores
+it: ignoring one would return data the reader did not ask for.
 
-The reserved set is `@plural`, `@refetch`, `@refetchable`, `@arguments`, `@with`, `@parentID`,
-`@endpoint`, `@session`, `@componentField` and `@__runtimeScalar`; each is rejected on a field
+The reserved set is `@plural`, `@refetch`, `@refetchable`, `@parentID`, `@endpoint`, `@session`,
+`@componentField` and `@__runtimeScalar`; each is rejected on a field
 directive, a fragment-spread directive and a definition directive, and `@key` joins the
 definition-level check. `@parentID` stays reserved because `@listTarget(name:)` and `@listID(value:)`
 split what it did in Houdini: naming a list, and naming one instance of it.

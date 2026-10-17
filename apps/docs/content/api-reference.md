@@ -38,7 +38,7 @@ Notes:
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7, `@flamme/local/server` 17, `@flamme/local/envelop` 3. Total 776.
+Export counts: `@flamme/core` 162, `@flamme/runtime` 209, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7, `@flamme/local/server` 17, `@flamme/local/envelop` 3. Total 778.
 
 ## `@flamme/core`
 
@@ -227,6 +227,7 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `readTransportResponse`        | function  | `async function readTransportResponse(response: Response, classifyJson: (response: Response, text: string) => TransportResponse)`                            | src/network/incremental.ts  |
 | `IncrementalPart`              | interface | `interface IncrementalPart { readonly data?: unknown; readonly errors?: readonly GraphQLResponseError[]; readonly extensions?: Readonly<Record<string,…`     | src/network/incremental.ts  |
 | `fragmentKey`                  | const     | `const fragmentKey = ' $fragments';`                                                                                                                         | src/mask.ts                 |
+| `fragmentSubscriptionKey`      | function  | `function fragmentSubscriptionKey(reference: FragmentRef, hash: string)`                                                                                     | src/mask.ts                 |
 | `hasFragment`                  | function  | `function hasFragment(value: unknown, name: string)`                                                                                                         | src/mask.ts                 |
 | `isFragmentRef`                | function  | `function isFragmentRef(value: unknown)`                                                                                                                     | src/mask.ts                 |
 | `REQUIRED_MISSING_TYPENAME`    | const     | `const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match this";`                                                                             | src/required.ts             |
@@ -255,8 +256,9 @@ The client, document store, plugin pipeline and normalized cache. Framework-agno
 | `DeferredStatus`               | type      | `type DeferredStatus = 'pending' \| 'ready';`                                                                                                                | src/artifact.ts             |
 | `DirectiveSpec`                | interface | `interface DirectiveSpec { readonly name: string; readonly arguments: Readonly<Record<string, GraphQLValue>>; }`                                             | src/artifact.ts             |
 | `FieldSpec`                    | interface | `interface FieldSpec { readonly type: string; readonly modifiers: string; readonly keyRaw: string; readonly selection?: SubscriptionSelection;…`             | src/artifact.ts             |
+| `FragmentAliasSpec`            | interface | `interface FragmentAliasSpec { readonly fragment: string; readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean;…`          | src/artifact.ts             |
 | `FragmentKey`                  | type      | `type FragmentKey = string;`                                                                                                                                 | src/artifact.ts             |
-| `FragmentMarker`               | type      | `type FragmentMarker = Readonly<Record<string, FragmentReference>>;`                                                                                         | src/artifact.ts             |
+| `FragmentMarker`               | type      | `type FragmentMarker = Readonly<Record<string, FragmentReference \| undefined>>;`                                                                            | src/artifact.ts             |
 | `FragmentRef`                  | type      | `type FragmentRef = FragmentReference;`                                                                                                                      | src/artifact.ts             |
 | `FragmentReference`            | interface | `interface FragmentReference { readonly parent: RecordId; readonly variables: Variables; }`                                                                  | src/artifact.ts             |
 | `FragmentSpec`                 | interface | `interface FragmentSpec { readonly arguments: Readonly<Record<string, GraphQLValue>>; readonly loading?: boolean; readonly when?: readonly…`                 | src/artifact.ts             |

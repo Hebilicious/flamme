@@ -74,7 +74,7 @@ const species = {
 };
 ```
 
-The reference is a real `{ parent, variables }` pair: a record id plus the parent document's variables. That is how the child's read finds the same record in the cache, and the prop the parent hands down is typed `<Name>$key`, the generated type of that reference. A fragment declares no variables of its own and cannot be given arguments: a spread with arguments is not standard GraphQL, and `@arguments` and `@with` are reserved (`FLM1008`). The variables a fragment resolves with are always its parent document's.
+The reference is a real `{ parent, variables }` pair: a record id plus the arguments the spread bound. That is how the child's read finds the same record in the cache, and the prop the parent hands down is typed `<Name>$key`, the generated type of that reference. A fragment that declares parameters with `@arguments` is bound at each spread with `@with`, and `variables` carries the bound values, so the child reads with the arguments its parent chose and never rebuilds them; see [Directives](/directives#arguments-with-and-as).
 
 One document, one request, however many spreads:
 
@@ -349,12 +349,13 @@ nested-fragments
 
 | Situation | What happens |
 | --- | --- |
-| A fragment spread under `@include(if: false)` | The field is optional in the generated type, and the mask behaves the same: a field that was not selected reads as absent. |
+| A fragment spread under `@include(if: $x)` | The server skips the fragment when `$x` is false, and the read writes the spread's ` $fragments` entry as `undefined`, even with the data cached, so the child reads and subscribes to nothing. The entry is typed `FragmentRef \| undefined`. |
 | A mutation payload spreading a list fragment | The list operation runs against the cache, which is how a list updates with no refetch. |
 | A fragment on an embedded type | There is no record id to use as `parent`, so a spread on an embedded selection cannot produce a marker. |
 | `@paginate` inside a fragment definition | The fragment pages: the compiler generates its companion query and `usePaginatedFragment` drives it. See [Pagination](#pagination). |
 | `@paginate` on a field inside a `@list` field | `FLM1046`, directly or through a spread fragment. |
-| Fragment arguments | Not implemented: `@arguments` and `@with` are reserved (`FLM1008`), and a fragment spec's `arguments` is always `{}`. |
+| A fragment with `@arguments` | Every spread binds it with `@with` (or takes the defaults) and is sent as a clone with the bound values; the reference carries them. |
+| One fragment under two bindings on one record | `@as(name: "x")` on each extra spread: each alias is its own reference, its own cache key and its own subscription. Two unaliased bindings in one selection are `FLM1056`. |
 
 ## Where to read next
 
