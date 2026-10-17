@@ -53,7 +53,7 @@ export { DEFAULT_KEY } from './store.js';
 /** The store factory: the durable cache, the queue, the replay and the sync status. */
 export { createLocalFirst } from './store.js';
 
-/** The envelope version this package writes (`1`). */
+/** The envelope version this package writes (`2`). */
 export { SNAPSHOT_VERSION } from './snapshot.js';
 /** Encodes a snapshot to the JSON string an adapter stores. */
 export { encodeSnapshot } from './snapshot.js';

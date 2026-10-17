@@ -34,7 +34,7 @@ export type SerializedRecordFields = Readonly<Record<string, unknown>>;
 export type SerializedRecordLinks = Readonly<Record<string, string | readonly string[] | null>>;
 
 export interface SerializedCache {
-  readonly v: 1;
+  readonly v: 2;
   readonly compiler: string;
   /** `Record<RecordId, Record<field, value>>` — scalars and **inlined embedded objects** only. */
   readonly records: Readonly<Record<RecordId, SerializedRecordFields>>;
@@ -64,7 +64,7 @@ export type SerializedChanges =
     }
   | {
       readonly full: false;
-      readonly v: 1;
+      readonly v: 2;
       readonly compiler: string;
       readonly fetchedAt: number;
       /** Records whose field entry changed; `null` when the record left the snapshot. */

@@ -11,7 +11,7 @@ import { isRecord } from './internal.js';
 import type { ConfirmedMutation, LocalSnapshot, StoredMutation } from './types.js';
 
 /** The envelope version this package writes and accepts. */
-export const SNAPSHOT_VERSION = 1;
+export const SNAPSHOT_VERSION = 2;
 
 /** The result of decoding a stored payload. */
 export type DecodeResult =

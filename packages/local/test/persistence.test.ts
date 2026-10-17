@@ -27,7 +27,7 @@ function storedEntry(): StoredMutation {
 /** The smallest cache payload `Cache.hydrate` accepts. */
 function cachePayload(): SerializedCache {
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records: { 'Species:1': { id: 1, name: 'Bulbasaur', favorite: false } },
     links: {},
@@ -40,7 +40,7 @@ function cachePayload(): SerializedCache {
 describe('the snapshot codec', () => {
   it('round-trips an envelope', () => {
     const encoded = encodeSnapshot({
-      v: 1,
+      v: 2,
       cache: cachePayload(),
       queue: [storedEntry()],
       lastSyncedAt: 42,
@@ -71,15 +71,15 @@ describe('the snapshot codec', () => {
     });
   });
 
-  it('refuses another envelope version', () => {
-    expect(decodeSnapshot(JSON.stringify({ v: 2, cache: cachePayload(), queue: [] }))).toEqual({
+  it('refuses another envelope version, the previous one included', () => {
+    expect(decodeSnapshot(JSON.stringify({ v: 1, cache: cachePayload(), queue: [] }))).toEqual({
       ok: false,
-      problem: 'the stored snapshot has version 2, expected 1',
+      problem: 'the stored snapshot has version 1, expected 2',
     });
   });
 
   it('refuses an envelope with no readable cache', () => {
-    expect(decodeSnapshot(JSON.stringify({ v: 1, queue: [] }))).toEqual({
+    expect(decodeSnapshot(JSON.stringify({ v: 2, queue: [] }))).toEqual({
       ok: false,
       problem: 'the stored snapshot has no readable cache payload',
     });
@@ -88,7 +88,7 @@ describe('the snapshot codec', () => {
   it('drops an unreadable queue entry and keeps the rest', () => {
     const decoded = decodeSnapshot(
       JSON.stringify({
-        v: 1,
+        v: 2,
         cache: cachePayload(),
         queue: [
           { id: 'broken', artifact: { kind: 'query' }, variables: {} },
@@ -111,7 +111,7 @@ describe('the snapshot codec', () => {
     const entry: Record<string, unknown> = { ...storedEntry() };
     delete entry['optimistic'];
     const decoded = decodeSnapshot(
-      JSON.stringify({ v: 1, cache: cachePayload(), queue: [entry], lastSyncedAt: null }),
+      JSON.stringify({ v: 2, cache: cachePayload(), queue: [entry], lastSyncedAt: null }),
     );
     expect(decoded.ok).toBe(true);
     if (!decoded.ok) {
@@ -172,15 +172,37 @@ describe('persist and restore', () => {
       }
     });
     await harness.local.restore();
-    expect(errors[0]).toMatch(/expected 1/);
+    expect(errors[0]).toMatch(/expected 2/);
     expect(harness.local.status.pending).toBe(0);
+    harness.dispose();
+  });
+
+  it('reports a snapshot written before the enum key spelling changed, and starts empty', async () => {
+    const adapter = recordingAdapter({
+      [DEFAULT_KEY]: JSON.stringify({
+        v: 1,
+        cache: { ...cachePayload(), v: 1, records: { 'Species:1': { id: 1, 'name(format: Slug)': 'x' } } },
+        queue: [],
+        lastSyncedAt: null,
+      }),
+    });
+    const harness = createHarness({ adapter });
+    const errors: string[] = [];
+    harness.local.subscribe((event) => {
+      if (event.type === 'error') {
+        errors.push(event.payload.message);
+      }
+    });
+    await harness.local.restore();
+    expect(errors[0]).toMatch(/version 1, expected 2/);
+    expect(harness.readSpecies()).toBeNull();
     harness.dispose();
   });
 
   it('reports a cache payload the runtime refuses, and leaves the queue alone', async () => {
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: JSON.stringify({
-        v: 1,
+        v: 2,
         cache: { ...cachePayload(), records: { 'Species:1': 'not a record' } },
         queue: [],
       }),
@@ -298,7 +320,7 @@ describe('persist and restore', () => {
   it('drops unreadable queue entries and reports the count', async () => {
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: JSON.stringify({
-        v: 1,
+        v: 2,
         cache: cachePayload(),
         queue: [{ id: 'broken' }],
         lastSyncedAt: null,

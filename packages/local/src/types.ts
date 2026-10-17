@@ -171,7 +171,7 @@ export interface ConfirmedMutation {
  */
 export interface LocalSnapshot {
   /** The envelope version; a different value is refused and reported as a storage error. */
-  readonly v: 1;
+  readonly v: 2;
   /** `client.serialize()` verbatim: records, links, lists, pages and `fetchedAt`. */
   readonly cache: SerializedCache;
   /** The pending mutations, oldest first. */

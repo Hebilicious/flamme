@@ -507,7 +507,7 @@ test('the error fields have the declared types', () => {
   expectTypeOf<MaskedFieldReadError['recordId']>().toEqualTypeOf<RecordId>();
   expectTypeOf<FrozenSnapshotError['recordId']>().toEqualTypeOf<RecordId>();
   expectTypeOf<SnapshotVersionMismatchError['found']>().toEqualTypeOf<number>();
-  expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<1>();
+  expectTypeOf<SnapshotVersionMismatchError['expected']>().toEqualTypeOf<2>();
   expectTypeOf<NonNullable<FlammeRuntimeError['hint']>>().toEqualTypeOf<string>();
   expectTypeOf<NetworkError['cause']>().toEqualTypeOf<unknown>();
 });

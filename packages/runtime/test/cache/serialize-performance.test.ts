@@ -29,7 +29,7 @@ function snapshot(count: number): SerializedCache {
     };
     links[`Species:${index}`] = { evolution_chain: `Species:${(index + 1) % count}` };
   }
-  return { v: 1, compiler: '0.0.0', records, links, lists: {}, pages: {}, fetchedAt: 0 };
+  return { v: 2, compiler: '0.0.0', records, links, lists: {}, pages: {}, fetchedAt: 0 };
 }
 
 describe('C4 — serialize is linear (§6.10)', () => {

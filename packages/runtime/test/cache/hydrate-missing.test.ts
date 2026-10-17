@@ -42,7 +42,7 @@ const clock = (): number => 1_000_000;
 /** A payload with one species record, one page and one list. */
 function payload(): SerializedCache {
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records: { 'Species:1': { __typename: 'Species', id: 1, name: 'PAYLOAD' } },
     links: {
@@ -72,7 +72,7 @@ function payload(): SerializedCache {
 /** A snapshot of the device: the same record with older values, plus one the payload never had. */
 function snapshot(): SerializedCache {
   return {
-    v: 1,
+    v: 2,
     compiler: '0.0.0',
     records: {
       'Species:1': {
@@ -134,7 +134,7 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
   it('is a plain restore when the cache is empty', () => {
     const cache = new Cache(CONFIG, clock);
     cache.hydrateMissing(snapshot());
-    expect(cache.serialize()).toEqual({ ...snapshot(), v: 1 });
+    expect(cache.serialize()).toEqual({ ...snapshot(), v: 2 });
   });
 
   it('keeps the payload membership and seeds a list the payload never registered', () => {

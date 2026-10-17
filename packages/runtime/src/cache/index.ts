@@ -72,8 +72,12 @@ import { writeSelection } from './write.js';
 /** The version stamped into every snapshot; a different major is refused by `hydrate` (§6.10). */
 const COMPILER_VERSION = '0.0.0';
 
-/** The `v` a snapshot must carry. */
-const SNAPSHOT_VERSION = 1;
+/**
+ * The `v` a snapshot must carry. `2` since an enum literal in a field key is written as a JSON string
+ * (`name(format: "Slug")`): a version-1 snapshot spells those keys `name(format: Slug)`, and every
+ * read would silently miss them, so it is refused instead (§6.10).
+ */
+const SNAPSHOT_VERSION = 2;
 
 /** The default clock: only time-based staleness and `fetchedAt` read it. */
 function systemClock(): number {

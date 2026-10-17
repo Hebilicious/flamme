@@ -137,7 +137,7 @@ export class UnknownPaginationError extends FlammeRuntimeError {
 export class SnapshotVersionMismatchError extends FlammeRuntimeError {
   readonly code = 'FLM4005';
   readonly found: number;
-  readonly expected = 1;
+  readonly expected = 2;
 
   constructor(message: string, found: number, options: FlammeRuntimeErrorOptions = {}) {
     super(message, options);
