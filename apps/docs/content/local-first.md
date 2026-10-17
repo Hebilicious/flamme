@@ -206,8 +206,8 @@ running.
 
 ## Sync status
 
-`useSyncStatus()` returns the five status fields a sync UI needs, all reactive, plus `status`, `queue`
-and the three actions:
+`useSyncStatus()` returns the status fields a sync UI needs, all reactive, plus `status`, `queue`
+and the queue's actions (`flush`, `retry`, `resume`, `discard`):
 
 ```vue
 <script setup lang="ts">
@@ -225,7 +225,10 @@ const { online, pending, syncing, lastSyncedAt, error, retry } = useSyncStatus()
 </template>
 ```
 
-The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`.
+The fields are `online`, `pending`, `syncing`, `lastSyncedAt` and `error`, mirroring `LocalStatus`,
+plus `awaitingCredentials`: the server answered 401 or 403 and the queue waits for `resume()` (see
+[the queue rules](#queue-rules)). `status.coordinated` says whether the tabs on this adapter key
+deliver one at a time ([Offline](/offline#tabs)); it is `false` on a host without Web Locks.
 `pending` here is the queue's count and `syncing` is a whole delivery pass, so neither is one call's
 lifetime: a control that disables itself while its own write is on the wire takes `pending` from
 [its own mutation handle](#the-pending-of-a-components-own-call) instead. `useSyncStatus()` throws
@@ -257,6 +260,15 @@ later mutation can never reach the server before an earlier one.
   the bound is spent the entry parks with the attempt count in the message. A 4xx parks immediately,
   because retrying cannot change the answer, and so does a body the transport cannot read as a
   GraphQL response. An `online` event replays at once.
+- **A 401 or 403 waits for credentials.** The entry stays pending and is neither parked nor retried
+  on a timer: `status.awaitingCredentials` is `true` and `status.error.kind` is `'auth'`. Call
+  `local.resume()` (or `resume()` from `useSyncStatus()`) after the user signs back in; it lifts the
+  hold and replays. `retry()` lifts it too, and also re-sends parked entries, which `resume()` leaves
+  alone.
+- **Every attempt carries the same idempotency key.** The entry's id travels as
+  `extensions.idempotencyKey`, and an entry whose outcome is unknown after a reload is first sent
+  with `extensions.replayOnly`. On a server that keeps receipts, a lost answer or a second tab cannot
+  run a mutation twice; [Offline](/offline#a-queued-write-runs-once) has the server contract.
 - **Every attempt is persisted.** The attempt count survives a reload, so the delay keeps growing and
   `maxAttempts` still bounds the entry. A reload retries once immediately when it comes back online
   rather than waiting out the delay.
@@ -309,7 +321,6 @@ yourself to make a query result durable sooner.
 - **The adapter is string-based.** A large cache costs a JSON round trip on every persist; use
   IndexedDB (the default) rather than `localStorage`, whose 5 MB ceiling a large normalized cache
   reaches.
-- **No cross-tab coordination.** Two tabs share the adapter and the last writer wins.
 - **No background sync.** Replay happens while the page is alive.
 - **An adapter failure keeps the app working in memory.** A failed read or write is reported as a
   `storage` error, and the store keeps serving the cache it has.
