@@ -38,6 +38,11 @@ export type LocalErrorKind =
   | 'transport'
   /** The adapter failed; the store keeps working in memory and reports this. */
   | 'storage'
+  /**
+   * The server refused the credentials (HTTP 401 or 403). The entry is neither parked nor retried:
+   * it stays pending, and the queue waits for {@link LocalFirst.resume} once the user signs back in.
+   */
+  | 'auth'
   /** An optimistic layer could not be rebuilt because another layer sat above it. */
   | 'stack';
 
@@ -69,11 +74,27 @@ export interface LocalStatus {
   readonly lastSyncedAt: number | null;
   /** The failure that last stopped the queue, or `null`. */
   readonly error: LocalError | null;
+  /**
+   * The server answered 401 or 403, so delivery is on hold until {@link LocalFirst.resume} (or
+   * {@link LocalFirst.retry}). The entries stay pending and visible; nothing is parked.
+   */
+  readonly awaitingCredentials: boolean;
+  /**
+   * Deliveries are serialized across the tabs that share the adapter key (Web Locks), and the tabs
+   * tell each other about every queue change (BroadcastChannel). `false` is the single-tab fallback
+   * of a host without `navigator.locks`: two tabs on one key can then deliver the same entry, and
+   * only the server's idempotency receipt keeps it from running twice.
+   */
+  readonly coordinated: boolean;
 }
 
 /** One queued mutation, as persisted. */
 export interface StoredMutation {
-  /** Stable id, unique within the queue and used by `discard()`. */
+  /**
+   * Stable id, unique within the queue and used by `discard()`. It is also the entry's idempotency
+   * key: every attempt sends it as `extensions.idempotencyKey`, so a server that keeps receipts runs
+   * the mutation once however many times it arrives.
+   */
   readonly id: string;
   /** The mutation artifact, stored verbatim so replay needs no app-side registry. */
   readonly artifact: Artifact<'mutation'>;
@@ -85,6 +106,13 @@ export interface StoredMutation {
   readonly createdAt: number;
   /** Delivery attempts that ended in a retryable failure. */
   readonly attempts: number;
+  /**
+   * An attempt left the client, so the server may have committed the mutation even though no answer
+   * arrived. Written durably before the first send. A store that finds it on an entry it did not send
+   * itself (after a reload, a crash, or another tab's delivery) first asks for the receipt with
+   * `extensions.replayOnly`, which never runs the mutation.
+   */
+  readonly sent?: true;
 }
 
 /**
@@ -149,6 +177,25 @@ export interface LocalEventTarget {
 
 /** Schedules one delayed callback and returns its canceller; tests inject a fake timer. */
 export type LocalScheduler = (run: () => void, delayMs: number) => () => void;
+
+/**
+ * The part of the Web Locks API (`navigator.locks`) the store uses: one exclusive lock per name, held
+ * for as long as the callback's promise is pending. `navigator.locks` satisfies it; a test passes one
+ * fake shared by two stores to simulate two tabs.
+ */
+export interface LocalLockManager {
+  request(name: string, callback: () => Promise<void>): Promise<void>;
+}
+
+/** The part of `BroadcastChannel` the store uses; a test passes a fake hub. */
+export interface LocalChannel {
+  postMessage(message: unknown): void;
+  addEventListener(type: 'message', listener: (event: { readonly data: unknown }) => void): void;
+  close(): void;
+}
+
+/** Opens the channel of one name; the default is `(name) => new BroadcastChannel(name)`. */
+export type LocalChannelFactory = (name: string) => LocalChannel;
 
 /** The payload of every event `LocalFirst.on()` delivers. */
 export interface LocalEvents {
@@ -234,6 +281,17 @@ export interface LocalFirstOptions {
    * `pagehide`/`freeze`/`visibilitychange` persist. Default `globalThis.window`; `null` disables it.
    */
   readonly events?: LocalEventTarget | null;
+  /**
+   * The lock manager that keeps two tabs from delivering the same entry. Default `navigator.locks`;
+   * `null`, or a host without it, is the single-tab fallback and reports `coordinated: false`.
+   */
+  readonly locks?: LocalLockManager | null;
+  /**
+   * Opens the channel the tabs tell each other about queue changes on. Default `BroadcastChannel`.
+   * Only used when {@link LocalFirstOptions.locks} is available; `null` turns the messages off, and the
+   * tabs then converge through the stored queue alone.
+   */
+  readonly channel?: LocalChannelFactory | null;
 }
 
 /**
@@ -294,8 +352,13 @@ export interface LocalFirst {
   ): Promise<LocalMutationOutcome<TData>>;
   /** Drops a queued entry and undoes its local write; the queue becomes replayable again. */
   discard(id: string): Promise<void>;
-  /** Clears the parked failure and the retry backoff, then flushes. */
+  /** Clears the parked failure, the retry backoff and a credentials hold, then flushes. */
   retry(): Promise<void>;
+  /**
+   * Lifts the hold a 401 or 403 put on the queue and flushes; call it once the user has signed back
+   * in. Parked entries stay parked: only {@link LocalFirst.retry} re-sends those.
+   */
+  resume(): Promise<void>;
   /** Subscribes to every queue event; the returned function unsubscribes. */
   subscribe(listener: (event: LocalEvent) => void): () => void;
   /** Removes the browser listeners, cancels the retry timer and detaches from the client. */

@@ -122,6 +122,13 @@ export class SnapshotEncoder {
     }
   }
 
+  /** Replaces the queue and the drain time alone, for a queue merged with another tab's. */
+  replaceQueue(queue: readonly StoredMutation[], lastSyncedAt: number | null): void {
+    if (this.#setTail(queue, lastSyncedAt)) {
+      this.#encoded = null;
+    }
+  }
+
   /** `true` when the queue or the drain time differ from what the encoder holds. */
   queueDiffers(queue: readonly StoredMutation[], lastSyncedAt: number | null): boolean {
     return !queueMatches(queue, lastSyncedAt, this.#queue, this.#lastSyncedAt);

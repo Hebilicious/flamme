@@ -32,6 +32,8 @@ describe('the status object', () => {
       syncing: false,
       lastSyncedAt: null,
       error: null,
+      awaitingCredentials: false,
+      coordinated: false,
     });
     harness.dispose();
   });

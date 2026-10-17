@@ -72,9 +72,18 @@ describe('the store surface', () => {
     expect(typeof store.mutate).toBe('function');
     expect(typeof store.discard).toBe('function');
     expect(typeof store.retry).toBe('function');
+    expect(typeof store.resume).toBe('function');
     expect(typeof store.subscribe).toBe('function');
     expect(typeof store.dispose).toBe('function');
-    expect(store.status).toEqual({ online: true, pending: 0, syncing: false, lastSyncedAt: null, error: null });
+    expect(store.status).toEqual({
+      online: true,
+      pending: 0,
+      syncing: false,
+      lastSyncedAt: null,
+      error: null,
+      awaitingCredentials: false,
+      coordinated: false,
+    });
     store.dispose();
     store.dispose();
   });

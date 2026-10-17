@@ -92,8 +92,11 @@ function isCachePayload(value: unknown): value is SerializedCache {
   );
 }
 
-/** One queue entry, or `null` when it cannot be replayed safely. */
-function validateEntry(value: unknown): StoredMutation | null {
+/**
+ * One queue entry, or `null` when it cannot be replayed safely. Also reads the entry another tab
+ * announces on the cross-tab channel, which must be as trustworthy as a stored one.
+ */
+export function validateEntry(value: unknown): StoredMutation | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -113,6 +116,7 @@ function validateEntry(value: unknown): StoredMutation | null {
     ...(isRecord(optimistic) ? { optimistic } : {}),
     createdAt: typeof createdAt === 'number' ? createdAt : 0,
     attempts: typeof attempts === 'number' ? attempts : 0,
+    ...(value['sent'] === true ? { sent: true } : {}),
   };
 }
 
