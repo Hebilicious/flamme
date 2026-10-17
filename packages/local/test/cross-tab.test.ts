@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_KEY, createLocalFirst, memoryAdapter } from '../src/index.js';
-import type { LocalChannelFactory } from '../src/index.js';
+import type { LocalChannel, LocalChannelFactory } from '../src/index.js';
 import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import {
   createHarness,
@@ -214,22 +214,39 @@ describe('without Web Locks', () => {
   });
 });
 
+/** The hub the stubbed global `BroadcastChannel` opens its channels on. */
+const platformHub = channelHub();
+
+/** A `BroadcastChannel` stand-in over {@link platformHub}, for the platform-default test. */
+class HubBroadcastChannel implements LocalChannel {
+  readonly #channel: LocalChannel;
+
+  constructor(name: string) {
+    this.#channel = platformHub(name);
+  }
+
+  postMessage(message: unknown): void {
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no target origin
+    this.#channel.postMessage(message);
+  }
+
+  addEventListener(type: 'message', listener: (event: { readonly data: unknown }) => void): void {
+    this.#channel.addEventListener(type, listener);
+  }
+
+  close(): void {
+    this.#channel.close();
+  }
+}
+
 describe('the platform defaults', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it('take navigator.locks and BroadcastChannel when the host has them', async () => {
-    const hub = channelHub();
     vi.stubGlobal('navigator', { onLine: true, locks: fakeLocks() });
-    vi.stubGlobal(
-      'BroadcastChannel',
-      class {
-        constructor(name: string) {
-          return hub(name);
-        }
-      },
-    );
+    vi.stubGlobal('BroadcastChannel', HubBroadcastChannel);
     const adapter = memoryAdapter();
     const first = createLocalFirst({ adapter, events: null });
     const second = createLocalFirst({ adapter, events: null });
@@ -258,6 +275,7 @@ describe('the platform defaults', () => {
       { type: 'unknown', id: 'x' },
       { type: 'discarded', id: 'never-queued' },
     ]) {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel takes no target origin
       stranger?.postMessage(junk);
     }
     await flushQueue();

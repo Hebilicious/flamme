@@ -267,6 +267,7 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
     Mutation: {
       toggleFavorite(_source, { id }, executionContext) {
         const mutationContext = pickContext(executionContext);
+        mutationContext.writes += 1;
         if (mutationContext.favorites.has(id)) {
           mutationContext.favorites.delete(id);
         } else {
@@ -286,6 +287,7 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
        */
       setFavorite(_source, { id, favorite }, executionContext) {
         const mutationContext = pickContext(executionContext);
+        mutationContext.writes += 1;
         const changed = favorite
           ? !mutationContext.favorites.has(id)
           : mutationContext.favorites.has(id);
