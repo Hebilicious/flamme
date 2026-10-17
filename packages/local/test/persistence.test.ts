@@ -239,6 +239,33 @@ describe('persist and restore', () => {
     harness.dispose();
   });
 
+  it('retries a refused write with backoff, reports the stall, and delivers once storage recovers', async () => {
+    const disk = refusingAdapter();
+    const harness = createHarness({ adapter: disk.adapter, retry: { initialDelayMs: 10, factor: 2 } });
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+
+    expect(outcome.status).toBe('queued');
+    expect(harness.operations()).toEqual([]);
+    expect(harness.local.status.error?.kind).toBe('storage');
+    expect(harness.scheduled.map((entry) => entry.delayMs)).toEqual([10]);
+
+    await harness.fireRetry();
+    expect(harness.operations()).toEqual([]);
+    expect(harness.local.status.error?.kind).toBe('storage');
+    expect(harness.scheduled.map((entry) => entry.delayMs)).toEqual([10, 20]);
+
+    disk.heal();
+    await harness.fireRetry();
+    expect(harness.operations()).toEqual(['ToggleFavorite']);
+    expect(harness.local.status.error).toBeNull();
+    expect(harness.local.status.pending).toBe(0);
+    expect(harness.local.queue).toEqual([]);
+    harness.dispose();
+  });
+
   it('drops unreadable queue entries and reports the count', async () => {
     const adapter = recordingAdapter({
       [DEFAULT_KEY]: JSON.stringify({

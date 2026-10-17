@@ -80,7 +80,12 @@ function readConfirmed(value: unknown): ConfirmedMutation[] {
   const confirmed: ConfirmedMutation[] = [];
   for (const entry of value) {
     if (isRecord(entry) && typeof entry['id'] === 'string') {
-      confirmed.push({ id: entry['id'], data: entry['data'] ?? null });
+      const at = entry['at'];
+      confirmed.push({
+        id: entry['id'],
+        data: entry['data'] ?? null,
+        at: typeof at === 'number' && Number.isFinite(at) ? at : 0,
+      });
     }
   }
   return confirmed;

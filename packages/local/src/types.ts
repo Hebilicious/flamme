@@ -124,6 +124,8 @@ export interface ConfirmedMutation {
   readonly id: string;
   /** The response's `data`, exactly as the confirming tab wrote it into its base layer. */
   readonly data: unknown;
+  /** The clock reading of the confirmation; a merged log keeps the most recent ones. */
+  readonly at: number;
 }
 
 /**
