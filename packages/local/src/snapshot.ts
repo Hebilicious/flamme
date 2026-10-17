@@ -8,7 +8,7 @@
  */
 import type { Artifact, SerializedCache } from '@flamme/runtime';
 import { isRecord } from './internal.js';
-import type { LocalSnapshot, StoredMutation } from './types.js';
+import type { ConfirmedMutation, LocalSnapshot, StoredMutation } from './types.js';
 
 /** The envelope version this package writes and accepts. */
 export const SNAPSHOT_VERSION = 1;
@@ -58,6 +58,7 @@ export function decodeSnapshot(raw: string): DecodeResult {
     }
   }
   const lastSyncedAt = parsed['lastSyncedAt'];
+  const confirmed = readConfirmed(parsed['confirmed']);
   return {
     ok: true,
     snapshot: {
@@ -65,9 +66,24 @@ export function decodeSnapshot(raw: string): DecodeResult {
       cache,
       queue,
       lastSyncedAt: typeof lastSyncedAt === 'number' && Number.isFinite(lastSyncedAt) ? lastSyncedAt : null,
+      ...(confirmed.length === 0 ? {} : { confirmed }),
     },
     dropped: entries.length - queue.length,
   };
+}
+
+/** The readable entries of a stored `confirmed` member; anything else is skipped. */
+function readConfirmed(value: unknown): ConfirmedMutation[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const confirmed: ConfirmedMutation[] = [];
+  for (const entry of value) {
+    if (isRecord(entry) && typeof entry['id'] === 'string') {
+      confirmed.push({ id: entry['id'], data: entry['data'] ?? null });
+    }
+  }
+  return confirmed;
 }
 
 /**

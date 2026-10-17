@@ -10,7 +10,7 @@ import { DEFAULT_KEY, decodeSnapshot, encodeSnapshot } from '../src/index.js';
 import type { SerializedCache, StoredMutation } from '../src/index.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import { createHarness, flushQueue, togglePayload } from './fixture/harness.js';
-import { brokenAdapter, decodedSnapshot, recordingAdapter } from './helpers.js';
+import { brokenAdapter, decodedSnapshot, recordingAdapter, refusingAdapter } from './helpers.js';
 
 /** A stored entry the demo's `ToggleFavorite` produces, for the codec tests. */
 function storedEntry(): StoredMutation {
@@ -208,22 +208,33 @@ describe('persist and restore', () => {
     harness.dispose();
   });
 
-  it('reports a failed adapter write and keeps the queue', async () => {
-    const harness = createHarness({ adapter: brokenAdapter('set') });
-    harness.transport.online = false;
+  it('reports a failed adapter write, keeps the queue, and sends nothing until a write succeeds', async () => {
+    const disk = refusingAdapter();
+    const harness = createHarness({ adapter: disk.adapter });
     const errors: string[] = [];
     harness.local.subscribe((event) => {
       if (event.type === 'error') {
         errors.push(event.payload.message);
       }
     });
-    await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 }, optimistic: togglePayload(true) });
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
     await flushQueue();
+
+    expect(outcome.status).toBe('queued');
     expect(errors.at(-1)).toMatch(/QuotaExceededError/);
     expect(harness.local.status.pending).toBe(1);
-    harness.transport.online = true;
+    expect(harness.operations()).toEqual([]);
+
+    await harness.local.flush();
+    expect(harness.operations()).toEqual([]);
+
+    disk.heal();
     await harness.local.flush();
     await flushQueue();
+    expect(harness.operations()).toEqual(['ToggleFavorite']);
     expect(harness.local.status.pending).toBe(0);
     harness.dispose();
   });

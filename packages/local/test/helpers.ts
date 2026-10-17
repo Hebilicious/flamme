@@ -207,3 +207,49 @@ export function channelHub(): LocalChannelFactory {
     return channel;
   };
 }
+
+/** A recording adapter whose writes fail until {@link RefusingAdapter.heal} is called. */
+export interface RefusingAdapter {
+  readonly adapter: RecordingAdapter;
+  /** Lets every later write through. */
+  heal(): void;
+}
+
+/** Builds a {@link RefusingAdapter}: a full disk that frees up when the test says so. */
+export function refusingAdapter(): RefusingAdapter {
+  const adapter = recordingAdapter();
+  const accept = adapter.set.bind(adapter);
+  let full = true;
+  adapter.set = async (key: string, value: string): Promise<void> => {
+    if (full) {
+      throw new Error('QuotaExceededError');
+    }
+    return accept(key, value);
+  };
+  return {
+    adapter,
+    heal(): void {
+      full = false;
+    },
+  };
+}
+
+/** A promise a test settles by hand, to hold a response until the moment it wants. */
+export interface Gate {
+  readonly opened: Promise<void>;
+  open(): void;
+}
+
+/** Builds a closed {@link Gate}. */
+export function gate(): Gate {
+  const opener: { open: () => void } = { open: () => undefined };
+  const opened = new Promise<void>((resolve) => {
+    opener.open = resolve;
+  });
+  return {
+    opened,
+    open(): void {
+      opener.open();
+    },
+  };
+}

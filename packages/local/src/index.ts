@@ -68,6 +68,8 @@ export type {
 export type { SerializedCache } from '@flamme/runtime';
 
 export type {
+  /** A recent confirmation the envelope keeps for the other tabs. */
+  ConfirmedMutation,
   /** The persistence boundary: a string-keyed blob store, injectable. */
   LocalAdapter,
   /** One failure the local-first layer wants the app to see. */

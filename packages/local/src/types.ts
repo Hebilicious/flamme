@@ -116,6 +116,17 @@ export interface StoredMutation {
 }
 
 /**
+ * A recent confirmation, kept in the envelope so another tab that learns from the stored queue that
+ * an entry left it can still apply the server's answer, whether or not the broadcast reached it.
+ */
+export interface ConfirmedMutation {
+  /** The confirmed entry's id. */
+  readonly id: string;
+  /** The response's `data`, exactly as the confirming tab wrote it into its base layer. */
+  readonly data: unknown;
+}
+
+/**
  * The persisted envelope: the **confirmed** cache plus the **pending** queue.
  *
  * The layer invariant is what makes a reload safe: `cache` is `client.serialize()`, which is
@@ -131,6 +142,11 @@ export interface LocalSnapshot {
   readonly queue: readonly StoredMutation[];
   /** The last full drain, carried across reloads. */
   readonly lastSyncedAt: number | null;
+  /**
+   * The most recent confirmations (at most 32), written only when the tabs coordinate. Absent when
+   * empty, so a single-tab snapshot is byte-identical to one written before this member existed.
+   */
+  readonly confirmed?: readonly ConfirmedMutation[];
 }
 
 /**
