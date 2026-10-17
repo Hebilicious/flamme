@@ -169,13 +169,13 @@ A component in `layouts/` reads its data with a query it owns, awaited so the se
 
 ```vue:app/layouts/default.vue
 <script setup lang="ts">
-import { DexSize } from '$flamme';
-
 const { data } = await useAwaitedQuery(DexSize);
 </script>
 ```
 
-The layout's document is an ordinary `.gql` file outside the pages directory (`app/documents/`).
+The layout's document is an ordinary `.gql` file outside the pages directory
+(`app/documents/DexSize.gql`), and `DexSize` is auto-imported with every other document of the
+generated barrel.
 
 ## Server rendering and the payload
 
@@ -219,7 +219,11 @@ waiting and the page renders its pending state. The server awaits it anyway.
 | `configFile` | `flamme.config.ts` | The Flamme config file, relative to the Nuxt root. |
 
 The composables auto-imported are `useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`,
-`useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery` and `useRouteQuery`. `$flamme` is
+`useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery` and `useRouteQuery`, and so is every
+document of the generated barrel (`$flamme`, or `$flamme/<client>` per client), by its name. The list
+of documents is read when Nuxt builds its imports, so a document added under `nuxi dev` is
+auto-imported after a restart. `graphql()` is not auto-imported: the compiler binds a `graphql` tag
+through its `$flamme` import, so a component that declares a fragment imports it. `$flamme` is
 aliased to the generated directory and its files are part of Nuxt's generated `tsconfig`, and
 `nuxi prepare` (so `nuxi typecheck`) runs the codegen.
 

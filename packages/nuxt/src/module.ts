@@ -23,7 +23,8 @@
  * 3. **The payload.** The plugin writes the cache into `nuxtApp.payload` when the render ends, and the
  *    browser's client hydrates it before the first navigation reads.
  * 4. **Auto-imports.** `useQuery`, `useFragment`, `useMutation`, `useSubscription`,
- *    `useAwaitedQuery`, `usePageQuery` and `useRouteQuery`.
+ *    `useAwaitedQuery`, `usePageQuery` and `useRouteQuery`, and every document of the generated
+ *    barrel (`./imports.ts`).
  * 5. **Config.** `flamme.config.ts` stays the one source of truth; the module only adds the endpoint
  *    (from `runtimeConfig`) and the request headers a server request forwards.
  *
@@ -47,6 +48,7 @@ import {
 import { clientsOf, loadConfig, toPosix, type ResolvedConfig } from '@flamme/core';
 import { flamme, generateProject, type FlammePluginOptions } from '@flamme/vite';
 
+import { barrelImports } from './imports.js';
 import { nuxtRoutingPlugin, stampPages } from './pages.js';
 import { clientTemplate, PAYLOAD_KEY } from './template.js';
 
@@ -135,20 +137,26 @@ export default defineNuxtModule<ModuleOptions>({
 
     addVitePlugin(() => flamme(pluginOptions), { prepend: true });
 
+    const clients =
+      config.clients === undefined ? undefined : clientsOf(config).map((client) => client.name);
     addTemplate({
       filename: 'flamme.mjs',
       getContents: () =>
         clientTemplate({
-          clients:
-            config.clients === undefined
-              ? undefined
-              : clientsOf(config).map((client) => client.name),
+          clients,
           forwardHeaders: options.forwardHeaders ?? ['cookie', 'authorization'],
           prefetchLinks: options.prefetchLinks ?? true,
         }),
     });
     addPlugin({ src: resolver.resolve('./runtime/plugin'), mode: 'all' });
     addImports(IMPORTS.map((entry) => ({ name: entry.name, from: entry.from })));
+
+    nuxt.hook('imports:extend', async (imports) => {
+      const barrel =
+        (await barrelImports(runtimeDir, clients)) ??
+        (await generateProject(root, pluginOptions).then(() => barrelImports(runtimeDir, clients)));
+      imports.push(...(barrel ?? []));
+    });
 
     nuxt.hook('pages:resolved', (pages) => {
       stampPages(pages, pagesDirectory);
