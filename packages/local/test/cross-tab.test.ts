@@ -344,6 +344,87 @@ describe('a confirmation learned from the stored queue', () => {
   });
 });
 
+/** A clock both tabs read, one tick per reading, so confirmation times are ordered. */
+function sharedClock(): () => number {
+  let now = 0;
+  return () => {
+    now += 1;
+    return now;
+  };
+}
+
+/** Queues `count` renames in `tab` while the network is off. */
+async function queueRenames(tab: Harness, count: number): Promise<void> {
+  tab.transport.online = false;
+  for (let index = 0; index < count; index += 1) {
+    // eslint-disable-next-line no-await-in-loop -- the queue order is the test's subject
+    await tab.local.mutate(setNameArtifact(), {
+      variables: { id: 1, name: `n${index}` },
+      optimistic: namePayload(`n${index}`),
+    });
+  }
+}
+
+describe('the stored confirmation log', () => {
+  it('marks the records stale when more confirmations land than it keeps', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const locks = fakeLocks();
+    const now = sharedClock();
+    const first = createHarness({ adapter, transport, locks, now });
+    const second = createHarness({ adapter, transport, locks, now });
+    await second.client.query(infoArtifact(), { variables: { id: 1 } });
+    await queueRenames(first, 33);
+    await second.local.restore();
+    expect(second.local.status.pending).toBe(33);
+    const confirmed: unknown[] = [];
+    second.local.subscribe((event) => {
+      if (event.type === 'confirmed') {
+        confirmed.push(event.payload.data);
+      }
+    });
+
+    transport.online = true;
+    await first.local.flush();
+    await second.local.flush();
+    await flushQueue();
+
+    expect(second.local.status.pending).toBe(0);
+    expect(confirmed).toHaveLength(32);
+    expect(confirmed.every((data) => data !== null)).toBe(true);
+    expect(second.client.cache.stale.isStale('Species:1', 'name', 'infinite')).toBe(true);
+    first.dispose();
+    second.dispose();
+  });
+
+  it('keeps the newest confirmations when a tab with an older log writes', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const locks = fakeLocks();
+    const now = sharedClock();
+    const first = createHarness({ adapter, transport, locks, now });
+    const second = createHarness({ adapter, transport, locks, now });
+    await queueRenames(first, 32);
+    transport.online = true;
+    await first.local.flush();
+    await second.local.restore();
+
+    await queueRenames(first, 1);
+    transport.online = true;
+    await first.local.flush();
+    const newest = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '').confirmed ?? [];
+    expect(newest).toHaveLength(32);
+
+    await second.client.query(infoArtifact(), { variables: { id: 1 } });
+    await second.local.persist();
+
+    const merged = decodedSnapshot(adapter.read(DEFAULT_KEY) ?? '').confirmed ?? [];
+    expect(merged.map((entry) => entry.id)).toEqual(newest.map((entry) => entry.id));
+    first.dispose();
+    second.dispose();
+  });
+});
+
 describe('a credentials hold', () => {
   it('reaches the other tab, which sends nothing until the hold is lifted', async () => {
     const shared = profile();

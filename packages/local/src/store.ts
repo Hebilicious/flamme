@@ -189,20 +189,20 @@ function isLocalError(value: unknown): value is LocalError {
   return isRecord(value) && typeof value['kind'] === 'string' && typeof value['message'] === 'string';
 }
 
-/** Two confirmation logs as one: each id once, in order, the most recent {@link CONFIRMED_LOG_SIZE}. */
+/**
+ * Two confirmation logs as one: each id once, oldest first by confirmation time, keeping the most
+ * recent {@link CONFIRMED_LOG_SIZE}. Ordering by time rather than by which log came first is what
+ * keeps a tab holding an old log from pushing newer confirmations out.
+ */
 function mergeConfirmed(
-  stored: readonly ConfirmedMutation[],
-  own: readonly ConfirmedMutation[],
+  first: readonly ConfirmedMutation[],
+  second: readonly ConfirmedMutation[],
 ): ConfirmedMutation[] {
-  const seen = new Set<string>();
-  const merged: ConfirmedMutation[] = [];
-  for (const entry of [...stored, ...own]) {
-    if (!seen.has(entry.id)) {
-      seen.add(entry.id);
-      merged.push(entry);
-    }
+  const byId = new Map<string, ConfirmedMutation>();
+  for (const entry of [...first, ...second]) {
+    byId.set(entry.id, entry);
   }
-  return merged.slice(-CONFIRMED_LOG_SIZE);
+  return [...byId.values()].toSorted((a, b) => a.at - b.at).slice(-CONFIRMED_LOG_SIZE);
 }
 
 /** One entry known to two writers: the larger attempt count and either `sent` mark win. */
@@ -310,6 +310,10 @@ class LocalFirstStore implements LocalFirst {
   readonly #unannounced = new Set<string>();
   /** Whether the latest adapter write succeeded; an entry is sent or announced only after one did. */
   #durable = true;
+  /** The failure of the latest adapter write, on the status until a write succeeds. */
+  #writeError: LocalError | null = null;
+  /** Consecutive storage retries, the exponent of their backoff; reset by a successful write. */
+  #storageRetries = 0;
 
   #pending: StoredMutation[] = [];
   /** Bumped whenever {@link #pending} changes, so a drain can tell that the queue moved. */
@@ -625,7 +629,8 @@ class LocalFirstStore implements LocalFirst {
    * A dropped entry whose confirmation the snapshot carries is confirmed here exactly as its own
    * delivery would have been: the server's payload is written into the base layer, so this tab shows
    * the confirmed value and a `mutate()` call waiting on the entry gets its data, whether the
-   * snapshot or the other tab's `confirmed` message arrives first.
+   * snapshot or the other tab's `confirmed` message arrives first. A dropped entry whose answer the
+   * log does not hold has the records of its local write marked stale ({@link #markStale}).
    */
   #adoptQueue(
     stored: readonly StoredMutation[],
@@ -662,6 +667,10 @@ class LocalFirstStore implements LocalFirst {
     this.#pending = next;
     this.#queueRevision += 1;
     const answered = removed.filter((entry) => confirmed.has(entry.id));
+    const unanswered = removed.flatMap((entry) => {
+      const layer = confirmed.has(entry.id) ? undefined : this.#layers.get(entry.id);
+      return layer === undefined ? [] : recordsOf(layer);
+    });
     if (reordered) {
       const write = (): void => {
         for (const entry of answered) {
@@ -675,8 +684,27 @@ class LocalFirstStore implements LocalFirst {
     for (const entry of answered) {
       this.#settleConfirmed(entry, confirmed.get(entry.id) ?? null);
     }
+    this.#markStale(unanswered);
     this.#emitChange();
     return true;
+  }
+
+  /**
+   * Marks the records an entry's local write touched stale, when another tab settled the entry and
+   * the stored log no longer holds its answer (it was discarded, or more confirmations landed since
+   * than the log keeps). The local write is gone, the server's answer is unknown here, so the next
+   * read of those records refetches instead of trusting the base layer.
+   */
+  #markStale(records: readonly RecordId[]): void {
+    if (records.length === 0) {
+      return;
+    }
+    const cache = this.#requireClient().cache;
+    for (const recordId of records) {
+      cache.stale.markRecordStale(recordId);
+    }
+    notifyRecords(cache, records);
+    cache.flush();
   }
 
   /** Reads the stored snapshot and merges its queue, before a delivery pass. */
@@ -708,6 +736,14 @@ class LocalFirstStore implements LocalFirst {
       await this.#adapter.set(this.#key, encoded);
       this.#written = encoded;
       this.#durable = true;
+      this.#storageRetries = 0;
+      if (this.#writeError !== null) {
+        if (this.#error === this.#writeError) {
+          this.#error = null;
+          this.#emitChange();
+        }
+        this.#writeError = null;
+      }
       this.#announce();
     } catch (error) {
       this.#durable = false;
@@ -717,8 +753,9 @@ class LocalFirstStore implements LocalFirst {
         `could not write the snapshot: ${describeError(error)}`,
         null,
         null,
-        false,
+        true,
       );
+      this.#writeError = this.#error;
     } finally {
       this.#writing -= 1;
     }
@@ -853,7 +890,11 @@ class LocalFirstStore implements LocalFirst {
     }
     const replayOnly = head.sent === true && !this.#sentHere.has(head.id);
     const entry = replayOnly ? head : await this.#markSent(head);
-    if (entry === null || this.#disposed) {
+    if (this.#disposed) {
+      return;
+    }
+    if (entry === null) {
+      this.#retryStorage();
       return;
     }
     if (this.#pending[0]?.id !== entry.id) {
@@ -969,7 +1010,9 @@ class LocalFirstStore implements LocalFirst {
     this.#unannounced.add(entry.id);
     this.#emit({ type: 'queued', payload: entry });
     this.#emitChange();
-    if ((await this.#persistDurably()) && this.#isOnline()) {
+    if (!(await this.#persistDurably())) {
+      this.#retryStorage();
+    } else if (this.#isOnline()) {
       await this.flush();
     }
     return this.#outcomeOf<TData>(entry);
@@ -1129,7 +1172,9 @@ class LocalFirstStore implements LocalFirst {
       this.#post({ type: 'confirmed', id: entry.id, data });
     }
     if (delivered && this.#locks !== null) {
-      this.#confirmations = mergeConfirmed(this.#confirmations, [{ id: entry.id, data }]);
+      this.#confirmations = mergeConfirmed(this.#confirmations, [
+        { id: entry.id, data, at: this.#now() },
+      ]);
     }
     const applied = this.#rebuild(() => {
       this.#writeConfirmed(entry, data);
@@ -1196,6 +1241,29 @@ class LocalFirstStore implements LocalFirst {
     if (delivered) {
       this.#post({ type: 'parked', id: entry.id, error });
     }
+  }
+
+  /**
+   * Schedules the next pass after the adapter refused a write, with the transport's backoff.
+   *
+   * Nothing is sent without a durable record, so a refused write stalls delivery; the pass that
+   * follows writes again and delivers once the adapter accepts. The delay grows with each refusal
+   * and resets with the first write that succeeds, and the attempt counts of the entries are left
+   * alone: the server never saw these attempts, so they cannot park an entry.
+   */
+  #retryStorage(): void {
+    if (this.#disposed || this.#cancelRetry !== null) {
+      return;
+    }
+    this.#storageRetries += 1;
+    const delay = Math.min(
+      this.#retry.max,
+      this.#retry.initial * this.#retry.factor ** (this.#storageRetries - 1),
+    );
+    this.#cancelRetry = this.#schedule(() => {
+      this.#cancelRetry = null;
+      void this.flush();
+    }, delay);
   }
 
   /** A retryable transport failure: bump the attempt count and schedule the next pass. */
