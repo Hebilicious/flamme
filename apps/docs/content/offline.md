@@ -89,7 +89,10 @@ the document carries the same two members.
 Nothing leaves the client before the adapter holds it. `mutate()` sends only after the write that
 queues the entry succeeded, and before an entry's first attempt the store writes it durably with
 `sent: true`. When the adapter refuses either write (a full disk), the entry stays pending and
-visible, the failure is a `storage` error, and the next flush tries the write again. The `sent` mark
+visible, `status.error` is the `storage` error until a write succeeds, and the store tries again on
+the transport's backoff (`retry: { initialDelayMs, maxDelayMs, factor }`), so the queue moves by
+itself once storage recovers. These attempts never reached the server, so they do not count toward
+`maxAttempts`. The `sent` mark
 is the journal a recovery reads. A store that finds `sent` on an entry it did not send
 itself in this page load (after a crash, a reload, or a tab that died in the middle of a delivery)
 cannot know whether the server committed it, so its first attempt asks only for the receipt:
@@ -195,7 +198,12 @@ A tab can learn from the stored queue that another tab confirmed an entry before
 arrives, or without it. The snapshot therefore carries the most recent confirmations (`confirmed`,
 the last 32, written only when the tabs coordinate), and the tab applies the server's payload from
 there exactly as it would have from its own delivery: the confirmed value is on screen and a
-`mutate()` call waiting on the entry gets its data, whichever arrives first.
+`mutate()` call waiting on the entry gets its data, whichever arrives first. The log keeps the most
+recent confirmations by time, so a tab holding an older log never pushes newer ones out. When more
+than 32 confirmations land between two reads of a tab that missed the messages, or another tab
+discarded the entry, the answer is not in the log: the tab drops the entry's local write and marks
+the records it touched stale, so the next read refetches them rather than showing the base layer as
+if it were current.
 
 A host without Web Locks (an insecure context, an old browser) keeps one tab's behaviour and reports
 `status.coordinated === false`. Two tabs can then send the same entry, and the receipt is what keeps

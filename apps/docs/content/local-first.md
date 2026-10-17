@@ -325,6 +325,7 @@ yourself to make a query result durable sooner.
 - **An adapter failure keeps the app working in memory.** A failed read or write is reported as a
   `storage` error, and the store keeps serving the cache it has. A queued write is shown but not
   sent until the adapter accepts it, because an entry that leaves without a durable record cannot be
-  recovered after a crash; the next flush tries the write again.
+  recovered after a crash. The store retries the write on the transport's backoff, and `status.error`
+  stays the `storage` error until a write succeeds.
 - **One user per store key.** The queue is delivered with whatever credentials the transport
   carries, so key the store per user ([Offline](/offline#receipt-retention-and-scope)).
