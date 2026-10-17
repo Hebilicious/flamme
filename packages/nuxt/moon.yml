@@ -16,3 +16,6 @@ tasks:
         '--coverage.exclude=packages/nuxt/src/**/*.d.ts',
         '--coverage.reportsDirectory=coverage/nuxt',
       ]
+  build:
+    deps:
+      - '^:build'
