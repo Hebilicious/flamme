@@ -70,7 +70,11 @@ export interface GraphQLHandlerOptions {
   deferDelayMs?: number;
   /** Where mutation receipts live. Default: a fresh in-memory store per handler. */
   receipts?: ReceiptStore;
-  /** The receipt scope of a request: its user or session. Default `'anonymous'`, one scope. */
+  /**
+   * The receipt scope of a request: the stable id of the user it is authenticated as, never a
+   * session id, so a write a user made before signing in again is still found under the same scope.
+   * The fixture has one user and no sign-in, so the default is that user's constant id.
+   */
   scope?: (request: IncomingMessage) => string;
 }
 
@@ -89,6 +93,9 @@ interface GraphQLRequestPayload {
 type PayloadResult = { payload: GraphQLRequestPayload } | { error: string };
 
 const GRAPHQL_ERROR_STATUS = 400;
+
+/** The one user the fixture serves, and so the receipt scope of every request it answers. */
+const FIXTURE_USER_ID = 'fixture-user';
 
 /** Narrows an unknown JSON value to a plain object, without a type assertion. */
 function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -295,7 +302,7 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
   const schema = options.schema ?? createSchema(context);
   const contextValue = options.schema === undefined ? context : options.context;
   const receipts = options.receipts ?? createMemoryReceiptStore();
-  const scopeOf = options.scope ?? ((): string => 'anonymous');
+  const scopeOf = options.scope ?? ((): string => FIXTURE_USER_ID);
 
   return async function handle(request, response): Promise<void> {
     const method = (request.method ?? 'GET').toUpperCase();
