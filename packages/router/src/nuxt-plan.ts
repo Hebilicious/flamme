@@ -45,6 +45,9 @@ import { paramSources, variablesOfDocument } from './variables.js';
 /** The variable names a connection document adds for its own paging, which no param drives. */
 const PAGING_VARIABLES = new Set(['first', 'after', 'last', 'before']);
 
+/** The page extensions Nuxt routes besides `.vue`, none of which can export a generated loader. */
+const SCRIPT_PAGE = /\.(?:tsx|ts|jsx|js|mjs|mts)$/u;
+
 /** The suffixes Nuxt strips from a page's name before it routes it (`about.client.vue`). */
 const MODE_SUFFIX = /\.(?:client|server)$/u;
 
@@ -146,12 +149,17 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
   const pagesPrefix = routing.pagesDir === '' ? '' : `${routing.pagesDir}/`;
 
   const pages = new Map<string, PageFile>();
+  const scriptPages: string[] = [];
   for (const absolute of Object.keys(input.files).toSorted()) {
     const relative = relativeTo(input.projectDir, absolute);
     if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
       continue;
     }
     const key = relative.slice(pagesPrefix.length);
+    if (SCRIPT_PAGE.test(key)) {
+      scriptPages.push(key);
+      continue;
+    }
     if (!key.endsWith('.vue')) {
       continue;
     }
@@ -254,6 +262,36 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
       ...(chosen.client === undefined ? {} : { client: chosen.client }),
     };
   };
+
+  const documentStems = new Map<string, string>();
+  for (const document of input.documents) {
+    const relative = toPosix(document.relativePath);
+    if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
+      continue;
+    }
+    const inside = relative.slice(pagesPrefix.length);
+    const extension = documentExtensionsOf(input.config.routing).find((entry) =>
+      inside.endsWith(entry),
+    );
+    if (extension !== undefined) {
+      documentStems.set(inside.slice(0, -extension.length), relative);
+    }
+  }
+  for (const key of scriptPages) {
+    const stem = key.replace(SCRIPT_PAGE, '').replace(MODE_SUFFIX, '');
+    const document = documentStems.get(stem);
+    if (document === undefined || pages.has(stem)) {
+      continue;
+    }
+    warnings.push({
+      code: 'FLM3017',
+      file: document,
+      message:
+        `"${document}" is the document of the page "${pagesPrefix}${key}", but only a .vue page can ` +
+        'export a generated loader, so the page has none and usePageQuery() fails there (FLM4010). ' +
+        'Make the page a .vue component, or read the document with useQuery in the page.',
+    });
+  }
 
   const routes: PlannedRoute[] = [];
   for (const page of [...pages.values()].toSorted((a, b) =>

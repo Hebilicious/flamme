@@ -188,6 +188,28 @@ describe('planning a Nuxt pages tree', () => {
     expect(plan.routes.find((route) => route.name === 'generation/[gen].vue')?.loaders).toEqual([]);
   });
 
+  it('reports the document of a page that is not a .vue component, which can export no loader', () => {
+    const plan = planRoutes({
+      config: CONFIG,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files: {
+        ...FILES,
+        '/app/app/pages/tsx/[id].tsx': 'export default {}',
+        '/app/app/pages/plain.ts': 'export default {}',
+      },
+      documents: [
+        ...DOCUMENTS,
+        document('app/pages/tsx/[id].gql', 'query TsxSpecies($id: Int!) { species(id: $id) { id } }'),
+      ],
+    });
+    expect(plan.warnings.map((warning) => [warning.code, warning.file])).toEqual([
+      ['FLM3017', 'app/pages/tsx/[id].gql'],
+    ]);
+    expect(plan.warnings[0]?.message).toContain('app/pages/tsx/[id].tsx');
+    expect(plan.routes.some((route) => route.name.startsWith('tsx/'))).toBe(false);
+  });
+
   it('composes a parent page and its child into one document, and a child with none carries the parent', () => {
     const plan = planOf();
     const composition = planComposition({ plan, documents: DOCUMENTS, config: CONFIG });

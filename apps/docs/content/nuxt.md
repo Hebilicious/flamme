@@ -262,7 +262,8 @@ aliased to the generated directory and its files are part of Nuxt's generated `t
 ## Limits
 
 - A page's query has to be in the document beside it: an inline query in a component is still
-  `FLM1027`, and only `.vue` pages get a generated loader.
+  `FLM1027`, and only `.vue` pages get a generated loader. A `.tsx` (or `.ts`, `.jsx`, `.js`) page
+  with a document beside it is reported at build time (`FLM3017`).
 - `@flamme/local` is not wired by the module; persistence must not run during a server render.
 - There is no Nuxt DevTools tab, and no helper yet for running a document from a Nitro server route.
 - `@defer` keeps the server-render limit [Server rendering](/ssr) describes: a route loader settles

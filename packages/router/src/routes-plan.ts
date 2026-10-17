@@ -220,7 +220,8 @@ export interface RouteWarning {
     | 'FLM3004'
     | 'FLM3007'
     | 'FLM3010'
-    | 'FLM3016';
+    | 'FLM3016'
+    | 'FLM3017';
   /** The project-relative file the warning is about. */
   readonly file: string;
   /** One actionable sentence. */
