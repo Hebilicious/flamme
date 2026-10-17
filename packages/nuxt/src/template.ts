@@ -1,0 +1,51 @@
+/**
+ * The `#build/flamme.mjs` template: what the runtime plugin needs from the build.
+ *
+ * The plugin is shipped in this package and cannot import the app's generated tree by itself, so
+ * the module writes this small module into Nuxt's build directory: the cache keys of every client
+ * (from `$flamme`, or `$flamme/<client>` for a multi-client project), a side-effect import of the
+ * page registry (`$flamme/routes`, which registers every page's loaders by key), and the
+ * Nuxt-specific options the module was given.
+ */
+
+/** The key the cache is written under in `nuxtApp.payload`. */
+export const PAYLOAD_KEY = 'flamme';
+
+/** What {@link clientTemplate} renders. */
+export interface ClientTemplateInput {
+  /** The client names of a multi-client project, or `undefined` for one schema. */
+  readonly clients: readonly string[] | undefined;
+  /** The request headers a server request forwards. */
+  readonly forwardHeaders: readonly string[];
+  /** Whether `NuxtLink`'s prefetch warms the target page's reads. */
+  readonly prefetchLinks: boolean;
+}
+
+/** Renders `#build/flamme.mjs`. */
+export function clientTemplate(input: ClientTemplateInput): string {
+  const lines: string[] = [];
+  if (input.clients === undefined) {
+    lines.push("import { cacheKeys, defaultKeys } from '$flamme'");
+  } else {
+    input.clients.forEach((name, index) => {
+      lines.push(
+        `import { cacheKeys as keys${String(index)}, defaultKeys as defaults${String(index)} } from ${JSON.stringify(`$flamme/${name}`)}`,
+      );
+    });
+  }
+  lines.push("import '$flamme/routes'", '');
+  lines.push(`export const payloadKey = ${JSON.stringify(PAYLOAD_KEY)}`);
+  lines.push(`export const forwardHeaders = ${JSON.stringify(input.forwardHeaders)}`);
+  lines.push(`export const prefetchLinks = ${JSON.stringify(input.prefetchLinks)}`);
+  if (input.clients === undefined) {
+    lines.push('export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys }]');
+  } else {
+    const entries = input.clients.map(
+      (name, index) =>
+        `{ name: ${JSON.stringify(name)}, keys: keys${String(index)}, defaultKeys: defaults${String(index)} }`,
+    );
+    lines.push(`export const clients = [${entries.join(', ')}]`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}

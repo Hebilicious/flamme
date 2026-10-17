@@ -1,0 +1,18 @@
+/**
+ * `#build/flamme.mjs`, the template `@flamme/nuxt` writes into Nuxt's build directory
+ * (`../template.ts`), as the runtime plugin sees it.
+ */
+declare module '#build/flamme.mjs' {
+  /** The key the cache is written under in `nuxtApp.payload`. */
+  export const payloadKey: string;
+  /** The request headers a server request forwards. */
+  export const forwardHeaders: readonly string[];
+  /** Whether `NuxtLink`'s prefetch warms the target page's reads. */
+  export const prefetchLinks: boolean;
+  /** One entry per client: its generated name (`undefined` for one schema) and its cache keys. */
+  export const clients: readonly {
+    readonly name: string | undefined;
+    readonly keys: Readonly<Record<string, readonly string[]>>;
+    readonly defaultKeys: readonly string[];
+  }[];
+}

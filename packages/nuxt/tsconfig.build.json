@@ -1,0 +1,25 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "composite": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "paths": {
+      "#app": ["./node_modules/nuxt/dist/app/index.d.ts"],
+      "#build/flamme.mjs": ["./src/runtime/build.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../core/tsconfig.build.json" },
+    { "path": "../runtime/tsconfig.build.json" },
+    { "path": "../vue/tsconfig.build.json" },
+    { "path": "../router/tsconfig.build.json" },
+    { "path": "../vite/tsconfig.build.json" }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "name": "@flamme/nuxt",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nuxt module: the Flamme build, one client per request, the SSR payload and the page loaders.",
+  "license": "MIT",
+  "main": "./dist/module.js",
+  "types": "./dist/module.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/module.d.ts",
+      "import": "./dist/module.js"
+    },
+    "./runtime/plugin": {
+      "types": "./dist/runtime/plugin.d.ts",
+      "import": "./dist/runtime/plugin.js"
+    },
+    "./runtime/transport": {
+      "types": "./dist/runtime/transport.d.ts",
+      "import": "./dist/runtime/transport.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@flamme/core": "workspace:*",
+    "@flamme/router": "workspace:*",
+    "@flamme/runtime": "workspace:*",
+    "@flamme/vite": "workspace:*",
+    "@flamme/vue": "workspace:*",
+    "@nuxt/kit": "4.6.2"
+  },
+  "peerDependencies": {
+    "nuxt": "^4.6.2",
+    "vue": "3.5.44",
+    "vue-router": "^5.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.2",
+    "nuxt": "4.6.2",
+    "vite": "8.3.4",
+    "vue": "3.5.44",
+    "vue-router": "5.4.0"
+  }
+}

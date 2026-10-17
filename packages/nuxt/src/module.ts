@@ -1,0 +1,173 @@
+/**
+ * `@flamme/nuxt`: the Nuxt module (`apps/docs/content/nuxt.md`).
+ *
+ * A Nuxt app lists the module and writes no Flamme wiring of its own:
+ *
+ * ```ts
+ * // nuxt.config.ts
+ * export default defineNuxtConfig({
+ *   modules: ['@flamme/nuxt'],
+ *   flamme: { endpoint: '/graphql' },
+ *   experimental: { typedPages: true },
+ * })
+ * ```
+ *
+ * The module does five jobs:
+ *
+ * 1. **Build.** It registers `flamme()` with Nuxt's Vite (before the Vue compiler), points Flamme's
+ *    routing at Nuxt's pages directory with Nuxt's file conventions (`routing.convention: 'nuxt'`),
+ *    aliases `$flamme` to the generated directory, adds the generated tree to Nuxt's tsconfig, and
+ *    runs codegen on `nuxi prepare` so `nuxi typecheck` sees the artifacts.
+ * 2. **One client per request.** Its runtime plugin creates a client per server request and disposes
+ *    it when the render ends, and one client in the browser (`./runtime/plugin.ts`).
+ * 3. **The payload.** The plugin writes the cache into `nuxtApp.payload` when the render ends, and the
+ *    browser's client hydrates it before the first navigation reads.
+ * 4. **Auto-imports.** `useQuery`, `useFragment`, `useMutation`, `useSubscription`,
+ *    `useAwaitedQuery`, `usePageQuery` and `useRouteQuery`.
+ * 5. **Config.** `flamme.config.ts` stays the one source of truth; the module only adds the endpoint
+ *    (from `runtimeConfig`) and the request headers a server request forwards.
+ *
+ * The routing is vue-router's data loaders as Nuxt sets them up: the **app** installs
+ * `DataLoaderPlugin` in its own plugin, and this module never does. Each page with a query gets a
+ * generated loader that its component exports, which is where the app's `DataLoaderPlugin` finds it.
+ */
+
+import { relative, resolve } from 'node:path';
+
+import {
+  addImports,
+  addPlugin,
+  addTemplate,
+  addVitePlugin,
+  createResolver,
+  defineNuxtModule,
+  useLogger,
+} from '@nuxt/kit';
+
+import { clientsOf, loadConfig, toPosix, type ResolvedConfig } from '@flamme/core';
+import { flamme, generateProject, type FlammePluginOptions } from '@flamme/vite';
+
+import { nuxtRoutingPlugin, stampPages } from './pages.js';
+import { clientTemplate, PAYLOAD_KEY } from './template.js';
+
+export { nuxtRoutingPlugin, stampPages } from './pages.js';
+
+/** The `flamme` key of `nuxt.config.ts`. */
+export interface ModuleOptions {
+  /**
+   * The GraphQL endpoint the client posts to. Default `/graphql`. A relative endpoint is served by
+   * the app's own server (a Nitro route): on the server, Nuxt's `$fetch` calls it in process.
+   *
+   * `runtimeConfig.public.flamme.endpoint` (`NUXT_PUBLIC_FLAMME_ENDPOINT`) overrides it at runtime.
+   */
+  readonly endpoint?: string;
+  /**
+   * The endpoint of each client of a multi-client project (`clients` in `flamme.config.ts`), by
+   * client name. A client with no entry posts to {@link endpoint}.
+   */
+  readonly endpoints?: Readonly<Record<string, string>>;
+  /**
+   * The headers of the incoming request a server request forwards to the endpoint. Default
+   * `['cookie', 'authorization']`.
+   */
+  readonly forwardHeaders?: readonly string[];
+  /** The Flamme config file, relative to the Nuxt root. Default `flamme.config.ts`. */
+  readonly configFile?: string;
+  /**
+   * Whether `NuxtLink`'s prefetch also warms the target page's reads (`prefetchRoute`), so a click
+   * on a link that was prefetched is a cache read. Default `true`; `NuxtLink`'s own `prefetchOn`
+   * decides when a link prefetches (on visibility by default, on interaction when configured).
+   */
+  readonly prefetchLinks?: boolean;
+}
+
+/** The composables the module auto-imports, and the package each comes from. */
+const IMPORTS: readonly { readonly name: string; readonly from: string }[] = [
+  { name: 'useQuery', from: '@flamme/vue' },
+  { name: 'useFragment', from: '@flamme/vue' },
+  { name: 'usePaginatedFragment', from: '@flamme/vue' },
+  { name: 'useMutation', from: '@flamme/vue' },
+  { name: 'useSubscription', from: '@flamme/vue' },
+  { name: 'useAwaitedQuery', from: '@flamme/vue' },
+  { name: 'useFlamme', from: '@flamme/vue' },
+  { name: 'usePageQuery', from: '@flamme/router/auto' },
+  { name: 'useRouteQuery', from: '@flamme/router' },
+];
+
+export default defineNuxtModule<ModuleOptions>({
+  meta: {
+    name: '@flamme/nuxt',
+    configKey: 'flamme',
+    compatibility: { nuxt: '>=4.0.0' },
+  },
+  defaults: {
+    endpoint: '/graphql',
+    forwardHeaders: ['cookie', 'authorization'],
+    prefetchLinks: true,
+  },
+  async setup(options, nuxt) {
+    const logger = useLogger('flamme');
+    const resolver = createResolver(import.meta.url);
+    const root = nuxt.options.rootDir;
+    const pagesDirectory = resolve(nuxt.options.srcDir, nuxt.options.dir.pages);
+    const pagesDir = toPosix(relative(root, pagesDirectory));
+    const pluginOptions: FlammePluginOptions = {
+      config: { projectDir: root },
+      ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
+      plugins: [{ name: 'flamme:nuxt', compiler: nuxtRoutingPlugin(pagesDir) }],
+    };
+    const config: ResolvedConfig = await loadConfig(root, {
+      ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
+      extraPlugins: [nuxtRoutingPlugin(pagesDir)],
+    });
+    const runtimeDir = config.runtimeDir;
+
+    nuxt.options.alias['$flamme'] = runtimeDir;
+    nuxt.options.build.transpile.push(resolver.resolve('./runtime'));
+
+    const publicConfig: Record<string, unknown> = { ...nuxt.options.runtimeConfig.public };
+    const configured: unknown = publicConfig['flamme'];
+    nuxt.options.runtimeConfig.public['flamme'] = {
+      endpoint: options.endpoint ?? '/graphql',
+      endpoints: { ...options.endpoints },
+      ...(typeof configured === 'object' && configured !== null ? configured : {}),
+    };
+
+    addVitePlugin(() => flamme(pluginOptions), { prepend: true });
+
+    addTemplate({
+      filename: 'flamme.mjs',
+      getContents: () =>
+        clientTemplate({
+          clients:
+            config.clients === undefined
+              ? undefined
+              : clientsOf(config).map((client) => client.name),
+          forwardHeaders: options.forwardHeaders ?? ['cookie', 'authorization'],
+          prefetchLinks: options.prefetchLinks ?? true,
+        }),
+    });
+    addPlugin({ src: resolver.resolve('./runtime/plugin'), mode: 'all' });
+    addImports(IMPORTS.map((entry) => ({ name: entry.name, from: entry.from })));
+
+    nuxt.hook('pages:resolved', (pages) => {
+      stampPages(pages, pagesDirectory);
+    });
+
+    nuxt.hook('prepare:types', ({ tsConfig }) => {
+      const generated = toPosix(relative(nuxt.options.buildDir, runtimeDir));
+      tsConfig.include ??= [];
+      tsConfig.include.push(`${generated}/**/*.ts`);
+    });
+
+    const preparing: unknown = Reflect.get(nuxt.options, '_prepare');
+    if (preparing === true) {
+      nuxt.hook('modules:done', async () => {
+        await generateProject(root, pluginOptions);
+        logger.success(`Flamme artifacts generated in ${toPosix(relative(root, runtimeDir))}.`);
+      });
+    }
+
+    logger.debug(`Flamme pages: ${pagesDir} (payload key "${PAYLOAD_KEY}").`);
+  },
+});
