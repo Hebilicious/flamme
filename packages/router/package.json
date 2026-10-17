@@ -28,13 +28,14 @@
     "@flamme/core": "workspace:*",
     "@flamme/runtime": "workspace:*",
     "@flamme/vue": "workspace:*",
-    "graphql": "17.0.2",
-    "vue-router": "5.3.1"
+    "graphql": "17.0.2"
   },
   "devDependencies": {
-    "vue": "3.5.42"
+    "vue": "3.5.44",
+    "vue-router": "5.4.0"
   },
   "peerDependencies": {
-    "vue": "3.5.42"
+    "vue": "3.5.44",
+    "vue-router": "^5.4.0"
   }
 }
