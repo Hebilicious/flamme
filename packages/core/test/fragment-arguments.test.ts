@@ -1,0 +1,264 @@
+/**
+ * The compiler↔server↔cache contract for fragment arguments (§7.15) and conditional spreads (§7.6).
+ *
+ * Each case compiles real documents, executes the printed `raw` with graphql-js against a schema
+ * whose resolvers record what they were asked for (the server), writes the response through the
+ * runtime client, and reads it back through the references the masked read hands out. That chain
+ * is what the issue's acceptance asks for: a binding travels with its reference, two bindings on
+ * one record are two independent subscriptions, a false conditional spread is neither fetched nor
+ * subscribed, and SSR serializes and hydrates bound references.
+ */
+import { buildSchema, execute, parse, type ExecutionResult } from 'graphql';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  createClient,
+  fragmentKey,
+  type Artifact,
+  type ArtifactKind,
+  type FragmentReference,
+  type TransportRequest,
+} from '@flamme/runtime';
+
+import type { IrDocument } from '../src/ir.js';
+import { compileFixture, type CompiledFixture } from './harness.js';
+
+const SCHEMA = `type Query {
+  species(id: Int!): Species
+}
+type Species {
+  id: Int!
+  name(locale: String): String!
+  sprite: String!
+}
+`;
+
+const LOCALIZED_NAME = `fragment LocalizedName on Species @arguments(locale: { type: "String!", default: "en" }) {
+  name(locale: $locale)
+}
+`;
+const SPRITE = 'fragment Sprite on Species { sprite }\n';
+const NAMES = `query Names($id: Int!, $withSprite: Boolean!) {
+  species(id: $id) {
+    id
+    name
+    ...LocalizedName @as(name: "english")
+    ...LocalizedName @with(locale: "ja") @as(name: "japanese")
+    ...Sprite @include(if: $withSprite)
+  }
+}
+`;
+
+const NAMES_BY_LOCALE: Readonly<Record<string, string>> = { en: 'Bulbasaur', ja: 'フシギダネ' };
+
+/** What the server was asked for: the `name` locales it resolved and how often `sprite` ran. */
+interface ServerLog {
+  readonly locales: (string | undefined)[];
+  sprites: number;
+}
+
+/** The server: graphql-js executing the request's document, with resolvers that log their calls. */
+function server(log: ServerLog) {
+  const schema = buildSchema(SCHEMA);
+  const root = {
+    species: ({ id }: { id: number }) => ({
+      id,
+      name: ({ locale }: { locale?: string }) => {
+        log.locales.push(locale);
+        return locale === undefined ? 'Bulbasaur' : (NAMES_BY_LOCALE[locale] ?? '?');
+      },
+      sprite: () => {
+        log.sprites += 1;
+        return `front-${String(id)}.png`;
+      },
+    }),
+  };
+  return async (request: TransportRequest) => {
+    const result: ExecutionResult = await execute({
+      schema,
+      document: parse(request.query),
+      rootValue: root,
+      variableValues: { ...request.variables },
+    });
+    return {
+      data: result.data ?? null,
+      ...(result.errors === undefined
+        ? {}
+        : { errors: result.errors.map((error) => ({ message: error.message })) }),
+    };
+  };
+}
+
+/** A runtime artifact built from a compiled document of the expected kind. */
+function artifactOf<K extends ArtifactKind>(document: IrDocument, kind: K): Artifact<K> {
+  if (document.kind !== kind) {
+    throw new Error(`"${document.name}" is a ${document.kind}, not a ${kind}`);
+  }
+  return {
+    name: document.name,
+    kind,
+    hash: document.hash,
+    raw: document.raw,
+    rootType: document.rootType,
+    selection: document.selection,
+    stripVariables: [],
+    pluginData: {},
+    input: document.input,
+  };
+}
+
+/** A plain-object view of a value. */
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`expected an object, received ${typeof value}`);
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a cache read is a plain object graph
+  return value as Record<string, unknown>;
+}
+
+/** The ` $fragments` entry for `name` in a reference-carrying value. */
+function reference(value: unknown, name: string): FragmentReference | undefined {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the marker holds references written by the read
+  return record(record(value)[fragmentKey])[name] as FragmentReference | undefined;
+}
+
+const open: CompiledFixture[] = [];
+let names: Artifact<'query'>;
+let localizedName: Artifact<'fragment'>;
+let sprite: Artifact<'fragment'>;
+let raw: string;
+
+beforeAll(async () => {
+  const compiled = await compileFixture({
+    'schema.graphql': SCHEMA,
+    'src/Names.gql': NAMES,
+    'src/LocalizedName.gql': LOCALIZED_NAME,
+    'src/Sprite.gql': SPRITE,
+  });
+  open.push(compiled);
+  const errors = compiled.diagnostics.filter((entry) => entry.severity === 'error');
+  if (errors.length > 0) {
+    throw new Error(`unexpected compile errors: ${errors.map((entry) => entry.message).join('; ')}`);
+  }
+  names = artifactOf(compiled.document('Names'), 'query');
+  localizedName = artifactOf(compiled.document('LocalizedName'), 'fragment');
+  sprite = artifactOf(compiled.document('Sprite'), 'fragment');
+  raw = compiled.document('Names').raw;
+});
+
+afterAll(async () => {
+  await Promise.all(open.map(async (fixture) => fixture.dispose()));
+});
+
+/** A client over the logging server, with the `Names` query already answered. */
+async function answered(withSprite: boolean) {
+  const log: ServerLog = { locales: [], sprites: 0 };
+  const client = createClient({ fetch: server(log), defaultKeys: ['id'] });
+  const result = await client.query(names, { variables: { id: 1, withSprite } });
+  expect(result.errors).toBeNull();
+  return { client, log, species: record(record(result.data)['species']) };
+}
+
+describe('the printed document', () => {
+  it('sends each binding as its own clone, and keeps the spread condition for the server', () => {
+    expect(raw.match(/^fragment LocalizedName_\w{6} on Species/gm)).toHaveLength(2);
+    expect(raw).toContain('name(locale: "ja")');
+    expect(raw).toContain('name(locale: "en")');
+    expect(raw).toContain('...Sprite @include(if: $withSprite)');
+    expect(raw).not.toContain('$locale');
+    expect(raw).not.toMatch(/@with|@as|@arguments/);
+  });
+});
+
+describe('two bindings of one fragment on one record', () => {
+  it('fetch both values and hand out one reference per binding', async () => {
+    const { log, species } = await answered(true);
+
+    expect(log.locales.toSorted()).toEqual(['en', 'ja', undefined].toSorted());
+    expect(species['name']).toBe('Bulbasaur');
+    expect(reference(species['english'], 'LocalizedName')).toEqual({
+      parent: 'Species:1',
+      variables: { locale: 'en' },
+    });
+    expect(reference(species['japanese'], 'LocalizedName')).toEqual({
+      parent: 'Species:1',
+      variables: { locale: 'ja' },
+    });
+  });
+
+  it('are two independent subscriptions: a write under one binding notifies only its reader', async () => {
+    const { client, species } = await answered(true);
+    const english = reference(species['english'], 'LocalizedName');
+    const japanese = reference(species['japanese'], 'LocalizedName');
+    if (english === undefined || japanese === undefined) {
+      throw new Error('both aliases carry a reference');
+    }
+    const before = client.cache.subscriptions.size;
+    const seen: string[] = [];
+    const stops = [
+      client.subscribeFragment(localizedName, english, (result) => {
+        seen.push(`en:${String(record(result.data)['name'])}`);
+      }),
+      client.subscribeFragment(localizedName, japanese, (result) => {
+        seen.push(`ja:${String(record(result.data)['name'])}`);
+      }),
+    ];
+    expect(client.cache.subscriptions.size).toBe(before + 2);
+    expect(seen).toEqual(['en:Bulbasaur', 'ja:フシギダネ']);
+    seen.length = 0;
+
+    client.cache.write({
+      selection: localizedName.selection,
+      parent: japanese.parent,
+      data: { __typename: 'Species', id: 1, name: 'Fushigidane' },
+      variables: japanese.variables,
+    });
+    client.flushNow();
+
+    expect(seen).toEqual(['ja:Fushigidane']);
+    expect(record(client.readFragment(localizedName, english).data)['name']).toBe('Bulbasaur');
+    for (const stop of stops) {
+      stop();
+    }
+    expect(client.cache.subscriptions.size).toBe(before);
+  });
+});
+
+describe('a false conditional spread', () => {
+  it('is not fetched, hands out no reference and leaves nothing to subscribe to', async () => {
+    const { client, log, species } = await answered(false);
+
+    expect(log.sprites).toBe(0);
+    expect(Object.hasOwn(record(species[fragmentKey]), 'Sprite')).toBe(true);
+    expect(reference(species, 'Sprite')).toBeUndefined();
+    expect(client.readFragment(sprite, reference(species, 'Sprite')).data).toBeNull();
+  });
+
+  it('leaves the reference undefined even when the data is already cached', async () => {
+    const { client } = await answered(true);
+    const excluded = client.readQuery(names, { id: 1, withSprite: false });
+    const species = record(record(excluded.data)['species']);
+
+    expect(reference(species, 'Sprite')).toBeUndefined();
+    const included = record(record(client.readQuery(names, { id: 1, withSprite: true }).data)['species']);
+    expect(reference(included, 'Sprite')).toEqual({ parent: 'Species:1', variables: {} });
+  });
+});
+
+describe('SSR', () => {
+  it('serializes the bound fields and hydrates references that read the same values', async () => {
+    const { client } = await answered(true);
+    const payload: unknown = JSON.parse(JSON.stringify(client.serialize()));
+
+    const browser = createClient({ fetch: server({ locales: [], sprites: 0 }), defaultKeys: ['id'] });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the payload is the serialized cache above
+    browser.hydrate(payload as ReturnType<typeof client.serialize>);
+    const species = record(record(browser.readQuery(names, { id: 1, withSprite: true }).data)['species']);
+    const read = (alias: string): unknown =>
+      record(browser.readFragment(localizedName, reference(species[alias], 'LocalizedName')).data)['name'];
+
+    expect(reference(species['japanese'], 'LocalizedName')?.variables).toEqual({ locale: 'ja' });
+    expect(read('english')).toBe('Bulbasaur');
+    expect(read('japanese')).toBe('フシギダネ');
+  });
+});

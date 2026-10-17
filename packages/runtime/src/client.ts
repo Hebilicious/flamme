@@ -33,7 +33,7 @@ import { RequestRegistry } from './requests.js';
 import { defaultPlugins } from './plugins/index.js';
 import { readDocument, reportPartial } from './reader.js';
 import { marshalInputs } from './variables.js';
-import { isFragmentRef } from './mask.js';
+import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
 import { devWarn } from './dev.js';
 
@@ -405,7 +405,7 @@ export class Client {
     const read = (): void => listener(this.readFragment(artifact, reference));
     read();
     return this.cache.subscribe({
-      key: `${reference.parent}::${artifact.hash}`,
+      key: fragmentSubscriptionKey(reference, artifact.hash),
       rootType: artifact.rootType,
       selection: artifact.selection,
       parentID: reference.parent,

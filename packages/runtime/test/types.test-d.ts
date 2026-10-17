@@ -119,7 +119,9 @@ test('the marker key is ` $fragments`, with its leading space', () => {
 });
 
 test('FragmentMarker is the flat runtime shape stored under the marker key', () => {
-  expectTypeOf<FragmentMarker>().toEqualTypeOf<Readonly<Record<string, FragmentReference>>>();
+  expectTypeOf<FragmentMarker>().toEqualTypeOf<
+    Readonly<Record<string, FragmentReference | undefined>>
+  >();
 })
 
 test('FragmentRef is the { parent, variables } payload, and both fields are required', () => {

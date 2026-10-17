@@ -8,7 +8,9 @@
  */
 import type {
   FieldSpec,
+  FragmentAliasSpec,
   FragmentReference,
+  FragmentSpec,
   GraphQLValue,
   RecordId,
   SubscriptionSelection,
@@ -196,6 +198,12 @@ function readRecord(
       buildMarker(selection, recordId, state.variables, false),
     );
     found += 1;
+  }
+  if (state.mask) {
+    for (const [alias, spec] of Object.entries(selection.fragmentAliases ?? {})) {
+      out[alias] = aliasReference(spec, recordId, state.variables, false, previousValue(previous, alias));
+      found += 1;
+    }
   }
 
   if (cascade) {
@@ -644,6 +652,15 @@ function buildFrame(
     }
     found += 1;
   }
+  if (state.mask) {
+    for (const [alias, spec] of Object.entries(selection.fragmentAliases ?? {})) {
+      out[alias] =
+        addressable && recordId !== null
+          ? aliasReference(spec, recordId, state.variables, true, undefined)
+          : undefined;
+      found += 1;
+    }
+  }
   if (found === 0) {
     return null;
   }
@@ -715,47 +732,102 @@ function placeholder(
   return typeof nested === 'function' ? nested() : nested;
 }
 
+/** One ` $fragments` entry: a reference, or `undefined` for a spread its condition excludes. */
+type MarkerEntry = FragmentReference | undefined;
+
 /**
  * ` $fragments`: one `{ parent, variables }` reference per spread, **flat**, keyed by
  * fragment name. This is the shape the generated types declare (`{ Name: FragmentRef }`,
  * §3.2/§9.2) and the path `useFragment` reads: `reference[' $fragments'][Name]` (§8.4).
  * A loading frame signals itself with `' $loadingFrame': true` on the composite, not
  * with a wrapper object here.
+ *
+ * A spread whose `@include`/`@skip` excludes it under `variables` keeps its key with the value
+ * `undefined` (§7.6): the reference is gone even when the fragment's data is cached, and the key
+ * tells `useFragment` that the parent did spread the fragment, so it reads nothing and warns about
+ * nothing.
  */
 function buildMarker(
   selection: SubscriptionSelection,
   recordId: RecordId | null,
   variables: Variables,
   loading: boolean,
-): Record<string, FragmentReference> {
-  const refs: Record<string, FragmentReference> = {};
-  for (const [name, spec] of Object.entries(selection.fragments ?? {})) {
+): Record<string, MarkerEntry> {
+  return markerOf(selection.fragments ?? {}, recordId, variables, loading);
+}
+
+/** The marker entries of a `fragments` map (a selection's own, or an alias's). */
+function markerOf(
+  fragments: Readonly<Record<string, FragmentSpec>>,
+  recordId: RecordId | null,
+  variables: Variables,
+  loading: boolean,
+): Record<string, MarkerEntry> {
+  const refs: Record<string, MarkerEntry> = {};
+  for (const [name, spec] of Object.entries(fragments)) {
     if (loading && spec.loading !== true) {
       continue;
     }
     if (recordId === null) {
       continue;
     }
-    refs[name] = { parent: recordId, variables: evaluateArguments(spec.arguments, variables) };
+    refs[name] = isIncluded(spec, variables)
+      ? { parent: recordId, variables: evaluateArguments(spec.arguments, variables) }
+      : undefined;
   }
   return refs;
 }
 
+/**
+ * The value of an aliased spread (§7.15): an object shaped like the fragment's `$key`, whose
+ * marker holds the fragment's reference with the alias's own bound arguments plus the entries
+ * the fragment's own spreads contribute. `undefined` when the spread's condition excludes it, or
+ * on a loading frame when the spread is not `@loading`. The previous value is reused while its
+ * references are unchanged, so a parent keeps its identity across unrelated writes.
+ */
+function aliasReference(
+  spec: FragmentAliasSpec,
+  recordId: RecordId,
+  variables: Variables,
+  loading: boolean,
+  previous: unknown,
+): unknown {
+  if ((loading && spec.loading !== true) || !isIncluded(spec, variables)) {
+    return undefined;
+  }
+  const marker: Record<string, MarkerEntry> = {
+    ...markerOf(spec.fragments ?? {}, recordId, variables, false),
+    [spec.fragment]: { parent: recordId, variables: evaluateArguments(spec.arguments, variables) },
+  };
+  if (loading) {
+    return freeze(markLoadingFrame({ [fragmentKey]: freeze(marker) }));
+  }
+  const before = isRecord(previous) ? previous[fragmentKey] : undefined;
+  const reused = reuseMarker(before, marker);
+  if (reused === before && isRecord(previous)) {
+    return previous;
+  }
+  return freeze({ [fragmentKey]: reused });
+}
+
 /** `true` when a value is a flat marker previously built by this module. */
-function isMarker(value: unknown): value is Record<string, FragmentReference> {
+function isMarker(value: unknown): value is Record<string, MarkerEntry> {
   return isRecord(value) && Object.values(value).every((entry) => isFragmentRefLike(entry));
 }
 
-/** Structural check for one `{ parent, variables }` entry of a flat marker. */
+/** Structural check for one entry of a flat marker: a `{ parent, variables }` or `undefined`. */
 function isFragmentRefLike(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
   return isRecord(value) && typeof value['parent'] === 'string' && isRecord(value['variables']);
 }
 
 /** Reuses the previous marker when its references are unchanged, so parents keep identity. */
 function reuseMarker(
   previous: unknown,
-  next: Record<string, FragmentReference>,
-): Record<string, FragmentReference> {
+  next: Record<string, MarkerEntry>,
+): Record<string, MarkerEntry> {
   if (!isMarker(previous)) {
     return freeze(next);
   }
@@ -765,14 +837,18 @@ function reuseMarker(
     return freeze(next);
   }
   for (const name of nextNames) {
+    if (!Object.hasOwn(previous, name)) {
+      return freeze(next);
+    }
     const left = previous[name];
     const right = next[name];
-    if (
-      left === undefined ||
-      right === undefined ||
-      left.parent !== right.parent ||
-      !sameVariables(left.variables, right.variables)
-    ) {
+    if (left === undefined || right === undefined) {
+      if (left !== right) {
+        return freeze(next);
+      }
+      continue;
+    }
+    if (left.parent !== right.parent || !sameVariables(left.variables, right.variables)) {
       return freeze(next);
     }
   }

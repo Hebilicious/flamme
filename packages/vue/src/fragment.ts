@@ -1,11 +1,13 @@
 /**
  * `useFragment` and `usePaginatedFragment` (§8.3, §8.4, D3).
  *
- * The parent hands the child its own masked object; the child reads
- * ``reference[' $fragments'][<Name>]`` and subscribes at **fragment** granularity, keyed on the parent
- * record and the fragment's own hash. The read is synchronous at setup, which is what makes SSR and
+ * The parent hands the child its own masked object, or the value of an aliased spread
+ * (`...F @with(…) @as(name: "x")`, §7.15); the child reads ``reference[' $fragments'][<Name>]`` and
+ * subscribes at **fragment** granularity, keyed on the parent record, the fragment's own hash and
+ * the arguments the parent bound. The read is synchronous at setup, which is what makes SSR and
  * hydration one pass, and the reference is watched so a different record (or different fragment
- * arguments) re-reads and re-registers.
+ * arguments) re-reads and re-registers. A spread its `@include`/`@skip` excluded hands the child an
+ * `undefined` entry: `data` is `null` and nothing is subscribed (§7.6).
  *
  * A fragment that owns a `@paginate` field gets the page surface on top of that read: the compiler
  * emits a companion document (`<FragmentName>_Pagination_Query`) on
@@ -29,6 +31,7 @@ import {
   extractPageInfo,
   fragmentKey,
   isFragmentRef,
+  isLoaded,
   isPending,
   type Artifact,
   type ArtifactData,
@@ -68,6 +71,19 @@ function spreadOf(value: unknown, name: string): FragmentReference | null {
   }
   const entry = marker[name];
   return isFragmentRef(entry) ? entry : null;
+}
+
+/**
+ * `true` when the parent spread the fragment but its `@include`/`@skip` excluded it under the
+ * parent's variables: the entry is there with the value `undefined` (§7.6). That is not a missing
+ * spread, so nothing is read, nothing is subscribed and nothing is reported.
+ */
+function excludedSpread(value: unknown, name: string): boolean {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const marker = value[fragmentKey];
+  return isRecord(marker) && Object.hasOwn(marker, name) && marker[name] === undefined;
 }
 
 /** `true` when two references address the same record with the same variables. */
@@ -116,7 +132,7 @@ export function useFragment<A extends Artifact<'fragment'>>(
     if (next === null) {
       detach();
       result.value = null;
-      if (incoming !== null && incoming !== undefined) {
+      if (incoming !== null && incoming !== undefined && !excludedSpread(incoming, artifact.name)) {
         const error = new MissingFragmentSpreadError(
           `useFragment(${artifact.name}) was handed a parent without a \`${artifact.name}\` spread; ` +
             'add `...' +
@@ -161,7 +177,7 @@ export function useFragment<A extends Artifact<'fragment'>>(
   const data = computed(() => result.value?.data ?? null);
   const pending = computed(() => {
     const value = toValue(reference);
-    if (value !== null && value !== undefined && isPending(value)) {
+    if (value !== null && value !== undefined && (isPending(value) || !isLoaded(value))) {
       return true;
     }
     return data.value !== null && isPending(data.value);

@@ -2,7 +2,7 @@
  * `fragmentPlugin` (§5.2): no network path at all.
  *
  * A fragment store reads one `{ parent, variables }` reference; `end` registers one
- * `SubscriptionSpec` keyed by that parent (`<parent>::<hash>`) and resolves `update` messages
+ * `SubscriptionSpec` keyed by that parent and binding (`<parent>::<hash>[::<variables>]`) and resolves `update` messages
  * straight into the store, so a write anywhere in the parent record re-reads the fragment's own
  * masked fields. `client.readFragment` / `client.subscribeFragment` are the reference-based form of
  * the same path; the store form needs the additive `DocumentStoreOptions.reference` (§5.3), because
@@ -13,8 +13,9 @@ import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial } from '../reader.js';
 import type { CacheMessage } from '../cache.js';
 import { devWarn } from '../dev.js';
+import { fragmentSubscriptionKey } from '../mask.js';
 
-/** The fragment store's cache subscription: `${reference.parent}::${artifact.hash}`. */
+/** The fragment store's cache subscription, keyed by `fragmentSubscriptionKey` (§6.6). */
 export function fragmentPlugin(): ClientPlugin {
   return {
     name: 'fragmentPlugin',
@@ -36,7 +37,7 @@ export function fragmentPlugin(): ClientPlugin {
       const partialAllowed = artifact.partial ?? ctx.client.config.partial;
 
       const dispose = cache.subscribe({
-        key: `${reference.parent}::${artifact.hash}`,
+        key: fragmentSubscriptionKey(reference, artifact.hash),
         rootType: artifact.rootType,
         selection: artifact.selection,
         parentID: reference.parent,

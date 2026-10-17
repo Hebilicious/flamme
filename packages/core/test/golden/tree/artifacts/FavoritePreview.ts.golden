@@ -106,7 +106,7 @@ export type FavoritePreview$artifact = typeof artifact
  */
 export type FavoritePreview$key = {
 	readonly " $fragments": {
-		readonly FavoritePreview: FragmentRef;
+		readonly FavoritePreview: FragmentRef | undefined;
 	};
 };
 
