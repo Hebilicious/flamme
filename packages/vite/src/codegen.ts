@@ -32,7 +32,15 @@ import { planComposition, planRoutes, type RouteComposition } from '@flamme/rout
  * `GenerateOptions` rather than imported by name so this package does not need a
  * second export added to core's barrel for a type it only forwards.
  */
-export type GenerateCache = NonNullable<GenerateOptions['cache']>;
+export type GenerateCache = NonNullable<GenerateOptions['cache']> & {
+  /**
+   * Every document of the project as of the previous pass, for the route planner. A change-set
+   * extraction holds only the changed files' documents (the native backend keeps the rest in its
+   * own session), so the route table and the composition are planned from this, updated with the
+   * change set, rather than from the change set alone.
+   */
+  routeDocuments?: readonly RawDocument[];
+};
 
 import { indexFromCodegen, type ArtifactIndex } from './indexes.js';
 import { generateRoutes, type RoutesRun } from './routes.js';
@@ -206,6 +214,29 @@ function withExistingArtifacts(
   return { ...composition, documents, byRecord };
 }
 
+/**
+ * Every document of the project after one pass: the previous pass's documents with the change set's
+ * files replaced by what they hold now (a deleted file contributes nothing). A full pass, or a first
+ * change-set pass with nothing to start from, is its own extraction.
+ */
+export function projectDocuments<D extends { readonly relativePath: string }>(
+  previous: readonly D[] | undefined,
+  extracted: readonly D[],
+  files: readonly string[] | undefined,
+): readonly D[] {
+  if (files === undefined || previous === undefined) {
+    return extracted;
+  }
+  const changed = new Set(files);
+  const fresh = new Set(extracted.map((document) => document.relativePath));
+  return [
+    ...previous.filter(
+      (document) => !changed.has(document.relativePath) && !fresh.has(document.relativePath),
+    ),
+    ...extracted,
+  ];
+}
+
 /** The error diagnostics of one run, in the `file:line:col` form. */
 export function formatDiagnosticList(diagnostics: readonly Diagnostic[]): string {
   return formatDiagnostics(diagnostics);
@@ -234,7 +265,12 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
           ...(options.files === undefined ? {} : { files: options.files }),
           previous: options.cache.extraction,
         });
-  const composition = await composeRoutes(options.config, extraction.documents);
+  const documents = projectDocuments(
+    options.cache?.routeDocuments,
+    extraction.documents,
+    options.files,
+  );
+  const composition = await composeRoutes(options.config, documents);
   if (composition.errors.length > 0) {
     throw new CompileError(composition.errors);
   }
@@ -250,10 +286,16 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const diagnostics = mergeDiagnostics(result.diagnostics, composition.warnings);
   const routes = await generateRoutes({
     config: options.config,
-    documents: extraction.documents,
-    artifacts: result.artifacts.map((artifact) => artifact.name),
+    documents,
+    artifacts:
+      options.files === undefined
+        ? result.artifacts.map((artifact) => artifact.name)
+        : documents.map((document) => document.name),
     composition,
   });
+  if (options.cache !== undefined) {
+    options.cache.routeDocuments = documents;
+  }
   return {
     result: { ...result, diagnostics },
     index: indexFromCodegen(result),

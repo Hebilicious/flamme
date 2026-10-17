@@ -21,6 +21,8 @@ import {
   runTransform,
 } from '../src/actions.js';
 import type { PluginContextLike } from '../src/context.js';
+import { projectDocuments, runCodegen } from '../src/codegen.js';
+import { loadProjectConfig } from '../src/options.js';
 import { rewriteFile } from '../src/rewrite.js';
 import { index } from './helpers/fixtures.js';
 
@@ -161,6 +163,46 @@ describe('one codegen pass over a Nuxt pages tree', () => {
       'index.ts',
       'species__id_.ts',
     ]);
+  });
+});
+
+describe('a change-set pass', () => {
+  it('plans the pages from the whole project, not from the changed file alone', async () => {
+    const dir = await project({
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts':
+        "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
+      'app/pages/index.vue': '<template><p /></template>\n',
+      'app/pages/index.gql': 'query Home { site }\n',
+      'app/pages/species/[id].vue': '<template><p /></template>\n',
+      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
+    });
+    const config = await loadProjectConfig(dir, {});
+    const cache = {};
+    await runCodegen({ config, cache });
+    await writeFile(
+      join(dir, 'app/pages/species/[id].gql'),
+      'query Species($id: Int!) { species(id: $id) { id } }\n',
+      'utf8',
+    );
+    const changed = await runCodegen({ config, cache, files: ['app/pages/species/[id].gql'] });
+    expect(changed.routes.plan.routes.map((route) => [route.name, route.loaders.length])).toEqual([
+      ['index.vue', 1],
+      ['species/[id].vue', 1],
+    ]);
+    expect([...changed.routes.files.keys()]).toContain('pages/index.ts');
+  });
+
+  it('replaces the changed files’ documents and keeps the rest', () => {
+    const home = { relativePath: 'a.gql', name: 'Home' };
+    const old = { relativePath: 'b.gql', name: 'Old' };
+    const fresh = { relativePath: 'b.gql', name: 'New' };
+    const gone = { relativePath: 'c.gql', name: 'Gone' };
+    const previous = [home, old, gone];
+    const extracted = [fresh];
+    expect(projectDocuments(previous, extracted, ['b.gql', 'c.gql'])).toEqual([home, fresh]);
+    expect(projectDocuments(undefined, extracted, ['b.gql'])).toBe(extracted);
+    expect(projectDocuments(previous, extracted, undefined)).toBe(extracted);
   });
 });
 
