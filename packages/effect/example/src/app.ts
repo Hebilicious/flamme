@@ -143,6 +143,8 @@ export function createApp(options: AppOptions): App {
     syncing: false,
     lastSyncedAt: null,
     error: null,
+    awaitingCredentials: false,
+    coordinated: false,
   });
   let stopQueue: (() => void) | null = null;
 
