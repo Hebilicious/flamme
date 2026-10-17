@@ -146,6 +146,27 @@ describe('request extensions', () => {
     ]);
   });
 
+  it('merges a static body.extensions under them instead of letting it replace them', async () => {
+    const fake = recorder((body) =>
+      body['query'] === undefined ? json(NOT_FOUND) : json({ data: { ok: true } }),
+    );
+    const transport = createFetchTransport({
+      url: '/graphql',
+      fetch: fake.fetch,
+      body: { clientName: 'web', extensions: { clientVersion: '1.0', idempotencyKey: 'static' } },
+    });
+
+    await transport(
+      { ...persistedRequest(), extensions: { idempotencyKey: 'entry-3' } },
+      new AbortController().signal,
+    );
+
+    const marker = { version: 1, sha256Hash: infoArtifact().hash };
+    const expected = { clientVersion: '1.0', idempotencyKey: 'entry-3', persistedQuery: marker };
+    expect(fake.calls.map((call) => call.body['extensions'])).toEqual([expected, expected]);
+    expect(fake.calls.map((call) => call.body['clientName'])).toEqual(['web', 'web']);
+  });
+
   it('sends them alone when persisted queries are off', async () => {
     const fake = recorder(() => json({ data: {} }));
     const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });

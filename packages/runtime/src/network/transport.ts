@@ -17,7 +17,9 @@
  * 2xx `errors`-only body, which this transport would otherwise classify as `GraphQLHttpError` before
  * any plugin could see it. Without the marker the body and every error path are byte-identical to
  * the pre-persisted behaviour. `TransportRequest.extensions` (a queued mutation's idempotency key)
- * is merged into the same `extensions` member, so it travels with or without the document.
+ * is merged into the same `extensions` member, so it travels with or without the document. The
+ * members merge in a fixed order: `options.body.extensions`, then the request's, then
+ * `persistedQuery`, so a static `body.extensions` (a client name) never drops the key or the marker.
  */
 import type {
   GraphQLResponseError,
@@ -77,20 +79,22 @@ function post(
   document = request.persistedQuery?.sendDocument === true,
 ): Promise<Response> {
   const spec = request.persistedQuery;
+  const { extensions: bodyExtensions, ...extra } = options.body ?? {};
   const extensions = {
+    ...(isObject(bodyExtensions) ? bodyExtensions : {}),
     ...request.extensions,
     ...(spec === undefined ? {} : { persistedQuery: { version: 1, sha256Hash: spec.hash } }),
   };
   const persisted = Object.keys(extensions).length === 0 ? {} : { extensions };
   const body =
     spec !== undefined && !document
-      ? { variables: request.variables, operationName: request.operationName, ...persisted, ...options.body }
+      ? { variables: request.variables, operationName: request.operationName, ...extra, ...persisted }
       : {
           query: request.query,
           variables: request.variables,
           operationName: request.operationName,
+          ...extra,
           ...persisted,
-          ...options.body,
         };
   return impl(options.url, {
     method: 'POST',
@@ -105,6 +109,11 @@ function post(
     signal,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
   });
+}
+
+/** `true` for a plain object, the only `body.extensions` the transport merges. */
+function isObject(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Maps one response to the §12.1 taxonomy, reusing the text already read for the miss check. */
