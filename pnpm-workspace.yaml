@@ -17,9 +17,4 @@ minimumReleaseAgeExclude:
   - '@vizejs/native@0.419.0'
   - '@vizejs/vite-plugin@0.419.0'
   - vize@0.419.0
-  - '@nuxt/kit@4.6.2'
-  - '@nuxt/nitro-server@4.6.2'
   - '@nuxt/schema@4.6.2'
-  - '@nuxt/vite-builder@4.6.2'
-  - '@nuxt/vite-server@4.6.2'
-  - nuxt@4.6.2

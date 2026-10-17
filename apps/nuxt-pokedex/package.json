@@ -20,7 +20,7 @@
     "@flamme/runtime": "workspace:*",
     "@flamme/vue": "workspace:*",
     "graphql": "16.14.2",
-    "nuxt": "4.6.2",
+    "nuxt": "4.6.1",
     "vue": "3.5.44",
     "vue-router": "5.4.0"
   },
