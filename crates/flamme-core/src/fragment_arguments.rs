@@ -219,21 +219,27 @@ fn relocated(value: Value, loc: Option<Loc>) -> Value {
     }
 }
 
-/// The arguments as the artifact records them on the spread: **every** declared argument, an
-/// unbound one as `null`. The reference therefore carries a key for each, so a write of the
-/// fragment's own selection under the spread's binding overrides every name the fragment declares
-/// and never inherits a parent variable that happens to share one (the cache reads `null` there,
-/// which is what the wire's omitted argument resolves to).
+/// The bound arguments as the artifact records them on the spread. An unbound argument is left
+/// out (it is recorded in [`unbound_names`] instead), which keeps it distinct from an explicit
+/// `@with(name: null)`: the wire omits it, so the server applies its own default, and the reference
+/// carries no key for it, so a page request omits it too.
 pub fn binding_arguments(bindings: &Bindings) -> JsObject<GraphQLValue> {
     let mut arguments = JsObject::new();
     for (name, value) in bindings {
-        let recorded = match value {
-            Some(value) => value_node_to_graphql_value(value),
-            None => GraphQLValue::NullValue,
-        };
-        arguments.insert(name.clone(), recorded);
+        if let Some(value) = value {
+            arguments.insert(name.clone(), value_node_to_graphql_value(value));
+        }
     }
     arguments
+}
+
+/// The declared arguments a spread leaves unbound, or `None` when it binds every one. The writer
+/// sets them to `undefined` over the parent's variables, so a parent variable that shares a name
+/// never leaks into the fragment's cache keys.
+pub fn unbound_names(bindings: &Bindings) -> Option<Vec<String>> {
+    let names: Vec<String> =
+        bindings.iter().filter(|(_, value)| value.is_none()).map(|(name, _)| name.clone()).collect();
+    if names.is_empty() { None } else { Some(names) }
 }
 
 /// The canonical text of a binding, which is what two spreads are compared by.

@@ -3476,11 +3476,61 @@ fn check_spread_condition_scope(
     name: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    if !spread_hands_out_reference(ctx, spread) {
+        return;
+    }
+    report_condition_scope(ctx, &spread.directives, &format!("the spread of \"{name}\""), diagnostics);
+}
+
+/// `true` when a spread is masked, so it hands out a reference. An unmasked spread's fields are the
+/// parent's own, and a condition on them behaves like a condition on any other field.
+fn spread_hands_out_reference(ctx: &DocCtx<'_>, spread: &FragmentSpread) -> bool {
+    if find_directive(&spread.directives, "mask_disable").is_some() {
+        return false;
+    }
+    find_directive(&spread.directives, "mask_enable").is_some() || ctx.default_masking
+}
+
+/// `FLM1058` for an inline fragment inside a fragment whose condition covers a masked spread: the
+/// condition decides that spread's reference exactly as a condition on the spread itself would.
+fn check_inline_condition_scope(
+    ctx: &DocCtx<'_>,
+    inline: &InlineFragment,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    fn first_masked_spread(ctx: &DocCtx<'_>, set: &SelectionSet) -> Option<String> {
+        set.selections.iter().find_map(|selection| match selection {
+            Selection::FragmentSpread(spread) if spread_hands_out_reference(ctx, spread) => {
+                Some(spread.name.value.clone())
+            }
+            Selection::InlineFragment(inline) => first_masked_spread(ctx, &inline.selection_set),
+            _ => None,
+        })
+    }
+    let Some(spread) = first_masked_spread(ctx, &inline.selection_set) else {
+        return;
+    };
+    report_condition_scope(
+        ctx,
+        &inline.directives,
+        &format!("an inline fragment around the spread of \"{spread}\""),
+        diagnostics,
+    );
+}
+
+/// Reports every `@include`/`@skip` among `directives` whose `if:` is a variable the enclosing
+/// fragment does not declare.
+fn report_condition_scope(
+    ctx: &DocCtx<'_>,
+    directives: &[Directive],
+    target: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     let Definition::Fragment(fragment) = ctx.definition else {
         return;
     };
     let declared = fragment_arguments::declared_arguments(fragment).unwrap_or_default();
-    for directive in &spread.directives {
+    for directive in directives {
         let directive_name = directive.name.value.as_str();
         if directive_name != "include" && directive_name != "skip" {
             continue;
@@ -3497,7 +3547,7 @@ fn check_spread_condition_scope(
             DiagnosticInput::error(
                 "FLM1058",
                 format!(
-                    "@{directive_name}(if: ${variable}) on the spread of \"{name}\" inside fragment \"{owner}\" reads \"${variable}\", which \"{owner}\" does not declare; a reference carries only its fragment's own arguments, so the condition could not be evaluated when \"{owner}\" is read."
+                    "@{directive_name}(if: ${variable}) on {target} inside fragment \"{owner}\" reads \"${variable}\", which \"{owner}\" does not declare; a reference carries only its fragment's own arguments, so the condition could not be evaluated when \"{owner}\" is read."
                 ),
                 ctx.at(directive.loc),
             )
@@ -3609,6 +3659,7 @@ fn walk_inline(
     in_list: bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    check_inline_condition_scope(ctx, inline, diagnostics);
     for directive in &inline.directives {
         if directive.name.value == "defer" {
             check_defer_supported(ctx.document, directive, diagnostics);

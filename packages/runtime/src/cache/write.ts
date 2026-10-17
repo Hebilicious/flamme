@@ -92,14 +92,24 @@ function writeRecord(
 
 /**
  * The state a registered fragment's own selection is written with: the spread's bound arguments
- * on top of the parent's variables (§7.15), so `name(locale: $locale)` is written under the key the
- * fragment's read resolves, never under the parent's (absent) `$locale`.
+ * on top of the parent's variables (§7.15), and every argument it leaves unbound set to
+ * `undefined`, so `name(locale: $locale)` is written under the key the fragment's read resolves,
+ * never under a parent variable that happens to be called `$locale`.
  */
 function spreadState(state: WriteState, spread: FragmentSpec): WriteState {
-  if (Object.keys(spread.arguments).length === 0) {
+  const unbound = spread.unbound ?? [];
+  if (Object.keys(spread.arguments).length === 0 && unbound.length === 0) {
     return state;
   }
-  return { ...state, variables: { ...state.variables, ...evaluateArguments(spread.arguments, state.variables) } };
+  const cleared = Object.fromEntries(unbound.map((name) => [name, undefined]));
+  return {
+    ...state,
+    variables: {
+      ...state.variables,
+      ...cleared,
+      ...evaluateArguments(spread.arguments, state.variables),
+    },
+  };
 }
 
 /** Writes one field: scalar, inlined embedded value, link, link array, or connection record. */

@@ -188,6 +188,13 @@ export interface FragmentSpec {
    * nothing and subscribes to nothing.
    */
   readonly directives?: readonly DirectiveSpec[];
+  /**
+   * Declared fragment arguments the spread leaves unbound (no `@with`, no default, §7.15). They are
+   * not in `arguments`, so the reference carries no key for them and a page request omits them,
+   * which is what the wire did; the writer still sets them to `undefined` over the parent's
+   * variables, so a parent variable that shares a name never leaks into the fragment's keys.
+   */
+  readonly unbound?: readonly string[];
 }
 
 /** One aliased spread: the fragment it is a reference to, plus the spread's own members (§7.15). */
@@ -200,6 +207,8 @@ export interface FragmentAliasSpec {
   readonly loading?: boolean;
   /** `@include`/`@skip` on the spread: when they exclude it, the alias is `undefined`. */
   readonly directives?: readonly DirectiveSpec[];
+  /** Declared arguments the spread leaves unbound, as on `FragmentSpec.unbound`. */
+  readonly unbound?: readonly string[];
   /** The ` $fragments` entries the fragment's own spreads contribute to the alias's reference. */
   readonly fragments?: Readonly<Record<string, FragmentSpec>>;
 }

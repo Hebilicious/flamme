@@ -58,6 +58,9 @@ pub struct CursorArgumentPlan {
     /// order: the user's other arguments first (source order), then the page
     /// arguments in canonical order.
     pub arguments: Vec<String>,
+    /// The same arguments as a `keyRaw` spells them ([`print_key_argument`]): identical except
+    /// that an enum literal among the user's other arguments is a JSON string.
+    pub key_arguments: Vec<String>,
     /// The variables the operation must declare, in the order the oracle pushes
     /// them: the page arguments the user wrote as literals first (source order),
     /// then the absent ones in canonical order. An argument the user already wrote
@@ -97,6 +100,35 @@ fn print_argument(argument: &Argument) -> String {
     format!("{}: {}", argument.name.value, print_value(&argument.value))
 }
 
+/// One argument as a `keyRaw` spells it: GraphQL syntax, except that an enum literal is written as
+/// a JSON string (`format: "Slug"`), which is what the runtime key maker writes for a variable
+/// holding the same enum value. A literal, a variable and a fragment binding therefore address one
+/// cache field. The wire keeps the GraphQL spelling ([`print_argument`]).
+pub fn print_key_argument(node: &Argument) -> String {
+    fn key_value(value: &Value) -> Value {
+        match value {
+            Value::EnumValue { value, loc } => {
+                Value::StringValue { value: value.clone(), block: false, loc: *loc }
+            }
+            Value::ListValue { values, loc } => {
+                Value::ListValue { values: values.iter().map(key_value).collect(), loc: *loc }
+            }
+            Value::ObjectValue { fields, loc } => Value::ObjectValue {
+                fields: fields
+                    .iter()
+                    .map(|field| crate::graphql::ast::ObjectField {
+                        value: key_value(&field.value),
+                        ..field.clone()
+                    })
+                    .collect(),
+                loc: *loc,
+            },
+            other => other.clone(),
+        }
+    }
+    format!("{}: {}", node.name.value, print_value(&key_value(&node.value)))
+}
+
 /// The stage-argument plan of one field.
 ///
 /// - an argument the user already wrote as a variable (`first: $limit`) is their own
@@ -133,6 +165,7 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
         let name = argument.name.value.as_str();
         if !accepted.contains(&name) {
             plan.arguments.push(print_argument(argument));
+            plan.key_arguments.push(print_key_argument(argument));
             continue;
         }
         if matches!(argument.value, Value::Variable(_)) {
@@ -149,9 +182,13 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
     }
     for name in accepted {
         match bound.get(name) {
-            Some(existing) => plan.arguments.push(existing.clone()),
+            Some(existing) => {
+                plan.arguments.push(existing.clone());
+                plan.key_arguments.push(existing.clone());
+            }
             None => {
                 plan.arguments.push(format!("{name}: ${name}"));
+                plan.key_arguments.push(format!("{name}: ${name}"));
                 plan.bindings.push(CursorVariableBinding {
                     name: (*name).to_string(),
                     argument: (*name).to_string(),

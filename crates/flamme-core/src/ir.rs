@@ -25,7 +25,7 @@ use crate::graphql::ast::{
 };
 use crate::graphql::{print_type_node, print_value};
 use crate::js::JsObject;
-use crate::paginate::{page_argument_plan, CursorArgumentPlan, CURSOR_ARGUMENTS};
+use crate::paginate::{page_argument_plan, print_key_argument, CursorArgumentPlan, CURSOR_ARGUMENTS};
 use crate::schema::{list_depth, type_ref_string, SchemaIndex};
 use crate::validate::{
     directive_string_argument, find_directive, list_fragment_action, value_node_to_graphql_value,
@@ -742,6 +742,7 @@ impl State<'_> {
                         .as_deref()
                         .map(fragment_arguments::binding_arguments)
                         .unwrap_or_default();
+                    let unbound = bindings.as_deref().and_then(fragment_arguments::unbound_names);
                     let conditions = spread_conditions(node, context.bindings.as_deref());
                     let loading =
                         context.cascade || find_directive(&node.directives, "loading").is_some();
@@ -762,6 +763,7 @@ impl State<'_> {
                             when: if when.is_empty() { None } else { Some(when_conditions(&when)) },
                             defer: defer.clone(),
                             directives: conditions.clone(),
+                            unbound: unbound.clone(),
                         };
                         let merged = merge_fragment_spec(fragments.get(&name), &spec);
                         fragments.insert(name.clone(), merged);
@@ -804,6 +806,7 @@ impl State<'_> {
                                 arguments,
                                 loading: if loading { Some(true) } else { None },
                                 directives: conditions,
+                                unbound,
                                 fragments: alias_fragments,
                             },
                         );
@@ -840,14 +843,27 @@ impl State<'_> {
                             common.insert(name.to_string(), merged);
                         }
                     }
+                    let inline_conditions = conditions_of(&node.directives, context.bindings.as_deref());
+                    let conditioned = |directives: &Option<Vec<DirectiveSpec>>| match &inline_conditions {
+                        None => directives.clone(),
+                        Some(outer) => {
+                            let mut all = outer.clone();
+                            all.extend(directives.clone().unwrap_or_default());
+                            Some(all)
+                        }
+                    };
                     for (name, spec) in nested.fragments.iter() {
                         if !fragments.contains_key(name) {
-                            fragments.insert(name.to_string(), spec.clone());
+                            let mut spec = spec.clone();
+                            spec.directives = conditioned(&spec.directives);
+                            fragments.insert(name.to_string(), spec);
                         }
                     }
                     for (name, spec) in nested.fragment_aliases.iter() {
                         if !aliases.contains_key(name) {
-                            aliases.insert(name.to_string(), spec.clone());
+                            let mut spec = spec.clone();
+                            spec.directives = conditioned(&spec.directives);
+                            aliases.insert(name.to_string(), spec);
                         }
                     }
                     if let Some(condition) = &condition {
@@ -1511,8 +1527,13 @@ fn inline_fragment(
 /// The `@include`/`@skip` directives of a spread, with their `if:` seen through the bindings
 /// in scope: the artifact records them on the spread so a read can leave the reference out.
 fn spread_conditions(node: &FragmentSpread, scope: Option<&Bindings>) -> Option<Vec<DirectiveSpec>> {
-    let directives: Vec<DirectiveSpec> = node
-        .directives
+    conditions_of(&node.directives, scope)
+}
+
+/// The `@include`/`@skip` of a spread or an inline fragment, recorded with their `if:` seen
+/// through the bindings in scope; `None` without either.
+fn conditions_of(directives: &[Directive], scope: Option<&Bindings>) -> Option<Vec<DirectiveSpec>> {
+    let directives: Vec<DirectiveSpec> = directives
         .iter()
         .filter(|directive| matches!(directive.name.value.as_str(), "include" | "skip"))
         .map(|directive| DirectiveSpec {
@@ -1672,35 +1693,6 @@ fn paginate_mode(node: &Field, config: &RustConfig) -> String {
     }
 }
 
-/// One argument as a `keyRaw` spells it: GraphQL syntax, except that an enum literal is written as
-/// a JSON string (`format: "Slug"`), which is what the runtime key maker writes for a variable
-/// holding the same enum value. A literal and a variable (or a fragment binding) therefore address
-/// one cache field.
-fn print_key_argument(node: &Argument) -> String {
-    fn key_value(value: &Value) -> Value {
-        match value {
-            Value::EnumValue { value, loc } => {
-                Value::StringValue { value: value.clone(), block: false, loc: *loc }
-            }
-            Value::ListValue { values, loc } => {
-                Value::ListValue { values: values.iter().map(key_value).collect(), loc: *loc }
-            }
-            Value::ObjectValue { fields, loc } => Value::ObjectValue {
-                fields: fields
-                    .iter()
-                    .map(|field| crate::graphql::ast::ObjectField {
-                        value: key_value(&field.value),
-                        ..field.clone()
-                    })
-                    .collect(),
-                loc: *loc,
-            },
-            other => other.clone(),
-        }
-    }
-    format!("{}: {}", node.name.value, print_value(&key_value(&node.value)))
-}
-
 /// The `keyRaw` of one field: the field name plus its arguments.
 fn key_raw_for(
     response_key: &str,
@@ -1710,7 +1702,7 @@ fn key_raw_for(
 ) -> String {
     let printed: Vec<String> = match (pagination, cursor_plan) {
         (Some(pagination), Some(plan)) if pagination.mode == "SinglePage" => {
-            plan.arguments.clone()
+            plan.key_arguments.clone()
         }
         _ => args.iter().map(print_key_argument).collect(),
     };
@@ -1951,6 +1943,7 @@ fn merge_fragment_spec(existing: Option<&FragmentSpec>, spec: &FragmentSpec) -> 
         when,
         defer: existing.defer.clone().or_else(|| spec.defer.clone()),
         directives: merge_spread_conditions(existing.directives.as_ref(), spec.directives.as_ref()),
+        unbound: spec.unbound.clone(),
     }
 }
 

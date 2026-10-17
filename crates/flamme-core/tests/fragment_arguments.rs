@@ -413,19 +413,29 @@ fn a_document_without_bindings_prints_as_before() {
 }
 
 #[test]
-fn an_unbound_argument_is_recorded_as_null_so_a_parent_variable_never_leaks_in() {
+fn an_unbound_argument_is_recorded_apart_from_the_bound_ones() {
     let (artifacts, diagnostics, _) = compile(vec![
         fragment("Loc", "fragment Loc on Species @arguments(locale: { type: \"String\" }) { name(locale: $locale) }"),
         query("Q", "query Q($locale: String) { species(id: 1) { id ...Loc } other: species(id: 2) { id name(locale: $locale) } }"),
     ]);
     assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
     let q = artifact(&artifacts, "Q");
-    assert_eq!(
-        species(q).fragments.get("Loc").expect("reference").arguments.get("locale"),
-        Some(&GraphQLValue::NullValue)
-    );
+    let spread = species(q).fragments.get("Loc").expect("reference");
+    assert!(spread.arguments.get("locale").is_none(), "an unbound argument is not bound to null");
+    assert_eq!(spread.unbound, Some(vec!["locale".to_string()]));
     assert_eq!(species(q).fields.get("name").expect("name").key_raw, "name(locale: null)");
-    assert!(!q.raw.contains("name(locale: $locale)\n}\n\nfragment"), "{}", q.raw);
+}
+
+#[test]
+fn an_explicit_null_binding_is_not_an_unbound_argument() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment("Loc", "fragment Loc on Species @arguments(locale: { type: \"String\" }) { name(locale: $locale) }"),
+        query("Q", "query Q { species(id: 1) { id ...Loc @with(locale: null) } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let spread = species(artifact(&artifacts, "Q")).fragments.get("Loc").expect("reference").clone();
+    assert_eq!(spread.arguments.get("locale"), Some(&GraphQLValue::NullValue));
+    assert_eq!(spread.unbound, None);
 }
 
 #[test]
@@ -513,4 +523,47 @@ fn a_page_size_bound_by_a_fragment_argument_is_reported_accurately() {
     .1);
     assert!(lines.iter().any(|line| line.starts_with("FLM1034: Field \"moves\" in document \"Moves\" takes its \"first\" from the fragment argument \"$count\"")), "{lines:?}");
     assert!(!lines.iter().any(|line| line.contains("must have either a \"first\"")), "{lines:?}");
+}
+
+#[test]
+fn a_single_page_key_spells_an_enum_literal_like_a_bound_one() {
+    let sdl = PAGED_SCHEMA.replace(
+        "moves(first: Int, after: String, last: Int, before: String)",
+        "moves(first: Int, after: String, last: Int, before: String, sort: Sort)",
+    ) + "enum Sort { Asc Desc }\n";
+    let (artifacts, diagnostics, _) = compile_against(&sdl, vec![
+        fragment("Moves", "fragment Moves on Species @arguments(sort: { type: \"Sort\", default: Desc }) { id moves(first: 2, sort: $sort) @paginate(mode: SinglePage) { edges { node { id } } } }"),
+        query("Bound", "query Bound { species(id: 1) { id ...Moves } }"),
+        query("Literal", "query Literal { species(id: 1) { id moves(first: 2, sort: Desc) @paginate(mode: SinglePage) { edges { node { id } } } } }"),
+    ]);
+    assert!(diagnostics.iter().all(|entry| entry.severity != flamme_core::diagnostics::Severity::Error), "{:?}", messages(&diagnostics));
+    let key = |name: &str| species(artifact(&artifacts, name)).fields.get("moves").expect("moves").key_raw.clone();
+    assert_eq!(key("Bound"), key("Literal"));
+    assert!(key("Literal").contains("sort: \"Desc\""), "{}", key("Literal"));
+}
+
+#[test]
+fn an_inline_fragment_condition_reaches_the_spreads_inside_it() {
+    let (artifacts, diagnostics, modules) = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        query("Q", "query Q($show: Boolean!) { species(id: 1) { id ... @include(if: $show) { ...LocalizedName } } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let spread = species(artifact(&artifacts, "Q")).fragments.get("LocalizedName").expect("reference").clone();
+    assert_eq!(spread.directives.expect("the inline fragment's condition")[0].name, "include");
+    assert!(module(&artifacts, &modules, "Q").contains("LocalizedName: FragmentRef | undefined;"));
+}
+
+#[test]
+fn flm1058_covers_an_inline_condition_and_spares_an_unmasked_spread() {
+    let lines = messages(&compile(vec![
+        fragment("Plain", "fragment Plain on Species { id }"),
+        fragment("Inline", "fragment Inline on Species { id ... @include(if: $show) { ...Plain } }"),
+        fragment("Unmasked", "fragment Unmasked on Species { id ...Plain @mask_disable @include(if: $show) }"),
+        query("Q", "query Q($show: Boolean!) { species(id: 1) { id ...Inline ...Unmasked } }"),
+    ])
+    .1);
+    let flm1058: Vec<&String> = lines.iter().filter(|line| line.starts_with("FLM1058")).collect();
+    assert_eq!(flm1058.len(), 1, "{lines:?}");
+    assert!(flm1058[0].contains("on an inline fragment around the spread of \"Plain\" inside fragment \"Inline\""), "{lines:?}");
 }

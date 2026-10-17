@@ -222,6 +222,9 @@ pub struct FragmentSpec {
     /// `@include`/`@skip` on this spread: when they exclude it, the reference is `undefined`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directives: Option<Vec<DirectiveSpec>>,
+    /// Declared arguments the spread leaves unbound (no `@with`, no default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbound: Option<Vec<String>>,
 }
 
 /// One aliased spread (`...F @as(name: "x")`): the fragment it binds and the reference's own
@@ -239,6 +242,9 @@ pub struct FragmentAliasSpec {
     /// `@include`/`@skip` on this spread: when they exclude it, the alias is `undefined`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directives: Option<Vec<DirectiveSpec>>,
+    /// Declared arguments the spread leaves unbound (no `@with`, no default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unbound: Option<Vec<String>>,
     /// The entries the fragment's own spreads contribute to the reference's marker.
     #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
     pub fragments: JsObject<FragmentSpec>,

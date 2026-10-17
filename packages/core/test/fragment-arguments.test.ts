@@ -8,6 +8,8 @@
  * one record are two independent subscriptions, a false conditional spread is neither fetched nor
  * subscribed, and SSR serializes and hydrates bound references.
  */
+import { join } from 'node:path';
+
 import { buildSchema, execute, parse, type ExecutionResult } from 'graphql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -303,7 +305,7 @@ type Species { id: Int! locName(locale: String): String! }
     const q = artifactOf(compiled.document('Q'), 'query');
     const first = await client.query(q, { variables: { locale: 'fr' } });
     const ref = reference(record(record(first.data)['species']), 'Loc');
-    expect(ref?.variables).toEqual({ locale: null });
+    expect(ref?.variables).toEqual({});
     expect(record(client.readFragment(loc, ref).data)['locName']).toBe('loc-none');
 
     await client.query(q, { variables: { locale: 'fr' }, policy: 'NetworkOnly' });
@@ -335,5 +337,74 @@ type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: Str
       'Argument "id" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename the argument.',
       'Argument "after" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename the argument.',
     ]);
+  });
+});
+
+describe('an unbound argument of a paginated fragment', () => {
+  it('is left out of the first request and of every page request alike', async () => {
+    const SDL = `type Query { species(id: ID!): Species node(id: ID!): Node }
+interface Node { id: ID! }
+enum Sort { Asc Desc }
+type Species implements Node { id: ID! moves(first: Int, after: String, last: Int, before: String, sort: Sort = Desc): MoveConnection! }
+type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
+type MoveEdge { cursor: String! node: Move! }
+type Move { id: ID! name: String! }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+`;
+    const compiled = await compileFixture({
+      'schema.graphql': SDL,
+      'src/M.gql':
+        'fragment Moves on Species @arguments(sort: { type: "Sort" }) { id moves(first: 1, sort: $sort) @paginate { edges { node { id name } } } }\n',
+      'src/Q.gql': 'query Q { species(id: "1") { id ...Moves } }\n',
+    });
+    open.push(compiled);
+    expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    const seen: unknown[] = [];
+    const species = {
+      __typename: 'Species',
+      id: '1',
+      moves: (args: Record<string, unknown>) => {
+        seen.push(args['sort']);
+        const start = typeof args['after'] === 'string' ? Number(args['after']) : 0;
+        const at = String(start + 1);
+        return {
+          edges: [{ cursor: at, node: { id: `m${at}`, name: `${String(args['sort'])}-${at}` } }],
+          pageInfo: { hasNextPage: true, hasPreviousPage: false, startCursor: at, endCursor: at },
+        };
+      },
+    };
+    const schema = buildSchema(SDL);
+    const client = createClient({
+      defaultKeys: ['id'],
+      fetch: async (request: TransportRequest) => {
+        const result = await execute({
+          schema,
+          document: parse(request.query),
+          rootValue: { species: () => species, node: () => species },
+          variableValues: { ...request.variables },
+        });
+        return { data: result.data ?? null };
+      },
+    });
+    const first = await client.query(artifactOf(compiled.document('Q'), 'query'), { variables: {} });
+    const ref = reference(record(record(first.data)['species']), 'Moves');
+    if (ref === undefined) {
+      throw new Error('the spread hands out a reference');
+    }
+    expect(ref.variables).toEqual({});
+    const module: unknown = await import(
+      /* @vite-ignore */ join(compiled.config.runtimeDir, 'artifacts/Moves_Pagination_Query.ts')
+    );
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generated module's default export is the companion artifact
+    const companion = (module as { readonly default: Artifact<'query'> }).default;
+    await client.fetchFragmentPage(companion, ref, 'forward', { first: 1, after: '1' });
+
+    expect(seen).toEqual(['Desc', 'Desc']);
+    const moves = record(record(client.readFragment(artifactOf(compiled.document('Moves'), 'fragment'), ref).data)['moves']);
+    const edges = moves['edges'];
+    const pageNames = Array.isArray(edges)
+      ? edges.map((edge: unknown) => record(record(edge)['node'])['name'])
+      : [];
+    expect(pageNames).toEqual(['Desc-1', 'Desc-2']);
   });
 });

@@ -432,6 +432,9 @@ fn fragment_alias_lit(spec: &FragmentAliasSpec) -> Lit {
     if let Some(directives) = &spec.directives {
         entries.push(entry("directives", directives_lit(directives)));
     }
+    if let Some(unbound) = &spec.unbound {
+        entries.push(entry("unbound", arr(unbound.iter().map(|name| str_lit(name.clone())).collect())));
+    }
     if !spec.fragments.is_empty() {
         entries.push(sep_entry("fragments", fragments_lit(&spec.fragments)));
     }
@@ -472,6 +475,9 @@ fn fragment_lit(spec: &FragmentSpec) -> Lit {
     }
     if let Some(directives) = &spec.directives {
         entries.push(entry("directives", directives_lit(directives)));
+    }
+    if let Some(unbound) = &spec.unbound {
+        entries.push(entry("unbound", arr(unbound.iter().map(|name| str_lit(name.clone())).collect())));
     }
     if let Some(defer) = &spec.defer {
         entries.push(sep_entry("defer", deferred_lit(defer)));
