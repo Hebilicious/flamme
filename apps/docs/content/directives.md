@@ -197,13 +197,16 @@ query Info($id: Int!, $lang: String!) {
 A bound value is a literal, a variable of the operation, or, inside another fragment, one of that
 fragment's own parameters, which the outer spread's binding resolves in turn. An argument the spread
 does not bind takes its default; a nullable argument with no default is **unbound**: the field that
-reads it is sent without it, and the spread still records it, as `null`, so the reference carries a
-key for every argument the fragment declares. A parent variable that happens to share the name never
-leaks into the fragment: `query Q($locale: String) { species(id: 1) { ...Loc } }` caches `Loc`'s field
-as `locName(locale: null)`, not under the parent's `$locale`.
+reads it is sent without it, so the server applies its own default, and the reference carries no key
+for it, so a page request leaves it out too. That is different from `@with(locale: null)`, which sends
+an explicit `null`. The spread records its unbound names, and the cache writes them as unset, so a
+parent variable that happens to share the name never leaks into the fragment:
+`query Q($locale: String) { species(id: 1) { ...Loc } }` caches `Loc`'s field as
+`locName(locale: null)`, not under the parent's `$locale`.
 
-A spread's `@include`/`@skip` inside a fragment reads a literal or one of that fragment's own
-arguments. A reference carries the fragment's arguments and nothing else, so a condition on an
+A spread's `@include`/`@skip` inside a fragment (or the condition of an inline fragment around the
+spread) reads a literal or one of that fragment's own arguments; an unmasked spread
+(`@mask_disable`) is exempt, because it has no reference and its fields behave like any other field. A reference carries the fragment's arguments and nothing else, so a condition on an
 operation variable could not be evaluated when the fragment is read through its reference; that is
 `FLM1058`, and the fix is to declare the condition as an argument (`@arguments(show: { type:
 "Boolean!" })`) and bind it from the operation (`...Cond @with(show: $show)`).
