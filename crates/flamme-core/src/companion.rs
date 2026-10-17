@@ -98,12 +98,26 @@ pub fn build_companions(
         let clone_node = clone_definition(node, &clone, &pagination.fields);
         let clone_text =
             print_companion_clone(&clone_node, schema, &pagination.specs, &list_fragments);
+        let fragment_variables: Vec<String> = crate::fragment_arguments::declared_arguments(node)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|argument| {
+                let type_node = argument.type_node.as_ref()?;
+                let default = argument
+                    .default
+                    .as_ref()
+                    .map(|value| format!(" = {}", print_value(value)))
+                    .unwrap_or_default();
+                Some(format!("${}: {}{default}", argument.name, type_node.to_type_string()))
+            })
+            .collect();
         let raw = companion_text(
             &companion_name,
             &clone,
             &condition,
             &entity,
             &pagination,
+            &fragment_variables,
             &clone_text,
         );
         let ast = match crate::graphql::parse_document(&raw) {
@@ -357,6 +371,9 @@ fn clone_definition(
 ) -> FragmentDefinition {
     let mut cloned = fragment.clone();
     cloned.name = Name::synthetic(clone);
+    cloned
+        .directives
+        .retain(|directive| directive.name.value != crate::fragment_arguments::ARGUMENTS);
     cloned.selection_set = rewrite_selection(&fragment.selection_set, &mut Vec::new(), fields);
     cloned
 }
@@ -419,9 +436,11 @@ fn companion_text(
     condition: &str,
     entity: &Entity,
     pagination: &FragmentPagination<'_>,
+    fragment_variables: &[String],
     clone_text: &str,
 ) -> String {
     let mut variables = vec![format!("${}: {}", entity.key, entity.key_type)];
+    variables.extend(fragment_variables.iter().cloned());
     for entry in &pagination.fields {
         for variable in page_variable_names(entry.method) {
             variables.push(format!(

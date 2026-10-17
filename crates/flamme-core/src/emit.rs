@@ -8,7 +8,8 @@
 
 use crate::config::RustConfig;
 use crate::contract::{
-    ArtifactKind, DeferredSpec, FieldSpec, FragmentSpec, GraphQLValue, InputObject, IrDocument,
+    ArtifactKind, DeferredSpec, DirectiveSpec, FieldSpec, FragmentAliasSpec, FragmentSpec,
+    GraphQLValue, InputObject, IrDocument,
     SubscriptionSelection,
 };
 use crate::graphql::ast::{Name, NamedType, TypeNode};
@@ -351,18 +352,88 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
             .collect()),
     )];
     if !fragments.is_empty() {
+        entries.push(sep_entry("fragments", fragments_lit(&selection.fragments)));
+    }
+    if !selection.fragment_aliases.is_empty() {
+        let mut aliases: Vec<(&str, &FragmentAliasSpec)> = selection.fragment_aliases.iter().collect();
+        aliases.sort_by(|a, b| compare_names(a.0, b.0));
         entries.push(sep_entry(
-            "fragments",
-            obj(fragments
+            "fragmentAliases",
+            obj(aliases
                 .iter()
                 .enumerate()
-                .map(|(index, (name, fragment))| LitEntry {
+                .map(|(index, (name, alias))| LitEntry {
                     key: (*name).to_string(),
-                    value: fragment_lit(fragment),
+                    value: fragment_alias_lit(alias),
                     sep: index > 0,
                 })
                 .collect()),
         ));
+    }
+    obj(entries)
+}
+
+/// A directive list: `[{ name, arguments }]`, arguments sorted by name.
+fn directives_lit(directives: &[DirectiveSpec]) -> Lit {
+    arr(directives
+        .iter()
+        .map(|directive| {
+            let mut keys: Vec<&str> = directive.arguments.keys();
+            keys.sort_by(|a, b| compare_names(a, b));
+            obj(vec![
+                entry("name", str_lit(directive.name.clone())),
+                entry(
+                    "arguments",
+                    obj(keys
+                        .into_iter()
+                        .map(|name| {
+                            entry_of(
+                                name,
+                                graphql_value_lit(directive.arguments.get(name).expect("key from keys()")),
+                            )
+                        })
+                        .collect()),
+                ),
+            ])
+        })
+        .collect())
+}
+
+/// The `fragments` map of a selection or an alias, sorted by fragment name.
+fn fragments_lit(fragments: &JsObject<FragmentSpec>) -> Lit {
+    let mut sorted: Vec<(&str, &FragmentSpec)> = fragments.iter().collect();
+    sorted.sort_by(|a, b| compare_names(a.0, b.0));
+    obj(sorted
+        .iter()
+        .enumerate()
+        .map(|(index, (name, fragment))| LitEntry {
+            key: (*name).to_string(),
+            value: fragment_lit(fragment),
+            sep: index > 0,
+        })
+        .collect())
+}
+
+/// One aliased spread: the fragment it names plus the spread's own members.
+fn fragment_alias_lit(spec: &FragmentAliasSpec) -> Lit {
+    let mut entries: Vec<LitEntry> = vec![entry("fragment", str_lit(spec.fragment.clone()))];
+    let mut keys: Vec<&str> = spec.arguments.keys();
+    keys.sort_by(|a, b| compare_names(a, b));
+    entries.push(entry(
+        "arguments",
+        obj(keys
+            .into_iter()
+            .map(|name| entry_of(name, graphql_value_lit(spec.arguments.get(name).expect("key from keys()"))))
+            .collect()),
+    ));
+    if spec.loading == Some(true) {
+        entries.push(entry("loading", bool_lit(true)));
+    }
+    if let Some(directives) = &spec.directives {
+        entries.push(entry("directives", directives_lit(directives)));
+    }
+    if !spec.fragments.is_empty() {
+        entries.push(sep_entry("fragments", fragments_lit(&spec.fragments)));
     }
     obj(entries)
 }
@@ -398,6 +469,9 @@ fn fragment_lit(spec: &FragmentSpec) -> Lit {
                     .collect()),
             ));
         }
+    }
+    if let Some(directives) = &spec.directives {
+        entries.push(entry("directives", directives_lit(directives)));
     }
     if let Some(defer) = &spec.defer {
         entries.push(sep_entry("defer", deferred_lit(defer)));
@@ -540,36 +614,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     }
     if let Some(directives) = &spec.directives {
         if !directives.is_empty() {
-            entries.push(entry(
-                "directives",
-                arr(directives
-                    .iter()
-                    .map(|directive| {
-                        let mut keys: Vec<&str> = directive.arguments.keys();
-                        keys.sort_by(|a, b| compare_names(a, b));
-                        obj(vec![
-                            entry("name", str_lit(directive.name.clone())),
-                            entry(
-                                "arguments",
-                                obj(keys
-                                    .into_iter()
-                                    .map(|name| {
-                                        entry_of(
-                                            name,
-                                            graphql_value_lit(
-                                                directive
-                                                    .arguments
-                                                    .get(name)
-                                                    .expect("key from keys()"),
-                                            ),
-                                        )
-                                    })
-                                    .collect()),
-                            ),
-                        ])
-                    })
-                    .collect()),
-            ));
+            entries.push(entry("directives", directives_lit(directives)));
         }
     }
     if let Some(operations) = &spec.operations {
@@ -840,7 +885,7 @@ pub fn emit_artifact(document: &IrDocument, schema: &SchemaIndex, config: &RustC
             "\treadonly \" $fragments\": {".into(),
         ];
         lines.extend(key_refs(document).into_iter().map(|reference| {
-            format!("\t\treadonly {reference}: FragmentRef;")
+            format!("\t\treadonly {reference}: FragmentRef | undefined;")
         }));
         lines.push("\t};".into());
         lines.push("};".into());
@@ -1604,10 +1649,18 @@ fn render_type(
         let refs = collect_refs(selection, type_name, context);
         if !refs.is_empty() {
             lines.push(format!("{}readonly \" $fragments\": {{", tab(depth + 1)));
-            for reference in &refs {
-                lines.push(format!("{}{}: FragmentRef;", tab(depth + 2), reference));
+            for (reference, presence) in &refs {
+                lines.push(format!("{}{}: {};", tab(depth + 2), reference, presence.reference_type()));
             }
             lines.push(format!("{}}};", tab(depth + 1)));
+        }
+        for (alias, spec) in selection.fragment_aliases.iter() {
+            lines.push(format!(
+                "{}readonly {}: {};",
+                tab(depth + 1),
+                quote_if_needed(alias),
+                alias_type(spec, mode, depth + 1)
+            ));
         }
     }
     if root && (mode == Mode::Masked || mode == Mode::Data) {
@@ -1764,34 +1817,109 @@ fn merge_render_selection(
     for (name, spec) in parent.fragments.iter() {
         fragments.insert(name, spec.clone());
     }
-    SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new() }
+    let mut fragment_aliases = branch.fragment_aliases.clone();
+    for (name, spec) in parent.fragment_aliases.iter() {
+        fragment_aliases.insert(name, spec.clone());
+    }
+    SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new(), fragment_aliases }
 }
 
-/// Fragment references visible on a composite of `typeName` (§9.2, ` $fragments`).
+/// Whether a reference is there on a read, from the `@include`/`@skip` of its spread (§7.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Presence {
+    /// Unconditional, or a condition that is a literal `true`.
+    Always,
+    /// A condition on a variable: the reference is `undefined` when it does not hold.
+    Maybe,
+    /// A condition that is a literal `false`: the reference is always `undefined`.
+    Never,
+}
+
+impl Presence {
+    /// The presence of a spread with these conditions.
+    fn of(directives: Option<&Vec<DirectiveSpec>>) -> Presence {
+        let mut presence = Presence::Always;
+        for directive in directives.into_iter().flatten() {
+            let expected = match directive.name.as_str() {
+                "include" => true,
+                "skip" => false,
+                _ => continue,
+            };
+            match directive.arguments.get("if") {
+                Some(GraphQLValue::BooleanValue { value }) if *value != expected => {
+                    return Presence::Never;
+                }
+                Some(GraphQLValue::BooleanValue { .. }) => {}
+                _ => presence = Presence::Maybe,
+            }
+        }
+        presence
+    }
+
+    /// The type of a ` $fragments` entry with this presence.
+    fn reference_type(self) -> &'static str {
+        match self {
+            Presence::Always => "FragmentRef",
+            Presence::Maybe => "FragmentRef | undefined",
+            Presence::Never => "undefined",
+        }
+    }
+}
+
+/// The type of an aliased spread's value: a reference shaped like the fragment's `$key`, plus
+/// `undefined` where the spread's condition can exclude it (and on a frame, unless the spread is
+/// `@loading`, because a frame carries only the references of loading spreads).
+fn alias_type(spec: &FragmentAliasSpec, mode: Mode, depth: usize) -> String {
+    let mut presence = Presence::of(spec.directives.as_ref());
+    if mode == Mode::Frame && spec.loading != Some(true) {
+        presence = Presence::Never;
+    }
+    if presence == Presence::Never {
+        return "undefined".to_string();
+    }
+    let mut entries: Vec<(String, Presence)> = vec![(spec.fragment.clone(), Presence::Always)];
+    for (name, nested) in spec.fragments.iter() {
+        if !entries.iter().any(|(existing, _)| existing == name) {
+            entries.push((name.to_string(), Presence::of(nested.directives.as_ref())));
+        }
+    }
+    entries.sort_by(|a, b| compare_names(&a.0, &b.0));
+    let mut lines = vec!["{".to_string(), format!("{}readonly \" $fragments\": {{", tab(depth + 1))];
+    for (name, entry) in &entries {
+        lines.push(format!("{}readonly {}: {};", tab(depth + 2), quote_if_needed(name), entry.reference_type()));
+    }
+    lines.push(format!("{}}};", tab(depth + 1)));
+    lines.push(format!("{}}}", tab(depth)));
+    let object = lines.join("\n");
+    if presence == Presence::Maybe { format!("{object} | undefined") } else { object }
+}
+
+/// Fragment references visible on a composite of `typeName` (§9.2, ` $fragments`), with
+/// whether each one is there on a read.
 fn collect_refs(
     selection: &SubscriptionSelection,
     type_name: &str,
     context: &TypeContext,
-) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
+) -> Vec<(String, Presence)> {
+    let mut found: Vec<(String, Presence)> = Vec::new();
     let mut visited: Vec<String> = Vec::new();
     fn walk(
         current: &SubscriptionSelection,
         nested: bool,
         type_name: &str,
         context: &TypeContext,
-        found: &mut Vec<String>,
+        found: &mut Vec<(String, Presence)>,
         visited: &mut Vec<String>,
     ) {
-        for (spread, _) in current.fragments.iter() {
+        for (spread, spec) in current.fragments.iter() {
             let condition = fragment_type_of(context.document, spread);
             if !nested
                 && condition
                     .map(|condition| intersects(condition, type_name, context))
                     .unwrap_or(false)
             {
-                if !found.iter().any(|name| name == spread) {
-                    found.push(spread.to_string());
+                if !found.iter().any(|(name, _)| name == spread) {
+                    found.push((spread.to_string(), Presence::of(spec.directives.as_ref())));
                 }
             }
             if visited.iter().any(|name| name == spread) {
@@ -1804,7 +1932,7 @@ fn collect_refs(
         }
     }
     walk(selection, false, type_name, context, &mut found, &mut visited);
-    found.sort_by(|a, b| compare_names(a, b));
+    found.sort_by(|a, b| compare_names(&a.0, &b.0));
     found
 }
 

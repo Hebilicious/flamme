@@ -8,13 +8,17 @@
 //! Two orderings coexist on purpose (§4.6): the artifact's maps are emitted sorted,
 //! while the generated *types* follow insertion (source) order.
 
+use std::rc::Rc;
+
 use crate::config::RustConfig;
 use crate::contract::{
-    ArtifactKind, CachePolicy, DeferredSpec, DirectiveSpec, FieldSpec, FragmentSpec, GraphQLValue,
+    ArtifactKind, CachePolicy, DeferredSpec, DirectiveSpec, FieldSpec, FragmentAliasSpec,
+    FragmentSpec, GraphQLValue,
     InputObject, IrDocument, ListOperation, ListSpec, ListWhen, LoadingListSpec, LoadingSpec,
     PaginationSpec, RefetchSpec, SubscriptionSelection, WhenCondition,
 };
 use crate::extract::RawDocument;
+use crate::fragment_arguments::{self, Aliasing, Bindings};
 use crate::graphql::ast::{
     Argument, Definition, Directive, Field, FragmentDefinition, FragmentSpread, OperationDefinition,
     OperationType, Selection, SelectionSet, TypeNode, Value, VariableDefinition,
@@ -107,6 +111,10 @@ struct Context {
     field_name: Option<String>,
     /// Fragments currently being inlined, so a cycle cannot recurse forever.
     inlining: Vec<String>,
+    /// The bindings of the fragment being inlined, in the document's own scope (§7.15).
+    bindings: Option<Rc<Bindings>>,
+    /// The aliasing of an aliased clone's own record, `None` below its first field.
+    aliasing: Option<Rc<Aliasing>>,
 }
 
 /// Builds the IR for one validated document.
@@ -153,6 +161,8 @@ pub fn build_ir(
             root: is_fragment,
             field_name: None,
             inlining: Vec::new(),
+            bindings: None,
+            aliasing: None,
         },
     );
     if is_fragment {
@@ -173,6 +183,8 @@ pub fn build_ir(
                 root: true,
                 field_name: None,
                 inlining: Vec::new(),
+                bindings: None,
+                aliasing: None,
             },
         );
         fragment_selections.push((name, built));
@@ -509,7 +521,7 @@ fn collect_input_types(
 }
 
 /// `valueFromAst`: a value node as plain JSON, with JavaScript number semantics.
-fn value_from_ast(node: &Value) -> serde_json::Value {
+pub(crate) fn value_from_ast(node: &Value) -> serde_json::Value {
     match node {
         Value::IntValue { value, .. } => {
             serde_json::Value::Number(js_number(parse_js_number(value)))
@@ -647,6 +659,7 @@ impl State<'_> {
     ) -> SubscriptionSelection {
         let mut fields: JsObject<FieldSpec> = JsObject::new();
         let mut fragments: JsObject<FragmentSpec> = JsObject::new();
+        let mut aliases: JsObject<FragmentAliasSpec> = JsObject::new();
         let mut injections: JsObject<FieldSpec> = JsObject::new();
         let mut common: JsObject<FieldSpec> = JsObject::new();
         let mut branches: JsObject<SubscriptionSelection> = JsObject::new();
@@ -658,7 +671,10 @@ impl State<'_> {
         for selection in &selection_set.selections {
             match selection {
                 Selection::Field(node) => {
-                    let response_key = node.response_key().to_string();
+                    let alias = context.aliasing.as_deref().and_then(|aliasing| {
+                        fragment_arguments::field_alias(node, &context.parent_type, aliasing, self.schema)
+                    });
+                    let response_key = alias.unwrap_or_else(|| node.response_key().to_string());
                     let spec = self.build_field(node, context, &response_key);
                     if let Some(spec) = spec {
                         let merged = merge_field_spec(fields.get(&response_key), &spec);
@@ -702,6 +718,31 @@ impl State<'_> {
                         continue;
                     };
                     let fragment = fragment.clone();
+                    let declared = fragment_arguments::declared_arguments(&fragment).unwrap_or_default();
+                    let bindings = (!declared.is_empty()).then(|| {
+                        Rc::new(fragment_arguments::resolve_bindings(
+                            &declared,
+                            node,
+                            context.bindings.as_deref(),
+                        ))
+                    });
+                    let alias = fragment_arguments::alias_of(node);
+                    let aliasing = match &bindings {
+                        Some(bindings) if alias.is_some() || context.aliasing.is_some() => {
+                            Some(Rc::new(Aliasing {
+                                names: declared.iter().map(|argument| argument.name.clone()).collect(),
+                                suffix: fragment_arguments::clone_suffix(
+                                    &fragment_arguments::clone_name(&name, bindings, true),
+                                ),
+                            }))
+                        }
+                        _ => None,
+                    };
+                    let arguments = bindings
+                        .as_deref()
+                        .map(fragment_arguments::binding_arguments)
+                        .unwrap_or_default();
+                    let conditions = spread_conditions(node, context.bindings.as_deref());
                     let loading =
                         context.cascade || find_directive(&node.directives, "loading").is_some();
                     let masked = spread_is_masked(node, self.config);
@@ -713,12 +754,14 @@ impl State<'_> {
                     if let Some(spec) = &defer {
                         self.deferred.push(spec.clone());
                     }
-                    if masked {
+                    let mut alias_fragments: JsObject<FragmentSpec> = JsObject::new();
+                    if masked && alias.is_none() {
                         let spec = FragmentSpec {
-                            arguments: JsObject::new(),
+                            arguments: arguments.clone(),
                             loading: if loading { Some(true) } else { None },
                             when: if when.is_empty() { None } else { Some(when_conditions(&when)) },
                             defer: defer.clone(),
+                            directives: conditions.clone(),
                         };
                         let merged = merge_fragment_spec(fragments.get(&name), &spec);
                         fragments.insert(name.clone(), merged);
@@ -733,10 +776,14 @@ impl State<'_> {
                             root: false,
                             field_name: context.field_name.clone(),
                             inlining,
+                            bindings: bindings.clone(),
+                            aliasing,
                         };
+                        let nested_fragments =
+                            if alias.is_some() { &mut alias_fragments } else { &mut fragments };
                         inline_fragment(
                             &mut fields,
-                            &mut fragments,
+                            nested_fragments,
                             &mut common,
                             &fragment,
                             self,
@@ -745,6 +792,19 @@ impl State<'_> {
                             &when,
                             required,
                             defer.clone(),
+                            if alias.is_some() { None } else { conditions.as_ref() },
+                        );
+                    }
+                    if let (Some(alias), true) = (alias, masked) {
+                        aliases.insert(
+                            alias,
+                            FragmentAliasSpec {
+                                fragment: name.clone(),
+                                arguments,
+                                loading: if loading { Some(true) } else { None },
+                                directives: conditions,
+                                fragments: alias_fragments,
+                            },
                         );
                     }
                 }
@@ -782,6 +842,11 @@ impl State<'_> {
                     for (name, spec) in nested.fragments.iter() {
                         if !fragments.contains_key(name) {
                             fragments.insert(name.to_string(), spec.clone());
+                        }
+                    }
+                    for (name, spec) in nested.fragment_aliases.iter() {
+                        if !aliases.contains_key(name) {
+                            aliases.insert(name.to_string(), spec.clone());
                         }
                     }
                     if let Some(condition) = &condition {
@@ -855,6 +920,7 @@ impl State<'_> {
         if !fragments.is_empty() {
             result.fragments = fragments;
         }
+        result.fragment_aliases = aliases;
         if let Some(abstract_fields) = abstract_fields {
             result.abstract_fields = abstract_fields;
         }
@@ -920,6 +986,8 @@ impl State<'_> {
                     root: false,
                     field_name: Some(node.name.value.clone()),
                     inlining: Vec::new(),
+                    bindings: context.bindings.clone(),
+                    aliasing: None,
                 },
             )
         });
@@ -963,6 +1031,7 @@ impl State<'_> {
                     fields,
                     fragments: current.fragments.clone(),
                     abstract_fields: current.abstract_fields.clone(),
+                    fragment_aliases: current.fragment_aliases.clone(),
                 });
             }
         }
@@ -978,6 +1047,7 @@ impl State<'_> {
                         fields,
                         fragments: current.fragments.clone(),
                         abstract_fields: current.abstract_fields.clone(),
+                        fragment_aliases: current.fragment_aliases.clone(),
                     });
                 }
             }
@@ -994,7 +1064,11 @@ impl State<'_> {
                 .map(|spec| spec.mode.clone())
                 .unwrap_or_else(|| paginate_mode(node, self.config))
         });
-        let directives = recorded_directives(node, resolved_mode.as_deref());
+        let bound_node = context
+            .bindings
+            .as_deref()
+            .map(|bindings| fragment_arguments::resolved_field(node, bindings));
+        let directives = recorded_directives(bound_node.as_ref().unwrap_or(node), resolved_mode.as_deref());
         let updates =
             updates_for(self, &path, child.as_ref(), &node.name.value, pagination.as_ref());
         let args = node.arguments.clone();
@@ -1015,7 +1089,13 @@ impl State<'_> {
         let mut spec = FieldSpec {
             type_name: named.clone(),
             modifiers: type_ref_string(&field_type),
-            key_raw: key_raw_for(&node.name.value, pagination.as_ref(), &args, cursor_plan.as_ref()),
+            key_raw: match context.bindings.as_deref() {
+                Some(bindings) => fragment_arguments::bind_key_raw(
+                    &key_raw_for(&node.name.value, pagination.as_ref(), &args, cursor_plan.as_ref()),
+                    bindings,
+                ),
+                None => key_raw_for(&node.name.value, pagination.as_ref(), &args, cursor_plan.as_ref()),
+            },
             selection: child,
             visible: Some(true),
             loading,
@@ -1037,8 +1117,9 @@ impl State<'_> {
         if optimistic_key {
             spec.optimistic_key = Some(true);
         }
-        if spec.list.is_some() && !args.is_empty() {
-            spec.filters = Some(JsObject::from_pairs(args.iter().map(|argument| {
+        let filter_args = bound_node.as_ref().map_or(&args, |bound| &bound.arguments);
+        if spec.list.is_some() && !filter_args.is_empty() {
+            spec.filters = Some(JsObject::from_pairs(filter_args.iter().map(|argument| {
                 (argument.name.value.clone(), value_node_to_graphql_value(&argument.value))
             })));
         }
@@ -1228,6 +1309,7 @@ impl State<'_> {
             fields: with_injections(&selection.fields, &injections),
             fragments: selection.fragments.clone(),
             abstract_fields: selection.abstract_fields.clone(),
+            fragment_aliases: selection.fragment_aliases.clone(),
         }
     }
 }
@@ -1381,6 +1463,7 @@ fn inline_fragment(
     when: &[DirectiveSpec],
     required: bool,
     defer: Option<DeferredSpec>,
+    conditions: Option<&Vec<DirectiveSpec>>,
 ) {
     let raw = state.build_selection(&fragment.selection_set, context);
     let built = if masked { hide_selection(&raw) } else { raw };
@@ -1398,9 +1481,34 @@ fn inline_fragment(
         common.insert(name.to_string(), merged);
     }
     for (name, spec) in built.fragments.iter() {
-        let merged = merge_fragment_spec(fragments.get(name), spec);
+        let mut contributed = spec.clone();
+        if let Some(conditions) = conditions {
+            let mut directives = conditions.clone();
+            directives.extend(spec.directives.clone().unwrap_or_default());
+            contributed.directives = Some(directives);
+        }
+        let merged = merge_fragment_spec(fragments.get(name), &contributed);
         fragments.insert(name.to_string(), merged);
     }
+}
+
+/// The `@include`/`@skip` directives of a spread, with their `if:` seen through the bindings
+/// in scope: the artifact records them on the spread so a read can leave the reference out.
+fn spread_conditions(node: &FragmentSpread, scope: Option<&Bindings>) -> Option<Vec<DirectiveSpec>> {
+    let directives: Vec<DirectiveSpec> = node
+        .directives
+        .iter()
+        .filter(|directive| matches!(directive.name.value.as_str(), "include" | "skip"))
+        .map(|directive| DirectiveSpec {
+            name: directive.name.value.clone(),
+            arguments: JsObject::from_pairs(directive.arguments.iter().map(|argument| {
+                let value = fragment_arguments::resolve_value(&argument.value, scope)
+                    .unwrap_or(Value::NullValue { loc: None });
+                (argument.name.value.clone(), value_node_to_graphql_value(&value))
+            })),
+        })
+        .collect();
+    if directives.is_empty() { None } else { Some(directives) }
 }
 
 /// The marks one spread puts on the fields it contributes: its conditions,
@@ -1797,6 +1905,20 @@ fn merge_fragment_spec(existing: Option<&FragmentSpec>, spec: &FragmentSpec) -> 
         loading: if loading { Some(true) } else { None },
         when,
         defer: existing.defer.clone().or_else(|| spec.defer.clone()),
+        directives: merge_spread_conditions(existing.directives.as_ref(), spec.directives.as_ref()),
+    }
+}
+
+/// The conditions of a reference two spreads contribute: it is present when either spread is,
+/// so an unconditional spread wins, and two different conditions (a disjunction the directive
+/// list cannot express) leave the reference unconditional.
+fn merge_spread_conditions(
+    left: Option<&Vec<DirectiveSpec>>,
+    right: Option<&Vec<DirectiveSpec>>,
+) -> Option<Vec<DirectiveSpec>> {
+    match (left, right) {
+        (Some(left), Some(right)) if left == right => Some(left.clone()),
+        _ => None,
     }
 }
 
@@ -1829,7 +1951,13 @@ fn merge_selection(
             fragments.insert(name.to_string(), spec.clone());
         }
     }
-    SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new() }
+    let mut fragment_aliases = target.fragment_aliases.clone();
+    for (name, spec) in source.fragment_aliases.iter() {
+        if !fragment_aliases.contains_key(name) {
+            fragment_aliases.insert(name.to_string(), spec.clone());
+        }
+    }
+    SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new(), fragment_aliases }
 }
 
 /// The §9.2 abstract union: one branch per inline-fragment condition, each the
@@ -1865,6 +1993,7 @@ fn without_typename(selection: &SubscriptionSelection) -> SubscriptionSelection 
         fields,
         fragments: selection.fragments.clone(),
         abstract_fields: selection.abstract_fields.clone(),
+        fragment_aliases: selection.fragment_aliases.clone(),
     }
 }
 
@@ -1883,6 +2012,7 @@ fn hide_selection(selection: &SubscriptionSelection) -> SubscriptionSelection {
         fields,
         fragments: selection.fragments.clone(),
         abstract_fields: JsObject::new(),
+        fragment_aliases: selection.fragment_aliases.clone(),
     }
 }
 
@@ -2004,6 +2134,7 @@ fn mark_deferred_selection(
         fields,
         fragments: selection.fragments.clone(),
         abstract_fields: selection.abstract_fields.clone(),
+        fragment_aliases: selection.fragment_aliases.clone(),
     }
 }
 
@@ -2057,6 +2188,19 @@ pub fn print_raw(
         keep_compiler_directives: false,
     };
     let source_order = matches!(definition, Definition::Fragment(_));
+    if fragment_arguments::needs_resolution(definition, documents, index) {
+        let resolution =
+            fragment_arguments::resolve_definition(definition, documents, index, schema, true);
+        let mut parts = vec![print_definition(&resolution.root, &state, source_order)];
+        for fragment in &resolution.fragments {
+            parts.push(print_definition(
+                &Definition::Fragment(fragment.definition.clone()),
+                &state,
+                false,
+            ));
+        }
+        return format!("{}\n", parts.join("\n\n"));
+    }
     let mut parts = vec![print_definition(definition, &state, source_order)];
     for name in transitive_spreads(definition, index) {
         if let Some(fragment) = index.fragment_node(documents, &name) {
