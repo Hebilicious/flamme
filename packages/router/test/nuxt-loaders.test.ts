@@ -39,7 +39,17 @@ import {
 import type { Artifact, Client, TransportFn } from '@flamme/runtime';
 import { createFlamme, type FlammeApp } from '@flamme/vue';
 import { parse } from 'graphql';
-import { createApp, defineComponent, h, nextTick, reactive, type App, type Component } from 'vue';
+import {
+  createApp,
+  createSSRApp,
+  defineComponent,
+  h,
+  nextTick,
+  reactive,
+  type App,
+  type Component,
+} from 'vue';
+import { renderToString } from 'vue/server-renderer';
 import {
   RouterView,
   createMemoryHistory,
@@ -176,6 +186,8 @@ interface Pages {
   readonly generationIndex: FlammePage;
   readonly species: FlammePage;
   readonly mixed: FlammePage;
+  /** The species page with `routing.loaders: 'background'`: every loader lazy. */
+  readonly speciesBackground: FlammePage;
 }
 
 let pages: Promise<Pages> | undefined;
@@ -196,7 +208,7 @@ function compiledPages(): Promise<Pages> {
       }
       return found;
     };
-    const page = (key: string, own: string | undefined): FlammePage => {
+    const page = (key: string, own: string | undefined, background = false): FlammePage => {
       const record = PLAN.routes.find((route) => route.name === key);
       const composed = composedRecordsOf(COMPOSITION, key)[0];
       if (record === undefined || composed === undefined) {
@@ -213,13 +225,19 @@ function compiledPages(): Promise<Pages> {
                 artifact(composed.name),
                 composed.params,
                 composed.chain,
+                background,
               ),
           },
         ],
         unattachedLoaders:
           own === undefined || loader === undefined
             ? undefined
-            : [{ load: (client) => createPageLoader(client, artifact(own), loader.params) }],
+            : [
+                {
+                  load: (client) =>
+                    createPageLoader(client, artifact(own), loader.params, undefined, background),
+                },
+              ],
         composedChain: composed.chain,
       });
     };
@@ -229,6 +247,7 @@ function compiledPages(): Promise<Pages> {
       generationIndex: page('generation/index.vue', undefined),
       species: page('species/[id].vue', 'Species'),
       mixed: page('mixed/[id].vue', 'Mixed'),
+      speciesBackground: page('species/[id].vue', 'Species', true),
     };
   })();
   return pages;
@@ -607,4 +626,52 @@ describe('the client a page loader reads', () => {
     });
     mounted.dispose();
   });
+});
+
+describe('a page rendered on the server', () => {
+  it.each(['awaited', 'background'] as const)(
+    'renders its settled read when its loader is %s, not a pending state hydration takes away',
+    async (mode) => {
+      const fixture = await compiledPages();
+      const page = mode === 'awaited' ? fixture.species : fixture.speciesBackground;
+      const transport = countingTransport();
+      const flamme = createFlamme({ fetch: transport.fetch });
+      const reads: Reads = new Map();
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/', component: { render: () => null } },
+          {
+            path: '/species/:id',
+            component: lazyPage({
+              default: defineComponent({
+                setup() {
+                  const handle = usePageQuery();
+                  reads.set('species', handle);
+                  return () =>
+                    h(
+                      'p',
+                      `fetching=${String(handle.fetching.value)} ${String(speciesName(handle))}`,
+                    );
+                },
+              }),
+              useFlammePage: page.guards[0],
+            }).component,
+          },
+        ],
+      });
+      const app = createSSRApp({ render: () => h(RouterView) });
+      app.use(flamme.plugin);
+      app.use(router);
+      app.use(DataLoaderPlugin, { router, isSSR: true, errors: [QueryLoaderError] });
+      const navigation = router.push('/species/6');
+      await waitFor(() => transport.calls.length >= 1);
+      await transport.release();
+      await navigation;
+      await router.isReady();
+      const html = await renderToString(app);
+      expect(html).toContain('fetching=false S6');
+      flamme.dispose();
+    },
+  );
 });

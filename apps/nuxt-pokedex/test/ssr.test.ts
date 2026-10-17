@@ -232,6 +232,7 @@ describe('the built Nuxt fixture', () => {
     expect(textOf(species, 'species-name')).toBe('Pikachu');
     expect(textOf(species, 'dex-size')).toBe('1025 species');
     expect(textOf(species, 'flavor')).toContain('cheek sacs');
+    expect(textOf(species, 'fetching')).toBe('fetching=false');
   });
 
   it('carries the cache in Nuxt’s payload, and a hydrated client answers the loader with 0 requests', async () => {

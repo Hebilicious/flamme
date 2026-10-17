@@ -8,7 +8,7 @@
  */
 import type { Species$result } from '$flamme';
 
-const { data, errors } = usePageQuery<Species$result>();
+const { data, errors, fetching } = usePageQuery<Species$result>();
 const event = useRequestEvent();
 if (event !== undefined && (errors.value !== null || (data.value?.species ?? null) === null)) {
   setResponseStatus(event, 404);
@@ -22,6 +22,7 @@ if (event !== undefined && (errors.value !== null || (data.value?.species ?? nul
       <h2 data-test="species-name">{{ data.species.name }}</h2>
       <p>#{{ data.species.pokedexNumber }}</p>
       <p data-test="flavor">{{ data.species.flavor_text }}</p>
+      <p data-test="fetching">fetching={{ fetching }}</p>
     </template>
   </article>
 </template>

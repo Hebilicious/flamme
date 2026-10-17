@@ -11,7 +11,7 @@
  * [QueryLoaderError]` the navigation completes on a failed read, and the failure lives on the
  * loader's `error` ref, so a page that renders the loader's read must render the loader's error too.
  */
-import { computed, type ComputedRef } from 'vue';
+import { computed, hasInjectionContext, inject, type ComputedRef } from 'vue';
 import { useRoute } from 'vue-router';
 
 import { useQuery, type QueryHandle } from '@flamme/vue';
@@ -83,6 +83,8 @@ export function useRouteQuery<TData>(
   options: UseRouteQueryOptions = {},
 ): RouteQueryHandle<TData> {
   const route = useRoute();
+  const serverRender = isServerRender();
+  const fetchOnMount = options.fetchOnMount ?? (serverRender ? false : undefined);
   const policy = loader.policy;
   const loaderEnabled = loader.enabled;
   const handleEnabled = options.enabled;
@@ -97,7 +99,7 @@ export function useRouteQuery<TData>(
   const query = useQuery(loader.artifact, () => loader.variables(route), {
     ...(policy === undefined ? {} : { policy }),
     ...(enabled === undefined ? {} : { enabled }),
-    ...(options.fetchOnMount === undefined ? {} : { fetchOnMount: options.fetchOnMount }),
+    ...(fetchOnMount === undefined ? {} : { fetchOnMount }),
     ...(options.keepPreviousData === undefined
       ? {}
       : { keepPreviousData: options.keepPreviousData }),
@@ -116,12 +118,20 @@ export function useRouteQuery<TData>(
    * the loader's own `isLoading` is part of what "a read has not answered yet" means here. For an
    * awaited loader the navigation has settled before the page mounts, `isLoading` is `false`, and
    * this is the store's own `fetching`.
+   *
+   * A server render is the exception: the server awaits a background loader like any other, so the
+   * page renders its settled read, and the browser hydrates the same `fetching`. The loader the
+   * component calls in `setup` only starts a cache read there, which must not paint a pending state
+   * into the HTML that hydration then takes away. For the same reason the handle's own read does not
+   * send on the server (`fetchOnMount` defaults to `false` there): the navigation's loaders have
+   * already filled the cache it reads, and a send `renderToString` does not wait for would only
+   * render `fetching: true` over data that is already there.
    */
   const fetching = computed(() => {
     if (query.fetching.value) {
       return true;
     }
-    if (!loader.background) {
+    if (!loader.background || serverRender) {
       return false;
     }
     return isBackgroundLoaderPending(loader) && (state?.isLoading.value ?? false);
@@ -155,6 +165,14 @@ export function useRouteQuery<TData>(
     },
     loaderError,
   };
+}
+
+/** Vue's SSR-context injection key: `Symbol.for('v-scx')`, the same one `useSSRContext()` reads. */
+const SSR_CONTEXT_KEY: symbol = Symbol.for('v-scx');
+
+/** `true` while a component's `setup` runs inside a server render (`renderToString` and friends). */
+export function isServerRender(): boolean {
+  return hasInjectionContext() && inject(SSR_CONTEXT_KEY, null) !== null;
 }
 
 /**

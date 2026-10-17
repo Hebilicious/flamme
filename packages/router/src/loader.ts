@@ -256,7 +256,11 @@ export function pauseLoaderFor<TData, TResult>(
  * which is what makes "the page renders its own pending state" true rather than nearly true.
  *
  * The set is `reactive` rather than a `WeakSet`, so the handle's `computed` re-evaluates when it
- * changes, and it is keyed by the loader, so it can never leak across apps.
+ * changes. It is keyed by the loader, and a loader can be shared by several apps: a page loader
+ * exported from a page component is one module value for every request a server renders. A mark
+ * therefore says only that *some* app's navigation is waiting for this loader, which is why the
+ * handle reads it together with its own app's `isLoading` (vue-router keeps that per router) and
+ * never during a server render, where the read has already settled.
  */
 const pendingBackgroundLoaders = reactive(new Set<object>());
 

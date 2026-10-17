@@ -57,7 +57,12 @@ import {
   type ClientResolverFn,
   type RouteQueryLoader,
 } from './loader.js';
-import { useRouteQuery, type RouteQueryHandle, type UseRouteQueryOptions } from './query.js';
+import {
+  isServerRender,
+  useRouteQuery,
+  type RouteQueryHandle,
+  type UseRouteQueryOptions,
+} from './query.js';
 import {
   createMemoryHistory,
   createRouter,
@@ -230,7 +235,7 @@ function withComposedFailure<TData>(
     }
     return merged.length === 0 ? null : merged;
   });
-  const background = composed.filter(({ loader }) => loader.background);
+  const background = isServerRender() ? [] : composed.filter(({ loader }) => loader.background);
   if (background.length === 0) {
     return { ...handle, errors };
   }
