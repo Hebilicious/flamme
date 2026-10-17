@@ -37,7 +37,7 @@ Notes:
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 42, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7. Total 755.
+Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 43, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7. Total 756.
 
 ## `@flamme/core`
 
@@ -704,6 +704,7 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `encodeSnapshot`             | function  | `function encodeSnapshot(snapshot: LocalSnapshot)`                                                                                                        | src/snapshot.ts |
 | `decodeSnapshot`             | function  | `function decodeSnapshot(raw: string)`                                                                                                                    | src/snapshot.ts |
 | `DecodeResult`               | type      | `type DecodeResult = \| { readonly ok: true; readonly snapshot: LocalSnapshot; readonly dropped: number } \| { readonly ok: false; readonly problem:…`    | src/snapshot.ts |
+| `ConfirmedMutation`          | interface | `interface ConfirmedMutation { readonly id: string; readonly data: unknown; }`                                                                            | src/types.ts    |
 | `LocalAdapter`               | interface | `interface LocalAdapter { get(key: string): Promise<string \| null>; set(key: string, value: string): Promise<void>; remove(key: string):…`               | src/types.ts    |
 | `LocalError`                 | interface | `interface LocalError { readonly kind: LocalErrorKind; readonly mutationId: string \| null; readonly message: string; readonly errors: readonly…`         | src/types.ts    |
 | `LocalErrorKind`             | type      | `type LocalErrorKind = \| 'graphql' \| 'transport' \| 'storage' \| 'auth' \| 'stack';`                                                                    | src/types.ts    |
