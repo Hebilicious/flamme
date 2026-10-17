@@ -12,12 +12,15 @@
  * `SpeciesTypes` fragment the chips row declares: a fragment is not an operation, so no request ever
  * names it.
  */
-import type { TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
-
-import type { SubscriptionSelection } from '@flamme/runtime';
+import type {
+  SubscriptionSelection,
+  TransportFn,
+  TransportRequest,
+  TransportResponse,
+} from '@flamme/runtime';
 
 import DexComposed from '$flamme/artifacts/Routedex_pei7hc';
-import Info from '$flamme/artifacts/Info';
+import InfoDocument from '$flamme/artifacts/Info';
 import SpeciesComposed from '$flamme/artifacts/Route__id___5k7ygg';
 
 /**
@@ -39,7 +42,7 @@ function nameFormatKeys(): ReadonlyMap<string, 'Display' | 'Slug'> {
       visit(field.selection);
     }
   };
-  for (const artifact of [Info, SpeciesComposed, DexComposed]) {
+  for (const artifact of [InfoDocument, SpeciesComposed, DexComposed]) {
     visit(artifact.selection);
   }
   return keys;

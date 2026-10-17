@@ -205,11 +205,11 @@ describe('aliased spreads', () => {
     }
     const before = client.cache.subscriptions.size;
     const seen: string[] = [];
-    const record = (label: string) => (result: QueryResult<unknown>): void => {
-      seen.push(`${label}:${String(Object(result.data)['name'])}`);
+    const listener = (label: string) => (result: QueryResult<Record<string, unknown>>): void => {
+      seen.push(`${label}:${String(result.data?.['name'])}`);
     };
-    const stopEnglish = client.subscribeFragment(LocalizedName, english, record('en'));
-    const stopJapanese = client.subscribeFragment(LocalizedName, japanese, record('ja'));
+    const stopEnglish = client.subscribeFragment(LocalizedName, english, listener('en'));
+    const stopJapanese = client.subscribeFragment(LocalizedName, japanese, listener('ja'));
     expect(client.cache.subscriptions.size).toBe(before + 2);
     expect(fragmentSubscriptionKey(english, LocalizedName.hash)).not.toBe(
       fragmentSubscriptionKey(japanese, LocalizedName.hash),

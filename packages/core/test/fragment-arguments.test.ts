@@ -174,7 +174,8 @@ describe('two bindings of one fragment on one record', () => {
   it('fetch both values and hand out one reference per binding', async () => {
     const { log, species } = await answered(true);
 
-    expect(log.locales.toSorted()).toEqual(['en', 'ja', undefined].toSorted());
+    expect(log.locales).toHaveLength(3);
+    expect(log.locales).toEqual(expect.arrayContaining(['en', 'ja', undefined]));
     expect(species['name']).toBe('Bulbasaur');
     expect(reference(species['english'], 'LocalizedName')).toEqual({
       parent: 'Species:1',

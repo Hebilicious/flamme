@@ -12,7 +12,7 @@ import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { TransportFn, TransportRequest } from '@flamme/runtime';
-import SpeciesName from '$flamme/artifacts/SpeciesName';
+import SpeciesNameDocument from '$flamme/artifacts/SpeciesName';
 
 import { createTransport } from '../src/client.js';
 import { createGraphqlHandler } from '../server/handler.js';
@@ -78,7 +78,7 @@ describe('the species nameplate', () => {
     expect(document).toMatch(/name_\w{6}: name\(format: Display\)/);
 
     app.client.cache.write({
-      selection: SpeciesName.selection,
+      selection: SpeciesNameDocument.selection,
       parent: 'Species:122',
       data: { __typename: 'Species', name: 'mister-mime' },
       variables: { format: 'Slug' },
