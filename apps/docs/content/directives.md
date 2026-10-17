@@ -196,8 +196,21 @@ query Info($id: Int!, $lang: String!) {
 
 A bound value is a literal, a variable of the operation, or, inside another fragment, one of that
 fragment's own parameters, which the outer spread's binding resolves in turn. An argument the spread
-does not bind takes its default; a nullable argument with no default is left out, and the field that
-reads it is sent without it.
+does not bind takes its default; a nullable argument with no default is **unbound**: the field that
+reads it is sent without it, and the spread still records it, as `null`, so the reference carries a
+key for every argument the fragment declares. A parent variable that happens to share the name never
+leaks into the fragment: `query Q($locale: String) { species(id: 1) { ...Loc } }` caches `Loc`'s field
+as `locName(locale: null)`, not under the parent's `$locale`.
+
+A spread's `@include`/`@skip` inside a fragment reads a literal or one of that fragment's own
+arguments. A reference carries the fragment's arguments and nothing else, so a condition on an
+operation variable could not be evaluated when the fragment is read through its reference; that is
+`FLM1058`, and the fix is to declare the condition as an argument (`@arguments(show: { type:
+"Boolean!" })`) and bind it from the operation (`...Cond @with(show: $show)`).
+
+An enum value is cached the same way whether it is written as a literal, bound through a fragment
+argument or passed in a variable: `name(format: Slug)` and `name(format: $format)` with `Slug` both
+address `name(format: "Slug")`.
 
 **The binding travels with the reference.** The masked read writes the spread's ` $fragments` entry
 as `{ parent, variables }` with the bound values in `variables`, so `useFragment(LocalizedName, ref)`
@@ -242,9 +255,11 @@ fragment Names on Species {
 component reads `useFragment(LocalizedName, data.japanese)`. On the wire an aliased spread's clone
 aliases every field of the record whose arguments read a binding, `name_<hash>: name(locale: "ja")`,
 so the two bindings never merge into one response field; each is written under its own cache key.
-A field whose value is stored inline (an embedded type with no key fields) keeps its name, because
-two response keys would write one inline slot, so two bindings that differ inside an embedded value
-conflict on the wire and validation reports it (`FLM1007`).
+That includes a field whose value is stored inline (an embedded type with no key fields) when its
+own arguments read the binding: `statsBy(format: $format) { label }` has one cache key per binding.
+An inline field whose own arguments do not depend keeps its name, because two response keys would
+write one inline slot, so two bindings that differ only *inside* an embedded value conflict on the
+wire and validation reports it (`FLM1007`).
 
 | Situation | What the compiler reports |
 | --- | --- |
@@ -254,10 +269,17 @@ conflict on the wire and validation reports it (`FLM1007`).
 | `@with(locale: 3)`, or a variable whose type cannot flow into the argument's | `FLM1054` |
 | A spread that does not bind a non-null argument with no default | `FLM1055` |
 | `...F @with(locale: "en") ...F @with(locale: "ja")` in one selection | `FLM1056`; alias one of them |
-| `@as` without a name, with `@mask_disable`, on an embedded parent, on a list operation, or colliding with a field | `FLM1057` |
+| `@as` without a name, with `@mask_disable`, on an embedded parent, on a list operation, or colliding with a field (including one an unmasked spread contributes) | `FLM1057` |
+| `@include(if: $show)` on a spread inside a fragment that does not declare `show` | `FLM1058` |
+| A paginated fragment's argument named like its companion's key or page variables (`id`, `first`, `after`, `last`, `before`, `limit`, `offset`) | `FLM1059` |
+| `moves(first: $count) @paginate` with `$count` a fragment argument | `FLM1034`: a page size cannot be bound per spread |
 
 A fragment that pages (`@paginate`) and takes arguments declares them as variables of its
-`<Name>_Pagination_Query` companion, so a page request carries the reference's bound values.
+`<Name>_Pagination_Query` companion, so a page request carries the reference's bound values. The
+names must differ from the companion's own variables (`FLM1059`), and the page size is a literal.
+
+An unmasked spread (`@mask_disable`) of a fragment that holds an aliased spread gives the alias to the
+parent: the alias becomes the parent's own property, as the fragment's fields become its own fields.
 
 ## `@when` and `@when_not`
 
