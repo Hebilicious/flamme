@@ -56,6 +56,13 @@ pub struct RoutingConfig {
     /// Per-route param renames, keyed by the route's path pattern.
     #[serde(default)]
     pub params: JsObject<JsObject<String>>,
+    /// Whose file conventions the pages directory follows: `flamme` or `nuxt`.
+    #[serde(default = "default_convention")]
+    pub convention: String,
+}
+
+fn default_convention() -> String {
+    "flamme".into()
 }
 
 fn default_pages_dir() -> String {
@@ -84,6 +91,7 @@ impl Default for RoutingConfig {
             document: default_document_surface(),
             document_extensions: default_document_extensions(),
             params: JsObject::new(),
+            convention: default_convention(),
         }
     }
 }
@@ -134,6 +142,12 @@ impl RoutingConfig {
             _ => name,
         };
         self.document_extensions().iter().map(|extension| format!("{stem}{extension}")).collect()
+    }
+
+    /// `true` when the pages directory is a Nuxt `pages/` tree, whose page documents sit beside the
+    /// page they belong to (`quotes/[id].gql`) and are never imported by path.
+    pub fn is_nuxt(&self) -> bool {
+        self.convention == "nuxt"
     }
 
     /// `true` when `path`'s extension is one of the configured document extensions.

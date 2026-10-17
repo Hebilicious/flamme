@@ -162,6 +162,18 @@ export interface RoutingConfig {
    */
   readonly loaders?: 'await' | 'background';
   /**
+   * Whose file conventions the pages directory follows.
+   *
+   * - `flamme` (the default) is Flamme's own route table: `+layout.vue`, `+page.vue`, a page's
+   *   `+page.gql`, and the `$flamme/routes` module `createFlammeRouter()` installs.
+   * - `nuxt` is a Nuxt `pages/` directory, whose route table Nuxt owns: a page `quotes/[id].vue`
+   *   declares its query in the document beside it (`quotes/[id].gql`), a page nests under the page
+   *   named after its directory (`quotes.vue` wraps `quotes/*.vue`), and the generator writes one
+   *   loader module per page, which the page component exports for vue-router's `DataLoaderPlugin`.
+   *   `@flamme/nuxt` sets it, together with `pagesDir`.
+   */
+  readonly convention?: 'flamme' | 'nuxt';
+  /**
    * Per-route param renames, keyed by the route's path pattern: `{ '/pokemon/:id': { pokemonId:
    * 'id' } }` reads `params.pokemonId` into `$id`. The convention (a param named like the variable)
    * covers everything else.
@@ -812,6 +824,10 @@ function assertRouting(value: unknown): void {
   if (loaders !== undefined) {
     assertOneOf(loaders, 'routing.loaders', ['await', 'background']);
   }
+  const convention = Reflect.get(value, 'convention');
+  if (convention !== undefined) {
+    assertOneOf(convention, 'routing.convention', ['flamme', 'nuxt']);
+  }
   const extensions = Reflect.get(value, 'documentExtensions');
   if (extensions !== undefined) {
     if (!Array.isArray(extensions) || extensions.length === 0) {
@@ -872,6 +888,7 @@ function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
     document: configured.document ?? 'auto',
     compose: configured.compose ?? 'route',
     loaders: configured.loaders ?? 'await',
+    convention: configured.convention ?? 'flamme',
     params: configured.params ?? {},
   };
 }
@@ -908,6 +925,10 @@ function withRoutingDocuments(
   const pagesDir = relativeDirectory(routing.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR);
   if (pagesDir === undefined) {
     return include;
+  }
+  if (routing.convention === 'nuxt') {
+    const extensions = documentExtensionsOf(routing);
+    return [...new Set([...include, ...extensions.map((extension) => `${pagesDir}/**/*${extension}`)])];
   }
   const names = [
     ...documentFileNames(routing, 'page'),

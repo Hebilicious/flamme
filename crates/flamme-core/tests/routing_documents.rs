@@ -98,3 +98,30 @@ fn two_hand_written_documents_of_one_basename_are_still_ambiguous() {
     assert_eq!(codes(&response), vec!["FLM1010"], "the ambiguity is reported");
     dispose(&root);
 }
+
+/// Under a Nuxt pages directory (`routing.convention: "nuxt"`) a page's document sits beside the
+/// page with the page's own name, so two `[id].vue` pages carry two `[id].gql` documents. Nothing
+/// imports them by path, so they are not ambiguous; outside the pages directory the rule still holds.
+#[test]
+fn two_nuxt_page_documents_of_one_basename_are_not_ambiguous() {
+    let root = scratch("nuxt-pages");
+    fs::create_dir_all(root.join("app/pages/species")).expect("mkdir species");
+    fs::create_dir_all(root.join("app/pages/moves")).expect("mkdir moves");
+    fs::write(root.join("app/pages/species/[id].gql"), "query NuxtA {\n  species(id: 5) {\n    id\n  }\n}\n")
+        .expect("write species");
+    fs::write(root.join("app/pages/moves/[id].gql"), "query NuxtB {\n  species(id: 6) {\n    id\n  }\n}\n")
+        .expect("write moves");
+    let mut nuxt = request(&root);
+    nuxt.config.include = vec!["app/**/*.gql".into()];
+    nuxt.config.routing.pages_dir = "app/pages".into();
+    nuxt.config.routing.convention = "nuxt".into();
+    let response = flamme_core::compile_project(&nuxt);
+    assert!(response.diagnostics.is_empty(), "no FLM1010 for page documents: {:?}", codes(&response));
+
+    let mut flamme = request(&root);
+    flamme.config.include = vec!["app/**/*.gql".into()];
+    flamme.config.routing.pages_dir = "app/pages".into();
+    let response = flamme_core::compile_project(&flamme);
+    assert_eq!(codes(&response), vec!["FLM1010"], "Flamme's own convention still reports them");
+    dispose(&root);
+}
