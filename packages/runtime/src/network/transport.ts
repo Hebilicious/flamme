@@ -16,7 +16,8 @@
  * full document. The retry happens here rather than in the plugin because an APQ miss is normally a
  * 2xx `errors`-only body, which this transport would otherwise classify as `GraphQLHttpError` before
  * any plugin could see it. Without the marker the body and every error path are byte-identical to
- * the pre-persisted behaviour.
+ * the pre-persisted behaviour. `TransportRequest.extensions` (a queued mutation's idempotency key)
+ * is merged into the same `extensions` member, so it travels with or without the document.
  */
 import type {
   GraphQLResponseError,
@@ -76,10 +77,11 @@ function post(
   document = request.persistedQuery?.sendDocument === true,
 ): Promise<Response> {
   const spec = request.persistedQuery;
-  const persisted =
-    spec === undefined
-      ? {}
-      : { extensions: { persistedQuery: { version: 1, sha256Hash: spec.hash } } };
+  const extensions = {
+    ...request.extensions,
+    ...(spec === undefined ? {} : { persistedQuery: { version: 1, sha256Hash: spec.hash } }),
+  };
+  const persisted = Object.keys(extensions).length === 0 ? {} : { extensions };
   const body =
     spec !== undefined && !document
       ? { variables: request.variables, operationName: request.operationName, ...persisted, ...options.body }

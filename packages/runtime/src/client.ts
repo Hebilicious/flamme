@@ -51,6 +51,12 @@ export interface TransportRequest {
    * document exactly as before".
    */
   readonly persistedQuery?: PersistedQuerySpec;
+  /**
+   * Members the transport sends in the body's `extensions`, next to `persistedQuery` (additive). The
+   * local-first queue puts a queued mutation's `idempotencyKey` here, so the key reaches the server in
+   * both the document and the persisted-query body. `undefined` leaves the body as it was.
+   */
+  readonly extensions?: Readonly<Record<string, unknown>>;
 }
 
 /**
