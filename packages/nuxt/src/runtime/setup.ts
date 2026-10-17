@@ -112,27 +112,33 @@ function snapshotOf(payload: unknown, name: string | undefined): SerializedCache
   return snapshot as SerializedCache;
 }
 
+/** The origin a relative endpoint resolves against when the incoming request's is unknown. */
+const UNKNOWN_ORIGIN = 'http://flamme.invalid';
+
 /**
- * `true` when a request to `endpoint` may carry the incoming request's forwarded headers: a relative
- * endpoint (the app's own server), an absolute one on the incoming request's origin, or one on an
- * origin the app named in `forwardHeadersTo`. The rule is the one Nuxt's own `useFetch` follows for
- * the headers it forwards: credentials meant for the app never reach a third party by default.
+ * `true` when a request to `endpoint` may carry the incoming request's forwarded headers: an endpoint
+ * on the incoming request's origin (a relative one included), or one on an origin the app named in
+ * `forwardHeadersTo`. The rule is the one Nuxt's own `useFetch` follows for the headers it forwards:
+ * credentials meant for the app never reach a third party by default.
+ *
+ * Every endpoint is resolved the way a WHATWG `fetch` would resolve it, against the incoming
+ * request's origin, and only the resulting origin is compared: a path that merely starts with `/`
+ * (`/\evil.com`, `/\t/evil.com`) resolves to another host and is treated as one.
  */
 export function forwardsHeadersTo(
   endpoint: string,
   requestOrigin: string | undefined,
   trusted: readonly string[] = [],
 ): boolean {
-  if (endpoint.startsWith('/') && !endpoint.startsWith('//')) {
-    return true;
-  }
+  let own: string;
   let origin: string;
   try {
-    origin = new URL(endpoint, requestOrigin).origin;
+    own = new URL(requestOrigin ?? UNKNOWN_ORIGIN).origin;
+    origin = new URL(endpoint, own).origin;
   } catch {
     return false;
   }
-  if (requestOrigin !== undefined && origin === new URL(requestOrigin).origin) {
+  if (origin === own) {
     return true;
   }
   return trusted.some((entry) => {

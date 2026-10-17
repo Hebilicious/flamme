@@ -312,6 +312,19 @@ describe('the end of a server request', () => {
     expect(ended).toBe(1);
   });
 
+  it('resolves every endpoint before comparing, so a path that leaves the origin is foreign', () => {
+    const own = 'https://app.example';
+    for (const endpoint of ['/graphql', '/api/graphql?x=1', 'graphql', './graphql', '/']) {
+      expect([endpoint, forwardsHeadersTo(endpoint, own)]).toEqual([endpoint, true]);
+    }
+    expect(forwardsHeadersTo('/graphql', undefined)).toBe(true);
+    for (const endpoint of ['/\\evil.com', '/\t/evil.com', '\\\\evil.com', '//evil.com/graphql']) {
+      expect([endpoint, forwardsHeadersTo(endpoint, own)]).toEqual([endpoint, false]);
+    }
+    expect(forwardsHeadersTo('/%5Cevil.com', own)).toBe(true);
+    expect(new URL('/%5Cevil.com', own).origin).toBe(own);
+  });
+
   it('treats an unparsable endpoint or trusted origin as foreign', () => {
     expect(forwardsHeadersTo('http://[bad', 'https://app.example')).toBe(false);
     expect(forwardsHeadersTo('https://api.example/graphql', undefined, ['not a url'])).toBe(false);
