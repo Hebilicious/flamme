@@ -27,6 +27,8 @@
 			favorite
 			...SpeciesTypes
 			...SpriteInfo
+			...SpeciesName @as(name: "displayName")
+			...SpeciesName @with(format: Slug) @as(name: "slug")
 			evolution_chain @loading(count: 3) {
 				id
 				...SpeciesPreview

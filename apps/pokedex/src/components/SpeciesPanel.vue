@@ -7,7 +7,9 @@
  * `Sprite` and to each `SpeciesPreview`, which is where the fragment masking chain is exercised.
  *
  * The nameplate is the original's `.species-name`: one LCD strip with the name on the left and the
- * dex number on the right, letter-spaced VT323. The sprite below it is the largest element on the
+ * dex number on the right, letter-spaced VT323. The name is read through the `SpeciesName` fragment
+ * twice, once per binding the page's document gives it (`displayName` and `slug`), so the display
+ * name and the API slug sit side by side on the strip. The sprite below it is the largest element on the
  * screen — the hero — on the original's framed `.sprite-panel`.
  *
  * Its `types` slot is where the page puts the species' types row
@@ -22,10 +24,10 @@ import { computed } from 'vue';
 import { type InfoSpecies } from '../species-types.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
-import Display from './Display.vue';
 import Icon from './Icon.vue';
 import Panel from './Panel.vue';
 import Shimmer from './Shimmer.vue';
+import SpeciesName from './SpeciesName.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
 import Sprite from './Sprite.vue';
 
@@ -105,7 +107,10 @@ function onContextMenu(event: MouseEvent): void {
 
     <p class="nameplate">
       <Shimmer v-if="props.loading || !props.species" width="60%" height="1.4rem" />
-      <Display v-else class="settles" :message="props.species.name" />
+      <template v-else>
+        <SpeciesName :name="props.species.displayName" variant="plate" />
+        <SpeciesName :name="props.species.slug" variant="slug" />
+      </template>
       <SpeciesPreviewNumber :value="props.species?.pokedexNumber ?? '-'" />
     </p>
 
