@@ -90,7 +90,7 @@ async function html(path: string): Promise<string> {
 /** The text of the element carrying `data-test="<name>"`, or `undefined`. */
 function textOf(document: string, name: string): string | undefined {
   const match = new RegExp(`data-test="${name}"[^>]*>([^<]*)<`, 'u').exec(document);
-  return match?.[1];
+  return match?.[1]?.replaceAll(/\s+/gu, ' ').trim();
 }
 
 /** The reducers Nuxt's payload serializer writes, revived as plain values. */

@@ -7,7 +7,7 @@
  * which is where vue-router's `DataLoaderPlugin` collects a lazy page's loaders:
  *
  * ```ts
- * // .flamme/pages/quotes___id_.ts
+ * // .flamme/pages/quotes__id_.ts
  * export const flammePage = defineFlammePage({
  *   key: 'quotes/[id].vue',
  *   loaders: [{ load: (client) => createPageLoader(client, DocQuote, [{ variable: 'id', param: 'id', coercion: 'int' }]) }],
@@ -18,7 +18,7 @@
  * ```vue
  * <!-- app/pages/quotes/[id].vue, as the bundler sees it -->
  * <script lang="ts">
- * import { useFlammePage } from '$flamme/pages/quotes___id_'
+ * import { useFlammePage } from '$flamme/pages/quotes__id_'
  * export { useFlammePage }
  * </script>
  * ```
