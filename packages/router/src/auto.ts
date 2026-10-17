@@ -59,6 +59,7 @@ import {
 } from './loader.js';
 import {
   isServerRender,
+  readLoaderState,
   useRouteQuery,
   type RouteQueryHandle,
   type UseRouteQueryOptions,
@@ -212,7 +213,7 @@ function withComposedFailure<TData>(
   const composed: { readonly loader: RouteQueryLoader<unknown>; readonly state: ReturnType<RouteQueryLoader<unknown>> }[] = [];
   for (const record of route.matched) {
     for (const loader of composedLoadersOf(record)) {
-      composed.push({ loader, state: loader() });
+      composed.push({ loader, state: readLoaderState(loader) });
     }
   }
   if (composed.length === 0) {

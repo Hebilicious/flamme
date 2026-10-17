@@ -178,17 +178,20 @@ export function isServerRender(): boolean {
 /**
  * The loader's own refs (`data`, `isLoading`, `error`), with a readable failure when the plugin that
  * creates them is missing: vue-router keeps them in a per-router entry only `DataLoaderPlugin`
- * installs, so calling the composable without it throws deep inside vue-router.
+ * installs, so calling the composable without it throws deep inside vue-router. `usePageQuery()`
+ * reads every loader it touches through here, so a page fails with the same message.
  */
-function readLoaderState<TData>(
+export function readLoaderState<TData>(
   loader: RouteQueryLoader<TData>,
 ): ReturnType<RouteQueryLoader<TData>> {
   try {
     return loader();
   } catch (error) {
     throw new Error(
-      "useRouteQuery() could not read the route loader's state. DataLoaderPlugin must be installed " +
-        'on the app before the router: `app.use(DataLoaderPlugin, { router })`.',
+      "useRouteQuery() could not read the route loader's state: DataLoaderPlugin is not installed " +
+        'on this app. Install it before the router (`app.use(DataLoaderPlugin, { router })`), or, in ' +
+        'a Nuxt app, in a plugin of the app that depends on the router (`app/plugins/data-loaders.ts` ' +
+        "with `dependsOn: ['nuxt:router']`, as vue-router's Nuxt guide shows).",
       { cause: error },
     );
   }

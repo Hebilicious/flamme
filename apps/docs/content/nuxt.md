@@ -77,6 +77,9 @@ export default defineNuxtPlugin({
 });
 ```
 
+A page rendered without it fails with "DataLoaderPlugin is not installed on this app", which names
+this plugin.
+
 | Option | What to pass |
 | --- | --- |
 | `isSSR` | `import.meta.server`, so the loaders run in the server navigation and the server renders their data. |

@@ -375,7 +375,7 @@ function noteLoader(calls: number[]): ReturnType<typeof defineBasicLoader> {
 /** Mounts a Nuxt-shaped app over the fixture pages; `held` keeps the species chunk unresolved. */
 async function mount(
   transport: Counting,
-  options: { readonly species?: LazyPage } = {},
+  options: { readonly species?: LazyPage; readonly dataLoaders?: boolean } = {},
 ): Promise<Mounted> {
   const fixture = await compiledPages();
   const reads: Reads = new Map();
@@ -426,7 +426,9 @@ async function mount(
   const app = createApp({ render: () => h(RouterView) });
   app.use(flamme.plugin);
   app.use(router);
-  app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
+  if (options.dataLoaders !== false) {
+    app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
+  }
   const stop = prefetchOnNavigate(router, flamme.resolver);
   app.mount(document.createElement('div'));
   await router.isReady();
@@ -595,6 +597,16 @@ describe('page loaders exported from the page component', () => {
     expect(transport.calls[0]?.variables).toEqual({ id: 9 });
     await transport.release();
     await expect(warm).resolves.toHaveLength(1);
+    mounted.dispose();
+  });
+
+  it('says to install DataLoaderPlugin when the app never did', async () => {
+    const transport = countingTransport();
+    const mounted = await mount(transport, { dataLoaders: false });
+    await mounted.router.push('/species/7').catch(() => undefined);
+    await waitFor(() => mounted.errors.length > 0);
+    expect(String(mounted.errors[0])).toContain('DataLoaderPlugin is not installed');
+    expect(String(mounted.errors[0])).toContain('app/plugins/data-loaders.ts');
     mounted.dispose();
   });
 
