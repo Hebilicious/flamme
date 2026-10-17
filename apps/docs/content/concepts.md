@@ -284,7 +284,7 @@ What `mutate()` did with one call is the **outcome**, its type is `MutationOutco
 | `'queued'` | The change is visible locally and waits for a delivery pass. |
 | `'parked'` | The server rejected it; it stays queued until `retry()` or `discard(id)`. |
 
-The object a UI renders is the **status**, its type is `LocalStatus`, and `useSyncStatus()` from `@flamme/vue` is that object as refs plus the queue's `flush()`, `retry()` and `discard(id)` controls:
+The object a UI renders is the **status**, its type is `LocalStatus`, and `useSyncStatus()` from `@flamme/vue` is that object as refs plus the queue's `flush()`, `retry()`, `resume()` and `discard(id)` controls:
 
 | Field | What a UI renders |
 | --- | --- |
@@ -293,6 +293,7 @@ The object a UI renders is the **status**, its type is `LocalStatus`, and `useSy
 | `syncing` | A delivery pass is running. |
 | `lastSyncedAt` | When a pass last confirmed an entry. |
 | `error` | The failure that stopped the queue. |
+| `awaitingCredentials` | A 401 or 403 holds the queue until `resume()`. |
 
 Two counts are easy to confuse. The queue's `pending` is not one call's lifetime: a control that disables itself while its own write is on the wire takes `pending` from `useMutation`'s handle instead.
 

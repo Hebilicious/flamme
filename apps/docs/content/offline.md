@@ -12,7 +12,7 @@ A reload with the network off still renders, from two layers:
 | Layer | What it owns | What it makes possible |
 | --- | --- | --- |
 | A service worker (`dist/sw.js`) | The shell: the HTML of every route, the JavaScript, the CSS and the search index. | A cold reload with the network off still gets a page. |
-| `@flamme/local` | The Flamme cache and the queue of local writes. | A warm reload paints from the device, and a write made offline is replayed once. |
+| `@flamme/local` | The Flamme cache and the queue of local writes. | A warm reload paints from the device, and a write made offline runs once on a server that keeps [idempotency receipts](#a-queued-write-runs-once). |
 
 The service worker is hand-written and never asks a CDN for anything. `scripts/service-worker.ts`
 holds all of it: it precaches the files the build's manifest names, serves a navigation from the
@@ -59,3 +59,119 @@ The other half of the story, a rebuild that reaches a reader who is already on t
 `pnpm --filter @flamme/docs run update:check`: it loads the built app, rebuilds the served tree with a
 changed page and a renamed chunk, reloads, and asserts the reader sees the new content without
 accepting anything.
+
+## A queued write runs once
+
+A queue that retries cannot tell "the request failed" from "the answer failed". When the server
+commits a mutation and the connection drops before the answer arrives, the entry is still pending,
+and the next attempt would run the mutation a second time. Two tabs that both restore the same queue
+have the same problem. `@flamme/local` closes both with a key the server remembers; the client half is
+built in, and the server half is the contract below.
+
+### What the client sends
+
+Every queued entry has a stable id (`StoredMutation.id`, a random UUID plus the clock reading and the
+operation name), and every attempt of that entry sends it in the request's `extensions`:
+
+```json
+{
+  "query": "mutation ToggleFavorite($id: Int!) { … }",
+  "variables": { "id": 1 },
+  "operationName": "ToggleFavorite",
+  "extensions": { "idempotencyKey": "1760697600000-0-ToggleFavorite-7c1e…" }
+}
+```
+
+The key lives in `extensions` so it survives [persisted queries](/persisted-queries): the id-only body
+is `{ variables, operationName, extensions: { persistedQuery, idempotencyKey } }`, and the retry with
+the document carries the same two members.
+
+Before an entry's first attempt leaves the client, the store writes it durably with `sent: true`.
+That mark is the journal a recovery reads. A store that finds `sent` on an entry it did not send
+itself in this page load (after a crash, a reload, or a tab that died in the middle of a delivery)
+cannot know whether the server committed it, so its first attempt asks only for the receipt:
+
+```json
+{ "extensions": { "idempotencyKey": "1760697600000-0-ToggleFavorite-7c1e…", "replayOnly": true } }
+```
+
+A receipt confirms the entry exactly like a fresh answer. A 404 means the mutation never committed,
+and the store sends the entry for real, with the same key. A 404 to an ordinary attempt is not a
+replay answer and still parks the entry.
+
+### The server contract
+
+A server that wants the guarantee implements four rules. Without them the queue is at-least-once:
+the client still sends the key, and a server that ignores it runs a repeated attempt again.
+
+| Rule | What the server does |
+| --- | --- |
+| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is whoever the request is authenticated as; a key never crosses scopes. Record only a committed result: an execution error that rolls the transaction back leaves no receipt, so the next attempt runs again. |
+| Repeat | When the key already has a receipt, answer the stored result with HTTP 200 and do not run the resolvers. Refuse (HTTP 422) a key that arrives with a different operation or different variables. |
+| Replay only | When `extensions.replayOnly` is `true`, never run the mutation: answer the receipt, or HTTP 404 when there is none. |
+| Lock | Serialize the attempts that share `(scope, key)` across every process that serves the endpoint (a row lock, or an advisory lock on the pair), and read the receipt while holding it. A unique index alone is not enough: two attempts that both find no receipt both run. |
+
+Receipts outlive any realistic queue: keep them at least as long as a device can stay offline with
+an entry pending. And the receipt covers only what the transaction covers. A side effect outside it
+(an email, a payment, a call to another service) needs its own idempotency, keyed by the same value:
+pass the key to the payment provider, or record the email in the transaction and send it from an
+outbox.
+
+### The reference implementation
+
+The Pokedex fixture server applies the contract, and its tests are the executable form of it.
+`apps/pokedex/server/idempotency.ts` is the rule over a pluggable `ReceiptStore`:
+
+```ts:apps/pokedex/server/idempotency.ts
+export function runIdempotent(
+  store: ReceiptStore,
+  request: IdempotentRequest,
+  execute: () => Promise<ReceiptResult>,
+): Promise<IdempotentOutcome> {
+  return store.withLock(request.scope, request.key, async () => {
+    const receipt = store.read(request.scope, request.key)
+    if (receipt !== undefined) {
+      return receipt.fingerprint === request.fingerprint
+        ? { kind: 'result', result: receipt.result, replayed: true }
+        : { kind: 'conflict' }
+    }
+    if (request.replayOnly) return { kind: 'missing' }
+    const result = await execute()
+    if (result.data !== undefined && result.data !== null) {
+      store.write(request.scope, request.key, { fingerprint: request.fingerprint, result })
+    }
+    return { kind: 'result', result, replayed: false }
+  })
+}
+```
+
+`server/handler.ts` routes every keyed mutation through it and maps `missing` to 404 and `conflict`
+to 422. The fixture's store is a `Map` with a promise chain per key, because its state is in memory
+and one process serves it; a production `ReceiptStore` keeps the receipts in the database, opens the
+transaction in `withLock`, and runs the resolvers against that transaction.
+`apps/pokedex/test/durable-delivery.test.ts` drives the real queue against the real handler over
+HTTP: the server commits, the answer is dropped, the retry gets the receipt, and the server's write
+counter moves by exactly one; a second page load that finds the entry `sent` recovers it with
+`replayOnly` and the counter still reads one.
+
+### Tabs
+
+Two tabs on one adapter key share one queue. With Web Locks (`navigator.locks`) the store delivers
+under a lock named `<key>:delivery`, so one tab drains the queue at a time, and it merges the stored
+queue when it takes the lock, so an entry the other tab confirmed meanwhile is dropped instead of
+sent. Storage writes take a separate `<key>:storage` lock and merge the stored queue before they
+write, so one tab persisting its cache never removes an entry the other tab queued, and a delivery
+never waits for a cache write. A `BroadcastChannel` named after the key tells the other tabs when an
+entry is queued, confirmed, parked or discarded, so their status and optimistic layers follow without
+re-reading the snapshot.
+
+A host without Web Locks (an insecure context, an old browser) keeps one tab's behaviour and reports
+`status.coordinated === false`. Two tabs can then send the same entry, and the receipt is what keeps
+the server at one run.
+
+### Credentials
+
+A 401 or 403 is not a rejected mutation: the entry stays pending, `status.awaitingCredentials` is
+`true`, `status.error.kind` is `'auth'`, and nothing is retried on a timer. Call `local.resume()`
+(`useSyncStatus().resume()`) once the user has signed back in, and the queue picks up where it
+stopped, with the same keys. `retry()` lifts the hold too, along with any parked entry.

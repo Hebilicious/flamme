@@ -37,7 +37,7 @@ Notes:
 - An export the generator cannot resolve through its entry point is listed as `unresolved` and
   fails the check, never dropped.
 
-Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 39, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7. Total 752.
+Export counts: `@flamme/core` 162, `@flamme/runtime` 207, `@flamme/vue` 60, `@flamme/vite` 74, `@flamme/cli` 38, `@flamme/router` 22, `@flamme/effect` 41, `@flamme/local` 42, `@flamme/core/sfc` 7, `@flamme/router/auto` 27, `@flamme/router/codegen` 48, `@flamme/effect/vue` 20, `@flamme/local/vue` 7. Total 755.
 
 ## `@flamme/core`
 
@@ -706,13 +706,16 @@ The local-first store: a durable normalized cache, queued local mutations with r
 | `DecodeResult`               | type      | `type DecodeResult = \| { readonly ok: true; readonly snapshot: LocalSnapshot; readonly dropped: number } \| { readonly ok: false; readonly problem:…`    | src/snapshot.ts |
 | `LocalAdapter`               | interface | `interface LocalAdapter { get(key: string): Promise<string \| null>; set(key: string, value: string): Promise<void>; remove(key: string):…`               | src/types.ts    |
 | `LocalError`                 | interface | `interface LocalError { readonly kind: LocalErrorKind; readonly mutationId: string \| null; readonly message: string; readonly errors: readonly…`         | src/types.ts    |
-| `LocalErrorKind`             | type      | `type LocalErrorKind = \| 'graphql' \| 'transport' \| 'storage' \| 'stack';`                                                                              | src/types.ts    |
+| `LocalErrorKind`             | type      | `type LocalErrorKind = \| 'graphql' \| 'transport' \| 'storage' \| 'auth' \| 'stack';`                                                                    | src/types.ts    |
+| `LocalChannel`               | interface | `interface LocalChannel { postMessage(message: unknown): void; addEventListener(type: 'message', listener: (event: { readonly data: unknown }) =>…`       | src/types.ts    |
+| `LocalChannelFactory`        | type      | `type LocalChannelFactory = (name: string) => LocalChannel;`                                                                                              | src/types.ts    |
 | `LocalEvent`                 | type      | `type LocalEvent = { readonly [K in LocalEventName]: { readonly type: K; readonly payload: LocalEvents[K] }; }[LocalEventName];`                          | src/types.ts    |
 | `LocalEventName`             | type      | `type LocalEventName = keyof LocalEvents;`                                                                                                                | src/types.ts    |
 | `LocalEvents`                | interface | `interface LocalEvents { readonly change: LocalStatus; readonly queued: StoredMutation; readonly confirmed: { readonly mutation: StoredMutation;…`        | src/types.ts    |
 | `LocalEventTarget`           | interface | `interface LocalEventTarget { addEventListener(type: string, listener: () => void): void; removeEventListener(type: string, listener: () => void):…`      | src/types.ts    |
 | `LocalFirst`                 | interface | `interface LocalFirst { readonly status: LocalStatus; readonly queue: readonly StoredMutation[]; readonly plugin: ClientPlugin; connect(client:…`         | src/types.ts    |
 | `LocalFirstOptions`          | interface | `interface LocalFirstOptions { readonly client?: Client; readonly adapter?: LocalAdapter; readonly key?: string; readonly online?: OnlineSource;…`        | src/types.ts    |
+| `LocalLockManager`           | interface | `interface LocalLockManager { request(name: string, callback: () => Promise<void>): Promise<void>; }`                                                     | src/types.ts    |
 | `LocalMutationOutcome`       | type      | `type LocalMutationOutcome<TData = unknown> = \| { readonly status: 'confirmed'; readonly id: string; readonly data: TData } \| { readonly status:…`      | src/types.ts    |
 | `LocalMutateOptions`         | interface | `interface LocalMutateOptions { readonly variables: Variables; readonly optimistic?: Variables; }`                                                        | src/types.ts    |
 | `LocalPersistOptions`        | interface | `interface LocalPersistOptions { readonly delayMs?: number; readonly maxDelayMs?: number; readonly schedule?: LocalScheduler; }`                          | src/types.ts    |
