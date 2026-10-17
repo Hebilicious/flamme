@@ -50,6 +50,7 @@ import {
 } from './define.js';
 
 import { composeFlammeRoutes } from './compose.js';
+import { pageOfRecord, type FlammePage } from './page-exports.js';
 import { GENERATED_SHIM_ID, importGeneratedShim } from './auto-shim.js';
 import {
   QueryLoaderError,
@@ -67,11 +68,19 @@ import {
 
 export { DataLoaderPlugin, QueryLoaderError, reroute } from './loader.js';
 export type { RouteQueryDefinition, RouteQueryLoader } from './loader.js';
-export { prefetchRoute } from './prefetch-route.js';
+export { prefetchOnNavigate, prefetchRoute } from './prefetch-route.js';
 export type { PrefetchRouteOptions } from './prefetch-route.js';
 export { createComposedPageLoader, createPageLoader, defineFlammeRoutes } from './define.js';
 export type { FlammeLoaderDefinition, FlammeRoute, FlammeRouteMeta, PageLoader } from './define.js';
 export { composeFlammeRoutes } from './compose.js';
+export {
+  PAGE_META_KEY,
+  defineFlammePage,
+  flammePageOf,
+  pageOfRecord,
+  registerFlammePages,
+} from './page-exports.js';
+export type { FlammePage, FlammePageDefinition } from './page-exports.js';
 export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
 
 /**
@@ -197,11 +206,7 @@ function withComposedFailure<TData>(
 ): RouteQueryHandle<TData> {
   const composed: { readonly loader: RouteQueryLoader<unknown>; readonly state: ReturnType<RouteQueryLoader<unknown>> }[] = [];
   for (const record of route.matched) {
-    const meta = record.meta;
-    if (Reflect.get(meta, 'composed') !== true) {
-      continue;
-    }
-    for (const loader of composedLoaders(meta)) {
+    for (const loader of composedLoadersOf(record)) {
       composed.push({ loader, state: loader() });
     }
   }
@@ -253,12 +258,23 @@ function pageLoader(options?: UseRouteQueryOptions): ResolvedPageLoader {
   const route = useRoute();
   const own = ownRecord();
   if (own !== undefined) {
-    const resolved = loaderOfRecord(own.meta);
+    const resolved = loaderOfRecord(own.meta) ?? loaderOfPage(pageOfRecord(own));
     if (resolved !== undefined) {
       return resolved;
     }
   }
   for (const record of [...route.matched].toReversed()) {
+    const page = Reflect.get(record.meta, 'flamme') === 'page' ? undefined : pageOfRecord(record);
+    if (page !== undefined) {
+      const resolved = loaderOfPage(page);
+      if (resolved !== undefined) {
+        return resolved;
+      }
+      throw new Error(
+        `The page "${page.key}" has no document of its own (FLM4010): its loader composes only ` +
+          "its parent pages' documents, which those pages read themselves.",
+      );
+    }
     if (Reflect.get(record.meta, 'flamme') !== 'page') {
       continue;
     }
@@ -274,8 +290,9 @@ function pageLoader(options?: UseRouteQueryOptions): ResolvedPageLoader {
   }
   throw new Error(
     `usePageQuery() found no page record for "${route.path}" (FLM4010). Call it from a ` +
-      'component rendered by a generated route, and install the router with ' +
-      '`createFlammeRouter()` from `@flamme/router/auto`.',
+      'component rendered by a generated route: install the router with `createFlammeRouter()` ' +
+      'from `@flamme/router/auto`, or render a page whose component exports its generated loader ' +
+      '(`@flamme/nuxt`).',
   );
 }
 
@@ -324,6 +341,30 @@ function loaderOfRecord(meta: unknown): ResolvedPageLoader | undefined {
     return undefined;
   }
   return guard === undefined ? undefined : { loader: guard, composed: undefined };
+}
+
+/**
+ * The read handle of a page whose loaders are exported from its component (`./page-exports.js`):
+ * the page's own document, with the composed loader as its failure surface when the page composes.
+ * A carrier page (no document of its own) has no read, exactly like a carrier record.
+ */
+function loaderOfPage(page: FlammePage | undefined): ResolvedPageLoader | undefined {
+  if (page?.read === undefined) {
+    return undefined;
+  }
+  return { loader: page.read, composed: page.composed ? page.guards[0] : undefined };
+}
+
+/**
+ * The composed loaders a navigation ran for one matched record: the record's own `meta` for a
+ * generated record, and the exported page's guards for a page whose component exports them.
+ */
+function composedLoadersOf(record: RouteRecordNormalized): readonly RouteQueryLoader<unknown>[] {
+  if (Reflect.get(record.meta, 'composed') === true) {
+    return composedLoaders(record.meta);
+  }
+  const page = pageOfRecord(record);
+  return page?.composed === true ? page.guards : [];
 }
 
 /**

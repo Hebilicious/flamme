@@ -52,7 +52,7 @@ export type {
 } from './loader.js';
 
 /** Warming what a navigation will read, from a location, outside a navigation (`prefetchRoute`). */
-export { prefetchRoute } from './prefetch-route.js';
+export { prefetchOnNavigate, prefetchRoute } from './prefetch-route.js';
 export type { PrefetchRouteOptions } from './prefetch-route.js';
 
 /** The client-bound factory and the accessor that hands a page its own loaders. */
