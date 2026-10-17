@@ -40,7 +40,10 @@ export interface ReceiptStore {
 
 /** One idempotent attempt, as the request carried it. */
 export interface IdempotentRequest {
-  /** Whose key this is: the authenticated user or session. Keys never cross scopes. */
+  /**
+   * Whose key this is: the stable id of the authenticated user, never a session id. Keys never
+   * cross scopes, and a session id would change on sign-in and hide a committed write's receipt.
+   */
   readonly scope: string;
   readonly key: string;
   /** Answer from the receipt alone, never running the mutation. */
