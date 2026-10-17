@@ -18,9 +18,10 @@ import {
   runBuildStart,
   runConfig,
   runConfigResolved,
+  runConfigureServer,
   runTransform,
 } from '../src/actions.js';
-import type { PluginContextLike } from '../src/context.js';
+import type { DevServerLike, PluginContextLike } from '../src/context.js';
 import { projectDocuments, runCodegen } from '../src/codegen.js';
 import { loadProjectConfig } from '../src/options.js';
 import { rewriteFile } from '../src/rewrite.js';
@@ -257,5 +258,52 @@ describe('the plugin over a Nuxt pages tree', () => {
 
     const component = await runTransform(state, ctx, page, join(dir, 'app/components/Card.vue'));
     expect(component).toBeNull();
+  });
+});
+
+describe('a page document edited under the dev server', () => {
+  it('recomposes the page’s request from the edited document and keeps every other page', async () => {
+    const dir = await project({
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts':
+        "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
+      'app/pages/index.vue': '<template><p /></template>\n',
+      'app/pages/index.gql': 'query Home { site }\n',
+      'app/pages/species/[id].vue': '<template><p /></template>\n',
+      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id } }\n',
+    });
+    const state = createPluginState({});
+    await runConfig(state, { root: dir });
+    await runConfigResolved(state, {
+      root: dir,
+      command: 'serve',
+      isProduction: false,
+      plugins: [],
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    const server: DevServerLike = {
+      watcher: { on: () => undefined },
+      moduleGraph: { invalidateModule: () => undefined, getModulesByFile: () => undefined },
+      ws: { send: () => undefined },
+    };
+    await runConfigureServer(state, server, context());
+
+    const document = join(dir, 'app/pages/species/[id].gql');
+    await writeFile(
+      document,
+      'query Species($id: Int!) { site species(id: $id) { id } }\n',
+      'utf8',
+    );
+    state.runner?.enqueue({ file: document, type: 'update' });
+    await state.runner?.flush();
+
+    const pages = (await readdir(join(dir, '.flamme/pages'))).toSorted();
+    expect(pages).toEqual(['index.ts', 'species__id_.ts']);
+    const composed = (await readdir(join(dir, '.flamme/artifacts'))).find((file) =>
+      file.startsWith('Routespecies'),
+    );
+    expect(await readFile(join(dir, '.flamme/artifacts', composed ?? ''), 'utf8')).toContain(
+      'site',
+    );
   });
 });
