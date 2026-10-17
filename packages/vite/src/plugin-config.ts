@@ -48,6 +48,7 @@ import {
   type RouteDocumentResult,
 } from '@flamme/core';
 import {
+  PAGES_DIRECTORY,
   planComposition,
   planRoutes,
   RECORDS_DIRECTORY,
@@ -122,29 +123,31 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
 /**
  * Tombstones the record modules a previous run left behind.
  *
- * `records/` is this driver's own directory: its modules are named after the records the plan
+ * `records/` (and `pages/` for a Nuxt pages tree) is this driver's own directory: its modules are named after the records the plan
  * declares, so a file the current run did not emit is stale by construction. Without the tombstone a
  * pure `flamme generate` left `records/<old>.ts` on disk, importing an artifact the same run had
  * swept, and the tree stopped type-checking (`TS2307`) until something called `writeRoutes`. The
  * Vite driver's `writeRoutes` prunes the same set for its own runs.
  */
 function pruneRecordModules(context: PluginContext): void {
-  const prefix = `${RECORDS_DIRECTORY}/`;
-  const keep = new Set<string>();
-  for (const file of context.emit.paths()) {
-    if (file.startsWith(prefix)) {
-      keep.add(file.slice(prefix.length));
+  for (const owned of [RECORDS_DIRECTORY, PAGES_DIRECTORY]) {
+    const prefix = `${owned}/`;
+    const keep = new Set<string>();
+    for (const file of context.emit.paths()) {
+      if (file.startsWith(prefix)) {
+        keep.add(file.slice(prefix.length));
+      }
     }
-  }
-  let entries: readonly string[];
-  try {
-    entries = readdirSync(join(context.runtimeDir, RECORDS_DIRECTORY));
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
-    if (entry.endsWith('.ts') && !keep.has(entry)) {
-      context.emit.delete(`${prefix}${entry}`);
+    let entries: readonly string[];
+    try {
+      entries = readdirSync(join(context.runtimeDir, owned));
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.endsWith('.ts') && !keep.has(entry)) {
+        context.emit.delete(`${prefix}${entry}`);
+      }
     }
   }
 }

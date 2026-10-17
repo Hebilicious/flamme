@@ -1,0 +1,219 @@
+/**
+ * The Vite half of a Nuxt pages tree (`routing.convention: 'nuxt'`).
+ *
+ * Two jobs: the transform adds a page's generated loaders to the page component's non-setup
+ * `<script>` block (where vue-router's `DataLoaderPlugin` collects a lazy page's loaders), and one
+ * codegen pass over a real Nuxt-shaped project writes the page modules, the registry and the inert
+ * `auto-routes` shim, then prunes the page module of a page that lost its document.
+ */
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  createPluginState,
+  generateProject,
+  runBuildStart,
+  runConfig,
+  runConfigResolved,
+  runTransform,
+} from '../src/actions.js';
+import type { PluginContextLike } from '../src/context.js';
+import { rewriteFile } from '../src/rewrite.js';
+import { index } from './helpers/fixtures.js';
+
+const EXPORTS = { specifier: '$flamme/pages/species__id_', names: ['useFlammePage'] } as const;
+
+describe('rewriteFile: the loaders a Nuxt page exports', () => {
+  it('adds the export to the page’s own non-setup <script> block', () => {
+    const page = [
+      '<script lang="ts">',
+      "import { useNote } from '~/loaders/note'",
+      'export { useNote }',
+      '</script>',
+      '',
+      '<script setup lang="ts">',
+      'const { data } = usePageQuery()',
+      '</script>',
+      '',
+    ].join('\n');
+    const result = rewriteFile(page, {
+      filename: '/app/app/pages/species/[id].vue',
+      relativePath: 'app/pages/species/[id].vue',
+      index: index(),
+      pageExports: EXPORTS,
+    });
+    expect(result.changed).toBe(true);
+    expect(result.code).toBe(
+      page.replace(
+        'export { useNote }\n</script>',
+        "export { useNote }\n\nimport { useFlammePage } from '$flamme/pages/species__id_'\nexport { useFlammePage }\n</script>",
+      ),
+    );
+  });
+
+  it('creates a <script> block in the setup block’s language when the page has none', () => {
+    const page = '<script setup lang="ts">\nconst { data } = usePageQuery()\n</script>\n';
+    const result = rewriteFile(page, {
+      filename: '/app/app/pages/species/[id].vue',
+      relativePath: 'app/pages/species/[id].vue',
+      index: index(),
+      pageExports: { specifier: EXPORTS.specifier, names: ['useFlammePage', 'useFlammePage2'] },
+    });
+    expect(result.code).toBe(
+      '<script lang="ts">\nimport { useFlammePage, useFlammePage2 } from \'$flamme/pages/species__id_\'\n' +
+        `export { useFlammePage, useFlammePage2 }\n</script>\n${page}`,
+    );
+  });
+
+  it('writes a plain <script> for a page with no script at all, and appends to a compiled module', () => {
+    const template = '<template><p /></template>\n';
+    const plain = rewriteFile(template, {
+      filename: '/app/app/pages/about.vue',
+      relativePath: 'app/pages/about.vue',
+      index: index(),
+      pageExports: EXPORTS,
+    });
+    expect(plain.code.startsWith('<script>\nimport { useFlammePage }')).toBe(true);
+
+    const compiled = rewriteFile('export default {}\n', {
+      filename: '/app/app/pages/about.vue.ts',
+      relativePath: 'app/pages/about.vue',
+      index: index(),
+      pageExports: EXPORTS,
+    });
+    expect(compiled.code).toBe(
+      "export default {}\n\nimport { useFlammePage } from '$flamme/pages/species__id_'\nexport { useFlammePage }\n",
+    );
+  });
+
+  it('changes nothing without exports to add', () => {
+    const page = '<template><p /></template>\n';
+    const result = rewriteFile(page, {
+      filename: '/app/app/pages/about.vue',
+      relativePath: 'app/pages/about.vue',
+      index: index(),
+      pageExports: { specifier: EXPORTS.specifier, names: [] },
+    });
+    expect(result.changed).toBe(false);
+  });
+});
+
+/** The temp projects this suite creates, removed after each test. */
+const created: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(created.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+const SCHEMA =
+  'type Query { species(id: Int!): Species site: String }\ntype Species { id: ID! name: String! }\n';
+
+/** Writes a Nuxt-shaped project into a temp directory. */
+async function project(files: Readonly<Record<string, string>>): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'flamme-nuxt-'));
+  created.push(dir);
+  await Promise.all(
+    Object.entries(files).map(async ([path, content]) => {
+      const target = join(dir, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, 'utf8');
+    }),
+  );
+  return dir;
+}
+
+describe('one codegen pass over a Nuxt pages tree', () => {
+  it('writes the page modules, the registry and the inert shim, then prunes a page that lost its document', async () => {
+    const dir = await project({
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts':
+        "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
+      'app/pages/index.vue': '<template><p /></template>\n',
+      'app/pages/index.gql': 'query Home { site }\n',
+      'app/pages/species/[id].vue': '<template><p /></template>\n',
+      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/pages/moves/[id].vue': '<template><p /></template>\n',
+      'app/pages/moves/[id].gql': 'query Move($id: Int!) { species(id: $id) { id } }\n',
+    });
+    const run = await generateProject(dir);
+    expect([...run.routes.records.values()].map((record) => record.specifier).toSorted()).toEqual([
+      '$flamme/pages/index',
+      '$flamme/pages/moves__id_',
+      '$flamme/pages/species__id_',
+    ]);
+    const runtime = join(dir, '.flamme');
+    expect((await readdir(join(runtime, 'pages'))).toSorted()).toEqual([
+      'index.ts',
+      'moves__id_.ts',
+      'species__id_.ts',
+    ]);
+    expect(await readFile(join(runtime, 'routes.ts'), 'utf8')).toContain(
+      'registerFlammePages(flammePages)',
+    );
+    expect(await readFile(join(runtime, 'auto-routes.ts'), 'utf8')).toContain('export {}');
+
+    await rm(join(dir, 'app/pages/moves/[id].gql'));
+    await generateProject(dir);
+    expect((await readdir(join(runtime, 'pages'))).toSorted()).toEqual([
+      'index.ts',
+      'species__id_.ts',
+    ]);
+  });
+});
+
+/** A plugin-context stand-in. */
+function context(): PluginContextLike {
+  return {
+    warn: () => undefined,
+    error: (message: string): never => {
+      throw new Error(message);
+    },
+    addWatchFile: () => undefined,
+    getModuleIds: () => [][Symbol.iterator](),
+  };
+}
+
+describe('the plugin over a Nuxt pages tree', () => {
+  it('exports a page’s loaders from its component, types its usePageQuery, and leaves a carrier untyped', async () => {
+    const page =
+      '<script setup lang="ts">\nimport { usePageQuery } from \'@flamme/router/auto\'\nconst { data } = usePageQuery()\n</script>\n';
+    const dir = await project({
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts':
+        "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
+      'app/pages/species.vue': page,
+      'app/pages/species.gql': 'query Chrome { site }\n',
+      'app/pages/species/index.vue': page,
+      'app/pages/species/[id].vue': page,
+      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/components/Card.vue': page,
+    });
+    const state = createPluginState({});
+    await runConfig(state, { root: dir });
+    await runConfigResolved(state, {
+      root: dir,
+      command: 'build',
+      isProduction: true,
+      plugins: [],
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    const ctx = context();
+    await runBuildStart(state, ctx);
+
+    const child = await runTransform(state, ctx, page, join(dir, 'app/pages/species/[id].vue'));
+    expect(child?.code).toContain("import { usePageQuery } from '$flamme/pages/species__id_'");
+    expect(child?.code).toContain(
+      "import { useFlammePage } from '$flamme/pages/species__id_'\nexport { useFlammePage }",
+    );
+
+    const carrier = await runTransform(state, ctx, page, join(dir, 'app/pages/species/index.vue'));
+    expect(carrier?.code).toContain("import { usePageQuery } from '@flamme/router/auto'");
+    expect(carrier?.code).toContain("import { useFlammePage } from '$flamme/pages/species_index'");
+
+    const component = await runTransform(state, ctx, page, join(dir, 'app/components/Card.vue'));
+    expect(component).toBeNull();
+  });
+});

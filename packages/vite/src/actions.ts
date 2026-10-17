@@ -40,6 +40,7 @@ import { artifactSpecifier, documentNameOf, indexFromManifest } from './indexes.
 import {
   defaultRuntimeDir,
   fallbackConfig,
+  type FlammePluginOptions,
   loadProjectConfig,
   missingConfigError,
   warnOnPluginOrder,
@@ -47,7 +48,7 @@ import {
 import { rewriteFile } from './rewrite.js';
 import { ROUTES_SHIM_FILE, writeRoutes } from './routes.js';
 import { selectAnalyzer } from './analyzer.js';
-import { createPluginState, includeGlobs, type PluginState } from './state.js';
+import { createPluginState, includeGlobs, type PluginState, type RecordModuleLike } from './state.js';
 import {
   MANIFEST_RESOLVED_ID,
   MANIFEST_VIRTUAL_ID,
@@ -325,6 +326,29 @@ function reportRouteWarnings(
   }
 }
 
+/**
+ * One full codegen pass for a project root, outside any Vite server or build: the artifacts, the
+ * generated tsconfig and the route modules, exactly what `buildStart` writes.
+ *
+ * A host that prepares a project without starting Vite calls it (`@flamme/nuxt` runs it on
+ * `nuxi prepare`, so `nuxi typecheck` sees the artifacts). A compile error throws `CompileError`.
+ */
+export async function generateProject(
+  root: string,
+  options: FlammePluginOptions = {},
+): Promise<CodegenRun> {
+  const state = createPluginState(options);
+  await resolveConfigForRoot(state, root);
+  const config = state.config;
+  if (config === undefined) {
+    throw missingConfigError(root, new Error('the config did not resolve'));
+  }
+  await writeTsconfig(config.runtimeDir);
+  const run = await runCodegen({ config, cache: state.cache });
+  await writeRoutes(run.routes, config.runtimeDir);
+  return run;
+}
+
 /** The `buildStart` hook: codegen in build mode, a no-op in dev. */
 export async function runBuildStart(state: PluginState, context: ErrorContextLike): Promise<void> {
   if (state.command !== 'build') {
@@ -521,7 +545,7 @@ async function secondaryTransform(
     relativePath,
     index: state.index,
     documentExtensions: documentExtensionsOf(config.routing),
-    ...(record === undefined ? {} : { pageQueryRecord: record.specifier }),
+    ...recordOptions(record),
   });
   const documents = rewritten.documents.map((document) => document.name);
   if (record !== undefined) {
@@ -572,7 +596,7 @@ export async function runTransform(
       relativePath,
       index: state.index,
       documentExtensions: documentExtensionsOf(state.config.routing),
-      ...(record === undefined ? {} : { pageQueryRecord: record.specifier }),
+      ...recordOptions(record),
       analyze: (source, filename) => state.analyzer.analyze(source, filename),
     });
   } catch {
@@ -586,6 +610,24 @@ export async function runTransform(
     ...(record === undefined ? [] : [record.document]),
   ]);
   return { code: result.code, map: result.map === undefined ? null : viteMap(result.map, file) };
+}
+
+/**
+ * What a route component's record adds to its rewrite: the typed `usePageQuery()` import, for a
+ * record that has a document of its own, and the loader exports of a Nuxt page.
+ */
+function recordOptions(
+  record: RecordModuleLike | undefined,
+): Pick<Parameters<typeof rewriteFile>[1], 'pageQueryRecord' | 'pageExports'> {
+  if (record === undefined) {
+    return {};
+  }
+  return {
+    ...(record.document === '' ? {} : { pageQueryRecord: record.specifier }),
+    ...(record.exports === undefined
+      ? {}
+      : { pageExports: { specifier: record.specifier, names: record.exports } }),
+  };
 }
 
 /** Converts a MagicString sourcemap into the raw map Vite's hooks expect. */

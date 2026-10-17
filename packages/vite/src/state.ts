@@ -20,8 +20,10 @@ export interface RecordModuleLike {
   readonly specifier: string;
   /** The module's path relative to `runtimeDir` (`records/index.ts`). */
   readonly file: string;
-  /** The document the record's loader runs. */
+  /** The document the record's loader runs; `''` for a page with no document of its own. */
   readonly document: string;
+  /** The loaders a Nuxt page component exports from its `<script>` block, by name. */
+  readonly exports?: readonly string[];
 }
 
 /** Shared plugin state, created by {@link createPluginState}. */
