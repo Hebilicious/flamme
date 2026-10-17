@@ -19,7 +19,7 @@
  */
 import type { PageKey, RecordId, SerializedCache, SerializedChanges } from '@flamme/runtime';
 import { SNAPSHOT_VERSION } from './snapshot.js';
-import type { StoredMutation } from './types.js';
+import type { ConfirmedMutation, StoredMutation } from './types.js';
 
 /** The `queue` half of the envelope, in the same shape `encodeSnapshot` writes. */
 function encodeQueue(queue: readonly StoredMutation[]): string {
@@ -31,14 +31,9 @@ function member(key: string, value: string): string {
   return `${JSON.stringify(key)}:${value}`;
 }
 
-/** `true` when the queue and the drain time still match what the encoder holds. */
-function queueMatches(
-  queue: readonly StoredMutation[],
-  lastSyncedAt: number | null,
-  encodedQueue: string,
-  encodedLastSyncedAt: number | null,
-): boolean {
-  return lastSyncedAt === encodedLastSyncedAt && encodeQueue(queue) === encodedQueue;
+/** The `confirmed` member's value, or `''` when the envelope carries none. */
+function encodeConfirmed(confirmed: readonly ConfirmedMutation[]): string {
+  return confirmed.length === 0 ? '' : JSON.stringify(confirmed);
 }
 
 /** The persisted envelope, held as fragments so a small change costs a small encode. */
@@ -55,6 +50,7 @@ export class SnapshotEncoder {
   #fetchedAt = 0;
   #queue = '[]';
   #lastSyncedAt: number | null = null;
+  #confirmed = '';
   #encoded: string | null = null;
 
   /**
@@ -67,6 +63,7 @@ export class SnapshotEncoder {
     snapshot: SerializedCache,
     queue: readonly StoredMutation[],
     lastSyncedAt: number | null,
+    confirmed: readonly ConfirmedMutation[] = [],
   ): void {
     this.#compiler = snapshot.compiler;
     this.#fetchedAt = snapshot.fetchedAt;
@@ -86,7 +83,7 @@ export class SnapshotEncoder {
     for (const [key, page] of Object.entries(snapshot.pages)) {
       this.#pages.set(key, JSON.stringify(page));
     }
-    this.#setTail(queue, lastSyncedAt);
+    this.#setTail(queue, lastSyncedAt, confirmed);
     this.#encoded = null;
   }
 
@@ -95,6 +92,7 @@ export class SnapshotEncoder {
     changes: Extract<SerializedChanges, { readonly full: false }>,
     queue: readonly StoredMutation[],
     lastSyncedAt: number | null,
+    confirmed: readonly ConfirmedMutation[] = [],
   ): void {
     let touched = false;
     for (const [recordId, entry] of changes.records) {
@@ -114,7 +112,7 @@ export class SnapshotEncoder {
       this.#fetchedAt = changes.fetchedAt;
       touched = true;
     }
-    if (this.#setTail(queue, lastSyncedAt)) {
+    if (this.#setTail(queue, lastSyncedAt, confirmed)) {
       touched = true;
     }
     if (touched) {
@@ -122,16 +120,28 @@ export class SnapshotEncoder {
     }
   }
 
-  /** Replaces the queue and the drain time alone, for a queue merged with another tab's. */
-  replaceQueue(queue: readonly StoredMutation[], lastSyncedAt: number | null): void {
-    if (this.#setTail(queue, lastSyncedAt)) {
+  /** Replaces the queue, the drain time and the confirmations alone, leaving the cache as it is. */
+  replaceQueue(
+    queue: readonly StoredMutation[],
+    lastSyncedAt: number | null,
+    confirmed: readonly ConfirmedMutation[] = [],
+  ): void {
+    if (this.#setTail(queue, lastSyncedAt, confirmed)) {
       this.#encoded = null;
     }
   }
 
-  /** `true` when the queue or the drain time differ from what the encoder holds. */
-  queueDiffers(queue: readonly StoredMutation[], lastSyncedAt: number | null): boolean {
-    return !queueMatches(queue, lastSyncedAt, this.#queue, this.#lastSyncedAt);
+  /** `true` when the queue, the drain time or the confirmations differ from what the encoder holds. */
+  queueDiffers(
+    queue: readonly StoredMutation[],
+    lastSyncedAt: number | null,
+    confirmed: readonly ConfirmedMutation[] = [],
+  ): boolean {
+    return (
+      lastSyncedAt !== this.#lastSyncedAt ||
+      encodeQueue(queue) !== this.#queue ||
+      encodeConfirmed(confirmed) !== this.#confirmed
+    );
   }
 
   /** The envelope as one string; assembled once per change and cached in between. */
@@ -160,6 +170,7 @@ export class SnapshotEncoder {
       this.#queue,
       ',"lastSyncedAt":',
       this.#lastSyncedAt === null ? 'null' : String(this.#lastSyncedAt),
+      this.#confirmed === '' ? '' : `,"confirmed":${this.#confirmed}`,
       '}',
     );
     this.#encoded = parts.join('');
@@ -185,12 +196,21 @@ export class SnapshotEncoder {
     return true;
   }
 
-  /** Stores the queue and the drain time, reporting whether either changed. */
-  #setTail(queue: readonly StoredMutation[], lastSyncedAt: number | null): boolean {
+  /** Stores the queue, the drain time and the confirmations, reporting whether any changed. */
+  #setTail(
+    queue: readonly StoredMutation[],
+    lastSyncedAt: number | null,
+    confirmed: readonly ConfirmedMutation[],
+  ): boolean {
     const encoded = encodeQueue(queue);
-    const changed = encoded !== this.#queue || lastSyncedAt !== this.#lastSyncedAt;
+    const encodedConfirmed = encodeConfirmed(confirmed);
+    const changed =
+      encoded !== this.#queue ||
+      lastSyncedAt !== this.#lastSyncedAt ||
+      encodedConfirmed !== this.#confirmed;
     this.#queue = encoded;
     this.#lastSyncedAt = lastSyncedAt;
+    this.#confirmed = encodedConfirmed;
     return changed;
   }
 }

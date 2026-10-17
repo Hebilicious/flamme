@@ -9,12 +9,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_KEY, createLocalFirst, memoryAdapter } from '../src/index.js';
+import type { TransportResponse } from '@flamme/runtime';
 import type { LocalChannel, LocalChannelFactory } from '../src/index.js';
 import { infoArtifact, setNameArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
 import {
   createHarness,
   flushQueue,
   namePayload,
+  setNameData,
+  toggleData,
   togglePayload,
   type Harness,
 } from './fixture/harness.js';
@@ -23,7 +26,9 @@ import {
   channelHub,
   decodedSnapshot,
   fakeLocks,
+  gate,
   recordingAdapter,
+  refusingAdapter,
   waitFor,
   type FakeLocks,
   type RecordingAdapter,
@@ -189,6 +194,195 @@ describe('two tabs, one queue', () => {
     expect(storedQueue(adapter)).toHaveLength(2);
     expect(storedQueue(adapter)[0]).toBe(outcome.id);
     expect(second.local.queue.map((entry) => entry.id)[0]).toBe(outcome.id);
+    first.dispose();
+    second.dispose();
+  });
+});
+
+describe('a write is encoded under the storage lock', () => {
+  it('keeps the entry another tab queued when two writes of one tab run back to back', async () => {
+    const shared = profile();
+    const first = shared.tab();
+    const second = shared.tab();
+    shared.transport.online = false;
+    const queued = await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    expect(storedQueue(shared.adapter)).toEqual([queued.id]);
+
+    await second.client.query(infoArtifact(), { variables: { id: 1 } }).catch(() => undefined);
+    await Promise.all([second.local.persist(), second.local.persist()]);
+
+    expect(storedQueue(shared.adapter)).toEqual([queued.id]);
+    first.dispose();
+    second.dispose();
+  });
+
+  it('keeps it across a reload when a retry writes twice in the other tab', async () => {
+    const shared = profile();
+    const first = shared.tab();
+    const second = shared.tab();
+    let queuedId: string | null = null;
+    shared.transport.script = async (request): Promise<TransportResponse> => {
+      if (request.operationName === 'SetName' && queuedId === null) {
+        shared.transport.online = false;
+        const outcome = await first.local.mutate(toggleFavoriteArtifact(), {
+          variables: { id: 1 },
+        });
+        queuedId = outcome.id;
+        throw new Error('the connection was reset');
+      }
+      throw new Error('the network is unreachable');
+    };
+    await second.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'Ivysaur' } });
+    await flushQueue();
+    first.dispose();
+    second.dispose();
+
+    const reloaded = profile();
+    reloaded.transport.online = false;
+    const reopened = createHarness({
+      adapter: shared.adapter,
+      transport: reloaded.transport,
+      locks: reloaded.locks,
+      channel: reloaded.channel,
+    });
+    await reopened.local.restore();
+    expect(queuedId).not.toBeNull();
+    expect(reopened.local.queue.map((entry) => entry.id)).toContain(queuedId);
+    reopened.dispose();
+  });
+
+  it('never brings back an entry another tab confirmed', async () => {
+    const shared = profile();
+    const first = shared.tab();
+    shared.transport.online = false;
+    const queued = await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    const second = createHarness({
+      adapter: shared.adapter,
+      transport: shared.transport,
+      locks: shared.locks,
+    });
+    await second.local.restore();
+    expect(second.local.queue.map((entry) => entry.id)).toEqual([queued.id]);
+
+    shared.transport.online = true;
+    await first.local.flush();
+    expect(storedQueue(shared.adapter)).toEqual([]);
+
+    await second.client.query(infoArtifact(), { variables: { id: 1 } });
+    await Promise.all([second.local.persist(), second.local.persist()]);
+
+    expect(storedQueue(shared.adapter)).toEqual([]);
+    expect(second.local.status.pending).toBe(0);
+    first.dispose();
+    second.dispose();
+  });
+});
+
+describe('a confirmation learned from the stored queue', () => {
+  it('shows the server’s value in the tab that waited for the lock', async () => {
+    const shared = profile();
+    const first = shared.tab();
+    const second = shared.tab();
+    await second.client.query(infoArtifact(), { variables: { id: 1 } });
+    shared.transport.online = false;
+    await first.local.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: togglePayload(true),
+    });
+    await flushQueue();
+    expect(second.readSpecies()?.favorite).toBe(true);
+
+    shared.transport.online = true;
+    await Promise.all([first.local.flush(), second.local.flush()]);
+    await flushQueue();
+
+    expect(second.local.status.pending).toBe(0);
+    expect(second.readSpecies()?.favorite).toBe(shared.transport.server.favorite);
+    first.dispose();
+    second.dispose();
+  });
+
+  it('applies the payload and answers the waiting call without any broadcast', async () => {
+    const adapter = recordingAdapter();
+    const transport = createDemoTransport();
+    const locks = fakeLocks();
+    const first = createHarness({ adapter, transport, locks });
+    const second = createHarness({ adapter, transport, locks });
+    await second.client.query(infoArtifact(), { variables: { id: 1 } });
+    transport.online = false;
+    await first.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'Ivysaur' } });
+    await first.local.mutate(setNameArtifact(), { variables: { id: 1, name: 'Venusaur' } });
+    transport.online = true;
+
+    const held = gate();
+    let holding = true;
+    transport.script = async (request): Promise<TransportResponse> => {
+      if (request.operationName === 'SetName') {
+        if (holding) {
+          holding = false;
+          await held.opened;
+        }
+        return { data: setNameData(String(request.variables['name'])) };
+      }
+      transport.server.favorite = true;
+      return { data: toggleData(true) };
+    };
+    const delivering = first.local.flush();
+    await waitFor(() => transport.calls.length > 1);
+    const waiting = second.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await waitFor(() => storedQueue(adapter).length === 3);
+    held.open();
+    await delivering;
+    const outcome = await waiting;
+
+    expect(mutationCalls(transport)).toEqual(['SetName', 'SetName', 'ToggleFavorite']);
+    expect(outcome).toEqual({ status: 'confirmed', id: outcome.id, data: toggleData(true) });
+    expect(second.readSpecies()?.favorite).toBe(true);
+    expect(second.local.status.pending).toBe(0);
+    first.dispose();
+    second.dispose();
+  });
+});
+
+describe('a credentials hold', () => {
+  it('reaches the other tab, which sends nothing until the hold is lifted', async () => {
+    const shared = profile();
+    const first = shared.tab();
+    const second = shared.tab();
+    shared.transport.failNextWith = 'http401';
+    await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await waitFor(() => second.local.status.awaitingCredentials);
+    expect(second.local.status.error?.kind).toBe('auth');
+
+    await second.local.flush();
+    expect(mutationCalls(shared.transport)).toEqual(['ToggleFavorite']);
+
+    await first.local.resume();
+    await waitFor(() => !second.local.status.awaitingCredentials);
+    expect(second.local.status.error).toBeNull();
+    expect(mutationCalls(shared.transport)).toEqual(['ToggleFavorite', 'ToggleFavorite']);
+    first.dispose();
+    second.dispose();
+  });
+});
+
+describe('an entry the adapter refused', () => {
+  it('is not announced to the other tab until a write holds it', async () => {
+    const disk = refusingAdapter();
+    const locks = fakeLocks();
+    const channel = channelHub();
+    const transport = createDemoTransport();
+    const tab = (): Harness => createHarness({ adapter: disk.adapter, transport, locks, channel });
+    const first = tab();
+    const second = tab();
+    transport.online = false;
+    await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    expect(second.local.status.pending).toBe(0);
+
+    disk.heal();
+    await first.local.persist();
+    await waitFor(() => second.local.status.pending === 1);
     first.dispose();
     second.dispose();
   });
