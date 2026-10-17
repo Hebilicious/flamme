@@ -86,8 +86,11 @@ The key lives in `extensions` so it survives [persisted queries](/persisted-quer
 is `{ variables, operationName, extensions: { persistedQuery, idempotencyKey } }`, and the retry with
 the document carries the same two members.
 
-Before an entry's first attempt leaves the client, the store writes it durably with `sent: true`.
-That mark is the journal a recovery reads. A store that finds `sent` on an entry it did not send
+Nothing leaves the client before the adapter holds it. `mutate()` sends only after the write that
+queues the entry succeeded, and before an entry's first attempt the store writes it durably with
+`sent: true`. When the adapter refuses either write (a full disk), the entry stays pending and
+visible, the failure is a `storage` error, and the next flush tries the write again. The `sent` mark
+is the journal a recovery reads. A store that finds `sent` on an entry it did not send
 itself in this page load (after a crash, a reload, or a tab that died in the middle of a delivery)
 cannot know whether the server committed it, so its first attempt asks only for the receipt:
 
@@ -96,8 +99,10 @@ cannot know whether the server committed it, so its first attempt asks only for 
 ```
 
 A receipt confirms the entry exactly like a fresh answer. A 404 means the mutation never committed,
-and the store sends the entry for real, with the same key. A 404 to an ordinary attempt is not a
-replay answer and still parks the entry.
+and the store sends the entry for real, with the same key. That inference holds only while the
+server still has the receipt under the same scope, which is what the
+[retention and scope rules](#receipt-retention-and-scope) below guarantee. A 404 to an ordinary
+attempt is not a replay answer and still parks the entry.
 
 ### The server contract
 
@@ -106,13 +111,33 @@ the client still sends the key, and a server that ignores it runs a repeated att
 
 | Rule | What the server does |
 | --- | --- |
-| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is whoever the request is authenticated as; a key never crosses scopes. Record only a committed result: an execution error that rolls the transaction back leaves no receipt, so the next attempt runs again. |
+| Receipt | For a mutation whose `extensions.idempotencyKey` is a non-empty string, record a receipt `(scope, key) → result` **in the same transaction as the mutation's writes**. The scope is the stable id of the user the request is authenticated as, never a session id; a key never crosses scopes. Record only a committed result: an execution error that rolls the transaction back leaves no receipt, so the next attempt runs again. |
 | Repeat | When the key already has a receipt, answer the stored result with HTTP 200 and do not run the resolvers. Refuse (HTTP 422) a key that arrives with a different operation or different variables. |
 | Replay only | When `extensions.replayOnly` is `true`, never run the mutation: answer the receipt, or HTTP 404 when there is none. |
 | Lock | Serialize the attempts that share `(scope, key)` across every process that serves the endpoint (a row lock, or an advisory lock on the pair), and read the receipt while holding it. A unique index alone is not enough: two attempts that both find no receipt both run. |
 
-Receipts outlive any realistic queue: keep them at least as long as a device can stay offline with
-an entry pending. And the receipt covers only what the transaction covers. A side effect outside it
+### Receipt retention and scope
+
+A replay-only 404 is read as "never committed", so a missing receipt must never mean anything else:
+
+- **Retention.** Keep a receipt at least as long as an entry can stay queued: the longest a device
+  can stay offline, signed out or waiting on a parked entry. A receipt that expires while its entry
+  is still queued turns a committed write into a 404, and the client runs it again. With no bound on
+  how long a queue can wait, do not expire receipts at all.
+- **Scope.** Scope receipts by the user's stable id, never by a session or token id. A 401 holds the
+  queue until the user signs back in, and the new session is a new session id: under a session
+  scope, the entry's receipt would be invisible to the replay, and a committed write would run again.
+
+**One user per queue.** The queue holds what one user did on this device, and it is delivered with
+whatever credentials the transport carries when it drains. The store cannot tell users apart, so the
+app keys the store per user: ``createLocalFirst({ key: `app.local.${userId}` })`` (or the same key in
+`createFlamme({ local })`), and opens the next user's store when another user signs in. Never let a
+second user's session drain the first user's queue: under the second user's scope there is no
+receipt, so the first user's writes would run again, as the wrong user. Switching stores at runtime
+without a reload is [issue #19](https://github.com/Hebilicious/flamme/issues/19); until it lands, a
+reload after the switch is the supported path.
+
+The receipt covers only what the transaction covers. A side effect outside it
 (an email, a payment, a call to another service) needs its own idempotency, keyed by the same value:
 pass the key to the payment provider, or record the email in the transaction and send it from an
 outbox.
@@ -160,10 +185,17 @@ Two tabs on one adapter key share one queue. With Web Locks (`navigator.locks`) 
 under a lock named `<key>:delivery`, so one tab drains the queue at a time, and it merges the stored
 queue when it takes the lock, so an entry the other tab confirmed meanwhile is dropped instead of
 sent. Storage writes take a separate `<key>:storage` lock and merge the stored queue before they
-write, so one tab persisting its cache never removes an entry the other tab queued, and a delivery
-never waits for a cache write. A `BroadcastChannel` named after the key tells the other tabs when an
-entry is queued, confirmed, parked or discarded, so their status and optimistic layers follow without
-re-reading the snapshot.
+write, encoding the payload only once they hold the lock, so one tab persisting its cache never
+removes an entry the other tab queued nor brings back one it confirmed, and a delivery never waits
+for a cache write. A `BroadcastChannel` named after the key tells the other tabs when an entry is
+queued (once it is durable), confirmed, parked or discarded, and when a credentials hold starts or
+ends, so their status and optimistic layers follow without re-reading the snapshot.
+
+A tab can learn from the stored queue that another tab confirmed an entry before the message
+arrives, or without it. The snapshot therefore carries the most recent confirmations (`confirmed`,
+the last 32, written only when the tabs coordinate), and the tab applies the server's payload from
+there exactly as it would have from its own delivery: the confirmed value is on screen and a
+`mutate()` call waiting on the entry gets its data, whichever arrives first.
 
 A host without Web Locks (an insecure context, an old browser) keeps one tab's behaviour and reports
 `status.coordinated === false`. Two tabs can then send the same entry, and the receipt is what keeps
@@ -174,4 +206,9 @@ the server at one run.
 A 401 or 403 is not a rejected mutation: the entry stays pending, `status.awaitingCredentials` is
 `true`, `status.error.kind` is `'auth'`, and nothing is retried on a timer. Call `local.resume()`
 (`useSyncStatus().resume()`) once the user has signed back in, and the queue picks up where it
-stopped, with the same keys. `retry()` lifts the hold too, along with any parked entry.
+stopped, with the same keys. `retry()` lifts the hold too, along with any parked entry. The hold and
+its lifting reach the other tabs on the channel, so a second tab does not spend its own 401.
+
+The hold is not persisted. A reload, or a tab opened later, makes one attempt, and that attempt is
+the check that tells a fresh sign-in from an expired one: an app that never calls `resume()` still
+delivers once the user is signed in again. It costs one 401 per page load while signed out.

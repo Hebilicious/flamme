@@ -323,4 +323,8 @@ yourself to make a query result durable sooner.
   reaches.
 - **No background sync.** Replay happens while the page is alive.
 - **An adapter failure keeps the app working in memory.** A failed read or write is reported as a
-  `storage` error, and the store keeps serving the cache it has.
+  `storage` error, and the store keeps serving the cache it has. A queued write is shown but not
+  sent until the adapter accepts it, because an entry that leaves without a durable record cannot be
+  recovered after a crash; the next flush tries the write again.
+- **One user per store key.** The queue is delivered with whatever credentials the transport
+  carries, so key the store per user ([Offline](/offline#receipt-retention-and-scope)).
