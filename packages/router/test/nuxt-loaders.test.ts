@@ -584,8 +584,7 @@ describe('page loaders exported from the page component', () => {
     const transport = countingTransport();
     const mounted = await mount(transport);
     const guard = fixture.species.guards[0];
-    const route = mounted.router.resolve('/species/1');
-    const failure = guard?._.load(route, mounted.router);
+    const failure = guard?._.load(mounted.router.currentRoute.value, mounted.router);
     await expect(failure).rejects.toThrow(/FLM4021/u);
     mounted.dispose();
   });
