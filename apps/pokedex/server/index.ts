@@ -12,6 +12,14 @@ export type { PokedexContext, SpeciesFavoriteToggledEvent } from './context.js';
 export { dataset } from './dataset.js';
 export type { MoveRecord, PokedexDataset, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
 export { createGraphqlHandler, graphqlHandler } from './handler.js';
+export { createMemoryReceiptStore, readIdempotency, runIdempotent } from './idempotency.js';
+export type {
+  IdempotentOutcome,
+  IdempotentRequest,
+  Receipt,
+  ReceiptResult,
+  ReceiptStore,
+} from './idempotency.js';
 export type { GraphQLHandler, GraphQLHandlerOptions } from './handler.js';
 export { createPubSub } from './pubsub.js';
 export type { PubSub } from './pubsub.js';

@@ -19,6 +19,11 @@
  * as the dev server does. Reads `{ query, variables, operationName }` from a
  * POST body or from the query string, and always answers JSON: `{ data }` on
  * success, `{ errors }` for a malformed request or a bad document.
+ *
+ * A POSTed mutation whose `extensions` carry an `idempotencyKey` runs through
+ * {@link runIdempotent}: a key the handler already holds a receipt for answers
+ * that receipt without running again, and `replayOnly` answers 404 when there
+ * is none. That is the server contract `@flamme/local`'s queue relies on.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Buffer } from 'node:buffer';
@@ -26,6 +31,7 @@ import { Buffer } from 'node:buffer';
 import {
   execute,
   Kind,
+  OperationTypeNode,
   parse,
   validate,
   type DocumentNode,
@@ -35,6 +41,12 @@ import {
 } from 'graphql';
 
 import { createContext, type PokedexContext } from './context.js';
+import {
+  createMemoryReceiptStore,
+  readIdempotency,
+  runIdempotent,
+  type ReceiptStore,
+} from './idempotency.js';
 import {
   hasIncrementalDirectives,
   planIncremental,
@@ -56,6 +68,10 @@ export interface GraphQLHandlerOptions {
    * socket) can observe the initial payload before the deferred data. `0` writes them back to back.
    */
   deferDelayMs?: number;
+  /** Where mutation receipts live. Default: a fresh in-memory store per handler. */
+  receipts?: ReceiptStore;
+  /** The receipt scope of a request: its user or session. Default `'anonymous'`, one scope. */
+  scope?: (request: IncomingMessage) => string;
 }
 
 export type GraphQLHandler = (
@@ -67,6 +83,7 @@ interface GraphQLRequestPayload {
   query: unknown;
   variables: Record<string, unknown> | undefined;
   operationName: string | undefined;
+  extensions: unknown;
 }
 
 type PayloadResult = { payload: GraphQLRequestPayload } | { error: string };
@@ -125,6 +142,7 @@ async function readPostPayload(request: IncomingMessage): Promise<PayloadResult>
         query: body['query'],
         variables: asVariables(body['variables']),
         operationName: normalizeOperationName(body['operationName']),
+        extensions: body['extensions'],
       },
     };
   } catch (error) {
@@ -150,6 +168,7 @@ function readGetPayload(request: IncomingMessage): PayloadResult {
         query: url.searchParams.get('query') ?? undefined,
         variables: asVariables(url.searchParams.get('variables')),
         operationName: normalizeOperationName(url.searchParams.get('operationName')),
+        extensions: undefined,
       },
     };
   } catch (error) {
@@ -275,6 +294,8 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
   const context = options.context ?? createContext();
   const schema = options.schema ?? createSchema(context);
   const contextValue = options.schema === undefined ? context : options.context;
+  const receipts = options.receipts ?? createMemoryReceiptStore();
+  const scopeOf = options.scope ?? ((): string => 'anonymous');
 
   return async function handle(request, response): Promise<void> {
     const method = (request.method ?? 'GET').toUpperCase();
@@ -301,7 +322,7 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
         return;
       }
 
-      const { query, variables, operationName } = result.payload;
+      const { query, variables, operationName, extensions } = result.payload;
       if (typeof query !== 'string' || query.trim() === '') {
         writeErrors(response, GRAPHQL_ERROR_STATUS, ['Must provide a query string.']);
         return;
@@ -347,6 +368,31 @@ export function createGraphqlHandler(options: GraphQLHandlerOptions = {}): Graph
         variableValues: variables,
         operationName,
       };
+
+      const idempotency =
+        operationOf(document, operationName)?.operation === OperationTypeNode.MUTATION
+          ? readIdempotency(extensions)
+          : null;
+      if (idempotency !== null) {
+        const outcome = await runIdempotent(
+          receipts,
+          {
+            scope: scopeOf(request),
+            key: idempotency.key,
+            replayOnly: idempotency.replayOnly,
+            fingerprint: JSON.stringify([query, operationName ?? null, variables ?? {}]),
+          },
+          async () => execute(executionArgs),
+        );
+        if (outcome.kind === 'missing') {
+          writeErrors(response, 404, ['No receipt for this idempotency key.']);
+        } else if (outcome.kind === 'conflict') {
+          writeErrors(response, 422, ['This idempotency key was used for a different mutation.']);
+        } else {
+          writeJson(response, 200, outcome.result);
+        }
+        return;
+      }
 
       writeJson(response, 200, await execute(executionArgs));
     } catch (error) {

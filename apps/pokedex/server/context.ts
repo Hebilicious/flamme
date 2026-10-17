@@ -15,11 +15,17 @@ export interface SpeciesFavoriteToggledEvent {
 export interface PokedexContext {
   favorites: Set<number>;
   events: PubSub<SpeciesFavoriteToggledEvent>;
+  /**
+   * How many times a mutation resolver ran. A receipt answered for a repeated idempotency key does
+   * not run one, which is what the delivery tests count.
+   */
+  writes: number;
 }
 
 export function createContext(): PokedexContext {
   return {
     favorites: new Set<number>(),
     events: createPubSub<SpeciesFavoriteToggledEvent>(),
+    writes: 0,
   };
 }
