@@ -127,6 +127,43 @@ describe('the persisted-query HTTP body', () => {
   });
 });
 
+describe('request extensions', () => {
+  it('sends them next to the persisted-query marker, on the id-only body and on the retry', async () => {
+    const fake = recorder((body) =>
+      body['query'] === undefined ? json(NOT_FOUND) : json({ data: { ok: true } }),
+    );
+    const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
+
+    await transport(
+      { ...persistedRequest(), extensions: { idempotencyKey: 'entry-1' } },
+      new AbortController().signal,
+    );
+
+    const marker = { version: 1, sha256Hash: infoArtifact().hash };
+    expect(fake.calls.map((call) => call.body['extensions'])).toEqual([
+      { idempotencyKey: 'entry-1', persistedQuery: marker },
+      { idempotencyKey: 'entry-1', persistedQuery: marker },
+    ]);
+  });
+
+  it('sends them alone when persisted queries are off', async () => {
+    const fake = recorder(() => json({ data: {} }));
+    const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
+
+    await transport(
+      { ...plainRequest(), extensions: { idempotencyKey: 'entry-2', replayOnly: true } },
+      new AbortController().signal,
+    );
+
+    expect(fake.calls[0]?.body).toEqual({
+      query: infoArtifact().raw,
+      variables: { id: 1 },
+      operationName: 'Info',
+      extensions: { idempotencyKey: 'entry-2', replayOnly: true },
+    });
+  });
+});
+
 describe('the not-found retry', () => {
   it('retries exactly once with the full document', async () => {
     const fake = recorder((body) =>
