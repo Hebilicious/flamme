@@ -9,7 +9,7 @@ use flamme_core::emit::emit_artifact;
 use flamme_core::extract::{DocumentSurface, RawDocument};
 use flamme_core::ir::build_ir;
 use flamme_core::offsets::{Offset, SourceText};
-use flamme_core::schema::{build_schema_index, SchemaIndex, SchemaIndexOptions};
+use flamme_core::schema::{build_schema_index, SchemaIndexOptions};
 use flamme_core::validate::{prepare_project, validate_project, ValidateOptions};
 
 /// A schema with argument-taking fields on a keyed record, an embedded type and a link.
@@ -60,16 +60,16 @@ fn query(name: &str, text: &str) -> RawDocument {
     document(name, ArtifactKind::Query, text)
 }
 
-/// The indexed test schema.
-fn schema(config: &RustConfig) -> SchemaIndex {
-    build_schema_index(SCHEMA, &SchemaIndexOptions::from_config(config), "<inline>")
-        .expect("the test schema indexes")
-}
-
 /// Compiles a set of inline documents with the default config.
 fn compile(documents: Vec<RawDocument>) -> (Vec<IrDocument>, Vec<Diagnostic>, Vec<String>) {
+    compile_against(SCHEMA, documents)
+}
+
+/// Compiles a set of inline documents against another schema.
+fn compile_against(sdl: &str, documents: Vec<RawDocument>) -> (Vec<IrDocument>, Vec<Diagnostic>, Vec<String>) {
     let config = RustConfig::default();
-    let schema = schema(&config);
+    let schema = build_schema_index(sdl, &SchemaIndexOptions::from_config(&config), "<inline>")
+        .expect("the test schema indexes");
     let prepared = prepare_project(&config, &schema, &documents);
     let mut diagnostics: Vec<Diagnostic> = prepared.diagnostics.clone();
     diagnostics.extend(validate_project(&ValidateOptions {
@@ -410,4 +410,107 @@ fn a_document_without_bindings_prints_as_before() {
     let info = artifact(&artifacts, "Info");
     assert!(info.raw.contains("fragment Plain on Species"), "{}", info.raw);
     assert!(info.raw.contains("...Plain"), "{}", info.raw);
+}
+
+#[test]
+fn an_unbound_argument_is_recorded_as_null_so_a_parent_variable_never_leaks_in() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment("Loc", "fragment Loc on Species @arguments(locale: { type: \"String\" }) { name(locale: $locale) }"),
+        query("Q", "query Q($locale: String) { species(id: 1) { id ...Loc } other: species(id: 2) { id name(locale: $locale) } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let q = artifact(&artifacts, "Q");
+    assert_eq!(
+        species(q).fragments.get("Loc").expect("reference").arguments.get("locale"),
+        Some(&GraphQLValue::NullValue)
+    );
+    assert_eq!(species(q).fields.get("name").expect("name").key_raw, "name(locale: null)");
+    assert!(!q.raw.contains("name(locale: $locale)\n}\n\nfragment"), "{}", q.raw);
+}
+
+#[test]
+fn a_spread_condition_on_an_operation_variable_inside_a_fragment_is_flm1058() {
+    let lines = messages(&compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        fragment("Cond", "fragment Cond on Species { id ...LocalizedName @include(if: $show) }"),
+        fragment("Ok", "fragment Ok on Species @arguments(show: { type: \"Boolean!\" }) { id ...LocalizedName @include(if: $show) }"),
+        query("Q", "query Q($show: Boolean!) { species(id: 1) { id ...Cond ...Ok @with(show: $show) } }"),
+    ])
+    .1);
+    let flm1058: Vec<&String> = lines.iter().filter(|line| line.starts_with("FLM1058")).collect();
+    assert_eq!(flm1058.len(), 1, "{lines:?}");
+    assert!(flm1058[0].contains("inside fragment \"Cond\" reads \"$show\""), "{lines:?}");
+}
+
+#[test]
+fn an_alias_colliding_with_a_field_of_an_unmasked_spread_is_flm1057() {
+    let lines = messages(&compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        fragment("L", "fragment L on Species { id name }"),
+        query("Q", "query Q { species(id: 1) { id ...L @mask_disable ...LocalizedName @with(locale: \"ja\") @as(name: \"name\") } }"),
+    ])
+    .1);
+    assert!(lines.contains(&"FLM1057: @as(name: \"name\") collides with the field \"name\" in the same selection.".to_string()), "{lines:?}");
+}
+
+#[test]
+fn an_alias_inside_an_unmasked_spread_becomes_the_parents_property() {
+    let (artifacts, diagnostics, modules) = compile(vec![
+        fragment("LocalizedName", LOCALIZED_NAME),
+        fragment("Plate", "fragment Plate on Species { id ...LocalizedName @with(locale: \"ja\") @as(name: \"japanese\") }"),
+        query("Q", "query Q { species(id: 1) { id ...Plate @mask_disable } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let q = artifact(&artifacts, "Q");
+    let alias = species(q).fragment_aliases.get("japanese").expect("the alias is the parent's own");
+    assert_eq!(alias.arguments.get("locale"), Some(&GraphQLValue::StringValue { value: "ja".into() }));
+    assert!(module(&artifacts, &modules, "Q").contains("readonly japanese: {"));
+}
+
+#[test]
+fn an_inline_field_whose_own_arguments_depend_on_the_binding_is_aliased() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment("St", "fragment St on Species @arguments(scale: { type: \"Int\", default: 1 }) { stats(scale: $scale) { hp } }"),
+        query("Q", "query Q { species(id: 1) { id ...St ...St @with(scale: 2) @as(name: \"doubled\") } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let q = artifact(&artifacts, "Q");
+    let keys: Vec<&str> = species(q).fields.values().map(|field| field.key_raw.as_str()).collect();
+    assert!(keys.contains(&"stats(scale: 1)") && keys.contains(&"stats(scale: 2)"), "{keys:?}");
+    assert!(q.raw.contains(": stats(scale: 2)"), "{}", q.raw);
+}
+
+#[test]
+fn a_literal_enum_is_keyed_like_a_bound_one() {
+    let (artifacts, diagnostics, _) = compile(vec![
+        fragment("Name", "fragment Name on Species @arguments(format: { type: \"NameFormat!\", default: Display }) { name(format: $format) }"),
+        query("Bound", "query Bound { species(id: 1) { id ...Name @with(format: Slug) } }"),
+        query("Literal", "query Literal { species(id: 1) { id name(format: Slug) } }"),
+    ]);
+    assert!(diagnostics.is_empty(), "{:?}", messages(&diagnostics));
+    let bound = &species(artifact(&artifacts, "Bound")).fields.get("name").expect("name").key_raw;
+    let literal = &species(artifact(&artifacts, "Literal")).fields.get("name").expect("name").key_raw;
+    assert_eq!(bound, literal);
+    assert_eq!(literal, "name(format: \"Slug\")");
+}
+
+const PAGED_SCHEMA: &str = r#"
+type Query { species(id: Int!): Species node(id: ID!): Node }
+interface Node { id: ID! }
+type Species implements Node { id: ID! moves(first: Int, after: String, last: Int, before: String): MoveConnection! }
+type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
+type MoveEdge { cursor: String! node: Move! }
+type Move { id: ID! name: String! }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+"#;
+
+#[test]
+fn a_page_size_bound_by_a_fragment_argument_is_reported_accurately() {
+    let lines = messages(&compile_against(PAGED_SCHEMA, vec![
+        fragment("Moves", "fragment Moves on Species @arguments(count: { type: \"Int!\", default: 2 }) { id moves(first: $count) @paginate(mode: Infinite) { edges { node { id name } } } }"),
+        query("Q", "query Q { species(id: 1) { id ...Moves @with(count: 3) } }"),
+    ])
+    .1);
+    assert!(lines.iter().any(|line| line.starts_with("FLM1034: Field \"moves\" in document \"Moves\" takes its \"first\" from the fragment argument \"$count\"")), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.contains("must have either a \"first\"")), "{lines:?}");
 }

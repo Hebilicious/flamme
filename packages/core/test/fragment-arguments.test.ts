@@ -263,3 +263,77 @@ describe('SSR', () => {
     expect(read('japanese')).toBe('フシギダネ');
   });
 });
+
+describe('an unbound argument under a parent variable of the same name', () => {
+  const LOC_SCHEMA = `type Query { species(id: Int!): Species }
+type Species { id: Int! locName(locale: String): String! }
+`;
+
+  it('never writes the default-locale value under the parent variable’s key', async () => {
+    const compiled = await compileFixture({
+      'schema.graphql': LOC_SCHEMA,
+      'src/Loc.gql':
+        'fragment Loc on Species @arguments(locale: { type: "String" }) { locName(locale: $locale) }\n',
+      'src/Q.gql':
+        'query Q($locale: String) { species(id: 1) { id ...Loc } other: species(id: 2) { id locName(locale: $locale) } }\n',
+      'src/Q2.gql': 'query Q2 { species(id: 1) { id locName(locale: "fr") } }\n',
+    });
+    open.push(compiled);
+    expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    const schema = buildSchema(LOC_SCHEMA);
+    const root = {
+      species: ({ id }: { id: number }) => ({
+        id,
+        locName: ({ locale }: { locale?: string }) => `loc-${locale ?? 'none'}`,
+      }),
+    };
+    const client = createClient({
+      defaultKeys: ['id'],
+      fetch: async (request: TransportRequest) => {
+        const result = await execute({
+          schema,
+          document: parse(request.query),
+          rootValue: root,
+          variableValues: { ...request.variables },
+        });
+        return { data: result.data ?? null };
+      },
+    });
+    const loc = artifactOf(compiled.document('Loc'), 'fragment');
+    const q = artifactOf(compiled.document('Q'), 'query');
+    const first = await client.query(q, { variables: { locale: 'fr' } });
+    const ref = reference(record(record(first.data)['species']), 'Loc');
+    expect(ref?.variables).toEqual({ locale: null });
+    expect(record(client.readFragment(loc, ref).data)['locName']).toBe('loc-none');
+
+    await client.query(q, { variables: { locale: 'fr' }, policy: 'NetworkOnly' });
+    const q2 = client.readQuery(artifactOf(compiled.document('Q2'), 'query'), {});
+    expect(q2.partial).toBe(true);
+  });
+});
+
+describe('a paginated fragment whose argument shares a companion variable', () => {
+  it('is FLM1059 instead of a companion that declares the variable twice', async () => {
+    const compiled = await compileFixture({
+      'schema.graphql': `type Query { species(id: Int!): Species node(id: ID!): Node }
+interface Node { id: ID! }
+type Species implements Node { id: ID! moves(first: Int, after: String, last: Int, before: String): MoveConnection! }
+type MoveConnection { edges: [MoveEdge!]! pageInfo: PageInfo! }
+type MoveEdge { cursor: String! node: Move! }
+type Move { id: ID! name: String! }
+type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }
+`,
+      'src/M.gql':
+        'fragment Moves on Species @arguments(id: { type: "ID" }, after: { type: "String" }) { id moves(first: 2) @paginate { edges { node { id name } } } }\n',
+      'src/Q.gql': 'query Q { species(id: 1) { id ...Moves } }\n',
+    });
+    open.push(compiled);
+    const messages = compiled.diagnostics
+      .filter((entry) => entry.code === 'FLM1059')
+      .map((entry) => entry.message);
+    expect(messages).toEqual([
+      'Argument "id" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename the argument.',
+      'Argument "after" of fragment "Moves" is also a variable of its pagination companion "Moves_Pagination_Query" (the owner\'s key or a page argument), so a page request could not tell the two apart; rename the argument.',
+    ]);
+  });
+});

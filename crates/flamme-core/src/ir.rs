@@ -793,6 +793,7 @@ impl State<'_> {
                             required,
                             defer.clone(),
                             if alias.is_some() { None } else { conditions.as_ref() },
+                            if masked { None } else { Some(&mut aliases) },
                         );
                     }
                     if let (Some(alias), true) = (alias, masked) {
@@ -1464,8 +1465,10 @@ fn inline_fragment(
     required: bool,
     defer: Option<DeferredSpec>,
     conditions: Option<&Vec<DirectiveSpec>>,
+    aliases: Option<&mut JsObject<FragmentAliasSpec>>,
 ) {
     let raw = state.build_selection(&fragment.selection_set, context);
+    let raw_aliases = raw.fragment_aliases.clone();
     let built = if masked { hide_selection(&raw) } else { raw };
     for (name, spec) in built.fields.iter() {
         let contributed = mark_spread(spec, when, required, defer.as_ref());
@@ -1489,6 +1492,19 @@ fn inline_fragment(
         }
         let merged = merge_fragment_spec(fragments.get(name), &contributed);
         fragments.insert(name.to_string(), merged);
+    }
+    if let Some(aliases) = aliases {
+        for (name, spec) in raw_aliases.iter() {
+            let mut contributed = spec.clone();
+            if let Some(conditions) = conditions {
+                let mut directives = conditions.clone();
+                directives.extend(spec.directives.clone().unwrap_or_default());
+                contributed.directives = Some(directives);
+            }
+            if !aliases.contains_key(name) {
+                aliases.insert(name.to_string(), contributed);
+            }
+        }
     }
 }
 
@@ -1656,6 +1672,35 @@ fn paginate_mode(node: &Field, config: &RustConfig) -> String {
     }
 }
 
+/// One argument as a `keyRaw` spells it: GraphQL syntax, except that an enum literal is written as
+/// a JSON string (`format: "Slug"`), which is what the runtime key maker writes for a variable
+/// holding the same enum value. A literal and a variable (or a fragment binding) therefore address
+/// one cache field.
+fn print_key_argument(node: &Argument) -> String {
+    fn key_value(value: &Value) -> Value {
+        match value {
+            Value::EnumValue { value, loc } => {
+                Value::StringValue { value: value.clone(), block: false, loc: *loc }
+            }
+            Value::ListValue { values, loc } => {
+                Value::ListValue { values: values.iter().map(key_value).collect(), loc: *loc }
+            }
+            Value::ObjectValue { fields, loc } => Value::ObjectValue {
+                fields: fields
+                    .iter()
+                    .map(|field| crate::graphql::ast::ObjectField {
+                        value: key_value(&field.value),
+                        ..field.clone()
+                    })
+                    .collect(),
+                loc: *loc,
+            },
+            other => other.clone(),
+        }
+    }
+    format!("{}: {}", node.name.value, print_value(&key_value(&node.value)))
+}
+
 /// The `keyRaw` of one field: the field name plus its arguments.
 fn key_raw_for(
     response_key: &str,
@@ -1667,7 +1712,7 @@ fn key_raw_for(
         (Some(pagination), Some(plan)) if pagination.mode == "SinglePage" => {
             plan.arguments.clone()
         }
-        _ => args.iter().map(print_argument).collect(),
+        _ => args.iter().map(print_key_argument).collect(),
     };
     if pagination.is_some_and(|pagination| pagination.mode == "Infinite") {
         return if printed.is_empty() {

@@ -12,8 +12,8 @@
 //! the key `"@as"`, and every field of the fragment's own record whose arguments depend on a
 //! fragment argument (or a link whose subtree does) is aliased `<responseKey>_<suffix>` on the
 //! wire, so two bindings of one fragment on one record never merge into one response field.
-//! A field whose value is stored inline (an embedded composite) keeps its name: aliasing it would
-//! make two response keys write one inline slot.
+//! A field stored inline (an embedded composite) whose own arguments do not depend keeps its name:
+//! aliasing it would make two response keys write one inline slot.
 //!
 //! The IR (`ir.rs`), the printer and the validation pass all resolve bindings through this
 //! module, so the wire document, the artifact selection and the diagnostics agree.
@@ -219,14 +219,19 @@ fn relocated(value: Value, loc: Option<Loc>) -> Value {
     }
 }
 
-/// The bound arguments as the artifact records them on the spread: unbound ones are left out,
-/// so the reference carries no key for them and the cache reads them as `null`.
+/// The arguments as the artifact records them on the spread: **every** declared argument, an
+/// unbound one as `null`. The reference therefore carries a key for each, so a write of the
+/// fragment's own selection under the spread's binding overrides every name the fragment declares
+/// and never inherits a parent variable that happens to share one (the cache reads `null` there,
+/// which is what the wire's omitted argument resolves to).
 pub fn binding_arguments(bindings: &Bindings) -> JsObject<GraphQLValue> {
     let mut arguments = JsObject::new();
     for (name, value) in bindings {
-        if let Some(value) = value {
-            arguments.insert(name.clone(), value_node_to_graphql_value(value));
-        }
+        let recorded = match value {
+            Some(value) => value_node_to_graphql_value(value),
+            None => GraphQLValue::NullValue,
+        };
+        arguments.insert(name.clone(), recorded);
     }
     arguments
 }
@@ -281,7 +286,11 @@ pub struct Aliasing {
 }
 
 /// The wire alias of a field on an aliased clone's own record, or `None` when the field keeps
-/// its response key: it reads no argument, or its value is stored inline in the record.
+/// its response key. A field whose own arguments read a binding is aliased whatever its value is:
+/// its `keyRaw` differs per binding, so each binding writes its own slot, an inline one included.
+/// A field whose arguments do not depend is aliased only when its value is a record (the bindings
+/// below it are written into that record by key); an inline value without dependent arguments
+/// keeps its name, because two response keys would write one inline slot.
 pub fn field_alias(
     field: &Field,
     parent_type: &str,
@@ -298,12 +307,8 @@ pub fn field_alias(
     }
     let field_type = schema.field_type(parent_type, &field.name.value)?;
     let named = field_type.named_type().name.value.as_str();
-    let stored_by_key = if schema.is_leaf(named) {
-        own
-    } else {
-        schema.is_composite(named) && !schema.is_embedded(named)
-    };
-    if !stored_by_key {
+    let separable = own || (schema.is_composite(named) && !schema.is_embedded(named));
+    if !separable {
         return None;
     }
     Some(format!("{}_{}", field.response_key(), aliasing.suffix))

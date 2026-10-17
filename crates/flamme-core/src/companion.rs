@@ -98,8 +98,31 @@ pub fn build_companions(
         let clone_node = clone_definition(node, &clone, &pagination.fields);
         let clone_text =
             print_companion_clone(&clone_node, schema, &pagination.specs, &list_fragments);
-        let fragment_variables: Vec<String> = crate::fragment_arguments::declared_arguments(node)
-            .unwrap_or_default()
+        let declared = crate::fragment_arguments::declared_arguments(node).unwrap_or_default();
+        let reserved: Vec<&str> = std::iter::once(entity.key.as_str())
+            .chain(pagination.fields.iter().flat_map(|entry| page_variable_names(entry.method).iter().copied()))
+            .collect();
+        let clashes: Vec<&crate::fragment_arguments::DeclaredArgument> = declared
+            .iter()
+            .filter(|argument| reserved.contains(&argument.name.as_str()))
+            .collect();
+        if !clashes.is_empty() {
+            for argument in clashes {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1059",
+                        format!(
+                            "Argument \"{}\" of fragment \"{}\" is also a variable of its pagination companion \"{companion_name}\" (the owner's key or a page argument), so a page request could not tell the two apart; rename the argument.",
+                            argument.name, node.name.value
+                        ),
+                        crate::validate::document_location(document, argument.loc),
+                    )
+                    .build(),
+                );
+            }
+            continue;
+        }
+        let fragment_variables: Vec<String> = declared
             .iter()
             .filter_map(|argument| {
                 let type_node = argument.type_node.as_ref()?;
