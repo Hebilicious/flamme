@@ -74,9 +74,10 @@ export const LOADERS_KEY = routeLoadersKey<AppLoaders>()
 pnpm add @flamme/router vue-router
 ```
 
-`vue-router` is pinned to the 5.x line that ships the loaders (`>= 5.0.0`; this package is built
-against `5.3.1`). Loaders are experimental in vue-router and carry no semver promise, so this
-package is the only place that imports `vue-router/experimental`.
+`vue-router` is a **peer** dependency (`^5.4.0`, the line Nuxt 4.6 ships and the one this package is
+tested against): the app's own copy is the one the loaders belong to, so a loader this package builds
+is one the app's `DataLoaderPlugin` recognizes. Loaders are experimental in vue-router and carry no
+semver promise, so this package is the only place that imports `vue-router/experimental`.
 
 `DataLoaderPlugin` must be registered on the app before the router is installed; the plugin
 registers the navigation guards that collect and run the loaders. Pass the error types the app

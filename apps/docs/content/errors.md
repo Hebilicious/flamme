@@ -194,7 +194,7 @@ is none, and `cause` is passed to `Error`.
 | `FLM4007` | `MaskedFieldReadError` | `field: string`, `recordId: RecordId` | A read of a field that masking excluded. Declared, not thrown anywhere in the runtime on this branch; a masked read omits the field. |
 | `FLM4008` | `FrozenSnapshotError` | `recordId: RecordId` | A write into a frozen snapshot. Declared, not thrown anywhere in the runtime on this branch. |
 
-### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4020`)
+### Wiring errors thrown as plain `Error`s (`FLM4009`-`FLM4021`)
 
 A misconfiguration around a composable is reported as a plain `Error` whose message carries the code.
 It is thrown **synchronously**, not through the tagged-error taxonomy, because the mistake is in the
@@ -215,6 +215,7 @@ no `Effect` program has to handle one.
 | `FLM4018` | `composeFlammeRoutes()` (`@flamme/router/auto`) | Two hand-written routes share one `name`, which is what a record's `parent` points at. |
 | `FLM4019` | `defineFlammeRoutes()` (`@flamme/router/auto`) | A `parent` chain closes on itself (a self-parent, or two or more records in a cycle). The message names the cycle (`"A" -> "B" -> "A"`). No record in the cycle is a root, so the nesting pass would install none of them. |
 | `FLM4020` | `composeFlammeRoutes()` (`@flamme/router/auto`) | A replacement declares a different `path` from the generated record it replaces, and generated records still nest under that name. The message names the record, both paths and every such child: the children's URLs were planned against the generated path, and a pathless child renders at its parent's URL and moves with it. |
+| `FLM4021` | a page loader exported from a page component (`@flamme/router`) | The loader ran outside any injection context, so there is no app whose client it could read. vue-router runs loaders inside `app.runWithContext()`; a loader called by hand needs the same (`app.runWithContext(() => ...)`). See [Nuxt](/nuxt). |
 
 The FLM4015 message is the one a migrating caller sees:
 

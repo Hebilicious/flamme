@@ -51,7 +51,7 @@ const pageIn = (root) => resolve(root, 'apps/docs/content/api-reference.md');
 const computedRepoRoot = resolve(here, '../../..');
 
 /**
- * The eight package roots and the five subpath entries, in the order the page documents them.
+ * The nine package roots and the five subpath entries, in the order the page documents them.
  *
  * `title` is both the heading and the specifier an app imports, so the same string keys the entry
  * table below. A subpath is its own section because it is its own public surface: an app imports
@@ -118,6 +118,15 @@ const SECTIONS = [
     blurb:
       'The local-first store: a durable normalized cache, queued local mutations with replay, the ' +
       'adapters it persists through, and the sync status a UI renders.',
+  },
+  {
+    key: 'nuxt',
+    title: '@flamme/nuxt',
+    entry: 'packages/nuxt/src/module.ts',
+    blurb:
+      '**Node only.** The Nuxt module (`modules: [\'@flamme/nuxt\']`) and the two seams it is ' +
+      'built from: the routing plugin that points Flamme at Nuxt\'s pages, and the page key it ' +
+      'stamps on each page record.',
   },
   {
     key: 'core/sfc',

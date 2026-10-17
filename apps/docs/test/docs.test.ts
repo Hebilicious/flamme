@@ -261,6 +261,9 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'QueryLoaderError', owner: '@flamme/router' },
   { name: 'reroute', owner: '@flamme/router' },
   { name: 'DataLoaderPlugin', owner: '@flamme/router' },
+  { name: 'prefetchRoute', owner: '@flamme/router' },
+  { name: 'prefetchOnNavigate', owner: '@flamme/router' },
+  { name: 'defineFlammePage', owner: '@flamme/router/auto' },
   { name: 'createFlammeRouter', owner: '@flamme/router/auto' },
   { name: 'defineFlammeRoutes', owner: '@flamme/router/auto' },
   { name: 'composeFlammeRoutes', owner: '@flamme/router/auto' },
@@ -389,6 +392,7 @@ describe('the pages the content ships', () => {
       'parity',
       'persisted-queries',
       'api-reference',
+      'nuxt',
     ];
     const slugs = new Set(docs.pages.map((page) => page.slug));
     expect(promised.filter((slug) => !slugs.has(slug))).toEqual([]);
