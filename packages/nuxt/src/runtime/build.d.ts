@@ -7,6 +7,8 @@ declare module '#build/flamme.mjs' {
   export const payloadKey: string;
   /** The request headers a server request forwards. */
   export const forwardHeaders: readonly string[];
+  /** Origins besides the app's own that also receive the forwarded headers. */
+  export const forwardHeadersTo: readonly string[];
   /** Whether `NuxtLink`'s prefetch warms the target page's reads. */
   export const prefetchLinks: boolean;
   /** One entry per client: its generated name (`undefined` for one schema) and its cache keys. */

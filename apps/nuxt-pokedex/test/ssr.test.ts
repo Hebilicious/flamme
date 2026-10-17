@@ -269,3 +269,77 @@ describe('the built Nuxt fixture', () => {
     browser.dispose();
   });
 });
+
+/** The status and the body of one request, without following a redirect. */
+async function respond(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ readonly status: number; readonly body: string; readonly location: string | null }> {
+  const response = await fetch(`${origin}${path}`, { redirect: 'manual', ...init });
+  return {
+    status: response.status,
+    body: await response.text(),
+    location: response.headers.get('location'),
+  };
+}
+
+/** The server's client ledger: how many clients it created, and how many are still alive. */
+async function clients(): Promise<{ readonly created: number; readonly live: number }> {
+  const response = await fetch(`${origin}/api/clients`);
+  const body: unknown = await response.json();
+  const field = (name: string): number => {
+    const value: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, name) : 0;
+    return typeof value === 'number' ? value : Number.NaN;
+  };
+  return { created: field('created'), live: field('live') };
+}
+
+/** Waits until the server reports no live client, or returns the last count. */
+async function settledClients(deadline = Date.now() + 5000): Promise<number> {
+  const { live } = await clients();
+  if (live === 0 || Date.now() > deadline) {
+    return live;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  return settledClients(deadline);
+}
+
+describe('how a server request ends', () => {
+  it('keeps the status a plugin’s createError sets, rendered and streamed', async () => {
+    const plain = await respond('/species/25?status=401');
+    expect(plain.status).toBe(401);
+    expect(plain.body).not.toContain('FLM4006');
+    const streamed = await respond('/generation/1?status=401');
+    expect(streamed.status).toBe(401);
+    expect(streamed.body).not.toContain('FLM4006');
+  });
+
+  it('answers a page whose read failed with the status the page sets', async () => {
+    const missing = await respond('/species/abc');
+    expect(missing.status).toBe(404);
+    expect(textOf(missing.body, 'species-error')).toContain('$id');
+  });
+
+  it('disposes every request’s client: rendered, redirected, failed, streamed and abandoned', async () => {
+    const before = await clients();
+    const answers = [
+      await respond('/species/25'),
+      await respond('/species/25?redirect'),
+      await respond('/species/25?status=401'),
+      await respond('/generation/1'),
+      await respond('/generation/1?redirect'),
+      await respond('/generation/1?status=401'),
+    ];
+    expect(answers[1]?.location).toBe('/species/4');
+    expect(answers[4]?.location).toBe('/species/4');
+
+    const abandoned = new AbortController();
+    const stream = await fetch(`${origin}/generation/3`, { signal: abandoned.signal });
+    abandoned.abort();
+    await stream.body?.cancel().catch(() => undefined);
+
+    const after = await clients();
+    expect(after.created - before.created).toBeGreaterThanOrEqual(answers.length);
+    expect(await settledClients()).toBe(0);
+  });
+});

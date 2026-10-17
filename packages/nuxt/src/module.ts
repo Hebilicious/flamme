@@ -70,9 +70,17 @@ export interface ModuleOptions {
   readonly endpoints?: Readonly<Record<string, string>>;
   /**
    * The headers of the incoming request a server request forwards to the endpoint. Default
-   * `['cookie', 'authorization']`.
+   * `['cookie', 'authorization']`. They go only to an endpoint on the app's own origin (a relative
+   * endpoint, or an absolute one on the incoming request's origin) and to the origins in
+   * {@link forwardHeadersTo}; an endpoint anywhere else receives none of them.
    */
   readonly forwardHeaders?: readonly string[];
+  /**
+   * Origins besides the app's own that also receive the forwarded headers
+   * (`['https://api.example.com']`). Empty by default: an app opts in per origin to sending its
+   * users' credentials to another service.
+   */
+  readonly forwardHeadersTo?: readonly string[];
   /** The Flamme config file, relative to the Nuxt root. Default `flamme.config.ts`. */
   readonly configFile?: string;
   /**
@@ -145,6 +153,7 @@ export default defineNuxtModule<ModuleOptions>({
         clientTemplate({
           clients,
           forwardHeaders: options.forwardHeaders ?? ['cookie', 'authorization'],
+          forwardHeadersTo: options.forwardHeadersTo ?? [],
           prefetchLinks: options.prefetchLinks ?? true,
         }),
     });

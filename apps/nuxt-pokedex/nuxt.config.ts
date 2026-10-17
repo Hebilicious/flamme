@@ -6,6 +6,9 @@
  * `DataLoaderPlugin` (`app/plugins/data-loaders.ts`), and `@flamme/nuxt` is the only Flamme wiring:
  * it builds the documents, creates a client per request, carries the cache in the payload, and
  * gives every page with a document beside it a loader the page component exports.
+ *
+ * `/generation/**` is rendered as a stream (`experimental.ssrStreaming`) and every other route as
+ * one response, so the tests cover both ways a server render ends.
  */
 export default defineNuxtConfig({
   compatibilityDate: '2026-10-01',
@@ -15,6 +18,11 @@ export default defineNuxtConfig({
   },
   experimental: {
     typedPages: true,
+    ssrStreaming: true,
+  },
+  routeRules: {
+    '/**': { streaming: false },
+    '/generation/**': { streaming: true },
   },
   devtools: {
     enabled: false,

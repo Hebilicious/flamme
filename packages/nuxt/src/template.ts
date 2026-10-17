@@ -17,6 +17,8 @@ export interface ClientTemplateInput {
   readonly clients: readonly string[] | undefined;
   /** The request headers a server request forwards. */
   readonly forwardHeaders: readonly string[];
+  /** Origins besides the app's own that also receive the forwarded headers. */
+  readonly forwardHeadersTo: readonly string[];
   /** Whether `NuxtLink`'s prefetch warms the target page's reads. */
   readonly prefetchLinks: boolean;
 }
@@ -36,6 +38,7 @@ export function clientTemplate(input: ClientTemplateInput): string {
   lines.push("import '$flamme/routes'", '');
   lines.push(`export const payloadKey = ${JSON.stringify(PAYLOAD_KEY)}`);
   lines.push(`export const forwardHeaders = ${JSON.stringify(input.forwardHeaders)}`);
+  lines.push(`export const forwardHeadersTo = ${JSON.stringify(input.forwardHeadersTo)}`);
   lines.push(`export const prefetchLinks = ${JSON.stringify(input.prefetchLinks)}`);
   if (input.clients === undefined) {
     lines.push('export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys }]');

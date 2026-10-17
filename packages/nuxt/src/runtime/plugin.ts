@@ -15,11 +15,23 @@
  *   the navigation warm, which starts a page's request before its component chunk has loaded, and
  *   answers `NuxtLink`'s prefetch with `prefetchRoute`.
  */
-import { defineNuxtPlugin, useRequestHeaders, useRouter, useRuntimeConfig } from '#app';
-import { clients, forwardHeaders, payloadKey, prefetchLinks } from '#build/flamme.mjs';
+import {
+  defineNuxtPlugin,
+  useRequestHeaders,
+  useRequestURL,
+  useRouter,
+  useRuntimeConfig,
+} from '#app';
+import {
+  clients,
+  forwardHeaders,
+  forwardHeadersTo,
+  payloadKey,
+  prefetchLinks,
+} from '#build/flamme.mjs';
 
 import type { RawFetch } from './transport.js';
-import { installFlamme } from './setup.js';
+import { installFlamme, onResponseEnd } from './setup.js';
 
 /** Nuxt's `$fetch.raw`, which on the server calls the app's own routes in process. */
 function nuxtFetch(): RawFetch {
@@ -43,8 +55,13 @@ export default defineNuxtPlugin({
       prefetchLinks,
       config: useRuntimeConfig().public['flamme'],
       headers: import.meta.server ? useRequestHeaders([...forwardHeaders]) : {},
+      requestOrigin: import.meta.server ? useRequestURL().origin : undefined,
+      forwardHeadersTo,
       fetch: nuxtFetch(),
       router: useRouter(),
+      onRequestEnd: (end) => {
+        onResponseEnd(nuxtApp.ssrContext?.event, end);
+      },
     });
     return { provide: { flamme: flamme.client } };
   },

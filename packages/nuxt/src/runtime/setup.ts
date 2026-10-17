@@ -28,7 +28,7 @@ export interface BuildClient {
 export interface NuxtAppLike {
   readonly vueApp: App;
   readonly payload: Record<string, unknown>;
-  hook(name: 'app:rendered' | 'app:error', listener: () => void): unknown;
+  hook(name: 'app:rendered', listener: () => void): unknown;
   hook(name: 'link:prefetch', listener: (to: string) => Promise<void>): unknown;
 }
 
@@ -44,6 +44,18 @@ export interface FlammeSetupInput {
   readonly config: unknown;
   /** The incoming request's forwarded headers, on the server. */
   readonly headers: Readonly<Record<string, string | undefined>>;
+  /** The incoming request's origin (`https://app.example`), on the server. */
+  readonly requestOrigin?: string | undefined;
+  /**
+   * Origins besides the app's own that also receive the forwarded headers (the module's
+   * `forwardHeadersTo`). An endpoint on any other origin receives none.
+   */
+  readonly forwardHeadersTo?: readonly string[];
+  /**
+   * Registers a callback for the end of the server request, whatever ended it: a render, a
+   * redirect, an error, a stream that finished or failed, a client that went away.
+   */
+  readonly onRequestEnd?: (end: () => void) => void;
   /** Nuxt's `$fetch.raw`. */
   readonly fetch: RawFetch;
   /** The app's router. */
@@ -101,10 +113,74 @@ function snapshotOf(payload: unknown, name: string | undefined): SerializedCache
 }
 
 /**
+ * `true` when a request to `endpoint` may carry the incoming request's forwarded headers: a relative
+ * endpoint (the app's own server), an absolute one on the incoming request's origin, or one on an
+ * origin the app named in `forwardHeadersTo`. The rule is the one Nuxt's own `useFetch` follows for
+ * the headers it forwards: credentials meant for the app never reach a third party by default.
+ */
+export function forwardsHeadersTo(
+  endpoint: string,
+  requestOrigin: string | undefined,
+  trusted: readonly string[] = [],
+): boolean {
+  if (endpoint.startsWith('/') && !endpoint.startsWith('//')) {
+    return true;
+  }
+  let origin: string;
+  try {
+    origin = new URL(endpoint, requestOrigin).origin;
+  } catch {
+    return false;
+  }
+  if (requestOrigin !== undefined && origin === new URL(requestOrigin).origin) {
+    return true;
+  }
+  return trusted.some((entry) => {
+    try {
+      return new URL(entry).origin === origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** A Node response's end events, the part of `node.res` the request end reads. */
+interface NodeResponseLike {
+  once(event: 'close' | 'finish', listener: () => void): unknown;
+}
+
+/** `true` for a Node `ServerResponse`, or anything that emits its end events the same way. */
+function isNodeResponse(value: unknown): value is NodeResponseLike {
+  return (
+    typeof value === 'object' && value !== null && typeof Reflect.get(value, 'once') === 'function'
+  );
+}
+
+/**
+ * Calls `end` once the server response of a Nitro request event has finished or its connection
+ * closed (`event.node.res`), which is the one signal every way a request ends shares. An event
+ * with no Node response (none on the client) registers nothing.
+ */
+export function onResponseEnd(event: unknown, end: () => void): void {
+  const node: unknown =
+    typeof event === 'object' && event !== null ? Reflect.get(event, 'node') : undefined;
+  const response: unknown =
+    typeof node === 'object' && node !== null ? Reflect.get(node, 'res') : undefined;
+  if (!isNodeResponse(response)) {
+    return;
+  }
+  response.once('finish', end);
+  response.once('close', end);
+}
+
+/**
  * Creates the app's Flamme container and wires it into the Nuxt app.
  *
- * On the server the container belongs to one request: the cache is serialized into the payload on
- * `app:rendered` and the container is disposed right after, or on `app:error`. In the browser the
+ * On the server the container belongs to one request. The cache is serialized into the payload on
+ * `app:rendered`, which Nuxt also fires after it renders an error page, and the container is
+ * disposed right after it, and at the end of the request whatever ended it (`onRequestEnd`): a
+ * redirect or a streamed render that failed fires no `app:rendered`. Disposal is idempotent, and an
+ * error is not a reason to dispose early, since Nuxt still renders the error page with the app. In the
  * container hydrates the payload the server wrote as it is created, which is before the router's
  * first navigation runs a loader. Both sides start a navigation's reads in `beforeEach`
  * (`prefetchOnNavigate`) and, unless `prefetchLinks` is `false`, warm a `NuxtLink`'s target page.
@@ -120,8 +196,11 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       entry.name === undefined
         ? config.endpoint
         : (config.endpoints[entry.name] ?? config.endpoint);
+    const forwarded = forwardsHeadersTo(endpoint, input.requestOrigin, input.forwardHeadersTo)
+      ? headers
+      : {};
     return {
-      fetch: createNuxtTransport(endpoint, headers, input.fetch),
+      fetch: createNuxtTransport(endpoint, forwarded, input.fetch),
       keys: entry.keys,
       defaultKeys: entry.defaultKeys,
       ...(snapshot === undefined ? {} : { hydrate: snapshot }),
@@ -141,7 +220,17 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   nuxtApp.vueApp.use(flamme.plugin);
 
   if (input.server) {
+    let disposed = false;
+    const dispose = (): void => {
+      if (!disposed) {
+        disposed = true;
+        flamme.dispose();
+      }
+    };
     nuxtApp.hook('app:rendered', () => {
+      if (disposed) {
+        return;
+      }
       const snapshots: Record<string, SerializedCache> = {};
       if (single) {
         snapshots[''] = flamme.client.serialize();
@@ -151,11 +240,9 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
         }
       }
       nuxtApp.payload[input.payloadKey] = snapshots;
-      flamme.dispose();
+      dispose();
     });
-    nuxtApp.hook('app:error', () => {
-      flamme.dispose();
-    });
+    input.onRequestEnd?.(dispose);
   }
 
   prefetchOnNavigate(input.router, flamme.resolver);

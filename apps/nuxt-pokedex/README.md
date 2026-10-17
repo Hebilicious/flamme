@@ -22,6 +22,12 @@ a Nitro route.
 | `/mixed/:id` | a Flamme loader and a `defineBasicLoader` loader on one navigation |
 | `/generation/:gen` | a parent page and its child, whose documents compose into one request |
 | every page | the layout's own query (`layouts/default.vue`, `useAwaitedQuery`) |
+| `/species/abc` | a failed read, answered 404 by the page |
+
+`/generation/**` is server-rendered as a stream and every other route as one response. Two test
+scenarios work on any route: `?status=401` fails the request from a plugin (`createError`), and
+`?redirect` redirects it from a route middleware; `/api/clients` reports how many Flamme clients the
+server created and how many are still alive.
 
 ```sh
 pnpm dev                      # nuxi dev

@@ -182,7 +182,11 @@ generated barrel.
 The module's runtime plugin follows the [Server rendering](/ssr) rules with Nuxt's own machinery:
 
 - **One client per request.** The plugin creates the container (`createFlamme`) once per server
-  request and disposes it when the render ends or fails. In the browser it creates one for the app.
+  request and disposes it when the request ends, however it ends: a rendered page (after its cache
+  went into the payload), a redirect, an error page, a streamed render (`experimental.ssrStreaming`)
+  that finished or failed, or a client that went away. An error does not dispose it early: Nuxt
+  still renders the error page with the app, and that render serializes the cache as any other. In
+  the browser it creates one for the app.
 - **The client inside a loader.** vue-router runs every loader inside `app.runWithContext()`, so a
   generated loader injects the client of the app it runs in. The loaders are module values shared by
   every request a server renders; each keeps its cache view per client, so two requests rendering at
@@ -192,7 +196,34 @@ The module's runtime plugin follows the [Server rendering](/ssr) rules with Nuxt
   hydrates it as it is created, before the router's first navigation runs a loader, so a page whose
   loader ran on the server answers from the cache with **0 requests**.
 - **Requests.** The client posts through Nuxt's `$fetch`, so a relative endpoint is served in process
-  on the server, and the incoming request's `cookie` and `authorization` headers are forwarded.
+  on the server. The incoming request's `cookie` and `authorization` headers (`forwardHeaders`) are
+  forwarded **only to the app's own origin**: a relative endpoint, or an absolute one on the incoming
+  request's origin. An endpoint on another origin receives none of them unless the app names that
+  origin in `forwardHeadersTo`, the same rule Nuxt's `useFetch` follows, so a user's credentials never
+  reach a third-party API by default.
+
+### A page whose read fails
+
+With `errors: [QueryLoaderError]` a failed read renders the page's own error state
+(`usePageQuery().errors`). The status is the page's to decide, because only the page knows what the
+failure means; a page that renders "not found" says so on the server:
+
+```vue:app/pages/species/[id].vue
+<script setup lang="ts">
+import type { Species$result } from '$flamme';
+
+const { data, errors } = usePageQuery<Species$result>();
+const event = useRequestEvent();
+if (event !== undefined && (errors.value !== null || (data.value?.species ?? null) === null)) {
+  setResponseStatus(event, 404);
+}
+</script>
+```
+
+Without that the error page answers 200. The payload carries the cache, and a failed read wrote
+nothing to it, so the browser's first navigation sends that document again: a failure is retried on
+hydration rather than replayed from the server. A read that succeeded, the layout's included, is not
+sent again.
 
 ## Navigations and prefetching
 
@@ -214,7 +245,8 @@ waiting and the page renders its pending state. The server awaits it anyway.
 | --- | --- | --- |
 | `endpoint` | `'/graphql'` | The endpoint the client posts to; `runtimeConfig.public.flamme.endpoint` (`NUXT_PUBLIC_FLAMME_ENDPOINT`) overrides it at runtime. |
 | `endpoints` | `{}` | One endpoint per client of a multi-client project, by client name. |
-| `forwardHeaders` | `['cookie', 'authorization']` | The incoming request's headers a server request forwards. |
+| `forwardHeaders` | `['cookie', 'authorization']` | The incoming request's headers a server request forwards, to the app's own origin only. |
+| `forwardHeadersTo` | `[]` | Other origins that also receive the forwarded headers (`['https://api.example.com']`). |
 | `prefetchLinks` | `true` | Whether `NuxtLink`'s prefetch warms the target page's reads. |
 | `configFile` | `flamme.config.ts` | The Flamme config file, relative to the Nuxt root. |
 

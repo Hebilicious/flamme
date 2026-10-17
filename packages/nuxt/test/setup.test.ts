@@ -4,12 +4,20 @@
  * with its request, and `NuxtLink`'s prefetch answered with the target page's reads.
  */
 import type { Artifact } from '@flamme/runtime';
+import { EventEmitter } from 'node:events';
+
 import { ClientDisposedError } from '@flamme/runtime';
 import { createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
-import { endpointsOf, installFlamme, type NuxtAppLike } from '../src/runtime/setup.js';
+import {
+  endpointsOf,
+  forwardsHeadersTo,
+  installFlamme,
+  onResponseEnd,
+  type NuxtAppLike,
+} from '../src/runtime/setup.js';
 import type { RawFetch } from '../src/runtime/transport.js';
 
 /** `query Site { site }`, shaped like a generated artifact. */
@@ -105,11 +113,11 @@ describe('installing Flamme into a Nuxt app', () => {
     await app.call('app:rendered');
     expect(payloadEntry(app, '')).toMatchObject({ records: { _ROOT_: { site: 'Flamme' } } });
     expect(() => flamme.client.readQuery(SITE, {})).toThrow(ClientDisposedError);
-    await app.call('app:error');
   });
 
-  it('disposes the client of a failed render', async () => {
+  it('keeps the client alive through an error, so the error page renders and serializes with it', async () => {
     const app = nuxtApp();
+    const ends: (() => void)[] = [];
     const flamme = installFlamme(app, {
       server: true,
       clients: SINGLE,
@@ -118,9 +126,67 @@ describe('installing Flamme into a Nuxt app', () => {
       headers: {},
       fetch: rawFetch().fetch,
       router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      onRequestEnd: (end) => {
+        ends.push(end);
+      },
     });
     await app.call('app:error');
+    await flamme.client.query(SITE, {});
+    await app.call('app:rendered');
+    expect(payloadEntry(app, '')).toMatchObject({ records: { _ROOT_: { site: 'Flamme' } } });
     expect(() => flamme.client.readQuery(SITE, {})).toThrow(ClientDisposedError);
+    for (const end of ends) {
+      end();
+    }
+  });
+
+  it('disposes the client at the end of a request that rendered nothing, once', async () => {
+    const app = nuxtApp();
+    const ends: (() => void)[] = [];
+    const flamme = installFlamme(app, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: undefined,
+      headers: {},
+      fetch: rawFetch().fetch,
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      onRequestEnd: (end) => {
+        ends.push(end);
+      },
+    });
+    expect(ends).toHaveLength(1);
+    ends[0]?.();
+    ends[0]?.();
+    expect(() => flamme.client.readQuery(SITE, {})).toThrow(ClientDisposedError);
+    await app.call('app:rendered');
+    expect(app.payload['flamme']).toBeUndefined();
+  });
+
+  it('forwards the request’s headers only to the app’s own origin and the origins it names', async () => {
+    const sent = async (endpoint: string, trusted: readonly string[] = []) => {
+      const { fetch, headers } = rawFetch();
+      const flamme = installFlamme(nuxtApp(), {
+        server: true,
+        clients: SINGLE,
+        payloadKey: 'flamme',
+        config: { endpoint },
+        headers: { cookie: 'session=1' },
+        requestOrigin: 'https://app.example',
+        forwardHeadersTo: trusted,
+        fetch,
+        router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      });
+      await flamme.client.query(SITE, {});
+      return headers[0]?.['cookie'];
+    };
+    await expect(sent('/graphql')).resolves.toBe('session=1');
+    await expect(sent('https://app.example/graphql')).resolves.toBe('session=1');
+    await expect(sent('https://api.other.example/graphql')).resolves.toBeUndefined();
+    await expect(sent('//api.other.example/graphql')).resolves.toBeUndefined();
+    await expect(
+      sent('https://api.other.example/graphql', ['https://api.other.example']),
+    ).resolves.toBe('session=1');
   });
 
   it('hydrates the payload in the browser before anything reads, so the first read sends nothing', async () => {
@@ -225,6 +291,30 @@ describe('installing Flamme into a Nuxt app', () => {
       prefetchLinks: false,
     });
     expect(quiet.hooks.has('link:prefetch')).toBe(false);
+  });
+});
+
+describe('the end of a server request', () => {
+  it('fires once the Node response finishes or closes, and never without one', () => {
+    const response = new EventEmitter();
+    let ended = 0;
+    onResponseEnd({ node: { res: response } }, () => {
+      ended += 1;
+    });
+    response.emit('close');
+    expect(ended).toBe(1);
+    onResponseEnd(undefined, () => {
+      ended += 1;
+    });
+    onResponseEnd({ node: {} }, () => {
+      ended += 1;
+    });
+    expect(ended).toBe(1);
+  });
+
+  it('treats an unparsable endpoint or trusted origin as foreign', () => {
+    expect(forwardsHeadersTo('http://[bad', 'https://app.example')).toBe(false);
+    expect(forwardsHeadersTo('https://api.example/graphql', undefined, ['not a url'])).toBe(false);
   });
 });
 
