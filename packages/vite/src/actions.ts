@@ -409,7 +409,13 @@ export async function runConfigureServer(
   });
 }
 
-/** Re-runs codegen and reports the artifacts whose content changed. */
+/**
+ * Re-runs codegen for the watcher's batch and reports the artifacts whose content changed.
+ *
+ * The watcher reports absolute paths, and a change set is project-relative (`ExtractOptions.files`):
+ * an absolute path matches no discovered file, so the change-set extraction would hold none of the
+ * changed documents and the route composition would be planned from what the files said before.
+ */
 async function regenerate(state: PluginState, files: readonly string[]): Promise<readonly ChangedArtifact[]> {
   const config = state.config;
   if (config === undefined) {
@@ -417,7 +423,11 @@ async function regenerate(state: PluginState, files: readonly string[]): Promise
   }
   let run: CodegenRun;
   try {
-    run = await runCodegen({ config, files, cache: state.cache });
+    run = await runCodegen({
+      config,
+      files: files.map((file) => toPosix(relative(config.projectDir, file))),
+      cache: state.cache,
+    });
   } catch (error) {
     if (!(error instanceof CompileError)) {
       throw error;
