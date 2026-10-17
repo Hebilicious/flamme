@@ -9,7 +9,13 @@
 import { createClient } from '@flamme/runtime';
 import type { Client, TransportFn, TransportRequest, TransportResponse } from '@flamme/runtime';
 import { createLocalFirst } from '@flamme/local';
-import type { LocalFirst, LocalRetryOptions, LocalScheduler } from '@flamme/local';
+import type {
+  LocalChannelFactory,
+  LocalFirst,
+  LocalLockManager,
+  LocalRetryOptions,
+  LocalScheduler,
+} from '@flamme/local';
 
 import { recordingAdapter, type RecordingAdapter } from '../helpers.js';
 import {
@@ -108,6 +114,10 @@ export interface HarnessOptions {
   readonly withPlugin?: boolean;
   /** Client configuration overrides (persisted queries, a different key map). */
   readonly client?: { readonly persistedQueries?: boolean };
+  /** The tab coordination's lock manager; default `null`, the single-tab fallback. */
+  readonly locks?: LocalLockManager | null;
+  /** The cross-tab channel factory; default `null`. */
+  readonly channel?: LocalChannelFactory | null;
 }
 
 /** Builds the harness. Nothing is hydrated: a test calls `local.restore()` when it means to. */
@@ -138,6 +148,8 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     ...(options.key === undefined ? {} : { key: options.key }),
     ...(options.now === undefined ? {} : { now: options.now }),
     events: null,
+    locks: options.locks ?? null,
+    channel: options.channel ?? null,
   });
   const client = createClient({
     fetch: transport.fetch,

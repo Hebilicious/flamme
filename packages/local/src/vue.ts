@@ -81,6 +81,8 @@ export interface LocalFirstHandle {
   readonly lastSyncedAt: ComputedRef<number | null>;
   /** The failure that stopped the queue, or `null`. */
   readonly error: ComputedRef<LocalError | null>;
+  /** A 401 or 403 holds the queue until {@link LocalFirstHandle.resume}. */
+  readonly awaitingCredentials: ComputedRef<boolean>;
   /** The pending queue, oldest first. */
   readonly queue: ShallowRef<readonly StoredMutation[]>;
   /**
@@ -100,6 +102,8 @@ export interface LocalFirstHandle {
   discard(id: string): Promise<void>;
   /** Clears the parked failure and flushes again. */
   retry(): Promise<void>;
+  /** Lifts a credentials hold once the user has signed back in, and flushes. */
+  resume(): Promise<void>;
 }
 
 /**
@@ -214,11 +218,13 @@ export function useLocalFirst(name?: string): LocalFirstHandle {
     syncing: computed(() => status.value.syncing),
     lastSyncedAt: computed(() => status.value.lastSyncedAt),
     error: computed(() => status.value.error),
+    awaitingCredentials: computed(() => status.value.awaitingCredentials),
     mutate<TData = unknown>(artifact: Artifact<'mutation', TData>, options: LocalMutateOptions) {
       return local.mutate(artifact, options);
     },
     flush: () => local.flush(),
     discard: (id) => local.discard(id),
     retry: () => local.retry(),
+    resume: () => local.resume(),
   };
 }

@@ -29,12 +29,16 @@ export interface SyncStatusHandle {
   readonly lastSyncedAt: ComputedRef<number | null>;
   /** The failure that stopped the queue, or `null`. */
   readonly error: ComputedRef<LocalError | null>;
+  /** A 401 or 403 holds the queue until {@link SyncStatusHandle.resume}. */
+  readonly awaitingCredentials: ComputedRef<boolean>;
   /** The pending queue, oldest first. */
   readonly queue: ShallowRef<readonly StoredMutation[]>;
   /** Sends the queue now. */
   flush(): Promise<void>;
   /** Clears the parked failure and flushes again. */
   retry(): Promise<void>;
+  /** Lifts a credentials hold once the user has signed back in, and flushes. */
+  resume(): Promise<void>;
   /** Drops a queued entry and undoes its local write. */
   discard(id: string): Promise<void>;
 }
@@ -59,8 +63,10 @@ export function useSyncStatus(): SyncStatusHandle {
     syncing: local.syncing,
     lastSyncedAt: local.lastSyncedAt,
     error: local.error,
+    awaitingCredentials: local.awaitingCredentials,
     flush: () => local.flush(),
     retry: () => local.retry(),
+    resume: () => local.resume(),
     discard: (id) => local.discard(id),
   };
 }

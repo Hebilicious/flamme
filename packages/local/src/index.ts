@@ -74,6 +74,10 @@ export type {
   LocalError,
   /** Why the queue stopped: a GraphQL error, a dead transport, storage, or the layer stack. */
   LocalErrorKind,
+  /** The part of `BroadcastChannel` the store uses to keep tabs in step. */
+  LocalChannel,
+  /** Opens the cross-tab channel of one name. */
+  LocalChannelFactory,
   /** One delivered event, as a discriminated union over `type`. */
   LocalEvent,
   /** The event names {@link LocalFirst.subscribe} delivers. */
@@ -86,6 +90,8 @@ export type {
   LocalFirst,
   /** Everything {@link createLocalFirst} accepts. */
   LocalFirstOptions,
+  /** The part of the Web Locks API the store uses to deliver from one tab at a time. */
+  LocalLockManager,
   /** What `mutate()` did with the call: confirmed, queued, or parked. */
   LocalMutationOutcome,
   /** The options of one local mutation: its variables and its optimistic payload. */

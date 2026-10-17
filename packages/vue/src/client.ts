@@ -26,8 +26,10 @@ import { createClient, createClientResolver } from '@flamme/runtime';
 import { createLocalFirst, DEFAULT_KEY } from '@flamme/local';
 import type {
   LocalAdapter,
+  LocalChannelFactory,
   LocalEventTarget,
   LocalFirst,
+  LocalLockManager,
   LocalRetryOptions,
   LocalScheduler,
   OnlineSource,
@@ -89,6 +91,10 @@ export interface FlammeLocalOptions {
   readonly schedule?: LocalScheduler;
   /** The event target for the browser wiring; `null` disables it. Default `globalThis.window`. */
   readonly events?: LocalEventTarget | null;
+  /** The lock manager that delivers from one tab at a time. Default `navigator.locks`. */
+  readonly locks?: LocalLockManager | null;
+  /** Opens the channel the tabs keep each other in step on. Default `BroadcastChannel`. */
+  readonly channel?: LocalChannelFactory | null;
 }
 
 /** Everything one client of a multi-client app needs (`spec/spec.md` §4.10). */
@@ -270,6 +276,8 @@ function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst 
     ...(configured.now === undefined ? {} : { now: configured.now }),
     ...(configured.schedule === undefined ? {} : { schedule: configured.schedule }),
     ...(configured.events === undefined ? {} : { events: configured.events }),
+    ...(configured.locks === undefined ? {} : { locks: configured.locks }),
+    ...(configured.channel === undefined ? {} : { channel: configured.channel }),
   });
 }
 

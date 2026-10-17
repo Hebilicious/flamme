@@ -10,6 +10,14 @@
  * later mutation never reaches the server before an earlier one; a transport failure retries the
  * head entry with exponential backoff. `research/local-first-report.md` records the conflict policy
  * and the cases it does not cover.
+ *
+ * Delivery is at most once per server receipt: every attempt of an entry carries its id as
+ * `extensions.idempotencyKey`, the entry is marked `sent` durably before its first attempt, and an
+ * entry whose outcome this store cannot know (it was sent by an earlier page load or by another tab)
+ * is first sent with `extensions.replayOnly`, which asks for the receipt without running the
+ * mutation. Two tabs on one adapter key deliver one at a time under a Web Lock, merge the stored queue
+ * before every write, and tell each other about every queue change on a BroadcastChannel.
+ * `apps/docs/content/offline.md` is the server half of the contract.
  */
 import {
   GraphQLHttpError,
@@ -31,15 +39,18 @@ import type {
 } from '@flamme/runtime';
 import { browserAdapter } from './adapter.js';
 import { SnapshotEncoder } from './encode.js';
-import { describeError, dropLayer, notifyRecords, recordsOf } from './internal.js';
-import { decodeSnapshot } from './snapshot.js';
+import { describeError, dropLayer, isRecord, notifyRecords, recordsOf } from './internal.js';
+import { decodeSnapshot, validateEntry } from './snapshot.js';
 import type {
   LocalAdapter,
+  LocalChannel,
+  LocalChannelFactory,
   LocalError,
   LocalErrorKind,
   LocalEvent,
   LocalFirst,
   LocalFirstOptions,
+  LocalLockManager,
   LocalMutationOutcome,
   LocalMutateOptions,
   LocalScheduler,
@@ -67,7 +78,11 @@ const DEFAULT_PERSIST_MAX_DELAY_MS = 1000;
 
 /** The outcome of one delivery attempt. */
 interface Delivery {
-  readonly kind: 'confirmed' | 'parked' | 'retry' | 'aborted';
+  /**
+   * `unsent` is a replay-only attempt the server answered 404: it holds no receipt, so the mutation
+   * never committed and can be sent for real. `credentials` is a 401 or 403.
+   */
+  readonly kind: 'confirmed' | 'parked' | 'retry' | 'aborted' | 'unsent' | 'credentials';
   readonly data?: unknown;
   readonly errors?: readonly GraphQLResponseError[] | null;
   readonly error?: LocalError;
@@ -77,6 +92,95 @@ interface Delivery {
 function platformOnline(): boolean {
   const navigatorLike: Navigator | undefined = globalThis.navigator;
   return navigatorLike === undefined || navigatorLike.onLine;
+}
+
+/** The `navigator` members the coordination defaults read, absent outside a browser. */
+interface LocksCarrier {
+  readonly locks?: LocalLockManager;
+}
+
+/** The global `BroadcastChannel` constructor, absent on old hosts. */
+interface ChannelCarrier {
+  readonly BroadcastChannel?: new (name: string) => LocalChannel;
+}
+
+/** The platform's `navigator.locks`, or `null` (an insecure context, an old browser, Node). */
+function platformLocks(): LocalLockManager | null {
+  const carrier: LocksCarrier | undefined = globalThis.navigator;
+  return carrier?.locks ?? null;
+}
+
+/** The platform's `BroadcastChannel`, or `null`. */
+function platformChannel(): LocalChannelFactory | null {
+  const carrier: ChannelCarrier = globalThis;
+  const Channel = carrier.BroadcastChannel;
+  return Channel === undefined ? null : (name) => new Channel(name);
+}
+
+/** The `crypto` member the entry ids read, absent on old hosts. */
+interface CryptoCarrier {
+  readonly crypto?: { readonly randomUUID?: () => string };
+}
+
+/**
+ * A random token for an entry id.
+ *
+ * The id is the idempotency key the server keeps receipts under, so it has to be unique across tabs
+ * and page loads, not just within one queue: a clock reading and a counter collide between two tabs.
+ */
+function randomToken(): string {
+  const carrier: CryptoCarrier = globalThis;
+  const uuid = carrier.crypto?.randomUUID;
+  if (uuid !== undefined) {
+    return uuid.call(carrier.crypto);
+  }
+  return `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+}
+
+/** One message on the cross-tab channel. */
+type TabMessage =
+  | { readonly type: 'queued'; readonly entry: StoredMutation }
+  | { readonly type: 'confirmed'; readonly id: string; readonly data: unknown }
+  | { readonly type: 'parked'; readonly id: string; readonly error: LocalError }
+  | { readonly type: 'discarded'; readonly id: string };
+
+/** Narrows a channel payload to a {@link TabMessage}; anything else is ignored. */
+function readTabMessage(value: unknown): TabMessage | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const type = value['type'];
+  if (type === 'queued') {
+    const entry = value['entry'];
+    const decoded = validateEntry(entry);
+    return decoded === null ? null : { type, entry: decoded };
+  }
+  const id = value['id'];
+  if (typeof id !== 'string') {
+    return null;
+  }
+  if (type === 'confirmed') {
+    return { type, id, data: value['data'] ?? null };
+  }
+  if (type === 'discarded') {
+    return { type, id };
+  }
+  const error = value['error'];
+  if (type === 'parked' && isRecord(error) && typeof error['message'] === 'string') {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the error was built by a store of this package and structured-cloned
+    return { type, id, error: error as unknown as LocalError };
+  }
+  return null;
+}
+
+/** One entry known to two writers: the larger attempt count and either `sent` mark win. */
+function mergeEntry(own: StoredMutation, stored: StoredMutation): StoredMutation {
+  const attempts = Math.max(own.attempts, stored.attempts);
+  const sent = own.sent === true || stored.sent === true;
+  if (attempts === own.attempts && sent === (own.sent === true)) {
+    return own;
+  }
+  return { ...own, attempts, ...(sent ? { sent: true } : {}) };
 }
 
 /** The default scheduler: `setTimeout`, with the canceller the store keeps. */
@@ -147,6 +251,8 @@ class LocalFirstStore implements LocalFirst {
   readonly #persistMaxDelay: number;
   readonly #persistSchedule: LocalScheduler;
   readonly #events: EventTargetLike | null;
+  readonly #locks: LocalLockManager | null;
+  readonly #channel: LocalChannel | null;
   readonly #controller = new AbortController();
   /** Entry id → its optimistic layer; every entry with an optimistic payload has exactly one. */
   readonly #layers = new Map<string, CacheLayer>();
@@ -155,6 +261,14 @@ class LocalFirstStore implements LocalFirst {
   /** The payload of each confirmed entry, handed to its `mutate()` caller exactly once. */
   readonly #settled = new Map<string, unknown>();
   readonly #listeners = new Set<(event: LocalEvent) => void>();
+  /** Entries whose `mutate()` call is still waiting for its outcome. */
+  readonly #awaiting = new Set<string>();
+  /** Entries this store sent for real in this session, so their outcome is its own to learn. */
+  readonly #sentHere = new Set<string>();
+  /** Entries confirmed or discarded in this session, here or in another tab; never re-adopted. */
+  readonly #settledIds = new Set<string>();
+  /** The queue ids of the snapshot this store last read or wrote, to tell "settled elsewhere". */
+  #stored = new Set<string>();
 
   #pending: StoredMutation[] = [];
   /** Bumped whenever {@link #pending} changes, so a drain can tell that the queue moved. */
@@ -162,6 +276,10 @@ class LocalFirstStore implements LocalFirst {
   /** Set by an `online`/`offline` event; `null` means "ask the connectivity source". */
   #forcedOnline: boolean | null = null;
   #syncing = false;
+  /** A flush is waiting for the delivery lock, so another one would only queue behind it. */
+  #flushQueued = false;
+  /** A 401 or 403 stopped delivery until `resume()`. */
+  #awaitingCredentials = false;
   #lastSyncedAt: number | null = null;
   #error: LocalError | null = null;
   #disposed = false;
@@ -198,6 +316,12 @@ class LocalFirstStore implements LocalFirst {
     this.#persistSchedule = options.persist?.schedule ?? idleSchedule;
     const events = options.events === undefined ? globalThis.window : options.events;
     this.#events = events ?? null;
+    this.#locks = options.locks === undefined ? platformLocks() : options.locks;
+    const channel = options.channel === undefined ? platformChannel() : options.channel;
+    this.#channel = this.#locks === null || channel === null ? null : channel(this.#key);
+    this.#channel?.addEventListener('message', (event) => {
+      this.#receive(event.data);
+    });
     this.#status = this.#buildStatus();
     this.#attachEvents();
     this.#client?.retain(this);
@@ -286,7 +410,8 @@ class LocalFirstStore implements LocalFirst {
         false,
       );
     }
-    this.#pending = [...decoded.snapshot.queue];
+    this.#pending = decoded.snapshot.queue.filter((entry) => !this.#settledIds.has(entry.id));
+    this.#stored = new Set(decoded.snapshot.queue.map((entry) => entry.id));
     this.#queueRevision += 1;
     this.#lastSyncedAt = decoded.snapshot.lastSyncedAt;
     this.#encoder = null;
@@ -366,9 +491,131 @@ class LocalFirstStore implements LocalFirst {
       return Promise.resolve();
     }
     this.#writing += 1;
-    const write = this.#writeChain.then(() => this.#writeSnapshot(encoded));
+    const write = this.#writeChain.then(() =>
+      this.#locks === null
+        ? this.#writeSnapshot(encoded)
+        : this.#withLock('storage', () => this.#writeMerged(encoded)),
+    );
     this.#writeChain = write;
     return write;
+  }
+
+  /**
+   * The coordinated write: read what the other tabs stored, merge their queue into this one, write.
+   *
+   * Runs under the storage lock, so no other tab writes between the read and the write. When the
+   * adapter still holds what this store last wrote, nobody else wrote and the merge is skipped;
+   * otherwise the queue is merged ({@link #adoptQueue}) and re-encoded before the write.
+   */
+  async #writeMerged(encoded: string): Promise<void> {
+    let raw: string | null;
+    try {
+      raw = await this.#adapter.get(this.#key);
+    } catch {
+      raw = null;
+    }
+    const encoder = this.#encoder;
+    let payload = encoded;
+    if (raw !== null && raw !== this.#written && encoder !== null && this.#adoptSnapshot(raw)) {
+      encoder.replaceQueue(this.#pending, this.#lastSyncedAt);
+      payload = encoder.encode();
+    }
+    const queue = this.#pending.map((entry) => entry.id);
+    await this.#writeSnapshot(payload);
+    if (this.#written === payload) {
+      this.#stored = new Set(queue);
+    }
+  }
+
+  /** Runs `body` holding the named lock of this adapter key; without Web Locks it just runs it. */
+  #withLock(kind: 'delivery' | 'storage', body: () => Promise<void>): Promise<void> {
+    const locks = this.#locks;
+    if (locks === null) {
+      return body();
+    }
+    return locks.request(`${this.#key}:${kind}`, body);
+  }
+
+  /** Merges the queue of a stored snapshot into this one; `true` when this queue changed. */
+  #adoptSnapshot(raw: string): boolean {
+    const decoded = decodeSnapshot(raw);
+    if (!decoded.ok) {
+      return false;
+    }
+    return this.#adoptQueue(decoded.snapshot.queue);
+  }
+
+  /**
+   * Merges another writer's queue into this one, and reports whether this queue changed.
+   *
+   * - A stored entry this store has not seen is adopted, with its optimistic layer, unless this
+   *   session already saw it confirmed or discarded.
+   * - An entry both hold keeps the larger attempt count and the `sent` mark of either.
+   * - An entry this store holds and the snapshot lacks is kept when this store never saw it stored
+   *   (it is newer than that snapshot), and dropped when it did: another tab settled it.
+   *
+   * The stored order comes first and this store's newer entries follow it, so the order every tab
+   * delivers in is the order the shared snapshot records.
+   */
+  #adoptQueue(stored: readonly StoredMutation[]): boolean {
+    const storedIds = new Set(stored.map((entry) => entry.id));
+    const own = new Map(this.#pending.map((entry) => [entry.id, entry]));
+    const next: StoredMutation[] = [];
+    for (const entry of stored) {
+      if (this.#settledIds.has(entry.id)) {
+        continue;
+      }
+      const mine = own.get(entry.id);
+      next.push(mine === undefined ? entry : mergeEntry(mine, entry));
+    }
+    for (const entry of this.#pending) {
+      if (!storedIds.has(entry.id) && !this.#stored.has(entry.id)) {
+        next.push(entry);
+      }
+    }
+    this.#stored = storedIds;
+    const nextIds = new Set(next.map((entry) => entry.id));
+    const removed = this.#pending.filter((entry) => !nextIds.has(entry.id));
+    const reordered =
+      next.length !== this.#pending.length ||
+      next.some((entry, index) => entry.id !== this.#pending[index]?.id);
+    const changed = reordered || next.some((entry, index) => entry !== this.#pending[index]);
+    if (!changed) {
+      return false;
+    }
+    for (const entry of removed) {
+      this.#forget(entry.id);
+    }
+    this.#pending = next;
+    this.#queueRevision += 1;
+    if (reordered) {
+      this.#rebuild();
+    }
+    this.#emitChange();
+    return true;
+  }
+
+  /** Reads the stored snapshot and merges its queue, before a delivery pass. */
+  async #adoptStored(): Promise<void> {
+    let raw: string | null;
+    try {
+      raw = await this.#adapter.get(this.#key);
+    } catch {
+      return;
+    }
+    if (raw !== null && raw !== this.#written) {
+      this.#adoptSnapshot(raw);
+    }
+  }
+
+  /** Drops what this store knew about an entry that was settled, here or in another tab. */
+  #forget(id: string): void {
+    this.#settledIds.add(id);
+    this.#parked.delete(id);
+    this.#sentHere.delete(id);
+    if (this.#error?.mutationId === id) {
+      this.#error = null;
+    }
   }
 
   /** One adapter write, with the failure turned into a reported storage error. */
@@ -423,18 +670,63 @@ class LocalFirstStore implements LocalFirst {
     this.#cancelRetry?.();
     this.#cancelRetry = null;
     this.#parked.clear();
+    this.#awaitingCredentials = false;
     if (this.#error !== null && this.#error.kind !== 'storage') {
       this.#error = null;
-      this.#emitChange();
     }
+    this.#emitChange();
     return this.flush();
   }
 
-  /** One entry at a time, in order; a `parked` head and an offline host both end the pass. */
+  resume(): Promise<void> {
+    this.#awaitingCredentials = false;
+    if (this.#error?.kind === 'auth') {
+      this.#error = null;
+    }
+    this.#emitChange();
+    return this.flush();
+  }
+
+  /**
+   * One entry at a time, in order; a `parked` head, a credentials hold and an offline host all end
+   * the pass. With Web Locks the pass holds the delivery lock of the adapter key, so one tab
+   * delivers at a time, and it starts by merging the stored queue: an entry another tab confirmed
+   * while this one waited for the lock is dropped instead of being sent again.
+   */
   async flush(): Promise<void> {
-    if (this.#disposed || this.#syncing || !this.#isOnline() || this.#pending.length === 0) {
+    if (!this.#canFlush() || this.#flushQueued) {
       return;
     }
+    if (this.#locks === null) {
+      return this.#deliverPass();
+    }
+    this.#flushQueued = true;
+    try {
+      await this.#withLock('delivery', async () => {
+        this.#flushQueued = false;
+        await this.#adoptStored();
+        if (this.#canFlush()) {
+          await this.#deliverPass();
+        }
+      });
+    } finally {
+      this.#flushQueued = false;
+    }
+  }
+
+  /** `true` when a delivery pass has something to do and nothing stops it. */
+  #canFlush(): boolean {
+    return (
+      !this.#disposed &&
+      !this.#syncing &&
+      !this.#awaitingCredentials &&
+      this.#isOnline() &&
+      this.#pending.length > 0
+    );
+  }
+
+  /** One delivery pass: the drain, then one persist when the queue moved. */
+  async #deliverPass(): Promise<void> {
     this.#syncing = true;
     this.#emitChange();
     const revision = this.#queueRevision;
@@ -456,16 +748,25 @@ class LocalFirstStore implements LocalFirst {
    * never sent before entry N is confirmed, so the sends cannot be batched or parallelised.
    */
   async #drain(): Promise<void> {
-    const entry = this.#pending[0];
-    if (this.#disposed || entry === undefined || this.#parked.has(entry.id)) {
+    const head = this.#pending[0];
+    if (this.#disposed || head === undefined || this.#parked.has(head.id)) {
       return;
     }
-    const delivery = await this.#deliver(entry);
+    const replayOnly = head.sent === true && !this.#sentHere.has(head.id);
+    const entry = replayOnly ? head : await this.#markSent(head);
+    if (this.#disposed || this.#pending[0]?.id !== entry.id) {
+      return this.#drain();
+    }
+    const delivery = await this.#deliver(entry, replayOnly);
     if (delivery.kind === 'aborted' || this.#disposed) {
       return;
     }
     if (delivery.kind === 'confirmed') {
-      this.#confirm(entry, delivery.data ?? null, delivery.errors ?? null);
+      this.#confirm(entry, delivery.data ?? null, delivery.errors ?? null, true);
+      return this.#drain();
+    }
+    if (delivery.kind === 'unsent') {
+      this.#sentHere.add(entry.id);
       return this.#drain();
     }
     this.#cancelRetry?.();
@@ -476,9 +777,35 @@ class LocalFirstStore implements LocalFirst {
     }
     if (delivery.kind === 'parked') {
       this.#park(entry, error, true);
+    } else if (delivery.kind === 'credentials') {
+      this.#awaitingCredentials = true;
+      this.#fail(error.kind, entry.id, error.message, error.errors, error.status, true);
     } else {
       this.#backoff(entry, error);
     }
+  }
+
+  /**
+   * Marks an entry `sent` and writes the mark before the entry leaves the client.
+   *
+   * The write is the journal a recovery reads: an entry found `sent` after a crash, a reload or in
+   * another tab may have committed on the server, so it is asked for its receipt before it is sent
+   * again. An entry already marked is not written twice.
+   */
+  async #markSent(entry: StoredMutation): Promise<StoredMutation> {
+    this.#sentHere.add(entry.id);
+    if (entry.sent === true) {
+      return entry;
+    }
+    const marked: StoredMutation = { ...entry, sent: true };
+    const index = this.#pending.findIndex((queued) => queued.id === entry.id);
+    if (index < 0) {
+      return entry;
+    }
+    this.#pending[index] = marked;
+    this.#queueRevision += 1;
+    await this.persist();
+    return marked;
   }
 
   subscribe(listener: (event: LocalEvent) => void): () => void {
@@ -500,6 +827,7 @@ class LocalFirstStore implements LocalFirst {
     this.#written = null;
     this.#controller.abort();
     this.#detachEvents();
+    this.#channel?.close();
     this.#listeners.clear();
   }
 
@@ -513,7 +841,7 @@ class LocalFirstStore implements LocalFirst {
       throw new Error('LocalFirst.mutate() was called on a disposed store.');
     }
     const entry: StoredMutation = {
-      id: `${this.#now()}-${this.#sequence}-${artifact.name}`,
+      id: `${this.#now()}-${this.#sequence}-${artifact.name}-${randomToken()}`,
       artifact,
       variables: options.variables,
       ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
@@ -529,9 +857,11 @@ class LocalFirstStore implements LocalFirst {
       this.#writeEntry(entry, layer);
       client.cache.flush();
     }
+    this.#awaiting.add(entry.id);
     this.#emit({ type: 'queued', payload: entry });
     this.#emitChange();
     await this.persist();
+    this.#post({ type: 'queued', entry });
     if (this.#isOnline()) {
       await this.flush();
     }
@@ -540,6 +870,7 @@ class LocalFirstStore implements LocalFirst {
 
   /** What happened to one entry: parked, still queued, or confirmed during this call. */
   #outcomeOf<TData>(entry: StoredMutation): LocalMutationOutcome<TData> {
+    this.#awaiting.delete(entry.id);
     const error = this.#parked.has(entry.id) ? this.#error : null;
     if (error !== null) {
       return { status: 'parked', id: entry.id, error };
@@ -555,26 +886,37 @@ class LocalFirstStore implements LocalFirst {
 
   /** Drops an entry and undoes its local write; an unknown id is a no-op. */
   async #drop(id: string): Promise<void> {
-    const index = this.#pending.findIndex((entry) => entry.id === id);
-    if (index < 0) {
+    if (!this.#remove(id)) {
       return;
     }
-    this.#pending.splice(index, 1);
-    this.#queueRevision += 1;
-    this.#parked.delete(id);
-    if (this.#error?.mutationId === id) {
-      this.#error = null;
-    }
-    this.#rebuild();
-    this.#emitChange();
     await this.persist();
+    this.#post({ type: 'discarded', id });
     if (this.#isOnline()) {
       await this.flush();
     }
   }
 
-  /** Sends one entry and classifies the answer. */
-  async #deliver(entry: StoredMutation): Promise<Delivery> {
+  /** Removes an entry and its local write; `false` when the queue does not hold it. */
+  #remove(id: string): boolean {
+    const index = this.#pending.findIndex((entry) => entry.id === id);
+    if (index < 0) {
+      return false;
+    }
+    this.#pending.splice(index, 1);
+    this.#queueRevision += 1;
+    this.#forget(id);
+    this.#rebuild();
+    this.#emitChange();
+    return true;
+  }
+
+  /**
+   * Sends one entry and classifies the answer.
+   *
+   * The entry's id travels as `extensions.idempotencyKey` on every attempt, and `replayOnly` asks
+   * the server for the receipt alone: a 404 then means the mutation never committed.
+   */
+  async #deliver(entry: StoredMutation, replayOnly: boolean): Promise<Delivery> {
     const client = this.#requireClient();
     const persisted = client.config.persistedQueries;
     const request: TransportRequest = {
@@ -583,6 +925,9 @@ class LocalFirstStore implements LocalFirst {
       hash: entry.artifact.hash,
       variables: entry.variables,
       artifact: entry.artifact,
+      extensions: replayOnly
+        ? { idempotencyKey: entry.id, replayOnly: true }
+        : { idempotencyKey: entry.id },
       ...(persisted === undefined
         ? {}
         : {
@@ -614,13 +959,17 @@ class LocalFirstStore implements LocalFirst {
       if (isAbortError(error, signal)) {
         return { kind: 'aborted' };
       }
-      const failure = this.#failure(
-        'transport',
-        entry,
-        describeError(error),
-        null,
-        statusOf(error),
-      );
+      const status = statusOf(error);
+      if (replayOnly && status === 404) {
+        return { kind: 'unsent' };
+      }
+      if (status === 401 || status === 403) {
+        return {
+          kind: 'credentials',
+          error: this.#failure('auth', entry, describeError(error), null, status),
+        };
+      }
+      const failure = this.#failure('transport', entry, describeError(error), null, status);
       if (error instanceof GraphQLHttpError || permanent(error)) {
         return { kind: 'parked', error: failure };
       }
@@ -660,14 +1009,17 @@ class LocalFirstStore implements LocalFirst {
     entry: StoredMutation,
     data: unknown,
     errors: readonly GraphQLResponseError[] | null,
+    delivered: boolean,
   ): void {
     const client = this.#requireClient();
-    this.#settled.set(entry.id, data);
+    if (this.#awaiting.has(entry.id)) {
+      this.#settled.set(entry.id, data);
+    }
     this.#pending = this.#pending.filter((queued) => queued.id !== entry.id);
     this.#queueRevision += 1;
-    this.#parked.delete(entry.id);
-    if (this.#error?.mutationId === entry.id) {
-      this.#error = null;
+    this.#forget(entry.id);
+    if (delivered) {
+      this.#post({ type: 'confirmed', id: entry.id, data });
     }
     const applied = this.#rebuild(() => {
       if (data === null) {
@@ -705,11 +1057,12 @@ class LocalFirstStore implements LocalFirst {
   }
 
   /** Parks an entry: it stays queued and no later pass re-sends it until `retry()`/`discard()`. */
-  #park(entry: StoredMutation, error: LocalError, emit: boolean): void {
+  #park(entry: StoredMutation, error: LocalError, delivered: boolean): void {
     this.#parked.add(entry.id);
     this.#fail(error.kind, entry.id, error.message, error.errors, error.status, true);
-    if (emit) {
-      this.#emit({ type: 'parked', payload: { mutation: entry, error } });
+    this.#emit({ type: 'parked', payload: { mutation: entry, error } });
+    if (delivered) {
+      this.#post({ type: 'parked', id: entry.id, error });
     }
   }
 
@@ -810,6 +1163,8 @@ class LocalFirstStore implements LocalFirst {
       syncing: this.#syncing,
       lastSyncedAt: this.#lastSyncedAt,
       error: this.#error,
+      awaitingCredentials: this.#awaitingCredentials,
+      coordinated: this.#locks !== null,
     };
   }
 
@@ -820,7 +1175,8 @@ class LocalFirstStore implements LocalFirst {
       next.pending === this.#status.pending &&
       next.syncing === this.#status.syncing &&
       next.lastSyncedAt === this.#status.lastSyncedAt &&
-      next.error === this.#status.error
+      next.error === this.#status.error &&
+      next.awaitingCredentials === this.#status.awaitingCredentials
     ) {
       return;
     }
@@ -884,6 +1240,65 @@ class LocalFirstStore implements LocalFirst {
         at: this.#now(),
       };
     }
+  }
+
+  /** Tells the other tabs about a queue change; a no-op without a channel. */
+  #post(message: TabMessage): void {
+    if (this.#disposed) {
+      return;
+    }
+    try {
+      this.#channel?.postMessage(message);
+    } catch (error) {
+      this.#fail(
+        'storage',
+        null,
+        `could not tell the other tabs: ${describeError(error)}`,
+        null,
+        null,
+        false,
+      );
+    }
+  }
+
+  /**
+   * Applies another tab's queue change, so this tab's status and optimistic layers stay in step
+   * without re-reading the snapshot. Nothing is persisted or re-posted: the sender already did both.
+   */
+  #receive(value: unknown): void {
+    const message = readTabMessage(value);
+    if (this.#disposed || this.#client === undefined || message === null) {
+      return;
+    }
+    if (message.type === 'queued') {
+      this.#adoptEntry(message.entry);
+      return;
+    }
+    const entry = this.#pending.find((queued) => queued.id === message.id);
+    if (entry === undefined) {
+      this.#settledIds.add(message.id);
+      return;
+    }
+    if (message.type === 'confirmed') {
+      this.#confirm(entry, message.data, null, false);
+    } else if (message.type === 'discarded') {
+      this.#remove(entry.id);
+    } else {
+      this.#park(entry, message.error, false);
+    }
+  }
+
+  /** Adopts an entry another tab queued: it joins the queue and its local write becomes visible. */
+  #adoptEntry(entry: StoredMutation): void {
+    if (this.#settledIds.has(entry.id) || this.#pending.some((queued) => queued.id === entry.id)) {
+      return;
+    }
+    this.#pending.push(entry);
+    this.#stored.add(entry.id);
+    this.#queueRevision += 1;
+    this.#rebuild();
+    this.#emit({ type: 'queued', payload: entry });
+    this.#emitChange();
   }
 
   /** The connectivity the store acts on: an event overrides the source, which is re-read live. */

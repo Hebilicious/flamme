@@ -6,7 +6,14 @@
  */
 import { nextTick } from 'vue';
 import { decodeSnapshot } from '@flamme/local';
-import type { LocalAdapter, LocalEventTarget, LocalSnapshot } from '@flamme/local';
+import type {
+  LocalAdapter,
+  LocalChannel,
+  LocalChannelFactory,
+  LocalEventTarget,
+  LocalLockManager,
+  LocalSnapshot,
+} from '@flamme/local';
 
 /** A {@link LocalEventTarget} a test can dispatch on, for the browser wiring. */
 export interface FakeEventTarget extends LocalEventTarget {
@@ -120,4 +127,83 @@ export function brokenAdapter(member: 'get' | 'set'): RecordingAdapter {
     };
   }
   return adapter;
+}
+
+/** An in-process Web Locks fake: one exclusive lock per name, granted in request order. */
+export interface FakeLocks extends LocalLockManager {
+  /** How many callbacks each lock name has run, for the assertions that a lock was taken. */
+  granted(name: string): number;
+}
+
+/** Builds a {@link FakeLocks} that two stores share to simulate two tabs of one browser profile. */
+export function fakeLocks(): FakeLocks {
+  const tails = new Map<string, Promise<void>>();
+  const grants = new Map<string, number>();
+  return {
+    request(name: string, callback: () => Promise<void>): Promise<void> {
+      const previous = tails.get(name) ?? Promise.resolve();
+      const run = (async (): Promise<void> => {
+        await previous;
+        grants.set(name, (grants.get(name) ?? 0) + 1);
+        await callback();
+      })();
+      tails.set(
+        name,
+        run.catch(() => undefined),
+      );
+      return run;
+    },
+    granted(name: string): number {
+      return grants.get(name) ?? 0;
+    },
+  };
+}
+
+/** A channel of the {@link channelHub}, with the delivery the hub calls. */
+interface HubChannel extends LocalChannel {
+  deliver(data: unknown): void;
+}
+
+/**
+ * An in-process `BroadcastChannel` fake: a message reaches every other open channel of the same
+ * name, structured-cloned and in a later task, exactly as the browser delivers it.
+ */
+export function channelHub(): LocalChannelFactory {
+  const members = new Map<string, Set<HubChannel>>();
+  return (name: string): LocalChannel => {
+    const listeners: ((event: { readonly data: unknown }) => void)[] = [];
+    const peers = members.get(name) ?? new Set<HubChannel>();
+    members.set(name, peers);
+    const channel: HubChannel = {
+      postMessage(message: unknown): void {
+        const data: unknown = structuredClone(message);
+        for (const peer of peers) {
+          if (peer !== channel) {
+            setTimeout(() => {
+              peer.deliver(data);
+            }, 0);
+          }
+        }
+      },
+      addEventListener(
+        _type: 'message',
+        listener: (event: { readonly data: unknown }) => void,
+      ): void {
+        listeners.push(listener);
+      },
+      close(): void {
+        peers.delete(channel);
+      },
+      deliver(data: unknown): void {
+        if (!peers.has(channel)) {
+          return;
+        }
+        for (const listener of listeners) {
+          listener({ data });
+        }
+      },
+    };
+    peers.add(channel);
+    return channel;
+  };
 }
