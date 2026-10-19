@@ -81,7 +81,7 @@ interface Fixture {
   dropNextResponse: boolean;
   /** Every request body the client sent, in order. */
   readonly bodies: Record<string, unknown>[];
-  tab(adapter: LocalAdapter): Tab;
+  tab(adapter: LocalAdapter, user?: string): Tab;
   close(): Promise<void>;
 }
 
@@ -115,7 +115,7 @@ async function startFixture(): Promise<Fixture> {
     endpoint: `http://127.0.0.1:${address.port}/graphql`,
     dropNextResponse: false,
     bodies: [],
-    tab(adapter: LocalAdapter): Tab {
+    tab(adapter: LocalAdapter, user?: string): Tab {
       const retries: (() => void)[] = [];
       const fetch = async (input: string, init: RequestInit): Promise<Response> => {
         const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : null;
@@ -141,6 +141,7 @@ async function startFixture(): Promise<Fixture> {
         events: null,
         locks: null,
         online: () => true,
+        ...(user === undefined ? {} : { user }),
         schedule: (run) => {
           retries.push(run);
           return () => undefined;
@@ -223,5 +224,31 @@ describe('a mutation whose response is lost', () => {
     expect([...fixture.context.favorites]).toEqual([1]);
     expect(reloaded.local.status.pending).toBe(0);
     reloaded.dispose();
+  });
+});
+
+describe('a write queued for another user', () => {
+  it('is refused by the server without running, and parked on the client', async () => {
+    const fixture = await startFixture();
+    const tab = fixture.tab(memoryAdapter(), 'misty');
+
+    const outcome = await tab.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+
+    expect(outcome.status).toBe('parked');
+    expect(tab.local.status.error).toMatchObject({ kind: 'user', status: 409 });
+    expect(fixture.context.writes).toBe(0);
+    expect(extensionsOf(fixture)).toEqual([{ idempotencyKey: outcome.id, queuedFor: 'misty' }]);
+    tab.dispose();
+  });
+
+  it('runs when it was queued for the user the request is authenticated as', async () => {
+    const fixture = await startFixture();
+    const tab = fixture.tab(memoryAdapter(), 'fixture-user');
+
+    const outcome = await tab.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+
+    expect(outcome.status).toBe('confirmed');
+    expect(fixture.context.writes).toBe(1);
+    tab.dispose();
   });
 });
