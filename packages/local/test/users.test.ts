@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_KEY } from '../src/index.js';
 import { infoArtifact, toggleFavoriteArtifact } from './fixture/documents.js';
-import { createHarness, flushQueue, togglePayload } from './fixture/harness.js';
+import { createHarness, flushQueue, speciesData, togglePayload } from './fixture/harness.js';
 import { createDemoTransport, type DemoTransport } from './fixture/transport.js';
 import {
   channelHub,
@@ -151,6 +151,35 @@ describe('switching users without a reload', () => {
     expect(extensions).toEqual([false, false, true]);
     expect(harness.transport.executions).toBe(1);
     expect(harness.local.status.pending).toBe(0);
+    harness.dispose();
+  });
+});
+
+describe('a query in flight across a user switch', () => {
+  it('writes nothing for the next user when it answers after the switch', async () => {
+    const harness = createHarness({ user: 'ash' });
+    const held = gate();
+    harness.transport.script = async () => {
+      await held.opened;
+      return { data: speciesData({ name: 'Ash’s Bulbasaur', favorite: true }) };
+    };
+    const query = harness.client.query(infoArtifact(), {
+      variables: { id: 1 },
+      policy: 'NetworkOnly',
+    });
+    await waitFor(() => harness.transport.calls.length === 1);
+
+    await harness.local.setUser('misty');
+    held.open();
+    const result = await query;
+
+    expect(result.errors).toBeNull();
+    expect(harness.readSpecies()).toBeNull();
+
+    harness.transport.script = null;
+    harness.transport.server.name = 'Misty’s Bulbasaur';
+    await harness.client.query(infoArtifact(), { variables: { id: 1 }, policy: 'NetworkOnly' });
+    expect(harness.readSpecies()?.name).toBe('Misty’s Bulbasaur');
     harness.dispose();
   });
 });
