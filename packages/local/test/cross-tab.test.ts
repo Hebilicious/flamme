@@ -469,6 +469,33 @@ describe('an entry the adapter refused', () => {
   });
 });
 
+describe('an entry with no durable record', () => {
+  it('is delivered once, by the tab that holds it, while the other tab never learns of it', async () => {
+    const disk = refusingAdapter();
+    const locks = fakeLocks();
+    const channel = channelHub();
+    const transport = createDemoTransport();
+    const first = createHarness({ adapter: disk.adapter, transport, locks, channel });
+    const second = createHarness({ adapter: disk.adapter, transport, locks, channel });
+    transport.online = false;
+    const outcome = await first.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+    expect(first.local.status).toMatchObject({ pending: 1, durable: false });
+    expect(second.local.status.pending).toBe(0);
+
+    transport.online = true;
+    await Promise.all([first.local.flush(), second.local.flush()]);
+    await flushQueue();
+
+    expect(outcome.status).toBe('queued');
+    expect(mutationCalls(transport)).toEqual(['ToggleFavorite']);
+    expect(transport.executions).toBe(1);
+    expect(first.local.status.pending).toBe(0);
+    first.dispose();
+    second.dispose();
+  });
+});
+
 describe('without Web Locks', () => {
   it('reports the fallback, and the idempotency key still keeps the server at one run', async () => {
     const shared = profile(false);

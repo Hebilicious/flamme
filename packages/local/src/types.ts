@@ -39,10 +39,17 @@ export type LocalErrorKind =
   /** The adapter failed; the store keeps working in memory and reports this. */
   | 'storage'
   /**
-   * The server refused the credentials (HTTP 401 or 403). The entry is neither parked nor retried:
-   * it stays pending, and the queue waits for {@link LocalFirst.resume} once the user signs back in.
+   * The request carried no valid credentials: HTTP 401, or a GraphQL error whose `extensions.code`
+   * is `UNAUTHENTICATED` (whatever the status). The entry is neither parked nor retried: it stays
+   * pending, and the queue waits for {@link LocalFirst.resume} once the user signs back in.
    */
   | 'auth'
+  /**
+   * The user may not run this write: HTTP 403, or a GraphQL error whose `extensions.code` is
+   * `FORBIDDEN`. Signing in again changes nothing, so the entry is parked like any rejection, for the
+   * app to show and to `discard()` or `retry()`.
+   */
+  | 'forbidden'
   /**
    * The server refused to run the entry for the user the request is authenticated as, because it
    * was queued for another one (HTTP 409, `QUEUED_FOR_ANOTHER_USER`). The entry is parked.
@@ -80,8 +87,9 @@ export interface LocalStatus {
   /** The failure that last stopped the queue, or `null`. */
   readonly error: LocalError | null;
   /**
-   * The server answered 401 or 403, so delivery is on hold until {@link LocalFirst.resume} (or
-   * {@link LocalFirst.retry}). The entries stay pending and visible; nothing is parked.
+   * The server answered 401 or an `UNAUTHENTICATED` error, so delivery is on hold until
+   * {@link LocalFirst.resume} (or {@link LocalFirst.retry}). The entries stay pending and visible;
+   * nothing is parked. A 403 or a `FORBIDDEN` error parks the entry instead (kind `'forbidden'`).
    */
   readonly awaitingCredentials: boolean;
   /**
@@ -99,6 +107,14 @@ export interface LocalStatus {
    * signed-in user with {@link LocalFirst.adoptUnscoped}. Always `0` for a store without a user.
    */
   readonly unscopedPending: number;
+  /**
+   * The queue is durable: the latest snapshot write succeeded and the snapshot was readable. `false`
+   * while the adapter refuses writes (or reads): entries are still delivered while online, and their
+   * idempotency keys keep the server from running any twice, but an entry that never reached the
+   * adapter is lost by a crash or a reload. The `storage` error stays on the status until a write
+   * succeeds, and the write is retried on the transport's backoff.
+   */
+  readonly durable: boolean;
 }
 
 /** One queued mutation, as persisted. */

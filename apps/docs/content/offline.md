@@ -86,13 +86,15 @@ The key lives in `extensions` so it survives [persisted queries](/persisted-quer
 is `{ variables, operationName, extensions: { persistedQuery, idempotencyKey } }`, and the retry with
 the document carries the same two members.
 
-Nothing leaves the client before the adapter holds it. `mutate()` sends only after the write that
-queues the entry succeeded, and before an entry's first attempt the store writes it durably with
-`sent: true`. When the adapter refuses either write (a full disk), the entry stays pending and
-visible, `status.error` is the `storage` error until a write succeeds, and the store tries again on
-the transport's backoff (`retry: { initialDelayMs, maxDelayMs, factor }`), so the queue moves by
-itself once storage recovers. These attempts never reached the server, so they do not count toward
-`maxAttempts`. The `sent` mark
+Before an entry's first attempt the store writes it durably with `sent: true`. When the adapter
+refuses that write, or the one that queues the entry (a full disk), the entry is **delivered anyway**
+while online: its idempotency key keeps the server from running it twice. What is lost until a
+write succeeds is crash and reload recovery, because nothing durable records the entry, so
+`status.durable` is `false`, `status.error` is the `storage` error, and the store retries the write
+on the transport's backoff (`retry: { initialDelayMs, maxDelayMs, factor }`). The entry stays in
+memory, so a transport failure is still retried in this page session, and offline it waits there
+until the network returns. No other tab sees an entry without a durable record (it is announced
+only once a write holds it), so only the tab that holds it can send it. The `sent` mark
 is the journal a recovery reads. A store that finds `sent` on an entry it did not send
 itself in this page load (after a crash, a reload, or a tab that died in the middle of a delivery)
 cannot know whether the server committed it, so its first attempt asks only for the receipt:
@@ -330,8 +332,12 @@ the server at one run.
 
 ### Credentials
 
-A 401 or 403 is not a rejected mutation: the entry stays pending, `status.awaitingCredentials` is
-`true`, `status.error.kind` is `'auth'`, and nothing is retried on a timer. Call `local.resume()`
+"Not signed in" is not a rejected mutation. An HTTP 401, or a GraphQL error whose
+`extensions.code` is `UNAUTHENTICATED` (answered with 200 or any other status), keeps the entry
+pending: `status.awaitingCredentials` is `true`, `status.error.kind` is `'auth'`, and nothing is
+retried on a timer. "Not allowed" is: an HTTP 403, or a GraphQL error with the code `FORBIDDEN`,
+parks the entry with `status.error.kind === 'forbidden'`, because signing in again changes nothing;
+the app shows it, and decides with `discard()` or `retry()`. Call `local.resume()`
 (`useSyncStatus().resume()`) once the user has signed back in, and the queue picks up where it
 stopped, with the same keys. `retry()` lifts the hold too, along with any parked entry. The hold and
 its lifting reach the other tabs on the channel, so a second tab does not spend its own 401.

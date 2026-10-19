@@ -293,7 +293,8 @@ The object a UI renders is the **status**, its type is `LocalStatus`, and `useSy
 | `syncing` | A delivery pass is running. |
 | `lastSyncedAt` | When a pass last confirmed an entry. |
 | `error` | The failure that stopped the queue. |
-| `awaitingCredentials` | A 401 or 403 holds the queue until `resume()`. |
+| `awaitingCredentials` | A 401 or an `UNAUTHENTICATED` error holds the queue until `resume()`; a 403 or `FORBIDDEN` parks the entry. |
+| `durable` | `false` while the adapter refuses writes: the queue still delivers, but crash recovery is off. |
 
 Two counts are easy to confuse. The queue's `pending` is not one call's lifetime: a control that disables itself while its own write is on the wire takes `pending` from `useMutation`'s handle instead.
 

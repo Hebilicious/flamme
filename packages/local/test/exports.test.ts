@@ -84,6 +84,7 @@ describe('the store surface', () => {
       awaitingCredentials: false,
       coordinated: false,
       unscopedPending: 0,
+      durable: true,
     });
     store.dispose();
     store.dispose();
