@@ -243,6 +243,33 @@ describe('runIdempotent', () => {
     expect(log).toEqual(['rollback', 'commit', 'commit']);
   });
 
+  it('keeps no receipt for a refusal that carries data, so the attempt after signing in runs', async () => {
+    const store = createMemoryReceiptStore();
+    const runs = { count: 0 };
+    const refused = await runIdempotent(
+      attempt(store, runs, {
+        execute: async () => ({
+          data: { toggleFavorite: null },
+          errors: [{ message: 'not signed in', extensions: { code: 'UNAUTHENTICATED' } }],
+        }),
+      }),
+    );
+    const forbidden = await runIdempotent(
+      attempt(store, runs, {
+        execute: async () => ({
+          data: { toggleFavorite: { id: 1 } },
+          errors: [{ message: 'not yours', extensions: { code: 'FORBIDDEN' } }],
+        }),
+      }),
+    );
+    const signedIn = await runIdempotent(attempt(store, runs));
+
+    expect(refused.kind).toBe('executed');
+    expect(forbidden.kind).toBe('executed');
+    expect(signedIn).toEqual({ kind: 'executed', result: { data: { runs: 1 } } });
+    expect(runs.count).toBe(1);
+  });
+
   it('releases the lock when an attempt throws', async () => {
     const store = createMemoryReceiptStore();
     const runs = { count: 0 };

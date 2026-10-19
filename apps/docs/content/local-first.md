@@ -264,7 +264,8 @@ later mutation can never reach the server before an earlier one.
   because retrying cannot change the answer, and so does a body the transport cannot read as a
   GraphQL response. An `online` event replays at once.
 - **Not signed in waits for credentials.** An HTTP 401, or a GraphQL error with
-  `extensions.code: 'UNAUTHENTICATED'` whatever the status, keeps the entry pending, neither parked
+  `extensions.code: 'UNAUTHENTICATED'` whatever the status (and even next to `data`, as a refused
+  nullable field answers), keeps the entry pending, neither parked
   nor retried on a timer: `status.awaitingCredentials` is `true` and `status.error.kind` is `'auth'`.
   The hold lifts by itself once another request through the client succeeds, and the held entry is
   tried once when the tab regains focus, becomes visible or comes back online

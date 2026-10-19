@@ -153,4 +153,39 @@ describe('a refused credential', () => {
     expect(harness.local.status.error?.kind).toBe('forbidden');
     harness.dispose();
   });
+
+  it('holds the queue for an UNAUTHENTICATED error that came with data, instead of confirming it', async () => {
+    const harness = createHarness();
+    harness.transport.script = (): TransportResponse => ({
+      data: { toggleFavorite: null },
+      errors: [
+        {
+          message: 'not signed in',
+          path: ['toggleFavorite'],
+          extensions: { code: 'UNAUTHENTICATED' },
+        },
+      ],
+    });
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+    await flushQueue();
+
+    expect(outcome.status).toBe('queued');
+    expect(harness.local.status).toMatchObject({ pending: 1, awaitingCredentials: true });
+    harness.dispose();
+  });
+
+  it('parks a FORBIDDEN error that came with data, instead of confirming it', async () => {
+    const harness = createHarness();
+    harness.transport.script = (): TransportResponse => ({
+      data: { toggleFavorite: null },
+      errors: [
+        { message: 'not yours', path: ['toggleFavorite'], extensions: { code: 'FORBIDDEN' } },
+      ],
+    });
+    const outcome = await harness.local.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
+
+    expect(outcome.status).toBe('parked');
+    expect(harness.local.status.error?.kind).toBe('forbidden');
+    harness.dispose();
+  });
 });
